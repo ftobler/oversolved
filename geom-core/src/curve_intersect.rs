@@ -25,6 +25,8 @@
 
 use crate::curve_split::{bezier_point, ellipse_point_at};
 use crate::pymod;
+
+pub mod closed_form;
 use crate::tolerance::{tangent_collapse_tol, tangent_gap_tol};
 use crate::{
     radians, Vec2, MIN_SEMI_AXIS_SQ, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE, TOL_TOPOLOGY_SPLIT,
@@ -1128,10 +1130,10 @@ fn bezier_line_pair(
 }
 
 /// Dispatch one unordered pair to its closed-form or scanned arm. Line/line and
-/// line/circle pairs never reach here: the only production callers (the dcel
-/// intersection passes) dispatch those through their own `ll`/`lc` helpers and
-/// call here only once an ellipse or spline is involved. They fall through to
-/// the empty arm rather than duplicating the dcel-side epsilons.
+/// line/circle pairs never reach here: their callers (the dcel intersection
+/// passes and the trim cut query) dispatch those through `closed_form`'s
+/// `ll`/`lc`/`cc` and call here only once an ellipse or spline is involved.
+/// They fall through to the empty arm rather than duplicating those epsilons.
 fn intersect_pair(a: &Curve, b: &Curve, hits: &mut Vec<Hit>) {
     match (a, b) {
         (

@@ -592,8 +592,9 @@ fn bezier_deriv2(ctrl: &[[f64; 2]; 4], t: f64) -> [f64; 2] {
 
 /// Parameter of the closest point on one cubic Bezier, the same coarse scan
 /// plus Newton refine the residual path uses. Deterministic, which is all the
-/// finite-difference Jacobian needs.
-fn bezier_closest_t(ctrl: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
+/// finite-difference Jacobian needs. Public for the trim cut query, which
+/// finds the foot of a sketch point on a spline the same way.
+pub fn bezier_closest_t(ctrl: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
     const SAMPLES: usize = 24;
     let dist2 = |t: f64| {
         let b = bezier_eval(ctrl, t);

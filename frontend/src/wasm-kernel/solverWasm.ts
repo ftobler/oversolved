@@ -20,7 +20,7 @@
  * URL is fetched at runtime instead.
  */
 
-import type { ProfileLoopsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
+import type { ProfileLoopsBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
 
 /** wasm-bindgen's init signature since 0.2.93: one options object. The
  *  positional wasm path is still accepted but logs the deprecation warning on
@@ -32,6 +32,8 @@ interface SketchModule {
   solve_sketch_bytes: SolveBytes
   detect_topology_bytes: TopologyBytes
   profile_loops_bytes: ProfileLoopsBytes
+  // Optional: a build that predates the trim cut query lacks it.
+  sketch_cuts_bytes?: SketchCutsBytes
 }
 
 interface MateModule {
@@ -96,6 +98,15 @@ export function loadTopologyWasm(base = DEFAULT_BASE): Promise<TopologyBytes | n
  *  "run `just wasm`" error rather than this loader failing the solve. */
 export function loadProfileLoopsWasm(base = DEFAULT_BASE): Promise<ProfileLoopsBytes | null> {
   return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.profile_loops_bytes ?? null)
+}
+
+/** Browser loader for the trim cut query (`sketch_cuts_bytes`), the same sketch
+ *  package. Unlike the profile loops it is wanted on the UI main thread, where
+ *  the trim tool computes its hover preview; the drag solver already loads
+ *  this package there, so it costs no second download. A build that predates
+ *  the export resolves to null and the tool stays disabled. */
+export function loadSketchCutsWasm(base = DEFAULT_BASE): Promise<SketchCutsBytes | null> {
+  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sketch_cuts_bytes ?? null)
 }
 
 /** Browser loader for the Rust mate solver (`solve_mate_bytes`), a separate

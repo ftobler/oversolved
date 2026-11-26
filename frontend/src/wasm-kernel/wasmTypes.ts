@@ -18,6 +18,9 @@ export type TopologyBytes = (input: Uint8Array) => Uint8Array
  *  centroid, containment, subdivision, bytes in and bytes out. */
 export type ProfileLoopsBytes = (input: Uint8Array) => Uint8Array
 
+/** The trim cut query (`sketch_cuts_bytes`): versioned JSON bytes in and out. */
+export type SketchCutsBytes = (input: Uint8Array) => Uint8Array
+
 /**
  * The sketch solver and the area builder that shares its wasm instance, as one
  * load hands them back. They must come from the SAME instance: `solve_sketch_bytes`
@@ -39,4 +42,5 @@ export interface SketchPkgNodeModule {
   solve_sketch_bytes?: SolveBytes
   detect_topology_bytes?: TopologyBytes
   profile_loops_bytes?: ProfileLoopsBytes
+  sketch_cuts_bytes?: SketchCutsBytes
 }

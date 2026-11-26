@@ -9,8 +9,7 @@ use super::super::{
 use super::contacts::{ContactPlan, End, TangentMode};
 use super::intersect::{collinear_overlap, intersect, Classified};
 use super::{
-    angle_in_arc, arc_is_full_turn, arc_tangent, dedup, degrees, has_param, norm_arc_param, Split,
-    TopoEntity, Verts,
+    angle_in_arc, arc_tangent, dedup, degrees, has_param, norm_arc_param, Split, TopoEntity, Verts,
 };
 use crate::fit_spline::FitSpline;
 use crate::radians;
@@ -419,16 +418,9 @@ pub(super) fn find_all_intersections(
     }
 }
 
-/// True when a normalized arc parameter is still on the AUTHORED span.
-///
-/// A hit that `angle_in_arc` accepted through its endpoint slack can normalize
-/// to the far end of `norm_arc_param`'s window: a contact a hair BELOW `a0`
-/// (the rounding of a line tangent at an arc's endpoint) lands at
-/// `a0 + 2*pi - eps`, the same point but a different split. The half-edge build
-/// then emits the span between that split and the authored end, i.e. the
-/// complement: a 90 degree corner read as 270 and closed into a full circle
-/// (the DB9 report at a non-origin placement). Splitting only where the
-/// authored sweep allows keeps the two representations apart.
+/// True when a normalized arc parameter is still on the AUTHORED span (see
+/// `geom_core::arc_span::within_arc_span`, which the trim cut query shares).
+/// Every other kind has no span to leave.
 fn within_arc_span(e: &TopoEntity, p: f64, a0: f64) -> bool {
     match *e {
         TopoEntity::Arc {
@@ -436,20 +428,7 @@ fn within_arc_span(e: &TopoEntity, p: f64, a0: f64) -> bool {
             angle_start,
             angle_end,
             ..
-        } => {
-            // An arc whose angles coincide modulo a turn is the whole circle to
-            // `angle_in_arc`: `norm_arc_param` maps its end back onto `a0`, so
-            // the span check would drop every hit it accepted.
-            if arc_is_full_turn(angle_start, angle_end) {
-                return true;
-            }
-            let raw = radians(angle_end);
-            // The same endpoint slack `angle_in_arc` grants, in the same units:
-            // the angular width of a MERGE-world chord at this radius, floored
-            // at EPS. A contact inside that window still belongs to the corner.
-            let slack = (MERGE / radius.max(EPS)).max(EPS);
-            p <= norm_arc_param(raw, a0) + slack
-        }
+        } => geom_core::arc_span::within_arc_span(radius, angle_start, angle_end, p, a0),
         _ => true,
     }
 }
