@@ -36,6 +36,8 @@ pub mod constraints;
 /// the solver, the codec and the area builder keep their historical paths.
 pub(crate) use geom_core::fit_spline;
 pub mod residuals;
+/// The JSON boundary of the trim cut query (`geom_core::sketch_cuts`).
+pub mod sketch_cuts;
 pub mod solve;
 #[cfg(test)]
 pub mod test_util;

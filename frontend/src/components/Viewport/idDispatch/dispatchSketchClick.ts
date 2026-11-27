@@ -38,6 +38,8 @@ export function dispatchSketchClick(
     splitPreview: state.splitPreview,
     splitPending: state.splitPending,
     setSplitPending: state.setSplitPending,
+    // The trim tool likewise removes the piece its preview resolved.
+    trimPreview: state.trimPreview,
     pushMode: () => {},
     popMode: () => {},
   }

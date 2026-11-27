@@ -136,6 +136,7 @@ describe('value rules cover the catalog', () => {
     ['fillet_corners', { type: 'fillet_corners', featureId: 'sk1', radius: 0,
       corners: [{ a: 'l1', aVertex: 'end', b: 'l2', bVertex: 'start' }] }],
     ['split_entity', { type: 'split_entity', featureId: 'sk1', entityId: 'l1', at: [] }],
+    ['trim_entity', { type: 'trim_entity', featureId: 'sk1', entityId: 'l1', from: { at: [0, 'x'], by: null }, to: null }],
     ['pattern_entities', { type: 'pattern_entities', featureId: 'sk1', sourceIds: ['l1'], mode: 'linear', count: 1, pitch: 5 }],
     ['paste_sketch_entities', { type: 'paste_sketch_entities', featureId: 'sk1', clip: {} }],
     ['toggle_construction', { type: 'toggle_construction', targets: ['l1'] }],

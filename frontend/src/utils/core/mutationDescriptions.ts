@@ -54,6 +54,10 @@ export function describeMutation(m: Mutation): string {
       return `fillet ${m.corners.length} corner(s) at radius ${m.radius} in ${m.featureId}`
     case 'split_entity':
       return `split ${m.entityId} at ${m.at.length} point(s) in ${m.featureId}`
+    case 'trim_entity':
+      return m.from === null && m.to === null
+        ? `trim ${m.entityId} away whole in ${m.featureId}`
+        : `trim a piece off ${m.entityId} in ${m.featureId}`
     case 'pattern_entities':
       return `${m.mode} pattern of ${m.sourceIds.length} entity(ies) in ${m.featureId}`
     case 'paste_sketch_entities':

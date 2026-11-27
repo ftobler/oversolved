@@ -30,11 +30,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::profile_loops::{BoundaryEdge, EdgeGeom, Vec2};
-use super::{
-    TOL_TOPOLOGY_EPS as EPS, TOL_TOPOLOGY_MERGE as MERGE, TOL_TOPOLOGY_SPLIT as SPLIT_EPS, TWO_PI,
-};
+use super::{TOL_TOPOLOGY_MERGE as MERGE, TOL_TOPOLOGY_SPLIT as SPLIT_EPS};
 use crate::fit_spline::FitSpline;
-use crate::radians;
 
 mod build;
 mod chains;
@@ -377,37 +374,9 @@ fn degrees(rad: f64) -> f64 {
 }
 // The radian wrap is shared with the intersection code in `geom-core`.
 pub use geom_core::pymod;
-
-/// True when an arc's stored angles coincide modulo a turn, which the builder
-/// reads as the whole circle (every angle is on it). Shared by `angle_in_arc`
-/// and the split-span check so the two never disagree about which arcs have no
-/// endpoints to clip at.
-fn arc_is_full_turn(start_deg: f64, end_deg: f64) -> bool {
-    let s = pymod(radians(start_deg), TWO_PI);
-    let e = pymod(radians(end_deg), TWO_PI);
-    (s - e).abs() < EPS || (s - e).abs() > TWO_PI - EPS
-}
-
-fn angle_in_arc(a_rad: f64, r: f64, start_deg: f64, end_deg: f64) -> bool {
-    if arc_is_full_turn(start_deg, end_deg) {
-        return true;
-    }
-    let s = pymod(radians(start_deg), TWO_PI);
-    let e = pymod(radians(end_deg), TWO_PI);
-    let a = pymod(a_rad, TWO_PI);
-    // The endpoint slack is the angular width of a MERGE-world chord at this
-    // radius, floored at EPS so the window is never tighter than the old fixed
-    // radian slack. The old EPS-radians window was 1e-9 * r world wide: four
-    // orders tighter than the 1e-5 world vertex merge, so a tangent line whose
-    // contact landed a hair past an arc endpoint (the ordinary slot corner) was
-    // dropped while the same miss against a full circle was fused.
-    let slack = (MERGE / r.max(EPS)).max(EPS);
-    if s < e {
-        s - slack <= a && a <= e + slack
-    } else {
-        a >= s - slack || a <= e + slack
-    }
-}
+// The arc sweep rules are shared with the trim cut query, so the pieces the
+// trim tool offers are exactly the edges this builder draws.
+use geom_core::arc_span::{angle_in_arc, norm_arc_param};
 
 fn arc_tangent(a_rad: f64, ccw: bool) -> Vec2 {
     let s = if ccw { 1.0 } else { -1.0 };
@@ -469,44 +438,6 @@ type Split = (f64, String);
 
 fn has_param(spl: &[Split], p: f64) -> bool {
     spl.iter().any(|(s, _)| (s - p).abs() < SPLIT_EPS)
-}
-
-// Largest |a0| for which the +-TWO_PI step walk stays meaningful. Two floors
-// bite as |a0| grows: from ~2^56 rad on, a full turn is below one ulp of a0,
-// so `p += TWO_PI` rounds straight back onto p and the loops absorb every
-// step even for p == a0; long before that, SPLIT_EPS (1e-7) drops below
-// ulp(a0) (~1.2e-7 at 1e9), so the walk's epsilon comparisons stop
-// resolving. Real sketch angles (golden corpora live near +-2*pi) sit orders
-// of magnitude below.
-const WALKABLE_A0: f64 = 1e9;
-
-fn norm_arc_param(p: f64, a0: f64) -> f64 {
-    // The step walks below are the bit-exact code path for anything they can
-    // finish: frozen golden payloads depend on that arithmetic. But their
-    // iteration count scales with |a0 - p| rather than geometry, and decoded
-    // arc angles are untrusted magnitude -- angle_start = 3e38 is finite,
-    // passes every solver gate, and would spin ~9e35 single-turn iterations,
-    // wedging the Worker permanently (its watchdog is Infinity). Anything the
-    // walk cannot finish (or even step through, see WALKABLE_A0) jumps
-    // straight to the same landing zone via modulo instead.
-    if (p - a0).abs() <= 4.0 * TWO_PI && a0.abs() <= WALKABLE_A0 {
-        let mut p = p;
-        while p < a0 - SPLIT_EPS {
-            p += TWO_PI;
-        }
-        while p >= a0 + TWO_PI - SPLIT_EPS {
-            p -= TWO_PI;
-        }
-        return p;
-    }
-    let q = pymod(p - a0, TWO_PI) + a0;
-    // Keep the walk's landing interval [a0 - SPLIT_EPS, a0 + TWO_PI - SPLIT_EPS)
-    // so split params stay comparable across both paths.
-    if q >= a0 + TWO_PI - SPLIT_EPS {
-        q - TWO_PI
-    } else {
-        q
-    }
 }
 
 /// Sort splits by (param, vid), drop consecutive near-equal params.

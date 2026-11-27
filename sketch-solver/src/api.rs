@@ -69,6 +69,14 @@ pub fn detect_topology_bytes_guarded(input: &[u8]) -> Result<Vec<u8>, String> {
     })
 }
 
+/// [`crate::sketch_cuts::sketch_cuts_bytes`] (the trim cut query) with the
+/// boundary guard above wrapping it.
+pub fn sketch_cuts_bytes_guarded(input: &[u8]) -> Result<Vec<u8>, String> {
+    catch_panic("sketch cuts", || {
+        crate::sketch_cuts::sketch_cuts_bytes(input).map_err(|e| format!("sketch cuts error: {e}"))
+    })
+}
+
 /// Decode a flat `Input` buffer, solve, and encode the flat `Output` buffer.
 ///
 /// Errors are limited to malformed input (a host bug, since the host built the

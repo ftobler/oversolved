@@ -22,7 +22,8 @@
 
 import { loadPkgNodeExport, loadPkgNodeModuleFresh } from './loadPkgNode'
 import { setProfileLoopsBytes } from './profileLoops'
-import type { ProfileLoopsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
+import { setSketchCutsBytes } from './sketchCuts'
+import type { ProfileLoopsBytes, SketchCutsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
 
 /** Adopt the facade from one module evaluation. A build without the export
  *  clears it, which is the loud "run `just wasm`" error rather than a stale
@@ -31,12 +32,18 @@ function adoptProfileLoops(loops: ProfileLoopsBytes | null): void {
   setProfileLoopsBytes(typeof loops === 'function' ? loops : null)
 }
 
+/** The trim cut query rides the same instance; the drive's `at` sugar reads it. */
+function adoptSketchCuts(cuts: SketchCutsBytes | null | undefined): void {
+  setSketchCutsBytes(typeof cuts === 'function' ? cuts : null)
+}
+
 export function loadSolver(): SolveBytes | null {
   const solve = loadPkgNodeExport<SolveBytes>('solve_sketch_bytes')
   if (typeof solve !== 'function') return null
   // The node package is required once and cached, so this second named read is
   // the same wasm instance, not a second instantiation.
   adoptProfileLoops(loadPkgNodeExport<ProfileLoopsBytes>('profile_loops_bytes'))
+  adoptSketchCuts(loadPkgNodeExport<SketchCutsBytes>('sketch_cuts_bytes'))
   return solve
 }
 
@@ -57,6 +64,7 @@ export function loadSolverFresh(): SketchSolverBundle | null {
   const topology = mod.detect_topology_bytes
   const profileLoops = mod.profile_loops_bytes
   adoptProfileLoops(typeof profileLoops === 'function' ? profileLoops : null)
+  adoptSketchCuts(mod.sketch_cuts_bytes)
   return {
     solve,
     topology: typeof topology === 'function' ? topology : null,

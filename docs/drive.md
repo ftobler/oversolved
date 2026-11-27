@@ -1146,6 +1146,15 @@ banner on stdout, so a client config must use the direct node invocation.
   whole-entity fixed, line equal_length or midpoint on the entity is refused
   by constraint id, and an
   ellipse, fit spline or point by name;
+  `trim_entity` removes the piece of one curve between the two nearest cuts
+  (every other curve, construction and projected included, the curve's own
+  crossing and points on it); a step may send `at: [x, y]` and the drive runs
+  the cut query on the settled sketch and stores the explicit `from`/`to`
+  cuts (`{ at, by }` or null for an open end, a circle CCW and needing both),
+  so a journal never needs WASM; with no cut the whole entity is deleted;
+  each new end gets a coincident to its cutter, a middle trim ties the new
+  piece to the kept carrier (colinear, or concentric plus equal radius), and
+  the step note names every constraint the trim removed;
   `apply_offset` takes `sourceIds` and a signed `distance` and clones each
   source; a connected chain (coincident or coordinate-joined) is refitted corner
   to corner, every rebuilt joint carrying a coincident on the two copy vertices,

@@ -18,6 +18,7 @@ import { runScript, type ScriptFailure, type ScriptRunOutcome, type ScriptStep }
 import { validateMutation } from './mutationCatalog'
 import { instanceSketchAliasNote, patternAliasNote } from './patternAlias'
 import { throughAllDistanceNote } from './throughAllNote'
+import { expandTrimSugar, trimStepNote } from './trimSugar'
 import type { JournalEntry, ReproPayload } from './journal'
 
 // The registry failures plus the bridge's own guard for an executor that
@@ -275,7 +276,13 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
   const executeMutation = (raw: unknown): DriveExecuteResult => {
     // Both external surfaces validate at the same boundary, so the bridge and
     // the headless runner refuse an untyped mutation identically.
-    const validated = validateMutation(raw, { doc: deps.doc?.() ?? null })
+    // A trim's `at` sugar expands first, as on the headless runner. The bridge
+    // has no solve reply to hand, so the cut query reads the stored `initial`
+    // (the last solve's write-back).
+    const before = deps.doc?.() ?? null
+    const expanded = expandTrimSugar(raw, before, () => null)
+    if (!expanded.ok) return { ok: false, code: expanded.code, message: expanded.message }
+    const validated = validateMutation(expanded.mutation, { doc: before })
     if (!validated.ok) {
       return { ok: false, code: validated.error.code, message: validated.error.message }
     }
@@ -291,6 +298,7 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
       const alias = result.ok
         ? patternAliasNote(validated.mutation) ?? instanceSketchAliasNote(validated.mutation)
           ?? throughAllDistanceNote(validated.mutation, doc)
+          ?? trimStepNote(validated.mutation, before, doc)
         : null
       const reply = result.ok && result.noOp !== true
         ? importLayerReply(validated.mutation, doc)

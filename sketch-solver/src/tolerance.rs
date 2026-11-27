@@ -110,7 +110,7 @@
 // budgets) live in `geom-core` with the geometry that applies them; this crate
 // re-exports them so the dcel and its tests keep their historical paths. The
 // absolute rungs stay here or beside their users.
-pub use geom_core::tolerance::{resolution, tangent_collapse_tol, tangent_gap_tol};
+pub use geom_core::tolerance::{resolution, tangent_gap_tol};
 
 // ─── The solve's verdict ───
 

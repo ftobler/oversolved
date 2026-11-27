@@ -17,7 +17,7 @@
 // mutations the app itself produced, and refusing a historical value would make
 // an old journal unreplayable.
 
-import type { EntityKind, FeatureKind, FilletCorner, Mutation, PartDoc, PatternKind, Point, SketchPatternMode } from '@/types/cad'
+import type { EntityKind, FeatureKind, FilletCorner, Mutation, PartDoc, PatternKind, Point, SketchPatternMode, TrimCut } from '@/types/cad'
 import { patternSubOf } from '@/types/cad'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { CONSTRAINT_BY_KIND, isDrivableConstraintKind } from '@/registry/constraintRegistry'
@@ -25,6 +25,7 @@ import { BUILTIN_PLANES, resolveBarePlaneId } from '@/kernel/solverConstants'
 import { mirrorAxisFromLineParams, mirrorsToItself } from '@/utils/geometry/mirrorSketch'
 import { planFilletCorners } from '@/utils/yamlMutations/sketchFillet'
 import { planSplitEntity } from '@/utils/yamlMutations/sketchSplit'
+import { planTrimEntity } from '@/utils/yamlMutations/sketchTrim'
 import { planPatternEntities, type PatternEntitiesStep } from '@/utils/yamlMutations/sketchPattern'
 import { validateClip } from '@/utils/clipboard/sketchClipboard'
 import { instanceTransforms } from '@/utils/geometry/sketchPattern'
@@ -1265,6 +1266,45 @@ function filletCorners(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const plan = planFilletCorners(sketch, raw.radius as number, corners)
   if ('reason' in plan) {
     const message = `fillet_corners: ${plan.reason}`
+    return plan.code === 'unknown-target' ? unknownTarget(message) : invalid(message)
+  }
+  return null
+}
+
+// trim_entity: each cut's shape here, then the applier's own plan (kind,
+// ownership, stale cut, order, cutter ids), so the boundary and the applier
+// refuse with the same words. The `at` sugar was expanded before this runs.
+function trimCutProblem(value: unknown, label: string): string | null {
+  if (value === null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return `${label} must be { at: [x, y], by: <cutter id> | null } or null, got ${json(value)}`
+  }
+  const cut = value as { at?: unknown; by?: unknown }
+  const extra = Object.keys(cut).filter(key => key !== 'at' && key !== 'by')
+  if (extra.length > 0) return `${label} has no field "${extra[0]}"; a cut is { at, by }`
+  const point = finitePointProblem(cut.at, `${label}.at`)
+  if (point !== null) return point
+  if (cut.by !== null && (typeof cut.by !== 'string' || cut.by.length === 0)) {
+    return `${label}.by must be a cutter entity id or null, got ${json(cut.by)}`
+  }
+  return null
+}
+
+function trimEntity(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (typeof raw.entityId !== 'string' || raw.entityId.length === 0) {
+    return invalid(`entityId must be a non-empty entity id, got ${json(raw.entityId)}`)
+  }
+  for (const name of ['from', 'to'] as const) {
+    const problem = trimCutProblem(raw[name], name)
+    if (problem !== null) return invalid(problem)
+  }
+  const featureId = raw.featureId
+  if (ctx.doc === null || typeof featureId !== 'string') return null
+  const sketch = sketchOf(ctx.doc, featureId)
+  if (sketch === undefined) return unknownTarget('trim_entity names no sketch feature in this document')
+  const plan = planTrimEntity(sketch, raw.entityId, raw.from as TrimCut | null, raw.to as TrimCut | null)
+  if ('reason' in plan) {
+    const message = `trim_entity: ${plan.reason}`
     return plan.code === 'unknown-target' ? unknownTarget(message) : invalid(message)
   }
   return null
@@ -2889,6 +2929,7 @@ export const MUTATION_VALUE_RULES = {
   mirror_entities: mirrorEntities,
   fillet_corners: filletCorners,
   split_entity: splitEntity,
+  trim_entity: trimEntity,
   pattern_entities: patternEntities,
   paste_sketch_entities: pasteSketchEntities,
   toggle_construction: toggleConstructionRule,

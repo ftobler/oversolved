@@ -55,3 +55,11 @@ pub fn detect_topology_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
     // necessarily about the buffer the host sent.
     crate::api::detect_topology_bytes_guarded(input).map_err(|e| JsError::new(&e))
 }
+
+/// The trim cut query: where the rest of a sketch cuts one entity, JSON in and
+/// out with a version both sides check. See `sketch_cuts`. The main thread
+/// calls it on hover, so it lives in the same package as the drag solver.
+#[wasm_bindgen]
+pub fn sketch_cuts_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::api::sketch_cuts_bytes_guarded(input).map_err(|e| JsError::new(&e))
+}

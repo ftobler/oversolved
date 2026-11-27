@@ -94,13 +94,19 @@ export function planSplitEntity(
  * Write a piece-rewrite plan: the id-keeping piece takes over the entity, every
  * other kept piece is minted right after it, then the constraint removals,
  * in-place rewrites and the authored ties. Shared with trim, which plans the
- * same shape with a dropped piece.
+ * same shape with a dropped piece. Returns the entity id each piece got (null
+ * for a dropped piece), in plan order, or null when nothing was written.
  */
-export function applyPieceRewrite(doc: PartDoc, featureId: string, plan: Exclude<PieceRewritePlan, { reason: string }>, label: string): void {
+export function applyPieceRewrite(
+  doc: PartDoc,
+  featureId: string,
+  plan: Exclude<PieceRewritePlan, { reason: string }>,
+  label: string,
+): Array<string | null> | null {
   const writable = resolveSketch(doc, featureId, 'entities', 'initial', 'constraints')
-  if (writable === undefined) return
+  if (writable === undefined) return null
   const index = writable.entities.findIndex(e => e.id === plan.entityId)
-  if (index < 0) return
+  if (index < 0) return null
   const original = writable.entities[index]
   const construction = original.construction === true
 
@@ -155,6 +161,7 @@ export function applyPieceRewrite(doc: PartDoc, featureId: string, plan: Exclude
       throw new MutationRefusal(`${label}: the ${add.kind} tie between the pieces was ${outcome}; the step was not applied`)
     }
   }
+  return ids
 }
 
 /** split_entity: one mutation, one undo entry, whatever the point count. */

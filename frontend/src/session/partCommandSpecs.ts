@@ -344,6 +344,8 @@ const dimensionToolSpec = toolSpec('set_tool_dimension', 'Dimension tool', 'dime
 // Split is a selection tool with no ENTITIES entry: it cuts the curve it is
 // clicked on rather than drawing one.
 const splitToolSpec = toolSpec('set_tool_split', 'Split tool', 'split')
+// Trim is the same kind of selection tool: it removes the piece it is clicked on.
+const trimToolSpec = toolSpec('set_tool_trim', 'Trim tool', 'trim')
 
 const toggleConstructionSpec: PartCommandSpec = {
   id: 'toggle_construction',
@@ -650,6 +652,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   ngonToolSpec,
   dimensionToolSpec,
   splitToolSpec,
+  trimToolSpec,
   toggleConstructionSpec,
   freezeProjectionSpec,
   ...constraintSpecs,

@@ -128,6 +128,7 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
       />
 
       <ToolItem def={TOOL_DEFS.split} />
+      <ToolItem def={TOOL_DEFS.trim} />
 
       <ToolbarButton
         title={patternKey ? `Pattern entities along X (${patternKey})` : 'Pattern entities along X'}

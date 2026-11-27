@@ -47,8 +47,9 @@ import { solveTopology, reconcileMaterializedContacts, stampAreaBuildability, ty
 import { declaredContacts } from './shared/declaredContacts'
 import { frameToPlaneTransform, projectWorldToFrame, type Frame3D } from '../types3d'
 import { resolveSketchPlane, enrichSketchEntity } from './postRegister'
-import { loadProfileLoopsWasm, loadSolverWasm, loadTopologyWasm, resetSolverWasm } from '@/wasm-kernel/solverWasm'
+import { loadProfileLoopsWasm, loadSketchCutsWasm, loadSolverWasm, loadTopologyWasm, resetSolverWasm } from '@/wasm-kernel/solverWasm'
 import { setProfileLoopsBytes } from '@/wasm-kernel/profileLoops'
+import { setSketchCutsBytes } from '@/wasm-kernel/sketchCuts'
 import { isKernelTrap, swallowUnlessTrap } from '../errors'
 import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
@@ -57,7 +58,7 @@ import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
 import type { SolveBytes } from '@/wasm-kernel/codec'
-import type { ProfileLoopsBytes, SketchSolverBundle } from '@/wasm-kernel/wasmTypes'
+import type { ProfileLoopsBytes, SketchCutsBytes, SketchSolverBundle } from '@/wasm-kernel/wasmTypes'
 
 type Dict = Record<string, unknown>
 
@@ -163,16 +164,27 @@ const solverCell = memoizedLoad(async (): Promise<SolveBytes | null> => {
     swallowUnlessTrap(e)
     loopsLoad = Promise.resolve(null)
   }
-  const [bytes, topo, loops] = await Promise.all([
+  // The trim cut query rides it too. The main thread loads this cell for the
+  // drag solver, which is where the trim tool's hover needs the query.
+  let cutsLoad: Promise<SketchCutsBytes | null>
+  try {
+    cutsLoad = loadSketchCutsWasm?.() ?? Promise.resolve(null)
+  } catch (e) {
+    swallowUnlessTrap(e)
+    cutsLoad = Promise.resolve(null)
+  }
+  const [bytes, topo, loops, cuts] = await Promise.all([
     loadSolverWasm(),
     topoLoad.catch(() => null),
     loopsLoad.catch(() => null),
+    cutsLoad.catch(() => null),
   ])
   if (topo) topologyBytes = topo
   // Only install a facade the loader actually produced: a test mock (or a
   // build that predates the export) must not clobber one an injected host
   // already wired, exactly like the topology line above.
   if (loops) setProfileLoopsBytes(loops)
+  if (cuts) setSketchCutsBytes(cuts)
   solverBytes = bytes
   return bytes
 })
@@ -308,6 +320,9 @@ export function resetSketchSolverAfterTrap(): boolean {
   solverBytes = null
   topologyBytes = null
   setProfileLoopsBytes(null)
+  // The cut query shares the trapped heap; a loader below (or the next browser
+  // load) installs the fresh instance's export.
+  setSketchCutsBytes(null)
   solverCell.reset()
   if (solverLoader !== null) {
     try {

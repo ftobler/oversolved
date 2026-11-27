@@ -107,6 +107,14 @@ const SPLIT_PICK: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
   picksInactiveSketches: false,
 }
+// Trim tool: aims at the edited sketch's curves; the cuts come from the cut
+// query, not a snap, but the same layers keep the hover on what a draw tool
+// sees. It gathers its own target and stays armed, so the user removes piece
+// after piece.
+const TRIM_PICK: ToolPickConfig = {
+  allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
+  picksInactiveSketches: false,
+}
 const PROJECT_PICK: ToolPickConfig = {
   allowedLayers: allExcept(PROJECT_EXCLUDED), clearsSelectionOnEnter: false, staysArmedAfterCommit: true,
   picksInactiveSketches: true,
@@ -124,6 +132,7 @@ export const TOOL_PICK_CONFIG: Record<NonNullable<ActiveTool>, ToolPickConfig> =
   dimension: DIMENSION_PICK,
   project: PROJECT_PICK,
   split: SPLIT_PICK,
+  trim: TRIM_PICK,
   offset: FULL_PICK,
   line: SKETCH_DRAW,
   rect: SKETCH_DRAW,

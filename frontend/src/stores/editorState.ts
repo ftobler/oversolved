@@ -234,6 +234,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
   dimensionCursorWorld: null,
   splitPreview: null,
   splitPending: null,
+  trimPreview: null,
   modeStack: [],
   activePickField: null,
   chipOwnedSelection: new Set(),
@@ -492,6 +493,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       updates.dimensionCursorWorld = null
       updates.splitPreview = null
       updates.splitPending = null
+      updates.trimPreview = null
       // Leaving project unregisters the inactive sketches it made pickable, so
       // the hover it left on one has no rendered target any more. Clear the whole
       // hover bundle, vertex and face fields included: a hovered endpoint is the
@@ -1131,6 +1133,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
   setDimensionCursorWorld: (p) => set({ dimensionCursorWorld: p }),
   setSplitPreview: (preview) => set({ splitPreview: preview }),
   setSplitPending: (pending) => set({ splitPending: pending }),
+  setTrimPreview: (preview) => set({ trimPreview: preview }),
 
   finalizeDimensionPlacement: (clientPos) => {
     const { activeFeatureId, dimensionCursorWorld, activeOriginLocal } = get()
@@ -1516,6 +1519,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       dimensionCursorWorld: null,
       splitPreview: null,
       splitPending: null,
+      trimPreview: null,
       pendingBrepProjectionIds: [],
       pendingPlacementConstraintId: null,
       // Derived from the open document, so it belongs to the wipe for the same

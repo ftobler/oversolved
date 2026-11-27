@@ -303,6 +303,29 @@ def toolbar_split(ctx):
     ctx.fill()
 
 
+@icon("frontend/src/assets/icons/toolbar-trim.svg")
+def toolbar_trim(ctx):
+    # A horizontal line crossed by two verticals; the piece between them is the
+    # one the tool removes, so it is drawn dashed.
+    ctx.move_to(0.32, 0.18)
+    ctx.line_to(0.32, 0.82)
+    ctx.move_to(0.68, 0.18)
+    ctx.line_to(0.68, 0.82)
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.1, 0.5)
+    ctx.line_to(0.32, 0.5)
+    ctx.move_to(0.68, 0.5)
+    ctx.line_to(0.9, 0.5)
+    stroke(ctx, 2)
+
+    ctx.set_dash([px(2), px(1.5)])
+    ctx.move_to(0.36, 0.5)
+    ctx.line_to(0.64, 0.5)
+    stroke(ctx, 1.5)
+    ctx.set_dash([])
+
+
 @icon("frontend/src/assets/icons/toolbar-import-dxf.svg")
 def toolbar_import_dxf(ctx):
     """Import DXF: a picture, a framed image with mountains and a sun."""
