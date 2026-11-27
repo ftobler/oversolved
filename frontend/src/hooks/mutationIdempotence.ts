@@ -147,6 +147,9 @@ export const IDEMPOTENT_MUTATION = {
   // split_entity mints a piece every dispatch; the same point a second time
   // splits the first piece again elsewhere or is refused as an end point.
   split_entity: false,
+  // trim_entity removes a piece; the same cuts a second time name an end of
+  // what is left and are refused, so a repeat is never the same document.
+  trim_entity: false,
   // pattern_entities mints a fresh block of copies every dispatch.
   pattern_entities: false,
   // paste_sketch_entities mints fresh entity and constraint ids every dispatch.

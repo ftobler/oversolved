@@ -3,6 +3,7 @@ import { createDrawingTool } from '@/tools/DrawingTool'
 import { createDimensionTool } from '@/tools/DimensionTool'
 import { createDragTool } from '@/tools/DragTool'
 import { createSplitTool } from '@/tools/SplitTool'
+import { createTrimTool } from '@/tools/TrimTool'
 import { ENTITIES } from '@/registry/entityRegistry'
 
 export function initializeTools(): void {
@@ -28,6 +29,7 @@ export function initializeTools(): void {
   toolRegistry.register(createDimensionTool())
   toolRegistry.register(createDragTool())
   toolRegistry.register(createSplitTool())
+  toolRegistry.register(createTrimTool())
 
   // Unconditional: a dangling union member must fail everywhere (test, build,
   // prod startup), not just under dev. initializeTools runs at app startup and

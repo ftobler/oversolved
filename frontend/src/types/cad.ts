@@ -14,7 +14,7 @@ export type NumberOrExpr = number | string
 // activeTool === null (the dispatchSketchClick fallback), so the union is
 // exactly the registry key type minus null (see toolRegistry.ts ToolId).
 // mirror/offset are forward-compat placeholders with no registered tool.
-export type ActiveTool = 'dimension' | 'line' | 'rect' | 'center_rect' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'fit_spline' | 'point' | 'ngon' | 'project' | 'drag' | 'split' | 'mirror' | 'offset' | null
+export type ActiveTool = 'dimension' | 'line' | 'rect' | 'center_rect' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'fit_spline' | 'point' | 'ngon' | 'project' | 'drag' | 'split' | 'trim' | 'mirror' | 'offset' | null
 
 // Which geometric space the current selection lives in.
 export type SelectionDomain = 'sketch_2d' | 'body_3d' | 'plane_3d' | 'mixed'
@@ -1567,6 +1567,15 @@ export type FilletCorner = {
   side?: 'convex' | 'concave'
 }
 
+/** One bound of a `trim_entity` piece: the sketch-plane point where another
+ *  curve cuts the entity, and that cutter's bare entity id (null for the
+ *  entity's own crossing, a figure-eight spline). The new end lands on the
+ *  cutter, so the id is what the authored coincident names. */
+export type TrimCut = {
+  at: Point
+  by: string | null
+}
+
 /** The instance generator of `pattern_entities`. One flat bag rather than a
  *  per-mode union because the mutation catalog pairs one row with each
  *  Mutation member; which fields a mode reads is SKETCH_PATTERN_MODE_FIELDS in
@@ -1686,6 +1695,10 @@ export type Mutation =
   // Cut one curve at sketch-plane points into entities meeting there; the
   // points are stored explicitly so replay never needs a pick or WASM.
   | { type: 'split_entity'; featureId: string; entityId: string; at: Point[] }
+  // Remove the piece of one curve between two cuts. The cuts are baked at pick
+  // time (the cut query runs in WASM), so replay needs neither: a null end is
+  // the open curve's own end, and both null delete the whole entity.
+  | { type: 'trim_entity'; featureId: string; entityId: string; from: TrimCut | null; to: TrimCut | null }
   | {
       type: 'pattern_entities'; featureId: string; sourceIds: string[]; mode: SketchPatternMode
       count?: number; count2?: number; pitch?: number; pitch2?: number; direction?: Point; direction2?: Point

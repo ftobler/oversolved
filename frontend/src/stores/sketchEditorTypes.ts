@@ -8,6 +8,7 @@ import type { SnapKind, DimensionPick } from '@/registry'
 import type { SnapTarget } from '@/utils/geometry/snapDetection'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 import type { SplitPending, SplitPreview } from '@/tools/SplitTool'
+import type { TrimPreview } from '@/tools/TrimTool'
 
 // A selected sketch vertex's fillet partner, published by Geometry3D next to
 // entityKindMap. The map and its verdict live with the corner math so the gate,
@@ -356,6 +357,10 @@ export interface SketchEditorState {
   splitPreview: SplitPreview | null
   // A circle's first split point, held until the second click.
   splitPending: SplitPending | null
+  // The trim tool's aim: the piece under the cursor and its bounding cuts,
+  // resolved by its preview from the hover and read by its click
+  // (tools/TrimTool.ts). Transient, no undo.
+  trimPreview: TrimPreview | null
   activePickField: ActivePickField | null
   chipOwnedSelection: Set<string>
   syncChipSelection: (values: string[]) => void
@@ -393,6 +398,7 @@ export interface SketchEditorState {
   setDimensionCursorWorld: (p: [number, number] | null) => void
   setSplitPreview: (preview: SplitPreview | null) => void
   setSplitPending: (pending: SplitPending | null) => void
+  setTrimPreview: (preview: TrimPreview | null) => void
   finalizeDimensionPlacement: (clientPos: [number, number]) => void
   setActivePickField: (field: ActivePickField | null) => void
 }

@@ -368,6 +368,10 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
     makeDoc: sketchDoc,
     mutation: { type: 'split_entity', featureId: 'sk1', entityId: 'l1', at: [[4, 0]] },
   },
+  trim_entity: {
+    makeDoc: sketchDoc,
+    mutation: { type: 'trim_entity', featureId: 'sk1', entityId: 'l1', from: { at: [4, 0], by: null }, to: null },
+  },
   pattern_entities: {
     makeDoc: sketchDoc,
     mutation: { type: 'pattern_entities', featureId: 'sk1', sourceIds: ['l1', 'l2'], mode: 'linear', count: 2, pitch: 20 },

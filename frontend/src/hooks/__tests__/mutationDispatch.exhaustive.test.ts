@@ -28,6 +28,7 @@ const ALL_MUTATION_TYPES = [
   'mirror_entities',
   'fillet_corners',
   'split_entity',
+  'trim_entity',
   'pattern_entities',
   'paste_sketch_entities',
   'toggle_construction',

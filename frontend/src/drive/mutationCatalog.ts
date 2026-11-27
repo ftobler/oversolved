@@ -90,6 +90,8 @@ const optPoint = (note?: string) => ({ type: 'point', required: false, ...(note 
 const arr = (note?: string) => ({ type: 'array', required: true, ...(note !== undefined && { note }) } as const)
 const optArr = (note?: string) => ({ type: 'array', required: false, ...(note !== undefined && { note }) } as const)
 const obj = (note?: string) => ({ type: 'object', required: true, ...(note !== undefined && { note }) } as const)
+const nullableObj = (note?: string) =>
+  ({ type: 'object', required: true, nullable: true, ...(note !== undefined && { note }) } as const)
 const shapedObj = (shape: JsonSchema, note?: string) =>
   ({ type: 'object', required: false, shape, ...(note !== undefined && { note }) } as const)
 const query = (note: string) => ({ type: 'query', required: true, note } as const)
@@ -819,6 +821,27 @@ const SPLIT_ENTITY_NOTE =
   'constraint id: a group or projection holding the entity, a fixed on the whole entity, an equal_length on a line ' +
   '(on an arc or circle it is an equal radius and stays), a midpoint on it, an n-gon member, and a ref to a spline handle. An ellipse, fit spline or point cannot be ' +
   'split. Example: { "type": "split_entity", "featureId": "sk", "entityId": "l1", "at": [[40, 0]] }.'
+
+// The trim's stored-cut and constraint contract; the rules are pinned in
+// yamlMutations/sketchTrim.ts and yamlMutations.trimEntity.test.ts.
+const TRIM_ENTITY_NOTE =
+  'Removes the piece of one curve between two cuts. The boundaries are every other curve of the sketch ' +
+  '(construction and projected geometry included), the curve\'s own crossing and points lying on it. ' +
+  'Two forms: send `{ "type": "trim_entity", "featureId": "sk", "entityId": "l1", "at": [5, 0] }` and the ' +
+  'drive runs the cut query and stores the piece under that point; or send the stored form with `from` and ' +
+  '`to`, each `{ "at": [x, y], "by": <cutter id or null> }` or null, in the entity\'s parameter order (a circle ' +
+  'CCW from `from` to `to`, and it needs both). A null end is the open curve\'s own end; both null delete the ' +
+  'entity with the usual cascade, as does an `at` on a curve nothing cuts. A middle trim keeps the id on the ' +
+  'first piece and mints the last; the pieces no longer meet, so the new one is tied only to the kept carrier ' +
+  '(colinear for a line, concentric plus equal radius for an arc), and every carrier relation stays on the ' +
+  'id-keeping piece. Each new end gets a coincident to its cutter (vertex to vertex at a cutter\'s end, else ' +
+  'point on curve); a stored cut with a null `by` (a spline\'s own crossing) leaves its end free, and the `at` ' +
+  'form refuses a piece bounded by such a crossing. A `length` becomes the end-to-end `point_distance` on a ' +
+  'middle trim and is removed on an end trim; a constraint on the removed piece, a midpoint and a line ' +
+  'equal_length go too, and the step note names every removed constraint id. A circle trimmed at two cuts ' +
+  'becomes one arc with the same id. Refused: a group, projection or whole-entity fixed holding the entity, ' +
+  'an n-gon member, a ref to a spline handle, an ellipse or fit spline at a cut, a point, and a stored cut ' +
+  'that no longer lies on the entity.'
 
 // The fillet's authored-arc contract is what an author cannot infer from the
 // mutation shape; the rules are pinned in yamlMutations/sketchFillet.ts and its
@@ -1621,6 +1644,16 @@ export const MUTATION_CATALOG = {
       featureId: str(),
       entityId: str('Bare id of the line, arc, circle or cubic spline to split.'),
       at: arr('Non-empty list of [x, y] sketch-plane points, each within 0.001 of the curve, inside its span, off its ends and distinct; a circle needs at least two.'),
+    },
+  },
+  trim_entity: {
+    summary: 'Remove the piece of one sketch curve between the two nearest cuts (or the whole curve when nothing cuts it).',
+    note: TRIM_ENTITY_NOTE,
+    fields: {
+      featureId: str(),
+      entityId: str('Bare id of the curve to trim.'),
+      from: nullableObj('{ at: [x, y], by: cutter id | null } where the removed piece starts, or null for the curve\'s start.'),
+      to: nullableObj('{ at: [x, y], by: cutter id | null } where the removed piece ends, or null for the curve\'s end.'),
     },
   },
   pattern_entities: {
@@ -2487,6 +2520,7 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   mirror_entities: 'sketch',
   fillet_corners: 'sketch',
   split_entity: 'sketch',
+  trim_entity: 'sketch',
   pattern_entities: 'sketch',
   paste_sketch_entities: 'sketch',
   toggle_construction: 'sketch',

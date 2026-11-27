@@ -46,6 +46,7 @@ import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { authoredHashOf } from '@/drive/docHash'
 import { seededIdSource, stepSeedFor } from '@/drive/seededIds'
 import { resolveSelectionAids, usesSelectionAid } from '@/drive/selectionAids'
+import { expandTrimSugar, solvedSketchOf, trimStepNote } from '@/drive/trimSugar'
 import { usesSettledSketchGeometry } from '@/drive/solveDependencies'
 import { DxfImportError, dxfImportReply, parseDxfProfile, type DxfImportReply, type DxfProfile } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
@@ -538,7 +539,15 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
             }
             parts = responseBox.current?.bodies as Record<string, PartResult> | undefined
           }
-          const resolved = resolveSelectionAids(step.mutation, parts ?? null)
+          const aided = resolveSelectionAids(step.mutation, parts ?? null)
+          if (!aided.ok) return { ok: false, code: aided.code, message: aided.message }
+          // A trim's `at` sugar runs the cut query on the settled sketch and
+          // stores the explicit cuts, so the journal never needs WASM.
+          const resolved = expandTrimSugar(
+            aided.mutation,
+            docBox.current,
+            featureId => responseBox.current?.result?.[featureId] as Parameters<typeof solvedSketchOf>[1],
+          )
           if (!resolved.ok) return { ok: false, code: resolved.code, message: resolved.message }
           // The script carries untyped JSON; validate before the cast so a typo
           // is a named step failure and the doc stays as it was. The live doc lets
@@ -564,6 +573,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           const dependents = mutation.type === 'delete' && docBox.current !== null
             ? projectionDependentsReport(docBox.current, mutation.targets)
             : null
+          const beforeApply = docBox.current
           let applied
           try {
             applied = session.execute(mutation)
@@ -597,6 +607,11 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           if (dependents !== null && applied.ok) {
             noteParts.push(dependents.text)
             for (const id of dependents.ids) if (!noteIds.includes(id)) noteIds.push(id)
+          }
+          const trimmed = applied.ok ? trimStepNote(mutation, beforeApply, docBox.current) : null
+          if (trimmed !== null && 'featureId' in mutation) {
+            noteParts.push(trimmed)
+            if (!noteIds.includes(mutation.featureId)) noteIds.push(mutation.featureId)
           }
           const noted = noteParts.length > 0
             ? { ...applied, note: noteParts.join(' '), noteIds }

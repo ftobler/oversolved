@@ -262,6 +262,8 @@ const COMPACT_CREATED_TYPES = new Set<Mutation['type']>([
   'mirror_entities', 'pattern_entities', 'paste_sketch_entities', 'fillet_corners',
   // A split names its new pieces and counts the joint ties it authored.
   'split_entity',
+  // A trim names the piece a middle cut mints and counts the ties to cutters.
+  'trim_entity',
 ])
 
 function contentIds(doc: PartDoc): Set<string> {

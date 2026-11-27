@@ -14,7 +14,7 @@
  * every curve the user sees.
  */
 
-import type { Entity, Point, Sketch } from '@/types/cad'
+import type { Entity, EntityKind, Point, Sketch } from '@/types/cad'
 import { getEntityKind } from '@/types/cad'
 import { ORIGIN_ID } from './lowerSketch'
 import type { SketchCutsBytes } from './wasmTypes'
@@ -48,9 +48,12 @@ export function sketchCutsAvailable(): boolean {
   return installed !== null
 }
 
+/** A curve record on the wire: its kind tag plus that kind's fields. */
+export type WireCurve = { kind: EntityKind } & { [field: string]: unknown }
+
 /** One render entity in the wire shape (the topology payload's field names,
  *  every record `kind`-tagged). */
-export function cutCurveOf(entity: Entity): Record<string, unknown> {
+export function cutCurveOf(entity: Entity): WireCurve {
   const kind = getEntityKind(entity)
   switch (kind) {
     case 'line': {

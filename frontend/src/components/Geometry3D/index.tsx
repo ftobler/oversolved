@@ -23,6 +23,7 @@ import { DragPlane, DragSnapIndicator } from '@/components/Geometry3D/Dragging'
 // Inferred contact points: tangencies + curve-curve intersections (lazy inferred materialization)
 import { InferredContactMarkers } from '@/components/Geometry3D/InferredContactMarkers'
 import { SplitMarker } from '@/components/Geometry3D/SplitMarker'
+import { TrimPreview } from '@/components/Geometry3D/TrimPreview'
 import { inferredContactCandidates } from '@/utils/geometry/snapDetection'
 import { buildFilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -403,6 +404,7 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
       {isEditing && <DragSnapIndicator />}
       <DrawPreview featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} otherSketches={otherSketches} />
       {isEditing && <SplitMarker featureId={featureId} activeFeatureId={activeFeatureId} feature={featureDef} inferredCandidates={inferredCandidates} />}
+      {isEditing && !stale && <TrimPreview featureId={featureId} activeFeatureId={activeFeatureId} feature={featureDef} solved={solved} />}
       <DrawPlane featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} sketchGroupRef={groupRef} otherSketches={otherSketches} />
       {isEditing && <DimensionPreview featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} planeTransform={resolvedPlaneTransform} />}
     </group>

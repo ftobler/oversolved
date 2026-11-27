@@ -459,6 +459,14 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "set_tool_trim",
+      "label": "Trim tool",
+      "params": [],
+      "shortcut": "x",
+      "undoable": false,
+    },
+    {
+      "enabled": true,
       "id": "toggle_construction",
       "label": "Toggle construction",
       "params": [],
