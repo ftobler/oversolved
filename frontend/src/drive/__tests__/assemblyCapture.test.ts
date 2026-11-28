@@ -4,8 +4,10 @@
 // patch rules (drive/assemblyCapture.ts), the drive's freeze into the document
 // with the step report that names it, and -- with the real Rust mate solver but
 // no OCC -- that the captured orientation is exactly what the solve holds. The
-// editor's pick-time capture is pinned in utils/__tests__/mateCapture.test.ts;
-// this file is its headless twin.
+// captured orientation is exactly what the solve holds. The full capture helper
+// is pinned in utils/__tests__/mateCapture.test.ts (the editor's pick uses its
+// flip-only half, then snaps: utils/__tests__/mateSnap.test.ts); this file is
+// the headless twin.
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import type { AssemblyDoc, PartDoc, Transform3D } from '@/types/cad'

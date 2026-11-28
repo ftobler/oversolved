@@ -8,6 +8,7 @@
 // Hamilton product, so `quatMultiply(a, b)` applies b first, then a.
 
 import type { Transform3D } from '@/types/cad'
+import { cross, dot } from '@/utils/vec3'
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]  // qx, qy, qz, qw
@@ -43,6 +44,35 @@ export function quatFromAxisAngle(axis: Vec3, angle: number): Quat {
   const half = angle / 2
   const s = Math.sin(half) / n
   return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)]
+}
+
+/**
+ * The smallest rotation taking direction `from` onto `to`, as a world-space
+ * rotation to pre-multiply. Opposite directions have no unique smallest
+ * rotation, so the half turn turns about a deterministic perpendicular (the
+ * world axis the source is least aligned with): two callers that place the same
+ * pair from the same data must not pick different sides.
+ */
+export function quatBetweenDirections(from: Vec3, to: Vec3): Quat {
+  const a = unitDirection(from)
+  const b = unitDirection(to)
+  const d = dot(a, b)
+  if (d > 1 - 1e-12) return [0, 0, 0, 1]
+  if (d < -1 + 1e-12) {
+    const e: Vec3 = Math.abs(a[0]) <= Math.abs(a[1]) && Math.abs(a[0]) <= Math.abs(a[2])
+      ? [1, 0, 0] : Math.abs(a[1]) <= Math.abs(a[2]) ? [0, 1, 0] : [0, 0, 1]
+    return quatFromAxisAngle(unitDirection(cross(a, e)), Math.PI)
+  }
+  const c = cross(a, b)
+  return quatNormalize([c[0], c[1], c[2], 1 + d])
+}
+
+/** Non-null unit vector; a degenerate direction falls back to +Z rather than
+ *  emitting NaN into a rotation. */
+function unitDirection(v: Vec3): Vec3 {
+  const n = Math.hypot(v[0], v[1], v[2])
+  if (n === 0 || !Number.isFinite(n)) return [0, 0, 1]
+  return [v[0] / n, v[1] / n, v[2] / n]
 }
 
 /**

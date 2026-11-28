@@ -2,23 +2,27 @@ import { create } from 'zustand'
 import { mergeSnapshot, pickOwnedFields } from '@/stores/storeSnapshot'
 import { assemblyHistory, setAssemblyHistoryMirror } from '@/stores/assemblyHistory'
 import type { HistoryEntry } from '@/session/History'
-import type { AssemblyDoc, PartInstance, MateFeature, MateRef, MateRefField, MateAnchorDescriptor, Transform3D, PartResult } from '@/types/cad'
+import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef, MateRef, MateRefField, MateAnchorDescriptor, Transform3D, PartResult } from '@/types/cad'
 import type { EdgeCurve } from '@/kernel/partBundle'
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { AssemblyEntityFacts } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { cycleIndex, resolveCandidates, sameCandidateSet, type EntityMateRefs } from '@/utils/anchorCandidates'
-import { hoverScopeEntity, type AnchorTable } from '@/utils/anchorGizmos'
-import { bakeSolvedTransforms, findInstance, findMate } from '@/utils/assemblyMutations'
+import { hoverScopeEntity, lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
+import { bakeSolvedTransforms, findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import { reduceEditingSubject, type EditingSubject } from '@/utils/assemblyEditingSubject'
 import type { AssemblySubject } from '@/utils/assemblySelection'
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
-import { captureMateOrientationPatch } from '@/utils/mateCapture'
+import { captureMateFlipPatch } from '@/utils/mateCapture'
+import { snapPoseForMate, type MateMover } from '@/utils/mateSnap'
 import { isMateRefEmpty } from '@/utils/mateKinds'
+import { ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
 import type { GizmoDragState } from '@/types/drag'
-import { composeTransforms, IDENTITY_TRANSFORM, transformsEqual, type Vec3 } from '@/utils/transform3d'
+import {
+  composeTransforms, IDENTITY_TRANSFORM, relativeTransform, transformsEqual, type Vec3,
+} from '@/utils/transform3d'
 
 /** The mate reference slot a pick currently writes into; null when not authoring. */
 export interface MateFieldTarget {
@@ -423,6 +427,84 @@ interface AssemblyEditorState extends AssemblyEditorData {
   deleteSubject: (subject: AssemblySubject) => void
 }
 
+/**
+ * The instance an editor pick's snap may move: the part of the slot just picked,
+ * or the sibling when that part cannot move. A `fixed` instance is an authored
+ * pin, and the assembly frame is stationary reference geometry with no instance
+ * at all, so neither is ever moved. Null when neither side can move (both fixed):
+ * the swap keeps today's unsatisfiable-solve report rather than writing a pose
+ * over a pin.
+ */
+function snapMoverFor(
+  doc: AssemblyDoc,
+  pickedField: MateRefField,
+  refA: MateRef | undefined,
+  refB: MateRef | undefined,
+): { handle: string; side: MateMover } | null {
+  const canMove = (ref: MateRef | undefined): ref is MateRef =>
+    !!ref && !isMateRefEmpty(ref) && ref.part !== ASSEMBLY_HANDLE &&
+    findInstance(doc, ref.part)?.fixed !== true
+  const picked = pickedField === 'ref_a' ? refA : refB
+  const other = pickedField === 'ref_a' ? refB : refA
+  if (canMove(picked)) return { handle: picked.part, side: pickedField === 'ref_a' ? 'a' : 'b' }
+  if (canMove(other)) return { handle: other.part, side: pickedField === 'ref_a' ? 'b' : 'a' }
+  return null
+}
+
+/** The pose write a completing pick adds to its set_mate_ref step, or undefined
+ *  when no part may move or nothing resolves. The pose targets the mate's
+ *  CURRENT params (a flip just captured, the angle/offset the mate holds), so a
+ *  re-pick re-snaps and a typed offset survives. */
+function snappedPickPose(args: {
+  doc: AssemblyDoc
+  mate: MateFeatureDef
+  patch: MateParamPatch | null
+  refA: MateRef | undefined
+  refB: MateRef | undefined
+  pickedField: MateRefField
+  anchors: Readonly<AnchorTable>
+  descriptors?: Readonly<AnchorDescriptorTable>
+  transforms: Readonly<Record<string, Transform3D>>
+}): { handle: string; transform: Transform3D } | undefined {
+  if (!args.refA || !args.refB) return undefined
+  const mover = snapMoverFor(args.doc, args.pickedField, args.refA, args.refB)
+  if (!mover) return undefined
+  const poseA = lookupAnchor(args.anchors, args.refA, args.descriptors)
+  const poseB = lookupAnchor(args.anchors, args.refB, args.descriptors)
+  if (!poseA || !poseB) return undefined
+  // The assembly frame is stationary; a part's frame is the last solve's pose,
+  // the same pose the anchor table was built from, falling back to its authored
+  // seed before the first solve touched it.
+  const poseOf = (ref: MateRef): Transform3D | undefined => (
+    ref.part === ASSEMBLY_HANDLE
+      ? IDENTITY_TRANSFORM
+      : args.transforms[ref.part] ?? findInstance(args.doc, ref.part)?.transform
+  )
+  const poses = { a: poseOf(args.refA), b: poseOf(args.refB) }
+  if (!poses.a || !poses.b) return undefined
+  const current = mover.side === 'a' ? poses.a : poses.b
+  // The flip measured by this pick is the one the mate will hold; every other
+  // param is whatever is already authored.
+  const flip = args.patch !== null && 'flip' in args.patch
+    ? args.patch.flip === true
+    : args.mate.flip === true
+  // An expression-valued angle/offset has no number to snap to yet: it reads as
+  // 0 here, and the solve re-lands the part at the value once it evaluates.
+  const transform = snapPoseForMate(
+    args.mate.kind,
+    {
+      flip,
+      offset: args.mate.offset,
+      angle: typeof args.mate.angle === 'number' ? args.mate.angle : undefined,
+    },
+    poseA,
+    poseB,
+    { a: poses.a, b: poses.b },
+    mover.side,
+  )
+  return transformsEqual(transform, current) ? undefined : { handle: mover.handle, transform }
+}
+
 export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   ...createDefaultAssemblyEditorData(),
   setSnapshot: (data) => set((prev) => {
@@ -593,27 +675,38 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // of re-aiming A. Once either slot is filled, the armed field is the one the
     // user chose and re-aim/cycle stays there.
     const advance = !!mate && isMateRefEmpty(mate[activeMateField.field]) && isMateRefEmpty(otherRef)
-    // The pick that completes (or re-aims) the pair freezes the on-screen pose
-    // into the mate's authored flip/angle and, for a fixed weld, the translation
-    // as its offset -- measured against the solved anchor table and the settled
-    // poses this scene is drawn from. Authored here, held by the solver forever:
-    // this is the WYSIWYG half of the no-seed-state contract (see
-    // utils/mateCapture.ts).
+    // The pick that completes (or re-aims) the pair measures only `flip`: which
+    // of the two alignments is nearer the pose the parts are already in. Angle
+    // and offset stay at what the mate holds (absent = 0), and the picked part is
+    // snapped to that pose in the same step below, so two free parts visibly meet
+    // instead of the solver splitting the correction between them.
     const refA = activeMateField.field === 'ref_a' ? ref : mate?.ref_a
     const refB = activeMateField.field === 'ref_b' ? ref : mate?.ref_b
     const patch = mate
-      ? captureMateOrientationPatch(
-        mate, refA, refB, get().anchors, get().anchorDescriptors, get().settledPoses(),
-      )
+      ? captureMateFlipPatch(mate, refA, refB, get().anchors, get().anchorDescriptors)
       : null
+    const snap = mate
+      ? snappedPickPose({
+        doc,
+        mate,
+        patch,
+        refA,
+        refB,
+        pickedField: activeMateField.field,
+        anchors: get().anchors,
+        descriptors: get().anchorDescriptors,
+        transforms: get().transforms,
+      })
+      : undefined
     // The one ref write the operation table owns, shared with the drive (D9):
-    // the captured orientation rides the same step, so undo reverts ref and
-    // capture together.
+    // the captured flip and the snapped pose ride the same step, so undo reverts
+    // ref, params and pose together.
     runAssemblyOperation('set_mate_ref', {
       id: activeMateField.featureId,
       field: activeMateField.field,
       ref,
       ...(patch !== null && { patch }),
+      ...(snap !== undefined && { snap }),
     }, {
       doc,
       transforms: get().settledPoses(),
@@ -623,6 +716,21 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       requestSolve: callbacks.requestSolve,
       requestSolveOrDefer: () => get().requestSolveOrDefer(),
     })
+    // The doc holds the snapped pose but the bodies are still baked at the old
+    // one, and the owe-and-defer contract keeps the re-solve until the field
+    // closes. Handing the delta to the render as a settling offset is what makes
+    // the snap visible at the pick; the solve that follows retires it.
+    if (snap) {
+      const baked = get().transforms[snap.handle]
+      if (baked) {
+        set(prev => ({
+          settlingOffsets: {
+            ...prev.settlingOffsets,
+            [snap.handle]: relativeTransform(snap.transform, baked),
+          },
+        }))
+      }
+    }
     set({ mateFieldDirty: true })
     if (advance) {
       set({ activeMateField: { featureId: activeMateField.featureId, field: otherField } })

@@ -489,7 +489,7 @@ describeReal('solveAssembly with the real mate solver', () => {
   it('locks the roll angle when a part is placed with a rotation', async () => {
     // Part A marked fixed at identity. Part B placed with a 45 deg roll about Z
     // and offset in position, and the mate authored with angle=45 -- what the
-    // editor's capture writes when the refs are picked at this pose. The fixed
+    // drive's opt-in capture writes for this pose. The fixed
     // mate must pull B to A's position while holding the AUTHORED roll: the
     // 45 degrees survives because the document says so, not because the seed
     // happened to hold it (roll is absolute since the seed-state rework).
