@@ -23,7 +23,7 @@ describe('rollback bar drag convergence', () => {
     expect(rollbackBar.classList.contains('dragging')).toBe(true)
   })
 
-  it('moves the one bar to the preview slot and drops the edge cue', () => {
+  it('moves the one bar to the preview slot', () => {
     const features = [...builtInFeatures, sketchFeature, extrudeFeature]
     setupStore(features, 6)
     renderSidebar()
@@ -37,10 +37,6 @@ describe('rollback bar drag convergence', () => {
     expect(document.querySelectorAll('.rollback-bar')).toHaveLength(1)
     expect(movedBar.classList.contains('dragging')).toBe(true)
     expect(movedBar.closest('li')?.nextElementSibling).toBe(featureRow('sk1'))
-    for (const row of document.querySelectorAll('.feature-item')) {
-      expect(row.classList.contains('drop-target-top')).toBe(false)
-      expect(row.classList.contains('drop-target-bottom')).toBe(false)
-    }
   })
 
   it('dims the rows from the preview slot on while the bar is dragged', () => {
@@ -126,25 +122,29 @@ describe('rollback bar drag convergence', () => {
     expect(screen.getByTitle('Rollback').classList.contains('dragging')).toBe(false)
   })
 
-  it('does not highlight built-in features during rollback bar drag', () => {
+  it('moves and holds no feature row during a rollback bar drag', () => {
+    // The bar's drag never reorders rows: only its own preview moves, and no
+    // row is marked as held.
     const onSetRollbackPosition = vi.fn()
     const features = [...builtInFeatures, extrudeFeature]
     setupStore(features, 1)
     renderSidebar(makeCallbacks({ onSetRollbackPosition }))
     layoutFeatureRows()
 
-    const originItem = featureRow('Origin')
+    const orderOf = () => [...document.querySelectorAll('.feature-item')]
+      .map(row => row.getAttribute('data-oversolved-handle'))
+    const order = orderOf()
 
     grabRollback(screen.getAllByTitle('Rollback')[0])
     movePointer(10)  // over Origin, which the bar may never be parked above
-    expect(originItem.classList.contains('drop-target-top')).toBe(false)
-    expect(originItem.classList.contains('drop-target-bottom')).toBe(false)
+    expect(orderOf()).toEqual(order)
+    expect(document.querySelector('.feature-item.dragging')).toBeNull()
 
     releasePointer(10)
     expect(onSetRollbackPosition).toHaveBeenCalledWith(4)  // clamped past the built-ins
   })
 
-  it('still reorders features and draws the insertion line on a feature drag', () => {
+  it('still previews and reorders on a feature drag', () => {
     const onMutation = vi.fn()
     const features = [...builtInFeatures, sketchFeature, extrudeFeature]
     setupStore(features, 6)
@@ -154,7 +154,9 @@ describe('rollback bar drag convergence', () => {
     // sk1 sits at index 4, ex1 at 5: the lower half of ex1 is slot 6.
     pressRow(featureRow('sk1'), { clientY: 180 })
     movePointer(230)
-    expect(featureRow('ex1').classList.contains('drop-target-bottom')).toBe(true)
+    // The preview order is the cue: sk1 has already moved below ex1, the last
+    // authored row in this fixture.
+    expect(featureRow('sk1').previousElementSibling).toBe(featureRow('ex1'))
     expect(document.querySelector('.features-list')?.classList.contains('features-list--dragging')).toBe(true)
     releasePointer(230)
 
@@ -174,9 +176,13 @@ describe('rollback bar drag convergence', () => {
     pressRow(featureRow('sk1'), { clientY: 180 })
     movePointer(230)
 
-    // Slot 6 is the feature's drop target, not the bar's; the bar stays at 5.
-    expect(screen.getByTitle('Rollback').closest('li')?.previousElementSibling).toBe(featureRow('sk1'))
-    expect(featureRow('ex1').classList.contains('rolled-back')).toBe(true)
+    // Slot 6 is the feature's drop target, not the bar's. The bar stays at 5 in
+    // the preview order too: it is drawn between the rows now at 4 and 5, and
+    // the shading boundary is still 5.
+    expect(screen.getByTitle('Rollback').closest('li')?.previousElementSibling).toBe(featureRow('ex1'))
+    expect(screen.getByTitle('Rollback').closest('li')?.nextElementSibling).toBe(featureRow('sk1'))
+    expect(featureRow('ex1').classList.contains('rolled-back')).toBe(false)
+    expect(featureRow('sk1').classList.contains('rolled-back')).toBe(true)
   })
 
   it('adds the no-hover class to the list only while the bar is grabbed', () => {

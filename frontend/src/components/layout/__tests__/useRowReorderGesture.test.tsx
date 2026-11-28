@@ -3,7 +3,8 @@
 // counts as a slot, which rows may be grabbed, and what a release reports.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import { previewOrder } from '@/components/layout/featureDropSlot'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import type { RowReorderDrop } from '@/components/layout/useRowReorderGesture'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
@@ -208,6 +209,19 @@ describe('useRowReorderGesture', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 
+  it('commits the slot the preview showed, not a slot re-read at the release point', () => {
+    // A pointerup can land somewhere no pointermove ever reached; committing a
+    // fresh read there would write an order the user never saw.
+    const { onDrop } = renderList()
+
+    press(row('c'), 180)
+    move(110)  // previews slot 0
+    release(190)  // never previewed; the old read would suppress this release
+
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'c', fromIndex: 2, slot: 0 })
+  })
+
   it('suppresses the click of the drag release once, and only that click', () => {
     const { onRowClick } = renderList()
 
@@ -225,5 +239,138 @@ describe('useRowReorderGesture', () => {
     release(100)
     fireEvent.click(row('a'))
     expect(onRowClick).toHaveBeenLastCalledWith('a', false)
+  })
+})
+
+// The stable-slot contract: the slot is read from the row rects frozen at
+// activation, never from the layout the preview order produces. This harness
+// renders the preview order and re-lays the rows out on every render, the way a
+// browser would, so a live read would feed the move back into its own slot.
+const previewRows = [
+  { id: 'a', height: 40 },
+  { id: 'b', height: 100 },
+  { id: 'c', height: 40 },
+]
+
+function previewRect(top: number, height: number): DOMRect {
+  return {
+    top, bottom: top + height, height, left: 0, right: 200, width: 200,
+    x: 0, y: top, toJSON: () => {},
+  } as DOMRect
+}
+
+function PreviewList({ onDrop }: { onDrop: (drop: RowReorderDrop) => void }) {
+  const listRef = useRef<HTMLUListElement>(null)
+  const gesture = useRowReorderGesture({ listRef, rowSelector: '.preview-row', onDrop })
+  const ids = previewRows.map(row => row.id)
+  const order = gesture.draggedId !== null && gesture.slot !== null
+    ? previewOrder(ids, gesture.draggedId, gesture.slot)
+    : ids
+  const byId = new Map(previewRows.map(row => [row.id, row]))
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    list.getBoundingClientRect = () => previewRect(0, 400)
+    let top = 0
+    for (const el of list.querySelectorAll<HTMLElement>('.preview-row')) {
+      const height = byId.get(el.dataset.id ?? '')?.height ?? 40
+      const at = top
+      el.getBoundingClientRect = () => previewRect(at, height)
+      top += height
+    }
+  })
+
+  return (
+    <ul ref={listRef}>
+      {order.map(id => (
+        <li
+          key={id}
+          className="preview-row"
+          data-id={id}
+          onPointerDown={e => gesture.onRowPointerDown(e, { id, index: ids.indexOf(id) })}
+        />
+      ))}
+    </ul>
+  )
+}
+
+function renderPreview() {
+  const onDrop = vi.fn()
+  const view = render(<PreviewList onDrop={onDrop} />)
+  return { onDrop, container: view.container }
+}
+
+function previewRowIds(container: HTMLElement): string[] {
+  return [...container.querySelectorAll<HTMLElement>('.preview-row')].map(el => el.dataset.id ?? '')
+}
+
+function previewPress(el: Element, clientY: number) {
+  fireEvent.pointerDown(el, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    isPrimary: true,
+    pointerId: 0,
+    clientY,
+  })
+}
+
+function previewMove(clientY: number, clientX = 0) {
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId: 0 })
+}
+
+function previewRelease(clientY: number, clientX = 0) {
+  fireEvent.pointerUp(window, { clientY, clientX, pointerId: 0 })
+}
+
+describe('useRowReorderGesture stable slot', () => {
+  // One tall row makes the live layout differ from the activation snapshot:
+  // after the move, the row under the still pointer is a different height band,
+  // so a live read reports a slot one lower than the one the user aimed at.
+  it('keeps one slot while the pointer is held still over the moved row', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress(container.querySelector('.preview-row') as Element, 10)
+    previewMove(100)  // below b's midpoint in the committed layout: slot 2
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    // The preview re-laid the rows out under the same pointer; the slot must
+    // not be re-derived from that new layout.
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    previewRelease(100)
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'a', fromIndex: 0, slot: 2 })
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('keeps an upward preview in place on a still pointer', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress([...container.querySelectorAll('.preview-row')][2], 150)  // c
+    previewMove(30)  // before b, below a's midpoint: slot 1
+    expect(previewRowIds(container)).toEqual(['a', 'c', 'b'])
+    previewMove(30)
+    expect(previewRowIds(container)).toEqual(['a', 'c', 'b'])
+
+    previewRelease(30)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'c', fromIndex: 2, slot: 1 })
+  })
+
+  it('reverts to the committed order when the pointer leaves the list', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress(container.querySelector('.preview-row') as Element, 10)
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    previewMove(100, 500)  // horizontally outside the card
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+    previewRelease(100, 500)
+    expect(onDrop).not.toHaveBeenCalled()
   })
 })

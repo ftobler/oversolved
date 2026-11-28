@@ -13,7 +13,7 @@ import { isEditableFeatureKind } from '@/components/layout/featureItemKinds'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import { RollbackSlider } from '@/components/layout/RollbackSlider'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
-import { dropCueEdges, slotAt } from '@/components/layout/featureDropSlot'
+import { previewOrder, slotAt } from '@/components/layout/featureDropSlot'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
@@ -86,8 +86,9 @@ export function FeatureTree() {
   // solver invariant depends on that), so the bar must not be draggable.
   const rollbackDraggable = editingFeatureId === null
 
-  // Which slot the bar would land in for a cursor at `clientY`. Shared with the
-  // feature drag, so a row and the bar can never disagree about a position.
+  // Which slot the bar would land in for a cursor at `clientY`. The bar and a
+  // feature row drag each have their own gesture, but both read the rows through
+  // this one rule, so they can never disagree about what a position means.
   const rollbackTargetAt = useCallback((clientY: number) => {
     const featureEls = listRef.current?.querySelectorAll('.feature-item') ?? []
     const rects = Array.from(featureEls, el => el.getBoundingClientRect())
@@ -102,8 +103,31 @@ export function FeatureTree() {
     rowSelector: '.feature-item',
     minSlot: BUILTIN_FEATURE_IDS.size,
     canDrag: id => !BUILTIN_FEATURE_IDS.has(id) && id !== editingFeatureId,
+    // `slot` is the insertion index the preview below is derived from too, so
+    // the release writes the order the user is looking at.
     onDrop: ({ id, slot }) => onMutation({ type: 'reorder_features', featureId: id, toIndex: slot }),
   })
+
+  // While a row is held the list renders in its preview order, so the user sees
+  // the final arrangement before letting go. The indices below are preview
+  // indices, which is what lets the bar and the rolled-back shading follow the
+  // move. Names still come from the committed list, so ordinals do not renumber
+  // under the drag.
+  const { draggedId, slot: previewSlot } = featureReorder
+  const featureIds = useMemo(() => features.map(feature => feature.id), [features])
+  const orderedFeatures = useMemo(() => {
+    if (draggedId === null || previewSlot === null) return features
+    const byId = new Map(features.map(feature => [feature.id, feature]))
+    return previewOrder(featureIds, draggedId, previewSlot)
+      .map(id => byId.get(id))
+      .filter((feature): feature is PartFeature => feature !== undefined)
+  }, [features, featureIds, draggedId, previewSlot])
+  // A press is measured in the committed order: while a gesture runs the list is
+  // in preview order, but no second press can start then.
+  const committedIndexById = useMemo(
+    () => new Map(features.map((feature, index) => [feature.id, index])),
+    [features],
+  )
 
   // The rollback bar drags on raw pointer events instead of HTML5 drag-and-drop.
   // Native DnD only completes a drop if the browser processed a preventDefault'd
@@ -173,16 +197,6 @@ export function FeatureTree() {
     if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
   }, [relatedKey, editingFeatureId])
 
-  // The insertion line the live drag promises. Slot `features.length` has no
-  // row below it, so its line is drawn on the last row's bottom; at the bar's
-  // slot the line is drawn on the side the feature will actually land.
-  const draggedIndex = featureReorder.draggedId === null
-    ? -1
-    : features.findIndex(f => f.id === featureReorder.draggedId)
-  const cue = featureReorder.slot === null
-    ? { top: null, bottom: null }
-    : dropCueEdges(featureReorder.slot, features.length, effectiveRollback, draggedIndex)
-
   return (
     <div className="sidebar-top glass-panel">
       <div className="sidebar-header">
@@ -200,7 +214,7 @@ export function FeatureTree() {
       {doc && features.length === 0 ? (
         <li className="empty" role="presentation">No features</li>
       ) : (
-        features.map((feature, index) => {
+        orderedFeatures.map((feature, index) => {
           const isBuiltIn = BUILTIN_FEATURE_IDS.has(feature.id)
           const selectionId = isBuiltIn ? builtinSelectionId(feature.id) : `@${feature.id}`
           // No kind gate: the kernel reports a failure the same way for every
@@ -230,7 +244,7 @@ export function FeatureTree() {
               />
             )}
             <li
-              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''} ${cue.top === index ? 'drop-target-top' : ''} ${cue.bottom === index ? 'drop-target-bottom' : ''}`}
+              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selection.has(selectionId)}
@@ -238,7 +252,10 @@ export function FeatureTree() {
                 // The bar's own drag owns the pointer; a row press during it
                 // must not steal the gesture.
                 if (draggedRollback) return
-                featureReorder.onRowPointerDown(e, { id: feature.id, index })
+                featureReorder.onRowPointerDown(e, {
+                  id: feature.id,
+                  index: committedIndexById.get(feature.id) ?? index,
+                })
               }}
               onDragStart={(e) => {
                 // The icon is a draggable image by default; a native drag would
