@@ -15,7 +15,7 @@ import { setSolveLocalsForTest } from '@/kernel/solveLocally'
 import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { initialFuzzDoc } from './fuzzHarness'
-import { bodyIdsOf, buildStartDoc, featureException } from './fuzzStartDoc'
+import { partIdsOf, buildStartDoc, featureException } from './fuzzStartDoc'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -73,7 +73,7 @@ describe.skipIf(!oc || !solveBytes)('the start document build (real kernel)', ()
     const response = await buildStartDoc()
     expect(response).not.toBeNull()
     if (response === null) return
-    expect(bodyIdsOf(response)).toContain('body_ex1')
+    expect(partIdsOf(response)).toContain('body_ex1')
   })
 
   it('finds no body when the extrude names a sketch no example authors', async () => {
@@ -83,7 +83,7 @@ describe.skipIf(!oc || !solveBytes)('the start document build (real kernel)', ()
     if (response === null) return
     // The pre-fix pick shape: the second pick does not resolve, so the
     // extrude never runs. This is the regression the preflight has to catch.
-    expect(bodyIdsOf(response)).toEqual([])
+    expect(partIdsOf(response)).toEqual([])
     expect(featureException(response, 'ex1')).toMatch(/sketch this pick names no longer resolves/)
   })
 
@@ -104,7 +104,7 @@ describe.skipIf(!oc || !solveBytes)('the start document build (real kernel)', ()
     if (response === null) return
     // The implicit default is `add`, which needs a part to extend; without
     // `operation: 'new'` the profile resolves but still yields no body.
-    expect(bodyIdsOf(response)).toEqual([])
+    expect(partIdsOf(response)).toEqual([])
     expect(featureException(response, 'ex1')).toMatch(/add has no existing part to extend/)
   })
 })

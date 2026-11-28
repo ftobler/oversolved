@@ -17,16 +17,16 @@ export async function buildStartDoc(doc: PartDoc = initialFuzzDoc()): Promise<Bu
   return solveLocally(doc as unknown as Record<string, unknown>, { bypassCache: true })
 }
 
-/** The live body ids a completed build holds. */
-export function bodyIdsOf(response: BuildResponse): string[] {
+/** The live part ids a completed build holds. */
+export function partIdsOf(response: BuildResponse): string[] {
   return finalLivePartIds(response) ?? []
 }
 
-/** The live body ids the build holds; null when OCC is unavailable. */
-export async function startDocBodyIds(doc: PartDoc = initialFuzzDoc()): Promise<string[] | null> {
+/** The live part ids the build holds; null when OCC is unavailable. */
+export async function startDocPartIds(doc: PartDoc = initialFuzzDoc()): Promise<string[] | null> {
   const response = await buildStartDoc(doc)
   if (response === null) return null
-  return bodyIdsOf(response)
+  return partIdsOf(response)
 }
 
 /** The exception a feature reported, or null when it solved. */
