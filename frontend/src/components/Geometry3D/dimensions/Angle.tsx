@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react'
 import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { Camera } from 'three'
+import type { Camera, Matrix4 } from 'three'
 import type { Line2 } from 'three-stdlib'
 import { getSketchCallback } from '@/stores/sketchEditorStore'
 import { angleDimensionSign } from '@/utils/geometry/dimensionNaturalValue'
@@ -118,10 +118,14 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
   // Per-frame writes are skipped while their inputs are unchanged. The geometry
   // memo above is what makes that safe: drei rebuilds a Line's geometry only
   // when `points` changes identity, so a selection or hover re-render does not
-  // reset the halves to the initial full arc under this cache.
+  // reset the halves to the initial full arc under this cache. That identity is
+  // a cache input too, as is the sketch plane: a rebuilt geometry comes back as
+  // the whole arc and must be cut again even when the numbers look unchanged.
   const written = useRef({
     width: -1, height: -1, vx: NaN, vy: NaN, arcR: NaN,
     a0deg: NaN, a1deg: NaN, labelAngleDeg: NaN,
+    planeMatrix: null as Matrix4 | null,
+    arcPts: null as [number, number, number][] | null,
   })
   const cameraSnapshot = useRef<number[]>(new Array(32).fill(NaN))
 
@@ -135,8 +139,12 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
       !moved && box.width === w.width && box.height === w.height
       && vx === w.vx && vy === w.vy && arcR === w.arcR
       && a0deg === w.a0deg && a1deg === w.a1deg && labelAngleDeg === w.labelAngleDeg
+      && planeMatrix === w.planeMatrix && arcPts === w.arcPts
     ) return
-    written.current = { width: box.width, height: box.height, vx, vy, arcR, a0deg, a1deg, labelAngleDeg }
+    written.current = {
+      width: box.width, height: box.height, vx, vy, arcR, a0deg, a1deg, labelAngleDeg,
+      planeMatrix, arcPts,
+    }
 
     if (!projectToScreenPx(camera, viewportWidth, viewportHeight, planeMatrix, labelX, labelY, labelScreen)) {
       // No screen position for the box: keep the arc whole rather than guess.

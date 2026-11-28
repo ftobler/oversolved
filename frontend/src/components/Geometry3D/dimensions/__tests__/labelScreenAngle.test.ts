@@ -8,11 +8,11 @@ import {
 import type { PlaneTransform } from '@/types/cad'
 
 /**
- * The two screen facts a linear dimension's label needs, against real cameras
- * in a node test: the rotation that follows the line, and the world size of a
- * CSS pixel for the gap around the text. The viewport's camera is orthographic,
- * but the helpers also carry the perspective branch (depth-dependent pixels),
- * so both are pinned here.
+ * The screen facts a dimension value label needs, against real cameras in a
+ * node test: the projection of a plane point into CSS pixels, the rotation that
+ * follows a line, and the world size of a CSS pixel for the gap around the
+ * text. The viewport's camera is orthographic, but the helpers also carry the
+ * perspective branch (depth-dependent pixels), so both are pinned here.
  */
 
 const IDENTITY = new THREE.Matrix4()

@@ -193,6 +193,16 @@ describe('arcLabelGap', () => {
     expect(ranges[1].span).toBeCloseTo(-30, 6)
   })
 
+  it('places a label exactly on the a0 ray of a negative span at the start', () => {
+    // rel is 0 on the a0 ray itself; it must not wrap to a full turn and clamp
+    // the label to the far end of the arc.
+    const ranges = arcLabelGap(90, -90, 90, windowPredicate(80, 100))
+
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].a0).toBeCloseTo(80, 6)
+    expect(ranges[0].span).toBeCloseTo(-80, 6)
+  })
+
   it('drops the range whose end lies under the label', () => {
     // The window contains the label at 45 and covers the a0 end, so only the
     // far side survives.

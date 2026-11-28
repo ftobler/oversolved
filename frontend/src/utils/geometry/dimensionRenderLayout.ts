@@ -171,9 +171,9 @@ export function dimensionLineGap(
  *  its signed span, both in degrees. */
 export type ArcRange = { a0: number; span: number }
 
-// The coarse walk finds the first sample outside the text and bisection refines
-// the edge. 32 steps land well inside a screen pixel on any arc, and 30
-// halvings put the remaining error far below the epsilon below.
+// The coarse walk brackets the first exit from the label; bisection refines it.
+// 32 steps keep the bracket short and 30 halvings put the remaining error below
+// a screen pixel on any arc (and far below the degree epsilon below).
 const ARC_GAP_SCAN_STEPS = 32
 const ARC_GAP_BISECT_STEPS = 30
 // A sliver this thin is invisible, and a zero-length Line2 would feed a zero
@@ -207,10 +207,11 @@ export function arcLabelGap(
   if (arcSpan === 0) return []
   const at = (s: number): number => a0deg + s * arcSpan
   // The label's place along the arc, in the same CCW normalisation
-  // computeAngleDimension's isInside uses: a negative span reads its relative
-  // angle backwards from a full turn.
+  // computeAngleDimension's isInside uses. A negative span reads its relative
+  // angle backwards from a full turn, except at rel === 0, which is the a0 ray
+  // itself: rotating it a full turn would clamp the label to the far end.
   const rel = (((labelAngleDeg - a0deg) % 360) + 360) % 360
-  const offset = arcSpan >= 0 ? rel : rel - 360
+  const offset = arcSpan >= 0 || rel <= 180 ? rel : rel - 360
   const sLabel = Math.min(1, Math.max(0, offset / arcSpan))
 
   if (!insideLabel(at(sLabel))) return [{ a0: a0deg, span: arcSpan }]

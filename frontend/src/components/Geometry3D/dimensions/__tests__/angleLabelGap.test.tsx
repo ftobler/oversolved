@@ -73,10 +73,11 @@ import { useEditorState } from '@/hooks/useEditorState'
 
 type Dim = React.ComponentProps<typeof AngleDimension>['dim']
 
-// Frustum equal to the 800 x 600 canvas at zoom 1, so world units are pixels
-// in a flat view. Deep near/far so a tilted plane's world z stays inside it.
+// Frustum centred on the world origin and equal to the 800 x 600 canvas at zoom
+// 1, so world units are pixels in a flat view. Deep near/far so a tilted plane's
+// world z stays inside it.
 function frontCamera(): THREE.OrthographicCamera {
-  const camera = new THREE.OrthographicCamera(0, 800, 600, 0, -1000, 1000)
+  const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, -1000, 1000)
   camera.position.set(0, 0, 10)
   camera.lookAt(0, 0, 0)
   camera.updateMatrixWorld(true)
@@ -237,6 +238,29 @@ describe('angle label gap', () => {
     expect(zoomed).toBeCloseTo(wide / 2, 1)
   })
 
+  it('re-cuts when the camera rolls about the view axis, keeping the label level', () => {
+    // Long rays keep the box's share of the arc small, so a roll moves the cut
+    // angles by more than a rounding step.
+    const dim: Dim = { ...RIGHT_ANGLE, p2: [2000, 0], p4: [0, 2000] }
+    const { container } = render(<AngleDimension cid="c1" dim={dim} />)
+    stubTextSize(textDiv(container))
+    seams.frame?.()
+
+    const startCutAt = (): number => {
+      const first = polyline(seams.lines[0])
+      return angleOf(first[first.length - 1])
+    }
+    const before = startCutAt()
+    // Roll the other way from 45 degrees: the box's long side turns across the
+    // arc and the cut moves well past a rounding step.
+    seams.camera.rotateZ((-30 * Math.PI) / 180)
+    seams.camera.updateMatrixWorld(true)
+    seams.frame?.()
+
+    expect(Math.abs(startCutAt() - before)).toBeGreaterThan(0.5)
+    expect(textDiv(container).style.transform).toBe('')
+  })
+
   it('clears the projected box on a tilted sketch plane', () => {
     const plane = tiltedPlane(60)
     const { container } = render(<AngleDimension cid="c1" dim={RIGHT_ANGLE} planeTransform={plane} />)
@@ -278,6 +302,37 @@ describe('angle label gap', () => {
     expect(seams.lines[0].visible).toBe(false)
     expect(seams.lines[1].visible).toBe(false)
     expect(seams.arrowheads).toHaveLength(2)
+  })
+
+  it('draws no arc for a collapsed wedge, keeping both arrowheads', () => {
+    // Exactly parallel measured lines: the wedge spans nothing, and sampleArc
+    // would read a zero span as a full circle around the vertex.
+    const dim: Dim = { kind: 'dim_angle', p1: [0, 0], p2: [100, 0], p3: [0, 10], p4: [100, 10], value: 0 }
+    const { container } = render(<AngleDimension cid="c1" dim={dim} />)
+    stubTextSize(textDiv(container))
+    seams.frame?.()
+
+    expect(seams.lines).toHaveLength(0)
+    expect(seams.arrowheads).toHaveLength(2)
+  })
+
+  it('keeps both halves whole when the viewport cannot project', () => {
+    // A zero-sized canvas has no screen box to cut around.
+    const state = { camera: seams.camera, size: { width: 0, height: 0 }, invalidate: vi.fn() }
+    seams.useThree.mockImplementation((selector: (s: typeof state) => unknown) => selector(state))
+    const { container } = render(<AngleDimension cid="c1" dim={RIGHT_ANGLE} />)
+    stubTextSize(textDiv(container))
+    seams.frame?.()
+
+    expect(seams.lines).toHaveLength(2)
+    for (const probe of seams.lines) {
+      expect(probe.visible).toBe(true)
+      const points = polyline(probe)
+      expect(points[0].x).toBeCloseTo(50, 4)
+      expect(points[0].y).toBeCloseTo(0, 4)
+      expect(points[points.length - 1].x).toBeCloseTo(0, 4)
+      expect(points[points.length - 1].y).toBeCloseTo(50, 4)
+    }
   })
 
   it('draws the whole arc before the text is laid out, then cuts it', () => {
