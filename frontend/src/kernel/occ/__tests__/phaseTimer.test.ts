@@ -28,6 +28,20 @@ describe('phaseTimer', () => {
     expect(totals.get('outer')!.ms).toBeGreaterThanOrEqual(totals.get('inner')!.ms)
   })
 
+  it('accumulates a builder feature phase nested inside the render phase', () => {
+    startPhaseTiming()
+    timePhase('build.render', () => {
+      timePhase('build.feature', () => 1)
+      timePhase('build.feature', () => 2)
+    })
+    const totals = stopPhaseTiming()
+    expect(totals.get('build.feature')?.calls).toBe(2)
+    expect(totals.get('build.render')?.calls).toBe(1)
+    // The feature rows are also inside the render row, so their total cannot
+    // exceed it; the bench reads every row, not a partition of the build.
+    expect(totals.get('build.render')!.ms).toBeGreaterThanOrEqual(totals.get('build.feature')!.ms)
+  })
+
   it('records a phase that throws, and rethrows', () => {
     startPhaseTiming()
     expect(() => timePhase('boom', () => { throw new Error('x') })).toThrow('x')

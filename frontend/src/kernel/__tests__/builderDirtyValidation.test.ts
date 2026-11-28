@@ -11,7 +11,7 @@ import {
 import { stripNonGeometricResult } from '../builderHash'
 import { canonical } from '../query'
 import type { BuildState } from '../types3d'
-import { makeDeps, checkpoint } from '../builderTestUtils'
+import { makeDeps, checkpoint, labelAppendEdit } from '../builderTestUtils'
 
 describe('findFirstDirty', () => {
   it('returns 0 when prevState is null', () => {
@@ -74,6 +74,27 @@ describe('findFirstDirty', () => {
     }
     // drag_anchor is attached per drag-tick and must never dirty the cache.
     expect(findFirstDirty([{ id: 'a', kind: 'extrude', distance: 5, drag_anchor: 'e1' }], prev)).toBe(1)
+  })
+
+  it('dirty-at-k: the build bench label append dirties exactly that feature', () => {
+    const features = [
+      { id: 'a', kind: 'sketch', label: 'A' },
+      { id: 'b', kind: 'extrude', label: 'B' },
+      { id: 'c', kind: 'fillet', label: 'C' },
+    ]
+    const prev: BuildState = {
+      feature_order: ['a', 'b', 'c'],
+      checkpoints: {
+        a: checkpoint(features[0]),
+        b: checkpoint(features[1]),
+        c: checkpoint(features[2]),
+      },
+    }
+    for (let k = 0; k < features.length; k++) {
+      // The bench's edit must leave indices before k clean or its measured cost
+      // is the restore of a longer prefix than the one feature it touches.
+      expect(findFirstDirty(labelAppendEdit(features, k), prev)).toBe(k)
+    }
   })
 })
 

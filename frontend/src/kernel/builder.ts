@@ -9,6 +9,7 @@
 import { extractErrorMessage, isKernelTrap } from './errors'
 import { clearConsumedPartAncestry, setCurrentFeatureId, type Repository } from './query'
 import { nextMacrotask } from './nextMacrotask'
+import { timePhase } from './occ/phaseTimer'
 import { partialBuildState, type PartialBuild } from './builderPartial'
 import { BUILTIN_PLANE_RESULTS } from './solverConstants'
 import { markFeatureStart, clearFeatureProgress } from './featureProgress'
@@ -325,17 +326,18 @@ export function* buildSteps(
     const lastCleanFid = String(features[firstDirty - 1].id ?? '')
     const checkpoint = options.prevState.checkpoints[lastCleanFid]
     if (checkpoint) {
-      Object.assign(globalRepo, repoFromSnapshot(checkpoint.repo_snapshot as Record<string, unknown>))
+      Object.assign(globalRepo, timePhase('build.restore.repo', () =>
+        repoFromSnapshot(checkpoint.repo_snapshot as Record<string, unknown>)))
       // Copy the checkpoint's retained shapes into the live store: the rebuilt
       // tail may consume/free these, so they must be independent of the pristine
       // checkpoint shapes that future rebuilds restore from again. Each copy is
       // registered under RESTORE_OWNER so the next build's eviction frees it.
       Object.assign(
         partStore,
-        snapshotParts(
+        timePhase('build.restore.copy', () => snapshotParts(
           checkpoint.body_store_snapshot,
           deps.copyPartShape ? (shape) => deps.copyPartShape!(shape, RESTORE_OWNER) : undefined,
-        ),
+        )),
       )
       // Null out brep_diff on restored bodies: the diff's sub-shape handles
       // are dead OCC proxies from the previous build scope. The builder-side
@@ -439,14 +441,13 @@ export function* buildSteps(
     const fid = String(feature.id ?? '')
 
     if (feature.suppressed) {
-      const cpSnapshot = snapshotParts(partStore, retainForCheckpoint(fid))
-      newCheckpoints[fid] = {
+      newCheckpoints[fid] = timePhase('build.checkpoint', () => ({
         spec: cloneSpec(feature),
         result: { status: 'suppressed' },
         repo_snapshot: snapshotRepo(globalRepo),
-        body_store_snapshot: cpSnapshot,
+        body_store_snapshot: snapshotParts(partStore, retainForCheckpoint(fid)),
         bodies_snapshot: {},
-      }
+      }))
       registeredAtCheckpoint.set(fid, new Map(registeredVersions))
       result[fid] = { status: 'suppressed' }
       yield stepAt(featureIndex)
@@ -468,10 +469,10 @@ export function* buildSteps(
     markFeatureStart(fid)
     try {
       const t0 = performance.now()
-      const featureResult = deps.trySolveFeature(
+      const featureResult = timePhase('build.feature', () => deps.trySolveFeature(
         feature, globalRepo, partStore, featuresById, variableContext,
         laterVariablesAt(features, featureIndex, variableContext),
-      )
+      ))
       featureResult.solve_ms = performance.now() - t0
       deps.postRegister(globalRepo, fid, feature, featureResult, featuresById)
       result[fid] = featureResult
@@ -507,29 +508,31 @@ export function* buildSteps(
       registeredVersions.delete(bodyId)
     }
 
-    for (const [bodyId, body] of Object.entries(partStore)) {
-      if (body.shape != null && body.created_by) shapeOwningFids.add(body.created_by)
-      if (!registeredPartIds.has(bodyId) && body.shape != null) {
-        // Only a registration that LANDED may be recorded: an identification failure is
-        // silent and per body, and the checkpoint pass reads a different producer, so
-        // recording a failure here would skip the one pass that could still recover it.
-        // Solid/extrusion ancestry is unconditional, so it survives either way.
-        const landed = registerPartFaces(globalRepo, body, deps, extractMetaCached)
-        registerSolidAncestry(globalRepo, body)
-        registerExtrusionFeature(globalRepo, body.created_by || '', body.sketch_id)
-        registeredPartIds.add(bodyId)
-        if (landed) registeredVersions.set(bodyId, partVersion(body))
-      } else if (body.shape != null && body.modified_by.length > (before[bodyId]?.modifiedByLen ?? 0)) {
-        // Part was modified; re-register faces so downstream features see updates. A
-        // failed re-registration must also drop the stale entry: the snapshot now holds
-        // the PREVIOUS version's ancestry, which is not what this checkpoint carries.
-        if (registerPartFaces(globalRepo, body, deps, extractMetaCached)) {
-          registeredVersions.set(bodyId, partVersion(body))
-        } else {
-          registeredVersions.delete(bodyId)
+    timePhase('build.register', () => {
+      for (const [bodyId, body] of Object.entries(partStore)) {
+        if (body.shape != null && body.created_by) shapeOwningFids.add(body.created_by)
+        if (!registeredPartIds.has(bodyId) && body.shape != null) {
+          // Only a registration that LANDED may be recorded: an identification failure is
+          // silent and per body, and the checkpoint pass reads a different producer, so
+          // recording a failure here would skip the one pass that could still recover it.
+          // Solid/extrusion ancestry is unconditional, so it survives either way.
+          const landed = registerPartFaces(globalRepo, body, deps, extractMetaCached)
+          registerSolidAncestry(globalRepo, body)
+          registerExtrusionFeature(globalRepo, body.created_by || '', body.sketch_id)
+          registeredPartIds.add(bodyId)
+          if (landed) registeredVersions.set(bodyId, partVersion(body))
+        } else if (body.shape != null && body.modified_by.length > (before[bodyId]?.modifiedByLen ?? 0)) {
+          // Part was modified; re-register faces so downstream features see updates. A
+          // failed re-registration must also drop the stale entry: the snapshot now holds
+          // the PREVIOUS version's ancestry, which is not what this checkpoint carries.
+          if (registerPartFaces(globalRepo, body, deps, extractMetaCached)) {
+            registeredVersions.set(bodyId, partVersion(body))
+          } else {
+            registeredVersions.delete(bodyId)
+          }
         }
       }
-    }
+    })
 
     // postRegister wiped this feature's `[@fid]` entries wholesale, and the body loop
     // only re-registered solids for bodies it just created. Reconcile so the entry
@@ -537,14 +540,13 @@ export function* buildSteps(
     // leaves `?@fid:solid` unresolvable into every later checkpoint.
     reconcileFeatureSolids(globalRepo, fid, partStore, shapeOwningFids)
 
-    const cpSnapshot = snapshotParts(partStore, retainForCheckpoint(fid))
-    newCheckpoints[fid] = {
+    newCheckpoints[fid] = timePhase('build.checkpoint', () => ({
       spec: cloneSpec(feature),
       result: JSON.parse(JSON.stringify(result[fid])),
       repo_snapshot: snapshotRepo(globalRepo),
-      body_store_snapshot: cpSnapshot,
+      body_store_snapshot: snapshotParts(partStore, retainForCheckpoint(fid)),
       bodies_snapshot: {},
-    }
+    }))
     registeredAtCheckpoint.set(fid, new Map(registeredVersions))
     yield stepAt(featureIndex)
   }
@@ -604,14 +606,14 @@ function finishBuild(loop: LoopOutcome): BuildResponse {
 
   // Reuse the previous build's mesh for every body the tail left unchanged
   // (the whole final mesh on a fully-clean rebuild) and tessellate the rest.
-  const finalRender = renderFinalParts({
+  const finalRender = timePhase('build.render', () => renderFinalParts({
     prevState: options.prevState,
     featureFids,
     firstDirty,
     partStore,
     tracker: changes,
     tessellate: (store) => deps.tessellateParts(store, globalRepo),
-  })
+  }))
   const partsOut = finalRender.parts
   if (options.verifyMeshReuse) {
     verifyReusedMeshes('final', partsOut, finalRender.reused, partStore,
@@ -629,50 +631,52 @@ function finishBuild(loop: LoopOutcome): BuildResponse {
   // one is why this pass is a recovery path and not just a fallback, since it reads a
   // different producer. Pure non-OCC tests wire no extractor, so the metadata read falls
   // back to tessellateParts.
-  for (const fid of Object.keys(newCheckpoints)) {
-    if (cleanPrefixFids.has(fid)) continue
-    const checkpoint = newCheckpoints[fid]
-    const isLast = fid === lastFid
-    const needing = partsNeedingCheckpointRegistration(
-      checkpoint.body_store_snapshot,
-      registeredAtCheckpoint.get(fid) ?? new Map(),
-    )
-    // The final checkpoint reuses the render tessellation (bodiesOut) for BOTH
-    // its display snapshot and its B-rep ancestry -- that mesh already carries
-    // face_data/edges/queries, so re-extracting metadata for it would be wasted
-    // work. It is safe to skip the same way the others do: registering off the render
-    // mesh and off the mesh-free metadata is proven to produce identical ancestry
-    // (`checkpointRegistrationReal.test.ts`), which is what makes the loop's
-    // metadata-based registration count for this checkpoint too. Earlier checkpoints
-    // identify off cheap mesh-free metadata and stay lazy (empty bodies snapshot).
-    // Same error contract as the solve loop: a metadata read that throws (a future
-    // BuildDeps that does not shield per body the way the real extractors do) costs the
-    // needing bodies their ancestry for THIS checkpoint, not the whole build. Batch
-    // granularity, not per body: `needing` is usually empty and the real extractors
-    // already isolate each body, so one call per needing body buys nothing.
-    let cpMeta: Record<string, Record<string, unknown>>
-    try {
-      cpMeta = isLast
-        ? partsOut
-        : extractMetaCached(pickPartsById(checkpoint.body_store_snapshot, needing), null)
-    } catch (e) {
-      if (isKernelTrap(e)) throw e
-      cpMeta = {}
+  timePhase('build.cpRegister', () => {
+    for (const fid of Object.keys(newCheckpoints)) {
+      if (cleanPrefixFids.has(fid)) continue
+      const checkpoint = newCheckpoints[fid]
+      const isLast = fid === lastFid
+      const needing = partsNeedingCheckpointRegistration(
+        checkpoint.body_store_snapshot,
+        registeredAtCheckpoint.get(fid) ?? new Map(),
+      )
+      // The final checkpoint reuses the render tessellation (bodiesOut) for BOTH
+      // its display snapshot and its B-rep ancestry -- that mesh already carries
+      // face_data/edges/queries, so re-extracting metadata for it would be wasted
+      // work. It is safe to skip the same way the others do: registering off the render
+      // mesh and off the mesh-free metadata is proven to produce identical ancestry
+      // (`checkpointRegistrationReal.test.ts`), which is what makes the loop's
+      // metadata-based registration count for this checkpoint too. Earlier checkpoints
+      // identify off cheap mesh-free metadata and stay lazy (empty bodies snapshot).
+      // Same error contract as the solve loop: a metadata read that throws (a future
+      // BuildDeps that does not shield per body the way the real extractors do) costs the
+      // needing bodies their ancestry for THIS checkpoint, not the whole build. Batch
+      // granularity, not per body: `needing` is usually empty and the real extractors
+      // already isolate each body, so one call per needing body buys nothing.
+      let cpMeta: Record<string, Record<string, unknown>>
+      try {
+        cpMeta = isLast
+          ? partsOut
+          : extractMetaCached(pickPartsById(checkpoint.body_store_snapshot, needing), null)
+      } catch (e) {
+        if (isKernelTrap(e)) throw e
+        cpMeta = {}
+      }
+      const partsSnapshot = isLast
+        ? Object.fromEntries(
+            Object.keys(checkpoint.body_store_snapshot).map((bid) => [bid, partsOut[bid] ?? {}]),
+          )
+        : {}
+      newCheckpoints[fid] = {
+        spec: checkpoint.spec,
+        result: checkpoint.result,
+        repo_snapshot: snapshotWithBrepGeometry(checkpoint, cpMeta, needing),
+        body_store_snapshot: checkpoint.body_store_snapshot,
+        bodies_snapshot: partsSnapshot,
+        ...(isLast ? { mesh_stable_since: finalRender.stableSince } : {}),
+      }
     }
-    const partsSnapshot = isLast
-      ? Object.fromEntries(
-          Object.keys(checkpoint.body_store_snapshot).map((bid) => [bid, partsOut[bid] ?? {}]),
-        )
-      : {}
-    newCheckpoints[fid] = {
-      spec: checkpoint.spec,
-      result: checkpoint.result,
-      repo_snapshot: snapshotWithBrepGeometry(checkpoint, cpMeta, needing),
-      body_store_snapshot: checkpoint.body_store_snapshot,
-      bodies_snapshot: partsSnapshot,
-      ...(isLast ? { mesh_stable_since: finalRender.stableSince } : {}),
-    }
-  }
+  })
 
   // A fully-clean rebuild carries the final checkpoint over verbatim. It still
   // has to end up with this build's mesh and provenance: a rollback can make a
@@ -729,13 +733,13 @@ function finishBuild(loop: LoopOutcome): BuildResponse {
             verifyReusedMeshes('pick', snap, served, pickStore, (store) => deps.tessellateParts(store, null))
           }
         } else {
-          const pick = renderPickParts({
+          const pick = timePhase('build.pick', () => renderPickParts({
             pickStore,
             final: finalRender,
             fidIndex: new Map(featureFids.map((fid, i) => [fid, i])),
             boundaryIndex: pickBoundary - 1,
             tessellate: (store) => deps.tessellateParts(store, null),
-          })
+          }))
           pickPartsOut = pick.parts
           if (options.verifyMeshReuse) {
             verifyReusedMeshes('pick', pick.parts, pick.reused, pickStore, (store) => deps.tessellateParts(store, null))
