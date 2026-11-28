@@ -57,7 +57,9 @@ export interface RowReorderGestureOptions {
   // A press inside this element is a button click, not a row grab.
   pressIgnoreSelector?: string
   // Called once on release, only for an active gesture that lands on a slot
-  // other than the row's own. The consumer writes the reorder it promises.
+  // other than the row's own. `slot` is an insertion index in the committed
+  // order; the consumer renders it with `previewOrder` while the gesture runs
+  // and writes the order the same helper names, so the two cannot disagree.
   onDrop: (drop: RowReorderDrop) => void
 }
 
@@ -85,6 +87,14 @@ export interface RowReorderGesture {
  * (`slotAt`), the pointer is captured on the pressed row, the list scrolls near
  * its edges, and Escape, pointercancel or a lost capture abandon the gesture.
  * The list rect is the cancel boundary.
+ *
+ * The row rects are read once, at activation, in the list's content
+ * coordinates, with the held row removed. The consumer renders the list in
+ * preview order while the gesture runs, so re-reading live rects would feed
+ * that new order back into the slot: the row under the pointer becomes the
+ * held one, and a still pointer would keep moving it. Scroll is added from the
+ * live `scrollTop` instead, so auto-scroll walks the frozen rows past the
+ * pointer as it should.
  */
 export function useRowReorderGesture({
   listRef,
@@ -143,12 +153,11 @@ export function useRowReorderGesture({
       scrollDir: 0 as -1 | 0 | 1,
       lastX: gesture.startX,
       lastY: gesture.startY,
+      // Slot rects frozen at activation, in list-content coordinates and with
+      // the held row taken out.
+      rows: null as ReadonlyArray<{ top: number; height: number }> | null,
     }
 
-    const rowRects = () => Array.from(
-      listRef.current?.querySelectorAll<HTMLElement>(rowSelector) ?? [],
-      el => el.getBoundingClientRect(),
-    )
     // The list's own rect is the cancel boundary: whatever sits above or below
     // it is outside. The empty tail stays inside, because the list is the
     // flexible card body.
@@ -158,11 +167,30 @@ export function useRowReorderGesture({
       return clientX >= rect.left && clientX <= rect.right
         && clientY >= rect.top && clientY <= rect.bottom
     }
-    const slotFromPointer = (clientX: number, clientY: number) => (
-      pointerInsideList(clientX, clientY)
-        ? slotAt(rowRects(), clientY, minSlot)
-        : null
-    )
+    const snapshotRows = () => {
+      const list = listRef.current
+      const listRect = list?.getBoundingClientRect()
+      const scrollTop = list?.scrollTop ?? 0
+      const rows = Array.from(
+        list?.querySelectorAll<HTMLElement>(rowSelector) ?? [],
+        el => el.getBoundingClientRect(),
+      )
+      if (run.fromIndex >= 0 && run.fromIndex < rows.length) rows.splice(run.fromIndex, 1)
+      return rows.map(row => ({
+        top: listRect ? row.top - listRect.top + scrollTop : row.top,
+        height: row.height,
+      }))
+    }
+    const slotFromPointer = (clientX: number, clientY: number) => {
+      if (!pointerInsideList(clientX, clientY) || run.rows === null) return null
+      const list = listRef.current
+      const listRect = list?.getBoundingClientRect()
+      const contentY = listRect && list ? clientY - listRect.top + list.scrollTop : clientY
+      // The snapshot has no held row, so every slot at or past its old place
+      // names the row one further down in the committed order.
+      const reduced = slotAt(run.rows, contentY, 0)
+      return Math.max(reduced + (reduced >= run.fromIndex ? 1 : 0), minSlot)
+    }
     const ownsPointer = (e: PointerEvent) => e.pointerId === run.pointerId
     const updateCue = (clientX: number, clientY: number) => setSlot(slotFromPointer(clientX, clientY))
 
@@ -224,6 +252,7 @@ export function useRowReorderGesture({
       // pointer is let go outside the window.
       if (row && typeof row.setPointerCapture === 'function') row.setPointerCapture(run.pointerId)
       suppressRowClickRef.current = true
+      run.rows = snapshotRows()
       setDraggedId(run.id)
       updateCue(run.lastX, run.lastY)
       updateAutoScroll(run.lastX, run.lastY)

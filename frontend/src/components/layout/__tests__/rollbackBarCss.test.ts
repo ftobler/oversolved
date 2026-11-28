@@ -1,6 +1,7 @@
-// jsdom applies no stylesheet, so the rollback bar's look is pinned against the
-// stylesheets themselves. Part.css owns the bar and the shared row hover rules;
-// Assembly.css owns the only frosted hover variant that can mask a row tint.
+// jsdom applies no stylesheet, so the rollback bar's look and the drag cue are
+// pinned against the stylesheets themselves. Part.css owns the bar, the shared
+// row hover rules and the held-row look; Assembly.css owns the only frosted
+// hover variant that can mask a row tint.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,6 +24,19 @@ function barRules(css: string): string[] {
   const blocks = css.replace(/\/\*[\s\S]*?\*\//g, '')
   return [...blocks.matchAll(/(?:^|\n)([^{}\n]*\.rollback-bar[^{}\n]*)\{([^}]*)\}/g)]
     .map(m => m[2])
+}
+
+// Every rule whose selector names `needle`, as selector and declaration text.
+function rulesFor(css: string, needle: string): Array<{ selector: string; body: string }> {
+  const blocks = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...blocks.matchAll(/(?:^|\n)([^{}]+)\{([^}]*)\}/g)]
+    .filter(m => m[1].includes(needle))
+    .map(m => ({ selector: m[1].trim(), body: m[2] }))
+}
+
+function allSelectors(css: string): string[] {
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|\n)([^{}]+)\{/g)]
+    .flatMap(m => m[1].split(',').map(s => s.trim()))
 }
 
 describe('rollback bar styling', () => {
@@ -65,6 +79,34 @@ describe('rollback bar styling', () => {
   it('dropped the glass hover box behind the bar', () => {
     expect(PART_CSS).not.toMatch(/\.document-panel\s+\.rollback-bar:hover/)
     expect(ASSEMBLY_CSS).not.toMatch(/rollback-bar/)
+  })
+
+  it('holds the dragged row blue and at full strength, never a faded snapshot', () => {
+    // The live preview makes the held row the cue: it moves to its slot and
+    // turns the accent blue. A translucent copy left at the old position (the
+    // old `.feature-item.dragging` opacity) or a background box would bring the
+    // two overlapping looks back.
+    const rules = rulesFor(PART_CSS, '.feature-item.dragging')
+    expect(rules.length).toBeGreaterThan(0)
+    expect(rules.some(rule => new RegExp(`color:\\s*${BLUE}\\b`).test(rule.body))).toBe(true)
+    for (const rule of rules) {
+      expect(rule.body, rule.selector).not.toMatch(/opacity:\s*(?:0\b|0?\.[0-9]+)/)
+      expect(rule.body, rule.selector).not.toMatch(/background(?:-color)?\s*:/)
+      expect(rule.body, rule.selector).toMatch(/cursor:\s*grabbing/)
+    }
+  })
+
+  it('draws no insertion line on a feature row in either stylesheet', () => {
+    // The preview order replaces the edge line; a row that also painted one
+    // would promise a slot that is no longer the live position. The pick chips
+    // are not feature rows and keep their own marker.
+    for (const css of [PART_CSS, ASSEMBLY_CSS]) {
+      for (const selector of allSelectors(css).filter(s => s.includes('.feature-item'))) {
+        expect(selector, selector).not.toMatch(/\.drop-target-(?:top|bottom)/)
+      }
+    }
+    expect(PART_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-top/)
+    expect(PART_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-bottom/)
   })
 
   it('gates every feature-row hover rule on no active drag', () => {

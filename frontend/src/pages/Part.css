@@ -680,26 +680,10 @@
   color: white;
 }
 
-.feature-item.dragging {
-  opacity: 0.5;
-  cursor: grabbing;
-}
-
 /* A row that can be picked up shows the grab cursor; a built-in row and a row
    whose editor is open do not carry the class. */
 :where(.features-list:not(.features-list--dragging)) .feature-item.draggable:hover {
   cursor: grab;
-}
-
-/* The insertion line is an inset shadow so it costs no layout: a border would
-   grow the row by 2px, move the rows under a still pointer and flicker the slot
-   between two values at a midpoint. */
-.feature-item.drop-target-top {
-  box-shadow: inset 0 2px 0 #4fc3f7;
-}
-
-.feature-item.drop-target-bottom {
-  box-shadow: inset 0 -2px 0 #4fc3f7;
 }
 
 .feature-item.rolled-back {
@@ -707,9 +691,14 @@
   color: #555;
 }
 
-.feature-item.rolled-back.drop-target-top,
-.feature-item.rolled-back.drop-target-bottom {
+/* The held row is the cue: it has already moved to its preview slot, so it
+   turns the accent blue the grabbed bar uses instead of drawing an insertion
+   line or fading the row it left behind. The extra class beats the rolled-back
+   and invisible tints so a shaded row the user grabbed still reads as held. */
+.features-list .feature-item.dragging {
+  color: #4fc3f7;
   opacity: 1;
+  cursor: grabbing;
 }
 
 :where(.features-list:not(.features-list--dragging)) .feature-item.rolled-back:hover {

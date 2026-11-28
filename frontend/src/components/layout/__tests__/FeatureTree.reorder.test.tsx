@@ -23,6 +23,22 @@ function row(id: string): HTMLElement {
   return featureRow(id)
 }
 
+const BUILTIN_IDS = new Set(builtInFeatures.map(f => f.id))
+
+// The authored rows in rendered order. The built-ins cannot move, so the live
+// preview is read from the user rows: where the held one sits among its peers.
+function userOrder(): string[] {
+  return [...document.querySelectorAll('.feature-item')]
+    .map(el => el.getAttribute('data-oversolved-handle') ?? '')
+    .map(handle => handle.replace('tree:feature:', ''))
+    .filter(id => id !== '' && !BUILTIN_IDS.has(id))
+}
+
+// No row may carry the old insertion-line marker: the preview order is the cue.
+function insertionLine(): Element | null {
+  return document.querySelector('.drop-target-top, .drop-target-bottom')
+}
+
 function makeDoc(featureList: PartFeature[], rollback?: number): PartDoc {
   const doc: PartDoc = { version: 1, kind: 'part', features: featureList.map(f => ({ ...f })) }
   if (rollback !== undefined) doc.rollback = rollback
@@ -65,20 +81,49 @@ describe('row names match the warning vocabulary', () => {
   })
 })
 
-describe('feature drag on pointer events', () => {  it('reorders when the pointer is released over the rollback bar', () => {
-    // The reported bug: the bar's band accepted no native drop.
+describe('feature drag on pointer events', () => {  it('renders the preview order when the pointer is released over the rollback bar', () => {
+    // The reported bug: the bar's band accepted no native drop. Now the row
+    // moves to the preview slot there instead of the gap growing a line.
     const onMutation = vi.fn()
     setupStore(features, 5)  // bar between sk1 (4) and ex1 (5)
     renderSidebar(makeCallbacks({ onMutation }))
     layoutFeatureRows()
+    const list = document.querySelector('.features-list') as HTMLElement
 
     pressRow(row('ex2'), { clientY: 260 })
     movePointer(200)  // the bar's band, between rows 4 and 5
-    expect(row('ex1')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
+    expect(list).toHaveClass('features-list--dragging')
+    expect(insertionLine()).toBeNull()
 
     releasePointer(200)
     expect(onMutation).toHaveBeenCalledTimes(1)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'ex2', toIndex: 5 })
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
+    expect(list).not.toHaveClass('features-list--dragging')
+  })
+
+  it('commits exactly the order it previewed', () => {
+    // One derivation: the render and the mutation both read the gesture's slot,
+    // so applying the mutation to the committed document must reproduce the
+    // order on screen at release.
+    const onMutation = vi.fn()
+    setupStore(features, 5)
+    renderSidebar(makeCallbacks({ onMutation }))
+    layoutFeatureRows()
+
+    pressRow(row('ex2'), { clientY: 260 })
+    movePointer(100)  // over Top, the first user slot
+    const previewed = userOrder()
+    expect(previewed).toEqual(['ex2', 'sk1', 'ex1'])
+    expect(insertionLine()).toBeNull()
+
+    releasePointer(100)
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    const [mutation] = onMutation.mock.calls[0] as [{ featureId: string; toIndex: number }]
+    const doc = makeDoc(features, 5)
+    applyReorderFeatures(doc, mutation.featureId, mutation.toIndex)
+    expect(doc.features!.map(f => f.id).filter(id => !BUILTIN_IDS.has(id))).toEqual(previewed)
   })
 
   it('reorders when the pointer is released in the gap between two rows', () => {
@@ -89,6 +134,7 @@ describe('feature drag on pointer events', () => {  it('reorders when the pointe
 
     pressRow(row('ex2'), { clientY: 284 })
     movePointer(218)  // inside the gap between ex1 and ex2
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
     releasePointer(218)
 
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'ex2', toIndex: 5 })
@@ -102,7 +148,7 @@ describe('feature drag on pointer events', () => {  it('reorders when the pointe
 
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(340)  // the empty tail below the last row
-    expect(row('ex2')).toHaveClass('drop-target-bottom')
+    expect(userOrder()).toEqual(['ex1', 'ex2', 'sk1'])
     releasePointer(340)
 
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'sk1', toIndex: 7 })
@@ -115,15 +161,14 @@ describe('feature drag on pointer events', () => {  it('reorders when the pointe
     layoutFeatureRows()
 
     pressRow(row('ex2'), { clientY: 260 })
-    movePointer(10)  // over Origin
-    expect(row('sk1')).toHaveClass('drop-target-top')
-    expect(row('Origin')).not.toHaveClass('drop-target-top')
+    movePointer(10)  // over Origin, which no row may be placed before
+    expect(userOrder()).toEqual(['ex2', 'sk1', 'ex1'])
     releasePointer(10)
 
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'ex2', toIndex: 4 })
   })
 
-  it('drops a stale cue when the pointer leaves the list and releases nothing there', () => {
+  it('snaps back to the committed order when the pointer leaves the list', () => {
     const onMutation = vi.fn()
     setupStore(features, 5)
     renderSidebar(makeCallbacks({ onMutation }))
@@ -131,18 +176,18 @@ describe('feature drag on pointer events', () => {  it('reorders when the pointe
 
     pressRow(row('ex2'), { clientY: 260 })
     movePointer(200)
-    expect(row('ex1')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
 
     movePointer(200, 500)  // horizontally outside the list
-    expect(row('ex1')).not.toHaveClass('drop-target-top')
-    expect(row('ex1')).not.toHaveClass('drop-target-bottom')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
+    expect(insertionLine()).toBeNull()
 
     releasePointer(200, 500)
     expect(onMutation).not.toHaveBeenCalled()
     expect(row('ex2')).not.toHaveClass('dragging')
   })
 
-  it('abandons the drag on Escape without dispatching', () => {
+  it('abandons the drag on Escape and restores the committed order', () => {
     const onMutation = vi.fn()
     setupStore(features, 5)
     renderSidebar(makeCallbacks({ onMutation }))
@@ -150,9 +195,10 @@ describe('feature drag on pointer events', () => {  it('reorders when the pointe
 
     pressRow(row('ex2'), { clientY: 260 })
     movePointer(200)
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
     fireEvent.keyDown(window, { key: 'Escape' })
 
-    expect(row('ex1')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
     releasePointer(200)
     expect(onMutation).not.toHaveBeenCalled()
   })
@@ -282,11 +328,11 @@ describe('feature drag cancellation', () => {
 
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(230)
-    expect(row('ex2')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2'])
 
     fireEvent.pointerCancel(window, { pointerId: 0 })
 
-    expect(row('ex2')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
     expect(row('sk1')).not.toHaveClass('dragging')
     releasePointer(230)
     expect(onMutation).not.toHaveBeenCalled()
@@ -304,10 +350,11 @@ describe('feature drag cancellation', () => {
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(230)
     expect(row('sk1')).toHaveClass('dragging')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2'])
 
     losePointerCapture(row('sk1'))
     expect(row('sk1')).not.toHaveClass('dragging')
-    expect(row('ex2')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
 
     releasePointer(230)
     expect(onMutation).not.toHaveBeenCalled()
@@ -338,12 +385,11 @@ describe('feature drag cancellation', () => {
 
     pressRow(row('sk1'), { clientY: 180, pointerId: 1 })
     movePointer(230, 0, 1)
-    expect(row('ex2')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2'])
 
-    // A second finger over Origin must not move the cue.
+    // A second finger over Origin must not move the preview.
     movePointer(10, 0, 2)
-    expect(row('ex2')).toHaveClass('drop-target-top')
-    expect(row('Origin')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2'])
 
     // Nor may its release commit the first pointer's gesture.
     releasePointer(10, 0, 2)
@@ -362,13 +408,13 @@ describe('feature drag cancellation', () => {
 
     pressRow(row('ex2'), { clientY: 260 })
     movePointer(200)
-    expect(row('ex1')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
 
     movePointer(-20)  // the Features header, above the list
-    expect(row('ex1')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
 
     movePointer(460)  // the Parts card, below the list
-    expect(row('ex1')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
     releasePointer(460)
 
     expect(onMutation).not.toHaveBeenCalled()
@@ -384,14 +430,18 @@ describe('feature drag across the rollback bar', () => {
 
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(220)  // bar slot 6
-    expect(row('ex1')).toHaveClass('drop-target-bottom')
-    expect(row('ex2')).not.toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2'])
+    // The bar is drawn at slot 6 in the preview order too, so the held row sits
+    // above it and the row that is now below it shades.
+    expect(document.querySelector('.rollback-bar')?.closest('li')?.nextElementSibling).toBe(row('ex2'))
+    expect(row('sk1')).not.toHaveClass('rolled-back')
+    expect(row('ex2')).toHaveClass('rolled-back')
 
     releasePointer(220)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'sk1', toIndex: 6 })
 
     // Pin what the applier plus the rollback mirror do: the index stays parked,
-    // so sk1 (now at 5) sits above the bar.
+    // so sk1 (now at 5) sits above the bar. This is the previewed order.
     const doc = makeDoc(features, 6)
     applyReorderFeatures(doc, 'sk1', 6)
     expect(doc.features!.map(f => f.id)).toEqual(['Origin', 'Top', 'Front', 'Right', 'ex1', 'sk1', 'ex2'])
@@ -407,8 +457,8 @@ describe('feature drag across the rollback bar', () => {
 
     pressRow(row('ex3'), { clientY: 300 })
     movePointer(220)  // bar slot 6
-    expect(row('ex2')).toHaveClass('drop-target-top')
-    expect(row('ex1')).not.toHaveClass('drop-target-bottom')
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex3', 'ex2'])
+    expect(document.querySelector('.rollback-bar')?.closest('li')?.nextElementSibling).toBe(row('ex3'))
 
     releasePointer(220)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'ex3', toIndex: 6 })
@@ -417,6 +467,28 @@ describe('feature drag across the rollback bar', () => {
     applyReorderFeatures(doc, 'ex3', 6)
     expect(doc.features!.map(f => f.id)).toEqual(['Origin', 'Top', 'Front', 'Right', 'sk1', 'ex1', 'ex3', 'ex2'])
     expect(doc.rollback).toBe(6)
+  })
+
+  it('shades the preview order, not the committed one', () => {
+    const onMutation = vi.fn()
+    setupStore(features, 5)  // bar between sk1 (4) and ex1 (5)
+    renderSidebar(makeCallbacks({ onMutation }))
+    layoutFeatureRows()
+
+    pressRow(row('ex2'), { clientY: 260 })
+    movePointer(10)  // slot 4: ex2 leads the user rows
+    expect(userOrder()).toEqual(['ex2', 'sk1', 'ex1'])
+    expect(row('ex2')).not.toHaveClass('rolled-back')
+    expect(row('sk1')).toHaveClass('rolled-back')
+    expect(row('ex1')).toHaveClass('rolled-back')
+
+    // Back in its own place, the committed shading returns: the bar at 5 leaves
+    // sk1 active and shades ex1 and ex2.
+    movePointer(250)
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
+    expect(row('sk1')).not.toHaveClass('rolled-back')
+    expect(row('ex1')).toHaveClass('rolled-back')
+    expect(row('ex2')).toHaveClass('rolled-back')
   })
 
   it('reorders when released inside the rollback bar band, not just its edge', () => {
@@ -430,7 +502,7 @@ describe('feature drag across the rollback bar', () => {
 
     pressRow(row('ex2'), { clientY: 280 })
     movePointer(210)  // the middle of the 200..220 band
-    expect(row('ex1')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['sk1', 'ex2', 'ex1'])
 
     releasePointer(210)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'ex2', toIndex: 5 })
@@ -444,7 +516,7 @@ describe('feature drag across the rollback bar', () => {
 
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(340)  // the empty tail below the last row
-    expect(row('ex2')).toHaveClass('drop-target-bottom')
+    expect(userOrder()).toEqual(['ex1', 'ex2', 'sk1'])
 
     releasePointer(340)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'sk1', toIndex: 7 })
@@ -518,7 +590,7 @@ describe('feature drag auto-scroll', () => {
 
     pressRow(row('sk1'), { clientY: 180 })
     movePointer(230)  // within 24px of the list's bottom edge
-    expect(row('ex2')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'sk1', 'ex2', 'ex3', 'ex4', 'ex5'])
 
     act(() => {
       for (let frame = 0; frame < 5; frame++) {
@@ -528,8 +600,10 @@ describe('feature drag auto-scroll', () => {
       }
     })
 
+    // The frozen rows walk past the still pointer as the list scrolls, so the
+    // slot advances one row per 40px instead of freezing.
     expect(scrollTop).toBe(40)
-    expect(row('ex3')).toHaveClass('drop-target-top')
+    expect(userOrder()).toEqual(['ex1', 'ex2', 'sk1', 'ex3', 'ex4', 'ex5'])
 
     releasePointer(230)
     expect(onMutation).toHaveBeenCalledWith({ type: 'reorder_features', featureId: 'sk1', toIndex: 7 })

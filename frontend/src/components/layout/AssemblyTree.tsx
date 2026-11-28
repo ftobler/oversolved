@@ -22,7 +22,7 @@ import { hintDrivers, relatedHints } from '@/picking/relationHint'
 import { ASSEMBLY_RULES, buildAssemblyRelationCtx } from '@/registry/relationRuleRegistry'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
-import { dropCueEdges, NO_ROLLBACK_BAR } from '@/components/layout/featureDropSlot'
+import { previewOrder } from '@/components/layout/featureDropSlot'
 import {
   DEFAULT_PRESS_IGNORE_SELECTOR,
   useRowReorderGesture,
@@ -193,8 +193,8 @@ export function AssemblyTree({
   // gesture: a part can never land among mates, nor a mate among parts, and a
   // drop maps straight back to one handle or id. Only top-level instance rows
   // are slots (`.assembly-part-row`): a sub-assembly's child rows belong to the
-  // child document. Neither list has a rollback bar, so the cue is told so with
-  // NO_ROLLBACK_BAR and always marks both sides of the gap.
+  // child document. Neither list renders an insertion line: the held row moves
+  // to its preview slot and everything else renders as it will after the drop.
   const partsListRef = useRef<HTMLUListElement>(null)
   const partsReorder = useRowReorderGesture({
     listRef: partsListRef,
@@ -214,22 +214,31 @@ export function AssemblyTree({
     onDrop: ({ id, slot }) => onReorderMate?.(id, mates[slot]?.id ?? null),
   })
 
-  const partCue = partsReorder.slot === null
-    ? { top: null, bottom: null }
-    : dropCueEdges(
-        partsReorder.slot,
-        instances.length,
-        NO_ROLLBACK_BAR,
-        instances.findIndex(inst => inst.handle === partsReorder.draggedId),
-      )
-  const mateCue = matesReorder.slot === null
-    ? { top: null, bottom: null }
-    : dropCueEdges(
-        matesReorder.slot,
-        mates.length,
-        NO_ROLLBACK_BAR,
-        mates.findIndex(({ id }) => id === matesReorder.draggedId),
-      )
+  // Each list renders in its preview order while one of its own rows is held,
+  // from the same slot the release reports: render and commit are two readings
+  // of one value, so the drop cannot land anywhere but where the row is shown.
+  // A part keeps its committed index so its sub-assembly children and row
+  // lookups follow it.
+  const { draggedId: draggedPart, slot: partSlot } = partsReorder
+  const partHandles = useMemo(() => instances.map(inst => inst.handle), [instances])
+  const orderedParts = useMemo(() => {
+    const indexed = instances.map((inst, index) => ({ inst, index }))
+    if (draggedPart === null || partSlot === null) return indexed
+    const byHandle = new Map(indexed.map(row => [row.inst.handle, row]))
+    return previewOrder(partHandles, draggedPart, partSlot)
+      .map(handle => byHandle.get(handle))
+      .filter((row): row is { inst: PartInstance; index: number } => row !== undefined)
+  }, [instances, partHandles, draggedPart, partSlot])
+
+  const { draggedId: draggedMate, slot: mateSlot } = matesReorder
+  const mateIds = useMemo(() => mates.map(({ id }) => id), [mates])
+  const orderedMates = useMemo(() => {
+    if (draggedMate === null || mateSlot === null) return mates
+    const byId = new Map(mates.map(row => [row.id, row]))
+    return previewOrder(mateIds, draggedMate, mateSlot)
+      .map(id => byId.get(id))
+      .filter((row): row is MateFeature => row !== undefined)
+  }, [mates, mateIds, draggedMate, mateSlot])
 
   const openMenu = (e: ReactMouseEvent, items: ContextMenuItem[]) => {
     e.stopPropagation()
@@ -418,7 +427,7 @@ export function AssemblyTree({
             </li>
           ))}
 
-          {instances.map((inst, index) => {
+          {orderedParts.map(({ inst, index }) => {
             const node = tree[index]
             const isAssembly = node?.kind === 'assembly'
             const visible = inst.visible !== false
@@ -454,7 +463,7 @@ export function AssemblyTree({
             return (
               <li
                 key={inst.handle}
-                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}${partCue.top === index ? ' drop-target-top' : ''}${partCue.bottom === index ? ' drop-target-bottom' : ''}`}
+                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
@@ -582,7 +591,7 @@ export function AssemblyTree({
           role="listbox"
           aria-label="Mates"
         >
-          {mates.map(({ id, mate }, index) => {
+          {orderedMates.map(({ id, mate }) => {
             // The label is stored on the mate at append time, so this fallback
             // only serves legacy docs that never had one; the tree deliberately
             // keeps no render ordinal, which is what used to renumber a mate
@@ -602,7 +611,7 @@ export function AssemblyTree({
             return (
               <li
                 key={id}
-                className={`feature-item mate-item${bareStale ? ' stale' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}${mateCue.top === index ? ' drop-target-top' : ''}${mateCue.bottom === index ? ' drop-target-bottom' : ''}`}
+                className={`feature-item mate-item${bareStale ? ' stale' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
@@ -614,7 +623,9 @@ export function AssemblyTree({
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
                 onPointerDown={(e) => {
                   if (editing) return
-                  matesReorder.onRowPointerDown(e, { id, index })
+                  // The committed index: a press never starts mid-preview, but
+                  // the rendered position is the preview's, not the document's.
+                  matesReorder.onRowPointerDown(e, { id, index: mateIds.indexOf(id) })
                 }}
                 onDragStart={(e) => {
                   // As on the part rows: stop the icon's native drag from

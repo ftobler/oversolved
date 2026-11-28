@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dropCueEdges, NO_ROLLBACK_BAR, slotAt } from '@/components/layout/featureDropSlot'
+import { previewOrder, slotAt } from '@/components/layout/featureDropSlot'
 
 // The list rows laid out with a gap between them, like `.feature-item` with its
 // 2px block margins. The gap is the dead band the native drop used to leave; the
@@ -49,37 +49,42 @@ describe('slotAt', () => {
   })
 })
 
-describe('dropCueEdges', () => {
-  it('marks both edges of a plain insertion gap', () => {
-    expect(dropCueEdges(2, 6, 0, 4)).toEqual({ top: 2, bottom: 1 })
+describe('previewOrder', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e']
+
+  it('moves a row down to the slot it was released over', () => {
+    expect(previewOrder(ids, 'a', 3)).toEqual(['b', 'c', 'a', 'd', 'e'])
   })
 
-  it('marks the tail as the last row bottom', () => {
-    expect(dropCueEdges(6, 6, 0, 4)).toEqual({ top: null, bottom: 5 })
+  it('moves a row up to the slot it was released over', () => {
+    expect(previewOrder(ids, 'e', 1)).toEqual(['a', 'e', 'b', 'c', 'd'])
   })
 
-  it('draws one edge at the rollback slot, on the side the feature lands', () => {
-    // Dragged down into the bar slot: the feature lands above the bar.
-    expect(dropCueEdges(3, 6, 3, 1)).toEqual({ top: null, bottom: 2 })
-    // Dragged up into the bar slot: the feature lands below the bar.
-    expect(dropCueEdges(3, 6, 3, 5)).toEqual({ top: 3, bottom: null })
+  it('moves to either end', () => {
+    expect(previewOrder(ids, 'c', 0)).toEqual(['c', 'a', 'b', 'd', 'e'])
+    expect(previewOrder(ids, 'c', 5)).toEqual(['a', 'b', 'd', 'e', 'c'])
   })
 
-  it('draws no edge for the bar\'s own drag: the moving bar is the cue', () => {
-    // A negative draggedIndex means the rollback bar, not a feature row, is
-    // being dragged. Its preview slot is shown by the bar itself, so the gap
-    // must not also get the old two-line edge highlight.
-    for (const slot of [0, 1, 3, 6]) {
-      expect(dropCueEdges(slot, 6, 3, -1)).toEqual({ top: null, bottom: null })
-    }
+  it('keeps the committed order for the row\'s own slot and the one below it', () => {
+    // These are the two slots a release in place resolves to; both are no-ops
+    // and the applier treats them the same way.
+    expect(previewOrder(ids, 'c', 2)).toBe(ids)
+    expect(previewOrder(ids, 'c', 3)).toBe(ids)
   })
 
-  it('marks both edges of every slot when the list has no rollback bar', () => {
-    // A negative barSlot can never equal a row slot, so a list without a bar
-    // gets the plain two-sided cue everywhere, tail included.
-    for (const slot of [0, 2, 6]) {
-      expect(dropCueEdges(slot, 6, NO_ROLLBACK_BAR, 4))
-        .toEqual({ top: slot < 6 ? slot : null, bottom: slot > 0 ? slot - 1 : null })
-    }
+  it('clamps a slot past the end and ignores an unknown row', () => {
+    expect(previewOrder(ids, 'a', 99)).toEqual(['b', 'c', 'd', 'e', 'a'])
+    expect(previewOrder(ids, 'zz', 2)).toBe(ids)
+  })
+
+  it('lands a row dragged down into the bar slot above the bar', () => {
+    // The bar holds slot 3, between c and d. The row's final index is one below
+    // the bar, so a committed reorder leaves it unshaded and the bar after it.
+    expect(previewOrder(ids, 'a', 3)).toEqual(['b', 'c', 'a', 'd', 'e'])
+  })
+
+  it('lands a row dragged up into the bar slot below the bar', () => {
+    // The row's final index is the bar's own slot, so the bar is drawn above it.
+    expect(previewOrder(ids, 'e', 3)).toEqual(['a', 'b', 'c', 'e', 'd'])
   })
 })

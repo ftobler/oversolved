@@ -74,6 +74,22 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
   return span.closest('.feature-item') as HTMLElement
 }
 
+// The rendered order of one list. A part row's own title comes before its
+// nested child rows, so the first `.feature-name` under the row is the row.
+function partOrder(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.assembly-part-row')]
+    .map(row => row.querySelector('.feature-item-title .feature-name')?.textContent ?? '')
+}
+
+function mateOrder(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.mate-item')]
+    .map(row => row.querySelector('.feature-name')?.textContent ?? '')
+}
+
+function insertionLine(container: HTMLElement): Element | null {
+  return container.querySelector('.drop-target-top, .drop-target-bottom')
+}
+
 function rect(top: number, height: number): DOMRect {
   return {
     top, bottom: top + height, height, left: 0, right: 200, width: 200,
@@ -133,11 +149,14 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
     movePointer(10)  // above the first row's midpoint
-    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+    // The held row has already moved: the preview order is the whole cue.
+    expect(partOrder(container)).toEqual(['Gamma', 'Alpha', 'Beta'])
+    expect(insertionLine(container)).toBeNull()
 
     releasePointer(10)
     expect(onReorderInstance).toHaveBeenCalledTimes(1)
     expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p1')
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
   })
 
   it('appends when released in the empty tail', () => {
@@ -147,7 +166,7 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     pressRow(rowByName(container, 'Alpha'), { clientY: 10 })
     movePointer(300)  // inside the list, below every row
-    expect(rowByName(container, 'Gamma')).toHaveClass('drop-target-bottom')
+    expect(partOrder(container)).toEqual(['Beta', 'Gamma', 'Alpha'])
 
     releasePointer(300)
     expect(onReorderInstance).toHaveBeenCalledWith('p1', null)
@@ -177,11 +196,11 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
     movePointer(10)
-    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Gamma', 'Alpha', 'Beta'])
 
     fireEvent.pointerCancel(window, { pointerId: 0 })
 
-    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
     expect(rowByName(container, 'Gamma')).not.toHaveClass('dragging')
     releasePointer(10)
     expect(onReorderInstance).not.toHaveBeenCalled()
@@ -196,11 +215,12 @@ describe('AssemblyTree reorder on pointer events', () => {
     pressRow(gamma, { clientY: 80 })
     movePointer(10)
     expect(gamma).toHaveClass('dragging')
+    expect(partOrder(container)).toEqual(['Gamma', 'Alpha', 'Beta'])
 
     fireEvent(gamma, new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 0 }))
 
     expect(gamma).not.toHaveClass('dragging')
-    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
     releasePointer(10)
     expect(onReorderInstance).not.toHaveBeenCalled()
   })
@@ -217,6 +237,7 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
     movePointer(300)  // the mates card, below the parts card
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
     releasePointer(300)
 
     expect(onReorderInstance).not.toHaveBeenCalled()
@@ -230,26 +251,27 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
     movePointer(10)
-    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Gamma', 'Alpha', 'Beta'])
 
     movePointer(10, 500)  // horizontally outside the card
-    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
 
     releasePointer(10, 500)
     expect(onReorderInstance).not.toHaveBeenCalled()
     expect(rowByName(container, 'Gamma')).not.toHaveClass('dragging')
   })
 
-  it('abandons the drag on Escape', () => {
+  it('abandons the drag on Escape and restores the committed order', () => {
     const onReorderInstance = vi.fn()
     const { container } = renderTree({ onReorderInstance })
     layoutRows(container)
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
     movePointer(10)
+    expect(partOrder(container)).toEqual(['Gamma', 'Alpha', 'Beta'])
     fireEvent.keyDown(window, { key: 'Escape' })
 
-    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
     releasePointer(10)
     expect(onReorderInstance).not.toHaveBeenCalled()
   })
@@ -320,6 +342,40 @@ describe('AssemblyTree reorder on pointer events', () => {
 
     expect(onReorderMate).toHaveBeenCalledWith('m2', 'm1')
     expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('previews a mate drag inside its own list and commits on release', () => {
+    const onReorderMate = vi.fn()
+    const { container } = renderTree({ onReorderMate })
+    layoutRows(container)
+    const matesList = container.querySelector('[aria-label="Mates"]') as HTMLElement
+
+    pressRow(rowByName(container, 'Fix 2'), { clientY: 40 })
+    movePointer(10)
+    expect(mateOrder(container)).toEqual(['Fix 2', 'Fix 1'])
+    expect(insertionLine(container)).toBeNull()
+    expect(matesList).toHaveClass('features-list--dragging')
+
+    releasePointer(10)
+    expect(onReorderMate).toHaveBeenCalledWith('m2', 'm1')
+    expect(mateOrder(container)).toEqual(['Fix 1', 'Fix 2'])
+    expect(matesList).not.toHaveClass('features-list--dragging')
+  })
+
+  it('restores the mate preview on Escape', () => {
+    const onReorderMate = vi.fn()
+    const { container } = renderTree({ onReorderMate })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Fix 2'), { clientY: 40 })
+    movePointer(10)
+    expect(mateOrder(container)).toEqual(['Fix 2', 'Fix 1'])
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(mateOrder(container)).toEqual(['Fix 1', 'Fix 2'])
+
+    releasePointer(10)
+    expect(onReorderMate).not.toHaveBeenCalled()
   })
 
   it('a part drag never yields a mate reorder', () => {
@@ -420,7 +476,7 @@ describe('AssemblyTree reorder and sub-assemblies', () => {
 
     pressRow(rowByName(container, 'Gamma'), { clientY: 200 })
     movePointer(100)  // over the second child row
-    expect(rowByName(container, 'Beta')).toHaveClass('drop-target-top')
+    expect(partOrder(container)).toEqual(['Gripper', 'Gamma', 'Beta'])
 
     releasePointer(100)
     expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p2')
