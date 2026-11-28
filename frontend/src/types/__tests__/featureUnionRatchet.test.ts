@@ -92,7 +92,10 @@ const RATCHETS: Ratchet[] = [
     // 360: the builder's mesh-reuse helpers moved to kernel/builderMeshReuse.ts
     // behind a named `MeshRecord` alias.
     // 359: the solve wire typed `bodies`/`pick_bodies` as `Partial<PartResult>`
-    // to carry `mesh_rev`, replacing one raw record.
+    // to carry `mesh_rev`, replacing one raw record. 360: the sketch-extend
+    // query helper takes its payload as one record across both queries.
+    // 357: the build bench's label helpers take a `BenchFeature` shape instead
+    // of raw records, so the bench adds no loose record to the count.
     token: 'Record<string, unknown>',
     baseline: 357,
   },
