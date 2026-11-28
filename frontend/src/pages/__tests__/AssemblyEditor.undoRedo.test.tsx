@@ -88,6 +88,49 @@ import { assemblyEntityKey } from '@/utils/anchorCandidates'
 import { findMate } from '@/utils/assemblyMutations'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { tick, renderEditor, installSessionFromList, insertPart, rowAction, cardAction } from './AssemblyEditor.harness'
+import { installPointerEventStub } from '@/testing/pointerEventStub'
+
+// The tree reorders on pointer events, so the page tests must fire a real
+// pointer stream instead of native drag events.
+installPointerEventStub('mouse')
+const htmlProto = HTMLElement.prototype as unknown as Record<string, (pointerId: number) => unknown>
+htmlProto.setPointerCapture = () => {}
+htmlProto.releasePointerCapture = () => {}
+htmlProto.hasPointerCapture = () => false
+
+// jsdom reports a zero rect for every row, but the reorder maps a pointer to a
+// slot from the row rects. Lay the rows of one list out as a stack inside a card
+// tall enough to hold the empty tail, then press, move and release the pointer.
+function layoutList(rows: HTMLElement[]) {
+  rows.forEach((row, i) => {
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+      top: i * 40, bottom: i * 40 + 40, height: 40, left: 0, right: 200, width: 200,
+      x: 0, y: i * 40, toJSON: () => {},
+    } as DOMRect)
+  })
+  const list = rows[0]?.closest('.features-list') as HTMLElement | null
+  if (list) {
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
+      top: 0, bottom: 400, height: 400, left: 0, right: 200, width: 200,
+      x: 0, y: 0, toJSON: () => {},
+    } as DOMRect)
+  }
+}
+
+function pointerDrag(moving: HTMLElement, dropY: number) {
+  fireEvent.pointerDown(moving, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    isPrimary: true,
+    pointerId: 0,
+    clientX: 0,
+    clientY: 40,
+  })
+  fireEvent.pointerMove(window, { clientY: dropY, clientX: 0, pointerId: 0 })
+  fireEvent.pointerUp(window, { clientY: dropY, clientX: 0, pointerId: 0 })
+}
+
 
 // Stage 10: assembly undo/redo. Every mutation funnels through the page's
 // `mutate`, so these drive the real UI and assert the stack the store holds.
@@ -822,9 +865,8 @@ describe('AssemblyEditor undo/redo', () => {
     expect(undoStack()).toHaveLength(2)
 
     const rows = [screen.getByText('Bracket'), screen.getByText('Bracket (2)')].map(n => n.closest('li')!)
-    fireEvent.dragStart(rows[1], { dataTransfer: { effectAllowed: 'move' } })
-    fireEvent.dragOver(rows[0], { dataTransfer: { effectAllowed: 'move' } })
-    fireEvent.drop(rows[0], { dataTransfer: { effectAllowed: 'move' } })
+    layoutList(rows)
+    pointerDrag(rows[1], 10)  // above the first row's midpoint: in front of it
     await tick()
 
     const after = useAssemblyStore.getState().instances.map(i => i.handle)
@@ -853,9 +895,8 @@ describe('AssemblyEditor undo/redo', () => {
     const before = useAssemblyStore.getState().mates.map(m => m.id)
 
     const rows = screen.getAllByText(/^Fixed \d+$/).map(n => n.closest('li')!)
-    fireEvent.dragStart(rows[1], { dataTransfer: { effectAllowed: 'move' } })
-    fireEvent.dragOver(rows[0], { dataTransfer: { effectAllowed: 'move' } })
-    fireEvent.drop(rows[0], { dataTransfer: { effectAllowed: 'move' } })
+    layoutList(rows)
+    pointerDrag(rows[1], 10)  // above the first mate: in front of it
     await tick()
 
     expect(useAssemblyStore.getState().mates.map(m => m.id)[0]).toBe(before[1])

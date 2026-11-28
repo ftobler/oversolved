@@ -1,0 +1,390 @@
+// Reordering in the assembly tree rides the same pointer gesture as the part
+// editor's feature rows (useRowReorderGesture): no native draggable row, no
+// browser snapshot, and a slot for every pointer position over the list.
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { act, fireEvent, render } from '@testing-library/react'
+import { AssemblyTree } from '@/components/layout/AssemblyTree'
+import { installPointerEventStub } from '@/testing/pointerEventStub'
+import type { AssemblyDoc, MateFeature, PartInstance } from '@/types/cad'
+import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+
+installPointerEventStub('mouse')
+const htmlProto = HTMLElement.prototype as unknown as Record<string, (pointerId: number) => unknown>
+htmlProto.setPointerCapture = () => {}
+htmlProto.releasePointerCapture = () => {}
+htmlProto.hasPointerCapture = () => false
+
+function instance(handle: string, docId: string): PartInstance {
+  return { handle, doc_id: docId, doc_rev: 0, transform: { ...IDENTITY_TRANSFORM }, visible: true }
+}
+
+function mate(id: string, label: string): MateFeature {
+  return {
+    id,
+    mate: {
+      kind: 'fixed',
+      label,
+      ref_a: { part: 'p1', anchor: 'a1' },
+      ref_b: { part: 'p2', anchor: 'b1' },
+    },
+  }
+}
+
+const builtins: AssemblyBuiltinListItem[] = [
+  { id: 'AssemblyOrigin', kind: 'origin', label: 'Origin', visible: true },
+  { id: 'AssemblyTop', kind: 'plane', label: 'Top', visible: true },
+]
+
+const instances = [instance('p1', 'part-a'), instance('p2', 'part-b'), instance('p3', 'part-c')]
+const mates = [mate('m1', 'Fix 1'), mate('m2', 'Fix 2')]
+
+const noop = () => {}
+
+function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = {}) {
+  return render(
+    <AssemblyTree
+      instances={instances}
+      builtins={builtins}
+      mates={mates}
+      labelFor={handle => ({ p1: 'Alpha', p2: 'Beta', p3: 'Gamma', sub: 'Gripper' })[handle]}
+      onReorderInstance={noop}
+      onReorderMate={noop}
+      onOpenPartNewTab={noop}
+      onDuplicateInstance={noop}
+      onDeleteInstance={noop}
+      onToggleVisible={noop}
+      onToggleFixed={noop}
+      onToggleBuiltinVisible={noop}
+      onEditInstance={noop}
+      onCommitInstance={noop}
+      onCancelInstance={noop}
+      onCommitMate={noop}
+      onCancelMate={noop}
+      onDeleteMate={noop}
+      onRequestRenameMate={noop}
+      {...props}
+    />,
+  )
+}
+
+function rowByName(container: HTMLElement, name: string): HTMLElement {
+  const span = [...container.querySelectorAll('.feature-name')].find(node => node.textContent === name)
+  if (!span) throw new Error(`row not found: ${name}`)
+  return span.closest('.feature-item') as HTMLElement
+}
+
+function rect(top: number, height: number): DOMRect {
+  return {
+    top, bottom: top + height, height, left: 0, right: 200, width: 200,
+    x: 0, y: top, toJSON: () => {},
+  } as DOMRect
+}
+
+/** jsdom reports a zero rect for everything. Lay the top-level part rows and
+ *  the mate rows out as stacks, and give both lists a card body the gesture can
+ *  use as its bounds. */
+function layoutRows(container: HTMLElement): HTMLElement[] {
+  const partRows = [...container.querySelectorAll<HTMLElement>('.assembly-part-row')]
+  partRows.forEach((el, i) => {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect(i * 40, 40))
+  })
+  container.querySelectorAll<HTMLElement>('.mate-item').forEach((el, i) => {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect(i * 40, 40))
+  })
+  container.querySelectorAll<HTMLElement>('.features-list').forEach(list => {
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400))
+  })
+  return partRows
+}
+
+function pressRow(
+  el: Element,
+  init: { clientX?: number; clientY?: number; pointerId?: number; pointerType?: string } = {},
+) {
+  fireEvent.pointerDown(el, {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    isPrimary: true,
+    pointerId: 0,
+    ...init,
+  })
+}
+
+function movePointer(clientY: number, clientX = 0, pointerId = 0) {
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId })
+}
+
+function releasePointer(clientY: number, clientX = 0, pointerId = 0) {
+  fireEvent.pointerUp(window, { clientY, clientX, pointerId })
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('AssemblyTree reorder on pointer events', () => {
+  it('reorders a part above an earlier one', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)  // above the first row's midpoint
+    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+
+    releasePointer(10)
+    expect(onReorderInstance).toHaveBeenCalledTimes(1)
+    expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p1')
+  })
+
+  it('appends when released in the empty tail', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Alpha'), { clientY: 10 })
+    movePointer(300)  // inside the list, below every row
+    expect(rowByName(container, 'Gamma')).toHaveClass('drop-target-bottom')
+
+    releasePointer(300)
+    expect(onReorderInstance).toHaveBeenCalledWith('p1', null)
+  })
+
+  it('cancels when the pointer leaves the list', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)
+    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+
+    movePointer(10, 500)  // horizontally outside the card
+    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+
+    releasePointer(10, 500)
+    expect(onReorderInstance).not.toHaveBeenCalled()
+    expect(rowByName(container, 'Gamma')).not.toHaveClass('dragging')
+  })
+
+  it('abandons the drag on Escape', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    releasePointer(10)
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('a press that never passes the threshold is a click', () => {
+    const onReorderInstance = vi.fn()
+    const onSelectPart = vi.fn()
+    const { container } = renderTree({ onReorderInstance, onSelectPart })
+    layoutRows(container)
+
+    const alpha = rowByName(container, 'Alpha')
+    pressRow(alpha, { clientY: 10 })
+    movePointer(13)  // under the 4px drag threshold
+    releasePointer(13)
+    fireEvent.click(alpha)
+
+    expect(onSelectPart).toHaveBeenCalledWith('p1')
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('the release click after a drag does not also select', () => {
+    const onReorderInstance = vi.fn()
+    const onSelectPart = vi.fn()
+    const { container } = renderTree({ onReorderInstance, onSelectPart })
+    layoutRows(container)
+
+    const gamma = rowByName(container, 'Gamma')
+    pressRow(gamma, { clientY: 80 })
+    movePointer(10)
+    releasePointer(10)
+    fireEvent.click(gamma)
+
+    expect(onReorderInstance).toHaveBeenCalledTimes(1)
+    expect(onSelectPart).not.toHaveBeenCalled()
+  })
+
+  it('a row whose editor is open cannot be grabbed', () => {
+    const onReorderInstance = vi.fn()
+    const onSelectPart = vi.fn()
+    const { container } = renderTree({
+      onReorderInstance,
+      onSelectPart,
+      editingInstanceHandle: 'p1',
+    })
+    layoutRows(container)
+
+    const alpha = rowByName(container, 'Alpha')
+    pressRow(alpha, { clientY: 10 })
+    movePointer(80)
+    expect(alpha).not.toHaveClass('dragging')
+    releasePointer(80)
+    expect(onReorderInstance).not.toHaveBeenCalled()
+
+    // The row still selects; only the grab is refused.
+    fireEvent.click(alpha)
+    expect(onSelectPart).toHaveBeenCalledWith('p1')
+  })
+
+  it('a mate drag never yields a part reorder', () => {
+    const onReorderInstance = vi.fn()
+    const onReorderMate = vi.fn()
+    const { container } = renderTree({ onReorderInstance, onReorderMate })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Fix 2'), { clientY: 40 })
+    movePointer(10)  // over Fix 1, inside the mates card
+    releasePointer(10)
+
+    expect(onReorderMate).toHaveBeenCalledWith('m2', 'm1')
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('a part drag never yields a mate reorder', () => {
+    const onReorderInstance = vi.fn()
+    const onReorderMate = vi.fn()
+    const { container } = renderTree({ onReorderInstance, onReorderMate })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)
+    releasePointer(10)
+
+    expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p1')
+    expect(onReorderMate).not.toHaveBeenCalled()
+  })
+
+  it('never renders a draggable row, so the native snapshot cannot come back', () => {
+    const { container } = renderTree()
+    for (const row of container.querySelectorAll('.feature-item')) {
+      expect(row.getAttribute('draggable')).toBeNull()
+    }
+  })
+})
+
+describe('AssemblyTree reorder and sub-assemblies', () => {
+  const childDoc: AssemblyDoc = {
+    kind: 'assembly',
+    features: [
+      { id: 'cf1', kind: 'part_instance', instance: instance('bolt', 'part-bolt') },
+      { id: 'cf2', kind: 'part_instance', instance: instance('nut', 'part-nut') },
+    ],
+  }
+
+  function renderSubTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = {}) {
+    return renderTree({
+      instances: [instance('sub', 'asm-sub'), instance('p2', 'part-b'), instance('p3', 'part-c')],
+      subassemblies: { 'asm-sub': childDoc },
+      docKindOf: docId => (docId === 'asm-sub' ? 'assembly' : 'part'),
+      docNames: { 'part-bolt': 'Bolt', 'part-nut': 'Nut' },
+      ...props,
+    })
+  }
+
+  // Top-level rows are tall because the expanded child rows sit under the
+  // sub-assembly row; the child rows themselves are laid out inside that band.
+  function layoutSubTree(container: HTMLElement) {
+    const partRows = [...container.querySelectorAll<HTMLElement>('.assembly-part-row')]
+    partRows.forEach((el, i) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect([0, 160, 200][i], 40))
+    })
+    const childRows = [...container.querySelectorAll<HTMLElement>('.subassembly-row')]
+    childRows.forEach((el, i) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect([40, 80, 120][i], 40))
+    })
+    container.querySelectorAll<HTMLElement>('.features-list').forEach(list => {
+      vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400))
+    })
+    return partRows
+  }
+
+  it('a sub-assembly top-level row reorders like any other instance', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderSubTree({ onReorderInstance })
+    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
+    layoutSubTree(container)
+
+    pressRow(rowByName(container, 'Gripper'), { clientY: 10 })
+    movePointer(300)
+    releasePointer(300)
+
+    expect(onReorderInstance).toHaveBeenCalledWith('sub', null)
+  })
+
+  it('a child row cannot be grabbed', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderSubTree({ onReorderInstance })
+    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
+    layoutSubTree(container)
+
+    const bolt = rowByName(container, 'Bolt')
+    pressRow(bolt, { clientY: 40 })
+    movePointer(300)
+    releasePointer(300)
+
+    expect(bolt).not.toHaveClass('dragging')
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('child rows contribute no drop slot of their own', () => {
+    // The slot comes from the top-level rows' rects only. With the child rows
+    // counted, a release over the second child would name a slot past every
+    // top-level row; the child band must instead resolve to the gap between the
+    // sub-assembly and the next instance.
+    const onReorderInstance = vi.fn()
+    const { container } = renderSubTree({ onReorderInstance })
+    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
+    layoutSubTree(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 200 })
+    movePointer(100)  // over the second child row
+    expect(rowByName(container, 'Beta')).toHaveClass('drop-target-top')
+
+    releasePointer(100)
+    expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p2')
+  })
+})
+
+describe('AssemblyTree reorder on touch', () => {
+  it('does not start a drag from a swipe before the hold', () => {
+    vi.useFakeTimers()
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Alpha'), { clientY: 10, pointerType: 'touch' })
+    movePointer(80)
+    releasePointer(80)
+
+    expect(rowByName(container, 'Alpha')).not.toHaveClass('dragging')
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('starts a drag after a long press and reorders on release', () => {
+    vi.useFakeTimers()
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Alpha'), { clientY: 10, pointerType: 'touch' })
+    act(() => { vi.advanceTimersByTime(350) })
+    expect(rowByName(container, 'Alpha')).toHaveClass('dragging')
+
+    movePointer(300)
+    releasePointer(300)
+
+    expect(onReorderInstance).toHaveBeenCalledWith('p1', null)
+  })
+})

@@ -1,0 +1,307 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react'
+import { slotAt } from '@/components/layout/featureDropSlot'
+import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
+
+// Pixels of hold that turns a touch press into a row drag. Below it a touch is
+// a scroll or a tap, never a reorder.
+const TOUCH_LONG_PRESS_MS = 350
+// How close to the list's top or bottom edge a drag starts scrolling it, and how
+// far one animation frame moves it.
+const AUTO_SCROLL_EDGE_PX = 24
+const AUTO_SCROLL_STEP_PX = 8
+// A press that starts inside this cluster is a button click, not a grab.
+const DEFAULT_PRESS_IGNORE_SELECTOR = '.feature-item-actions'
+
+interface RowDragStart {
+  id: string
+  fromIndex: number
+  pointerId: number
+  startX: number
+  startY: number
+  pointerType: string
+}
+
+export interface RowReorderDrop {
+  // The row that was picked up.
+  id: string
+  // Its index among the rows `rowSelector` names, at press time.
+  fromIndex: number
+  // The insertion index among those same rows.
+  slot: number
+}
+
+export interface RowReorderGestureOptions {
+  // The scroll container the gesture is confined to. Leaving its rect cancels,
+  // so a drag can never commit on a row outside this list.
+  listRef: RefObject<HTMLElement | null>
+  // Names exactly the rows that are drop slots, in document order: nested rows
+  // matched by the same selector would otherwise join the slot maths. Rows the
+  // user can see but cannot reorder (a built-in, a child of a sub-assembly)
+  // must not be named here.
+  rowSelector: string
+  // Smallest slot the gesture may report. The feature list measures its
+  // built-in rows with the same selector and floors them here, so a pointer
+  // above the first user row lands at that row's index.
+  minSlot?: number
+  // Whether this row may start a gesture at all. A row whose editor is open is
+  // the usual veto.
+  canDrag?: (id: string, index: number) => boolean
+  // A press inside this element is a button click, not a row grab.
+  pressIgnoreSelector?: string
+  // Called once on release, only for an active gesture that lands on a slot
+  // other than the row's own. The consumer writes the reorder it promises.
+  onDrop: (drop: RowReorderDrop) => void
+}
+
+export interface RowReorderGesture {
+  // A row press owns the pointer, before or after it passes the activation
+  // threshold. The list suppresses its own hover paint while this is true.
+  pressing: boolean
+  // The picked-up row once the gesture is active, else null.
+  draggedId: string | null
+  // The insertion slot under the pointer, or null when the pointer is outside
+  // the list or no gesture is running.
+  slot: number | null
+  onRowPointerDown: (event: ReactPointerEvent, row: { id: string; index: number }) => void
+  // True for the click the browser dispatches with the drag's release, which
+  // must not also select the row. Consumes the flag.
+  suppressClick: () => boolean
+}
+
+/**
+ * The pointer reorder gesture both trees share: press a row, move past the drag
+ * threshold (or hold a finger), and release over a slot. Native HTML5 DnD is
+ * not used: it paints the browser's translucent row snapshot, and a drop only
+ * exists where a `dragover` was prevented, so gaps, the empty tail and a
+ * stalled main thread behave unevenly. Here the slot comes from the row rects
+ * (`slotAt`), the pointer is captured on the pressed row, the list scrolls near
+ * its edges, and Escape, pointercancel or a lost capture abandon the gesture.
+ * The list rect is the cancel boundary.
+ */
+export function useRowReorderGesture({
+  listRef,
+  rowSelector,
+  minSlot = 0,
+  canDrag,
+  pressIgnoreSelector = DEFAULT_PRESS_IGNORE_SELECTOR,
+  onDrop,
+}: RowReorderGestureOptions): RowReorderGesture {
+  const [gesture, setGesture] = useState<RowDragStart | null>(null)
+  const [draggedId, setDraggedId] = useState<string | null>(null)
+  const [slot, setSlot] = useState<number | null>(null)
+  // The row the gesture started on: pointer capture is taken there, so the
+  // browser keeps sending the gesture to the list even off the row.
+  const dragRowRef = useRef<HTMLElement | null>(null)
+  // The click that follows a reorder release must not also select the row. The
+  // flag is consumed by that click (same task as the release) and cleared on a
+  // timer just after, so a click the browser delivers elsewhere cannot eat a
+  // later one; any new press clears it too.
+  const suppressRowClickRef = useRef(false)
+  // The drag effect must not re-subscribe (and drop a pending touch hold) every
+  // time a solve or a rebuild re-renders the list.
+  const onDropRef = useRef(onDrop)
+  useEffect(() => { onDropRef.current = onDrop }, [onDrop])
+
+  const onRowPointerDown = useCallback((
+    event: ReactPointerEvent,
+    row: { id: string; index: number },
+  ) => {
+    // A new press ends whatever the last release left behind: the suppression
+    // applies only to the click the drag itself made.
+    suppressRowClickRef.current = false
+    if (canDrag !== undefined && !canDrag(row.id, row.index)) return
+    if (event.button !== 0 || event.isPrimary === false) return
+    if (gesture !== null) return
+    if (event.target instanceof Element && event.target.closest(pressIgnoreSelector)) return
+    dragRowRef.current = event.currentTarget as HTMLElement
+    setGesture({
+      id: row.id,
+      fromIndex: row.index,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      pointerType: event.pointerType || 'mouse',
+    })
+  }, [canDrag, gesture, pressIgnoreSelector])
+
+  useEffect(() => {
+    if (gesture === null) return
+    const run = {
+      ...gesture,
+      active: false,
+      timer: null as number | null,
+      blocker: null as ((e: TouchEvent) => void) | null,
+      frame: null as number | null,
+      scrollDir: 0 as -1 | 0 | 1,
+      lastX: gesture.startX,
+      lastY: gesture.startY,
+    }
+
+    const rowRects = () => Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>(rowSelector) ?? [],
+      el => el.getBoundingClientRect(),
+    )
+    // The list's own rect is the cancel boundary: whatever sits above or below
+    // it is outside. The empty tail stays inside, because the list is the
+    // flexible card body.
+    const pointerInsideList = (clientX: number, clientY: number) => {
+      const rect = listRef.current?.getBoundingClientRect()
+      if (!rect) return true
+      return clientX >= rect.left && clientX <= rect.right
+        && clientY >= rect.top && clientY <= rect.bottom
+    }
+    const slotFromPointer = (clientX: number, clientY: number) => (
+      pointerInsideList(clientX, clientY)
+        ? slotAt(rowRects(), clientY, minSlot)
+        : null
+    )
+    const ownsPointer = (e: PointerEvent) => e.pointerId === run.pointerId
+    const updateCue = (clientX: number, clientY: number) => setSlot(slotFromPointer(clientX, clientY))
+
+    const finish = () => {
+      const wasActive = run.active
+      run.active = false
+      run.scrollDir = 0
+      if (run.timer !== null) window.clearTimeout(run.timer)
+      if (run.blocker !== null) window.removeEventListener('touchmove', run.blocker)
+      if (run.frame !== null) cancelAnimationFrame(run.frame)
+      const row = dragRowRef.current
+      if (row?.hasPointerCapture?.(run.pointerId)) row.releasePointerCapture(run.pointerId)
+      // The release's click is dispatched in the same task as pointerup. Clear
+      // the flag on the next task so that click is still suppressed, while a
+      // later click delivered elsewhere (another row, the edited row) is not
+      // eaten.
+      if (wasActive) window.setTimeout(() => { suppressRowClickRef.current = false }, 0)
+      setDraggedId(null)
+      setSlot(null)
+      setGesture(null)
+    }
+
+    // Native DnD scrolled a long list near its edges; a gesture that can only
+    // reach the visible rows would strand the rows past them.
+    const step = () => {
+      run.frame = null
+      const list = listRef.current
+      if (!run.active || run.scrollDir === 0 || !list) return
+      list.scrollTop += run.scrollDir * AUTO_SCROLL_STEP_PX
+      updateCue(run.lastX, run.lastY)
+      run.frame = requestAnimationFrame(step)
+    }
+    const updateAutoScroll = (clientX: number, clientY: number) => {
+      const rect = listRef.current?.getBoundingClientRect()
+      let dir: -1 | 0 | 1 = 0
+      if (rect && pointerInsideList(clientX, clientY)) {
+        if (clientY < rect.top + AUTO_SCROLL_EDGE_PX) dir = -1
+        else if (clientY > rect.bottom - AUTO_SCROLL_EDGE_PX) dir = 1
+      }
+      run.scrollDir = dir
+      if (dir !== 0 && run.frame === null) run.frame = requestAnimationFrame(step)
+    }
+
+    const activate = () => {
+      if (run.active) return
+      run.active = true
+      run.timer = null
+      if (run.pointerType === 'touch') {
+        // A browser fixes touch-action when the gesture starts, so setting it
+        // now cannot stop a scroll that is already armed; a non-passive
+        // touchmove blocker can. Only the activated hold blocks, so a quick
+        // swipe still scrolls the list.
+        run.blocker = (event: TouchEvent) => event.preventDefault()
+        window.addEventListener('touchmove', run.blocker, { passive: false })
+      }
+      const row = dragRowRef.current
+      // jsdom has no pointer capture; the window listeners carry the gesture
+      // there. In a browser the capture is what delivers the release when the
+      // pointer is let go outside the window.
+      if (row && typeof row.setPointerCapture === 'function') row.setPointerCapture(run.pointerId)
+      suppressRowClickRef.current = true
+      setDraggedId(run.id)
+      updateCue(run.lastX, run.lastY)
+      updateAutoScroll(run.lastX, run.lastY)
+    }
+
+    const onMove = (e: PointerEvent) => {
+      if (!ownsPointer(e)) return
+      run.lastX = e.clientX
+      run.lastY = e.clientY
+      if (!run.active) {
+        if (!shouldActivateDrag([run.startX, run.startY], [e.clientX, e.clientY])) return
+        // A finger that travels before the hold is a scroll, not a reorder.
+        if (run.pointerType === 'touch') {
+          finish()
+          return
+        }
+        activate()
+        return
+      }
+      updateCue(e.clientX, e.clientY)
+      updateAutoScroll(e.clientX, e.clientY)
+    }
+
+    const onUp = (e: PointerEvent) => {
+      if (!ownsPointer(e)) return
+      const active = run.active
+      const target = active ? slotFromPointer(e.clientX, e.clientY) : null
+      const { id, fromIndex } = run
+      finish()
+      // A release outside the list cancels. Its own slot and the one right
+      // below it are where the row already is.
+      if (target === null || target === fromIndex || target === fromIndex + 1) return
+      onDropRef.current({ id, fromIndex, slot: target })
+    }
+
+    const onCancel = (e: PointerEvent) => {
+      if (ownsPointer(e)) finish()
+    }
+    const onLostCapture = (e: PointerEvent) => {
+      // A capture lost before the release means the pointer went somewhere the
+      // page cannot see; that is a cancel, never a commit.
+      if (ownsPointer(e) && run.active) finish()
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      finish()
+    }
+
+    if (run.pointerType === 'touch') run.timer = window.setTimeout(activate, TOUCH_LONG_PRESS_MS)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('lostpointercapture', onLostCapture)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      if (run.timer !== null) window.clearTimeout(run.timer)
+      if (run.blocker !== null) window.removeEventListener('touchmove', run.blocker)
+      if (run.frame !== null) cancelAnimationFrame(run.frame)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('lostpointercapture', onLostCapture)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [gesture, listRef, rowSelector, minSlot])
+
+  const suppressClick = useCallback(() => {
+    if (!suppressRowClickRef.current) return false
+    suppressRowClickRef.current = false
+    return true
+  }, [])
+
+  return {
+    pressing: gesture !== null,
+    draggedId,
+    slot,
+    onRowPointerDown,
+    suppressClick,
+  }
+}

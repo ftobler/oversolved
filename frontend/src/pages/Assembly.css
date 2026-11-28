@@ -22,12 +22,6 @@
    as the assembly's own scope for the row rules below; the card layout itself
    comes from the shared classes. */
 
-/* Drop indicator for a drag-reorder: a line above the row the dragged item would
-   land in front of. box-shadow rather than border so the row does not shift. */
-.assembly-panel .feature-item.drag-over {
-  box-shadow: inset 0 2px 0 0 #4a90d9;
-}
-
 /* The cards float over a bright model, so the assembly's related rows keep the
    hint hue at alpha rather than the shared opaque tint. As in the shared rules,
    the tint alone marks the relation: no outline and no text colour change. The
