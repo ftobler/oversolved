@@ -17,7 +17,7 @@ import type { MateFeatureDef, MateRef } from '@/types/cad'
 import type { EntityMateRefs } from '@/utils/anchorCandidates'
 import {
   deriveAnchorFrame,
-  lookupAnchor,
+  resolvedAnchorId,
   type AnchorDescriptorTable,
   type AnchorGizmo,
   type AnchorTable,
@@ -25,8 +25,21 @@ import {
 import { isMateRefEmpty } from '@/utils/mateKinds'
 import type { Vec3 } from '@/utils/transform3d'
 
+/**
+ * Whether two refs name one anchor. The ids are the usual answer. A persisted
+ * ref whose anchor was re-minted after its geom_hash moved keeps its old id but
+ * carries the descriptor it was picked from, so two refs agreeing on that
+ * identity (geom_hash and kind) name the same element while one id is stale. A
+ * descriptor counts only when BOTH sides carry one; a bare id can never match a
+ * descriptor'd ref of the same part.
+ */
 function sameRef(a: MateRef, b: MateRef): boolean {
-  return a.part === b.part && a.anchor === b.anchor
+  if (a.part !== b.part) return false
+  if (a.anchor === b.anchor) return true
+  const da = a.anchor_descriptor
+  const db = b.anchor_descriptor
+  return da !== undefined && db !== undefined &&
+    da.geom_hash === db.geom_hash && da.kind === db.kind
 }
 
 // Shared instance for the no-highlight case (no mate selected, or a selected
@@ -114,21 +127,27 @@ export function mateRefOverlay(
   const gizmos: AnchorGizmo[] = []
   for (const ref of [mate.ref_a, mate.ref_b]) {
     if (isMateRefEmpty(ref)) continue
-    const anchor = lookupAnchor(anchors, ref, descriptors)
+    // The orb names the id the solve ACTUALLY resolved to, not the id the mate
+    // persisted: after a re-mint the hover candidate carries the new id, and
+    // keying on the stale one would draw the same anchor twice.
+    const anchorId = resolvedAnchorId(anchors, ref, descriptors)
+    if (anchorId === undefined) continue
+    const anchor = anchors[ref.part]?.[anchorId]
     if (!anchor) continue
-    const key = `${ref.part}|${ref.anchor}`
+    const resolvedRef: MateRef = anchorId === ref.anchor ? ref : { ...ref, anchor: anchorId }
+    const key = `${ref.part}|${anchorId}`
     // Two slots naming one anchor draw one orb: the gizmo list is keyed on the
     // reference, and a duplicate key would remount the same orb and warn.
     if (!gizmos.some(g => g.key === key)) {
       gizmos.push({
         key,
-        ref,
+        ref: resolvedRef,
         point: [...anchor.point] as Vec3,
         axes: deriveAnchorFrame([...anchor.axis] as Vec3, basisByPart?.[ref.part]),
         aimed: true,
       })
     }
-    const entityKey = primaryEntityKey(ref, entityMateRefs)
+    const entityKey = primaryEntityKey(resolvedRef, entityMateRefs)
     if (entityKey !== null) entityKeys.add(entityKey)
   }
   if (gizmos.length === 0) return EMPTY_OVERLAY

@@ -206,6 +206,32 @@ describe('AssemblyViewport persistent mate references', () => {
     expect(highlight(container)?.dataset.mateRefs).toBe('')
   })
 
+  it('restores the tree-selected hover colour when the editor closes', () => {
+    const { container } = render(<AssemblyViewport />)
+    // The selected mate is the edited mate: the hover-colour copy is suppressed.
+    expect(highlight(container)?.dataset.mateHighlighted).toBe('')
+
+    act(() => { useAssemblyStore.getState().closeEditor() })
+
+    expect(highlight(container)?.dataset.mateRefs).toBe('')
+    expect(highlight(container)?.dataset.mateHighlighted).toBe(`${KEY_A},${KEY_B}`)
+  })
+
+  it('keeps the hover colour for a different selected mate while another is edited', () => {
+    const { container } = render(<AssemblyViewport />)
+    act(() => {
+      const store = useAssemblyStore.getState()
+      const doc = appendMate(store.doc!, 'spherical', 'm2', { ref_a: REF_A, ref_b: REF_B })
+      store.setSnapshot({ ...store, doc, mates: mateFeatures(doc) })
+      // Selecting another row leaves m1's editor open, so the two layers must
+      // coexist: m1 in the selected colour, m2 in the tree's hover colour.
+      store.selectMate('m2')
+    })
+
+    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_A},${KEY_B}`)
+    expect(highlight(container)?.dataset.mateHighlighted).toBe(`${KEY_A},${KEY_B}`)
+  })
+
   it('moves the re-aimed slot orb in the same store update', () => {
     const { container } = render(<AssemblyViewport />)
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
@@ -234,6 +260,21 @@ describe('AssemblyViewport persistent mate references', () => {
     move(container)
 
     expect(useAssemblyStore.getState().hoveredEntity).toBe(KEY_A)
+    expect(orbKeys(container)).toBe('p1|a1,p2|b1')
+    expect(orbs(container)?.dataset.aimed).toBe('true,true')
+  })
+
+  it('drops the hover candidate and returns to the committed orbs on disarm', () => {
+    // KEY_C names an anchor neither committed slot holds, so its orb can only
+    // come from the armed hover. Disarming must drop it, not leave it behind.
+    hits([{ layer: FACE_LAYER_NAME, entityKey: KEY_C }])
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    expect(orbKeys(container)).toBe('p1|a1,p2|b1,p1|a3')
+
+    act(() => { useAssemblyStore.getState().setActiveMateField(null) })
+
+    expect(useAssemblyStore.getState().activeMateField).toBeNull()
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
     expect(orbs(container)?.dataset.aimed).toBe('true,true')
   })

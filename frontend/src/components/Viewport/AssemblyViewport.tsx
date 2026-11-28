@@ -357,7 +357,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // cursor also resolves is de-duplicated by reference key and keeps its
   // committed selected dot. The hover list only joins while a chip is armed:
   // disarming does not clear `hoverHits`, and a stale hover must not outlive the
-  // aiming gate the old `aiming &&` render gave it.
+  // aiming gate the old `aiming &&` render gave it. Like a hover orb, a
+  // committed orb sits at the solved anchor, so it lags a settling pose until the
+  // re-solve lands; the entity layer already rides the drawn pose.
   const orbs = useMemo(
     () => mergeAnchorGizmos(mateRefs.gizmos, aiming ? gizmos : []),
     [mateRefs, aiming, gizmos],
@@ -382,14 +384,16 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     : undefined
   const rollGuideAngleDeg = typeof selectedMate?.angle === 'number' ? selectedMate.angle : 0
   // Selecting a mate in the tree highlights the geometry its refs resolve to,
-  // in the same colour a hover would use. While that mate's editor is open the
-  // viewport suppresses this set and draws the refs through `mateRefs` in the
-  // selected colour instead, so one key never wears two colours. Deps are the
-  // whole values, not sub-fields like `selectedMate?.ref_a.part`: `mates` is
-  // itself memoized on `doc` (useAssemblyDoc.ts), so `selectedMate`'s identity
-  // is already stable across renders that do not mutate the document, and this
-  // Set must stay referentially stable too -- it feeds AssemblySelectionHighlight's
-  // own useMemo, and a fresh Set every render would rebuild the highlight's
+  // in the same colour a hover would use. When that selected mate is also the
+  // one being edited, the viewport suppresses this set and draws the refs
+  // through `mateRefs` in the selected colour instead, so one key never wears
+  // two colours; selecting a different row while an editor is open keeps this
+  // hover-colour set. Deps are the whole values, not sub-fields like
+  // `selectedMate?.ref_a.part`: `mates` is itself memoized on `doc`
+  // (useAssemblyDoc.ts), so `selectedMate`'s identity is already stable across
+  // renders that do not mutate the document, and this Set must stay
+  // referentially stable too -- it feeds AssemblySelectionHighlight's own
+  // useMemo, and a fresh Set every render would rebuild the highlight's
   // Float32Arrays and dispose/recreate every THREE.BufferGeometry each frame.
   const mateHighlighted = useMemo(
     () => entityKeysForMate(selectedMate, entityMateRefs),
@@ -876,17 +880,18 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             measurement selection set is selector-mode only, because a click
             aims instead of selecting while a mate chip is armed. The open mate's
             refs are a separate, persistent layer in the selected colour, so they
-            survive the aiming gate; while that editor is open its refs are not
-            also painted in the hover colour (one key, one colour, the stronger
-            one). Both are held off mid-drag, where the raycast owns the gesture.
-            Pick bodies use the drawn pose, so the highlight follows a settle
-            instead of hanging at the old solved pose. */}
+            survive the aiming gate; when the tree's selected mate IS that edited
+            mate its refs are not also painted in the hover colour (one key, one
+            colour, the stronger one). Both are held off mid-drag, where the
+            raycast owns the gesture. Pick bodies use the drawn pose, so the
+            highlight follows a settle instead of hanging at the old solved
+            pose. */}
         {!manipulating && (
           <AssemblySelectionHighlight
             pickParts={drawnPickGeometry}
             selection={aiming ? EMPTY_ENTITIES : entitySelection}
             hovered={hoveredEntity}
-            mateHighlighted={editingMateId ? EMPTY_ENTITIES : mateHighlighted}
+            mateHighlighted={selectedMateId !== null && selectedMateId === editingMateId ? EMPTY_ENTITIES : mateHighlighted}
             mateRefs={mateRefs.entityKeys}
           />
         )}

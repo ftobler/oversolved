@@ -181,3 +181,35 @@ describe('mateRefOverlay', () => {
     expect(overlay.gizmos.map(g => g.point)).toEqual([[7, 0, 0]])
   })
 })
+
+describe('descriptor-remapped refs', () => {
+  // A rebuild re-minted the anchor after its geom_hash moved: the solve table
+  // and the entity index name `a_now`, while the persisted mate still holds the
+  // stale id. The descriptor is the identity both sides kept.
+  const moved: MateAnchorDescriptor = {
+    geom_hash: '@u|moved', kind: 'plane', created_by: 'box', point: [7, 0, 0],
+  }
+  const anchors: AnchorTable = buildAnchorTable({
+    [PART_A]: { a_now: { kind: 'plane', point: [7, 0, 0], axis: [0, 0, 1] } },
+  })
+  const descriptors = { [PART_A]: { a_now: moved } }
+  const stale: MateRef = { part: PART_A, anchor: 'stale-id', anchor_descriptor: moved }
+  const current: MateRef = { part: PART_A, anchor: 'a_now', anchor_descriptor: moved }
+  const refs: EntityMateRefs = {
+    'A|0|face|0': [current],
+    'A|0|face|1': [current],
+  }
+
+  it('resolves the picked entity through the descriptor while one id is stale', () => {
+    const keys = entityKeysForMate(mate({ ref_a: stale, ref_b: { part: '', anchor: '' } }), refs)
+    expect(keys).toEqual(new Set(['A|0|face|0']))
+  })
+
+  it('keys the orb on the resolved anchor id, so two slots naming it draw one', () => {
+    const overlay = mateRefOverlay(mate({ ref_a: stale, ref_b: current }), refs, anchors, descriptors)
+    expect(overlay.gizmos).toHaveLength(1)
+    expect(overlay.gizmos[0].key).toBe(`${PART_A}|a_now`)
+    expect(overlay.gizmos[0].ref.anchor).toBe('a_now')
+    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0']))
+  })
+})
