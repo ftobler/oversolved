@@ -84,9 +84,11 @@ export type MateParam = 'offset' | 'flip' | 'ratio' | 'radius' | 'angle' | 'limi
 // CopyRotation's alone; radius is Tangential's mate-side fallback; angle is
 // Fixed's and Sliding's absolute roll target, and Rotating's optional one (an
 // absent angle leaves the hinge free; a present 0 locks it at 0). Every axis mate reads `flip`
-// (which side its signed axis-difference residual welds); the editor captures
-// flip -- and angle, where read -- from the on-screen pose when both refs are
-// picked (utils/mateCapture.ts), so a mate holds what it was authored at as
+// (which side its signed axis-difference residual welds); an editor pick captures
+// `flip` from the on-screen pose (utils/mateCapture.ts) because it only says
+// which of the two alignments is nearer, then snaps the picked part to the
+// mate's angle/offset (utils/mateSnap.ts). The drive's opt-in `capture: true`
+// measures the roll/translation too, so a mate holds what it was authored at as
 // document data, never as solver seed memory.
 // `sliding` does NOT read offset: an offset along a prismatic joint's axis
 // would pin its only translational DOF, which is a driven joint (a motor),
@@ -209,9 +211,10 @@ export function mateOffsetIsAxial(kind: MateKind): boolean {
 }
 
 /**
- * Whether pick-time capture should measure the roll into `angle`. Rotating
- * reads an angle but only as an explicit lock: capturing it would pin every
- * hinge at the pose it was picked in and take its one DOF away.
+ * Whether a kind reads an absolute roll target at all. The drive's opt-in
+ * capture writes that target into `angle`, and the editor's snap rolls the part
+ * to the stored one; a rotating hinge reads an angle only as an explicit lock,
+ * so capturing it unprompted would pin every hinge at its pick pose.
  */
 export function mateCapturesAngle(kind: MateKind): boolean {
   return kind !== 'rotating' && mateParams(kind).includes('angle')

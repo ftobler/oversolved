@@ -1,14 +1,21 @@
-// Authoring-time pose capture (WYSIWYG for the mates). When both of a mate's
-// references are picked, the editor freezes the on-screen pose into the mate's
-// authored params: `flip` from which way the two anchor axes currently point,
-// `angle` (fixed/sliding) from the current roll between the anchors' canonical
-// frames, and, for a fixed weld, `offset` from the current translation between
-// the anchors carried into A's own frame. The solver then holds exactly the
-// pose the user saw at the pick -- but as document data, not as solver seed
-// state. Deriving these inside the solve from the seed pose instead is the bug
-// family this replaces: solved-pose rounding baked into the doc became the new
-// target (rotational drift), an authored angle re-applied per reseed (ratchet),
-// and the weld side flipped with the seed (see mate_residuals.rs header).
+// Authoring-time pose facts (the drive's opt-in capture, and the editor's
+// flip-only half). When both of a mate's references are picked, `flip` is read
+// from which way the two anchor axes currently point. The drive's `capture: true`
+// also freezes the on-screen pose into the authored `angle` (fixed/sliding) and,
+// for a fixed weld, the translation into `offset`, so an MCP author who placed
+// the parts on purpose can hold exactly what they placed -- as document data,
+// not as solver seed state. Deriving these inside the solve from the seed pose
+// instead is the bug family this replaces: solved-pose rounding baked into the
+// doc became the new target (rotational drift), an authored angle re-applied per
+// reseed (ratchet), and the weld side flipped with the seed (see
+// mate_residuals.rs header).
+//
+// An EDITOR pick takes only `flip`. Angle and offset stay at whatever the mate
+// holds (absent = 0) and the picked part is snapped to that pose by
+// utils/mateSnap.ts: authoring a weld at the current gap froze the gap, while
+// what a user means by picking two faces is that they meet. `flip` still comes
+// from the pose because it only chooses which of the two alignments is nearer,
+// so the snap is the smaller motion and faces keep the side they already had.
 
 import type { MateFeatureDef, MateOffsetVec, MateRef, Transform3D } from '@/types/cad'
 import { dot } from '@/utils/gizmoMath'
@@ -108,6 +115,19 @@ export function measureMateRoll(
 }
 
 /**
+ * Which pose facts a capture may write. The drive's `capture: true` takes the
+ * whole set; an editor pick takes only `flip` and snaps the part to the mate's
+ * existing angle/offset instead (utils/mateSnap.ts).
+ */
+export interface MateCaptureScope {
+  angle: boolean
+  offset: boolean
+}
+
+const FULL_CAPTURE: MateCaptureScope = { angle: true, offset: true }
+const FLIP_ONLY: MateCaptureScope = { angle: false, offset: false }
+
+/**
  * The `flip`/`angle` patch the current pose implies for a mate, or null when
  * there is nothing to capture: a kind with no authored orientation, an
  * unfinished pick, or anchors the table cannot resolve (a stale ref with no
@@ -115,10 +135,12 @@ export function measureMateRoll(
  * `descriptors` re-finds a ref whose persisted id moved, so re-aiming one field
  * still measures against the pose the other field names.
  *
- * For a fixed mate the patch also carries the pose's translation as `offset`
- * when `partPoses` names A's pose: a weld freezes the whole relative pose, and
- * the offset is carried into A's own frame (see `fixedCapturedOffset`). The
- * assembly frame is stationary, so its pose is the identity.
+ * For a fixed mate and a scope that allows it the patch also carries the pose's
+ * translation as `offset` when `partPoses` names A's pose: a weld freezes the
+ * whole relative pose, and the offset is carried into A's own frame (see
+ * `fixedCapturedOffset`). The assembly frame is stationary, so its pose is the
+ * identity. `scope` is what makes the editor's flip-only call the one
+ * implementation of the flip math: the roll/offset arms are simply not taken.
  *
  * A captured value equal to its default (`flip: false`, `angle: 0`, a zero
  * offset) comes back `undefined` so updateMate deletes the key: the YAML stays
@@ -131,6 +153,7 @@ export function captureMateOrientationPatch(
   anchors: Readonly<AnchorTable>,
   descriptors?: Readonly<AnchorDescriptorTable>,
   partPoses?: Readonly<Record<string, Transform3D>>,
+  scope: MateCaptureScope = FULL_CAPTURE,
 ): MateParamPatch | null {
   const params = mateParams(mate.kind)
   if (!params.includes('flip')) return null
@@ -148,7 +171,7 @@ export function captureMateOrientationPatch(
   // against a wrong frame or keeping a value captured off different anchors --
   // the mate then holds the canonical zero roll.
   // A rotating mate's angle is an explicit lock, so a re-pick leaves it alone.
-  if (mateCapturesAngle(mate.kind)) {
+  if (scope.angle && mateCapturesAngle(mate.kind)) {
     // Normalised into the editor's [0, 360) authoring form, so a captured roll
     // reads the same as one typed or clicked into the box: the measured roll is
     // atan2's (-180, 180], and a -10 degree pose would otherwise show as -10 in
@@ -160,10 +183,26 @@ export function captureMateOrientationPatch(
   // Only a fixed mate reads its offset as a pose; for every other offset-reading
   // kind an offset means a separation, not a translation to freeze, so a
   // capture must leave it alone.
-  if (mate.kind === 'fixed') {
+  if (scope.offset && mate.kind === 'fixed') {
     const poseOfA = refA!.part === ASSEMBLY_HANDLE ? IDENTITY_TRANSFORM : partPoses?.[refA!.part]
     if (poseOfA) patch.offset = fixedCapturedOffset(poseA, poseB, poseOfA)
   }
 
   return patch
+}
+
+/**
+ * The editor's flip-only capture: the current pose says which side the pair
+ * already faces, and nothing else is authored. Delegates to the full function so
+ * there is one flip implementation; kinds without `flip` (spherical, tangential,
+ * copy_rotation) get null and the snap is free to move them.
+ */
+export function captureMateFlipPatch(
+  mate: Pick<MateFeatureDef, 'kind'>,
+  refA: MateRef | undefined,
+  refB: MateRef | undefined,
+  anchors: Readonly<AnchorTable>,
+  descriptors?: Readonly<AnchorDescriptorTable>,
+): MateParamPatch | null {
+  return captureMateOrientationPatch(mate, refA, refB, anchors, descriptors, undefined, FLIP_ONLY)
 }

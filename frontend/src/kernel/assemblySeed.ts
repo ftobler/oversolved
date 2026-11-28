@@ -17,7 +17,7 @@
 
 import { cross, dot, normalize, scale, sub } from '@/utils/gizmoMath'
 import {
-  quatFromAxisAngle, quatMultiply, quatNormalize, rotateVector,
+  quatBetweenDirections, quatFromAxisAngle, quatMultiply, quatNormalize, rotateVector,
   type Quat, type Vec3,
 } from '@/utils/transform3d'
 import type { MateWireRecord } from './solveAssembly'
@@ -93,21 +93,6 @@ function frame(axis: Vec3, perp: Vec3): [Vec3, Vec3, Vec3] {
   return [a, perp, cross(a, perp)]
 }
 
-/** Smallest rotation taking direction `from` onto `to`; a half turn about a fixed perpendicular when opposite. */
-function quatBetween(from: Vec3, to: Vec3): Quat {
-  const a = unit(from)
-  const b = unit(to)
-  const d = dot(a, b)
-  if (d > 1 - 1e-12) return [0, 0, 0, 1]
-  if (d < -1 + 1e-12) {
-    const e: Vec3 = Math.abs(a[0]) <= Math.abs(a[1]) && Math.abs(a[0]) <= Math.abs(a[2])
-      ? [1, 0, 0] : Math.abs(a[1]) <= Math.abs(a[2]) ? [0, 1, 0] : [0, 0, 1]
-    return quatFromAxisAngle(unit(cross(a, e)), Math.PI)
-  }
-  const c = cross(a, b)
-  return quatNormalize([c[0], c[1], c[2], 1 + d])
-}
-
 function wrapPi(x: number): number {
   return Math.atan2(Math.sin(x), Math.cos(x))
 }
@@ -165,7 +150,7 @@ function placeB(a: Pose, b: Pose, m: MateWireRecord): Pose | null {
     return { t: sub(target, rotateVector(q, m.pointB)), q }
   }
   if (m.kindCode === KIND_ROTATING || m.kindCode === KIND_SLIDING_ROTATING) {
-    const q = quatNormalize(quatMultiply(quatBetween(dir(b, m.axisB), scale(aw, s)), b.q))
+    const q = quatNormalize(quatMultiply(quatBetweenDirections(dir(b, m.axisB), scale(aw, s)), b.q))
     const moved: Pose = { t: b.t, q }
     const target = m.kindCode === KIND_ROTATING ? add3(pa, scale(aw, axialOffset(m))) : pa
     const gap = sub(target, point(moved, m.pointB))
@@ -192,7 +177,7 @@ function placeA(a: Pose, b: Pose, m: MateWireRecord): Pose | null {
     return { t: sub(pb, rotateVector(q, pointOffset)), q }
   }
   if (m.kindCode === KIND_ROTATING || m.kindCode === KIND_SLIDING_ROTATING) {
-    const q = quatNormalize(quatMultiply(quatBetween(dir(a, m.axisA), scale(bw, s)), a.q))
+    const q = quatNormalize(quatMultiply(quatBetweenDirections(dir(a, m.axisA), scale(bw, s)), a.q))
     const moved: Pose = { t: a.t, q }
     // A's axis lands on s * B's, so A's anchor sits `offset` back along it.
     const target = m.kindCode === KIND_ROTATING ? sub(pb, scale(bw, s * axialOffset(m))) : pb

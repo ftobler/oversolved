@@ -30,6 +30,7 @@ import {
   setInstancePartDoc,
   setInstancePosition,
   setInstanceRotation,
+  setInstanceTransform,
   setInstanceVisible,
   setMateLabel,
   setMateRef,
@@ -76,8 +77,18 @@ export interface AssemblyOperationInputs {
     ref_b?: MateRef
     patch?: MateParamPatch
   }
-  // The one ref write the editor's aim commit and the drive share (D9).
-  set_mate_ref: { id: string; field: MateRefField; ref: MateRef; patch?: MateParamPatch }
+  // The one ref write the editor's aim commit and the drive share (D9). `snap`
+  // is the editor's completing-pick pose for the moving instance, written in the
+  // same step so undo restores ref, params and pose together. The drive never
+  // sends one: a headless author either captures the seed pose or leaves the
+  // ordinary solve to move the part.
+  set_mate_ref: {
+    id: string
+    field: MateRefField
+    ref: MateRef
+    patch?: MateParamPatch
+    snap?: { handle: string; transform: Transform3D }
+  }
   // The chip's Remove: release one slot without touching its sibling or params.
   clear_mate_ref: { id: string; field: MateRefField }
   delete_mate: string
@@ -228,11 +239,18 @@ export const ASSEMBLY_OPERATIONS: {
   set_mate_ref: {
     // One ref write shared by the editor's aim commit and the drive. It folds
     // like the mate parameter edit it always rides with, and defers the solve
-    // while a chip is armed (the aim commit's contract).
+    // while a chip is armed (the aim commit's contract). The editor's snapped
+    // pose for the moving instance rides the same step, so one undo puts both
+    // the reference and the part back; a `fixed` instance keeps its authored
+    // seed (setInstanceTransform's guard), which is why the store never picks
+    // one as the mover.
     id: 'set_mate_ref', label: ASSEMBLY_UNDO_LABELS.pickMateReference, bake: false, undo: 'fold', solve: 'defer',
     apply: (doc, input) => {
       const withRef = setMateRef(doc, input.id, input.field, input.ref)
-      return input.patch ? updateMate(withRef, input.id, input.patch) : withRef
+      const withParams = input.patch ? updateMate(withRef, input.id, input.patch) : withRef
+      return input.snap
+        ? setInstanceTransform(withParams, input.snap.handle, input.snap.transform)
+        : withParams
     },
   },
   clear_mate_ref: {

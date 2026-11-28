@@ -356,12 +356,11 @@ describe('closing the editor settles the owed solve', () => {
   })
 })
 
-// Completing a mate's reference pair captures the on-screen pose into its
-// authored params (utils/mateCapture.ts): flip/angle, and for a fixed weld the
-// translation as its offset in A's frame. The pose the user picked at is what
-// the solver holds, as document data. Without the capture the solver would have
-// to derive orientation from its seed -- the drift/ratchet/flip bug family this
-// replaces.
+// Completing a mate's reference pair captures only `flip` from the on-screen
+// pose (utils/mateCapture.ts), then snaps the picked part to the mate's current
+// angle/offset (utils/mateSnap.ts). Authoring the on-screen angle/offset is the
+// drive's opt-in capture, not an editor pick: a user picking two faces means
+// they meet, not that the gap they happened to leave is the design.
 describe('pose capture on pick', () => {
   const CAPTURE_ANCHORS: AnchorTable = {
     [PART]: {
@@ -373,7 +372,7 @@ describe('pose capture on pick', () => {
     },
   }
 
-  it('completing the pair freezes the seen pose into flip and angle', () => {
+  it('completing the pair freezes the seen side into flip but not the angle', () => {
     getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
@@ -381,14 +380,16 @@ describe('pose capture on pick', () => {
     expect('flip' in currentMate('m1')).toBe(false)
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
-    // a_v (+Z, +Y frame) against b_f (-Z, -Y frame): a face-to-face pose.
+    // a_v (+Z, +Y frame) against b_f (-Z, -Y frame): the pair is anti-facing,
+    // so flip keeps that side; the 180 deg roll is the snap's business, not a
+    // value authored into the mate.
     expect(currentMate('m1').flip).toBe(true)
-    expect(currentMate('m1').angle).toBe(180)
+    expect('angle' in currentMate('m1')).toBe(false)
   })
 
-  it('freezes a fixed weld\'s translation as an offset in A\'s frame', () => {
-    // A is a quarter turn about Z, so the world delta (0, 40, 0) is (40, 0, 0)
-    // in A's frame; a world-delta implementation would store (0, 40, 0).
+  it('never freezes a fixed weld\'s translation as an offset', () => {
+    // A is a quarter turn about Z, so a world delta would have been carried into
+    // A's frame before; a pick now leaves the mate at offset 0 and snaps instead.
     const [qx, qy, qz, qw] = quatFromEulerXyz([0, 0, Math.PI / 2])
     const anchors: AnchorTable = {
       [PART]: { a_v: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [0, 1, 0] } },
@@ -406,12 +407,12 @@ describe('pose capture on pick', () => {
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
-    expect(currentMate('m1').offset).toEqual({ x: 40, y: 0, z: 0 })
+    expect('offset' in currentMate('m1')).toBe(false)
   })
 
   it('leaves the offset alone when the fixed pair has no solved pose to measure', () => {
-    // SOLVE_RESULT carries no transforms, so the capture cannot carry the
-    // translation into A's frame; it must not guess a world delta.
+    // SOLVE_RESULT carries no transforms, so there is no part to snap; it must
+    // not guess a pose either.
     getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
@@ -420,7 +421,7 @@ describe('pose capture on pick', () => {
     expect(currentMate('m1')).not.toHaveProperty('offset')
   })
 
-  it('cycling to a different anchor re-captures against the new geometry', () => {
+  it('cycling to a different anchor re-captures the side against the new geometry', () => {
     getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
@@ -445,9 +446,10 @@ describe('pose capture on pick', () => {
   })
 
   // The aim commit is one set_mate_ref operation through the host funnel, the
-  // same cell the drive runs: ref and captured orientation land in one undo step
-  // (D9), so the shared write cannot drift from the headless one.
-  it('commits the ref and the captured orientation as one set_mate_ref step', () => {
+  // same cell the drive runs: ref, captured flip and (when a part can move) the
+  // snapped pose land in one undo step (D9), so the shared write cannot drift
+  // from the headless one.
+  it('commits the ref and the captured flip as one set_mate_ref step', () => {
     const mutateSession = vi.fn(mutateDoc)
     setAssemblyCallbacks({ mutateDoc, mutateDocSession: mutateSession, requestSolve })
     getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
@@ -463,7 +465,7 @@ describe('pose capture on pick', () => {
     const written = findMate(apply(getState().doc!), 'm1')!
     expect(written.ref_b).toEqual({ part: 'h2', anchor: 'b_f' })
     expect(written.flip).toBe(true)
-    expect(written.angle).toBe(180)
+    expect('angle' in written).toBe(false)
   })
 
   it('a same-part pick never reaches the funnel', () => {

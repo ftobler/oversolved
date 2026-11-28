@@ -1608,7 +1608,9 @@ authors `flip: true` by hand is equally valid.
   circle reads the same way on the top and on the bottom face). Absent means
   parallel axes and canonical zero roll.
 - The recommended recipe is to place the parts roughly (`add_part`'s
-  `position`/`rotation` are exactly the kind of pose the editor captures from)
+  `position`/`rotation` are the author's placed pose; an editor pick instead
+  snaps the picked part to the mate, so a headless script asks for the freeze
+  explicitly)
   and pass `capture: true` on `add_mate` or `set_mate_ref`: once the refs
   resolve, the step measures `flip` and `angle` at the instance seeds, the same
   poses the solve starts from, and freezes them into the mate. For a `fixed`

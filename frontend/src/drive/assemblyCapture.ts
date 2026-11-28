@@ -1,5 +1,7 @@
 // Capturing a mate's pose from the instances' current seeds: the headless twin
-// of the editor's pick-time capture (utils/mateCapture.ts).
+// of the editor's full capture (utils/mateCapture.ts), which today only the
+// drive's opt-in `capture: true` runs. The editor's pick takes the flip-only
+// half and snaps the part to the mate instead (utils/mateSnap.ts).
 //
 // The editor measures the pose the user sees on screen; headlessly the authored
 // seeds ARE that pose (add_part's position/rotation, set_part_position), so the

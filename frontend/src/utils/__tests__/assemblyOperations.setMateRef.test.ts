@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc, MateRef } from '@/types/cad'
 import { ASSEMBLY_OPERATIONS, planAssemblyOperation } from '../assemblyOperations'
-import { appendMate, findMate } from '../assemblyMutations'
+import { appendMate, appendPartInstance, findInstance, findMate, setInstanceFixed } from '../assemblyMutations'
 
 const EMPTY: AssemblyDoc = { kind: 'assembly', features: [] }
 
@@ -56,5 +56,28 @@ describe('set_mate_ref operation', () => {
       doc: first.doc, transforms: {},
     })!
     expect(second.changed).toBe(false)
+  })
+
+  // The editor's completing pick carries the moving instance's snapped pose in
+  // the same input, so the ref, the captured flip and the pose are one undo step.
+  it('writes the mover\'s snapped pose in the same step', () => {
+    const posed: AssemblyDoc = appendPartInstance(docWithMate(), 'doc-p2', 0, { handle: 'p2' })
+    const transform = { tx: 1, ty: 2, tz: 3, qx: 0, qy: 0, qz: 0, qw: 1 }
+    const plan = planAssemblyOperation('set_mate_ref', {
+      id: 'm1', field: 'ref_b', ref: REF, patch: { flip: true }, snap: { handle: 'p2', transform },
+    }, { doc: posed, transforms: {} })!
+    expect(findMate(plan.doc, 'm1')).toMatchObject({ ref_b: REF, flip: true })
+    expect(findInstance(plan.doc, 'p2')!.transform).toEqual(transform)
+  })
+
+  it('does not move a fixed instance', () => {
+    let posed: AssemblyDoc = appendPartInstance(docWithMate(), 'doc-p2', 0, { handle: 'p2' })
+    posed = setInstanceFixed(posed, 'p2', true)
+    const pinned = findInstance(posed, 'p2')!.transform
+    const plan = planAssemblyOperation('set_mate_ref', {
+      id: 'm1', field: 'ref_b', ref: REF,
+      snap: { handle: 'p2', transform: { tx: 9, ty: 9, tz: 9, qx: 0, qy: 0, qz: 0, qw: 1 } },
+    }, { doc: posed, transforms: {} })!
+    expect(findInstance(plan.doc, 'p2')!.transform).toEqual(pinned)
   })
 })

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { AnchorPose } from '@/kernel/partBundle'
 import type { MateRef } from '@/types/cad'
 import type { AnchorDescriptorTable, AnchorTable } from '@/utils/anchorGizmos'
-import { captureMateOrientationPatch, measureMateRoll } from '@/utils/mateCapture'
+import { captureMateFlipPatch, captureMateOrientationPatch, measureMateRoll } from '@/utils/mateCapture'
 
 const A = { part: 'pa', anchor: 'top' }
 const B = { part: 'pb', anchor: 'bottom' }
@@ -99,6 +99,34 @@ describe('captureMateOrientationPatch', () => {
     expect(captureMateOrientationPatch({ kind: 'fixed' }, staleA, B, t, descriptors)).toEqual({
       flip: undefined, angle: 30,
     })
+  })
+})
+
+describe('captureMateFlipPatch', () => {
+  it('captures the side from the pose and nothing else', () => {
+    const t = table({}, { axis: [0, 0, -1], x_axis: [0, -1, 0] })
+    expect(captureMateFlipPatch({ kind: 'fixed' }, A, B, t)).toEqual({ flip: true })
+    // No angle key at all: the angle stays whatever the mate holds, and the
+    // editor snaps the part to it instead of authoring the pose it found.
+    const patch = captureMateFlipPatch({ kind: 'fixed' }, A, B, t)
+    expect(patch && 'angle' in patch).toBe(false)
+    expect(patch && 'offset' in patch).toBe(false)
+  })
+
+  it('reports flip undefined when the axes already share a side', () => {
+    expect(captureMateFlipPatch({ kind: 'sliding' }, A, B, table({}, {}))).toEqual({ flip: undefined })
+  })
+
+  it('captures nothing for kinds without a flip or an unfinished pair', () => {
+    expect(captureMateFlipPatch({ kind: 'spherical' }, A, B, table({}, {}))).toBeNull()
+    expect(captureMateFlipPatch({ kind: 'fixed' }, A, { part: '', anchor: '' }, table({}, {}))).toBeNull()
+  })
+
+  it('is the full capture with the angle/offset arms switched off', () => {
+    const t = table({}, { axis: [0, 0, -1], x_axis: [0, -1, 0] })
+    const full = captureMateOrientationPatch({ kind: 'fixed' }, A, B, t)
+    expect(full).toEqual({ flip: true, angle: 180 })
+    expect(captureMateFlipPatch({ kind: 'fixed' }, A, B, t)).toEqual({ flip: true })
   })
 })
 
