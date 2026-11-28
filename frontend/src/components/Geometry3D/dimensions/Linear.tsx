@@ -11,40 +11,14 @@ import { Arrowhead, ArrowTail, ExtensionLine } from './primitives'
 import { useDimInteraction, useActiveLabelDrag, useDimLabelPointerDown, useDimLabelRegistration } from './useDimInteraction'
 import { DimensionLabel } from './DimensionLabel'
 import { linearLabelAlongWorldPerPixel, linearLabelAngleDeg, linearLabelWorldPerPixel } from './labelScreenAngle'
+import { hideLine, LABEL_GAP_PADDING_PX, showLineSpan, useMeasuredLabelText } from './labelGap'
 import type { DimInteraction } from './useDimInteraction'
 import type { PlaneTransform } from '@/types/cad'
-
-// Breathing room either side of the digits, in CSS pixels, so the cut line does
-// not touch the glyph block's own padding.
-const LABEL_GAP_PADDING_PX = 4
 
 // 0.1 degree is finer than a screen pixel can show and coarse enough that a
 // slow orbit does not rewrite the style every frame.
 function roundTenth(deg: number): number {
   return Math.round(deg * 10) / 10
-}
-
-// The halves and the leader are re-cut in place from useFrame, so a camera move
-// never re-renders the overlay. (The arrow tails and extension lines in
-// primitives.tsx still write `attributes.position`; that is the endcap template,
-// not the endpoints, so their zoom-time resize is inert -- tracked in backlog.)
-// A drei Line is a Line2, and its endpoints live in its LineGeometry's
-// `instanceStart`/`instanceEnd` interleaved attributes; `position` is only the
-// eight-vertex endcap template. `setPositions` is the supported write: it
-// rebuilds both instance attributes and recomputes the bounds frustum culling
-// reads, so writing it only when the cut changes keeps its allocation off the
-// per-frame path.
-function showLineSpan(line: Line2 | null, x1: number, y1: number, x2: number, y2: number) {
-  if (!line) return
-  line.geometry.setPositions([x1, y1, 0, x2, y2, 0])
-  line.visible = true
-}
-
-// An absent span is not "a collapsed point": the shader normalizes the segment
-// direction, and a zero vector turns the endcap maths into NaN. Hide the object
-// and leave the last real endpoints in its geometry instead.
-function hideLine(line: Line2 | null) {
-  if (line) line.visible = false
 }
 
 export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransform }: {
@@ -149,13 +123,16 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
   const viewportHeight = size?.height ?? 0
   const planeMatrix = useMemo(() => buildPlaneMatrix(planeTransform), [planeTransform])
 
-  const textElRef = useRef<HTMLDivElement | null>(null)
   const halfARef = useRef<Line2>(null)
   const halfBRef = useRef<Line2>(null)
   const leaderRef = useRef<Line2>(null)
   // The angle last written to the element, so an unchanged angle does not
   // rewrite the style every frame. NaN forces the first write.
   const lastAngle = useRef(Number.NaN)
+  // A replaced element has never had this rotation written to it, even when
+  // the angle itself is unchanged.
+  const resetAngle = useCallback(() => { lastAngle.current = Number.NaN }, [])
+  const { textElRef, onTextElement, measure } = useMeasuredLabelText(label, invalidate, resetAngle)
 
   // The rendered angle for the first paint. useFrame keeps it current after
   // that without a state update per orbit frame.
@@ -164,22 +141,10 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
     return deg === null ? undefined : roundTenth(deg)
   }, [camera, viewportWidth, viewportHeight, planeMatrix, d1x, d1y, d2x, d2y])
 
-  const onTextElement = useCallback((element: HTMLDivElement | null) => {
-    textElRef.current = element
-    // A replaced element has never had this rotation written to it, even when
-    // the angle itself is unchanged.
-    lastAngle.current = NaN
-    // The label lands a commit after the frame that created it. With the
-    // viewport's on-demand loop there may be no further frame to measure it
-    // in, so ask for one.
-    if (element && typeof invalidate === 'function') invalidate()
-  }, [invalidate])
-
   // Per-frame writes are skipped while their inputs are unchanged. The geometry
   // memo below is what makes that safe: drei rebuilds a Line's geometry only
   // when `points` changes identity, so a selection or hover re-render does not
   // reset the halves to their initial full line under this cache.
-  const measured = useRef({ label: '', width: 0, height: 0 })
   const written = useRef({ width: -1, height: -1, alongWpp: -1, isoWpp: -1, labelX: NaN, labelY: NaN, d1x: NaN, d1y: NaN, d2x: NaN, d2y: NaN })
 
   const halfPoints = useMemo(() => [
@@ -204,17 +169,16 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
 
     // A changed value re-measures; a fresh element has not been laid out yet,
     // so keep asking until it has a width instead of caching a zero.
-    if (text && (measured.current.label !== label || measured.current.width <= 0)) {
-      measured.current = { label, width: text.offsetWidth, height: text.offsetHeight }
-    }
-    const textWidth = measured.current.width
-    const textHeight = measured.current.height
+    const box = measure()
+    if (!box) return
+    const textWidth = box.width
+    const textHeight = box.height
     // The text width is a screen length; measured along the dimension line it
     // covers `textWidth * alongWpp` world, which is what the cut has to span.
     // The isotropic scale would undershoot on a foreshortened line and make
     // the cut vanish edge-on.
     const alongWpp = linearLabelAlongWorldPerPixel(camera, viewportWidth, viewportHeight, planeMatrix, d1x, d1y, d2x, d2y)
-    if (textWidth <= 0 || alongWpp <= 0) return
+    if (alongWpp <= 0) return
     // The on-line tolerance is a perpendicular distance, so it keeps the
     // isotropic pixel scale.
     const isoWpp = linearLabelWorldPerPixel(camera, viewportHeight, planeMatrix, labelX, labelY)

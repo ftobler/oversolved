@@ -3,16 +3,16 @@ import * as THREE from 'three'
 import { worldUnitsPerPixel } from '@/picking/screenSpaceScale'
 import { buildPlaneMatrix } from '@/picking/idRegistrationUtils'
 import {
-  linearLabelAlongWorldPerPixel, linearLabelAngleDeg, linearLabelWorldPerPixel,
+  linearLabelAlongWorldPerPixel, linearLabelAngleDeg, linearLabelWorldPerPixel, projectToScreenPx,
 } from '../labelScreenAngle'
 import type { PlaneTransform } from '@/types/cad'
 
 /**
- * The two screen facts a linear dimension's label needs, against real cameras
- * in a node test: the rotation that follows the line, and the world size of a
- * CSS pixel for the gap around the text. The viewport's camera is orthographic,
- * but the helpers also carry the perspective branch (depth-dependent pixels),
- * so both are pinned here.
+ * The screen facts a dimension value label needs, against real cameras in a
+ * node test: the projection of a plane point into CSS pixels, the rotation that
+ * follows a line, and the world size of a CSS pixel for the gap around the
+ * text. The viewport's camera is orthographic, but the helpers also carry the
+ * perspective branch (depth-dependent pixels), so both are pinned here.
  */
 
 const IDENTITY = new THREE.Matrix4()
@@ -82,6 +82,49 @@ describe('linearLabelWorldPerPixel', () => {
 
     expect(linearLabelWorldPerPixel(stand, 600, IDENTITY, 0, 0)).toBe(0)
     expect(linearLabelAngleDeg(stand, 800, 600, IDENTITY, 0, 0, 10, 0)).toBeNull()
+  })
+})
+
+describe('projectToScreenPx', () => {
+  // ortho() is an 800 x 600 frustum at zoom 1, so one world unit is one pixel
+  // with the world origin at the canvas centre.
+  it('maps the plane origin to the canvas centre, y down', () => {
+    const out = { x: 0, y: 0 }
+    expect(projectToScreenPx(ortho(), 800, 600, IDENTITY, 0, 0, out)).toBe(true)
+    expect(out.x).toBeCloseTo(400, 10)
+    expect(out.y).toBeCloseTo(300, 10)
+  })
+
+  it('lifts a positive plane y up the screen, and x right', () => {
+    const right = { x: 0, y: 0 }
+    const up = { x: 0, y: 0 }
+    projectToScreenPx(ortho(), 800, 600, IDENTITY, 10, 0, right)
+    projectToScreenPx(ortho(), 800, 600, IDENTITY, 0, 10, up)
+
+    expect(right.x).toBeCloseTo(410, 10)
+    expect(right.y).toBeCloseTo(300, 10)
+    expect(up.x).toBeCloseTo(400, 10)
+    expect(up.y).toBeCloseTo(290, 10)
+  })
+
+  it('applies the sketch plane matrix before projecting', () => {
+    // A quarter turn about Z: plane +X now points along world +Y, up the screen.
+    const plane = new THREE.Matrix4().makeRotationZ(Math.PI / 2)
+    const out = { x: 0, y: 0 }
+
+    expect(projectToScreenPx(ortho(), 800, 600, plane, 10, 0, out)).toBe(true)
+    expect(out.x).toBeCloseTo(400, 10)
+    expect(out.y).toBeCloseTo(290, 10)
+  })
+
+  it('returns false for a zero-sized viewport, a camera stand-in and a point behind the eye', () => {
+    const out = { x: 0, y: 0 }
+    const stand = { isOrthographicCamera: true, zoom: 1 } as unknown as THREE.Camera
+
+    expect(projectToScreenPx(ortho(), 0, 600, IDENTITY, 0, 0, out)).toBe(false)
+    expect(projectToScreenPx(ortho(), 800, 0, IDENTITY, 0, 0, out)).toBe(false)
+    expect(projectToScreenPx(stand, 800, 600, IDENTITY, 0, 0, out)).toBe(false)
+    expect(projectToScreenPx(perspective(), 800, 600, new THREE.Matrix4().makeTranslation(0, 0, 20), 0, 0, out)).toBe(false)
   })
 })
 

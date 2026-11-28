@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  computeLinearArrowLayout, dimensionLineGap, evalExtensionLine, isPointInsideRadius,
+  arcLabelGap, computeLinearArrowLayout, dimensionLineGap, evalExtensionLine, isPointInsideRadius,
   radialWitnessStart, readableLabelAngle,
 } from '../dimensionRenderLayout'
 
@@ -160,6 +160,120 @@ describe('dimensionLineGap', () => {
 
   it('draws nothing for a zero-length dimension line, never NaN', () => {
     expect(dimensionLineGap([4, 4], [4, 4], [4, 4], 5, TOL)).toEqual([])
+  })
+})
+
+describe('arcLabelGap', () => {
+  // The screen box of the value label stands in as an angular window: a point
+  // of the projected arc is "under the text" when its angle lies inside
+  // [lo, hi], measured CCW with the same wrap the arc angles use.
+  function windowPredicate(lo: number, hi: number) {
+    const width = (((hi - lo) % 360) + 360) % 360
+    return (a: number) => ((((a - lo) % 360) + 360) % 360) <= width
+  }
+
+  it('cuts both sides of a label mid-arc, keeping the two outer ranges', () => {
+    const ranges = arcLabelGap(0, 90, 45, windowPredicate(30, 60))
+
+    expect(ranges).toHaveLength(2)
+    expect(ranges[0].a0).toBeCloseTo(0, 6)
+    expect(ranges[0].span).toBeCloseTo(30, 6)
+    expect(ranges[1].a0).toBeCloseTo(60, 6)
+    expect(ranges[1].span).toBeCloseTo(30, 6)
+  })
+
+  it('keeps the clockwise order and negative spans for a negative arcSpan', () => {
+    // The arc runs from 90 down to 0 through the label at 45.
+    const ranges = arcLabelGap(90, -90, 45, windowPredicate(30, 60))
+
+    expect(ranges).toHaveLength(2)
+    expect(ranges[0].a0).toBeCloseTo(90, 6)
+    expect(ranges[0].span).toBeCloseTo(-30, 6)
+    expect(ranges[1].a0).toBeCloseTo(30, 6)
+    expect(ranges[1].span).toBeCloseTo(-30, 6)
+  })
+
+  it('places a label exactly on the a0 ray of a negative span at the start', () => {
+    // rel is 0 on the a0 ray itself; it must not wrap to a full turn and clamp
+    // the label to the far end of the arc.
+    const ranges = arcLabelGap(90, -90, 90, windowPredicate(80, 100))
+
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].a0).toBeCloseTo(80, 6)
+    expect(ranges[0].span).toBeCloseTo(-80, 6)
+  })
+
+  it('drops the range whose end lies under the label', () => {
+    // The window contains the label at 45 and covers the a0 end, so only the
+    // far side survives.
+    const ranges = arcLabelGap(0, 90, 45, windowPredicate(-10, 60))
+
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].a0).toBeCloseTo(60, 6)
+    expect(ranges[0].span).toBeCloseTo(30, 6)
+  })
+
+  it('returns no ranges when the label covers both ends of the arc', () => {
+    expect(arcLabelGap(0, 90, 45, windowPredicate(-10, 100))).toEqual([])
+  })
+
+  it('keeps the whole arc when the predicate is false at the label', () => {
+    // Font not measured yet, or a degenerate box: nothing to cut.
+    expect(arcLabelGap(0, 90, 45, () => false)).toEqual([{ a0: 0, span: 90 }])
+  })
+
+  it('handles a label sitting exactly on the a0 ray', () => {
+    // sLabel clamps to the end; the a0 side has nothing left to draw.
+    const ranges = arcLabelGap(0, 90, 0, windowPredicate(-10, 10))
+
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].a0).toBeCloseTo(10, 6)
+    expect(ranges[0].span).toBeCloseTo(80, 6)
+  })
+
+  it('cuts across the 0/360 wrap without jumping a full turn', () => {
+    // The wedge runs 350 -> 390 through the label at 10 degrees.
+    const ranges = arcLabelGap(350, 40, 10, windowPredicate(0, 20))
+
+    expect(ranges).toHaveLength(2)
+    expect(ranges[0].a0).toBeCloseTo(350, 6)
+    expect(ranges[0].span).toBeCloseTo(10, 6)
+    expect(ranges[1].a0).toBeCloseTo(380, 6)
+    expect(ranges[1].span).toBeCloseTo(10, 6)
+  })
+
+  it('handles a 180 degree arc, the widest shorterSpan allows', () => {
+    const ranges = arcLabelGap(0, 180, 90, windowPredicate(80, 100))
+
+    expect(ranges).toHaveLength(2)
+    expect(ranges[0].span).toBeCloseTo(80, 6)
+    expect(ranges[1].a0).toBeCloseTo(100, 6)
+    expect(ranges[1].span).toBeCloseTo(80, 6)
+  })
+
+  it('cuts only the first exit, keeping a re-entering piece inside the gap', () => {
+    // Two windows on one arc: the part after the first exit is not searched
+    // again, which is the documented limitation for a label box that an arc
+    // can leave and re-enter.
+    const ranges = arcLabelGap(0, 90, 25, a => (a >= 20 && a <= 30) || (a >= 70 && a <= 80))
+
+    expect(ranges).toHaveLength(2)
+    expect(ranges[0].span).toBeCloseTo(20, 6)
+    expect(ranges[1].a0).toBeCloseTo(30, 6)
+    expect(ranges[1].span).toBeCloseTo(60, 6)
+  })
+
+  it('drops a range below the epsilon instead of returning a zero span', () => {
+    // A window edge a hair past a0 leaves a sliver shorter than the epsilon.
+    const ranges = arcLabelGap(0, 90, 20, windowPredicate(1e-7, 40))
+
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].a0).toBeCloseTo(40, 6)
+    for (const range of ranges) expect(Math.abs(range.span)).toBeGreaterThan(0)
+  })
+
+  it('returns no ranges for a collapsed (zero span) wedge', () => {
+    expect(arcLabelGap(30, 0, 30, () => true)).toEqual([])
   })
 })
 
