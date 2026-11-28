@@ -150,6 +150,27 @@ describeReal('solveDragPose through the real mate solver', () => {
     expect(t.qw).toBeGreaterThan(0.98)
   })
 
+  // Change B (translation) at a realistic lever: a part grabbed far from its
+  // own origin must still slide. The solver prices a spin by the lever the grab
+  // point swings, so a 120 mm lever does not turn the part on a 40 mm drag
+  // (before that price it turned ~96% of the gap).
+  it('translates a free part grabbed far from its origin', async () => {
+    const parts = [{ handle: 'p1', doc_id: 'doc-free', transform: identity() }]
+    const localGrab: Vec3 = [0, 120, 0]
+    const target: Vec3 = [40, 120, 0]
+
+    const res = await solveDragPose(parts, revs, [], { handle: 'p1', localGrab, target }, relay, solveMate!)
+
+    const t = res.transforms['p1']
+    const grab = worldPoint(t, localGrab)
+    expect(grab[0]).toBeCloseTo(40, 1)
+    expect(grab[1]).toBeCloseTo(120, 1)
+    // The part's own origin slid with the grab point: a solve that reached the
+    // cursor by swinging the body round its origin would leave tx near 0.
+    expect(t.tx).toBeCloseTo(40, 0)
+    expect(t.qw).toBeGreaterThan(0.999)
+  })
+
   // Change A (rigid, no stretch): a part on a slider dragged OFF its axis cannot
   // put the grab point at the cursor. The solved pose is the nearest the slider
   // allows, and crucially NOT the raw cursor -- the part never detaches.

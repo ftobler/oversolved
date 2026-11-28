@@ -145,13 +145,19 @@ fn damp_scale_at(damp_scale: &[f64], i: usize) -> f64 {
     damp_scale.get(i).copied().unwrap_or(1.0)
 }
 
+/// As `damp_scale_at`, for the anchor weight slice. A missing entry leaves that
+/// param unanchored (weight 0), matching `anchor_cost`'s own read.
+fn anchor_scale_at(anchor_scale: &[f64], i: usize) -> f64 {
+    anchor_scale.get(i).copied().unwrap_or(0.0)
+}
+
 /// Seed-anchor (Tikhonov) pull toward the seed `x0`, the gauge control both LM
 /// drivers share. The objective gains `0.5 * Σ anchor_i (x_i - x0_i)²`, so the
 /// gradient gains `anchor_i (x_i - x0_i)` and the damped normal-equation
 /// diagonal gains `anchor_i`. `anchor` holds one absolute weight per param; a
 /// short slice leaves the missing params unanchored (mirrors `damp_scale_at`).
 /// The dense driver's inline `mu` anchor is this same term with
-/// `anchor_i = mu * damp_scale_i`.
+/// `anchor_i = mu * anchor_scale_i`.
 fn anchor_cost(anchor: &[f64], x0: &[f64], x: &[f64]) -> f64 {
     (0..x.len())
         .map(|i| {
@@ -219,7 +225,10 @@ pub fn solve_lm_damped_retract(
     damp_scale: &[f64],
     retract: &mut dyn FnMut(&mut [f64]),
 ) -> LmResult {
-    dense::solve(x0, f, jac, damp_scale, retract, false)
+    // One scale for both prices: this entry predates the split and its callers
+    // (the sketch solver, the mate verdict retry) asked for the single-scale
+    // behaviour, which the dense driver reproduces bit for bit.
+    dense::solve(x0, f, jac, damp_scale, damp_scale, retract, false)
 }
 
 /// As `solve_lm_damped_retract`, with a manifold phase between the anchored
@@ -229,6 +238,15 @@ pub fn solve_lm_damped_retract(
 /// collapsed under the anchor's own cost, so a free direction never creeps
 /// toward its seed for the rest of the budget. See `dense::manifold_phase`.
 ///
+/// `anchor_scale` prices the seed anchor per param, separately from the
+/// Marquardt damping's `damp_scale`. The two differ only in the lever: the
+/// Marquardt term multiplies each column's own curvature, which already carries
+/// the lever arm squared, so a scale that prices rotation stiffer than
+/// translation cancels there. The anchor is absolute, so the same scale changes
+/// WHERE on the solution set a free direction lands, and a caller whose
+/// rotation moves a long lever passes a rotation entry that carries that lever.
+/// Passing the same slice twice reproduces the single-scale entry bit for bit.
+///
 /// The mate solver's entry: a plane contact leaves its spin free, and the
 /// anchored descent closing the contact's gap through a long lever spun the
 /// part 56 degrees, which the plain driver then froze where it stood.
@@ -237,9 +255,10 @@ pub fn solve_lm_anchor_projected(
     f: &impl Fn(&[f64]) -> Vec<f64>,
     jac: &impl Fn(&[f64]) -> DMatrix<f64>,
     damp_scale: &[f64],
+    anchor_scale: &[f64],
     retract: &mut dyn FnMut(&mut [f64]),
 ) -> LmResult {
-    dense::solve(x0, f, jac, damp_scale, retract, true)
+    dense::solve(x0, f, jac, damp_scale, anchor_scale, retract, true)
 }
 
 // ─── Sparse LM solver (CG-based) for the drag fast path ───

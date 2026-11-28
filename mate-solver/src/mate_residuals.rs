@@ -133,29 +133,36 @@ pub struct MateProblem {
     row_classes: Vec<RowClass>,
 }
 
-/// How much stiffer the LM step damps a free body's rotation vectors than its
-/// translations. `reduced_damp_scale` divides both by the seed's largest
-/// J^T J diagonal, so what this constant fixes is the RATIO between the two:
-/// the slide-over-spin preference, and nothing about the drawing's size.
+/// How much stiffer the solver prices a free body's rotation than its
+/// translation: this value on each rotation entry of both `reduced_damp_scale`
+/// (the Marquardt step) and `reduced_anchor_scale` (the seed anchor), against
+/// `1` on translations. `reduced_damp_scale` divides its entries by the seed's
+/// largest J^T J diagonal, so what this constant fixes there is the RATIO
+/// between the two: the slide-over-spin preference, and nothing about the
+/// drawing's size.
 ///
 /// Why 500 -- the pre-manifold value, kept as a measured result rather than
-/// inherited: what this weights is damping per unit of ANCHOR motion, and in
-/// both parameterisations the rotation columns already carry the lever arm
+/// inherited: what this weights in the Marquardt term is damping per unit of
+/// ANCHOR motion, and there the rotation columns already carry the lever arm
 /// squared (the quaternion derivative `drot_vec_dq` scales with the local
 /// anchor length, `d r / d w` with the world lever), so the lever cancels and
 /// only `damp_r / damp_t` survives. A rotation vector differs from a
 /// quaternion vector by the factor 2 (`q_vec = sin(theta/2) axis`) and its
 /// Jacobian entry differs by that factor squared, so 500 in radians weighs a
-/// radian as 500 in quaternions did. The observable it guards is
+/// radian as 500 in quaternions did. In the seed anchor the lever does NOT
+/// cancel: the anchor is absolute, with no column curvature to read a lever
+/// from, so `reduced_anchor_scale` multiplies this value by the body's lever
+/// squared and the same "500 per unit of anchor arc motion" reading holds at
+/// every lever. The observable it guards is
 /// `free_body_reaches_point_more_by_translating_than_rotating`, a point
 /// coincidence the body could close either by sliding 3 units or by spinning
-/// about its offset anchor; measured on that fixture, the slide's share reads
-/// tx = 1.97 at 10 (and the solve burns its whole 200-step phase hunting the
-/// anchor), 2.47 at 50, 2.73 at 100, 2.95 at 500, 2.99 at 2000 against an
-/// assertion of tx > 2.5 -- so 10 and 50 fail it, 100 passes, and 500 keeps
-/// the pre-manifold constant while converging in 33 iterations. The whole
-/// suite is green from 100 to 10000, which is the band to re-measure in if a
-/// future change moves these numbers.
+/// about its offset anchor; measured on that fixture while the anchor still
+/// shared this scale, the slide's share reads tx = 1.97 at 10 (and the solve
+/// burns its whole 200-step phase hunting the anchor), 2.47 at 50, 2.73 at
+/// 100, 2.95 at 500, 2.99 at 2000 against an assertion of tx > 2.5 -- so 10
+/// and 50 fail it, 100 passes, and 500 keeps the pre-manifold constant while
+/// converging in 33 iterations. The whole suite is green from 100 to 10000,
+/// which is the band to re-measure in if a future change moves these numbers.
 ///
 /// The division by `max_diag` is the scale half: the driver reads its own
 /// `lambda0 = 1e-3 * max_diag` off the same diagonal, which under this
@@ -164,10 +171,11 @@ pub struct MateProblem {
 /// its own curvature (and translation at 320 times) -- a dozen-plus accepted
 /// steps of pure lambda-shrinkage before any step is Gauss-Newton sized.
 /// Divided out, each column starts at `1e-3 * its base ratio` whatever the
-/// drawing measures.
+/// drawing measures. (The anchor's own division cancels against the driver's
+/// `mu`, so it is only there to keep both slices finite on an empty Jacobian.)
 ///
-/// It weights only the Marquardt damping and the seed anchor, never the
-/// residual and never the convergence condition.
+/// It weights only the two per-param scales (the Marquardt damping and the
+/// seed anchor), never the residual and never the convergence condition.
 const ROT_DAMP_SCALE: f64 = 500.0;
 
 /// How close to exactly opposite (`dot + 1`) a seeded axis pair must be to get
@@ -805,6 +813,29 @@ impl MateProblem {
     /// branch with f = 1; 0.3 is the middle of the green band.
     const ROLL_FRAME_TRUST: f64 = 0.3;
 
+    /// The seed Jacobian's largest J^T J diagonal entry, the divisor both
+    /// reduced scales share. An all-zero Jacobian (no mates left, every body
+    /// grounded) has no scale to divide by; 1.0 keeps the entries finite and the
+    /// ratios intact rather than producing inf.
+    fn seed_scale_norm(&self) -> f64 {
+        let y0 = self.reduced_x0();
+        let j0 = self.jacobian_reduced(&y0);
+        let mut max_diag = 0.0;
+        for c in 0..j0.ncols() {
+            let diag = (0..j0.nrows())
+                .map(|r| j0[(r, c)] * j0[(r, c)])
+                .sum::<f64>();
+            if diag > max_diag {
+                max_diag = diag;
+            }
+        }
+        if max_diag > 0.0 {
+            max_diag
+        } else {
+            1.0
+        }
+    }
+
     /// Per-param multiplier on the LM Marquardt damping, over the REDUCED
     /// state: one entry per state entry, `1` on a body's translations and
     /// `ROT_DAMP_SCALE` on its rotation increments, so a step trades a spin
@@ -822,22 +853,7 @@ impl MateProblem {
     /// lever instead of taking dozens of iterations to burn lambda down --
     /// and it leaves the ROT_DAMP_SCALE ratio as the only slide-over-spin
     /// knob, which is the thing worth measuring.
-    fn reduced_damp_scale(&self) -> Vec<f64> {
-        let y0 = self.reduced_x0();
-        let j0 = self.jacobian_reduced(&y0);
-        let mut max_diag = 0.0;
-        for c in 0..j0.ncols() {
-            let diag = (0..j0.nrows())
-                .map(|r| j0[(r, c)] * j0[(r, c)])
-                .sum::<f64>();
-            if diag > max_diag {
-                max_diag = diag;
-            }
-        }
-        // An all-zero Jacobian (no mates left, every body grounded) has no
-        // scale to divide by; 1.0 keeps the entries finite and the ratio
-        // intact rather than producing inf.
-        let norm = if max_diag > 0.0 { max_diag } else { 1.0 };
+    fn damp_scale_from(&self, norm: f64) -> Vec<f64> {
         let mut scale = vec![1.0 / norm; self.n_red];
         for col in self.body_col.iter().flatten() {
             for j in 0..3 {
@@ -845,6 +861,78 @@ impl MateProblem {
             }
         }
         scale
+    }
+
+    /// Per-param multiplier on the SEED ANCHOR, over the reduced state. The
+    /// Marquardt term's own scale can stay lever-free because a rotation
+    /// column's curvature already carries the lever squared, so `lambda *
+    /// diag(JᵀJ) * scale` prices a radian by the arc it moves. The anchor is
+    /// absolute: `0.5 * mu * scale_i * (x_i - x0_i)²` has no column curvature
+    /// to read a lever from, so without one a radian and a millimetre cost the
+    /// same and a free body grabbed far from its origin turns instead of
+    /// sliding (at a lever L, the share of a gap closed by rotation is
+    /// `L² / (ROT_DAMP_SCALE + L²)`: 2% at 3 units, 95% at 100).
+    ///
+    /// A body's three rotation entries are therefore priced at
+    /// `ROT_DAMP_SCALE * lever² / norm`, `lever` being the largest local
+    /// anchor distance from that body's origin over every mate ref on it (the
+    /// drag objective's inline grab point included), floored at 1.0 like
+    /// `geometry_scale`. A radian then costs `ROT_DAMP_SCALE` units of that
+    /// anchor's arc motion at any lever, which is what the `ROT_DAMP_SCALE`
+    /// ratio has always claimed. Translations keep the plain `1/norm`, since a
+    /// translation moves every anchor one-for-one.
+    ///
+    /// The price is one scalar for all three rotation components, not per
+    /// component. Per component is the tighter physical reading (a spin about
+    /// an axis through the anchor moves it not at all) but it makes the anchor
+    /// metric anisotropic, and an anisotropic anchor trades a free spin against
+    /// the tilts it shares a solution set with: a plane contact's free spin
+    /// then lands a couple of degrees off its seed, which
+    /// `ppd_free_spin_lands_where_the_seed_anchor_holds_it` pins at 1e-6.
+    fn anchor_scale_from(&self, norm: f64) -> Vec<f64> {
+        let mut lever = vec![1.0_f64; self.body_col.len()];
+        for m in &self.mates {
+            for r in [&m.a, &m.b] {
+                let bi = r.body_index as usize;
+                let Some(slot) = lever.get_mut(bi) else {
+                    continue;
+                };
+                let p = r.geometry.point;
+                *slot = slot.max((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
+            }
+        }
+        let mut scale = vec![1.0 / norm; self.n_red];
+        for (bi, col) in self.body_col.iter().enumerate() {
+            let Some(col) = *col else {
+                continue;
+            };
+            let l = lever[bi];
+            for j in 0..3 {
+                scale[col + 3 + j] = ROT_DAMP_SCALE * l * l / norm;
+            }
+        }
+        scale
+    }
+
+    /// Both per-param scales from ONE seed Jacobian: the Marquardt prices
+    /// (`.0`) and the anchor prices (`.1`). The solve runs this once per tick,
+    /// so splitting the two accessors below keeps a live drag from paying two
+    /// O(m*n) Jacobian builds.
+    fn reduced_scales(&self) -> (Vec<f64>, Vec<f64>) {
+        let norm = self.seed_scale_norm();
+        (self.damp_scale_from(norm), self.anchor_scale_from(norm))
+    }
+
+    /// Test accessor for the damping half of [`Self::reduced_scales`].
+    #[cfg(test)]
+    fn reduced_damp_scale(&self) -> Vec<f64> {
+        self.damp_scale_from(self.seed_scale_norm())
+    }
+
+    /// Test accessor for the anchor half of [`Self::reduced_scales`].
+    #[cfg(test)]
+    fn reduced_anchor_scale(&self) -> Vec<f64> {
+        self.anchor_scale_from(self.seed_scale_norm())
     }
 
     // ─── Manifold state: expand / reduced closures ───
@@ -1435,7 +1523,7 @@ fn retry_reaches_tolerance(input: &MateInput, problem: &MateProblem, solved: &[f
             alt.params_initial[off + 3..off + 7].copy_from_slice(&turned);
             let attempt = MateProblem::new(&alt);
             let y0 = attempt.reduced_x0();
-            let damp = attempt.reduced_damp_scale();
+            let damp = attempt.reduced_scales().0;
             let mut retract = |y: &mut [f64]| attempt.retract(y);
             let res = lm::solve_lm_damped_retract(
                 &y0,
@@ -1550,16 +1638,20 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
     let residuals_fn = problem.residuals_fn();
     let jacobian_fn = problem.jacobian_fn();
 
-    // Rotation vectors are damped stiffer than translations so an
+    // Rotation vectors are priced stiffer than translations so an
     // underdetermined solve slides a part rather than spinning it
-    // (ROT_DAMP_SCALE). This weights only the LM step and the seed anchor,
-    // never the residual, so the reported diagnostics below are untouched and
-    // a mate that needs a rotation still reaches it.
-    // Cost note: the scale needs the seed Jacobian, so this is one extra
-    // O(m*n) build per solve, the same order as one LM iteration, and it
-    // runs on every live drag tick too. If the sparse-LM migration ever
-    // lands, fold this into the driver so the seed Jacobian is built once.
-    let damp_scale = problem.reduced_damp_scale();
+    // (ROT_DAMP_SCALE). The Marquardt damping and the seed anchor take
+    // separate scales because they price different things: the damping weighs
+    // each column's own curvature (which already carries the lever), while the
+    // anchor is absolute and must be handed the lever, so a body's rotation
+    // entry is `ROT_DAMP_SCALE * lever^2` there. Neither scale is ever part of
+    // the residual, so the reported diagnostics below are untouched and a mate
+    // that needs a rotation still reaches it.
+    // Cost note: the scales share one seed-Jacobian build, an O(m*n) pass per
+    // solve, the same order as one LM iteration, and it runs on every live drag
+    // tick too. If the sparse-LM migration ever lands, fold this into the driver
+    // so the seed Jacobian is built once with the rest.
+    let (damp_scale, anchor_scale) = problem.reduced_scales();
     // The retraction hook: it folds a rotation vector that has strayed past
     // the chart's radius back onto its reference, which is what keeps the
     // LM steps' Jacobians (the driver asks only after retracting) away from
@@ -1575,8 +1667,14 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
     // so where a part ends up is a property of the seed and the mates, not of
     // the descent's path. The verdict retry below keeps the plain driver: it
     // asks only whether a tolerance-meeting pose exists, never where.
-    let lm_result =
-        lm::solve_lm_anchor_projected(&y0, &residuals_fn, &jacobian_fn, &damp_scale, &mut retract);
+    let lm_result = lm::solve_lm_anchor_projected(
+        &y0,
+        &residuals_fn,
+        &jacobian_fn,
+        &damp_scale,
+        &anchor_scale,
+        &mut retract,
+    );
 
     // Rank analysis via SVD. Skipped on a live drag tick, which reads only the
     // pose and discards the verdict: the SVD is pure per-frame cost there, and
