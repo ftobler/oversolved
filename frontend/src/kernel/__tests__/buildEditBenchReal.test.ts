@@ -3,9 +3,15 @@
 // Where one edit's rebuild goes. Every phase `build()` charges through
 // occ/phaseTimer.ts is reported for a cold solve, for touching each feature of
 // the document (an incremental re-solve with the previous state as its clean
-// prefix), and for the same edit with a pick boundary set (the solve an open
-// feature editor sends on each value change). The reply is packed by the real
-// Worker handler, so `wire.pack` is in the table too.
+// prefix), and for a second keystroke on that feature's editor. The reply is
+// packed by the real Worker handler, so `wire.pack` is in the table too.
+//
+// The editor sweep mirrors production's `computePickBoundary`
+// (pages/useEditFeature.ts): a sketch or plane feature's editor builds no pick
+// world, so its editor rows are the plain edit cost, and the boundary is the
+// feature's index among the non-builtin features. The second keystroke appends a
+// different label suffix, so it is a distinct edit whose dirty tail still starts
+// at k; re-solving the same edited spec instead would be a fully-clean rebuild.
 //
 // Log-only, like stepImportBenchReal.test.ts: a wall-clock threshold would flake
 // on a contended box. It runs nothing unless BUILD_BENCH is set (the gate is
@@ -32,9 +38,10 @@ import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { startPhaseTiming, stopPhaseTiming, type PhaseTotal } from '../occ/phaseTimer'
 import { handleSolveRequest } from '../worker/solverWorker'
-import { labelAppendEdit } from '../builderTestUtils'
+import { labelAppendEdit, labelAppendSweepIndices, type BenchFeature } from '../builderTestUtils'
 import { listRegressionCases } from '@/regressions/corpus'
 import { partSpecFromText } from '@/utils/partExport'
+import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import type { SolveRequest, SolveRequestOptions } from '../worker/solverProtocol'
 
 // The gate is read first so collection never compiles OCC for `just frontend`.
@@ -92,6 +99,7 @@ interface Run {
   partCount: number
   faces: number
   triangles: number
+  pickPartCount: number
   pickTriangles: number
   slowFeature: { id: string; kind: string; ms: number } | null
 }
@@ -154,13 +162,16 @@ async function run(label: string, spec: Record<string, unknown>, options: SolveR
     totalMs,
     phases,
     ...partCount,
+    pickPartCount: pick.partCount,
     pickTriangles: pick.triangles,
     slowFeature: slowestFeature(spec, reply.payload.result),
   }
 }
 
-// The report rows, in the order a build runs them. The nested render.* and
-// meta.* phases follow after, in first-seen order.
+// The report rows, in the order a build runs them: the solve loop, the final
+// render, the post-loop checkpoint registration, the pick world, then the
+// Worker's pack. The nested render.* and meta.* phases follow after, in
+// first-seen order.
 const PHASES = [
   'build.restore.repo',
   'build.restore.copy',
@@ -168,8 +179,8 @@ const PHASES = [
   'build.register',
   'build.checkpoint',
   'build.render',
-  'build.pick',
   'build.cpRegister',
+  'build.pick',
   'wire.pack',
 ]
 
@@ -203,23 +214,45 @@ function report(label: string, run: Run): void {
   console.log(lines.join('\n'))
 }
 
+/** Feature kinds whose editor has no "before" world (`computePickBoundary`). */
+const SKETCH_KINDS = new Set(['sketch', 'plane'])
+
 /**
- * The feature indices to touch: all of them on a short document, every
- * ceil(n/12)-th on a long one, and always the last, which is the tail an editor
- * drag pays for and a stride can skip.
+ * `computePickBoundary` (`frontend/src/pages/useEditFeature.ts`): a sketch or
+ * plane feature's editor has no "before" world, and the boundary is the
+ * feature's index among the non-builtin features.
  */
-function sweepIndices(count: number): number[] {
-  if (count <= 12) return Array.from({ length: count }, (_, i) => i)
-  const step = Math.ceil(count / 12)
-  const indices: number[] = []
-  for (let i = 0; i < count; i += step) indices.push(i)
-  if (indices[indices.length - 1] !== count - 1) indices.push(count - 1)
-  return indices
+function productionPickBoundary(
+  features: ReadonlyArray<Record<string, unknown>>,
+  index: number,
+): number | null {
+  const feature = features[index]
+  if (!feature || SKETCH_KINDS.has(String(feature.kind ?? ''))) return null
+  const nonBuiltins = features.filter((f) => !BUILTIN_FEATURE_IDS.has(String(f.id ?? '')))
+  const boundary = nonBuiltins.indexOf(feature)
+  return boundary >= 0 ? boundary : null
+}
+
+/**
+ * The edit only measures feature k if the build really started there: the clean
+ * prefix was restored (k > 0) and `build.feature` ran for exactly the dirty tail
+ * (suppressed features checkpoint without solving).
+ */
+function expectEditStartedAt(label: string, run: Run, k: number, expectedDirtyTail: number): void {
+  const restore = run.phases.get('build.restore.repo')?.calls ?? 0
+  expect(restore, `${label}: the clean prefix was not restored`).toBe(k > 0 ? 1 : 0)
+  const solved = run.phases.get('build.feature')?.calls ?? 0
+  expect(solved, `${label}: build.feature was not the dirty tail`).toBe(expectedDirtyTail)
+}
+
+function dirtyTailLength(features: ReadonlyArray<Record<string, unknown>>, k: number): number {
+  return features.slice(k).filter((feature) => !feature.suppressed).length
 }
 
 async function sweepDocument(doc: BenchDoc): Promise<void> {
   const baseFeatures = (doc.spec.features ?? []) as Array<BenchFeature>
   const count = baseFeatures.length
+  const indices = labelAppendSweepIndices(baseFeatures)
 
   const first = await run(`${doc.name} cold`, doc.spec, { bypassCache: true })
   const steady = await run(`${doc.name} cold repeat`, doc.spec, { bypassCache: true })
@@ -230,24 +263,41 @@ async function sweepDocument(doc: BenchDoc): Promise<void> {
   report('cold', first)
   report('cold repeat', steady)
 
-  // Every edit starts from the base the previous pass left. The edit evicts the
-  // base's dirty tail, so the un-edit below rebuilds exactly that tail with the
-  // base spec and carries the prefix; a fresh bypass build instead would strand
-  // the discarded state's prefix retains in the engine's handle table.
-  for (const k of sweepIndices(count)) {
+  // Every edit starts from the base the previous pass left. The edit evicted the
+  // base's tail, so the un-edit after it restores the clean prefix and rebuilds
+  // only that tail from the base spec; a bypass build instead would release the
+  // whole state and rebuild every feature, not just the tail.
+  for (const k of indices) {
     const fid = String(baseFeatures[k]?.id ?? k)
     const edited = { ...doc.spec, features: labelAppendEdit(baseFeatures, k) }
-    report(`edit ${k} (${fid})`, await run(`${doc.name} edit ${k}`, edited, {}))
+    const edit = await run(`${doc.name} edit ${k}`, edited, {})
+    expectEditStartedAt(`edit ${k}`, edit, k, dirtyTailLength(baseFeatures, k))
+    report(`edit ${k} (${fid})`, edit)
     await run(`${doc.name} base after edit ${k}`, doc.spec, {})
   }
 
-  for (const k of sweepIndices(count)) {
+  for (const k of indices) {
     const fid = String(baseFeatures[k]?.id ?? k)
-    const edited = { ...doc.spec, features: labelAppendEdit(baseFeatures, k) }
-    const firstEdit = await run(`${doc.name} editor ${k} first`, edited, { pickBoundary: k })
-    const repeat = await run(`${doc.name} editor ${k} repeat`, edited, { pickBoundary: k })
-    report(`editor ${k} (${fid}) first`, firstEdit)
-    report(`editor ${k} (${fid}) repeat`, repeat)
+    const boundary = productionPickBoundary(baseFeatures, k)
+    const firstEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench one') }
+    const secondEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench two') }
+    const firstRun = await run(`${doc.name} editor ${k} first`, firstEdit,
+      boundary === null ? {} : { pickBoundary: boundary })
+    const secondRun = await run(`${doc.name} editor ${k} second`, secondEdit,
+      boundary === null ? {} : { pickBoundary: boundary })
+    expectEditStartedAt(`editor ${k} first`, firstRun, k, dirtyTailLength(baseFeatures, k))
+    expectEditStartedAt(`editor ${k} second`, secondRun, k, dirtyTailLength(baseFeatures, k))
+    if (boundary !== null && boundary > 0) {
+      // The first keystroke meshes the pick world; the second serves the mesh
+      // the first cached on the boundary checkpoint, when there is one to serve.
+      expect(firstRun.phases.get('build.pick')?.calls ?? 0, `editor ${k}: no pick pass`).toBe(1)
+      if (firstRun.pickPartCount > 0) {
+        expect(secondRun.phases.get('build.pick')?.calls ?? 0,
+          `editor ${k}: the second keystroke re-meshed the pick world`).toBe(0)
+      }
+    }
+    report(`editor ${k} (${fid}) first`, firstRun)
+    report(`editor ${k} (${fid}) second`, secondRun)
     await run(`${doc.name} base after editor ${k}`, doc.spec, {})
   }
 }

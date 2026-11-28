@@ -10,6 +10,7 @@ import { makeDeps, labelAppendEdit, type BenchFeature } from '../builderTestUtil
 import { barePart } from '../features/shared/partResolution'
 import { startPhaseTiming, stopPhaseTiming } from '../occ/phaseTimer'
 import type { OccHandle } from '../occ/handleTable'
+import type { BuildState } from '../types3d'
 
 const features = (n: number): Array<BenchFeature> =>
   Array.from({ length: n }, (_, i) => ({ id: `f${i}`, kind: 'sketch', label: `Feature ${i}` }))
@@ -29,6 +30,18 @@ function deps() {
 
 function baseBuild() {
   return build({ features: features(3) }, {}, deps())
+}
+
+/** The state without the per-feature solve_ms stamps, which differ by nature. */
+function withoutSolveTimings(state: BuildState): unknown {
+  return {
+    ...state,
+    checkpoints: Object.fromEntries(Object.entries(state.checkpoints).map(([fid, checkpoint]) => {
+      const { solve_ms: _ms, ...result } = checkpoint.result as Record<string, unknown>
+      void _ms
+      return [fid, { ...checkpoint, result }]
+    })),
+  }
 }
 
 afterEach(() => {
@@ -58,13 +71,21 @@ describe('build phase timing', () => {
     expect(totals.get('build.cpRegister')?.calls).toBe(1)
   })
 
-  it('records nothing when timing is off', () => {
+  it('records nothing when timing is off, and builds the same state as when on', () => {
     const base = baseBuild()
-    build(
-      { features: labelAppendEdit(features(3), 1) },
-      { prevState: base._build_state, pickBoundary: 1 },
-      deps(),
-    )
+    const spec = { features: labelAppendEdit(features(3), 1) }
+    const options = { prevState: base._build_state, pickBoundary: 1 }
+
+    startPhaseTiming()
+    const timed = build(spec, options, deps())
+    const totals = stopPhaseTiming()
+    const untimed = build(spec, options, deps())
+    // The off run leaves the sink empty; the on run charged the dirty tail.
     expect(stopPhaseTiming().size).toBe(0)
+    expect(totals.get('build.feature')?.calls).toBe(2)
+
+    // Only the wall-clock stamps may differ: instrumentation must not change
+    // what the build produces.
+    expect(withoutSolveTimings(timed._build_state)).toEqual(withoutSolveTimings(untimed._build_state))
   })
 })

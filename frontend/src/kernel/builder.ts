@@ -441,13 +441,18 @@ export function* buildSteps(
     const fid = String(feature.id ?? '')
 
     if (feature.suppressed) {
-      newCheckpoints[fid] = timePhase('build.checkpoint', () => ({
-        spec: cloneSpec(feature),
-        result: { status: 'suppressed' },
-        repo_snapshot: snapshotRepo(globalRepo),
-        body_store_snapshot: snapshotParts(partStore, retainForCheckpoint(fid)),
-        bodies_snapshot: {},
-      }))
+      newCheckpoints[fid] = timePhase('build.checkpoint', () => {
+        // Snapshot the bodies first, as the un-instrumented checkpoint did: it is
+        // the only step that reads (and retains) the live store.
+        const partStoreSnapshot = snapshotParts(partStore, retainForCheckpoint(fid))
+        return {
+          spec: cloneSpec(feature),
+          result: { status: 'suppressed' },
+          repo_snapshot: snapshotRepo(globalRepo),
+          body_store_snapshot: partStoreSnapshot,
+          bodies_snapshot: {},
+        }
+      })
       registeredAtCheckpoint.set(fid, new Map(registeredVersions))
       result[fid] = { status: 'suppressed' }
       yield stepAt(featureIndex)
@@ -540,13 +545,18 @@ export function* buildSteps(
     // leaves `?@fid:solid` unresolvable into every later checkpoint.
     reconcileFeatureSolids(globalRepo, fid, partStore, shapeOwningFids)
 
-    newCheckpoints[fid] = timePhase('build.checkpoint', () => ({
-      spec: cloneSpec(feature),
-      result: JSON.parse(JSON.stringify(result[fid])),
-      repo_snapshot: snapshotRepo(globalRepo),
-      body_store_snapshot: snapshotParts(partStore, retainForCheckpoint(fid)),
-      bodies_snapshot: {},
-    }))
+    newCheckpoints[fid] = timePhase('build.checkpoint', () => {
+      // Snapshot the bodies first, as the un-instrumented checkpoint did: it is
+      // the only step that reads (and retains) the live store.
+      const partStoreSnapshot = snapshotParts(partStore, retainForCheckpoint(fid))
+      return {
+        spec: cloneSpec(feature),
+        result: JSON.parse(JSON.stringify(result[fid])),
+        repo_snapshot: snapshotRepo(globalRepo),
+        body_store_snapshot: partStoreSnapshot,
+        bodies_snapshot: {},
+      }
+    })
     registeredAtCheckpoint.set(fid, new Map(registeredVersions))
     yield stepAt(featureIndex)
   }

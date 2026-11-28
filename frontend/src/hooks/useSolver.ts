@@ -41,12 +41,19 @@ const EMPTY_PICK_PARTS: Readonly<Record<string, PartResult>> = Object.freeze({})
  * Dev-only: emit one `solve.apply` performance measure, from the reply's arrival
  * to the next animation frame after `setWorld`. The worker's build phases stop
  * at its reply, so this is the only read of what the main thread then pays to
- * install it. Off unless the debug drawer's toggle says otherwise.
+ * install it. Off unless the debug drawer's toggle says otherwise, and a probe
+ * must never turn an applied solve into an error: a host without rAF or
+ * PerformanceMeasureOptions is skipped, and a measure that throws is swallowed.
  */
 function markSolveApplyMeasure(start: number): void {
   if (!useDevSettingsStore.getState().measureSolveApply) return
+  if (typeof requestAnimationFrame !== 'function') return
   requestAnimationFrame(() => {
-    performance.measure('solve.apply', { start, end: performance.now() })
+    try {
+      performance.measure('solve.apply', { start, end: performance.now() })
+    } catch {
+      // Nothing a probe fails to record can be worth failing the solve over.
+    }
   })
 }
 
@@ -515,10 +522,11 @@ export function useSolver(
       }
       const endTime = performance.now()
       const solveTimeMs = Math.round((endTime - startTime) * 100) / 100
-      if (local._validation) setValidation(local._validation)
       // The reply has arrived: from here to the frame that paints it is the main
-      // thread's own share, invisible to every worker-side phase.
+      // thread's own share, invisible to every worker-side phase. Taken before
+      // the validation write so the span starts at arrival, not after it.
       const applyStart = performance.now()
+      if (local._validation) setValidation(local._validation)
       // applyBuildResponse sets bodies (the preview/result state) and, when a
       // pick_boundary was requested, pick_bodies (the "before" state). The TS
       // kernel tessellates the pick checkpoint's bodies, so pick_bodies carry

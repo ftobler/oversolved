@@ -11,7 +11,7 @@ import {
 import { stripNonGeometricResult } from '../builderHash'
 import { canonical } from '../query'
 import type { BuildState } from '../types3d'
-import { makeDeps, checkpoint, labelAppendEdit } from '../builderTestUtils'
+import { makeDeps, checkpoint, labelAppendEdit, labelAppendSweepIndices } from '../builderTestUtils'
 
 describe('findFirstDirty', () => {
   it('returns 0 when prevState is null', () => {
@@ -95,6 +95,29 @@ describe('findFirstDirty', () => {
       // is the restore of a longer prefix than the one feature it touches.
       expect(findFirstDirty(labelAppendEdit(features, k), prev)).toBe(k)
     }
+  })
+})
+
+describe('labelAppendSweepIndices', () => {
+  it('skips a variable and logs why: its label is its name', () => {
+    const lines: string[] = []
+    const indices = labelAppendSweepIndices([
+      { id: 'v1', kind: 'variable', label: 'width' },
+      { id: 'sk1', kind: 'sketch' },
+      { id: 'ex1', kind: 'extrude' },
+    ], 12, (line) => lines.push(line))
+    expect(indices).toEqual([1, 2])
+    const text = lines.join('\n')
+    expect(text).toContain('variable width')
+    expect(text).toContain('its label is its name')
+  })
+
+  it('strides a long list, keeping the first and the last eligible index', () => {
+    const features = Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, kind: 'extrude' }))
+    const indices = labelAppendSweepIndices(features, 12)
+    expect(indices[0]).toBe(0)
+    expect(indices[indices.length - 1]).toBe(29)
+    expect(indices.length).toBeLessThanOrEqual(13)
   })
 })
 
