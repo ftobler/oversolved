@@ -317,9 +317,9 @@ export function tessellateParts(
       // an open shell's free edge (both are listed by one face only).
       mesh.face_seam_queries = faceEdgeData.face_seam_queries
       out[bodyId] = {
-        // The token the main thread carries a body object by: it is new exactly
-        // when this tessellation is one (kernel/meshRev.ts), so a body the mesh
-        // reuse served keeps the token of the build that meshed it.
+        // The token the main thread carries a body object by: it is minted
+        // exactly when this body is tessellated here (kernel/meshRev.ts), so a
+        // body the mesh reuse served keeps the token of the build that meshed it.
         mesh_rev: nextMeshRev(),
         mesh,
         edges: edgeResult.edges,

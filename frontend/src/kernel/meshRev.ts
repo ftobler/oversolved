@@ -11,13 +11,16 @@
 /** A random prefix that no other installed copy of this module repeats. */
 function mintNonce(): string {
   const webCrypto = globalThis.crypto
-  // Node and every browser worker run this on a secure origin; the fallback is
-  // for a context without Web Crypto, where a Math.random prefix is still a
-  // fresh-per-module value (the counter carries the in-lifetime identity).
-  if (webCrypto && typeof webCrypto.randomUUID === 'function') {
+  // 64 random bits in every context: randomUUID needs a secure origin,
+  // getRandomValues does not. A narrower fallback would be a real bug, not just
+  // a missed cache: a nonce that repeats after a respawn would let the main
+  // thread keep the dead Worker's part.
+  if (typeof webCrypto.randomUUID === 'function') {
     return webCrypto.randomUUID().replace(/-/g, '').slice(0, 16)
   }
-  return Math.floor(Math.random() * 0xffffffff).toString(36)
+  const bytes = new Uint8Array(8)
+  webCrypto.getRandomValues(bytes)
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 const nonce = mintNonce()

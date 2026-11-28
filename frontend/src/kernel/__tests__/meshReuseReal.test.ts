@@ -166,12 +166,22 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse through solveLocally (real OCC +
     const res = await handleSolveRequest({ id: 1, spec: {}, options: {} }, async () => r2)
     const transfer = collectTransferables(res)
     expect(transfer.length).toBeGreaterThan(0)
-    structuredClone(res, { transfer })
+    const cloned = structuredClone(res, { transfer }) as typeof res
 
-    const pick = r2.pick_bodies as Record<string, { mesh: { vertices: number[][] } }>
+    type WirePart = { mesh: { vertices: number[][] }; mesh_rev?: string }
+    const pick = r2.pick_bodies as Record<string, WirePart>
     for (const entry of Object.values(pick)) {
       expect(entry.mesh.vertices.length).toBeGreaterThan(0)
       expect(entry.mesh.vertices[0]).toHaveLength(3)
+    }
+    // The token is the main thread's only proof that this mesh is the one it
+    // already holds, so it must survive the structured clone beside the packed
+    // arrays it describes.
+    const wirePick = cloned.ok && cloned.payload ? cloned.payload.pick_bodies : undefined
+    expect(Object.keys(wirePick ?? {}).length).toBe(Object.keys(pick).length)
+    for (const [partId, entry] of Object.entries(wirePick ?? {})) {
+      expect(entry.mesh_rev).toBeTruthy()
+      expect(entry.mesh_rev).toBe(pick[partId].mesh_rev)
     }
     const final = finalCheckpointOf(r2._build_state)
     expect(final).not.toBeNull()

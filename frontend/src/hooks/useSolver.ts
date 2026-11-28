@@ -488,7 +488,9 @@ export function useSolver(
       if (solveFeatures.length === 0) {
         if (isStale()) return
         setSolveResults({})
-        setWorld({ status: 'full', parts: {}, generation: null })
+        const empty: WorldState = { status: 'full', parts: {}, generation: null }
+        worldRef.current = empty
+        setWorld(empty)
         setSolveError(null)
         markFirstSolve(opts)
         if (!cancelledRef.current) setSolving(false)
@@ -600,7 +602,9 @@ export function useSolver(
   useEffect(() => {
     return editorState.subscribe((state, prev) => {
       if (prev.pickBoundary !== null && state.pickBoundary === null) {
-        setWorld({ status: 'full', parts: worldRef.current.parts, generation: worldRef.current.generation })
+        const next: WorldState = { status: 'full', parts: worldRef.current.parts, generation: worldRef.current.generation }
+        worldRef.current = next
+        setWorld(next)
       }
     })
   }, [])

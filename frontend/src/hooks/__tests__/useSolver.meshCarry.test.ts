@@ -98,4 +98,30 @@ describe('useSolver body carry', () => {
     expect(result.current.pickBodies.body_a).toBe(firstPick)
     expect(result.current.bodies.body_a).toBe(firstFinal)
   })
+
+  it('keeps the carried part in the final world when the pick world is dropped', async () => {
+    const result = setupHook()
+    useEditorState.setState({ editingFeatureId: null, rollbackPosition: 2, pickBoundary: 1 })
+
+    const firstFinal = part('body_a', 'n:2')
+    mockSolveViaWorker.mockResolvedValueOnce({
+      solve_ms: 0, result: {}, bodies: { body_a: firstFinal }, pick_bodies: { body_a: part('body_a', 'n:1') },
+    })
+    await act(async () => { await result.current.reSolve(makeDoc()) })
+
+    mockSolveViaWorker.mockResolvedValueOnce({
+      solve_ms: 0, result: {}, bodies: { body_a: part('body_a', 'n:2') }, pick_bodies: { body_a: part('body_a', 'n:1') },
+    })
+    await act(async () => { await result.current.reSolve(makeDoc()) })
+
+    const partsBeforeExit = result.current.bodies
+    expect(partsBeforeExit.body_a).toBe(firstFinal)
+
+    // Exiting the edit runs the pick-drop subscriber, which builds a new 'full'
+    // world from the current one. It must not lose the carried part object.
+    act(() => { useEditorState.setState({ pickBoundary: null, rollbackPosition: null }) })
+    expect(result.current.pickStateReady).toBe(false)
+    expect(result.current.bodies).toBe(partsBeforeExit)
+    expect(result.current.bodies.body_a).toBe(firstFinal)
+  })
 })
