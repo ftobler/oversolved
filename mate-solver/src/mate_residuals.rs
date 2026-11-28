@@ -134,9 +134,9 @@ pub struct MateProblem {
 }
 
 /// How much stiffer the solver prices a free body's rotation than its
-/// translation: this value on each rotation entry of both `reduced_damp_scale`
-/// (the Marquardt step) and `reduced_anchor_scale` (the seed anchor), against
-/// `1` on translations. `reduced_damp_scale` divides its entries by the seed's
+/// translation: this value on each rotation entry of both `damp_scale_from`
+/// (the Marquardt step) and `anchor_scale_from` (the seed anchor), against
+/// `1` on translations. `damp_scale_from` divides its entries by the seed's
 /// largest J^T J diagonal, so what this constant fixes there is the RATIO
 /// between the two: the slide-over-spin preference, and nothing about the
 /// drawing's size.
@@ -151,7 +151,7 @@ pub struct MateProblem {
 /// Jacobian entry differs by that factor squared, so 500 in radians weighs a
 /// radian as 500 in quaternions did. In the seed anchor the lever does NOT
 /// cancel: the anchor is absolute, with no column curvature to read a lever
-/// from, so `reduced_anchor_scale` multiplies this value by the body's lever
+/// from, so `anchor_scale_from` multiplies this value by the body's lever
 /// squared and the same "500 per unit of anchor arc motion" reading holds at
 /// every lever. The observable it guards is
 /// `free_body_reaches_point_more_by_translating_than_rotating`, a point
@@ -1672,7 +1672,7 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
         &residuals_fn,
         &jacobian_fn,
         &damp_scale,
-        &anchor_scale,
+        Some(&anchor_scale),
         &mut retract,
     );
 

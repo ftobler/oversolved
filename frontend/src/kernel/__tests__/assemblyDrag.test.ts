@@ -1,6 +1,6 @@
 // The drag objective: capture, the synthetic mate, and the solve through it.
 //
-// The pure parts (captureGrabPoint, dragTargetMate) run with no solver. The three
+// The pure parts (captureGrabPoint, dragTargetMate) run with no solver. The five
 // behaviour tests run the REAL mate solver, the same harness solveAssemblyReal
 // uses, and skip when `mate-solver/pkg-node` has not been built. They pin the two
 // user-visible promises of the rework:

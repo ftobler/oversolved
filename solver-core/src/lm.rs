@@ -145,19 +145,22 @@ fn damp_scale_at(damp_scale: &[f64], i: usize) -> f64 {
     damp_scale.get(i).copied().unwrap_or(1.0)
 }
 
-/// As `damp_scale_at`, for the anchor weight slice. A missing entry leaves that
-/// param unanchored (weight 0), matching `anchor_cost`'s own read.
+/// As `damp_scale_at`, for the anchor weight slice: a missing entry reads 1.0,
+/// the fallback the pre-split anchor used, so a short slice leaves that param
+/// at the default weight instead of unanchored. A caller that wants a param
+/// unanchored passes an explicit 0.0.
 fn anchor_scale_at(anchor_scale: &[f64], i: usize) -> f64 {
-    anchor_scale.get(i).copied().unwrap_or(0.0)
+    anchor_scale.get(i).copied().unwrap_or(1.0)
 }
 
 /// Seed-anchor (Tikhonov) pull toward the seed `x0`, the gauge control both LM
 /// drivers share. The objective gains `0.5 * Σ anchor_i (x_i - x0_i)²`, so the
 /// gradient gains `anchor_i (x_i - x0_i)` and the damped normal-equation
 /// diagonal gains `anchor_i`. `anchor` holds one absolute weight per param; a
-/// short slice leaves the missing params unanchored (mirrors `damp_scale_at`).
-/// The dense driver's inline `mu` anchor is this same term with
-/// `anchor_i = mu * anchor_scale_i`.
+/// short slice leaves the missing params unanchored (weight 0; a caller that
+/// wants the default weight passes 1.0), which is the sparse driver's own
+/// contract, not `damp_scale_at`'s 1.0 fallback. The dense driver's inline
+/// `mu` anchor is this same term with `anchor_i = mu * anchor_scale_i`.
 fn anchor_cost(anchor: &[f64], x0: &[f64], x: &[f64]) -> f64 {
     (0..x.len())
         .map(|i| {
@@ -228,7 +231,7 @@ pub fn solve_lm_damped_retract(
     // One scale for both prices: this entry predates the split and its callers
     // (the sketch solver, the mate verdict retry) asked for the single-scale
     // behaviour, which the dense driver reproduces bit for bit.
-    dense::solve(x0, f, jac, damp_scale, damp_scale, retract, false)
+    dense::solve(x0, f, jac, damp_scale, None, retract, false)
 }
 
 /// As `solve_lm_damped_retract`, with a manifold phase between the anchored
@@ -245,7 +248,8 @@ pub fn solve_lm_damped_retract(
 /// translation cancels there. The anchor is absolute, so the same scale changes
 /// WHERE on the solution set a free direction lands, and a caller whose
 /// rotation moves a long lever passes a rotation entry that carries that lever.
-/// Passing the same slice twice reproduces the single-scale entry bit for bit.
+/// `None` means the anchor shares `damp_scale`, which is the pre-split
+/// single-scale entry and reproduces it bit for bit (pinned by test).
 ///
 /// The mate solver's entry: a plane contact leaves its spin free, and the
 /// anchored descent closing the contact's gap through a long lever spun the
@@ -255,7 +259,7 @@ pub fn solve_lm_anchor_projected(
     f: &impl Fn(&[f64]) -> Vec<f64>,
     jac: &impl Fn(&[f64]) -> DMatrix<f64>,
     damp_scale: &[f64],
-    anchor_scale: &[f64],
+    anchor_scale: Option<&[f64]>,
     retract: &mut dyn FnMut(&mut [f64]),
 ) -> LmResult {
     dense::solve(x0, f, jac, damp_scale, anchor_scale, retract, true)

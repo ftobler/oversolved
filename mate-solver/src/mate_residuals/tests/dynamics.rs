@@ -1,4 +1,5 @@
-//! Dropped-mate bookkeeping, rotation damping and the authored-roll guards.
+//! Dropped-mate bookkeeping, the seed anchor's slide-over-spin price and the
+//! authored-roll guards.
 
 use super::common::*;
 use crate::mate::*;
@@ -660,7 +661,7 @@ fn reduced_damp_scale_keeps_the_rotation_ratio_at_any_curvature() {
 fn free_body_reaches_point_more_by_translating_than_rotating() {
     // A single spherical coincidence a free body could satisfy by either
     // translating or turning 90 deg (its anchor is offset from its origin).
-    // The rotation damping tips LM toward the slide: it ends far closer to the
+    // The seed anchor tips LM toward the slide: it ends far closer to the
     // pure-translation solution (q ~ identity) than to the 90 deg turn
     // (qz ~ -0.707), while still meeting the coincidence exactly.
     let input = MateInput {
@@ -682,7 +683,7 @@ fn free_body_reaches_point_more_by_translating_than_rotating() {
     };
     let out = solve_mate(&input);
     // A pure 90 deg turn would read qw = 0.707, qz = -0.707, tx = 0.
-    // With stronger rotation damping the solve stays close to the
+    // With the lever-priced anchor the solve stays close to the
     // pure-translation solution, carrying the required coincidence nearly
     // entirely through tx/ty.
     assert!(
@@ -1229,7 +1230,7 @@ fn revolute_rim_drag_still_turns_at_long_lever() {
 }
 
 #[test]
-fn reduced_anchor_scale_prices_rotation_by_the_levers_squared() {
+fn reduced_anchor_scale_prices_rotation_by_the_lever_squared() {
     // Body 0 grounded, body 1 free. Body 1's real mate anchor sits 1 from its
     // origin, but the inline drag anchor (a second, soft mate ref) sits 100
     // out on +Y, so that is the lever the anchor prices: a grab point far from
