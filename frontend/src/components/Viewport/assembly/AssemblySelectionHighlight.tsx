@@ -1,11 +1,15 @@
-// Draws the assembly's B-rep selection and hover. The viewport keeps selection
-// in plain selector mode, but writes a hover entity in aiming mode too, so the
-// face or edge the anchor orbs came from is highlighted there as well. The pick
-// bodies arrive at the DRAWN pose (the solved pose plus the live drag/settling
-// offset the viewport already applied), so the highlight follows a settle
-// instead of hanging at the last baked pose. This component only turns their
-// Float32Arrays into three.js buffers and picks the highlight colours -- the
-// part editor's COLOR_SELECTED / COLOR_HOVER, so the two editors read the same.
+// Draws the assembly's B-rep selection, hover, and the persistent mate-reference
+// layer. The viewport keeps selection in plain selector mode, but writes a hover
+// entity in aiming mode too, so the face or edge the anchor orbs came from is
+// highlighted there as well. A mate whose editor is open additionally names its
+// two refs as `mateRefs`: those draw in the selected colour in every mode,
+// because they are committed picks rather than the candidate under the cursor.
+// The pick bodies arrive at the DRAWN pose (the solved pose plus the live
+// drag/settling offset the viewport already applied), so the highlight follows a
+// settle instead of hanging at the last baked pose. This component only turns
+// their Float32Arrays into three.js buffers and picks the highlight colours --
+// the part editor's COLOR_SELECTED / COLOR_HOVER, so the two editors read the
+// same.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
@@ -23,6 +27,10 @@ interface Props {
   /** Entity keys to draw in the hover colour alongside `hovered`, e.g. a mate
    *  selected in the feature tree highlighting the geometry it references. */
   mateHighlighted?: ReadonlySet<string>
+  /** The entities of the open mate editor's two refs. Drawn in the selected
+   *  colour in every mode: a committed pick, not a hover candidate. A key that
+   *  is also selected or hovered draws once, in this colour. */
+  mateRefs?: ReadonlySet<string>
 }
 
 // A no-op raycast keeps R3F from ever hitting these visual-only overlays.
@@ -83,7 +91,7 @@ function usePointsGeometry(points: readonly Vec3[]): THREE.BufferGeometry | null
   return geo
 }
 
-export default function AssemblySelectionHighlight({ pickParts, selection, hovered, mateHighlighted }: Props) {
+export default function AssemblySelectionHighlight({ pickParts, selection, hovered, mateHighlighted, mateRefs }: Props) {
   const sectionActive = useSectionActive()
   const clippingPlanes = sectionActive ? getSectionClipPlaneList() : null
   // The index outlives the pointer: it is keyed on the pick geometry, so a hover
@@ -92,8 +100,8 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
   // entity of the assembly again on each one.
   const index = useMemo(() => new AssemblySelectionIndex(pickParts), [pickParts])
   const geometry = useMemo(
-    () => index.build(selection, hovered, mateHighlighted),
-    [index, selection, hovered, mateHighlighted],
+    () => index.build(selection, hovered, mateHighlighted, mateRefs),
+    [index, selection, hovered, mateHighlighted, mateRefs],
   )
 
   const selFaces = useTriMesh(geometry.selectedFaces)

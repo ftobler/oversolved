@@ -119,6 +119,25 @@ describe('buildAssemblySelectionGeometry', () => {
     expect(g.selectedFaces.length).toBe(0)
   })
 
+  it('draws the open mate editor refs in the selected buffers', () => {
+    const g = buildAssemblySelectionGeometry([part()], new Set(), null, undefined, new Set(['f1', 'e0']))
+    expect(Array.from(g.selectedFaces)).toEqual([2, 0, 0, 3, 0, 0, 2, 1, 0])
+    expect(Array.from(g.selectedEdges)).toEqual([0, 0, 0, 1, 1, 1])
+    expect(g.hoveredFaces.length).toBe(0)
+    expect(g.hoveredEdges.length).toBe(0)
+  })
+
+  it('a mate ref that is also hovered draws once, in the selected colour', () => {
+    const g = buildAssemblySelectionGeometry([part()], new Set(), 'f0', undefined, new Set(['f0']))
+    expect(g.selectedFaces.length).toBe(9)
+    expect(g.hoveredFaces.length).toBe(0)
+  })
+
+  it('unions the measurement selection with the mate refs without duplicating a shared key', () => {
+    const g = buildAssemblySelectionGeometry([part()], new Set(['f0']), null, undefined, new Set(['f0', 'f1']))
+    expect(g.selectedFaces.length).toBe(18)
+  })
+
   it('collects every triangle of a face, including non-contiguous ones', () => {
     const b = part()
     b.faces = {

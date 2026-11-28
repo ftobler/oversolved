@@ -166,17 +166,23 @@ const NO_PARTS: GatheredParts = {
  * one id and so could never have resolved to the second one anyway.
  *
  * The two colours are cached independently: the selected buffers depend only on
- * `selection`, so moving the pointer around hands them back by reference and the
- * component re-uploads the hover buffers alone.
+ * `selection` (plus the open mate's committed refs, which the viewport folds
+ * into the same colour), so moving the pointer around hands them back by
+ * reference and the component re-uploads the hover buffers alone.
  */
 export class AssemblySelectionIndex {
   private readonly faceOwners = new Map<string, PrimitiveSlot>()
   private readonly edgeOwners = new Map<string, PrimitiveSlot>()
   private readonly vertexOwners = new Map<string, Vec3>()
 
-  private selectionKey: ReadonlySet<string> | null = null
+  private selectedKey: { selection: ReadonlySet<string>; mateRefs: ReadonlySet<string> | undefined } | null = null
   private selectedParts: GatheredParts = NO_PARTS
-  private hoverKey: { selection: ReadonlySet<string>; hovered: string | null; mate: ReadonlySet<string> | undefined } | null = null
+  private hoverKey: {
+    selection: ReadonlySet<string>
+    mateRefs: ReadonlySet<string> | undefined
+    hovered: string | null
+    mate: ReadonlySet<string> | undefined
+  } | null = null
   private hoveredParts: GatheredParts = NO_PARTS
 
   constructor(pickParts: readonly AssemblyPickPart[]) {
@@ -206,12 +212,15 @@ export class AssemblySelectionIndex {
     selection: ReadonlySet<string>,
     hovered: string | null,
     mateHighlighted?: ReadonlySet<string>,
+    mateRefs?: ReadonlySet<string>,
   ): AssemblySelectionGeometry {
     const hasMateHighlight = mateHighlighted !== undefined && mateHighlighted.size > 0
-    if (selection.size === 0 && hovered === null && !hasMateHighlight) return EMPTY
+    const hasMateRefs = mateRefs !== undefined && mateRefs.size > 0
+    if (selection.size === 0 && hovered === null && !hasMateHighlight && !hasMateRefs) return EMPTY
 
-    const selected = this.gatherSelected(selection)
-    const hover = this.gatherHovered(selection, hovered, mateHighlighted)
+    const committed = this.committedKeys(selection, hasMateRefs ? mateRefs : undefined)
+    const selected = this.gatherSelected(committed, selection, mateRefs)
+    const hover = this.gatherHovered(committed, hovered, mateHighlighted, selection, mateRefs)
     return {
       selectedFaces: selected.faces,
       hoveredFaces: hover.faces,
@@ -224,28 +233,53 @@ export class AssemblySelectionIndex {
     }
   }
 
-  private gatherSelected(selection: ReadonlySet<string>): GatheredParts {
-    if (this.selectionKey === selection) return this.selectedParts
-    this.selectedParts = this.gather(selection)
-    this.selectionKey = selection
+  /**
+   * The keys the selected colour draws: the measurement selection plus, while a
+   * mate editor is open, its committed refs. One set so precedence below is a
+   * single membership test and a key named by both sources is gathered once.
+   */
+  private committedKeys(
+    selection: ReadonlySet<string>,
+    mateRefs: ReadonlySet<string> | undefined,
+  ): ReadonlySet<string> {
+    if (!mateRefs) return selection
+    if (selection.size === 0) return mateRefs
+    const out = new Set(selection)
+    for (const key of mateRefs) out.add(key)
+    return out
+  }
+
+  private gatherSelected(
+    committed: ReadonlySet<string>,
+    selection: ReadonlySet<string>,
+    mateRefs: ReadonlySet<string> | undefined,
+  ): GatheredParts {
+    const k = this.selectedKey
+    if (k && k.selection === selection && k.mateRefs === mateRefs) return this.selectedParts
+    this.selectedParts = this.gather(committed)
+    this.selectedKey = { selection, mateRefs }
     return this.selectedParts
   }
 
   private gatherHovered(
-    selection: ReadonlySet<string>,
+    committed: ReadonlySet<string>,
     hovered: string | null,
     mate: ReadonlySet<string> | undefined,
+    selection: ReadonlySet<string>,
+    mateRefs: ReadonlySet<string> | undefined,
   ): GatheredParts {
     const k = this.hoverKey
-    if (k && k.selection === selection && k.hovered === hovered && k.mate === mate) return this.hoveredParts
+    if (k && k.selection === selection && k.mateRefs === mateRefs && k.hovered === hovered && k.mate === mate) {
+      return this.hoveredParts
+    }
     // Selection wins: a key that is both draws in the selected colour only, and
     // the two sources of hover colour are unioned so a key that is hovered AND
     // mate-highlighted still draws once.
     const keys = new Set<string>()
-    if (hovered !== null && !selection.has(hovered)) keys.add(hovered)
-    if (mate) for (const q of mate) if (!selection.has(q)) keys.add(q)
+    if (hovered !== null && !committed.has(hovered)) keys.add(hovered)
+    if (mate) for (const q of mate) if (!committed.has(q)) keys.add(q)
     this.hoveredParts = this.gather(keys)
-    this.hoverKey = { selection, hovered, mate }
+    this.hoverKey = { selection, mateRefs, hovered, mate }
     return this.hoveredParts
   }
 
@@ -301,12 +335,17 @@ export class AssemblySelectionIndex {
  * like the mouse is resting on it, without a second colour to invent. An
  * entity named by both `selection` and `mateHighlighted` still draws only
  * once, in the selected colour.
+ *
+ * `mateRefs` draws in that selected colour too: the refs of a mate whose editor
+ * is open are committed picks, not hover candidates. A key named by any of
+ * `selection`, `mateRefs` or both draws once.
  */
 export function buildAssemblySelectionGeometry(
   pickParts: readonly AssemblyPickPart[],
   selection: ReadonlySet<string>,
   hovered: string | null,
   mateHighlighted?: ReadonlySet<string>,
+  mateRefs?: ReadonlySet<string>,
 ): AssemblySelectionGeometry {
-  return new AssemblySelectionIndex(pickParts).build(selection, hovered, mateHighlighted)
+  return new AssemblySelectionIndex(pickParts).build(selection, hovered, mateHighlighted, mateRefs)
 }

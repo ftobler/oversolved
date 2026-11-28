@@ -223,9 +223,10 @@ export function capBandsFor(groups: ReadonlyArray<AssemblyPartGroup>): Map<strin
 }
 
 /**
- * Each part's world basis, so a hovered anchor's display rings turn with the
- * part instead of staying world-locked. Anchors are hover-only and cleared on
- * grab, so the solved transform (not the live drag pose) is the right frame.
+ * Each part's world basis, so an anchor's display rings turn with the part
+ * instead of staying world-locked. Anchors come from the solved anchor table
+ * (hover candidates and an open mate editor's committed refs alike), so the
+ * solved transform, not the live drag pose, is the right frame.
  */
 export function partBasesFor(
   transforms: Record<string, Transform3D>,

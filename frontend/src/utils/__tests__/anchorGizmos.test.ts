@@ -9,7 +9,9 @@ import {
   deriveAnchorFrame,
   hoverScopeEntity,
   lookupAnchor,
+  mergeAnchorGizmos,
   resolveAnchorGizmos,
+  type AnchorGizmo,
   type AnchorTable,
 } from '@/utils/anchorGizmos'
 import {
@@ -170,6 +172,44 @@ describe('resolveAnchorGizmos', () => {
     const gizmos = resolveAnchorGizmos([{ entityKey: FACE }, { entityKey: other }], refs, table)
     expect(gizmos.map(g => g.key)).toEqual([`${PART}|a_f`, 'h2|a_f'])
     expect(gizmos.map(g => g.point[0])).toEqual([1, 9])
+  })
+})
+
+describe('mergeAnchorGizmos', () => {
+  function orb(key: string, aimed: boolean, x = 0): AnchorGizmo {
+    return {
+      key,
+      ref: { part: PART, anchor: key.split('|')[1] },
+      point: [x, 0, 0],
+      axes: [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+      aimed,
+    }
+  }
+
+  it('returns the hover list unchanged when nothing is committed', () => {
+    const hover = [orb('p|a', false)]
+    expect(mergeAnchorGizmos([], hover)).toEqual(hover)
+  })
+
+  it('appends hover-only candidates after the committed orbs', () => {
+    const merged = mergeAnchorGizmos([orb('p|a', true, 1)], [orb('p|b', false, 2)])
+    expect(merged.map(g => g.key)).toEqual(['p|a', 'p|b'])
+  })
+
+  it('draws an orb under the cursor once, committed order and dot kept', () => {
+    // The committed ref is also the candidate the cursor rests on; the live
+    // candidate is not the aimed one, so only the committed selected dot may
+    // survive. It must not add a second orb for the same reference.
+    const merged = mergeAnchorGizmos([orb('p|a', true, 1)], [orb('p|a', false, 1), orb('p|c', true, 3)])
+    expect(merged.map(g => g.key)).toEqual(['p|a', 'p|c'])
+    expect(merged[0].aimed).toBe(true)
+    expect(merged[1].aimed).toBe(true)
+  })
+
+  it('lets a hover candidate add the aimed mark to a committed orb', () => {
+    const merged = mergeAnchorGizmos([orb('p|a', false)], [orb('p|a', true)])
+    expect(merged).toHaveLength(1)
+    expect(merged[0].aimed).toBe(true)
   })
 })
 

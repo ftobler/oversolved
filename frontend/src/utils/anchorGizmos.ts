@@ -26,13 +26,14 @@ export type AnchorTable = Record<string, Record<string, AnchorPose>>
 export type AnchorDescriptorTable = Record<string, Record<string, MateAnchorDescriptor>>
 
 export interface AnchorGizmo {
-  // Stable per-reference key; `${part}|${anchor}`.
+  // Stable per-reference key; `${part}|${anchor}` on the id the solve resolved.
   key: string
   ref: MateRef
   point: Vec3
   // Primary axis first, then the two derived display axes.
   axes: [Vec3, Vec3, Vec3]
-  // The reference a mate chip would commit right now.
+  // Whether the centre dot draws in the selected colour: an armed chip's aimed
+  // candidate, or a reference an open mate editor has already committed.
   aimed: boolean
 }
 
@@ -43,6 +44,23 @@ export interface AnchorGizmo {
  */
 export function buildAnchorTable(partAnchors: Record<string, Record<string, AnchorPose>>): AnchorTable {
   return { ...partAnchors, [ASSEMBLY_HANDLE]: ASSEMBLY_BUILTIN_ANCHORS }
+}
+
+/**
+ * The id a reference resolves to in the current table: its own id when the
+ * table carries it, else the id its descriptor re-finds (a persisted ref whose
+ * anchor was re-minted after its geom_hash moved). Undefined when neither names
+ * a live anchor, which is also the stale-ref case.
+ */
+export function resolvedAnchorId(
+  table: Readonly<AnchorTable>,
+  ref: MateRef,
+  descriptors?: Readonly<AnchorDescriptorTable>,
+): string | undefined {
+  if (table[ref.part]?.[ref.anchor]) return ref.anchor
+  if (!ref.anchor_descriptor || !descriptors) return undefined
+  const id = anchorIdByDescriptor(descriptors[ref.part] ?? {}, ref.anchor_descriptor)
+  return id !== undefined && table[ref.part]?.[id] ? id : undefined
 }
 
 /**
@@ -58,11 +76,8 @@ export function lookupAnchor(
   ref: MateRef,
   descriptors?: Readonly<AnchorDescriptorTable>,
 ): AnchorPose | undefined {
-  const direct = table[ref.part]?.[ref.anchor]
-  if (direct) return direct
-  if (!ref.anchor_descriptor || !descriptors) return undefined
-  const id = anchorIdByDescriptor(descriptors[ref.part] ?? {}, ref.anchor_descriptor)
-  return id !== undefined ? table[ref.part]?.[id] : undefined
+  const id = resolvedAnchorId(table, ref, descriptors)
+  return id === undefined ? undefined : table[ref.part]?.[id]
 }
 
 const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
@@ -106,6 +121,33 @@ export function hoverScopeEntity(
   ctrlKey: boolean,
 ): string | null {
   return ctrlKey ? hits[0]?.entityKey ?? null : null
+}
+
+/**
+ * The committed mate-reference orbs plus the hover candidates, one orb per
+ * reference. The committed orbs come first so the candidates a user is choosing
+ * between draw over them, and a reference that is both keeps the committed orb's
+ * selected dot while the cursor's copy contributes only its live aim. Without
+ * the key pass an A orb that is also under the cursor would be drawn twice.
+ */
+export function mergeAnchorGizmos(
+  persistent: readonly AnchorGizmo[],
+  hover: readonly AnchorGizmo[],
+): AnchorGizmo[] {
+  if (persistent.length === 0) return [...hover]
+  if (hover.length === 0) return [...persistent]
+  const out = [...persistent]
+  const slot = new Map(persistent.map((g, i) => [g.key, i]))
+  for (const candidate of hover) {
+    const i = slot.get(candidate.key)
+    if (i === undefined) {
+      out.push(candidate)
+      continue
+    }
+    const committed = out[i]
+    if (candidate.aimed && !committed.aimed) out[i] = { ...committed, aimed: true }
+  }
+  return out
 }
 
 /**

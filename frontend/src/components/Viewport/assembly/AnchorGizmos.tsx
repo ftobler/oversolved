@@ -1,13 +1,16 @@
-// Hover-gated anchor gizmos (Stage 7.5). A part carries ~54 anchors, so drawing
-// them all would bury the geometry; instead the hovered entity's anchors (the
-// exact set a mate pick would cycle) appear as mini gizmos at their points.
+// Hover-gated anchor gizmos (Stage 7.5), plus the persistent refs of an open
+// mate editor. A part carries ~54 anchors, so drawing them all would bury the
+// geometry; instead the hovered entity's anchors (the exact set a mate pick
+// would cycle) appear as mini gizmos at their points, and a mate editor's two
+// committed refs stay drawn while it is open.
 //
 // Each gizmo is drawn as three RGB rings around the anchor's display frame plus
 // a dot at the anchor point, which reads as a small round orb rather than a bare
 // triad. The red ring encircles the anchor's own axis (a face normal, an edge
 // direction, a cylinder axis); green and blue encircle the two derived display
 // axes (utils/anchorGizmos.ts), which carry no solve meaning. The center dot
-// turns to the selected colour on the reference a mate chip would commit.
+// turns to the selected colour on the reference a mate chip would commit, and on
+// a committed reference the editor keeps on screen.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
