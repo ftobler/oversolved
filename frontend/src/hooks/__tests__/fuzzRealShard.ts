@@ -13,6 +13,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { setSolveLocalsForTest, persistentTableForTest } from '@/kernel/solveLocally'
 import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { generateSequence, runFuzzSequence } from './fuzzHarness'
+import { startDocBodyIds } from './fuzzStartDoc'
 import { createRealSolveScheduler } from './realSolveScheduler'
 import { reportFailureDocs } from './fuzzFailureDocs'
 import { shardCount, shardSeeds } from './fuzzShards'
@@ -87,6 +88,15 @@ export async function describeRealFuzzShard(shard: number): Promise<void> {
         traps++
         resetOcc()
       }
+      // The seed's own steps may delete the only body, so the gap is judged on
+      // the start document: it must build one, or every seed replays over an
+      // empty build and the body-dependent invariants pass vacuously.
+      setSolveLocalsForTest(loadOcc, resetAfterTrap)
+      const startBodies = await startDocBodyIds()
+      expect(startBodies, 'OCC unavailable for the start-document preflight').not.toBeNull()
+      expect(startBodies, 'the start document builds no bodies').not.toEqual([])
+      expect(traps, 'the start-document preflight trapped the kernel').toBe(0)
+
       for (const seed of seeds) {
         // solveLocally's own doc-switch reset is inert here (a fuzz doc carries
         // no id, so every seed is the same cache key), so the fresh cache per
