@@ -4,6 +4,10 @@ import {
   MsaaPresenter, PRESENT_SAMPLES, PREMULTIPLIED_OUTPUT_FRAGMENT, attachPresenter, detachPresenter, presentFrame,
 } from '@/components/Viewport/msaaPresenter'
 import {
+  VIEWPORT_BACKGROUND_CSS, VIEWPORT_BACKGROUND_LINEAR, VIEWPORT_BACKGROUND_SRGB,
+  backgroundLinearForExposure, outputSrgb, presentedEdge, type PremultipliedSample,
+} from '@/components/Viewport/viewportColor'
+import {
   AO_OCCLUDER_LAYER, aoFallbackTexture, aoUniforms, setAoCapturing,
 } from '@/components/Viewport/ambientOcclusion'
 
@@ -27,6 +31,7 @@ interface RenderCall {
   // quad is re-dressed for every AO stage, so record what was on it.
   quadMaterial: THREE.Material | null
   clearColor: number
+  clearRgb: [number, number, number]
   clearAlpha: number
   autoClear: boolean
 }
@@ -55,6 +60,9 @@ function makeFakeGl(opts: { floatColor?: boolean } = {}) {
         background: 'background' in scene ? scene.background : null,
         quadMaterial: quad ? (quad.material as THREE.Material) : null,
         clearColor: clearColor.getHex(),
+        // Raw working-space components: getHex() would round-trip through sRGB
+        // and hide whether the clear really is the inverse of the output chain.
+        clearRgb: [clearColor.r, clearColor.g, clearColor.b],
         clearAlpha,
         autoClear,
       })
@@ -115,8 +123,10 @@ describe('MsaaPresenter', () => {
   })
 
   it('divides the coverage out before tone mapping and multiplies it back after encoding', () => {
-    // The target is cleared transparent, so a line's antialiased fringe holds
-    // premultiplied colour; tone-mapping that directly brightens the fringe.
+    // Still needed for the capture frame, which keeps the transparent clear, so
+    // a line's antialiased fringe there holds premultiplied colour and
+    // tone-mapping it directly would brighten it. On screen the target is
+    // opaque and the divide is a no-op.
     const { gl, calls } = makeFakeGl()
     new MsaaPresenter().render(gl, scene, camera)
 
@@ -130,6 +140,71 @@ describe('MsaaPresenter', () => {
     expect(unpremultiply).toBeLessThan(toneMap)
     expect(toneMap).toBeLessThan(encode)
     expect(encode).toBeLessThan(premultiply)
+  })
+
+  it('clears the beauty pass opaque to the inverse tone-mapped background', () => {
+    // A transparent target leaves an edge pixel as a coverage mix; an opaque one
+    // is a single layer, so the resolve averages colours and the output shader's
+    // divide is a no-op. The clear is the colour that encodes to the CSS the
+    // canvas sits on, so the canvas still blends into the page.
+    const { gl, calls } = makeFakeGl()
+    gl.setClearColor(0xabcdef, 0.5)
+
+    new MsaaPresenter().render(gl, scene, camera)
+
+    const beauty = calls[0]
+    expect(beauty.clearAlpha).toBe(1)
+    expect(beauty.clearRgb[0]).toBeCloseTo(VIEWPORT_BACKGROUND_LINEAR, 6)
+    expect(beauty.clearRgb[1]).toBeCloseTo(VIEWPORT_BACKGROUND_LINEAR, 6)
+    expect(beauty.clearRgb[2]).toBeCloseTo(VIEWPORT_BACKGROUND_LINEAR, 6)
+    // The caller's own clear is back for the next direct draw (the ID pipeline
+    // sets its own, and a frame must not leave the renderer changed).
+    expect(gl.getClearColor(new THREE.Color()).getHex()).toBe(0xabcdef)
+    expect(gl.getClearAlpha()).toBe(0.5)
+  })
+
+  it('restores the clear and the render target when the beauty draw throws', () => {
+    // A context-loss throw mid-frame must not latch the opaque clear or the
+    // offscreen target on the renderer (the ID pipeline restores the same way).
+    const { gl } = makeFakeGl()
+    gl.setClearColor(0xabcdef, 0.5)
+    vi.spyOn(gl, 'render').mockImplementationOnce(() => { throw new Error('context lost') })
+
+    expect(() => new MsaaPresenter().render(gl, scene, camera)).toThrow('context lost')
+
+    expect(gl.getClearColor(new THREE.Color()).getHex()).toBe(0xabcdef)
+    expect(gl.getClearAlpha()).toBe(0.5)
+    expect(gl.getRenderTarget()).toBeNull()
+  })
+
+  it('follows the renderer exposure so the canvas keeps matching the page', () => {
+    // Exposure scales the ACES input, so the inverse divides straight back out.
+    // A fixed constant would leave the canvas darker or brighter than the page
+    // the moment the Brightness row moves.
+    const { gl, calls } = makeFakeGl()
+    gl.toneMappingExposure = 2
+
+    new MsaaPresenter().render(gl, scene, camera)
+
+    expect(calls[0].clearRgb[0]).toBeCloseTo(backgroundLinearForExposure(2), 6)
+    expect(calls[0].clearRgb[0]).toBeCloseTo(VIEWPORT_BACKGROUND_LINEAR / 2, 6)
+  })
+
+  it('keeps the transparent clear for a thumbnail capture', () => {
+    // captureThumbnail tells an empty frame from a real one by its alpha, and
+    // the workspace tile paints its own background behind the PNG. Clearing
+    // opaque here would turn every blank view into a "content" capture.
+    const { gl, calls } = makeFakeGl()
+    const presenter = new MsaaPresenter()
+    presenter.capturing = true
+    gl.setClearColor(0x123456, 0.25)
+
+    presenter.render(gl, scene, camera)
+
+    expect(calls[0].clearRgb).toEqual([0, 0, 0])
+    expect(calls[0].clearAlpha).toBe(0)
+    expect(gl.getClearColor(new THREE.Color()).getHex()).toBe(0x123456)
+    expect(gl.getClearAlpha()).toBe(0.25)
   })
 
   it('keeps the linear HDR range in half float, falling back to 8-bit where float targets do not render', () => {
@@ -204,6 +279,76 @@ describe('MsaaPresenter', () => {
 
     expect(disposed).toHaveBeenCalledOnce()
     expect(calls[2].target).not.toBe(first)
+  })
+})
+
+// The clear is defined by inversion, not by a hand-tuned grey: run it forward
+// through the same chain and the canvas paints the colour the page shows.
+describe('viewport background', () => {
+  it('encodes the clear to the CSS colour on every channel', () => {
+    const linear = VIEWPORT_BACKGROUND_LINEAR
+    for (const channel of outputSrgb([linear, linear, linear])) {
+      expect(Math.abs(channel - VIEWPORT_BACKGROUND_SRGB) * 255).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('is a grey, so one inverse channel carries the clear', () => {
+    const channels = [1, 3, 5].map(i => parseInt(VIEWPORT_BACKGROUND_CSS.slice(i, i + 2), 16))
+    expect(new Set(channels).size).toBe(1)
+  })
+
+  it('inverts at every exposure the Brightness row can set', () => {
+    for (const exposure of [0.25, 1, 4]) {
+      const linear = backgroundLinearForExposure(exposure)
+      for (const channel of outputSrgb([linear, linear, linear], exposure)) {
+        expect(Math.abs(channel - VIEWPORT_BACKGROUND_SRGB) * 255).toBeLessThanOrEqual(0.5)
+      }
+    }
+  })
+})
+
+describe('presentedEdge', () => {
+  // A white 0.10 sketch fill, premultiplied, beside a dark 1px line sample.
+  const FILL: PremultipliedSample = { rgb: 0.1, alpha: 0.1 }
+  const LINE: PremultipliedSample = { rgb: 0.02, alpha: 1 }
+  const OPAQUE: PremultipliedSample = { rgb: VIEWPORT_BACKGROUND_LINEAR, alpha: 1 }
+  const TRANSPARENT: PremultipliedSample = { rgb: 0, alpha: 0 }
+  // Two of four samples are the line; the other two are the fill under it.
+  const MIXED = [LINE, LINE, FILL, FILL]
+
+  it('keeps a line through an opaque fill between the fill and line values', () => {
+    const fillOnly = presentedEdge([FILL, FILL, FILL, FILL], OPAQUE)
+    const lineOnly = presentedEdge([LINE, LINE, LINE, LINE], OPAQUE)
+    const mixed = presentedEdge(MIXED, OPAQUE)
+
+    expect(mixed).toBeGreaterThan(Math.min(fillOnly, lineOnly))
+    expect(mixed).toBeLessThan(Math.max(fillOnly, lineOnly))
+  })
+
+  it('documents the old overshoot over a transparent clear', () => {
+    // This is the halo: the divide-out cannot recover one layer from a mix of a
+    // full-coverage line and a 0.10 fill, and the tone map turns the result
+    // brighter than both of its neighbours.
+    const fillOnly = presentedEdge([FILL, FILL, FILL, FILL], TRANSPARENT)
+    const lineOnly = presentedEdge([LINE, LINE, LINE, LINE], TRANSPARENT)
+    const mixed = presentedEdge(MIXED, TRANSPARENT)
+
+    expect(mixed).toBeGreaterThan(fillOnly)
+    expect(mixed).toBeGreaterThan(lineOnly)
+  })
+
+  it('pins the flat fill brightness shift as inherent to the linear composite', () => {
+    // Not a fringe: a uniform fill has no edge to resolve. The opaque clear makes
+    // opacity blend in linear light, so 0.10 white over the near-black page reads
+    // about 93/255 encoded; the old transparent target tone-mapped the fill alone
+    // and let the browser composite it in sRGB at about 33/255. This jump is the
+    // price of fixing the multi-layer edge; lowering the opacity is a style call.
+    const opaque = presentedEdge([FILL, FILL, FILL, FILL], OPAQUE) * 255
+    const oldLook = presentedEdge([FILL, FILL, FILL, FILL], TRANSPARENT) * 255
+
+    expect(opaque).toBeCloseTo(93.2, 0)
+    expect(oldLook).toBeCloseTo(32.5, 0)
+    expect(opaque).toBeGreaterThan(oldLook * 2.5)
   })
 })
 

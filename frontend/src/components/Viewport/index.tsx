@@ -38,6 +38,7 @@ import { collectThreadSites, threadSitesFromKey, threadSitesKey } from '@/compon
 import { lengthUnitOf } from '@/utils/lengthUnit'
 import { DEFAULT_PLANE_SIZE } from '@/components/Viewport/planeConstants'
 import { BUILTIN_PLANE_ROTATIONS } from '@/utils/builtinPlanes'
+import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { calculatePlaneSize, getActiveSketchPlane } from '@/components/Viewport/viewportPlaneSizing'
 import { SketchPlaneDisplay } from '@/components/Viewport/SketchPlaneDisplay'
@@ -78,13 +79,14 @@ import type { SketchData } from '@/types/cad'
 
 // Stabilized props for the R3F Canvas. Inline objects would produce new
 // references every Viewport render, forcing CanvasImpl to re-render needlessly.
-const CANVAS_STYLE = { width: '100%', height: '100%', background: '#0b0b0b' }
+const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
 // No browser antialiasing: MsaaRender multisamples into its own target and
 // hands the canvas a resolved image (msaaPresenter.ts says why).
-// `alpha` is stated rather than inherited: the thumbnail's empty-frame check
-// reads the cleared alpha channel, so a renderer that turned it off would make
-// every empty view look like content. The stencil is the presenter's target,
-// not the canvas, so the part canvas needs none.
+// `alpha` is stated rather than inherited: the presenter clears its target
+// opaque on screen but transparent for the thumbnail capture, and the
+// empty-frame check reads that cleared alpha, so a renderer that turned alpha
+// off would make every empty view look like content. The stencil is the
+// presenter's target, not the canvas, so the part canvas needs none.
 const CANVAS_GL = { antialias: false, logarithmicDepthBuffer: true, alpha: true }
 // `isolation: isolate` makes this div a stacking context, which pens every
 // overlay drei portals next to the canvas inside the viewport. drei hands each
