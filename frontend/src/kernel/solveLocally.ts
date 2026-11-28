@@ -20,6 +20,7 @@ import { loadOccWeb, resetOccWeb } from './occ/loadOccWeb'
 import { memoizedLoad } from './occ/memoizedLoad'
 import { DisposeScope } from './occ/disposeScope'
 import { HandleTable } from './occ/handleTable'
+import { nextMeshRev } from './meshRev'
 import { solidToMesh, solidToEdges, solidToVertices, solidFaceEdgeData, readShapeFaceMetadata } from './occ/tessellation'
 import type { TessMesh } from './occ/tessellation'
 import { timePhase } from './occ/phaseTimer'
@@ -316,6 +317,10 @@ export function tessellateParts(
       // an open shell's free edge (both are listed by one face only).
       mesh.face_seam_queries = faceEdgeData.face_seam_queries
       out[bodyId] = {
+        // The token the main thread carries a body object by: it is new exactly
+        // when this tessellation is one (kernel/meshRev.ts), so a body the mesh
+        // reuse served keeps the token of the build that meshed it.
+        mesh_rev: nextMeshRev(),
         mesh,
         edges: edgeResult.edges,
         edge_queries: edgeResult.edge_queries,

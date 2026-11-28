@@ -10,6 +10,7 @@ import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
 import { failLoud } from '@/stores/stateInvariants'
 import { isDocFullyPorted, unportedKinds } from '@/kernel/builder'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
+import { carryPartObjects } from '@/hooks/carryPartObjects'
 import { solveViaWorker, cancelSolver } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { SUPERSEDED_ERROR } from '@/kernel/worker/solverProtocol'
@@ -96,6 +97,12 @@ export function useSolver(
   // The WorldState union enforces at compile time that pickBodies only exists
   // inside the 'editing' variant, accessing it on 'full' is a type error.
   const [world, setWorld] = useState<WorldState>({ status: 'full', parts: {}, generation: null })
+  // The world the viewport is showing, readable from callbacks that must not
+  // enter the dependency list (the solve apply). Assigned every render, and
+  // synchronously when a solve installs one, so back-to-back replies chain their
+  // body identity without waiting for a paint.
+  const worldRef = useRef(world)
+  worldRef.current = world
   const parts: Record<string, PartResult> = world.parts
   const pickParts: Readonly<Record<string, PartResult>> = world.status === 'editing' ? world.pickParts : EMPTY_PICK_PARTS
   // True once a solve carrying pick bodies has landed. Entering an edit flips
@@ -368,11 +375,26 @@ export function useSolver(
     // the type.
     const wasEditing = editorState.getState().pickBoundary !== null
     const generation = data.generation ?? null
-    if (wasEditing && data.pick_bodies !== undefined) {
-      setWorld({ status: 'editing', parts: data.bodies ?? {}, pickParts: data.pick_bodies, generation })
-    } else {
-      setWorld({ status: 'full', parts: data.bodies ?? {}, generation })
-    }
+    // A body whose mesh token matches one in the world the viewport already
+    // shows is the same mesh object worker-side (kernel/builderMeshReuse.ts), so
+    // keep the previous body: every Part3D memo and the face/edge/vertex
+    // registration keyed on `mesh`/`edges` then hits instead of rebuilding the
+    // body's GPU buffers. The pick world is a source too: the Worker may serve
+    // the final and pick bodies from one mesh object.
+    const previousWorlds = worldRef.current.status === 'editing'
+      ? [worldRef.current.parts, worldRef.current.pickParts]
+      : [worldRef.current.parts]
+    const nextParts = carryPartObjects(data.bodies ?? {}, previousWorlds)
+    const next: WorldState = wasEditing && data.pick_bodies !== undefined
+      ? {
+        status: 'editing',
+        parts: nextParts,
+        pickParts: carryPartObjects(data.pick_bodies, previousWorlds),
+        generation,
+      }
+      : { status: 'full', parts: nextParts, generation }
+    worldRef.current = next
+    setWorld(next)
     return cloned
   }, [applySolveResult])
 
@@ -575,8 +597,6 @@ export function useSolver(
   // Subscribe to pickBoundary cleared -> drop pickBodies so the viewport
   // doesn't keep rendering them after an exit/cancel. Reads the current
   // world via ref so the update keeps the latest bodies.
-  const worldRef = useRef(world)
-  worldRef.current = world
   useEffect(() => {
     return editorState.subscribe((state, prev) => {
       if (prev.pickBoundary !== null && state.pickBoundary === null) {

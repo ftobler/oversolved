@@ -55,6 +55,17 @@ describe('handleSolveRequest', () => {
     expect(res.ok && res.payload && '_build_state' in res.payload).toBe(false)
   })
 
+  it('keeps a body\'s mesh token through packing', async () => {
+    const res = await handleSolveRequest(REQ, async () => ({
+      ...fakeResponse(),
+      bodies: { b1: { mesh_rev: 'n:1', mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } } },
+    }))
+    // The token lives on the body, beside the packed mesh, so the packer's
+    // reshape must not drop it: it is the main thread's only carry proof
+    // (hooks/carryPartObjects.ts).
+    expect(res.ok ? res.payload?.bodies.b1.mesh_rev : undefined).toBe('n:1')
+  })
+
   it('passes spec and options through to the engine', async () => {
     let seen: unknown[] = []
     await handleSolveRequest(REQ, async (spec, options) => {

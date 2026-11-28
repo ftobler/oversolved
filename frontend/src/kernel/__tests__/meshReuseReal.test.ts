@@ -95,6 +95,24 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse through solveLocally (real OCC +
     expect(firstMeshDifference(partsOf(r2).body_ex2, partsOf(cold).body_ex2)).toBeNull()
   })
 
+  it('carries the reused mesh token and mints a new one only for a re-tessellated body', async () => {
+    type Revved = { mesh_rev?: string }
+    const r1 = await solve(withFillet(1), { bypassCache: true })
+    const r2 = await solve(withFillet(2), { verifyMeshReuse: true })
+    const first = partsOf(r1) as Record<string, Revved>
+    const second = partsOf(r2) as Record<string, Revved>
+
+    // Every body result carries a token, and no two tessellations share one.
+    const revs = Object.values(first).map(p => p.mesh_rev)
+    expect(revs.every(rev => typeof rev === 'string' && rev.length > 0)).toBe(true)
+    expect(new Set(revs).size).toBe(revs.length)
+
+    // body_ex1 was served from the previous build, so the main thread can keep
+    // its object; body_ex2 was re-meshed and must not match.
+    expect(second.body_ex1.mesh_rev).toBe(first.body_ex1.mesh_rev)
+    expect(second.body_ex2.mesh_rev).not.toBe(first.body_ex2.mesh_rev)
+  })
+
   it('re-meshes a body whose fillet is edited into an error, not last solve\'s filleted mesh', async () => {
     // The previous final mesh is filleted; the restored body is not and stays
     // so. Its history is clean, so only the provenance can refuse the reuse.

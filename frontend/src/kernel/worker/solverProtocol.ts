@@ -13,7 +13,7 @@
 import type { RebuildValidation } from '../builder'
 import type { PartBundle } from '../partBundle'
 import type { TessellationPreset } from '../tessellationPresets'
-import type { Transform3D, MateAnchorDescriptor } from '../../types/cad'
+import type { PartResult, Transform3D, MateAnchorDescriptor } from '../../types/cad'
 import type { Vec3 } from '../../utils/vec3'
 import type { MateSpec, AssemblySolveStatus, MeshPayload, AnchorPose } from '../solveAssembly'
 import type { AssemblyLeaf } from '../assemblyBundle'
@@ -265,8 +265,13 @@ export type BundleResponse = BundleOkResponse | WorkerErrResponse
 export interface SolvePayload {
   solve_ms: number
   result: Record<string, unknown>
-  bodies: Record<string, unknown>
-  pick_bodies?: Record<string, unknown>
+  // The packed `PartResult` per body, including its render token `mesh_rev`
+  // (kernel/meshRev.ts): equal tokens mean the same mesh object a previous
+  // reply already sent, which is what lets the main thread keep its previous
+  // body instead of rebuilding every GPU buffer (hooks/carryPartObjects.ts).
+  // Partial because the wire carries only the fields the engine produced.
+  bodies: Record<string, Partial<PartResult>>
+  pick_bodies?: Record<string, Partial<PartResult>>
   _validation?: RebuildValidation
   /** The Worker's solve generation (`<bootId>:<n>`): the token a measure
    *  request names. Optional only so a payload from before the field existed

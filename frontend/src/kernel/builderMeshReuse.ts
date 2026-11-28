@@ -358,6 +358,10 @@ export function firstMeshDifference(a: unknown, b: unknown, path = ''): string |
     const bo = b as Record<string, unknown>
     const keys = [...new Set([...Object.keys(ao), ...Object.keys(bo)])].sort()
     for (const k of keys) {
+      // `mesh_rev` is the mesh's identity token (kernel/meshRev.ts), not render
+      // content: two equal tessellations minted in different builds differ there
+      // by design, and the oracle asks whether they render the same.
+      if (k === 'mesh_rev') continue
       if (!(k in ao) || !(k in bo)) return `${path}.${k}`
       const d = firstMeshDifference(ao[k], bo[k], `${path}.${k}`)
       if (d !== null) return d
