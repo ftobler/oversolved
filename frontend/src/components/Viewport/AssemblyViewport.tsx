@@ -48,8 +48,8 @@ import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
-import { lookupAnchor, resolveAnchorGizmos } from '@/utils/anchorGizmos'
-import { entityKeysForMate } from '@/utils/mateHighlight'
+import { lookupAnchor, mergeAnchorGizmos, resolveAnchorGizmos } from '@/utils/anchorGizmos'
+import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
 import {
   capBandsFor,
   drawnPoseTable,
@@ -142,6 +142,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const subject = useAssemblyStore(s => s.subject)
   const selectedPartHandle = subject?.kind === 'part' ? subject.handle : null
   const selectedMateId = subject?.kind === 'mate' ? subject.id : null
+  const editingSubject = useAssemblyStore(s => s.editingSubject)
   const parts = useAssemblyStore(s => s.parts)
   const edgeCurves = useAssemblyStore(s => s.edgeCurves)
   const instances = useAssemblyStore(s => s.instances)
@@ -339,6 +340,29 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     [hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates, pickIndex, partBases, anchorDescriptors],
   )
 
+  // A mate whose editor is open keeps both of its references on screen in every
+  // mode, so the user always sees which two features the join involves: the
+  // picked entities in the selected colour and an orb at each solved anchor.
+  // This must not hang off `activeMateField`: the editor's chips arm and disarm
+  // while it is open, and the refs stay involved either way. It reads the
+  // document's refs, so re-aiming the armed slot redraws on the same update that
+  // commitAimToMateField writes.
+  const editingMateId = editingSubject.kind === 'mate' ? editingSubject.id : null
+  const editingMate = editingMateId ? mates.find(m => m.id === editingMateId)?.mate : undefined
+  const mateRefs = useMemo(
+    () => mateRefOverlay(editingMate, entityMateRefs, anchors, anchorDescriptors, partBases),
+    [editingMate, entityMateRefs, anchors, anchorDescriptors, partBases],
+  )
+  // Committed orbs first so the hover candidates draw over them. An orb the
+  // cursor also resolves is de-duplicated by reference key and keeps its
+  // committed selected dot. The hover list only joins while a chip is armed:
+  // disarming does not clear `hoverHits`, and a stale hover must not outlive the
+  // aiming gate the old `aiming &&` render gave it.
+  const orbs = useMemo(
+    () => mergeAnchorGizmos(mateRefs.gizmos, aiming ? gizmos : []),
+    [mateRefs, aiming, gizmos],
+  )
+
   // The roll-guide arrow (Stage 3): only a selected `fixed` mate has one, drawn
   // about ref_a's anchor axis so it moves with whichever body the roll is
   // measured against. A stale ref_a (anchor missing from the solved table)
@@ -358,12 +382,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     : undefined
   const rollGuideAngleDeg = typeof selectedMate?.angle === 'number' ? selectedMate.angle : 0
   // Selecting a mate in the tree highlights the geometry its refs resolve to,
-  // in the same colour a hover would use. Deps are the whole values, not
-  // sub-fields like `selectedMate?.ref_a.part`: `mates` is itself memoized on
-  // `doc` (useAssemblyDoc.ts), so `selectedMate`'s identity is already stable
-  // across renders that do not mutate the document, and this Set must stay
-  // referentially stable too -- it feeds AssemblySelectionHighlight's own
-  // useMemo, and a fresh Set every render would rebuild the highlight's
+  // in the same colour a hover would use. While that mate's editor is open the
+  // viewport suppresses this set and draws the refs through `mateRefs` in the
+  // selected colour instead, so one key never wears two colours. Deps are the
+  // whole values, not sub-fields like `selectedMate?.ref_a.part`: `mates` is
+  // itself memoized on `doc` (useAssemblyDoc.ts), so `selectedMate`'s identity
+  // is already stable across renders that do not mutate the document, and this
+  // Set must stay referentially stable too -- it feeds AssemblySelectionHighlight's
+  // own useMemo, and a fresh Set every render would rebuild the highlight's
   // Float32Arrays and dispose/recreate every THREE.BufferGeometry each frame.
   const mateHighlighted = useMemo(
     () => entityKeysForMate(selectedMate, entityMateRefs),
@@ -848,22 +874,29 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         {/* Hover draws in both modes: aiming writes the entity its anchor orbs
             came from, so the face or edge under the cursor still lights up. The
             measurement selection set is selector-mode only, because a click
-            aims instead of selecting while a mate chip is armed. Both are held
-            off mid-drag, where the raycast owns the gesture. Pick bodies use the
-            drawn pose, so the highlight follows a settle instead of hanging at
-            the old solved pose. */}
+            aims instead of selecting while a mate chip is armed. The open mate's
+            refs are a separate, persistent layer in the selected colour, so they
+            survive the aiming gate; while that editor is open its refs are not
+            also painted in the hover colour (one key, one colour, the stronger
+            one). Both are held off mid-drag, where the raycast owns the gesture.
+            Pick bodies use the drawn pose, so the highlight follows a settle
+            instead of hanging at the old solved pose. */}
         {!manipulating && (
           <AssemblySelectionHighlight
             pickParts={drawnPickGeometry}
             selection={aiming ? EMPTY_ENTITIES : entitySelection}
             hovered={hoveredEntity}
-            mateHighlighted={mateHighlighted}
+            mateHighlighted={editingMateId ? EMPTY_ENTITIES : mateHighlighted}
+            mateRefs={mateRefs.entityKeys}
           />
         )}
 
-        {/* Anchor triads are the dock-connector picker: shown only while a mate
-            field is armed. Out of that mode a stale hover must draw nothing. */}
-        {aiming && <AnchorGizmos gizmos={gizmos} />}
+        {/* Anchor triads are the dock-connector picker while a mate field is
+            armed; an open mate editor's two refs keep theirs without one, so the
+            user can see the committed anchors before the first pick. Both are
+            held off mid-drag like every highlight, and a stale hover must still
+            draw nothing outside aiming mode. */}
+        {!manipulating && (aiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} />}
         <RollGuideGizmo spec={rollGuideSpec} />
 
         {triad && (

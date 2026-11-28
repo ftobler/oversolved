@@ -109,6 +109,33 @@ export function hoverScopeEntity(
 }
 
 /**
+ * The committed mate-reference orbs plus the hover candidates, one orb per
+ * reference. The committed orbs come first so the candidates a user is choosing
+ * between draw over them, and a reference that is both keeps the committed orb's
+ * selected dot while the cursor's copy contributes only its live aim. Without
+ * the key pass an A orb that is also under the cursor would be drawn twice.
+ */
+export function mergeAnchorGizmos(
+  persistent: readonly AnchorGizmo[],
+  hover: readonly AnchorGizmo[],
+): AnchorGizmo[] {
+  if (persistent.length === 0) return [...hover]
+  if (hover.length === 0) return [...persistent]
+  const out = [...persistent]
+  const slot = new Map(persistent.map((g, i) => [g.key, i]))
+  for (const candidate of hover) {
+    const i = slot.get(candidate.key)
+    if (i === undefined) {
+      out.push(candidate)
+      continue
+    }
+    const committed = out[i]
+    if (candidate.aimed && !committed.aimed) out[i] = { ...committed, aimed: true }
+  }
+  return out
+}
+
+/**
  * The triads to draw for the entities under the cursor. An empty hit list draws
  * nothing, which is the default state: anchors appear only on hover.
  *
