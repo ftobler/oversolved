@@ -158,25 +158,32 @@ export class MsaaPresenter {
     //
     // A thumbnail capture keeps the transparent clear because captureThumbnail
     // reads alpha 0 to tell an empty frame from a real one, and the workspace
-    // tile paints its own background behind the PNG. The quarter-size capture
-    // can still fringe; it is an accepted limitation in the backlog.
+    // tile paints its own background behind the PNG. That preview therefore
+    // keeps the OLD encoded-space look for translucent overlays as well as the
+    // old edge fringe: a fill or plane blends over the page after tone mapping
+    // there, so it reads darker than the linear-composited on-screen frame.
+    // Accepted for a quarter-size preview (backlog).
     gl.getClearColor(this.clearColor)
     const previousClearAlpha = gl.getClearAlpha()
-    if (capturing) {
-      gl.setClearColor(0x000000, 0)
-    } else {
-      const linear = backgroundLinearForExposure(gl.toneMappingExposure)
-      this.background.setRGB(linear, linear, linear, THREE.LinearSRGBColorSpace)
-      gl.setClearColor(this.background, 1)
+    try {
+      gl.setRenderTarget(target)
+      if (capturing) {
+        gl.setClearColor(0x000000, 0)
+      } else {
+        const linear = backgroundLinearForExposure(gl.toneMappingExposure)
+        this.background.setRGB(linear, linear, linear, THREE.LinearSRGBColorSpace)
+        gl.setClearColor(this.background, 1)
+      }
+      gl.render(scene, camera)
+      // renderToScreen ignores the write buffer (and the delta/mask arguments);
+      // the target only fills the slot the Pass signature types as required.
+      this.output.render(gl, target, target, 0, false)
+    } finally {
+      // A context-loss throw must not latch the opaque clear or the offscreen
+      // target on the renderer; IdPipeline.render restores the same way.
+      gl.setClearColor(this.clearColor, previousClearAlpha)
+      gl.setRenderTarget(previous)
     }
-
-    gl.setRenderTarget(target)
-    gl.render(scene, camera)
-    gl.setClearColor(this.clearColor, previousClearAlpha)
-    // renderToScreen ignores the write buffer (and the delta/mask arguments);
-    // the target only fills the slot the Pass signature types as required.
-    this.output.render(gl, target, target, 0, false)
-    gl.setRenderTarget(previous)
   }
 
   /**

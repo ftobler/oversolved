@@ -14,9 +14,11 @@
 // Every value is grey. The ACES matrices preserve the neutral axis, so one
 // channel carries the whole model; the tests still check all three channels.
 
-// The outer R3F `Canvas` div of both viewports paints this (their CANVAS_STYLE)
-// and the canvas is transparent over it, so this is the colour the viewport
-// actually shows.
+// The outer R3F `Canvas` div of both viewports paints this (their CANVAS_STYLE).
+// The part presenter clears its opaque beauty target to the same colour, so the
+// part canvas paints it itself; the assembly canvas (no presenter) is still
+// transparent over the div, and the thumbnail capture stays transparent for its
+// empty-frame alpha check.
 export const VIEWPORT_BACKGROUND_CSS = '#0b0b0b'
 
 export const VIEWPORT_BACKGROUND_SRGB = parseInt(VIEWPORT_BACKGROUND_CSS.slice(1, 3), 16) / 255
@@ -82,6 +84,8 @@ function inverseBackground(): number {
   return (lo + hi) / 2
 }
 
+// The 8-bit fallback target (no EXT_color_buffer_float) quantises this clear to
+// 3/255 linear; it still encodes to the background within one output level.
 export const VIEWPORT_BACKGROUND_LINEAR = inverseBackground()
 
 /**

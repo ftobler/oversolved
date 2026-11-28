@@ -123,8 +123,10 @@ describe('MsaaPresenter', () => {
   })
 
   it('divides the coverage out before tone mapping and multiplies it back after encoding', () => {
-    // The target is cleared transparent, so a line's antialiased fringe holds
-    // premultiplied colour; tone-mapping that directly brightens the fringe.
+    // Still needed for the capture frame, which keeps the transparent clear, so
+    // a line's antialiased fringe there holds premultiplied colour and
+    // tone-mapping it directly would brighten it. On screen the target is
+    // opaque and the divide is a no-op.
     const { gl, calls } = makeFakeGl()
     new MsaaPresenter().render(gl, scene, camera)
 
@@ -159,6 +161,20 @@ describe('MsaaPresenter', () => {
     // sets its own, and a frame must not leave the renderer changed).
     expect(gl.getClearColor(new THREE.Color()).getHex()).toBe(0xabcdef)
     expect(gl.getClearAlpha()).toBe(0.5)
+  })
+
+  it('restores the clear and the render target when the beauty draw throws', () => {
+    // A context-loss throw mid-frame must not latch the opaque clear or the
+    // offscreen target on the renderer (the ID pipeline restores the same way).
+    const { gl } = makeFakeGl()
+    gl.setClearColor(0xabcdef, 0.5)
+    vi.spyOn(gl, 'render').mockImplementationOnce(() => { throw new Error('context lost') })
+
+    expect(() => new MsaaPresenter().render(gl, scene, camera)).toThrow('context lost')
+
+    expect(gl.getClearColor(new THREE.Color()).getHex()).toBe(0xabcdef)
+    expect(gl.getClearAlpha()).toBe(0.5)
+    expect(gl.getRenderTarget()).toBeNull()
   })
 
   it('follows the renderer exposure so the canvas keeps matching the page', () => {
@@ -319,6 +335,20 @@ describe('presentedEdge', () => {
 
     expect(mixed).toBeGreaterThan(fillOnly)
     expect(mixed).toBeGreaterThan(lineOnly)
+  })
+
+  it('pins the flat fill brightness shift as inherent to the linear composite', () => {
+    // Not a fringe: a uniform fill has no edge to resolve. The opaque clear makes
+    // opacity blend in linear light, so 0.10 white over the near-black page reads
+    // about 93/255 encoded; the old transparent target tone-mapped the fill alone
+    // and let the browser composite it in sRGB at about 33/255. This jump is the
+    // price of fixing the multi-layer edge; lowering the opacity is a style call.
+    const opaque = presentedEdge([FILL, FILL, FILL, FILL], OPAQUE) * 255
+    const oldLook = presentedEdge([FILL, FILL, FILL, FILL], TRANSPARENT) * 255
+
+    expect(opaque).toBeCloseTo(93.2, 0)
+    expect(oldLook).toBeCloseTo(32.5, 0)
+    expect(opaque).toBeGreaterThan(oldLook * 2.5)
   })
 })
 
