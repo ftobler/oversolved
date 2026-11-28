@@ -91,6 +91,8 @@ const RATCHETS: Ratchet[] = [
     // the one raw record the direct-only leaf no longer needs.
     // 360: the builder's mesh-reuse helpers moved to kernel/builderMeshReuse.ts
     // behind a named `MeshRecord` alias.
+    // 359: the solve wire typed `bodies`/`pick_bodies` as `Partial<PartResult>`
+    // to carry `mesh_rev`, replacing one raw record.
     token: 'Record<string, unknown>',
     baseline: 356,
   },

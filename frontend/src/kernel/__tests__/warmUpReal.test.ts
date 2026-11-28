@@ -29,10 +29,13 @@ function importDoc(id: string): Record<string, unknown> {
 
 /** The reply without the parts that legitimately differ between two solves:
  *  wall-clock timings (the top-level and each feature's `solve_ms`), the
- *  generation stamp and the worker-owned build state. */
+ *  generation stamp, the worker-owned build state and the mesh token (each
+ *  tessellation mints a fresh rev, even when the bytes are identical). */
 function comparable(res: Awaited<ReturnType<typeof solveLocally>>): unknown {
   const { solve_ms: _ms, generation: _gen, _build_state: _state, ...rest } = res!
-  return JSON.parse(JSON.stringify(rest, (key, value) => (key === 'solve_ms' ? undefined : value)))
+  return JSON.parse(JSON.stringify(rest, (key, value) => (
+    key === 'solve_ms' || key === 'mesh_rev' ? undefined : value
+  )))
 }
 
 async function warmAll(): Promise<number> {

@@ -483,6 +483,19 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
     selected: isPartSelected, doomed, color, transparency, metalness, roughness, transmission,
   })
   const partColor = surface.color
+  // The compiler needs the factory call inside a memo whose deps are the
+  // surface's primitives; calling it in JSX makes it treat the palette's
+  // dependency as mutable and skip the component.
+  const materialProps = useMemo(
+    () => partMaterialProps({
+      color: partColor,
+      transparency: surface.transparency,
+      transmission: surface.transmission,
+      metalness: surface.metalness,
+      roughness: surface.roughness,
+    }),
+    [partColor, surface.transparency, surface.transmission, surface.metalness, surface.roughness],
+  )
 
   // The analysis material replaces the surface colour only where faces are
   // drawn; with shading off there is nothing for it to paint.
@@ -763,7 +776,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
         >
           <meshPhysicalMaterial
             ref={partMaterialRef}
-            {...partMaterialProps(surface)}
+            {...materialProps}
             name={analysisMaterialName(analysisMode)}
             clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
           />
