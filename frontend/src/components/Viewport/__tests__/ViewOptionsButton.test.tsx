@@ -10,6 +10,7 @@ import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import type { ShowGroup, ShowGroupState } from '@/components/Viewport/viewOptionsShow'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
+import { subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
 
 const h = vi.hoisted(() => ({ notify: vi.fn() }))
 vi.mock('@/contexts/ToastContext', () => ({ useNotifySafe: () => h.notify }))
@@ -60,6 +61,18 @@ describe('ViewOptionsButton open and close', () => {
     open()
     open()
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('asks for the expensive shader stages when the card opens', () => {
+    const requested: string[] = []
+    const off = subscribeWarmupStages(stage => requested.push(stage))
+    render(<ViewOptionsButton />)
+    open()
+    expect(requested).toEqual(['section', 'analysis', 'ao'])
+    // Closing the card is not a new intent.
+    open()
+    expect(requested).toEqual(['section', 'analysis', 'ao'])
+    off()
   })
 
   it('closes on Escape and returns focus to the eye', () => {

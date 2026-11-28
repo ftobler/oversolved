@@ -103,6 +103,73 @@ export interface IdPipelineOptions {
   pixelRatio?: number
 }
 
+// The ID cap's three stand-in materials. Factories rather than inline field
+// initialisers so the shader warm-up builds the same programs the pipeline
+// draws; the pipeline keeps one of each for its lifetime, as before.
+export function buildIdCapBackMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    side: THREE.BackSide,
+    colorWrite: false,
+    depthWrite: false,
+    depthTest: false,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilFail: THREE.IncrementWrapStencilOp,
+    stencilZFail: THREE.IncrementWrapStencilOp,
+    stencilZPass: THREE.IncrementWrapStencilOp,
+    clippingPlanes: getSectionClipPlaneList(),
+  })
+}
+
+export function buildIdCapFrontMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    side: THREE.FrontSide,
+    colorWrite: false,
+    depthWrite: false,
+    depthTest: false,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilFail: THREE.DecrementWrapStencilOp,
+    stencilZFail: THREE.DecrementWrapStencilOp,
+    stencilZPass: THREE.DecrementWrapStencilOp,
+    clippingPlanes: getSectionClipPlaneList(),
+  })
+}
+
+export function buildIdCapFillMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    // Zero in every channel: the cap is an occluder, so its pixels decode to
+    // EMPTY_ID and read as "nothing under the cursor".
+    fragmentShader: `
+      void main() {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+      }
+    `,
+    depthTest: true,
+    depthWrite: true,
+    // The quad's facing is not meaningful: the stencil count decides where it
+    // paints. DoubleSide matters because the kept side can present the quad's
+    // back face, and a FrontSide fill would be culled there.
+    side: THREE.DoubleSide,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: THREE.NotEqualStencilFunc,
+    stencilFail: THREE.ReplaceStencilOp,
+    stencilZFail: THREE.ReplaceStencilOp,
+    stencilZPass: THREE.ReplaceStencilOp,
+    // No color blending: the empty id has to overwrite the interior face id,
+    // not blend with it.
+    blending: THREE.NoBlending,
+  })
+}
+
 interface PendingAsyncQuery {
   cursorPx: { x: number; y: number }
   opts: ResolveOptions | undefined
@@ -182,61 +249,9 @@ export class IdPipeline {
   // when the pipeline identity or the section's resolved flag does.
   private targetRevision = 0
   private readonly targetRevisionListeners = new Set<() => void>()
-  private readonly capBackMaterial = new THREE.MeshBasicMaterial({
-    side: THREE.BackSide,
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.AlwaysStencilFunc,
-    stencilFail: THREE.IncrementWrapStencilOp,
-    stencilZFail: THREE.IncrementWrapStencilOp,
-    stencilZPass: THREE.IncrementWrapStencilOp,
-    clippingPlanes: getSectionClipPlaneList(),
-  })
-  private readonly capFrontMaterial = new THREE.MeshBasicMaterial({
-    side: THREE.FrontSide,
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.AlwaysStencilFunc,
-    stencilFail: THREE.DecrementWrapStencilOp,
-    stencilZFail: THREE.DecrementWrapStencilOp,
-    stencilZPass: THREE.DecrementWrapStencilOp,
-    clippingPlanes: getSectionClipPlaneList(),
-  })
-  private readonly capFillMaterial = new THREE.ShaderMaterial({
-    vertexShader: `
-      void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    // Zero in every channel: the cap is an occluder, so its pixels decode to
-    // EMPTY_ID and read as "nothing under the cursor".
-    fragmentShader: `
-      void main() {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
-      }
-    `,
-    depthTest: true,
-    depthWrite: true,
-    // The quad's facing is not meaningful: the stencil count decides where it
-    // paints. DoubleSide matters because the kept side can present the quad's
-    // back face, and a FrontSide fill would be culled there.
-    side: THREE.DoubleSide,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.NotEqualStencilFunc,
-    stencilFail: THREE.ReplaceStencilOp,
-    stencilZFail: THREE.ReplaceStencilOp,
-    stencilZPass: THREE.ReplaceStencilOp,
-    // No color blending: the empty id has to overwrite the interior face id,
-    // not blend with it.
-    blending: THREE.NoBlending,
-  })
+  private readonly capBackMaterial = buildIdCapBackMaterial()
+  private readonly capFrontMaterial = buildIdCapFrontMaterial()
+  private readonly capFillMaterial = buildIdCapFillMaterial()
   private readonly capQuadGeometry = new THREE.PlaneGeometry(SECTION_CAP_SIZE, SECTION_CAP_SIZE)
   private readonly capQuad = new THREE.Mesh(this.capQuadGeometry, this.capFillMaterial)
   private readonly capFillScene = new THREE.Scene()

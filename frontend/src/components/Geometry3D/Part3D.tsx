@@ -54,7 +54,7 @@ import { HintIndex, edgeCreatorsOf, faceCreatorsOf } from '@/picking/relationHin
 import { usePartRelationHints } from '@/hooks/useRelationHint'
 import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
-import { ENV_MAP_INTENSITY } from '@/components/Viewport/EnvLight'
+import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { registerPartCallbacks } from '@/picking/partDispatchCallbacks'
 
 function useDispose<T extends { dispose(): void }>(obj: T | null | undefined): void {
@@ -763,23 +763,8 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
         >
           <meshPhysicalMaterial
             ref={partMaterialRef}
+            {...partMaterialProps(surface)}
             name={analysisMaterialName(analysisMode)}
-            color="white"
-            roughness={surface.roughness}
-            metalness={surface.metalness}
-            transmission={surface.transmission}
-            envMapIntensity={ENV_MAP_INTENSITY}
-            side={THREE.DoubleSide}
-            vertexColors={true}
-            polygonOffset={true}
-            polygonOffsetFactor={1}
-            polygonOffsetUnits={1}
-            transparent={surface.transparency > 0 || surface.transmission > 0}
-            depthWrite={surface.transparency === 0 && surface.transmission === 0}
-            opacity={1 - surface.transparency}
-            blending={surface.transparency > 0 || surface.transmission > 0 ? THREE.CustomBlending : THREE.NormalBlending}
-            blendSrc={THREE.SrcAlphaFactor}
-            blendDst={THREE.OneMinusSrcAlphaFactor}
             clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
           />
         </mesh>

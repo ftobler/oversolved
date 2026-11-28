@@ -26,6 +26,7 @@ import {
   useViewOptionsStore,
 } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
+import { requestWarmupStage } from '@/components/Viewport/warmupIntent'
 import { useNotifySafe } from '@/contexts/ToastContext'
 import type { CurvatureKind } from '@/adapters/preferences'
 import { MAX_ZEBRA_STRIPES, MIN_ZEBRA_STRIPES } from '@/adapters/preferences'
@@ -131,6 +132,19 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const setOrbitAroundCursor = useViewOptionsStore(s => s.setOrbitAroundCursor)
   const setSectionEnabled = useSectionStore(s => s.setEnabled)
 
+  // The section, zebra/curvature and AO programs are only worth compiling once
+  // the user is heading for them. Opening this card is the cheap intent
+  // signal every one of those entries sits behind; the warm-up component in
+  // the canvas does the work.
+  const toggleOpen = useCallback(() => {
+    if (!open) {
+      requestWarmupStage('section')
+      requestWarmupStage('analysis')
+      requestWarmupStage('ao')
+    }
+    setOpen(!open)
+  }, [open])
+
   // Escape and an outside pointer both close. A second eye click goes through
   // the button's own toggle; a row click deliberately does not close, so a
   // user can flip several options while watching the model.
@@ -196,7 +210,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
         aria-haspopup="menu"
         aria-expanded={open}
         title="View options"
-        onClick={() => setOpen(v => !v)}
+        onClick={toggleOpen}
       >
         <img src={iconEyeIcon} alt="" />
       </button>

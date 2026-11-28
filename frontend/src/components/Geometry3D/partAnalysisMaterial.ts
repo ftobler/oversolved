@@ -402,9 +402,12 @@ export function usePartAnalysisMaterial(
     // round trip: a float reads 0, and a sampler reads texture unit 0, which is
     // the environment map. Disposing drops the renderer's per-material
     // properties, so the next render takes the fresh-compile path and runs
-    // onBeforeCompile again; the GLSL program itself stays in the shared
-    // program cache, so no shader is recompiled for a key already seen. A DOM
-    // render (no R3F) hands the ref a plain element, which has no such state.
+    // onBeforeCompile again. The GLSL program itself stays in the shared
+    // program cache only while another material still uses it; at zero users
+    // three deletes it, so a toggle would recompile. The shader warm-up's live
+    // materials are that other user, which is what keeps this a cache hit. A
+    // DOM render (no R3F) hands the ref a plain element, which has no such
+    // state.
     if (typeof material.dispose === 'function') material.dispose()
     material.needsUpdate = true
     return () => {

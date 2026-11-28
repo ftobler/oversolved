@@ -23,6 +23,7 @@ import SceneController from '@/components/Viewport/SceneController'
 import { RenderOnChange, RenderOnce } from '@/components/Viewport/RenderOnChange'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
+import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
@@ -650,6 +651,15 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             every cold new-tab reveal). Mirrors PlaneVisual's <Text> boundary. */}
         <Suspense fallback={null}>
           <Environment files={`${import.meta.env.BASE_URL}env.hdr`} background={false} environmentIntensity={ENV_INTENSITY} />
+          {/* The open stages are compiled once the HDR has landed: the env map
+              is part of the program key. */}
+          <ShaderWarmup
+            kind="part"
+            glRef={glRef}
+            sceneRef={sceneRef}
+            cameraRef={cameraRef}
+            ready={sceneTick}
+          />
           {/* The env map lands after the first painted frame and touches no
               R3F instance, so on demand it asks for its own frame. */}
           <RenderOnce />
