@@ -28,12 +28,18 @@ export interface DropCueEdges {
   bottom: number | null
 }
 
+// A list with no rollback bar passes this as its `barSlot`. No insertion slot
+// can equal it (slots are row indices), so the cue always marks a plain gap
+// instead of being taken for the bar's band.
+export const NO_ROLLBACK_BAR = -1
+
 /** Which row edges draw the insertion line for `slot`. A plain slot marks both
  *  sides of its gap. When the slot holds the rollback bar, the feature lands on
  *  the side it is coming from, so only that side is marked: a row dragged down
  *  into the bar's slot lands above the bar, one dragged up lands below it.
  *  A negative `draggedIndex` is the bar's own drag: the bar moves to the slot
- *  itself, so there is no insertion line to draw. */
+ *  itself, so there is no insertion line to draw. `barSlot` is the slot the bar
+ *  holds, or `NO_ROLLBACK_BAR` for a list that has no bar. */
 export function dropCueEdges(
   slot: number,
   rowCount: number,

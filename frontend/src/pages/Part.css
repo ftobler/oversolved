@@ -685,10 +685,9 @@
   cursor: grabbing;
 }
 
-/* The feature rows carry the class; the assembly tree still uses the native
-   draggable attribute (its reorder is not on pointer events yet). */
-:where(.features-list:not(.features-list--dragging)) .feature-item.draggable:hover,
-:where(.features-list:not(.features-list--dragging)) .feature-item[draggable="true"]:hover {
+/* A row that can be picked up shows the grab cursor; a built-in row and a row
+   whose editor is open do not carry the class. */
+:where(.features-list:not(.features-list--dragging)) .feature-item.draggable:hover {
   cursor: grab;
 }
 

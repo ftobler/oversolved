@@ -113,17 +113,4 @@ describe('AssemblyTree sub-assemblies', () => {
     fireEvent.click(hide)
     expect(onSetLeafVisible).toHaveBeenCalledWith('sub/bolt', false)
   })
-
-  it('a drop onto a sub-assembly row is a no-op', () => {
-    const onReorderInstance = vi.fn()
-    const { container } = renderTree({ onReorderInstance })
-    const bracket = rowByName(container, 'Bracket')
-    const subRow = rowByName(container, 'Gripper')
-
-    fireEvent.dragStart(bracket, { dataTransfer: { effectAllowed: '' } })
-    fireEvent.dragOver(subRow, { dataTransfer: { dropEffect: '' } })
-    expect(subRow.className).not.toContain('drag-over')
-    fireEvent.drop(subRow, { dataTransfer: { dropEffect: '' } })
-    expect(onReorderInstance).not.toHaveBeenCalled()
-  })
 })

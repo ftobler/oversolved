@@ -22,6 +22,11 @@ import { hintDrivers, relatedHints } from '@/picking/relationHint'
 import { ASSEMBLY_RULES, buildAssemblyRelationCtx } from '@/registry/relationRuleRegistry'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
+import { dropCueEdges, NO_ROLLBACK_BAR } from '@/components/layout/featureDropSlot'
+import {
+  DEFAULT_PRESS_IGNORE_SELECTOR,
+  useRowReorderGesture,
+} from '@/components/layout/useRowReorderGesture'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import RightClickMenu, { type ContextMenuItem } from '@/components/dialogs/RightClickMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
@@ -184,15 +189,47 @@ export function AssemblyTree({
     nameOf: (handle, docId) => labelFor?.(handle) ?? docNames?.[docId] ?? docId,
   }), [instances, subassemblies, docKindOf, labelFor, docNames])
 
-  // The row picked up by an HTML5 drag. Held in a ref, not state: it changes only
-  // at drag start/end and the reorder reads it on drop, so it never needs to
-  // re-render. `dragOverKey` does drive a render -- it paints the drop indicator.
-  const dragItemRef = useRef<{ kind: 'part' | 'mate'; id: string } | null>(null)
-  const [dragOverKey, setDragOverKey] = useState<string | null>(null)
-  const endDrag = useCallback(() => {
-    dragItemRef.current = null
-    setDragOverKey(null)
-  }, [])
+  // Parts and mates are two independent lists, so each one gets its own
+  // gesture: a part can never land among mates, nor a mate among parts, and a
+  // drop maps straight back to one handle or id. Only top-level instance rows
+  // are slots (`.assembly-part-row`): a sub-assembly's child rows belong to the
+  // child document. Neither list has a rollback bar, so the cue is told so with
+  // NO_ROLLBACK_BAR and always marks both sides of the gap.
+  const partsListRef = useRef<HTMLUListElement>(null)
+  const partsReorder = useRowReorderGesture({
+    listRef: partsListRef,
+    rowSelector: '.assembly-part-row',
+    // A press on a child row belongs to the child document; it must not grab
+    // the top-level instance those rows are drawn under. The disclosure chevron
+    // is a button, not a grab handle either.
+    pressIgnoreSelector: `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-row, .subassembly-chevron`,
+    canDrag: handle => handle !== editingInstanceHandle,
+    onDrop: ({ id, slot }) => onReorderInstance?.(id, instances[slot]?.handle ?? null),
+  })
+  const matesListRef = useRef<HTMLUListElement>(null)
+  const matesReorder = useRowReorderGesture({
+    listRef: matesListRef,
+    rowSelector: '.mate-item',
+    canDrag: id => id !== editingMateId,
+    onDrop: ({ id, slot }) => onReorderMate?.(id, mates[slot]?.id ?? null),
+  })
+
+  const partCue = partsReorder.slot === null
+    ? { top: null, bottom: null }
+    : dropCueEdges(
+        partsReorder.slot,
+        instances.length,
+        NO_ROLLBACK_BAR,
+        instances.findIndex(inst => inst.handle === partsReorder.draggedId),
+      )
+  const mateCue = matesReorder.slot === null
+    ? { top: null, bottom: null }
+    : dropCueEdges(
+        matesReorder.slot,
+        mates.length,
+        NO_ROLLBACK_BAR,
+        mates.findIndex(({ id }) => id === matesReorder.draggedId),
+      )
 
   const openMenu = (e: ReactMouseEvent, items: ContextMenuItem[]) => {
     e.stopPropagation()
@@ -352,21 +389,10 @@ export function AssemblyTree({
           </div>
         )}
         <ul
-          className="features-list"
+          className={`features-list${partsReorder.pressing ? ' features-list--dragging' : ''}`}
+          ref={partsListRef}
           role="listbox"
           aria-label="Parts"
-          onDragOver={(e) => {
-            if (dragItemRef.current?.kind !== 'part') return
-            e.preventDefault()  // a row dropped past the last one appends to the parts list
-            setDragOverKey('part:end')
-          }}
-          onDrop={(e) => {
-            if (dragItemRef.current?.kind !== 'part') return
-            e.preventDefault()
-            const moving = dragItemRef.current.id
-            endDrag()
-            onReorderInstance?.(moving, null)
-          }}
         >
           {builtins.map(b => (
             <li key={b.id} role="presentation" className={`feature-item builtin${b.visible ? '' : ' invisible'}`}>
@@ -428,34 +454,27 @@ export function AssemblyTree({
             return (
               <li
                 key={inst.handle}
-                className={`feature-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${dragOverKey === `part:${inst.handle}` ? ' drag-over' : ''}`}
+                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}${partCue.top === index ? ' drop-target-top' : ''}${partCue.bottom === index ? ' drop-target-bottom' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
                 title={failMark.level ? failMark.message : undefined}
-                onClick={() => onSelectPart?.(inst.handle)}
+                onClick={() => {
+                  if (partsReorder.suppressClick()) return  // the drag's release, not a select
+                  onSelectPart?.(inst.handle)
+                }}
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectPart?.(inst.handle))}
-                // Not draggable while its editor is open: a reorder mid-edit is
+                // Not grabbable while its editor is open: a reorder mid-edit is
                 // not a requested gesture, and the edited row is the anchor the
                 // right card is describing.
-                draggable={!editing}
-                onDragStart={(e) => { dragItemRef.current = { kind: 'part', id: inst.handle }; e.dataTransfer.effectAllowed = 'move' }}
-                onDragEnd={endDrag}
-                onDragOver={(e) => {
-                  if (dragItemRef.current?.kind !== 'part') return
-                  e.preventDefault()
-                  e.stopPropagation()  // a row target beats the list's append target
-                  // Moving a part into a child document is out of scope: a
-                  // sub-assembly row is not a drop target and paints no marker.
-                  if (!isAssembly) setDragOverKey(`part:${inst.handle}`)
+                onPointerDown={(e) => {
+                  if (editing) return
+                  partsReorder.onRowPointerDown(e, { id: inst.handle, index })
                 }}
-                onDrop={(e) => {
-                  if (dragItemRef.current?.kind !== 'part') return
+                onDragStart={(e) => {
+                  // The icon is a draggable image by default; a native drag would
+                  // cancel the pointer gesture before it starts.
                   e.preventDefault()
-                  e.stopPropagation()
-                  const moving = dragItemRef.current.id
-                  endDrag()
-                  if (!isAssembly && moving !== inst.handle) onReorderInstance?.(moving, inst.handle)
                 }}
               >
                 <div className="feature-item-title">
@@ -558,23 +577,12 @@ export function AssemblyTree({
       <div className="sidebar-bottom glass-panel assembly-panel">
         <div className="sidebar-header"><span>Mates</span></div>
         <ul
-          className="features-list"
+          className={`features-list${matesReorder.pressing ? ' features-list--dragging' : ''}`}
+          ref={matesListRef}
           role="listbox"
           aria-label="Mates"
-          onDragOver={(e) => {
-            if (dragItemRef.current?.kind !== 'mate') return
-            e.preventDefault()
-            setDragOverKey('mate:end')
-          }}
-          onDrop={(e) => {
-            if (dragItemRef.current?.kind !== 'mate') return
-            e.preventDefault()
-            const moving = dragItemRef.current.id
-            endDrag()
-            onReorderMate?.(moving, null)
-          }}
         >
-          {mates.map(({ id, mate }) => {
+          {mates.map(({ id, mate }, index) => {
             // The label is stored on the mate at append time, so this fallback
             // only serves legacy docs that never had one; the tree deliberately
             // keeps no render ordinal, which is what used to renumber a mate
@@ -594,29 +602,24 @@ export function AssemblyTree({
             return (
               <li
                 key={id}
-                className={`feature-item mate-item${bareStale ? ' stale' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${dragOverKey === `mate:${id}` ? ' drag-over' : ''}`}
+                className={`feature-item mate-item${bareStale ? ' stale' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}${mateCue.top === index ? ' drop-target-top' : ''}${mateCue.bottom === index ? ' drop-target-bottom' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
                 title={mateMark.level ? mateMark.message : undefined}
-                onClick={() => onSelectMate?.(id)}
-                onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
-                draggable={!editing}
-                onDragStart={(e) => { dragItemRef.current = { kind: 'mate', id }; e.dataTransfer.effectAllowed = 'move' }}
-                onDragEnd={endDrag}
-                onDragOver={(e) => {
-                  if (dragItemRef.current?.kind !== 'mate') return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setDragOverKey(`mate:${id}`)
+                onClick={() => {
+                  if (matesReorder.suppressClick()) return  // the drag's release, not a select
+                  onSelectMate?.(id)
                 }}
-                onDrop={(e) => {
-                  if (dragItemRef.current?.kind !== 'mate') return
+                onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
+                onPointerDown={(e) => {
+                  if (editing) return
+                  matesReorder.onRowPointerDown(e, { id, index })
+                }}
+                onDragStart={(e) => {
+                  // As on the part rows: stop the icon's native drag from
+                  // cancelling the pointer gesture.
                   e.preventDefault()
-                  e.stopPropagation()
-                  const moving = dragItemRef.current.id
-                  endDrag()
-                  if (moving !== id) onReorderMate?.(moving, id)
                 }}
               >
                 <div className="feature-item-title">
