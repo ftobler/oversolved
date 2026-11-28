@@ -488,6 +488,8 @@ function snappedPickPose(args: {
   const flip = args.patch !== null && 'flip' in args.patch
     ? args.patch.flip === true
     : args.mate.flip === true
+  // An expression-valued angle/offset has no number to snap to yet: it reads as
+  // 0 here, and the solve re-lands the part at the value once it evaluates.
   const transform = snapPoseForMate(
     args.mate.kind,
     {

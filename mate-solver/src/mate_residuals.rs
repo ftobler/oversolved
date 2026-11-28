@@ -40,14 +40,15 @@
 //! above comes off the wire (`flip`, `angle`), so a solve is a pure function of
 //! the document and re-solving from its own output is a no-op. The one
 //! exception is CopyRotation, whose whole point is linking FUTURE rotation, so
-//! it alone keeps a seed-relative twist. The editor captures `flip`/`angle`
-//! from the on-screen pose when the mate's references are picked, which is how
-//! "hold what I placed" still works without the solver remembering anything:
-//! deriving these from the seed instead made every solve inherit the last
-//! solve's rounding error (baked into the doc on drag pointer-up) -- welded
-//! parts drifted apart rotationally, an authored angle re-applied itself on
-//! every reseed (a ratchet), and the weld side flipped when a drag swung the
-//! axes past perpendicular.
+//! it alone keeps a seed-relative twist. The drive's opt-in capture freezes
+//! `flip`/`angle` from the on-screen pose when the references are picked; an
+//! editor pick captures only `flip` and snaps the part to the stored
+//! angle/offset, which is how "hold what I placed" still works without the
+//! solver remembering anything: deriving these from the seed instead made
+//! every solve inherit the last solve's rounding error (baked into the doc on
+//! drag pointer-up) -- welded parts drifted apart rotationally, an authored
+//! angle re-applied itself on every reseed (a ratchet), and the weld side
+//! flipped when a drag swung the axes past perpendicular.
 
 use nalgebra::DMatrix;
 use std::cell::RefCell;
@@ -120,7 +121,7 @@ pub struct MateProblem {
     /// `Sliding`'s absolute roll residual. Carried on the wire as
     /// `MateGeometry.perp` (the editor's canonicalPerp of each anchor's LOCAL
     /// axis, utils/mateOrientation.ts), so the frame is rigid to the part and
-    /// the solver measures the exact direction the authored `angle` was captured
+    /// the solver measures the exact direction an authored `angle` is measured
     /// against.
     roll_frames: Vec<Option<([f64; 3], [f64; 3])>>,
     /// Characteristic drawing length: the AABB diagonal over the seed body

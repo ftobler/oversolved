@@ -44,8 +44,8 @@ fn sliding_rotating_pulls_anchor_onto_axis_of_offset_bodies() {
 #[test]
 fn sliding_reports_dof_one_and_holds_authored_roll() {
     // Body 1 seeded with a 30 degree roll about the shared Z axis and the
-    // mate authored with the same 30 degrees (what the editor's capture
-    // writes when the refs are picked at this pose). The roll pin holds it
+    // mate authored with the same 30 degrees (what the drive's opt-in capture
+    // writes for this pose). The roll pin holds it
     // -- as authored data, not as seed memory -- and only the slide (tz)
     // stays free.
     let half: f64 = 30.0_f64.to_radians() / 2.0;
@@ -812,7 +812,7 @@ fn fixed_mate_locks_roll_and_applies_angle_not_prealigned() {
 fn fixed_mate_flip_true_holds_anti_parallel_weld() {
     // Body 1's anchor axis points opposite body 0's at the seed (its local +Z
     // maps to world -Z via a 180 deg roll about X) -- a face-to-face weld. The
-    // side is AUTHORED: flip=true (with the 180 deg roll the editor's capture
+    // side is AUTHORED: flip=true (with the 180 deg roll a full capture
     // records for this pose) holds the anti-parallel alignment. The old
     // cross-product axis residual was blind to the sign and could settle
     // either way; the old seed-derived sign flipped when a drag swung the

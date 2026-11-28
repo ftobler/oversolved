@@ -334,8 +334,8 @@ export interface MateWireRecord {
   angleSet: boolean
   // The canonical in-plane reference direction of each anchor's LOCAL axis
   // (utils/mateOrientation.ts canonicalPerp). Carried on the wire so the solver
-  // measures roll against the exact frame the editor captured the angle with,
-  // instead of re-deriving it and risking a branch mismatch.
+  // measures roll against the exact frame an authored angle is measured
+  // against, instead of re-deriving it and risking a branch mismatch.
   perpA: Vec3
   perpB: Vec3
   // Row scale on this mate's residual/Jacobian rows; real mates write 1.
@@ -1043,7 +1043,7 @@ export async function solveAssembly(
         point: transformPoint(a.point, t),
         axis: rotateVec(a.axis, t),
         // The canonical roll frame, derived from the LOCAL axis then rotated:
-        // the editor's mate-authoring capture measures the on-screen roll
+        // the drive's opt-in mate capture measures the on-screen roll
         // against this, with the same frame rule the solver measures by.
         x_axis: rotateVec(canonicalPerp(a.axis), t),
       }

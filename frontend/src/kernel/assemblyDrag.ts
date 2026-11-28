@@ -117,7 +117,7 @@ export function dragTargetMate(drag: DragObjective): MateSpec {
  * The roll target still has to be authored, because the solver recomputes each
  * side's roll reference as `canonicalPerp(LOCAL axis)` carried into world (see
  * utils/mateOrientation.ts); the canonical perp is not the rotated perp, so the
- * authored angle is measured the same way the editor captures one -- with
+ * authored angle is measured with the same frame rule a capture uses -- with
  * `rollAboutAxisDeg` over the two posed canonical frames.
  */
 export function dragTargetPoseMate(handle: string, target: Transform3D): MateSpec {

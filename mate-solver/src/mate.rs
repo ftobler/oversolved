@@ -198,7 +198,7 @@ impl AnchorKind {
 /// point and axis are in the body's local coordinate frame. `perp` is the
 /// canonical in-plane reference direction of `axis` (the editor's canonicalPerp,
 /// utils/mateOrientation.ts), carried on the wire so the roll residual measures
-/// against the frame the authored `angle` was captured with.
+/// against the frame an authored `angle` is measured with.
 #[derive(Debug, Clone)]
 pub struct MateGeometry {
     pub point: [f64; 3],
@@ -239,9 +239,10 @@ pub struct Mate {
     /// not carry one (e.g. a tangent point on a plane to a virtual cylinder).
     pub radius: f64,
     /// Absolute roll target in radians, read by `Fixed` and `Sliding` (and by
-    /// `Rotating` when `angle_set`). The editor captures it from the on-screen
-    /// pose when the references are picked, so it is authored data rather than
-    /// seed state; `abs_roll_residual` measures it from the wire perps.
+    /// `Rotating` when `angle_set`). The drive's opt-in capture freezes it from
+    /// the on-screen pose when the references are picked; an editor pick leaves
+    /// it alone and snaps the part to it. Either way it is authored data rather
+    /// than seed state; `abs_roll_residual` measures it from the wire perps.
     pub angle: f64,
     /// Rotating only: the roll is locked to `angle` (one extra row). Unset, the
     /// roll about the shared axis stays free, so a hinge locked at 0 and a free

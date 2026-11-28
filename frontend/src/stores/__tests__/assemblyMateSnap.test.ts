@@ -8,10 +8,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
 import type { AssemblySolveResult } from '@/stores/assemblyStore'
-import { assemblyEntityKey, type EntityMateRefs } from '@/utils/anchorCandidates'
+import { assemblyBuiltinEntityKey, assemblyEntityKey, type EntityMateRefs } from '@/utils/anchorCandidates'
 import type { AnchorPose } from '@/kernel/partBundle'
 import type { AnchorTable } from '@/utils/anchorGizmos'
 import { appendMate, appendPartInstance, findInstance, findMate } from '@/utils/assemblyMutations'
+import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_FRONT_ID, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import { History } from '@/session/History'
 import { applyAssemblyEdit } from '@/utils/assemblyEdit'
 import type { AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
@@ -29,6 +30,9 @@ const ENTITY_MATE_REFS: EntityMateRefs = {
   [ENTITY_A]: [{ part: 'p1', anchor: 'a1' }],
   [ENTITY_B]: [{ part: 'p2', anchor: 'b1' }],
 }
+
+const FRAME_ENTITY = assemblyBuiltinEntityKey(ASSEMBLY_FRONT_ID)
+const FRAME_REF = { part: ASSEMBLY_HANDLE, anchor: ASSEMBLY_FRONT_ID }
 
 const LOCAL_ANCHOR: AnchorPose = {
   kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [0, 1, 0],
@@ -119,6 +123,27 @@ function solveWith(poseOfP2: Transform3D, poseOfP1: Transform3D = IDENTITY_TRANS
     edgeCurves: {},
     entityMateRefs: ENTITY_MATE_REFS,
     anchors,
+    pickGeometry: [],
+    solveStatus: null,
+  }
+}
+
+/** The solved scene with one free part and the assembly's own front plane as the
+ *  other reference. The frame's pose is the identity and it has no instance, so
+ *  it can never be the part the snap moves. */
+function frameSolve(handle: string, anchor: string, pose: Transform3D): AssemblySolveResult {
+  return {
+    transforms: { [handle]: pose },
+    parts: {},
+    edgeCurves: {},
+    entityMateRefs: {
+      [FRAME_ENTITY]: [FRAME_REF],
+      [handle === 'p1' ? ENTITY_A : ENTITY_B]: [{ part: handle, anchor }],
+    },
+    anchors: {
+      [ASSEMBLY_HANDLE]: ASSEMBLY_BUILTIN_ANCHORS,
+      [handle]: { [anchor]: posedAnchor(pose) },
+    },
     pickGeometry: [],
     solveStatus: null,
   }
@@ -227,8 +252,47 @@ describe('a completing pick snaps one part', () => {
 
     expect(poseOf('p1')).toEqual(IDENTITY_TRANSFORM)
     expect(poseOf('p2')).toEqual(TURNED_POSE)
-    // The refs still land: the solve reports the mate unsatisfiable, as before.
+    // The refs still land. The verdict is the solver's, not this mocked store's:
+    // `grounded_body_never_moves` (mate_residuals/tests/manifold.rs) pins that a
+    // contradiction between grounded bodies reads Overconstrained.
     expect(mate().ref_b.part).toBe('p2')
+  })
+})
+
+describe('picking against the assembly frame', () => {
+  it('moves the free part when the frame is ref_a', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(frameSolve('p2', 'b1', TURNED_POSE))
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+    getState().pickFromHitsOrCycle([{ entityKey: FRAME_ENTITY }])
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
+    getState().pickFromHitsOrCycle([{ entityKey: ENTITY_B }])
+
+    expect(mate().ref_a).toEqual(FRAME_REF)
+    expect(mate().ref_b.part).toBe('p2')
+    // The frame has no instance and cannot move, so B takes the snap as mover b.
+    expect(transformsEqual(poseOf('p1'), IDENTITY_TRANSFORM)).toBe(true)
+    const moved = posedAnchor(poseOf('p2'))
+    expectVec(moved.point, [0, 0, 0])
+    expectVec(moved.axis, [0, 0, 1])
+  })
+
+  it('moves the free part as mover a when the frame is ref_b', () => {
+    mountHost(docWith('fixed', [instance('p1', 'doc-p1', false, TURNED_POSE), instance('p2', 'doc-p2')]))
+    getState().setSolveResult(frameSolve('p1', 'a1', TURNED_POSE))
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+    getState().pickFromHitsOrCycle([{ entityKey: ENTITY_A }])
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
+    getState().pickFromHitsOrCycle([{ entityKey: FRAME_ENTITY }])
+
+    expect(mate().ref_a.part).toBe('p1')
+    expect(mate().ref_b).toEqual(FRAME_REF)
+    // The completing pick names the frame, which cannot move, so the free part
+    // takes the snap as side A.
+    const moved = posedAnchor(poseOf('p1'))
+    expectVec(moved.point, [0, 0, 0])
+    expectVec(moved.axis, [0, 0, 1])
+    expect(transformsEqual(poseOf('p1'), TURNED_POSE)).toBe(false)
   })
 })
 

@@ -16,7 +16,7 @@
 
 import type { MateKind, MateOffset, Transform3D } from '@/types/cad'
 import type { AnchorPose } from '@/kernel/partBundle'
-import { dot } from '@/utils/gizmoMath'
+import { add, dot, scale, sub } from '@/utils/vec3'
 import { mateCapturesAngle, mateOffsetVector, mateReadsAxis } from '@/utils/mateKinds'
 import { rollAboutAxisDeg } from '@/utils/mateOrientation'
 import {
@@ -50,18 +50,6 @@ function unit(v: Vec3): Vec3 {
   const n = Math.hypot(v[0], v[1], v[2])
   if (n === 0 || !Number.isFinite(n)) return [0, 0, 1]
   return [v[0] / n, v[1] / n, v[2] / n]
-}
-
-function add(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-function sub(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-function scale(v: Vec3, s: number): Vec3 {
-  return [v[0] * s, v[1] * s, v[2] * s]
 }
 
 function invertQuat(q: Quat): Quat {
