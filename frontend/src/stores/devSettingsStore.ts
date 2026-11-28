@@ -11,9 +11,17 @@ interface DevSettingsState {
   // default: a normal rebuild is a single build.
   validateOnRebuild: boolean
   setValidateOnRebuild: (v: boolean) => void
+  // When on, every applied solve emits a `solve.apply` performance measure
+  // covering the main-thread install (setWorld through the next paint). The
+  // worker's own phases are invisible to the browser's Performance panel, so
+  // this is the only way to read the half the reply cannot report.
+  measureSolveApply: boolean
+  setMeasureSolveApply: (v: boolean) => void
 }
 
 export const useDevSettingsStore = create<DevSettingsState>((set) => ({
   validateOnRebuild: false,
   setValidateOnRebuild: (v) => set({ validateOnRebuild: v }),
+  measureSolveApply: false,
+  setMeasureSolveApply: (v) => set({ measureSolveApply: v }),
 }))

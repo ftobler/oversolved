@@ -21,6 +21,8 @@ export default function PartDebugPanel({ debugOpen }: PartDebugPanelProps) {
 
   const validateOnRebuild = useDevSettingsStore(s => s.validateOnRebuild)
   const setValidateOnRebuild = useDevSettingsStore(s => s.setValidateOnRebuild)
+  const measureSolveApply = useDevSettingsStore(s => s.measureSolveApply)
+  const setMeasureSolveApply = useDevSettingsStore(s => s.setMeasureSolveApply)
 
   const [debugTab, setDebugTab] = useState<'selection' | 'undo-redo'>('selection')
 
@@ -54,6 +56,14 @@ export default function PartDebugPanel({ debugOpen }: PartDebugPanelProps) {
                 onChange={e => setValidateOnRebuild(e.target.checked)}
               />
               validate (fresh rebuild diff, doubles solve)
+            </label>
+            <label className="debug-value" style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={measureSolveApply}
+                onChange={e => setMeasureSolveApply(e.target.checked)}
+              />
+              measure solve.apply (Performance panel)
             </label>
           </div>
         </div>

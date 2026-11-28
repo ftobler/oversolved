@@ -1,6 +1,6 @@
 // The F2 debug drawer. Part.debugToggle covers opening it; this covers what it
 // then shows: the hover/selection readout, the tab switch, the live undo/redo
-// stacks and the validate-on-rebuild toggle that drives the dev settings store.
+// stacks and the two rebuild toggles that drive the dev settings store.
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, beforeEach } from 'vitest'
 import PartDebugPanel from '@/pages/PartDebugPanel'
@@ -20,7 +20,7 @@ describe('PartDebugPanel', () => {
     normalSelection: new Set(),
   })
     usePartEditorStore.setState({ undoStack: [], redoStack: [] })
-    useDevSettingsStore.setState({ validateOnRebuild: false })
+    useDevSettingsStore.setState({ validateOnRebuild: false, measureSolveApply: false })
   })
 
   it('renders nothing while the drawer is closed', () => {
@@ -51,11 +51,20 @@ describe('PartDebugPanel', () => {
 
   it('the validate checkbox reflects and updates the dev settings store', () => {
     render(<PartDebugPanel debugOpen />)
-    const checkbox = screen.getByRole('checkbox')
+    const checkbox = screen.getByRole('checkbox', { name: /validate/ })
     expect(checkbox).not.toBeChecked()
 
     fireEvent.click(checkbox)
     expect(useDevSettingsStore.getState().validateOnRebuild).toBe(true)
+  })
+
+  it('the solve.apply measure checkbox reflects and updates the dev settings store', () => {
+    render(<PartDebugPanel debugOpen />)
+    const checkbox = screen.getByRole('checkbox', { name: /solve\.apply/ })
+    expect(checkbox).not.toBeChecked()
+
+    fireEvent.click(checkbox)
+    expect(useDevSettingsStore.getState().measureSolveApply).toBe(true)
   })
 
   it('the Undo tab lists each stack with the mutation label', () => {

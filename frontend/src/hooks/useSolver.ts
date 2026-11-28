@@ -16,6 +16,7 @@ import { SUPERSEDED_ERROR } from '@/kernel/worker/solverProtocol'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { fileIdsInSpec, resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { useDevSettingsStore } from '@/stores/devSettingsStore'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 // Solve failures that are not document errors and must not reach the error
@@ -35,6 +36,26 @@ const BENIGN_SOLVE_FAILURES = new Set([
 // it out verbatim in the 'full' world, so an accidental write would otherwise
 // poison every world state of every hook instance.
 const EMPTY_PICK_PARTS: Readonly<Record<string, PartResult>> = Object.freeze({})
+
+/**
+ * Dev-only: emit one `solve.apply` performance measure, from the reply's arrival
+ * to the next animation frame after `setWorld`. The worker's build phases stop
+ * at its reply, so this is the only read of what the main thread then pays to
+ * install it. Off unless the debug drawer's toggle says otherwise, and a probe
+ * must never turn an applied solve into an error: a host without rAF or
+ * PerformanceMeasureOptions is skipped, and a measure that throws is swallowed.
+ */
+function markSolveApplyMeasure(start: number): void {
+  if (!useDevSettingsStore.getState().measureSolveApply) return
+  if (typeof requestAnimationFrame !== 'function') return
+  requestAnimationFrame(() => {
+    try {
+      performance.measure('solve.apply', { start, end: performance.now() })
+    } catch {
+      // Nothing a probe fails to record can be worth failing the solve over.
+    }
+  })
+}
 
 /**
  * Discriminated union over the dual-world invariant:
@@ -501,12 +522,17 @@ export function useSolver(
       }
       const endTime = performance.now()
       const solveTimeMs = Math.round((endTime - startTime) * 100) / 100
+      // The reply has arrived: from here to the frame that paints it is the main
+      // thread's own share, invisible to every worker-side phase. Taken before
+      // the validation write so the span starts at arrival, not after it.
+      const applyStart = performance.now()
       if (local._validation) setValidation(local._validation)
       // applyBuildResponse sets bodies (the preview/result state) and, when a
       // pick_boundary was requested, pick_bodies (the "before" state). The TS
       // kernel tessellates the pick checkpoint's bodies, so pick_bodies carry
       // real mesh/edge geometry to pick against while editing.
       applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId)
+      markSolveApplyMeasure(applyStart)
       markFirstSolve(opts)
       if (!cancelledRef.current) setSolving(false)
     } catch (e) {

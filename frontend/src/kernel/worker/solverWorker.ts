@@ -23,6 +23,7 @@ import { extractErrorMessage, SolveSuperseded } from '../errors'
 import { nextMacrotask } from '../nextMacrotask'
 import { inWorker } from '../inWorker'
 import { loadOccWorker, resetOccWorker } from '../occ/loadOccWorker'
+import { timePhase } from '../occ/phaseTimer'
 import { subscribeOccLoadProgress } from '../occ/loadProgress'
 import type {
   SolveRequest, SolveResponse, SolvePayload,
@@ -97,12 +98,17 @@ export async function handleSolveRequest(
     // Strip the Worker-only handle state; it stays here as the checkpoint cache.
     const { _build_state, ...rest } = response
     void _build_state
+    // The pick world packs only when the solve carried one; both halves are the
+    // wire cost the main thread never sees as worker work.
+    const pickParts = rest.pick_bodies
     const payload: SolvePayload = {
       ...rest,
       // `generation` rides through from the engine, which stamps it after the
       // build: everything a measurement may later name is scoped to it.
-      bodies: packParts(rest.bodies),
-      ...(rest.pick_bodies ? { pick_bodies: packParts(rest.pick_bodies) } : {}),
+      bodies: timePhase('wire.pack', () => packParts(rest.bodies)),
+      ...(pickParts
+        ? { pick_bodies: timePhase('wire.pack', () => packParts(pickParts)) }
+        : {}),
     }
     return { id: req.id, ok: true, payload }
   } catch (e) {
