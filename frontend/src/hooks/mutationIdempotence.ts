@@ -150,6 +150,9 @@ export const IDEMPOTENT_MUTATION = {
   // trim_entity removes a piece; the same cuts a second time name an end of
   // what is left and are refused, so a repeat is never the same document.
   trim_entity: false,
+  // extend_entity moves the end to its boundary; the same boundary a second
+  // time is at the end already and refused, so a repeat is never a no-op.
+  extend_entity: false,
   // pattern_entities mints a fresh block of copies every dispatch.
   pattern_entities: false,
   // paste_sketch_entities mints fresh entity and constraint ids every dispatch.

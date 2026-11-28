@@ -101,7 +101,7 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 63 specs) and
+`PART_COMMAND_SPECS` (the sketch/part editor, 64 specs) and
 `ASSEMBLY_COMMAND_SPECS` (the assembly editor, 29 specs) are the single source
 of truth for which commands each editor registers. Both are static data: every
 body reads its inputs from the `CommandContext` it is handed, so the table is
@@ -347,6 +347,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `set_tool_dimension` | Dimension tool | `d` | no | sketch/part |
 | `set_tool_drag` | Drag tool | - | no | sketch/part |
 | `set_tool_ellipse` | Ellipse tool | - | no | sketch/part |
+| `set_tool_extend` | Extend tool | `shift+x` | no | sketch/part |
 | `set_tool_fit_spline` | Spline tool | `s` | no | sketch/part |
 | `set_tool_line` | Line tool | `l` | no | sketch/part |
 | `set_tool_ngon` | N-gon tool | - | no | sketch/part |

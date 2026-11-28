@@ -19,6 +19,7 @@ import { validateMutation } from './mutationCatalog'
 import { instanceSketchAliasNote, patternAliasNote } from './patternAlias'
 import { throughAllDistanceNote } from './throughAllNote'
 import { expandTrimSugar, trimStepNote } from './trimSugar'
+import { expandExtendSugar, extendStepNote } from './extendSugar'
 import type { JournalEntry, ReproPayload } from './journal'
 
 // The registry failures plus the bridge's own guard for an executor that
@@ -276,13 +277,15 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
   const executeMutation = (raw: unknown): DriveExecuteResult => {
     // Both external surfaces validate at the same boundary, so the bridge and
     // the headless runner refuse an untyped mutation identically.
-    // A trim's `at` sugar expands first, as on the headless runner. The bridge
-    // has no solve reply to hand, so the cut query reads the stored `initial`
-    // (the last solve's write-back).
+    // The trim `at` and extend `end` sugars expand first, as on the headless
+    // runner. The bridge has no solve reply to hand, so the queries read the
+    // stored `initial` (the last solve's write-back).
     const before = deps.doc?.() ?? null
-    const expanded = expandTrimSugar(raw, before, () => null)
-    if (!expanded.ok) return { ok: false, code: expanded.code, message: expanded.message }
-    const validated = validateMutation(expanded.mutation, { doc: before })
+    const trimmed = expandTrimSugar(raw, before, () => null)
+    if (!trimmed.ok) return { ok: false, code: trimmed.code, message: trimmed.message }
+    const extended = expandExtendSugar(trimmed.mutation, before, () => null)
+    if (!extended.ok) return { ok: false, code: extended.code, message: extended.message }
+    const validated = validateMutation(extended.mutation, { doc: before })
     if (!validated.ok) {
       return { ok: false, code: validated.error.code, message: validated.error.message }
     }
@@ -299,6 +302,7 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
         ? patternAliasNote(validated.mutation) ?? instanceSketchAliasNote(validated.mutation)
           ?? throughAllDistanceNote(validated.mutation, doc)
           ?? trimStepNote(validated.mutation, before, doc)
+          ?? extendStepNote(validated.mutation, before, doc)
         : null
       const reply = result.ok && result.noOp !== true
         ? importLayerReply(validated.mutation, doc)

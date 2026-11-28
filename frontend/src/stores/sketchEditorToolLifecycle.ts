@@ -65,6 +65,7 @@ export function deactivateTool(
     splitPreview: null,
     splitPending: null,
     trimPreview: null,
+    extendPreview: null,
   })
   const tool = toolRegistry.get(toolId)
   if (tool === null) {

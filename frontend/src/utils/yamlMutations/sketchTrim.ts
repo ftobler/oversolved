@@ -77,7 +77,7 @@ function refKey(ref: unknown, entityId: string): string | null {
   return refMatchesEntity(ref, entityId) ? (ref as string).slice(1 + entityId.length) : null
 }
 
-function entityRefs(c: PartConstraint, entityId: string): Array<{ field: string; key: string }> {
+export function entityRefs(c: PartConstraint, entityId: string): Array<{ field: string; key: string }> {
   const out: Array<{ field: string; key: string }> = []
   for (const field of CONSTRAINT_REF_FIELDS) {
     const key = refKey(c[field], entityId)
@@ -91,9 +91,9 @@ function entityRefs(c: PartConstraint, entityId: string): Array<{ field: string;
   return out
 }
 
-/** Projection member ids: geometry the solve derives, which may cut but has no
- *  row in `entities`. */
-function projectionMemberIds(constraints: readonly PartConstraint[]): Set<string> {
+/** Projection member ids: geometry the solve derives, which may cut or bound but
+ *  has no row in `entities`. Shared with extend. */
+export function projectionMemberIds(constraints: readonly PartConstraint[]): Set<string> {
   const ids = new Set<string>()
   for (const c of constraints) {
     if (c.kind !== 'projection') continue
@@ -102,15 +102,16 @@ function projectionMemberIds(constraints: readonly PartConstraint[]): Set<string
   return ids
 }
 
-/** The constraint that forbids trimming the entity at all, whole or in part:
- *  geometry a group, a projection or a whole-entity fixed owns. */
-function ownershipProblem(constraints: readonly PartConstraint[], entityId: string): string | null {
+/** The constraint that forbids editing the entity's geometry at all, whole or
+ *  in part: geometry a group, a projection or a whole-entity fixed owns. Shared
+ *  with extend. */
+export function ownershipProblem(constraints: readonly PartConstraint[], entityId: string): string | null {
   for (const c of constraints) {
     const refs = entityRefs(c, entityId)
     const held = c.kind === 'projection'
       && (refs.length > 0 || Object.values(c.members ?? {}).includes(entityId))
     if (held) {
-      return `the entity is projected geometry held by constraint "${c.id}"; trim its source instead`
+      return `the entity is projected geometry held by constraint "${c.id}"; edit its source instead`
     }
     if (refs.length === 0) continue
     if (c.kind === 'group') return `the entity is held by group constraint "${c.id}"; ungroup first`
@@ -127,21 +128,29 @@ interface ResolvedCut {
   foot: Point
 }
 
-/** The constraint that puts a new end on its cutter, and the coincident it
- *  supersedes: a cutter vertex already pinned onto the entity's carrier would
- *  hold the same point twice. */
-function cutterTie(
+/** A boundary the tie names: the point on the extended end and the curve that
+ *  stops it. */
+export interface TieCut {
+  at: Point
+  by: string | null
+}
+
+/** The constraint that puts a moved end on its boundary, and the coincident it
+ *  supersedes: a boundary vertex already pinned onto the entity's carrier
+ *  would hold the same point twice. Shared by trim's new ends and extend's
+ *  moved end, so the vertex-to-vertex and point-on-curve rules cannot drift. */
+export function cutterTie(
   feature: TrimFeatureInput,
   entityId: string,
-  end: PieceRef,
-  cut: ResolvedCut,
+  end: PieceRef | string,
+  cut: TieCut,
   members: ReadonlySet<string>,
 ): { add: PlannedPieceConstraint | null; supersedes: string[] } | { reason: string } {
-  const by = cut.cut.by
+  const by = cut.by
   if (by === null || by === entityId) return { add: null, supersedes: [] }
   const cutter = (feature.entities ?? []).find(e => e.id === by)
   if (cutter === undefined && !members.has(by)) {
-    return { reason: `the cut at (${fmt(cut.foot[0])}, ${fmt(cut.foot[1])}) names "${by}", which is no entity in sketch "${feature.id}"` }
+    return { reason: `the boundary at (${fmt(cut.at[0])}, ${fmt(cut.at[1])}) names "${by}", which is no entity in sketch "${feature.id}"` }
   }
   const featureId = feature.id
   let vertexKey: string | null = null
@@ -151,7 +160,7 @@ function cutterTie(
     else {
       for (const key of ['start', 'end']) {
         const p = entityPointXY(cutter.kind, params, key)
-        if (p !== undefined && near(p, cut.foot)) vertexKey = key
+        if (p !== undefined && near(p, cut.at)) vertexKey = key
       }
     }
   }
@@ -272,7 +281,7 @@ export function planTrimEntity(
   for (const end of newEnds) {
     const cut = cuts.reduce((best, c) =>
       Math.hypot(c.foot[0] - end.at[0], c.foot[1] - end.at[1]) < Math.hypot(best.foot[0] - end.at[0], best.foot[1] - end.at[1]) ? c : best)
-    const tie = cutterTie(feature, entityId, end.ref, cut, members)
+    const tie = cutterTie(feature, entityId, end.ref, { at: cut.foot, by: cut.cut.by }, members)
     if ('reason' in tie) return { code: 'invalid', reason: tie.reason }
     if (tie.add === null) freeEnds++
     else ties.push(tie.add)

@@ -115,6 +115,13 @@ const TRIM_PICK: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
   picksInactiveSketches: false,
 }
+// Extend tool: aims at the edited sketch's curves, the boundary coming from
+// the extension query rather than a snap. It gathers its own target and stays
+// armed, so the user extends end after end.
+const EXTEND_PICK: ToolPickConfig = {
+  allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
+  picksInactiveSketches: false,
+}
 const PROJECT_PICK: ToolPickConfig = {
   allowedLayers: allExcept(PROJECT_EXCLUDED), clearsSelectionOnEnter: false, staysArmedAfterCommit: true,
   picksInactiveSketches: true,
@@ -133,6 +140,7 @@ export const TOOL_PICK_CONFIG: Record<NonNullable<ActiveTool>, ToolPickConfig> =
   project: PROJECT_PICK,
   split: SPLIT_PICK,
   trim: TRIM_PICK,
+  extend: EXTEND_PICK,
   offset: FULL_PICK,
   line: SKETCH_DRAW,
   rect: SKETCH_DRAW,

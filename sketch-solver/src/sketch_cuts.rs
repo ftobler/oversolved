@@ -1,10 +1,16 @@
-//! JSON codec for the trim cut query (`sketch_cuts_bytes`).
+//! JSON codec for the trim cut query and the extend query
+//! (`sketch_cuts_bytes`).
 //!
 //! Input: `{version, curves: [[eid, curve], ...], target: eid}`, each curve a
 //! `kind`-tagged record in the field names of the topology payload (the TS
 //! `enrichSketchEntity` shape; a point is `{kind: "point", x, y}`). Output:
 //! `{version, cuts: [{param, x, y, by}]}`, sorted along the target, where `by`
 //! names the cutting entity and is null for the target's own crossing.
+//!
+//! An `op: "extend"` payload adds `end: "start" | "end"` and answers
+//! `{version, hit: {x, y, param, by} | null}`: the first boundary on the
+//! target's own continuation from that end (`extension_hit`). `op` absent is
+//! the cut query, so the older callers keep their shape.
 //!
 //! JSON like the topology boundary, not the flat byte codec: the payload is a
 //! variable mix of kinds, and the call happens on a hover, not per solve frame.
@@ -15,20 +21,32 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use geom_core::fit_spline::FitSpline;
-use geom_core::sketch_cuts::{entity_cuts, CutCurve};
+use geom_core::sketch_cuts::{entity_cuts, extension_hit, CutCurve, End};
 use geom_core::Vec2;
 
 use crate::topology::codec::MAX_ENTITIES;
 
 /// The wire version both sides check. Bump on any change of either shape;
 /// the TS facade carries the same number (`SKETCH_CUTS_VERSION`).
-pub const SKETCH_CUTS_VERSION: u64 = 1;
+pub const SKETCH_CUTS_VERSION: u64 = 2;
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Op {
+    #[default]
+    Cut,
+    Extend,
+}
 
 #[derive(Deserialize)]
 struct Payload {
     version: u64,
     curves: Vec<(String, RawCurve)>,
     target: String,
+    #[serde(default)]
+    op: Op,
+    #[serde(default)]
+    end: Option<String>,
 }
 
 /// One curve on the wire. Fields the query does not read (`construction`, an
@@ -187,18 +205,42 @@ pub fn sketch_cuts_bytes(input: &[u8]) -> Result<Vec<u8>, String> {
     let Some(target) = ids.iter().position(|id| *id == payload.target) else {
         return Err(format!("unknown target entity '{}'", payload.target));
     };
-    let cuts: Vec<Value> = entity_cuts(&curves, target)
-        .into_iter()
-        .map(|cut| {
-            let by = if cut.by == target {
-                Value::Null
-            } else {
-                Value::String(ids[cut.by].clone())
+    let reply = match payload.op {
+        Op::Cut => {
+            let cuts: Vec<Value> = entity_cuts(&curves, target)
+                .into_iter()
+                .map(|cut| {
+                    let by = if cut.by == target {
+                        Value::Null
+                    } else {
+                        Value::String(ids[cut.by].clone())
+                    };
+                    json!({"param": cut.param, "x": cut.point[0], "y": cut.point[1], "by": by})
+                })
+                .collect();
+            json!({"version": SKETCH_CUTS_VERSION, "cuts": cuts})
+        }
+        Op::Extend => {
+            let end = match payload.end.as_deref() {
+                Some("start") => End::Start,
+                Some("end") => End::End,
+                other => {
+                    return Err(format!(
+                        "unknown extension end {other:?}: expected \"start\" or \"end\""
+                    ))
+                }
             };
-            json!({"param": cut.param, "x": cut.point[0], "y": cut.point[1], "by": by})
-        })
-        .collect();
-    let reply = json!({"version": SKETCH_CUTS_VERSION, "cuts": cuts});
+            let hit = extension_hit(&curves, target, end).map(|hit| {
+                json!({
+                    "param": hit.param,
+                    "x": hit.point[0],
+                    "y": hit.point[1],
+                    "by": ids[hit.by],
+                })
+            });
+            json!({"version": SKETCH_CUTS_VERSION, "hit": hit})
+        }
+    };
     serde_json::to_vec(&reply).map_err(|e| format!("encode error: {e}"))
 }
 
@@ -258,6 +300,55 @@ mod tests {
         assert!(sketch_cuts_bytes(b"not json")
             .unwrap_err()
             .contains("invalid JSON"));
+    }
+
+    #[test]
+    fn an_extend_payload_reports_the_first_boundary_as_a_hit() {
+        let reply = run(json!({
+            "version": SKETCH_CUTS_VERSION,
+            "op": "extend",
+            "target": "l",
+            "end": "end",
+            "curves": [
+                ["l", {"kind": "line", "start": [0.0, 0.0], "end": [5.0, 0.0]}],
+                ["wall", {"kind": "line", "start": [8.0, -1.0], "end": [8.0, 1.0],
+                          "construction": true}],
+            ],
+        }))
+        .unwrap();
+        let hit = &reply["hit"];
+        assert_eq!(hit["by"], json!("wall"));
+        assert!((hit["x"].as_f64().unwrap() - 8.0).abs() < 1e-12);
+        assert!((hit["y"].as_f64().unwrap()).abs() < 1e-12);
+        assert!((hit["param"].as_f64().unwrap() - 1.6).abs() < 1e-12);
+    }
+
+    #[test]
+    fn an_extend_payload_with_no_boundary_reports_a_null_hit() {
+        let reply = run(json!({
+            "version": SKETCH_CUTS_VERSION,
+            "op": "extend",
+            "target": "l",
+            "end": "start",
+            "curves": [["l", {"kind": "line", "start": [0.0, 0.0], "end": [5.0, 0.0]}]],
+        }))
+        .unwrap();
+        assert!(reply["hit"].is_null(), "{reply}");
+    }
+
+    #[test]
+    fn an_extend_payload_needs_a_known_end_and_a_line_or_arc_target() {
+        let line = json!(["l", {"kind": "line", "start": [0.0, 0.0], "end": [5.0, 0.0]}]);
+        let bad = run(
+            json!({"version": SKETCH_CUTS_VERSION, "op": "extend", "target": "l",
+                             "end": "middle", "curves": [line.clone()]}),
+        );
+        assert!(bad.unwrap_err().contains("unknown extension end"));
+        let circle = run(json!({"version": SKETCH_CUTS_VERSION, "op": "extend", "target": "c",
+                                "end": "end",
+                                "curves": [["c", {"kind": "circle", "center": [0.0, 0.0], "radius": 5.0}]]}))
+        .unwrap();
+        assert!(circle["hit"].is_null(), "{circle}");
     }
 
     #[test]

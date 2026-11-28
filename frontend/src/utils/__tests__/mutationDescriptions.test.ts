@@ -40,6 +40,7 @@ const SAMPLES: { [K in Mutation['type']]: Extract<Mutation, { type: K }> } = {
   fillet_corners: { type: 'fillet_corners', featureId: 'sk1', radius: 5, corners: [{ a: 'a', aVertex: 'end', b: 'b', bVertex: 'start' }] },
   split_entity: { type: 'split_entity', featureId: 'sk1', entityId: 'a', at: [[1, 2]] },
   trim_entity: { type: 'trim_entity', featureId: 'sk1', entityId: 'a', from: { at: [1, 2], by: 'b' }, to: null },
+  extend_entity: { type: 'extend_entity', featureId: 'sk1', entityId: 'a', end: 'end', to: [1, 2], by: 'b' },
   pattern_entities: { type: 'pattern_entities', featureId: 'sk1', sourceIds: ['a', 'b'], mode: 'linear', count: 4, pitch: 10 },
   paste_sketch_entities: {
     type: 'paste_sketch_entities', featureId: 'sk1',
@@ -183,6 +184,7 @@ const EXPECTED: Record<Mutation['type'], string> = {
   fillet_corners: 'fillet 1 corner(s) at radius 5 in sk1',
   split_entity: 'split a at 1 point(s) in sk1',
   trim_entity: 'trim a piece off a in sk1',
+  extend_entity: 'extend the end of a to b in sk1',
   pattern_entities: 'linear pattern of 2 entity(ies) in sk1',
   paste_sketch_entities: 'paste 2 entities in sk1',
   toggle_construction: 'toggle construction on 2 element(s)',

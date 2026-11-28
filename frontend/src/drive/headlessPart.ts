@@ -47,6 +47,7 @@ import { authoredHashOf } from '@/drive/docHash'
 import { seededIdSource, stepSeedFor } from '@/drive/seededIds'
 import { resolveSelectionAids, usesSelectionAid } from '@/drive/selectionAids'
 import { expandTrimSugar, solvedSketchOf, trimStepNote } from '@/drive/trimSugar'
+import { expandExtendSugar, extendStepNote } from '@/drive/extendSugar'
 import { usesSettledSketchGeometry } from '@/drive/solveDependencies'
 import { DxfImportError, dxfImportReply, parseDxfProfile, type DxfImportReply, type DxfProfile } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
@@ -541,10 +542,17 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           }
           const aided = resolveSelectionAids(step.mutation, parts ?? null)
           if (!aided.ok) return { ok: false, code: aided.code, message: aided.message }
-          // A trim's `at` sugar runs the cut query on the settled sketch and
-          // stores the explicit cuts, so the journal never needs WASM.
-          const resolved = expandTrimSugar(
+          // The trim `at` and extend `end` sugars run their queries on the
+          // settled sketch and store the explicit geometry, so the journal
+          // never needs WASM.
+          const trimmedAid = expandTrimSugar(
             aided.mutation,
+            docBox.current,
+            featureId => responseBox.current?.result?.[featureId] as Parameters<typeof solvedSketchOf>[1],
+          )
+          if (!trimmedAid.ok) return { ok: false, code: trimmedAid.code, message: trimmedAid.message }
+          const resolved = expandExtendSugar(
+            trimmedAid.mutation,
             docBox.current,
             featureId => responseBox.current?.result?.[featureId] as Parameters<typeof solvedSketchOf>[1],
           )
@@ -611,6 +619,11 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           const trimmed = applied.ok ? trimStepNote(mutation, beforeApply, docBox.current) : null
           if (trimmed !== null && 'featureId' in mutation) {
             noteParts.push(trimmed)
+            if (!noteIds.includes(mutation.featureId)) noteIds.push(mutation.featureId)
+          }
+          const extended = applied.ok ? extendStepNote(mutation, beforeApply, docBox.current) : null
+          if (extended !== null && 'featureId' in mutation) {
+            noteParts.push(extended)
             if (!noteIds.includes(mutation.featureId)) noteIds.push(mutation.featureId)
           }
           const noted = noteParts.length > 0

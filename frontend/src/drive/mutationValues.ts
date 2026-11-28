@@ -26,6 +26,7 @@ import { mirrorAxisFromLineParams, mirrorsToItself } from '@/utils/geometry/mirr
 import { planFilletCorners } from '@/utils/yamlMutations/sketchFillet'
 import { planSplitEntity } from '@/utils/yamlMutations/sketchSplit'
 import { planTrimEntity } from '@/utils/yamlMutations/sketchTrim'
+import { planExtendEntity } from '@/utils/yamlMutations/sketchExtend'
 import { planPatternEntities, type PatternEntitiesStep } from '@/utils/yamlMutations/sketchPattern'
 import { validateClip } from '@/utils/clipboard/sketchClipboard'
 import { instanceTransforms } from '@/utils/geometry/sketchPattern'
@@ -1305,6 +1306,34 @@ function trimEntity(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const plan = planTrimEntity(sketch, raw.entityId, raw.from as TrimCut | null, raw.to as TrimCut | null)
   if ('reason' in plan) {
     const message = `trim_entity: ${plan.reason}`
+    return plan.code === 'unknown-target' ? unknownTarget(message) : invalid(message)
+  }
+  return null
+}
+
+// extend_entity: the end, the stored point and the boundary id here, then the
+// applier's own plan (kind, continuation, stale boundary, pinning
+// constraints), so the boundary and the applier refuse with the same words. The
+// bare `{entityId, end}` sugar was expanded before this runs.
+function extendEntity(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (typeof raw.entityId !== 'string' || raw.entityId.length === 0) {
+    return invalid(`entityId must be a non-empty entity id, got ${json(raw.entityId)}`)
+  }
+  if (raw.end !== 'start' && raw.end !== 'end') {
+    return invalid(`end must be "start" or "end", got ${json(raw.end)}`)
+  }
+  const pointProblem = finitePointProblem(raw.to, 'to')
+  if (pointProblem !== null) return invalid(pointProblem)
+  if (typeof raw.by !== 'string' || raw.by.length === 0) {
+    return invalid(`by must be a non-empty entity id, got ${json(raw.by)}`)
+  }
+  const featureId = raw.featureId
+  if (ctx.doc === null || typeof featureId !== 'string') return null
+  const sketch = sketchOf(ctx.doc, featureId)
+  if (sketch === undefined) return unknownTarget('extend_entity names no sketch feature in this document')
+  const plan = planExtendEntity(sketch, raw.entityId, raw.end, raw.to as Point, raw.by)
+  if ('reason' in plan) {
+    const message = `extend_entity: ${plan.reason}`
     return plan.code === 'unknown-target' ? unknownTarget(message) : invalid(message)
   }
   return null
@@ -2930,6 +2959,7 @@ export const MUTATION_VALUE_RULES = {
   fillet_corners: filletCorners,
   split_entity: splitEntity,
   trim_entity: trimEntity,
+  extend_entity: extendEntity,
   pattern_entities: patternEntities,
   paste_sketch_entities: pasteSketchEntities,
   toggle_construction: toggleConstructionRule,

@@ -24,6 +24,7 @@ import {
   applyFilletCorners,
   applySplitEntity,
   applyTrimEntity,
+  applyExtendEntity,
   applyPatternEntities,
   applyPasteSketchEntities,
   applySetConstraintValue,
@@ -335,6 +336,8 @@ export const mutationHandlers: MutationHandlers = {
     applySplitEntity(next, m.featureId, m.entityId, m.at),
   trim_entity: (next, m) =>
     applyTrimEntity(next, m.featureId, m.entityId, m.from, m.to),
+  extend_entity: (next, m) =>
+    applyExtendEntity(next, m.featureId, m.entityId, m.end, m.to, m.by),
   pattern_entities: (next, m) =>
     applyPatternEntities(next, m),
   paste_sketch_entities: (next, m) =>

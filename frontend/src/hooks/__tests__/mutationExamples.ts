@@ -37,6 +37,13 @@ const sketchDoc = (): PartDoc => makeDoc(makeSketch('sk1', {
   constraints: [{ id: 'c1', kind: 'horizontal', target: '$l1' }],
 }))
 
+// A line that stops short of a fixed wall, for the extension.
+const extendDoc = (): PartDoc => makeDoc(makeSketch('sk1', {
+  entities: [{ id: 'l1', kind: 'line' }, { id: 'wall', kind: 'line' }],
+  initial: { l1: [0, 0, 10, 0], wall: [14, -2, 14, 2] },
+  constraints: [],
+}))
+
 const drivenDoc = (): PartDoc => makeDoc(makeSketch('sk1', {
   entities: [{ id: 'l1', kind: 'line' }],
   initial: { l1: [0, 0, 10, 0] },
@@ -371,6 +378,10 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   trim_entity: {
     makeDoc: sketchDoc,
     mutation: { type: 'trim_entity', featureId: 'sk1', entityId: 'l1', from: { at: [4, 0], by: null }, to: null },
+  },
+  extend_entity: {
+    makeDoc: extendDoc,
+    mutation: { type: 'extend_entity', featureId: 'sk1', entityId: 'l1', end: 'end', to: [14, 0], by: 'wall' },
   },
   pattern_entities: {
     makeDoc: sketchDoc,
