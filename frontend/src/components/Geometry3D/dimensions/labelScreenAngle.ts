@@ -2,19 +2,19 @@ import * as THREE from 'three'
 import { worldUnitsPerPixel } from '@/picking/screenSpaceScale'
 import { readableLabelAngle } from '@/utils/geometry/dimensionRenderLayout'
 
-// Screen facts for a linear dimension's value label. The text is a DOM overlay
-// laid out by the browser in CSS pixels, so "parallel to the dimension line"
-// and "how wide is the text" are screen questions: both are taken through the
-// camera every frame. Only scalar results leave the module, so the caller can
-// write them imperatively without a React state update per frame.
+// Screen facts for dimension value labels. A label's text is a DOM overlay laid
+// out by the browser in CSS pixels, so "parallel to the dimension line", "how
+// wide is the text" and "which part of an arc is under it" are screen
+// questions: all are taken through the camera every frame. Only scalars and
+// projected points leave the module, so the caller can write them imperatively
+// without a React state update per frame.
 //
 // The scratch vectors and the projected delta are module level on purpose:
 // this runs in useFrame and must not allocate. A component's callback completes
 // before the next starts, so the buffers cannot interleave.
 
-const point1 = new THREE.Vector3()
-const point2 = new THREE.Vector3()
 const labelPoint = new THREE.Vector3()
+const screenPoint = new THREE.Vector3()
 
 // The last projection's CSS pixel delta, set by projectScreenDelta.
 let screenDx = 0
@@ -27,11 +27,57 @@ function projectable(camera: THREE.Camera | undefined): camera is THREE.Camera {
 }
 
 /**
+ * Move a plane-local point into NDC through the camera's projection branch,
+ * into `out`. False when a perspective point sits at or behind the eye: there
+ * the divide mirrors the point, so neither its position nor its depth means
+ * anything.
+ */
+function projectToNdc(
+  camera: THREE.Camera, plane: THREE.Matrix4, x: number, y: number, out: THREE.Vector3,
+): boolean {
+  out.set(x, y, 0).applyMatrix4(plane)
+  if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    out.applyMatrix4(camera.matrixWorldInverse)
+    if (out.z >= 0) return false
+    out.applyMatrix4(camera.projectionMatrix)
+  } else {
+    out.project(camera)
+  }
+  return true
+}
+
+/**
+ * Project a plane-local point to CSS pixels (y down) into `out`. False when the
+ * camera cannot project, the viewport has no size, or a perspective point is at
+ * or behind the eye.
+ */
+export function projectToScreenPx(
+  camera: THREE.Camera | undefined,
+  width: number,
+  height: number,
+  plane: THREE.Matrix4,
+  x: number, y: number,
+  out: { x: number; y: number },
+): boolean {
+  if (!projectable(camera) || !(width > 0) || !(height > 0)) return false
+  if (!projectToNdc(camera, plane, x, y, screenPoint)) return false
+  // NDC x spans the viewport width, NDC y the height; the aspect ratio is what
+  // makes a raw NDC angle wrong on a non-square canvas. CSS y grows downward.
+  out.x = ((screenPoint.x + 1) * width) / 2
+  out.y = ((1 - screenPoint.y) * height) / 2
+  return true
+}
+
+// The two endpoints of the delta projection, kept as plain objects so the
+// shared projector can fill them without allocating.
+const screenA = { x: 0, y: 0 }
+const screenB = { x: 0, y: 0 }
+
+/**
  * Project d1 -> d2 into `screenDx`/`screenDy` (CSS pixel axes, y down), moved
  * into world space by the sketch plane's matrix first. False when the camera
  * cannot project, the viewport has no size, or either endpoint of a
- * perspective view sits at or behind the eye: there the divide mirrors the
- * point, so neither the direction nor the depth means anything.
+ * perspective view sits at or behind the eye.
  */
 function projectScreenDelta(
   camera: THREE.Camera | undefined,
@@ -40,23 +86,10 @@ function projectScreenDelta(
   plane: THREE.Matrix4,
   d1x: number, d1y: number, d2x: number, d2y: number,
 ): boolean {
-  if (!projectable(camera) || !(width > 0) || !(height > 0)) return false
-  point1.set(d1x, d1y, 0).applyMatrix4(plane)
-  point2.set(d2x, d2y, 0).applyMatrix4(plane)
-  if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
-    point1.applyMatrix4(camera.matrixWorldInverse)
-    point2.applyMatrix4(camera.matrixWorldInverse)
-    if (point1.z >= 0 || point2.z >= 0) return false
-    point1.applyMatrix4(camera.projectionMatrix)
-    point2.applyMatrix4(camera.projectionMatrix)
-  } else {
-    point1.project(camera)
-    point2.project(camera)
-  }
-  // NDC x spans the viewport width, NDC y the height; the aspect ratio is what
-  // makes a raw NDC angle wrong on a non-square canvas. CSS y grows downward.
-  screenDx = ((point2.x - point1.x) * width) / 2
-  screenDy = (-(point2.y - point1.y) * height) / 2
+  if (!projectToScreenPx(camera, width, height, plane, d1x, d1y, screenA)) return false
+  if (!projectToScreenPx(camera, width, height, plane, d2x, d2y, screenB)) return false
+  screenDx = screenB.x - screenA.x
+  screenDy = screenB.y - screenA.y
   return true
 }
 

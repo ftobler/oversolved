@@ -93,13 +93,18 @@ describe('AngleDimension arc and arrows', () => {
   it('draws the arc at the default radius with tangent arrows pointing into the span ends', () => {
     render(<AngleDimension cid="c1" dim={RIGHT_ANGLE} />)
 
-    const arc = spies.Line.mock.calls[0][0].points as number[][]
-    // Vertex (0,0), default arc radius 5, spanning 0 to 90 degrees.
-    expect(arc[0][0]).toBeCloseTo(5, 6)
-    expect(arc[0][1]).toBeCloseTo(0, 6)
-    const end = arc[arc.length - 1]
-    expect(end[0]).toBeCloseTo(0, 6)
-    expect(end[1]).toBeCloseTo(5, 6)
+    // Two halves, both carrying the whole arc until the frame pass cuts the
+    // label gap; either half shows the same arc at the default radius.
+    const halves = spies.Line.mock.calls.map(call => call[0].points as number[][])
+    expect(halves).toHaveLength(2)
+    for (const arc of halves) {
+      // Vertex (0,0), default arc radius 5, spanning 0 to 90 degrees.
+      expect(arc[0][0]).toBeCloseTo(5, 6)
+      expect(arc[0][1]).toBeCloseTo(0, 6)
+      const end = arc[arc.length - 1]
+      expect(end[0]).toBeCloseTo(0, 6)
+      expect(end[1]).toBeCloseTo(5, 6)
+    }
 
     // Start arrow: tip at (5,0), tangent points +Y into the span.
     const first = spies.Arrowhead.mock.calls[0][0]

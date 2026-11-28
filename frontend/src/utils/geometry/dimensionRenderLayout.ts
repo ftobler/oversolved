@@ -166,3 +166,89 @@ export function dimensionLineGap(
   if (tB < dimLen) segs.push([at(tB), d2])
   return segs
 }
+
+/** One drawable range of an angle dimension's arc: the angle it starts at and
+ *  its signed span, both in degrees. */
+export type ArcRange = { a0: number; span: number }
+
+// The coarse walk finds the first sample outside the text and bisection refines
+// the edge. 32 steps land well inside a screen pixel on any arc, and 30
+// halvings put the remaining error far below the epsilon below.
+const ARC_GAP_SCAN_STEPS = 32
+const ARC_GAP_BISECT_STEPS = 30
+// A sliver this thin is invisible, and a zero-length Line2 would feed a zero
+// vector to the endcap maths; drop it instead.
+const ARC_GAP_EPSILON_DEG = 1e-6
+
+/**
+ * Split an angle dimension's arc around its value label, returning the ranges
+ * that stay drawn: two when the label sits in the middle of the wedge, one when
+ * it covers an end, and none when it covers the whole arc (the arrows stay).
+ *
+ * The label is level, so its screen footprint is an axis-aligned rectangle that
+ * the arc can cross at any screen angle; the caller answers "is this arc angle
+ * under the text" with `insideLabel`, which projects the sampled arc point. The
+ * arc runs from `a0deg` to `a0deg + arcSpan` (signed, clockwise when negative),
+ * the label sits at `labelAngleDeg` inside it, and each side is walked outward
+ * until the first angle outside the box. Only that first exit is cut: an arc
+ * that leaves the box and re-enters keeps its re-entering piece, which is the
+ * documented limitation (backlog).
+ *
+ * A collapsed wedge (`arcSpan === 0`, parallel measured lines) has no arc to
+ * draw and returns no ranges. A label the predicate does not report under the
+ * text (font not measured yet, degenerate box) leaves the whole arc alone.
+ */
+export function arcLabelGap(
+  a0deg: number,
+  arcSpan: number,
+  labelAngleDeg: number,
+  insideLabel: (angleDeg: number) => boolean,
+): ArcRange[] {
+  if (arcSpan === 0) return []
+  const at = (s: number): number => a0deg + s * arcSpan
+  // The label's place along the arc, in the same CCW normalisation
+  // computeAngleDimension's isInside uses: a negative span reads its relative
+  // angle backwards from a full turn.
+  const rel = (((labelAngleDeg - a0deg) % 360) + 360) % 360
+  const offset = arcSpan >= 0 ? rel : rel - 360
+  const sLabel = Math.min(1, Math.max(0, offset / arcSpan))
+
+  if (!insideLabel(at(sLabel))) return [{ a0: a0deg, span: arcSpan }]
+
+  // The first angle outside the label walking from the label toward `endS`,
+  // or null when that end is still under the text.
+  const exitTowards = (endS: number): number | null => {
+    if (endS === sLabel) return null
+    const step = (endS - sLabel) / ARC_GAP_SCAN_STEPS
+    let insideS = sLabel
+    for (let i = 1; i <= ARC_GAP_SCAN_STEPS; i++) {
+      const s = sLabel + step * i
+      if (insideLabel(at(s))) {
+        insideS = s
+        continue
+      }
+      // Cut at the outside edge of the bracket so the gap can never clip a
+      // glyph by half a bisection step.
+      let lo = insideS, hi = s
+      for (let k = 0; k < ARC_GAP_BISECT_STEPS; k++) {
+        const mid = (lo + hi) / 2
+        if (insideLabel(at(mid))) lo = mid
+        else hi = mid
+      }
+      return at(hi)
+    }
+    return null
+  }
+
+  const cutStart = exitTowards(0)
+  const cutEnd = exitTowards(1)
+  const end = a0deg + arcSpan
+  const ranges: ArcRange[] = []
+  if (cutStart !== null && Math.abs(cutStart - a0deg) > ARC_GAP_EPSILON_DEG) {
+    ranges.push({ a0: a0deg, span: cutStart - a0deg })
+  }
+  if (cutEnd !== null && Math.abs(end - cutEnd) > ARC_GAP_EPSILON_DEG) {
+    ranges.push({ a0: cutEnd, span: end - cutEnd })
+  }
+  return ranges
+}

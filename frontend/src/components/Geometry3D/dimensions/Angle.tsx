@@ -1,16 +1,46 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Line } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
+import type { Camera } from 'three'
+import type { Line2 } from 'three-stdlib'
 import { getSketchCallback } from '@/stores/sketchEditorStore'
 import { angleDimensionSign } from '@/utils/geometry/dimensionNaturalValue'
 import { sampleArc } from '@/utils/geometry/sketchHelpers'
 import { dimensionRenderLayer } from '@/components/Geometry3D/constants'
+import { buildPlaneMatrix } from '@/picking/idRegistrationUtils'
 import { Arrowhead, ExtensionLine } from './primitives'
 import { useDimInteraction, useActiveLabelDrag, useDimLabelPointerDown, useDimLabelRegistration } from './useDimInteraction'
 import { DimensionLabel } from './DimensionLabel'
+import { hideLine, LABEL_GAP_PADDING_PX, showLinePoints, useMeasuredLabelText } from './labelGap'
+import { projectToScreenPx } from './labelScreenAngle'
 import type { DimInteraction } from './useDimInteraction'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
-import { radialWitnessStart as computeRadialWitnessStart } from '@/utils/geometry/dimensionRenderLayout'
+import { arcLabelGap, radialWitnessStart as computeRadialWitnessStart } from '@/utils/geometry/dimensionRenderLayout'
+import type { ArcRange } from '@/utils/geometry/dimensionRenderLayout'
 import type { PlaneTransform } from '@/types/cad'
+
+const DEG = Math.PI / 180
+
+// The label's projected centre and one projected arc sample, reused every
+// frame: this runs in useFrame and must not allocate. Frame callbacks complete
+// one at a time, so two dimensions cannot interleave their use of them.
+const labelScreen = { x: 0, y: 0 }
+const arcScreen = { x: 0, y: 0 }
+
+// An orbit moves the camera every frame, and the cut depends on it. Snapshot
+// both matrices (the same ones the projection reads) so an idle frame rewrites
+// nothing: many camera moves leave the label's projected centre in place yet
+// still swing the arc. NaN in the initial snapshot forces the first pass.
+function cameraMoved(camera: Camera, snapshot: number[]): boolean {
+  const inverse = camera.matrixWorldInverse.elements
+  const projection = camera.projectionMatrix.elements
+  let moved = false
+  for (let i = 0; i < 16; i++) {
+    if (snapshot[i] !== inverse[i]) { snapshot[i] = inverse[i]; moved = true }
+    if (snapshot[16 + i] !== projection[i]) { snapshot[16 + i] = projection[i]; moved = true }
+  }
+  return moved
+}
 
 export function AngleDimension({ cid, dim, interaction, planeTransform }: {
   cid: string
@@ -44,7 +74,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
     ? [draggedPos[0] - base.vx, draggedPos[1] - base.vy]
     : dim.pos
   const {
-    vx, vy, arcR, a0deg, a1deg, arcSpan, labelX, labelY, isSupplement,
+    vx, vy, arcR, a0deg, a1deg, arcSpan, labelAngleDeg, labelX, labelY, isSupplement,
   } = computeAngleDimension(dim.p1, dim.p2, dim.p3, dim.p4, effectivePos)
 
   // The constraint stores the angle between the two lines (theta). When the
@@ -52,16 +82,100 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
   // label shows that. The edit dialog sends the number shown; the constraint
   // applier reads it against this label's stored pos and stores theta again.
   const displayedValue = isSupplement ? 180 - dim.value : dim.value
+  const valueText = `${displayedValue % 1 === 0 ? displayedValue : displayedValue.toFixed(1)}°`
 
   const { color, driven, hovered, title, onOver, onOut, onClick, onDoubleClick, resetDragMoved, isDragged } =
     useDimInteraction(cid, displayedValue, interaction, false, onFlip, 'angle', 'angle')
+  const label = driven ? `(${valueText})` : valueText
 
   // Arc endpoint ray directions (radians) for arrowhead tangents.
-  const angle1 = a0deg * (Math.PI / 180)
-  const angle2 = a1deg * (Math.PI / 180)
+  const angle1 = a0deg * DEG
+  const angle2 = a1deg * DEG
+
+  // The label is a screen-space overlay, so "which part of the arc is under the
+  // text" is a camera question, answered every frame. The sketch plane's matrix
+  // puts the arc and label in the same world frame the scene group uses.
+  const camera = useThree(s => s.camera)
+  const size = useThree(s => s.size)
+  const invalidate = useThree(s => s.invalidate)
+  const viewportWidth = size?.width ?? 0
+  const viewportHeight = size?.height ?? 0
+  const planeMatrix = useMemo(() => buildPlaneMatrix(planeTransform), [planeTransform])
+
+  // A collapsed wedge (parallel measured lines) has no arc: the arrows still
+  // mark the angle, but sampleArc would read a zero span as a full circle.
+  const hasArc = arcSpan !== 0
+  const arcPts = useMemo(
+    () => sampleArc(vx, vy, arcR, a0deg, a1deg),
+    [vx, vy, arcR, a0deg, a1deg],
+  )
+  const arcFlat = useMemo(() => arcPts.flat(), [arcPts])
+
+  const arcARef = useRef<Line2>(null)
+  const arcBRef = useRef<Line2>(null)
+  const { onTextElement, measure } = useMeasuredLabelText(label, invalidate)
+
+  // Per-frame writes are skipped while their inputs are unchanged. The geometry
+  // memo above is what makes that safe: drei rebuilds a Line's geometry only
+  // when `points` changes identity, so a selection or hover re-render does not
+  // reset the halves to the initial full arc under this cache.
+  const written = useRef({
+    width: -1, height: -1, vx: NaN, vy: NaN, arcR: NaN,
+    a0deg: NaN, a1deg: NaN, labelAngleDeg: NaN,
+  })
+  const cameraSnapshot = useRef<number[]>(new Array(32).fill(NaN))
+
+  useFrame(() => {
+    if (!hasArc) return
+    const box = measure()
+    if (!box) return
+    const moved = cameraMoved(camera, cameraSnapshot.current)
+    const w = written.current
+    if (
+      !moved && box.width === w.width && box.height === w.height
+      && vx === w.vx && vy === w.vy && arcR === w.arcR
+      && a0deg === w.a0deg && a1deg === w.a1deg && labelAngleDeg === w.labelAngleDeg
+    ) return
+    written.current = { width: box.width, height: box.height, vx, vy, arcR, a0deg, a1deg, labelAngleDeg }
+
+    if (!projectToScreenPx(camera, viewportWidth, viewportHeight, planeMatrix, labelX, labelY, labelScreen)) {
+      // No screen position for the box: keep the arc whole rather than guess.
+      showLinePoints(arcARef.current, arcFlat)
+      showLinePoints(arcBRef.current, arcFlat)
+      return
+    }
+    // The label is level, so its footprint is an axis-aligned screen rectangle:
+    // exactly the box the browser laid out, plus the same breathing room the
+    // linear line keeps off the glyphs.
+    const halfWidth = box.width / 2 + LABEL_GAP_PADDING_PX
+    const halfHeight = box.height / 2 + LABEL_GAP_PADDING_PX
+    const insideLabel = (angleDeg: number): boolean => {
+      const rad = angleDeg * DEG
+      const onArc = projectToScreenPx(
+        camera, viewportWidth, viewportHeight, planeMatrix,
+        vx + arcR * Math.cos(rad), vy + arcR * Math.sin(rad), arcScreen,
+      )
+      // A point that cannot be projected cannot be under the text.
+      if (!onArc) return false
+      return Math.abs(arcScreen.x - labelScreen.x) <= halfWidth
+        && Math.abs(arcScreen.y - labelScreen.y) <= halfHeight
+    }
+
+    const ranges = arcLabelGap(a0deg, arcSpan, labelAngleDeg, insideLabel)
+    const writeRange = (line: Line2 | null, range: ArcRange | undefined) => {
+      if (!range) {
+        hideLine(line)
+        return
+      }
+      // Every range span is within (-180, 180], so sampleArc takes the short
+      // way round it.
+      showLinePoints(line, sampleArc(vx, vy, arcR, range.a0, range.a0 + range.span).flat())
+    }
+    writeRange(arcARef.current, ranges[0])
+    writeRange(arcBRef.current, ranges[1])
+  })
 
   // Arc from a0 to a1 at arcR.
-  const arcPts = sampleArc(vx, vy, arcR, a0deg, a1deg)
   const arcStartPt: [number, number, number] = [vx + arcR * Math.cos(angle1), vy + arcR * Math.sin(angle1), 0]
   const arcEndPt: [number, number, number] = [vx + arcR * Math.cos(angle2), vy + arcR * Math.sin(angle2), 0]
 
@@ -83,9 +197,6 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
   const tanStartInX = -Math.sin(a0r) * arcSign, tanStartInY = Math.cos(a0r) * arcSign
   const tanEndInX   =  Math.sin(a1r) * arcSign, tanEndInY   = -Math.cos(a1r) * arcSign
 
-  const valueText = `${displayedValue % 1 === 0 ? displayedValue : displayedValue.toFixed(1)}°`
-  const label = driven ? `(${valueText})` : valueText
-
   const onPointerDown = useDimLabelPointerDown(cid, interaction, resetDragMoved, vx, vy, labelX, labelY)
   useDimLabelRegistration({ cid, interaction, isDragged, labelX, labelY, planeTransform, onClick, onOver, onOut, onDoubleClick, onPointerDown })
 
@@ -95,8 +206,14 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
       {witnessAStart && <ExtensionLine start={witnessAStart} end={[arcStartPt[0], arcStartPt[1]]} color={color} />}
       {witnessBStart && <ExtensionLine start={witnessBStart} end={[arcEndPt[0], arcEndPt[1]]} color={color} />}
 
-      {/* Arc spanning the angle */}
-      <Line points={arcPts} color={color} lineWidth={1} {...dimensionRenderLayer()} />
+      {/* Two halves, cut around the value each frame. Until that frame both
+          carry the whole arc, so nothing is ever a zero-length segment. */}
+      {hasArc && (
+        <>
+          <Line ref={arcARef} points={arcPts} color={color} lineWidth={1} {...dimensionRenderLayer()} />
+          <Line ref={arcBRef} points={arcPts} color={color} lineWidth={1} {...dimensionRenderLayer()} />
+        </>
+      )}
 
       {/* Arrows tangent to the arc at its endpoints, pointing OUTWARD (away from
           the span). The label always lands inside its own wedge, so there is no
@@ -111,6 +228,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
         title={title}
         hovered={hovered}
         isDragged={isDragged}
+        onTextElement={onTextElement}
       />
     </group>
   )
