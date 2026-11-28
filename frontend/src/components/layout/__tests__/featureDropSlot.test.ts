@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dropCueEdges, slotAt } from '@/components/layout/featureDropSlot'
+import { dropCueEdges, NO_ROLLBACK_BAR, slotAt } from '@/components/layout/featureDropSlot'
 
 // The list rows laid out with a gap between them, like `.feature-item` with its
 // 2px block margins. The gap is the dead band the native drop used to leave; the
@@ -71,6 +71,15 @@ describe('dropCueEdges', () => {
     // must not also get the old two-line edge highlight.
     for (const slot of [0, 1, 3, 6]) {
       expect(dropCueEdges(slot, 6, 3, -1)).toEqual({ top: null, bottom: null })
+    }
+  })
+
+  it('marks both edges of every slot when the list has no rollback bar', () => {
+    // A negative barSlot can never equal a row slot, so a list without a bar
+    // gets the plain two-sided cue everywhere, tail included.
+    for (const slot of [0, 2, 6]) {
+      expect(dropCueEdges(slot, 6, NO_ROLLBACK_BAR, 4))
+        .toEqual({ top: slot < 6 ? slot : null, bottom: slot > 0 ? slot - 1 : null })
     }
   })
 })

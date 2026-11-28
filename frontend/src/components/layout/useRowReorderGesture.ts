@@ -16,8 +16,9 @@ const TOUCH_LONG_PRESS_MS = 350
 // far one animation frame moves it.
 const AUTO_SCROLL_EDGE_PX = 24
 const AUTO_SCROLL_STEP_PX = 8
-// A press that starts inside this cluster is a button click, not a grab.
-const DEFAULT_PRESS_IGNORE_SELECTOR = '.feature-item-actions'
+// A press that starts inside this cluster is a button click, not a grab. The
+// default selector; a consumer with more button chrome appends its own entries.
+export const DEFAULT_PRESS_IGNORE_SELECTOR = '.feature-item-actions'
 
 interface RowDragStart {
   id: string

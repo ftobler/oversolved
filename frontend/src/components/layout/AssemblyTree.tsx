@@ -22,8 +22,11 @@ import { hintDrivers, relatedHints } from '@/picking/relationHint'
 import { ASSEMBLY_RULES, buildAssemblyRelationCtx } from '@/registry/relationRuleRegistry'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
-import { dropCueEdges } from '@/components/layout/featureDropSlot'
-import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
+import { dropCueEdges, NO_ROLLBACK_BAR } from '@/components/layout/featureDropSlot'
+import {
+  DEFAULT_PRESS_IGNORE_SELECTOR,
+  useRowReorderGesture,
+} from '@/components/layout/useRowReorderGesture'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import RightClickMenu, { type ContextMenuItem } from '@/components/dialogs/RightClickMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
@@ -190,8 +193,8 @@ export function AssemblyTree({
   // gesture: a part can never land among mates, nor a mate among parts, and a
   // drop maps straight back to one handle or id. Only top-level instance rows
   // are slots (`.assembly-part-row`): a sub-assembly's child rows belong to the
-  // child document. Neither list has a rollback bar, so its slot is -1 and the
-  // cue always marks both sides of the gap.
+  // child document. Neither list has a rollback bar, so the cue is told so with
+  // NO_ROLLBACK_BAR and always marks both sides of the gap.
   const partsListRef = useRef<HTMLUListElement>(null)
   const partsReorder = useRowReorderGesture({
     listRef: partsListRef,
@@ -199,7 +202,7 @@ export function AssemblyTree({
     // A press on a child row belongs to the child document; it must not grab
     // the top-level instance those rows are drawn under. The disclosure chevron
     // is a button, not a grab handle either.
-    pressIgnoreSelector: '.feature-item-actions, .subassembly-row, .subassembly-chevron',
+    pressIgnoreSelector: `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-row, .subassembly-chevron`,
     canDrag: handle => handle !== editingInstanceHandle,
     onDrop: ({ id, slot }) => onReorderInstance?.(id, instances[slot]?.handle ?? null),
   })
@@ -216,7 +219,7 @@ export function AssemblyTree({
     : dropCueEdges(
         partsReorder.slot,
         instances.length,
-        -1,
+        NO_ROLLBACK_BAR,
         instances.findIndex(inst => inst.handle === partsReorder.draggedId),
       )
   const mateCue = matesReorder.slot === null
@@ -224,7 +227,7 @@ export function AssemblyTree({
     : dropCueEdges(
         matesReorder.slot,
         mates.length,
-        -1,
+        NO_ROLLBACK_BAR,
         mates.findIndex(({ id }) => id === matesReorder.draggedId),
       )
 
@@ -386,7 +389,7 @@ export function AssemblyTree({
           </div>
         )}
         <ul
-          className="features-list"
+          className={`features-list${partsReorder.pressing ? ' features-list--dragging' : ''}`}
           ref={partsListRef}
           role="listbox"
           aria-label="Parts"
@@ -574,7 +577,7 @@ export function AssemblyTree({
       <div className="sidebar-bottom glass-panel assembly-panel">
         <div className="sidebar-header"><span>Mates</span></div>
         <ul
-          className="features-list"
+          className={`features-list${matesReorder.pressing ? ' features-list--dragging' : ''}`}
           ref={matesListRef}
           role="listbox"
           aria-label="Mates"

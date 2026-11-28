@@ -153,6 +153,76 @@ describe('AssemblyTree reorder on pointer events', () => {
     expect(onReorderInstance).toHaveBeenCalledWith('p1', null)
   })
 
+  it('gates the list hover paint while a row gesture runs', () => {
+    // The shared CSS drops the hover look only on a list carrying this class;
+    // without it the row under the pointer would repaint mid-drag.
+    const { container } = renderTree()
+    layoutRows(container)
+    const partsList = container.querySelector('[aria-label="Parts"]') as HTMLElement
+
+    expect(partsList).not.toHaveClass('features-list--dragging')
+
+    pressRow(rowByName(container, 'Alpha'), { clientY: 10 })
+    movePointer(80)
+    expect(partsList).toHaveClass('features-list--dragging')
+
+    releasePointer(80)
+    expect(partsList).not.toHaveClass('features-list--dragging')
+  })
+
+  it('cancels on pointercancel without dispatching', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)
+    expect(rowByName(container, 'Alpha')).toHaveClass('drop-target-top')
+
+    fireEvent.pointerCancel(window, { pointerId: 0 })
+
+    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    expect(rowByName(container, 'Gamma')).not.toHaveClass('dragging')
+    releasePointer(10)
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('cancels when the pointer capture is lost before the release', () => {
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    const gamma = rowByName(container, 'Gamma')
+    pressRow(gamma, { clientY: 80 })
+    movePointer(10)
+    expect(gamma).toHaveClass('dragging')
+
+    fireEvent(gamma, new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 0 }))
+
+    expect(gamma).not.toHaveClass('dragging')
+    expect(rowByName(container, 'Alpha')).not.toHaveClass('drop-target-top')
+    releasePointer(10)
+    expect(onReorderInstance).not.toHaveBeenCalled()
+  })
+
+  it('a part released over the mates card commits nothing', () => {
+    // Each list owns its gesture, so a pointer that leaves the parts card for
+    // the mates card below it is a cancel, not a cross-kind reorder.
+    const onReorderInstance = vi.fn()
+    const onReorderMate = vi.fn()
+    const { container } = renderTree({ onReorderInstance, onReorderMate })
+    layoutRows(container)
+    const partsList = container.querySelector('[aria-label="Parts"]') as HTMLElement
+    vi.spyOn(partsList, 'getBoundingClientRect').mockReturnValue(rect(0, 120))
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(300)  // the mates card, below the parts card
+    releasePointer(300)
+
+    expect(onReorderInstance).not.toHaveBeenCalled()
+    expect(onReorderMate).not.toHaveBeenCalled()
+  })
+
   it('cancels when the pointer leaves the list', () => {
     const onReorderInstance = vi.fn()
     const { container } = renderTree({ onReorderInstance })
