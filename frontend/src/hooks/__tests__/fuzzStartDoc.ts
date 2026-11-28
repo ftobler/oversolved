@@ -6,7 +6,8 @@
 // cold while the suite reported green. This preflight judges the start document,
 // never a sequence's final state, because a seed that deletes the only body is
 // a legitimate run.
-import type { BuildResponse, PartDoc } from '@/types/cad'
+import type { PartDoc } from '@/types/cad'
+import type { BuildResponse } from '@/kernel/builderTypes'
 import { finalLivePartIds, solveLocally } from '@/kernel/solveLocally'
 import { initialFuzzDoc } from './fuzzHarness'
 
