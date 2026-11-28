@@ -126,6 +126,27 @@ describe('feature drag on pointer events', () => {  it('renders the preview orde
     expect(doc.features!.map(f => f.id).filter(id => !BUILTIN_IDS.has(id))).toEqual(previewed)
   })
 
+  it('keeps ordinal names fixed while a row is previewed above its siblings', () => {
+    // Names are read from the committed document order, so the preview moving
+    // ex2 to the top must not renumber it to "extrude 2" and ex1 to "extrude 1"
+    // in the other direction.
+    setupStore(features, 5)
+    renderSidebar()
+    layoutFeatureRows()
+    const nameOf = (id: string) =>
+      document.querySelector(`[data-oversolved-handle="tree:feature:${id}"] .feature-name`)?.textContent
+
+    pressRow(row('ex2'), { clientY: 260 })
+    movePointer(100)  // ex2 leads the user rows in the preview
+    expect(userOrder()).toEqual(['ex2', 'sk1', 'ex1'])
+    expect(nameOf('ex2')).toBe('extrude 2')
+    expect(nameOf('ex1')).toBe('extrude 1')
+    expect(nameOf('sk1')).toBe('sketch 1')
+
+    releasePointer(100)
+    expect(nameOf('ex2')).toBe('extrude 2')
+  })
+
   it('reorders when the pointer is released in the gap between two rows', () => {
     const onMutation = vi.fn()
     setupStore(features, 5)

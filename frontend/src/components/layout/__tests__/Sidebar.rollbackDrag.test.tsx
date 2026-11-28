@@ -23,7 +23,7 @@ describe('rollback bar drag convergence', () => {
     expect(rollbackBar.classList.contains('dragging')).toBe(true)
   })
 
-  it('moves the one bar to the preview slot and drops the edge cue', () => {
+  it('moves the one bar to the preview slot', () => {
     const features = [...builtInFeatures, sketchFeature, extrudeFeature]
     setupStore(features, 6)
     renderSidebar()
@@ -37,10 +37,6 @@ describe('rollback bar drag convergence', () => {
     expect(document.querySelectorAll('.rollback-bar')).toHaveLength(1)
     expect(movedBar.classList.contains('dragging')).toBe(true)
     expect(movedBar.closest('li')?.nextElementSibling).toBe(featureRow('sk1'))
-    for (const row of document.querySelectorAll('.feature-item')) {
-      expect(row.classList.contains('drop-target-top')).toBe(false)
-      expect(row.classList.contains('drop-target-bottom')).toBe(false)
-    }
   })
 
   it('dims the rows from the preview slot on while the bar is dragged', () => {
@@ -126,19 +122,23 @@ describe('rollback bar drag convergence', () => {
     expect(screen.getByTitle('Rollback').classList.contains('dragging')).toBe(false)
   })
 
-  it('does not highlight built-in features during rollback bar drag', () => {
+  it('moves and holds no feature row during a rollback bar drag', () => {
+    // The bar's drag never reorders rows: only its own preview moves, and no
+    // row is marked as held.
     const onSetRollbackPosition = vi.fn()
     const features = [...builtInFeatures, extrudeFeature]
     setupStore(features, 1)
     renderSidebar(makeCallbacks({ onSetRollbackPosition }))
     layoutFeatureRows()
 
-    const originItem = featureRow('Origin')
+    const orderOf = () => [...document.querySelectorAll('.feature-item')]
+      .map(row => row.getAttribute('data-oversolved-handle'))
+    const order = orderOf()
 
     grabRollback(screen.getAllByTitle('Rollback')[0])
     movePointer(10)  // over Origin, which the bar may never be parked above
-    expect(originItem.classList.contains('drop-target-top')).toBe(false)
-    expect(originItem.classList.contains('drop-target-bottom')).toBe(false)
+    expect(orderOf()).toEqual(order)
+    expect(document.querySelector('.feature-item.dragging')).toBeNull()
 
     releasePointer(10)
     expect(onSetRollbackPosition).toHaveBeenCalledWith(4)  // clamped past the built-ins

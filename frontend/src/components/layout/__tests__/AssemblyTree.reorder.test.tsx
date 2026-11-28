@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
+import { moveInstance } from '@/utils/assemblyMutations'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 import type { AssemblyDoc, MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
@@ -157,6 +158,35 @@ describe('AssemblyTree reorder on pointer events', () => {
     expect(onReorderInstance).toHaveBeenCalledTimes(1)
     expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p1')
     expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
+  it('commits the previewed order through moveInstance', () => {
+    // The drop names "before" the row the preview puts at the dragged row's
+    // right; applying that to the document must reproduce the rendered order.
+    const onReorderInstance = vi.fn()
+    const { container } = renderTree({ onReorderInstance })
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    movePointer(10)
+    const previewed = partOrder(container)
+    expect(previewed).toEqual(['Gamma', 'Alpha', 'Beta'])
+
+    releasePointer(10)
+    expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p1')
+
+    const doc: AssemblyDoc = {
+      kind: 'assembly',
+      features: instances.map((partInstance, index) => ({
+        id: `f${index + 1}`,
+        kind: 'part_instance',
+        instance: partInstance,
+      })),
+    }
+    const moved = moveInstance(doc, 'p3', 'p1')
+    const labels: Record<string, string> = { p1: 'Alpha', p2: 'Beta', p3: 'Gamma' }
+    const handles = (moved.features ?? []).flatMap(f => (f.instance ? [f.instance.handle] : []))
+    expect(handles.map(handle => labels[handle])).toEqual(previewed)
   })
 
   it('appends when released in the empty tail', () => {
@@ -447,6 +477,29 @@ describe('AssemblyTree reorder and sub-assemblies', () => {
     releasePointer(300)
 
     expect(onReorderInstance).toHaveBeenCalledWith('sub', null)
+  })
+
+  it('keeps a sub-assembly\'s children under it when another part moves above', () => {
+    // The preview moves whole top-level rows; the children are rendered inside
+    // the sub-assembly's row, so they must travel with it, not stay behind.
+    const onReorderInstance = vi.fn()
+    const { container } = renderSubTree({ onReorderInstance })
+    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
+    layoutSubTree(container)
+
+    pressRow(rowByName(container, 'Beta'), { clientY: 160 })
+    movePointer(10)  // the first slot, above the sub-assembly
+    expect(partOrder(container)).toEqual(['Beta', 'Gripper', 'Gamma'])
+
+    const gripper = rowByName(container, 'Gripper')
+    expect(partOrder(container)[1]).toBe('Gripper')
+    expect(rowByName(container, 'Bolt').closest('.assembly-part-row')).toBe(gripper)
+    expect(rowByName(container, 'Nut').closest('.assembly-part-row')).toBe(gripper)
+    expect([...gripper.querySelectorAll('.subassembly-row .feature-name')]
+      .map(node => node.textContent)).toEqual(['Bolt', 'Nut'])
+
+    releasePointer(10)
+    expect(onReorderInstance).toHaveBeenCalledWith('p2', 'sub')
   })
 
   it('a child row cannot be grabbed', () => {

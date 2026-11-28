@@ -209,6 +209,19 @@ describe('useRowReorderGesture', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 
+  it('commits the slot the preview showed, not a slot re-read at the release point', () => {
+    // A pointerup can land somewhere no pointermove ever reached; committing a
+    // fresh read there would write an order the user never saw.
+    const { onDrop } = renderList()
+
+    press(row('c'), 180)
+    move(110)  // previews slot 0
+    release(190)  // never previewed; the old read would suppress this release
+
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'c', fromIndex: 2, slot: 0 })
+  })
+
   it('suppresses the click of the drag release once, and only that click', () => {
     const { onRowClick } = renderList()
 

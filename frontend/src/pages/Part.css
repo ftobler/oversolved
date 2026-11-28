@@ -691,16 +691,6 @@
   color: #555;
 }
 
-/* The held row is the cue: it has already moved to its preview slot, so it
-   turns the accent blue the grabbed bar uses instead of drawing an insertion
-   line or fading the row it left behind. The extra class beats the rolled-back
-   and invisible tints so a shaded row the user grabbed still reads as held. */
-.features-list .feature-item.dragging {
-  color: #4fc3f7;
-  opacity: 1;
-  cursor: grabbing;
-}
-
 :where(.features-list:not(.features-list--dragging)) .feature-item.rolled-back:hover {
   color: #777;
   border-color: #333;
@@ -1353,6 +1343,18 @@
   background: #1a1a2a;
   color: white;
   outline: 1px solid #1e3a4a;
+}
+
+/* The held row is the cue: it has already moved to its preview slot, so it
+   turns the accent blue the grabbed bar uses instead of drawing an insertion
+   line or fading the row it left behind. It sits after the selected and related
+   rules because it has the same specificity: a held row that is also selected
+   or related keeps the blue cue. Its opacity overrides the rolled-back and
+   invisible tints. */
+.features-list .feature-item.dragging {
+  color: #4fc3f7;
+  opacity: 1;
+  cursor: grabbing;
 }
 
 /* An edited row reads as editing, not selected: the selected outline is the

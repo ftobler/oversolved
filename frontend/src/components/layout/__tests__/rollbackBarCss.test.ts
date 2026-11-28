@@ -81,28 +81,36 @@ describe('rollback bar styling', () => {
     expect(ASSEMBLY_CSS).not.toMatch(/rollback-bar/)
   })
 
-  it('holds the dragged row blue and at full strength, never a faded snapshot', () => {
+  it('holds the dragged row blue and at full strength in either stylesheet', () => {
     // The live preview makes the held row the cue: it moves to its slot and
     // turns the accent blue. A translucent copy left at the old position (the
     // old `.feature-item.dragging` opacity) or a background box would bring the
-    // two overlapping looks back.
-    const rules = rulesFor(PART_CSS, '.feature-item.dragging')
-    expect(rules.length).toBeGreaterThan(0)
-    expect(rules.some(rule => new RegExp(`color:\\s*${BLUE}\\b`).test(rule.body))).toBe(true)
-    for (const rule of rules) {
-      expect(rule.body, rule.selector).not.toMatch(/opacity:\s*(?:0\b|0?\.[0-9]+)/)
-      expect(rule.body, rule.selector).not.toMatch(/background(?:-color)?\s*:/)
-      expect(rule.body, rule.selector).toMatch(/cursor:\s*grabbing/)
+    // two overlapping looks back. Assembly.css shares the rule, so a tint added
+    // there is held to the same look.
+    const partRules = rulesFor(PART_CSS, '.feature-item.dragging')
+    expect(partRules.length).toBeGreaterThan(0)
+    expect(partRules.some(rule => new RegExp(`color:\\s*${BLUE}\\b`).test(rule.body))).toBe(true)
+    // Same specificity as the selected/related tints, so source order decides:
+    // the held rule must stay after them or a held selected row loses its blue.
+    expect(PART_CSS.indexOf('.features-list .feature-item.dragging'))
+      .toBeGreaterThan(PART_CSS.indexOf('.feature-item.selected.related'))
+    for (const css of [PART_CSS, ASSEMBLY_CSS]) {
+      for (const rule of rulesFor(css, '.feature-item.dragging')) {
+        expect(rule.body, rule.selector).not.toMatch(/opacity:\s*(?:0\b|0?\.[0-9]+)/)
+        expect(rule.body, rule.selector).not.toMatch(/background(?:-color)?\s*:/)
+        expect(rule.body, rule.selector).toMatch(/cursor:\s*grabbing/)
+        expect(rule.body, rule.selector).toMatch(new RegExp(`color:\\s*${BLUE}\\b`))
+      }
     }
   })
 
-  it('draws no insertion line on a feature row in either stylesheet', () => {
-    // The preview order replaces the edge line; a row that also painted one
-    // would promise a slot that is no longer the live position. The pick chips
-    // are not feature rows and keep their own marker.
+  it('leaves the drop marker to the pick chips in either stylesheet', () => {
+    // The preview order replaced the feature row's edge line; only the pick
+    // chips, whose reorder is a different list, still carry a drop-target class.
     for (const css of [PART_CSS, ASSEMBLY_CSS]) {
-      for (const selector of allSelectors(css).filter(s => s.includes('.feature-item'))) {
-        expect(selector, selector).not.toMatch(/\.drop-target-(?:top|bottom)/)
+      for (const selector of allSelectors(css)) {
+        if (!/\.drop-target-(?:top|bottom)\b/.test(selector)) continue
+        expect(selector, selector).toContain('.feature-pick-chip-item')
       }
     }
     expect(PART_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-top/)

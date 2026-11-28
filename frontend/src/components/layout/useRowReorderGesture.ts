@@ -32,7 +32,8 @@ interface RowDragStart {
 export interface RowReorderDrop {
   // The row that was picked up.
   id: string
-  // Its index among the rows `rowSelector` names, at press time.
+  // Its index among the rows `rowSelector` names, resolved from the pressed
+  // element when the drag activates (a press-time index can be stale).
   fromIndex: number
   // The insertion index among those same rows.
   slot: number
@@ -94,7 +95,9 @@ export interface RowReorderGesture {
  * that new order back into the slot: the row under the pointer becomes the
  * held one, and a still pointer would keep moving it. Scroll is added from the
  * live `scrollTop` instead, so auto-scroll walks the frozen rows past the
- * pointer as it should.
+ * pointer as it should. The release writes the slot the last move previewed,
+ * never a fresh read at the release point, so it can only commit an order the
+ * user was shown; the list rect still cancels a release outside it.
  */
 export function useRowReorderGesture({
   listRef,
@@ -156,6 +159,9 @@ export function useRowReorderGesture({
       // Slot rects frozen at activation, in list-content coordinates and with
       // the held row taken out.
       rows: null as ReadonlyArray<{ top: number; height: number }> | null,
+      // The slot the last cue computation previewed. Read synchronously by the
+      // release, because the `slot` state may not have rendered yet.
+      cueSlot: null as number | null,
     }
 
     // The list's own rect is the cancel boundary: whatever sits above or below
@@ -167,15 +173,12 @@ export function useRowReorderGesture({
       return clientX >= rect.left && clientX <= rect.right
         && clientY >= rect.top && clientY <= rect.bottom
     }
-    const snapshotRows = () => {
+    const snapshotRows = (rowEls: readonly HTMLElement[]) => {
       const list = listRef.current
       const listRect = list?.getBoundingClientRect()
       const scrollTop = list?.scrollTop ?? 0
-      const rows = Array.from(
-        list?.querySelectorAll<HTMLElement>(rowSelector) ?? [],
-        el => el.getBoundingClientRect(),
-      )
-      if (run.fromIndex >= 0 && run.fromIndex < rows.length) rows.splice(run.fromIndex, 1)
+      const rows = rowEls.map(el => el.getBoundingClientRect())
+      rows.splice(run.fromIndex, 1)
       return rows.map(row => ({
         top: listRect ? row.top - listRect.top + scrollTop : row.top,
         height: row.height,
@@ -192,7 +195,10 @@ export function useRowReorderGesture({
       return Math.max(reduced + (reduced >= run.fromIndex ? 1 : 0), minSlot)
     }
     const ownsPointer = (e: PointerEvent) => e.pointerId === run.pointerId
-    const updateCue = (clientX: number, clientY: number) => setSlot(slotFromPointer(clientX, clientY))
+    const updateCue = (clientX: number, clientY: number) => {
+      run.cueSlot = slotFromPointer(clientX, clientY)
+      setSlot(run.cueSlot)
+    }
 
     const finish = () => {
       const wasActive = run.active
@@ -236,7 +242,24 @@ export function useRowReorderGesture({
 
     const activate = () => {
       if (run.active) return
+      const row = dragRowRef.current
+      if (row === null) {
+        finish()
+        return
+      }
+      const list = listRef.current
+      const rowEls = Array.from(list?.querySelectorAll<HTMLElement>(rowSelector) ?? [])
+      // Resolve the held row from the element that was pressed, not from the
+      // index the press reported: a re-render between press and activation can
+      // have moved it. Without the element there is no layout to measure
+      // against, so the gesture ends rather than guessing a row.
+      const heldIndex = rowEls.indexOf(row)
+      if (heldIndex < 0) {
+        finish()
+        return
+      }
       run.active = true
+      run.fromIndex = heldIndex
       run.timer = null
       if (run.pointerType === 'touch') {
         // A browser fixes touch-action when the gesture starts, so setting it
@@ -246,13 +269,12 @@ export function useRowReorderGesture({
         run.blocker = (event: TouchEvent) => event.preventDefault()
         window.addEventListener('touchmove', run.blocker, { passive: false })
       }
-      const row = dragRowRef.current
       // jsdom has no pointer capture; the window listeners carry the gesture
       // there. In a browser the capture is what delivers the release when the
       // pointer is let go outside the window.
-      if (row && typeof row.setPointerCapture === 'function') row.setPointerCapture(run.pointerId)
+      if (typeof row.setPointerCapture === 'function') row.setPointerCapture(run.pointerId)
       suppressRowClickRef.current = true
-      run.rows = snapshotRows()
+      run.rows = snapshotRows(rowEls)
       setDraggedId(run.id)
       updateCue(run.lastX, run.lastY)
       updateAutoScroll(run.lastX, run.lastY)
@@ -278,12 +300,14 @@ export function useRowReorderGesture({
 
     const onUp = (e: PointerEvent) => {
       if (!ownsPointer(e)) return
-      const active = run.active
-      const target = active ? slotFromPointer(e.clientX, e.clientY) : null
+      // Commit the slot the preview is showing, not one re-read at the release
+      // point: the pointerup can land somewhere no pointermove ever reached, and
+      // committing that would write an order the user never saw. The list rect
+      // still cancels: a release outside it drops nothing.
+      const target = run.active && pointerInsideList(e.clientX, e.clientY) ? run.cueSlot : null
       const { id, fromIndex } = run
       finish()
-      // A release outside the list cancels. Its own slot and the one right
-      // below it are where the row already is.
+      // Its own slot and the one right below it are where the row already is.
       if (target === null || target === fromIndex || target === fromIndex + 1) return
       onDropRef.current({ id, fromIndex, slot: target })
     }
