@@ -17,8 +17,12 @@ import {
 } from '@/components/Viewport/shaderWarmup'
 
 // The stages cheap enough to pay for while the document opens: the first
-// frame's programs, the pick pass' programs and a sketch entry.
-const OPEN_STAGES: readonly WarmupStage[] = ['load', 'hover', 'sketch']
+// frame's programs, the pick pass' programs and, in the part editor only, a
+// sketch entry (the assembly has no sketch scene).
+const OPEN_STAGES: Readonly<Record<WarmupKind, readonly WarmupStage[]>> = {
+  part: ['load', 'hover', 'sketch'],
+  assembly: ['load', 'hover'],
+}
 
 export interface ShaderWarmupProps {
   kind: WarmupKind
@@ -44,9 +48,11 @@ export default function ShaderWarmup({ kind, glRef, sceneRef, cameraRef, ready }
     const target: WarmupTarget = kind === 'part' ? 'presenter' : 'canvas'
     const handles: WarmupHandle[] = []
     const warm = (stage: WarmupStage) => {
-      handles.push(runWarmup(gl, camera, scene, buildWarmupSet(kind, stage), { stage, target }))
+      // The builder is passed, not its result: a repeat request for a warmed
+      // stage returns an inert handle before the manifest is built.
+      handles.push(runWarmup(gl, camera, scene, () => buildWarmupSet(kind, stage), { stage, target }))
     }
-    for (const stage of OPEN_STAGES) warm(stage)
+    for (const stage of OPEN_STAGES[kind]) warm(stage)
     // The section and analysis variants are only worth a program once the user
     // is heading for them (the options card opening).
     const unsubscribe = subscribeWarmupStages(warm)

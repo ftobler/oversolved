@@ -57,8 +57,9 @@ export type WarmupTarget = 'presenter' | 'canvas'
 export const WARMUP_ENV_POLL_MS = 100
 export const WARMUP_ENV_TIMEOUT_MS = 4000
 
-/** The section draw blocks on the compile, so it runs when the browser is idle. */
-const SECTION_IDLE_TIMEOUT_MS = 4000
+/** The section draw and the AO pass build block on compiling, so they run when
+ *  the browser is idle. */
+const STAGE_IDLE_TIMEOUT_MS = 4000
 
 // The modules whose custom programs the manifest draws from. The source-scan
 // ratchet test requires every module that builds a custom program to appear
@@ -235,6 +236,10 @@ class WarmupBuilder {
     return this.add(new THREE.LineSegments(this.sharedGeometry(), material))
   }
 
+  points(material: THREE.Material): THREE.Points {
+    return this.add(new THREE.Points(this.sharedGeometry(), material))
+  }
+
   instanced(material: THREE.Material): THREE.InstancedMesh {
     return this.add(new THREE.InstancedMesh(this.sharedGeometry(), material, 1))
   }
@@ -299,6 +304,10 @@ function addIdMaterials(b: WarmupBuilder, clipped: boolean): void {
   b.mesh(b.hold(withClipping(buildFaceIdMaterial(), clipped)))
   b.lineSegments(b.hold(withClipping(buildEdgeIdMaterial(), clipped)))
   b.mesh(b.hold(withClipping(buildVertexIdMaterial(VERTEX_PICK_CUBE_PIXELS), clipped)))
+  // The sketch, origin and dimension-label pick layers draw 1-pixel points,
+  // which is a different vertex shader from the B-rep cube. Without this the
+  // first hover over a sketch vertex still compiles.
+  b.points(b.hold(withClipping(buildVertexIdMaterial(), clipped)))
 }
 
 function addSectionCaps(b: WarmupBuilder): void {
@@ -389,14 +398,12 @@ function addAssemblyLoad(b: WarmupBuilder): void {
 }
 
 function addAnalysisMaterials(b: WarmupBuilder, kind: WarmupKind): void {
-  const modes: Array<Pick<PartAnalysisParams, 'mode' | 'mixVertexColor'>> = [
-    { mode: 'zebra', mixVertexColor: true },
-    { mode: 'zebra', mixVertexColor: false },
-    { mode: 'curvature', mixVertexColor: true },
-    { mode: 'curvature', mixVertexColor: false },
-  ]
-  for (const mode of modes) {
-    const params = { ...BASE_ANALYSIS_PARAMS, ...mode }
+  // The part editor always has the vertex-colour highlight and the assembly
+  // never does, so each kind has exactly one zebra and one curvature program.
+  // Warming the other mix would compile a key the scene cannot reach.
+  const mixVertexColor = kind === 'part'
+  for (const mode of ['zebra', 'curvature'] as const) {
+    const params = { ...BASE_ANALYSIS_PARAMS, mode, mixVertexColor }
     const material = kind === 'part'
       ? partSurfaceMaterial(partSurfaceLook({}), params, false)
       : assemblySurfaceMaterial(partSurfaceLook({}), params, false)
@@ -439,12 +446,19 @@ export function buildWarmupSet(kind: WarmupKind, stage: WarmupStage): WarmupSet 
       else addAssemblyLoad(b)
       break
     case 'hover':
+      // The x-ray edge material is a clone whose only difference is depthTest,
+      // which is not part of the program key, so the normal edge program
+      // below covers it too.
       addIdMaterials(b, false)
       break
     case 'sketch':
       if (kind === 'part') addSketchMaterials(b)
       break
     case 'section':
+      // Deliberately not warmed here: the clipped translucent body variants (a
+      // sectioned glass part compiles one) and the clipped x-ray edge clone.
+      // The clone differs only in depthTest, which is not part of the key, so
+      // it shares the clipped edge program this stage already warms.
       if (kind === 'part') {
         b.mesh(b.hold(partSurfaceMaterial(partSurfaceLook({}), BASE_ANALYSIS_PARAMS, true)))
         b.mesh(b.hold(partSurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, threaded: true }, true)))
@@ -492,7 +506,7 @@ function scheduleIdle(fn: () => void): () => void {
     cancelIdleCallback?: (id: number) => void
   }
   if (typeof scope.requestIdleCallback === 'function') {
-    const id = scope.requestIdleCallback(fn, { timeout: SECTION_IDLE_TIMEOUT_MS })
+    const id = scope.requestIdleCallback(fn, { timeout: STAGE_IDLE_TIMEOUT_MS })
     return () => scope.cancelIdleCallback?.(id)
   }
   const timer = setTimeout(fn, 0)
@@ -503,30 +517,39 @@ const INERT_HANDLE: WarmupHandle = { done: Promise.resolve(), dispose() {} }
 
 let warnedMissingCompile = false
 
+/** A stage's manifest is built lazily: a request for a stage that is already
+ *  warmed must not spend the interaction it protects on building a set it then
+ *  throws away. */
+export type WarmupSetBuilder = () => WarmupSet
+
 /**
- * Warm one stage. The manifest is built by the caller so the runner stays free
- * of the scene factories; the returned handle keeps the warm materials alive
- * (a disposed material releases its program) until the Canvas unmounts.
+ * Warm one stage from a builder, so the manifest is built only when the stage
+ * actually starts (and, for the section and AO stages, on idle time). The
+ * returned handle keeps the warm materials alive (a disposed material releases
+ * its program) until the Canvas unmounts.
  *
- * The stage runs at most once per renderer, and a handle disposed before the
- * environment arrives never compiles; it also un-registers the stage so a
- * StrictMode remount can try again.
+ * The stage runs at most once per renderer, and a repeat request returns an
+ * inert handle before the builder is called. A handle disposed before the
+ * environment arrives never compiles; it un-registers the stage so a StrictMode
+ * remount can try again. A stage whose set has no materials and no passes is a
+ * no-op that un-registers itself rather than marking an empty stage warmed.
  */
 export function runWarmup(
   gl: THREE.WebGLRenderer,
   camera: THREE.Camera,
   liveScene: THREE.Scene,
-  set: WarmupSet,
+  buildSet: WarmupSetBuilder,
   opts: WarmupOptions,
 ): WarmupHandle {
   const stages = stagesFor(gl)
   if (stages.has(opts.stage)) return INERT_HANDLE
   stages.add(opts.stage)
 
-  const bindTarget = opts.target === 'presenter' || set.targetBound === true
   let disposed = false
   let released = false
   let warned = false
+  let built = false
+  let warmSet: WarmupSet | null = null
   let envTimer: ReturnType<typeof setTimeout> | null = null
   let cancelIdle: (() => void) | null = null
   let settle: () => void = () => {}
@@ -536,7 +559,32 @@ export function runWarmup(
     if (released) return
     released = true
     stages.delete(opts.stage)
-    set.dispose?.()
+    warmSet?.dispose?.()
+    warmSet = null
+  }
+
+  // The one place the builder runs. An empty stage releases its (empty) set and
+  // drops the registration, so it neither compiles nor blocks a later request.
+  const resolveSet = (): WarmupSet | null => {
+    if (built) return warmSet
+    built = true
+    let set: WarmupSet
+    try {
+      set = buildSet()
+    } catch (err) {
+      warn('manifest build failed', err)
+      stages.delete(opts.stage)
+      settle()
+      return null
+    }
+    if (set.materials.length === 0 && (set.passes?.length ?? 0) === 0) {
+      set.dispose?.()
+      stages.delete(opts.stage)
+      settle()
+      return null
+    }
+    warmSet = set
+    return set
   }
 
   const warn = (message: string, err?: unknown): void => {
@@ -545,7 +593,7 @@ export function runWarmup(
     console.warn(`[shader-warmup] ${opts.stage}: ${message}`, err)
   }
 
-  const compileExtraPasses = async (target: THREE.WebGLRenderTarget): Promise<void> => {
+  const compileExtraPasses = async (set: WarmupSet, target: THREE.WebGLRenderTarget): Promise<void> => {
     for (const pass of set.passes ?? []) {
       if (disposed) return
       const restore = gl.getRenderTarget()
@@ -570,7 +618,7 @@ export function runWarmup(
     }
   }
 
-  const compileSet = (): void => {
+  const compileSet = (set: WarmupSet): void => {
     if (disposed) return
     if (typeof gl.compileAsync !== 'function') {
       if (!warnedMissingCompile) {
@@ -580,6 +628,7 @@ export function runWarmup(
       settle()
       return
     }
+    const bindTarget = opts.target === 'presenter' || set.targetBound === true
     const target = makeWarmTarget(false)
     const previous = gl.getRenderTarget()
     let pending: Promise<unknown> | undefined
@@ -599,7 +648,7 @@ export function runWarmup(
       return
     }
     Promise.resolve(pending)
-      .then(() => (disposed ? undefined : compileExtraPasses(target)))
+      .then(() => (disposed ? undefined : compileExtraPasses(set, target)))
       .catch((err: unknown) => warn('compile failed', err))
       .finally(() => {
         target.dispose()
@@ -607,8 +656,7 @@ export function runWarmup(
       })
   }
 
-  const drawSection = (): void => {
-    cancelIdle = null
+  const drawSection = (set: WarmupSet): void => {
     if (disposed) {
       settle()
       return
@@ -634,13 +682,27 @@ export function runWarmup(
     }
   }
 
+  const runStage = (): void => {
+    if (disposed) return
+    const set = resolveSet()
+    if (!set) return
+    if (opts.stage === 'section') drawSection(set)
+    else compileSet(set)
+  }
+
   const begin = (): void => {
     if (disposed) return
-    if (opts.stage === 'section') {
-      cancelIdle = scheduleIdle(drawSection)
+    // The section draws (it cannot compile a clipped variant) and the AO stage
+    // allocates its pass and targets: both run on idle time rather than in the
+    // request that opened the card.
+    if (opts.stage === 'section' || opts.stage === 'ao') {
+      cancelIdle = scheduleIdle(() => {
+        cancelIdle = null
+        runStage()
+      })
       return
     }
-    compileSet()
+    runStage()
   }
 
   const start = (): void => {

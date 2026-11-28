@@ -103,18 +103,27 @@ describe('shader warm-up manifest', () => {
     expect(set.scene.children.some(object => (object as THREE.InstancedMesh).isInstancedMesh)).toBe(true)
   })
 
-  it('puts the three ID materials in the hover stage and keeps them target-bound', () => {
+  it('puts the four ID materials in the hover stage and keeps them target-bound', () => {
     const set = buildWarmupSet('part', 'hover')
     const shaders = materialsOf(set, m => m instanceof THREE.ShaderMaterial) as THREE.ShaderMaterial[]
-    expect(shaders).toHaveLength(3)
+    expect(shaders).toHaveLength(4)
     // The face and edge shaders write vertex colours; the cube shader scales by
-    // a screen-space half extent.
+    // a screen-space half extent, and the points form is a 1-pixel point.
     const sources = shaders.map(m => m.vertexShader)
     expect(sources.some(s => s.includes('vColor = color'))).toBe(true)
     expect(sources.some(s => s.includes('attribute vec3 aColor'))).toBe(true)
     expect(sources.some(s => s.includes('uHalfPixels'))).toBe(true)
+    expect(sources.some(s => s.includes('gl_PointSize = 1.0'))).toBe(true)
     expect(set.targetBound).toBe(true)
     for (const material of shaders) expect(material.clippingPlanes).toBeNull()
+  })
+
+  it('adds the points-form vertex program to the clipped section stage too', () => {
+    const set = buildWarmupSet('part', 'section')
+    const points = materialsOf(set, m => m instanceof THREE.ShaderMaterial
+      && m.vertexShader.includes('gl_PointSize = 1.0'))
+    expect(points).toHaveLength(1)
+    expect(points[0].clippingPlanes?.length).toBe(1)
   })
 
   it('clips the section stage and adds both cap recipes', () => {
@@ -141,11 +150,28 @@ describe('shader warm-up manifest', () => {
     expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(0)
   })
 
-  it('draws the analysis stage from the patch selector', () => {
-    const set = buildWarmupSet('part', 'analysis')
-    const keys = materialsOf(set, m => m instanceof THREE.MeshPhysicalMaterial)
+  it('warms only the analysis variants the camera can reach', () => {
+    const part = buildWarmupSet('part', 'analysis')
+    const partKeys = materialsOf(part, m => m instanceof THREE.MeshPhysicalMaterial)
       .map(m => m.customProgramCacheKey())
-    expect(keys).toEqual(expect.arrayContaining(['zebra-vc', 'zebra-plain', 'curvature-vc', 'curvature-plain', 'ao', 'thread+ao']))
+    expect(partKeys).toEqual(expect.arrayContaining(['zebra-vc', 'curvature-vc', 'ao', 'thread+ao']))
+    expect(partKeys).not.toContain('zebra-plain')
+    expect(partKeys).not.toContain('curvature-plain')
+
+    const assembly = buildWarmupSet('assembly', 'analysis')
+    const assemblyKeys = materialsOf(assembly, m => m instanceof THREE.MeshStandardMaterial)
+      .map(m => m.customProgramCacheKey())
+    expect(assemblyKeys).toEqual(expect.arrayContaining(['zebra-plain', 'curvature-plain']))
+    expect(assemblyKeys).not.toContain('zebra-vc')
+    expect(assemblyKeys).not.toContain('curvature-vc')
+  })
+
+  it('leaves the stages a kind cannot run empty', () => {
+    for (const stage of ['sketch', 'ao'] as const) {
+      const set = buildWarmupSet('assembly', stage)
+      expect(set.materials).toHaveLength(0)
+      expect(set.passes ?? []).toHaveLength(0)
+    }
   })
 
   it('gives the AO stage its own quad pass', () => {
@@ -161,17 +187,23 @@ interface CompileCall {
   target: THREE.WebGLRenderTarget | null
 }
 
+interface RenderCall {
+  target: THREE.WebGLRenderTarget | null
+  clipping: boolean
+  autoClear: boolean
+}
+
 interface FakeRenderer {
   gl: THREE.WebGLRenderer
   compileCalls: CompileCall[]
-  renderCalls: CompileCall[]
+  renderCalls: RenderCall[]
   getTarget: () => THREE.WebGLRenderTarget | null
 }
 
-function fakeRenderer(options: { compile?: 'resolve' | 'reject' | 'missing' } = {}): FakeRenderer {
+function fakeRenderer(options: { compile?: 'resolve' | 'reject' | 'missing'; throwOnRender?: boolean } = {}): FakeRenderer {
   let target: THREE.WebGLRenderTarget | null = null
   const compileCalls: CompileCall[] = []
-  const renderCalls: CompileCall[] = []
+  const renderCalls: RenderCall[] = []
   const gl = {
     autoClear: true,
     localClippingEnabled: false,
@@ -180,7 +212,12 @@ function fakeRenderer(options: { compile?: 'resolve' | 'reject' | 'missing' } = 
     outputColorSpace: THREE.SRGBColorSpace,
     getRenderTarget: () => target,
     setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { target = next },
-    render: (_scene: unknown, _camera: unknown) => { renderCalls.push({ target }) },
+    render: (_scene: unknown, _camera: unknown) => {
+      // Recorded at call time: the section draw has to have the clipping and
+      // clear switches on WHILE it renders, not merely around the try block.
+      renderCalls.push({ target, clipping: gl.localClippingEnabled, autoClear: gl.autoClear })
+      if (options.throwOnRender) throw new Error('lost context')
+    },
     extensions: { has: () => true },
     info: { programs: [] as unknown[] },
     compile: vi.fn(),
@@ -217,7 +254,7 @@ async function run(
   scene: THREE.Scene,
   target: 'presenter' | 'canvas' = 'presenter',
 ): Promise<WarmupHandle> {
-  const handle = runWarmup(fake.gl, CAMERA, scene, buildWarmupSet(kind, stage), { stage, target })
+  const handle = runWarmup(fake.gl, CAMERA, scene, () => buildWarmupSet(kind, stage), { stage, target })
   await handle.done
   return handle
 }
@@ -236,7 +273,7 @@ describe('shader warm-up runner', () => {
     const fake = fakeRenderer()
     const previous = new THREE.WebGLRenderTarget(4, 4)
     fake.gl.setRenderTarget(previous)
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(), buildWarmupSet('part', 'load'), { stage: 'load', target: 'presenter' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => buildWarmupSet('part', 'load'), { stage: 'load', target: 'presenter' })
     // The compile part of compileAsync is synchronous, so the target must be
     // back before the runner even returns.
     expect(fake.compileCalls[0].target).toBeInstanceOf(THREE.WebGLRenderTarget)
@@ -277,7 +314,7 @@ describe('shader warm-up runner', () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
     const scene = warmScene(false)
-    const handle = runWarmup(fake.gl, CAMERA, scene, buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, scene, () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
     expect(fake.compileCalls).toHaveLength(0)
     scene.environment = new THREE.Texture()
     vi.advanceTimersByTime(WARMUP_ENV_POLL_MS)
@@ -289,7 +326,7 @@ describe('shader warm-up runner', () => {
   it('warns once and compiles without a missing environment after the timeout', async () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
     vi.advanceTimersByTime(WARMUP_ENV_TIMEOUT_MS)
     expect(fake.compileCalls).toHaveLength(1)
     expect(console.warn).toHaveBeenCalledTimes(1)
@@ -301,7 +338,7 @@ describe('shader warm-up runner', () => {
     const fake = fakeRenderer()
     const set = buildWarmupSet('assembly', 'load')
     const disposers = set.materials.map(material => vi.spyOn(material, 'dispose'))
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(), set, { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => set, { stage: 'load', target: 'canvas' })
     await handle.done
     for (const dispose of disposers) expect(dispose).not.toHaveBeenCalled()
     handle.dispose()
@@ -320,9 +357,79 @@ describe('shader warm-up runner', () => {
     first.dispose()
   })
 
+  it('does not build a set for a stage it has already warmed', async () => {
+    const fake = fakeRenderer()
+    const scene = warmScene()
+    const build = vi.fn(() => buildWarmupSet('assembly', 'load'))
+    const first = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'canvas' })
+    expect(build).toHaveBeenCalledTimes(1)
+    await first.done
+    const second = runWarmup(fake.gl, CAMERA, scene, build, { stage: 'load', target: 'canvas' })
+    await second.done
+    expect(build).toHaveBeenCalledTimes(1)
+    expect(fake.compileCalls).toHaveLength(1)
+    second.dispose()
+    first.dispose()
+  })
+
+  it('no-ops an empty stage without keeping it registered', async () => {
+    const fake = fakeRenderer()
+    const build = vi.fn(() => buildWarmupSet('assembly', 'sketch'))
+    const first = runWarmup(fake.gl, CAMERA, warmScene(), build, { stage: 'sketch', target: 'canvas' })
+    await first.done
+    expect(fake.compileCalls).toHaveLength(0)
+    expect(build).toHaveBeenCalledTimes(1)
+    // No lasting registration: a later request builds again rather than being
+    // blocked by a stage that never had anything to compile.
+    const second = runWarmup(fake.gl, CAMERA, warmScene(), build, { stage: 'sketch', target: 'canvas' })
+    await second.done
+    expect(build).toHaveBeenCalledTimes(2)
+    first.dispose()
+    second.dispose()
+  })
+
+  it('builds the section set on idle, not in the request', async () => {
+    let idle: (() => void) | null = null
+    vi.stubGlobal('requestIdleCallback', (callback: () => void) => { idle = callback; return 1 })
+    vi.stubGlobal('cancelIdleCallback', () => {})
+    const fake = fakeRenderer()
+    const build = vi.fn(() => buildWarmupSet('part', 'section'))
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), build, { stage: 'section', target: 'presenter' })
+    expect(build).not.toHaveBeenCalled()
+    idle!()
+    await handle.done
+    expect(build).toHaveBeenCalledTimes(1)
+    expect(fake.renderCalls).toHaveLength(1)
+    handle.dispose()
+  })
+
+  it('builds and compiles the AO set on idle', async () => {
+    let idle: (() => void) | null = null
+    vi.stubGlobal('requestIdleCallback', (callback: () => void) => { idle = callback; return 1 })
+    vi.stubGlobal('cancelIdleCallback', () => {})
+    const fake = fakeRenderer()
+    const build = vi.fn(() => buildWarmupSet('part', 'ao'))
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), build, { stage: 'ao', target: 'presenter' })
+    expect(build).not.toHaveBeenCalled()
+    idle!()
+    await handle.done
+    expect(build).toHaveBeenCalledTimes(1)
+    // The AO quad's own program is target-bound.
+    expect(fake.compileCalls.some(call => call.target !== null)).toBe(true)
+    handle.dispose()
+  })
+
   it('resolves without throwing when the renderer has no compileAsync', async () => {
     const fake = fakeRenderer({ compile: 'missing' })
     const handle = await run('load', 'assembly', fake, warmScene(), 'canvas')
+    expect(fake.compileCalls).toHaveLength(0)
+    expect(() => handle.dispose()).not.toThrow()
+  })
+
+  it('resolves without throwing when the manifest builder throws', async () => {
+    const fake = fakeRenderer()
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(), () => { throw new Error('factory failed') }, { stage: 'load', target: 'canvas' })
+    await handle.done
     expect(fake.compileCalls).toHaveLength(0)
     expect(() => handle.dispose()).not.toThrow()
   })
@@ -337,7 +444,7 @@ describe('shader warm-up runner', () => {
   it('cancels a pending environment wait', async () => {
     vi.useFakeTimers()
     const fake = fakeRenderer()
-    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
+    const handle = runWarmup(fake.gl, CAMERA, warmScene(false), () => buildWarmupSet('assembly', 'load'), { stage: 'load', target: 'canvas' })
     handle.dispose()
     vi.advanceTimersByTime(WARMUP_ENV_TIMEOUT_MS * 2)
     expect(fake.compileCalls).toHaveLength(0)
@@ -368,10 +475,13 @@ describe('shader warm-up section draw', () => {
     fake.gl.localClippingEnabled = false
     const handle = await run('section', 'part', fake, warmScene())
     expect(fake.renderCalls).toHaveLength(1)
-    const target = fake.renderCalls[0].target
-    expect(target).toBeInstanceOf(THREE.WebGLRenderTarget)
-    expect(target?.width).toBe(1)
-    expect(target?.height).toBe(1)
+    const call = fake.renderCalls[0]
+    expect(call.target).toBeInstanceOf(THREE.WebGLRenderTarget)
+    expect(call.target?.width).toBe(1)
+    expect(call.target?.height).toBe(1)
+    // The switches must be on DURING the draw, not only restored after it.
+    expect(call.clipping).toBe(true)
+    expect(call.autoClear).toBe(true)
     expect(fake.gl.localClippingEnabled).toBe(false)
     expect(fake.gl.autoClear).toBe(false)
     expect(fake.getTarget()).toBeNull()
@@ -380,12 +490,12 @@ describe('shader warm-up section draw', () => {
 
   it('restores the state when the draw throws', async () => {
     idleImmediately()
-    const fake = fakeRenderer()
+    const fake = fakeRenderer({ throwOnRender: true })
     fake.gl.autoClear = false
     fake.gl.localClippingEnabled = true
-    const broken = fake.gl as unknown as { render: () => void }
-    broken.render = () => { throw new Error('lost context') }
     const handle = await run('section', 'part', fake, warmScene())
+    expect(fake.renderCalls[0].clipping).toBe(true)
+    expect(fake.renderCalls[0].autoClear).toBe(true)
     expect(fake.gl.localClippingEnabled).toBe(true)
     expect(fake.gl.autoClear).toBe(false)
     expect(fake.getTarget()).toBeNull()

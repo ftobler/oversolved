@@ -72,6 +72,18 @@ describe('ViewOptionsButton open and close', () => {
     // Closing the card is not a new intent.
     open()
     expect(requested).toEqual(['section', 'analysis', 'ao'])
+    // Reopening is: the warm-up dedupes a stage it already has.
+    open()
+    expect(requested).toEqual(['section', 'analysis', 'ao', 'section', 'analysis', 'ao'])
+    off()
+  })
+
+  it('does not ask for AO where the card cannot offer it', () => {
+    const requested: string[] = []
+    const off = subscribeWarmupStages(stage => requested.push(stage))
+    render(<ViewOptionsButton allowAmbientOcclusion={false} />)
+    open()
+    expect(requested).toEqual(['section', 'analysis'])
     off()
   })
 
