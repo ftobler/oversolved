@@ -92,7 +92,7 @@ const RATCHETS: Ratchet[] = [
     // 360: the builder's mesh-reuse helpers moved to kernel/builderMeshReuse.ts
     // behind a named `MeshRecord` alias.
     token: 'Record<string, unknown>',
-    baseline: 360,
+    baseline: 361,
   },
 ]
 

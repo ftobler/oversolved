@@ -12,10 +12,11 @@
 // - the same tie rule as trim's new ends (utils/yamlMutations/sketchTrim): a
 //   vertex coincident when the boundary is a cutter's own endpoint, else
 //   point-on-curve;
-// - a driving `length` on the line stated the old size, so it is removed and
-//   named; a coincident on the moved end, a `fixed` there or a driving
-//   dimension to it is the user's statement about where the end is, so the step
-//   is refused by id. A driven dimension only measures and follows;
+// - a driving `length` on the line, or a line `equal_length`, stated the old
+//   size, so it is removed and named; a coincident on the moved end, a `fixed`
+//   there or a driving dimension to it is the user's statement about where the
+//   end is, so the step is refused by id. A driven dimension only measures and
+//   follows;
 // - carrier relations (horizontal, parallel, tangent to a circle, concentric,
 //   radius) stay true when the end slides along the carrier, so they stay;
 // - geometry a group, a projection or a whole-entity fixed owns is refused by
@@ -36,11 +37,13 @@ import {
 import { MutationRefusal, findSketchFeature, localEntityRef, resolveSketch, round, warn } from './helpers'
 import { applyAddConstraint, applyDeleteElements } from './sketch'
 import { cutterTie, entityRefs, ownershipProblem, projectionMemberIds } from './sketchTrim'
+import type { CurveEnd } from '@/wasm-kernel/sketchCuts'
 
 type ExtendFeatureInput = Pick<SketchFeature, 'id' | 'entities' | 'initial' | 'constraints'>
 
-/** Which end of the curve grows. Matches `CurveEnd` in the WASM facade. */
-export type CurveEnd = 'start' | 'end'
+// The wire union is defined once, in the facade; re-exported here for callers
+// that only know the mutation module.
+export type { CurveEnd }
 
 export type ExtendPlan =
   | {
@@ -59,9 +62,17 @@ const DEG = Math.PI / 180
 const mod360 = (deg: number) => ((deg % 360) + 360) % 360
 
 /** Why this kind has no extension, by name. A line and an arc continue along
- *  their own carrier; nothing else does. */
-export function extendKindProblem(kind: string): string | null {
-  if (kind === 'line' || kind === 'arc') return null
+ *  their own carrier; nothing else does. A full-turn arc is a circle in all
+ *  but its entity kind, so it has no ends either. */
+export function extendKindProblem(kind: string, params?: readonly number[]): string | null {
+  if (kind === 'line') return null
+  if (kind === 'arc') {
+    if (params !== undefined && params.length >= 5) {
+      const sweep = arcSweep(params[3], params[4])
+      if (sweep === 0 || sweep >= 360) return 'a full-turn arc has no ends'
+    }
+    return null
+  }
   if (kind === 'circle') return 'a circle has no end to extend'
   if (kind === 'ellipse') return 'an ellipse has no end to extend'
   if (kind === 'spline') return 'a spline cannot be extended: its continuation is not defined by the curve'
@@ -110,26 +121,38 @@ function ellipseDistance(params: readonly number[], p: Point): number | null {
   return at((lo + hi) / 2)
 }
 
-/** The distance from `p` to an entity's geometry, for the on-boundary check.
- *  A boundary can be any other curve, so this covers every kind: an exact foot
+/** The foot of `p` on a boundary: its distance and whether it lies on the
+ *  finite curve rather than on the carrier's extension. A line boundary is its
+ *  segment and an arc boundary its sweep, so a stored point past either holds
+ *  the tie off the visible curve and must be refused. */
+interface BoundaryFoot {
+  distance: number
+  inSpan: boolean
+}
+
+/** The foot of `p` on an entity's geometry, for the on-boundary check. A
+ *  boundary can be any other curve, so this covers every kind: an exact foot
  *  where the entity admits one, an ellipse search and the fit spline's own
  *  closest point otherwise. */
-function distanceTo(
+function boundaryFoot(
   kind: string,
   params: readonly number[],
   p: Point,
   handles?: 'start' | 'end' | 'both',
-): number | null {
+): BoundaryFoot | null {
   if (kind === 'point') {
     const at = entityPointXY('point', params, 'xy')
-    return at === undefined ? null : Math.hypot(at[0] - p[0], at[1] - p[1])
+    return at === undefined ? null : { distance: Math.hypot(at[0] - p[0], at[1] - p[1]), inSpan: true }
   }
   const foot = pointOnEntity(kind, params, p)
-  if (foot !== null) return foot.distance
-  if (kind === 'ellipse') return ellipseDistance(params, p)
+  if (foot !== null) return { distance: foot.distance, inSpan: foot.inSpan }
+  if (kind === 'ellipse') {
+    const distance = ellipseDistance(params, p)
+    return distance === null ? null : { distance, inSpan: true }
+  }
   if (kind === 'fit_spline') {
     try {
-      return fitSplineFromParams(params, handles).closest([p[0], p[1]]).distance
+      return { distance: fitSplineFromParams(params, handles).closest([p[0], p[1]]).distance, inSpan: true }
     } catch {
       return null
     }
@@ -220,7 +243,8 @@ export function planExtendEntity(
   if (end !== 'start' && end !== 'end') {
     return { code: 'invalid', reason: `end must be "start" or "end", got ${JSON.stringify(end)}` }
   }
-  const kindProblem = extendKindProblem(entity.kind)
+  const params = feature.initial?.[entityId] ?? []
+  const kindProblem = extendKindProblem(entity.kind, params)
   if (kindProblem !== null) return { code: 'invalid', reason: kindProblem }
   const constraints = feature.constraints ?? []
   const owned = ownershipProblem(constraints, entityId)
@@ -235,7 +259,7 @@ export function planExtendEntity(
     return { code: 'invalid', reason: `"${entityId}" cannot bound its own extension` }
   }
 
-  const moved = movedParams(entityId, entity.kind as 'line' | 'arc', feature.initial?.[entityId] ?? [], end, to)
+  const moved = movedParams(entityId, entity.kind as 'line' | 'arc', params, end, to)
   if ('reason' in moved) return { code: 'invalid', reason: moved.reason }
 
   // The boundary curve itself, so a stale boundary that names nothing, or a
@@ -250,12 +274,15 @@ export function planExtendEntity(
   // A projection member has no row in `entities`; its geometry is derived by
   // the solve, so there is nothing here to check the point against.
   if (cutter !== undefined) {
-    const distance = distanceTo(cutter.kind, feature.initial?.[by] ?? [], to, cutter.handles)
-    if (distance === null) {
+    const foot = boundaryFoot(cutter.kind, feature.initial?.[by] ?? [], to, cutter.handles)
+    if (foot === null) {
       return { code: 'invalid', reason: `"${by}" has no usable geometry to hold the boundary` }
     }
-    if (distance > PIECE_PICK_TOL) {
-      return { code: 'invalid', reason: `(${fmt(to[0])}, ${fmt(to[1])}) does not lie on "${by}" (${fmt(distance)} away, beyond the pick tolerance ${PIECE_PICK_TOL})` }
+    if (foot.distance > PIECE_PICK_TOL) {
+      return { code: 'invalid', reason: `(${fmt(to[0])}, ${fmt(to[1])}) does not lie on "${by}" (${fmt(foot.distance)} away, beyond the pick tolerance ${PIECE_PICK_TOL})` }
+    }
+    if (!foot.inSpan) {
+      return { code: 'invalid', reason: `(${fmt(to[0])}, ${fmt(to[1])}) lies beyond the end of "${by}"; the boundary is a finite curve` }
     }
   }
 
@@ -282,11 +309,12 @@ export function planExtendEntity(
     return { code: 'invalid', reason: `constraint "${c.id}" names the ${end} of "${entityId}"; remove or re-anchor it first` }
   }
 
-  // A length stated the old span. Keeping it would pull the moved end back, so
+  // A driving length, or a line equal_length, stated the old span. Keeping
+  // either would pull the moved end back (or move the other line instead), so
   // it goes with the extension and the step note names it.
-  const lengthIds = entity.kind === 'line'
+  const consumedIds = entity.kind === 'line'
     ? constraints
-      .filter(c => c.kind === 'length' && c.driven !== true
+      .filter(c => (c.kind === 'length' || c.kind === 'equal_length') && c.driven !== true
         && entityRefs(c, entityId).some(ref => ref.key === ''))
       .map(c => c.id)
     : []
@@ -298,7 +326,7 @@ export function planExtendEntity(
     tie: tie.add,
     // A boundary vertex already pinned onto this carrier would hold the same
     // point twice; the new vertex coincidence replaces it, as trim does.
-    removeConstraintIds: [...lengthIds, ...tie.supersedes],
+    removeConstraintIds: [...consumedIds, ...tie.supersedes],
   }
 }
 

@@ -15,8 +15,8 @@ import type { Tool, ToolContext, ToolHandlers } from '@/registry/toolRegistry'
 import { toolModeHandlers } from '@/tools/toolMode'
 import { entityPointXY } from '@/registry/entityRegistry'
 import { arcSweep, entityPointAt, pointOnEntity } from '@/utils/geometry/sketchPieces'
-import { extendKindProblem, planExtendEntity, type CurveEnd } from '@/utils/yamlMutations/sketchExtend'
-import type { ExtensionHit } from '@/wasm-kernel/sketchCuts'
+import { extendKindProblem, planExtendEntity } from '@/utils/yamlMutations/sketchExtend'
+import type { CurveEnd, ExtensionHit } from '@/wasm-kernel/sketchCuts'
 
 /** The reason the tool gives while the extension query is not installed. */
 export const EXTEND_KERNEL_LOADING = 'geometry kernel still loading'
@@ -124,9 +124,9 @@ export function resolveExtendPreview(input: ExtendHoverInput): ExtendPreview | n
   const entity = (feature.entities ?? []).find(e => e.id === entityId)
   if (entity === undefined) return null
   const base = { featureId: activeFeatureId, entityId, end: 'start' as CurveEnd, to: null, by: null, ghost: [] as Point[] }
-  const kindProblem = extendKindProblem(entity.kind)
-  if (kindProblem !== null) return { ...base, refusal: kindProblem }
   const params = feature.initial?.[entityId] ?? []
+  const kindProblem = extendKindProblem(entity.kind, params)
+  if (kindProblem !== null) return { ...base, refusal: kindProblem }
   const end = extendEndAt(entity.kind, params, input.cursor)
   if (end === null) return { ...base, refusal: `"${entityId}" has no usable geometry to extend` }
   if (!input.available) return { ...base, end, refusal: EXTEND_KERNEL_LOADING }

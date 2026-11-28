@@ -214,6 +214,7 @@ describe('extend_entity refusals', () => {
     ['ellipse', [0, 0, 5, 3, 0], /an ellipse has no end/],
     ['spline', [0, 0, 4, 4, -2, 4, 2, 0], /a spline cannot be extended/],
     ['fit_spline', [0, 0, 5, 5, 10, 0], /a fit spline cannot be extended/],
+    ['arc', [0, 0, 5, 0, 360], /a full-turn arc has no ends/],
     ['point', [0, 0], /a point is not a curve to extend/],
   ] as Array<[string, number[], RegExp]>)('refuses a %s by name', (kind, params, reason) => {
     const doc = sketchDoc([{ id: 'e', kind }], { e: params })
@@ -221,12 +222,21 @@ describe('extend_entity refusals', () => {
     expect('reason' in plan && plan.reason).toMatch(reason)
   })
 
-  it('refuses a stale to: off the carrier, behind the end, or not on by', () => {
-    const doc = walledLineDoc([
-      { id: 'far', kind: 'line' },
-      { id: 'f_far', kind: 'fixed', target: '$far' },
-    ])
-    featureOf(doc).initial!.far = [20, -2, 20, 2]
+  it('refuses a stale to: off the carrier, behind the end, not on by, or beyond a finite boundary', () => {
+    // `rail` is the segment x = 14 above the line, and `arc` is the upper-left
+    // quarter of the circle around (14, 0): both have the carrier point the
+    // extend would land on, but neither has it on its finite span.
+    const doc = sketchDoc(
+      [
+        { id: 'l', kind: 'line' }, { id: 'v', kind: 'line' }, { id: 'o', kind: 'point' },
+        { id: 'rail', kind: 'line' }, { id: 'arc', kind: 'arc' }, { id: 'far', kind: 'line' },
+      ],
+      {
+        l: [0, 0, 10, 0], v: [14, -2, 14, 2], o: [0, 0],
+        rail: [14, 2, 14, 5], arc: [14, 0, 5, 90, 180], far: [20, -2, 20, 2],
+      },
+      [],
+    )
     const f = featureOf(doc)
     const reason = (to: Point, by = 'v') => {
       const plan = planExtendEntity(f, 'l', 'end', to, by)
@@ -235,6 +245,8 @@ describe('extend_entity refusals', () => {
     expect(reason([14, 1])).toMatch(/does not lie on the line/)
     expect(reason([8, 0])).toMatch(/behind the end of "l"/)
     expect(reason([20, 0], 'v')).toMatch(/does not lie on "v"/)
+    expect(reason([14, 0], 'rail')).toMatch(/beyond the end of "rail"/)
+    expect(reason([19, 0], 'arc')).toMatch(/beyond the end of "arc"/)
     expect(reason([14, 0], 'nope')).toMatch(/names "nope", which is no entity/)
     expect(planExtendEntity(f, 'zz', 'end', [14, 0], 'v')).toMatchObject({ code: 'unknown-target' })
   })
@@ -346,6 +358,36 @@ describe.skipIf(!solveBytes || !cutsBytes)('extend_entity against the real solve
     const doc = walledLineDoc()
     expect(solve(doc).status).toBe('fully_constrained')
     applyExtendEntity(doc, 'sk', 'l', 'end', [14, 0], 'v')
+    const out = solve(doc)
+    expect(out.status).toBe('fully_constrained')
+    expect(out.dof).toBe(0)
+    expectGeometry(out.geometry?.l, [0, 0, 14, 0])
+  })
+
+  it('removes a line equal_length so the extended end stays on the wall', () => {
+    // The equal_length is what determines the line's length before the extend;
+    // keeping it would drag the end back to the fixed partner's length.
+    const doc = sketchDoc(
+      [{ id: 'l', kind: 'line' }, { id: 'm', kind: 'line' }, { id: 'v', kind: 'line' }, { id: 'o', kind: 'point' }],
+      { l: [0, 0, 10, 0], m: [0, 5, 10, 5], v: [14, -2, 14, 2], o: [0, 0] },
+      [
+        { id: 'fo', kind: 'fixed', target: '$o' },
+        { id: 'k_o', kind: 'coincident', a: '$lstart', b: '$o' },
+        { id: 'h_l', kind: 'horizontal', target: '$l' },
+        { id: 'f_m', kind: 'fixed', target: '$m' },
+        { id: 'f_v', kind: 'fixed', target: '$v' },
+        { id: 'eq', kind: 'equal_length', a: '$l', b: '$m' },
+      ],
+    )
+    expect(solve(doc).status).toBe('fully_constrained')
+    const before = copy(doc)
+    applyExtendEntity(doc, 'sk', 'l', 'end', [14, 0], 'v')
+    expect(byId(doc, 'eq')).toBeUndefined()
+    expect(extendStepNote(
+      { type: 'extend_entity', featureId: 'sk', entityId: 'l', end: 'end', to: [14, 0], by: 'v' },
+      before,
+      doc,
+    )).toBe('extend removed 1 constraint: eq.')
     const out = solve(doc)
     expect(out.status).toBe('fully_constrained')
     expect(out.dof).toBe(0)

@@ -6,8 +6,24 @@ import { DashedLine } from '@/components/Geometry3D/dimensions/primitives'
 import { COLOR_ERROR, COLOR_HOVER } from '@/components/Geometry3D/constants'
 import type { Sketch, SketchFeature } from '@/types/cad'
 import { initSketchSolver } from '@/kernel/features/sketch'
-import { extensionHit, sketchCutsAvailable, type CurveEnd } from '@/wasm-kernel/sketchCuts'
+import { extensionHit, sketchCutsAvailable, type CurveEnd, type ExtensionHit } from '@/wasm-kernel/sketchCuts'
 import { resolveExtendPreview, type ExtendPreview as ExtendPreviewState } from '@/tools/ExtendTool'
+
+// The hits per entity end of one solved sketch. A solve produces a new object,
+// so the cache follows it out without an explicit invalidation, and the hover
+// moving along one curve never re-runs the query.
+const HITS_CACHE = new WeakMap<Sketch, Map<string, ExtensionHit | null>>()
+
+function cachedHit(solved: Sketch, entityId: string, end: CurveEnd): ExtensionHit | null {
+  let perSketch = HITS_CACHE.get(solved)
+  if (perSketch === undefined) {
+    perSketch = new Map()
+    HITS_CACHE.set(solved, perSketch)
+  }
+  const key = `${entityId}:${end}`
+  if (!perSketch.has(key)) perSketch.set(key, extensionHit(solved, entityId, end))
+  return perSketch.get(key) ?? null
+}
 
 function samePreview(a: ExtendPreviewState | null, b: ExtendPreviewState | null): boolean {
   if (a === null || b === null) return a === b
@@ -22,7 +38,7 @@ function samePreview(a: ExtendPreviewState | null, b: ExtendPreviewState | null)
  *  refused query (a stale package, a trap) must not take the canvas down. */
 function hitOrReason(solved: Sketch, entityId: string, end: CurveEnd) {
   try {
-    return extensionHit(solved, entityId, end)
+    return cachedHit(solved, entityId, end)
   } catch (e) {
     return { reason: `the extension query failed: ${e instanceof Error ? e.message : String(e)}` }
   }

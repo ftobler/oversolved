@@ -1159,11 +1159,11 @@ banner on stdout, so a client config must use the direct node invocation.
   carrier to the first boundary; a step may send `end: "start" | "end"` and
   the drive runs the extension query on the settled sketch and stores the
   explicit `to`/`by` boundary, so a journal never needs WASM; the moved end
-  gets a coincident to its boundary, a driving `length` on the line is removed
-  and the step note names every constraint the step removed; a coincident on
-  the moved end, a `fixed` there, a driving dimension to it, a group, a
-  projection or a whole-entity fixed is refused by id, and a circle, ellipse,
-  spline, fit spline or point by name;
+  gets a coincident to its boundary, a driving `length` or a line
+  `equal_length` is removed and the step note names every constraint the step
+  removed; a coincident on the moved end, a `fixed` there, a driving dimension
+  to it, a group, a projection or a whole-entity fixed is refused by id, and a
+  circle, ellipse, spline, fit spline, full-turn arc or point by name;
   `apply_offset` takes `sourceIds` and a signed `distance` and clones each
   source; a connected chain (coincident or coordinate-joined) is refitted corner
   to corner, every rebuilt joint carrying a coincident on the two copy vertices,

@@ -68,7 +68,7 @@ export function expandExtendSugar(
   if (entity === undefined) {
     return fail(`entity "${step.entityId}" names no entity in sketch "${feature.id}"`, 'unknown-target')
   }
-  const kindProblem = extendKindProblem(entity.kind)
+  const kindProblem = extendKindProblem(entity.kind, feature.initial?.[entity.id] ?? [])
   if (kindProblem !== null) return fail(kindProblem)
   if (!sketchCutsAvailable()) {
     return {

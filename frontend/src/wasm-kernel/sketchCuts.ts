@@ -101,28 +101,41 @@ interface WireCut {
   by: string | null
 }
 
-/** Every cut on `entityId` in the solved `sketch`, sorted along it. Throws
- *  when the query is not installed, on a stale js/wasm pairing, or for an id
- *  the sketch does not hold. */
-export function entityCuts(sketch: Sketch, entityId: string): EntityCut[] {
+/** The wire curve list for a solved sketch: every entity but the origin, in
+ *  map order. */
+function wireCurves(sketch: Sketch): Array<[string, WireCurve]> {
+  return Object.entries(sketch)
+    .filter(([id]) => id !== ORIGIN_ID)
+    .map(([id, entity]) => [id, cutCurveOf(entity)])
+}
+
+/** Encode a payload, run the installed query, and check the reply version.
+ *  One path for both queries, so a stale pairing fails the same way. */
+function query<T extends { version: number }>(sketch: Sketch, payload: Record<string, unknown>): T {
   if (installed === null) {
     throw new Error('sketch cuts: Rust core not initialised (run `just wasm`)')
   }
-  if (!(entityId in sketch) || entityId === ORIGIN_ID) {
-    throw new Error(`sketch cuts: no entity '${entityId}' in the sketch`)
+  const target = payload.target
+  if (typeof target !== 'string' || !(target in sketch) || target === ORIGIN_ID) {
+    throw new Error(`sketch cuts: no entity '${String(target)}' in the sketch`)
   }
-  const curves = Object.entries(sketch)
-    .filter(([id]) => id !== ORIGIN_ID)
-    .map(([id, entity]) => [id, cutCurveOf(entity)])
-  const payload = { version: SKETCH_CUTS_VERSION, target: entityId, curves }
+  const request = { version: SKETCH_CUTS_VERSION, curves: wireCurves(sketch), ...payload }
   const reply = JSON.parse(
-    new TextDecoder().decode(installed(new TextEncoder().encode(JSON.stringify(payload)))),
-  ) as { version: number; cuts: WireCut[] }
+    new TextDecoder().decode(installed(new TextEncoder().encode(JSON.stringify(request)))),
+  ) as T
   if (reply.version !== SKETCH_CUTS_VERSION) {
     throw new Error(
       `sketch cuts: reply version ${reply.version}, expected ${SKETCH_CUTS_VERSION} (run \`just wasm\`)`,
     )
   }
+  return reply
+}
+
+/** Every cut on `entityId` in the solved `sketch`, sorted along it. Throws
+ *  when the query is not installed, on a stale js/wasm pairing, or for an id
+ *  the sketch does not hold. */
+export function entityCuts(sketch: Sketch, entityId: string): EntityCut[] {
+  const reply = query<{ version: number; cuts: WireCut[] }>(sketch, { target: entityId })
   return reply.cuts.map(c => ({ param: c.param, at: [c.x, c.y], by: c.by }))
 }
 
@@ -151,23 +164,6 @@ interface WireHit {
  *  query is not installed, on a stale js/wasm pairing, or for an id the sketch
  *  does not hold. */
 export function extensionHit(sketch: Sketch, entityId: string, end: CurveEnd): ExtensionHit | null {
-  if (installed === null) {
-    throw new Error('sketch cuts: Rust core not initialised (run `just wasm`)')
-  }
-  if (!(entityId in sketch) || entityId === ORIGIN_ID) {
-    throw new Error(`sketch cuts: no entity '${entityId}' in the sketch`)
-  }
-  const curves = Object.entries(sketch)
-    .filter(([id]) => id !== ORIGIN_ID)
-    .map(([id, entity]) => [id, cutCurveOf(entity)])
-  const payload = { version: SKETCH_CUTS_VERSION, op: 'extend', target: entityId, end, curves }
-  const reply = JSON.parse(
-    new TextDecoder().decode(installed(new TextEncoder().encode(JSON.stringify(payload)))),
-  ) as { version: number; hit: WireHit | null }
-  if (reply.version !== SKETCH_CUTS_VERSION) {
-    throw new Error(
-      `sketch cuts: reply version ${reply.version}, expected ${SKETCH_CUTS_VERSION} (run \`just wasm\`)`,
-    )
-  }
+  const reply = query<{ version: number; hit: WireHit | null }>(sketch, { op: 'extend', target: entityId, end })
   return reply.hit === null ? null : { at: [reply.hit.x, reply.hit.y], by: reply.hit.by, param: reply.hit.param }
 }

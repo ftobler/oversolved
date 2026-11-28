@@ -853,10 +853,10 @@ const EXTEND_ENTITY_NOTE =
   '(construction and projected geometry included) and points lying on the continuation; a line ray never wraps, ' +
   'and an arc grows CCW from `end` (or CW from `start`) only up to its own other end. The moved end gets a ' +
   'coincident to its boundary (vertex to vertex at a boundary endpoint, else point on curve). A driving `length` ' +
-  'on the line is removed and named in the step note; carrier relations (horizontal, parallel, tangent, ' +
-  'concentric, radius) stay. Refused by id: a coincident on the moved end, a `fixed` there, a driving dimension ' +
-  'to it, a group, a projection or a whole-entity fixed. Refused by name: a circle, an ellipse, a spline, a fit ' +
-  'spline and a point. ' +
+  'or a line `equal_length` is removed and named in the step note; carrier relations (horizontal, parallel, ' +
+  'tangent, concentric, radius) stay. Refused by id: a coincident on the moved end, a `fixed` there, a driving ' +
+  'dimension to it, a group, a projection or a whole-entity fixed. Refused by name: a circle, an ellipse, a ' +
+  'spline, a fit spline, a full-turn arc and a point. ' +
   'A stored `to` that no longer lies on the continuation, behind the end, or on `by` is refused.'
 
 // The fillet's authored-arc contract is what an author cannot infer from the
