@@ -190,9 +190,9 @@ describe('captureThumbnail', () => {
   })
 
   it('returns null for a frame with no drawn pixels, so an empty view cannot replace a thumbnail', async () => {
-    // The viewport clears to alpha 0 and shows its CSS background through the
-    // canvas, so "nothing rendered" is a fully transparent image. That is a
-    // miss: storing it would swap a real thumbnail for a blank tile.
+    // The capture draw clears to alpha 0 (the on-screen frame is opaque), so
+    // "nothing rendered" is a fully transparent image. That is a miss: storing
+    // it would swap a real thumbnail for a blank tile.
     stubImage(320, 200)
     const { canvas } = stubCanvas(0)
     const { gl } = makeFakeGl()

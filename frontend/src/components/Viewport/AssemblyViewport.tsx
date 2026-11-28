@@ -22,6 +22,7 @@ import type { GizmoRequest, Hit, Pv } from '@/components/misc/CubeGizmo.utils'
 import SceneController from '@/components/Viewport/SceneController'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
+import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
 import { fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
@@ -98,7 +99,7 @@ const EMPTY_ENTITIES: ReadonlySet<string> = new Set()
 // accessor reads either one.
 const pointerOf = (e: { pointerId: number; button: number }): PointerRef => ({ id: e.pointerId, button: e.button })
 
-const CANVAS_STYLE = { width: '100%', height: '100%', background: '#0b0b0b' }
+const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKGROUND_CSS }
 // `alpha` is stated rather than inherited, for the same reason as the part
 // viewport: the thumbnail's empty-frame check depends on a transparent clear.
 // The stencil is for the section cap (this canvas renders directly, so the

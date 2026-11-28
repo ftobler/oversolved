@@ -4,6 +4,7 @@ import { AoPass } from '@/components/Viewport/aoPass'
 import {
   AO_OCCLUDER_LAYER, aoFallbackTexture, aoRadiusFor, aoUniforms, isAoCapturing,
 } from '@/components/Viewport/ambientOcclusion'
+import { backgroundLinearForExposure } from '@/components/Viewport/viewportColor'
 import { useSectionStore } from '@/stores/sectionStore'
 
 // Multisampling the part viewport ourselves instead of asking the browser for an
@@ -17,14 +18,19 @@ import { useSectionStore } from '@/stores/sectionStore'
 export const PRESENT_SAMPLES = 4
 
 // OutputPass's own shader tone-maps and encodes the texel as it finds it. The
-// target is cleared transparent and the canvas shows the CSS background
-// through, so a partly covered pixel (a line's antialiased fringe, a
-// translucent plane over empty space) holds premultiplied colour c*a. Encoding
-// that gives OETF(ACES(c*a)), brighter than the OETF(ACES(c))*a a premultiplied
-// canvas expects, which reads as a bright fringe on exactly the fine lines this
-// path exists for. So: divide the coverage out, tone-map and encode the colour,
-// multiply it back in. The tone-mapping chain mirrors OutputShader's, whose
-// defines OutputPass keeps setting from the renderer.
+// beauty target is cleared opaque to the viewport's own background colour
+// (viewportColor.ts), so an on-screen pixel is one opaque layer and the divide
+// below is a no-op; the thumbnail capture still clears transparent, and that is
+// the one case left where a pixel holds premultiplied colour over nothing.
+//
+// The divide exists because encoding premultiplied linear colour is not the
+// same as premultiplying encoded colour: OETF(ACES(c*a)) is brighter than
+// OETF(ACES(c))*a, which reads as a bright fringe on the fine lines this path
+// exists for. So: divide the coverage out, tone-map and encode the colour,
+// multiply it back in. With a pixel of one opaque layer it changes nothing;
+// with the capture's transparent clear it keeps the single-layer case exact.
+// The tone-mapping chain mirrors OutputShader's, whose defines OutputPass keeps
+// setting from the renderer.
 export const PREMULTIPLIED_OUTPUT_FRAGMENT = `
   precision highp float;
 
@@ -87,6 +93,9 @@ export class MsaaPresenter {
   // once per frame and the mask would have to be re-applied anyway.
   private readonly prepassCamera = new THREE.OrthographicCamera()
   private readonly clearColor = new THREE.Color()
+  // The opaque beauty clear, built in linear working space. A hex would be
+  // sRGB-converted by three and stop being the inverse of the output transform.
+  private readonly background = new THREE.Color()
   // Public so the render harness can see the AO resources exist, are reused
   // and are freed; the presenter itself is the only other owner.
   aoPass: AoPass | null = null
@@ -140,8 +149,30 @@ export class MsaaPresenter {
       if (!this.aoEnabled) this.releaseAoPass()
     }
 
+    // Every resolved pixel must be one opaque layer: the MSAA resolve happens
+    // before the output shader, so a line sample averaged with fill samples over
+    // a transparent clear leaves a coverage mix whose unpremultiplied colour is
+    // pulled towards the fill. Tone-mapping that mix overshoots both neighbours,
+    // which is the whitish fringe a line showed inside a 0.10 fill. An opaque
+    // clear removes the mix: the samples are all alpha 1 and average as colours.
+    //
+    // A thumbnail capture keeps the transparent clear because captureThumbnail
+    // reads alpha 0 to tell an empty frame from a real one, and the workspace
+    // tile paints its own background behind the PNG. The quarter-size capture
+    // can still fringe; it is an accepted limitation in the backlog.
+    gl.getClearColor(this.clearColor)
+    const previousClearAlpha = gl.getClearAlpha()
+    if (capturing) {
+      gl.setClearColor(0x000000, 0)
+    } else {
+      const linear = backgroundLinearForExposure(gl.toneMappingExposure)
+      this.background.setRGB(linear, linear, linear, THREE.LinearSRGBColorSpace)
+      gl.setClearColor(this.background, 1)
+    }
+
     gl.setRenderTarget(target)
     gl.render(scene, camera)
+    gl.setClearColor(this.clearColor, previousClearAlpha)
     // renderToScreen ignores the write buffer (and the delta/mask arguments);
     // the target only fills the slot the Pass signature types as required.
     this.output.render(gl, target, target, 0, false)

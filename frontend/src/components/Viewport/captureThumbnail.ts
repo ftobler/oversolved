@@ -91,12 +91,13 @@ export async function captureThumbnail(
   if (!ctx) return null
 
   ctx.drawImage(img, 0, 0, newWidth, newHeight)
-  // A frame with no geometry at all renders as a fully transparent canvas (the
-  // viewport clears to alpha 0 and shows its CSS background through it; both
-  // Canvases keep `alpha` on). Storing that would replace a real thumbnail with
-  // an empty tile, so an empty frame is a miss: the caller keeps whatever
-  // preview it already had. A context lost between draw and read has no usable
-  // pixels either, so the same miss is the right answer.
+  // A capture frame with no geometry at all renders as a fully transparent
+  // canvas: the presenter keeps the target's transparent clear while capturing
+  // (its on-screen frames are opaque), and both Canvases keep `alpha` on. Storing
+  // that would replace a real thumbnail with an empty tile, so an empty frame is
+  // a miss: the caller keeps whatever preview it already had. A context lost
+  // between draw and read has no usable pixels either, so the same miss is the
+  // right answer.
   let pixels: Uint8ClampedArray
   try {
     pixels = ctx.getImageData(0, 0, newWidth, newHeight).data
