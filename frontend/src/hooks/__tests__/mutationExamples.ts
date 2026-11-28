@@ -70,10 +70,22 @@ const circleDoc = (): PartDoc => makeDoc(makeSketch('sk1', {
   constraints: [],
 }))
 
-const extrudeDoc = (): PartDoc => makeDoc({
-  id: 'ex1', kind: 'extrude', label: 'Ext',
-  extrude: { sketch: ['@sk1', '@sk2'], distance: 10, direction: 'normal' },
-})
+// The extrude carries its own closed profile under an id no earlier example
+// claims: the fuzz union merges first-id-wins, so `sk1` there is the open
+// two-line sketch and the profile has to be somewhere the merge cannot shadow
+// it. `operation: 'new'` starts a body; the omitted default `add` would need an
+// existing part to extend.
+const extrudeDoc = (): PartDoc => makeDoc(
+  makeSketch('exsk1', {
+    entities: [{ id: 'excirc1', kind: 'circle' }],
+    initial: { excirc1: [5, 5, 3] },
+    constraints: [],
+  }),
+  {
+    id: 'ex1', kind: 'extrude', label: 'Ext',
+    extrude: { sketch: ['@exsk1'], distance: 10, direction: 'normal', operation: 'new' },
+  },
+)
 
 const revolveDoc = (): PartDoc => makeDoc({
   id: 'rv1', kind: 'revolve', label: 'Rev',
