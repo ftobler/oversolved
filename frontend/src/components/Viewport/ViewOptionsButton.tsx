@@ -26,6 +26,7 @@ import {
   useViewOptionsStore,
 } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
+import { requestWarmupStage } from '@/components/Viewport/warmupIntent'
 import { useNotifySafe } from '@/contexts/ToastContext'
 import type { CurvatureKind } from '@/adapters/preferences'
 import { MAX_ZEBRA_STRIPES, MIN_ZEBRA_STRIPES } from '@/adapters/preferences'
@@ -131,6 +132,31 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const setOrbitAroundCursor = useViewOptionsStore(s => s.setOrbitAroundCursor)
   const setSectionEnabled = useSectionStore(s => s.setEnabled)
 
+  // A functional updater, not a closure over `open`: two clicks batched into one
+  // render must net the real toggle, not both read the same stale value.
+  const toggleOpen = useCallback(() => {
+    setOpen(previous => !previous)
+  }, [])
+
+  // The section, zebra/curvature and AO programs are only worth compiling once
+  // the user is heading for them, and opening this card is the cheap intent
+  // signal every one of those entries sits behind. The ref keeps the request
+  // out of the updater (it must stay pure) and out of a second StrictMode
+  // effect pass.
+  const warmupRequestedRef = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      warmupRequestedRef.current = false
+      return
+    }
+    if (warmupRequestedRef.current) return
+    warmupRequestedRef.current = true
+    requestWarmupStage('section')
+    requestWarmupStage('analysis')
+    // The assembly card disables the AO row, so it has no AO program to warm.
+    if (allowAmbientOcclusion) requestWarmupStage('ao')
+  }, [open, allowAmbientOcclusion])
+
   // Escape and an outside pointer both close. A second eye click goes through
   // the button's own toggle; a row click deliberately does not close, so a
   // user can flip several options while watching the model.
@@ -196,7 +222,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
         aria-haspopup="menu"
         aria-expanded={open}
         title="View options"
-        onClick={() => setOpen(v => !v)}
+        onClick={toggleOpen}
       >
         <img src={iconEyeIcon} alt="" />
       </button>

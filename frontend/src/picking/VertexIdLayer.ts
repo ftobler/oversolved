@@ -138,7 +138,7 @@ export const CUBE_VERT_SHADER = `
   }
 `
 
-function buildVertexIdMaterial(cubePixels?: number, depthBias?: number): THREE.ShaderMaterial {
+export function buildVertexIdMaterial(cubePixels?: number, depthBias?: number): THREE.ShaderMaterial {
   if (cubePixels === undefined) {
     return new THREE.ShaderMaterial({
       vertexShader: VERT_SHADER,

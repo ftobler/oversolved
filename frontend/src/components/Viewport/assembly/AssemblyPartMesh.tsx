@@ -19,11 +19,10 @@ import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import {
   COLOR_PART_EDGE,
   COLOR_PART_EDGE_SEL,
-  DEFAULT_PART_ROUGHNESS,
   RENDER_ORDER_DEFAULT,
   partSurfaceLook,
 } from '@/components/Geometry3D/constants'
-import { ENV_MAP_INTENSITY } from '@/components/Viewport/EnvLight'
+import { assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
 import type { EdgeCurve } from '@/kernel/partBundle'
 import { buildCurveSegments } from '@/utils/edgeSampling'
 import type { Vec3 } from '@/utils/transform3d'
@@ -84,7 +83,8 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const sectionActive = useSectionActive()
   // The part's own body colour (its part document, or its STEP file), picked
   // by the same rule the part editor uses: the selection colour wins over it.
-  const faceColor = partSurfaceLook({ selected, color: item.color }).color
+  const surface = partSurfaceLook({ selected, color: item.color })
+  const faceColor = surface.color
   usePartAnalysisMaterial(materialRef, {
     mode: analysisMode,
     mixVertexColor: false,
@@ -118,16 +118,8 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
         >
           <meshStandardMaterial
             ref={materialRef}
+            {...assemblyPartMaterialProps(surface)}
             name={analysisMaterialName(analysisMode)}
-            color={faceColor}
-            roughness={DEFAULT_PART_ROUGHNESS}
-            metalness={0}
-            envMapIntensity={ENV_MAP_INTENSITY}
-            // Push the surface back so an edge lying exactly on it draws crisp
-            // instead of z-fighting, as Part3D does in the part editor.
-            polygonOffset
-            polygonOffsetFactor={1}
-            polygonOffsetUnits={1}
             // The raycaster obeys the material side too. With a section on, the
             // visible kept surface can be the body's back face, so a plain
             // FrontSide material would make the part ungrabbable through the

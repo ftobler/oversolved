@@ -81,7 +81,7 @@ export const EDGE_ID_FRAG_SHADER = `
   }
 `
 
-function buildEdgeIdMaterial(opts?: { depthBias?: number; depthTest?: boolean; depthWrite?: boolean }): THREE.ShaderMaterial {
+export function buildEdgeIdMaterial(opts?: { depthBias?: number; depthTest?: boolean; depthWrite?: boolean }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: VERT_SHADER,
     fragmentShader: EDGE_ID_FRAG_SHADER,
@@ -96,7 +96,7 @@ function buildEdgeIdMaterial(opts?: { depthBias?: number; depthTest?: boolean; d
   })
 }
 
-function buildXrayMaterialFrom(base: THREE.ShaderMaterial): THREE.ShaderMaterial {
+export function buildXrayMaterialFrom(base: THREE.ShaderMaterial): THREE.ShaderMaterial {
   const m = base.clone()
   m.depthTest = false
   m.uniforms = base.uniforms

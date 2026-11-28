@@ -23,6 +23,7 @@ import SceneController from '@/components/Viewport/SceneController'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
+import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
 import { fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
@@ -853,6 +854,13 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
         <Suspense fallback={null}>
           <Environment files={`${import.meta.env.BASE_URL}env.hdr`} background={false} environmentIntensity={ENV_INTENSITY} />
+          <ShaderWarmup
+            kind="assembly"
+            glRef={glRef}
+            sceneRef={sceneRef}
+            cameraRef={cameraRef}
+            ready={sceneTick}
+          />
         </Suspense>
         <EnvLight />
 

@@ -67,7 +67,7 @@ const FRAG_SHADER = `
   }
 `
 
-function buildFaceIdMaterial(): THREE.ShaderMaterial {
+export function buildFaceIdMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: VERT_SHADER,
     fragmentShader: FRAG_SHADER,
