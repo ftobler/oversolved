@@ -12,8 +12,10 @@
 //                (captureGrabPoint), so the objective is stable as the part moves
 //   - objective: a synthetic soft mate that pulls the grab point to the cursor
 //                (dragTargetMate) -- a Spherical (point coincidence) mate, whose
-//                rotation damping makes a FREE body translate to reach the target
-//                and only a rotation-constrained one turn (the crank/piston split)
+//                rotation price (the solver's seed anchor weighs a spin by the
+//                lever the grab point swings) makes a FREE body translate to
+//                reach the target and only a rotation-constrained one turn (the
+//                crank/piston split)
 //   - solve:     solveDragPose, which appends the objective and runs solveAssembly
 //
 // Nothing three.js or React reaches here; everything is plain vectors and specs.
@@ -89,10 +91,11 @@ function pointAnchor(point: Vec3): Anchor {
  * fixed world target the grab point is pulled onto.
  *
  * Spherical is deliberate over a positional pin on the whole part. It constrains
- * a single point, so translation-priority falls out of the solver's rotation
- * damping: a free body reaches the target by sliding (little rotation), while a
- * body whose translation is spent (revolute/pinned) can only turn to close the
- * gap, which reads as the drag applying a moment.
+ * a single point, so translation-priority falls out of the solver's seed anchor:
+ * a free body reaches the target by sliding (the anchor prices a spin by the
+ * lever the grab point swings, so a large lever no longer turns the part),
+ * while a body whose translation is spent (revolute/pinned) can only turn to
+ * close the gap, which reads as the drag applying a moment.
  */
 export function dragTargetMate(drag: DragObjective): MateSpec {
   return {

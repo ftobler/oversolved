@@ -1,8 +1,15 @@
-//! Dropped-mate bookkeeping, rotation damping and the authored-roll guards.
+//! Dropped-mate bookkeeping, the seed anchor's slide-over-spin price and the
+//! authored-roll guards.
 
 use super::common::*;
 use crate::mate::*;
+use crate::mate_residuals::math;
 use crate::mate_residuals::*;
+
+/// The frontend's drag row scale (`DRAG_WEIGHT` in assemblyDrag.ts), kept in
+/// step here because the rim-drag test is what proves the solver still lets the
+/// objective win over the seed anchor.
+const DRAG_WEIGHT: f64 = 1e-3;
 
 #[test]
 fn sliding_rotating_pulls_anchor_onto_axis_of_offset_bodies() {
@@ -654,7 +661,7 @@ fn reduced_damp_scale_keeps_the_rotation_ratio_at_any_curvature() {
 fn free_body_reaches_point_more_by_translating_than_rotating() {
     // A single spherical coincidence a free body could satisfy by either
     // translating or turning 90 deg (its anchor is offset from its origin).
-    // The rotation damping tips LM toward the slide: it ends far closer to the
+    // The seed anchor tips LM toward the slide: it ends far closer to the
     // pure-translation solution (q ~ identity) than to the 90 deg turn
     // (qz ~ -0.707), while still meeting the coincidence exactly.
     let input = MateInput {
@@ -676,7 +683,7 @@ fn free_body_reaches_point_more_by_translating_than_rotating() {
     };
     let out = solve_mate(&input);
     // A pure 90 deg turn would read qw = 0.707, qz = -0.707, tx = 0.
-    // With stronger rotation damping the solve stays close to the
+    // With the lever-priced anchor the solve stays close to the
     // pure-translation solution, carrying the required coincidence nearly
     // entirely through tx/ty.
     assert!(
@@ -1086,4 +1093,218 @@ fn solve_mate_refuses_an_assembly_past_the_dense_budget_without_allocating() {
     // The same assembly at the real budget still solves normally.
     let out = solve_mate(&input);
     assert!(out.diagnostics.residual_norm.is_finite());
+}
+
+/// A free body whose single spherical anchor sits `lever` from its origin, with
+/// a world target `gap` along X from that anchor. The solve can close the gap
+/// either by sliding `gap` or by swinging the lever, so the anchor alone decides
+/// how the motion splits. `lever` is the knob.
+fn long_lever_input(lever: f64, gap: f64) -> MateInput {
+    MateInput {
+        bodies: (0..2).map(|_| RigidBody).collect(),
+        params_initial: vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, // body 0 grounded at the origin
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, // body 1 free, seed identity
+        ],
+        fixed_mask: vec![0b0000_0001],
+        mates: vec![mate(
+            MateKind::Spherical,
+            mate_ref(0, gap, lever, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+            mate_ref(1, 0.0, lever, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+            false,
+            0.0,
+            1.0,
+            0.0,
+        )],
+    }
+}
+
+#[test]
+fn free_body_translates_at_long_lever() {
+    // A 100-unit lever and a 3-unit gap. Before the anchor was priced per unit
+    // of anchor motion it swung 95% of this gap round the part origin, which is
+    // the "the part has mass" drag: the same 3-unit correction turned the part
+    // because its grab point was far from its origin.
+    let out = solve_mate(&long_lever_input(100.0, 3.0));
+    assert!(
+        out.params_solved[13] > 0.9999,
+        "qw={} (the solve turned instead of sliding)",
+        out.params_solved[13]
+    );
+    assert!(
+        out.params_solved[7] > 2.95,
+        "tx={} (the slide did not carry the gap)",
+        out.params_solved[7]
+    );
+    assert!(
+        out.diagnostics.residual_norm < 1e-6,
+        "rn={}",
+        out.diagnostics.residual_norm
+    );
+}
+
+#[test]
+fn free_body_translation_share_is_lever_independent() {
+    // The share of the gap closed by sliding, at levers spanning three orders.
+    // The anchor's rotation price carries the body's lever squared, so only the
+    // ROT_DAMP_SCALE ratio survives and the share is flat: measured 2.994 of
+    // every 3 at each lever, the 0.2% the anchor is meant to keep.
+    let share = |lever: f64| solve_mate(&long_lever_input(lever, 3.0)).params_solved[7] / 3.0;
+    let base = share(3.0);
+    for lever in [1.0, 3.0, 30.0, 300.0, 3000.0] {
+        let got = share(lever);
+        assert!(
+            (got - base).abs() < 0.01,
+            "lever {lever}: translation share {got} vs {base} at lever 3"
+        );
+    }
+}
+
+#[test]
+fn revolute_rim_drag_still_turns_at_long_lever() {
+    // The crank promise the lever-scaled anchor must not break: a hinge pins
+    // the hub at the origin, so translation is spent; a rim point 100 from the
+    // hub dragged tangentially can only reach the cursor by rolling. The drag
+    // objective is authored at the frontend's weight, and the anchor's new
+    // rotation price must still lose to it.
+    let target = [
+        100.0 * std::f64::consts::FRAC_1_SQRT_2,
+        100.0 * std::f64::consts::FRAC_1_SQRT_2,
+        0.0,
+    ];
+    let input = MateInput {
+        bodies: (0..2).map(|_| RigidBody).collect(),
+        params_initial: vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, // hub, grounded
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, // wheel, free
+        ],
+        fixed_mask: vec![0b0000_0001],
+        mates: vec![
+            mate(
+                MateKind::Rotating,
+                mate_ref(0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Cylinder),
+                mate_ref(1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Cylinder),
+                false,
+                0.0,
+                1.0,
+                0.0,
+            ),
+            mate_weighted(
+                MateKind::Spherical,
+                mate_ref(
+                    0,
+                    target[0],
+                    target[1],
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    AnchorKind::Point,
+                ),
+                mate_ref(1, 100.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+                false,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                DRAG_WEIGHT,
+            ),
+        ],
+    };
+    let out = solve_mate(&input);
+    let q = &out.params_solved[10..14];
+    let rim = math::rotate_vec(q[0], q[1], q[2], q[3], &[100.0, 0.0, 0.0]);
+    for k in 0..3 {
+        assert!(
+            (rim[k] - target[k]).abs() < 1e-3,
+            "rim axis {k}: {} vs target {}",
+            rim[k],
+            target[k]
+        );
+        assert!(
+            out.params_solved[7 + k].abs() < 1e-3,
+            "hub axis {k} left the origin: {}",
+            out.params_solved[7 + k]
+        );
+    }
+}
+
+#[test]
+fn reduced_anchor_scale_prices_rotation_by_the_lever_squared() {
+    // Body 0 grounded, body 1 free. Body 1's real mate anchor sits 1 from its
+    // origin, but the inline drag anchor (a second, soft mate ref) sits 100
+    // out on +Y, so that is the lever the anchor prices: a grab point far from
+    // the origin is exactly the lever a drag applies.
+    let input = MateInput {
+        bodies: (0..2).map(|_| RigidBody).collect(),
+        params_initial: vec![0.0; 14],
+        fixed_mask: vec![0b0000_0001],
+        mates: vec![
+            mate(
+                MateKind::Spherical,
+                mate_ref(0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+                mate_ref(1, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+                false,
+                0.0,
+                1.0,
+                0.0,
+            ),
+            mate_weighted(
+                MateKind::Spherical,
+                mate_ref(0, 5.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+                mate_ref(1, 0.0, 100.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+                false,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                DRAG_WEIGHT,
+            ),
+        ],
+    };
+    let p = MateProblem::new(&input);
+    let damp = p.reduced_damp_scale();
+    let anchor = p.reduced_anchor_scale();
+    assert_eq!(anchor.len(), damp.len());
+    for i in 0..3 {
+        assert_eq!(
+            anchor[i].to_bits(),
+            damp[i].to_bits(),
+            "translation entry {i} must keep the damping price"
+        );
+    }
+    // X, Y and Z rotations all swing the anchor at radius 100, so each carries
+    // 100^2. (The price is isotropic on purpose: a per-component lever makes
+    // the anchor anisotropic and lets a free spin trade against the tilts, see
+    // `anchor_scale_from`.)
+    for i in 3..6 {
+        let ratio = anchor[i] / damp[i];
+        assert!(
+            (ratio - 10_000.0).abs() < 1e-9 * 10_000.0,
+            "rotation entry {i} priced by {ratio}, want the lever squared"
+        );
+    }
+
+    // An anchor under one unit from the origin floors the lever at 1, the same
+    // floor `geometry_scale` uses, so rotation keeps the plain damping ratio.
+    let short = MateInput {
+        bodies: (0..2).map(|_| RigidBody).collect(),
+        params_initial: vec![0.0; 14],
+        fixed_mask: vec![0b0000_0001],
+        mates: vec![mate(
+            MateKind::Spherical,
+            mate_ref(0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+            mate_ref(1, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Point),
+            false,
+            0.0,
+            1.0,
+            0.0,
+        )],
+    };
+    let p = MateProblem::new(&short);
+    let damp = p.reduced_damp_scale();
+    let anchor = p.reduced_anchor_scale();
+    for i in 3..6 {
+        assert_eq!(anchor[i].to_bits(), damp[i].to_bits());
+    }
 }

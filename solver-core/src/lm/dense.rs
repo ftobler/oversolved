@@ -7,8 +7,8 @@
 use nalgebra::{DMatrix, DVector};
 
 use super::{
-    damp_scale_at, norm2, LmResult, LmStop, FTOL, GTOL, LAMBDA_DOWN, LAMBDA_MAX, LAMBDA_UP,
-    MAX_ITERS, MAX_RETRIES, POLISH_ITERS, XTOL,
+    anchor_scale_at, damp_scale_at, norm2, LmResult, LmStop, FTOL, GTOL, LAMBDA_DOWN, LAMBDA_MAX,
+    LAMBDA_UP, MAX_ITERS, MAX_RETRIES, POLISH_ITERS, XTOL,
 };
 
 /// Outer steps of the manifold phase. Each is one tangent step plus a short
@@ -64,17 +64,38 @@ impl State {
 struct Ctx<'a> {
     n: usize,
     damp_scale: &'a [f64],
+    /// The caller's anchor prices, or `None` for the single-scale entry, whose
+    /// anchor shares `damp_scale`. Stated, not inferred from equal slices: a
+    /// caller that passes a separate slice always takes the split arithmetic,
+    /// even where the two happen to agree entrywise.
+    anchor_scale: Option<&'a [f64]>,
     mu: f64,
     lambda0: f64,
 }
 
 impl Ctx<'_> {
+    /// The anchor price on param `i`: the caller's anchor slice, or the
+    /// damping slice for the single-scale entry.
+    fn anchor_at(&self, anchor_scale: Option<&[f64]>, i: usize) -> f64 {
+        match anchor_scale {
+            Some(scale) => anchor_scale_at(scale, i),
+            None => damp_scale_at(self.damp_scale, i),
+        }
+    }
+
     /// `0.5 * mu * sum(scale_i * (x_i - target_i)^2)`: the seed anchor's
-    /// price, the same term the gradient and the damped diagonal carry.
-    fn anchor_cost(&self, xs: &[f64], target: &[f64]) -> f64 {
+    /// price, the same term the gradient and the damped diagonal carry. The
+    /// scale is passed in because the phases price it differently: the anchor's
+    /// slice while the anchor chooses a landing, `None` (the damping's slice)
+    /// in a proximal phase, whose re-centred anchor only regularises the step
+    /// (see `run_phase`). The anchor's own slice is separate from `damp_scale`
+    /// because the anchor is absolute: a rotation that swings a long lever must
+    /// be priced by that lever, while the Marquardt term already carries it in
+    /// the curvature.
+    fn anchor_cost(&self, scale: Option<&[f64]>, xs: &[f64], target: &[f64]) -> f64 {
         0.5 * self.mu
             * (0..self.n)
-                .map(|i| damp_scale_at(self.damp_scale, i) * (xs[i] - target[i]).powi(2))
+                .map(|i| self.anchor_at(scale, i) * (xs[i] - target[i]).powi(2))
                 .sum::<f64>()
     }
 }
@@ -107,11 +128,20 @@ fn run_phase(
         Target::Fixed(t) => t.to_vec(),
         Target::Proximal => st.x.clone(),
     };
-    let scale_v = DVector::from_iterator(n, (0..n).map(|i| damp_scale_at(ctx.damp_scale, i)));
+    // A proximal phase re-centres the anchor after every accepted step, so its
+    // anchor never chooses WHERE to land; it only regularises the step. There
+    // the lever-priced weight would instead price a constrained rotation by a
+    // lever it does not swing (an absolute angle row's curvature is 1 whatever
+    // the lever), and a 10000-unit lever's anchor cost would refuse every roll
+    // correction the polish needs to make. Such a phase therefore states the
+    // single-scale entry (`None`), whose anchor shares the damping's prices,
+    // which is also the pre-split behaviour.
+    let anchor_scale = if proximal { None } else { ctx.anchor_scale };
+    let anchor_v = DVector::from_iterator(n, (0..n).map(|i| ctx.anchor_at(anchor_scale, i)));
     // A phase that ended on the lambda ceiling would hand the next one a
     // frozen damped system, so each phase starts no stiffer than the seed.
     st.lambda = st.lambda.min(ctx.lambda0);
-    let mut cost = st.residual_cost() + ctx.anchor_cost(&st.x, &target);
+    let mut cost = st.residual_cost() + ctx.anchor_cost(anchor_scale, &st.x, &target);
     let mut phase_iters = 0;
     while phase_iters < budget {
         phase_iters += 1;
@@ -119,9 +149,8 @@ fn run_phase(
         let rv = DVector::from_vec(st.r.clone());
         let xv = DVector::from_column_slice(&st.x);
         let target_v = DVector::from_column_slice(&target);
-        // gradient Jᵀr + μ·scale·(x - target)
-        let g = st.jacm.transpose() * &rv + ctx.mu * scale_v.component_mul(&(&xv - &target_v));
-
+        // gradient Jᵀr + μ·anchor·(x - target)
+        let g = st.jacm.transpose() * &rv + ctx.mu * anchor_v.component_mul(&(&xv - &target_v));
         // A non-finite gradient means the curvature/probe has gone bad; stop
         // here rather than let the comparison below step on NaN.
         if g.iter().any(|&v| !v.is_finite()) {
@@ -139,10 +168,18 @@ fn run_phase(
             for i in 0..n {
                 // Marquardt scaling: damp proportional to each column's
                 // curvature (times the caller's per-param `damp_scale`), plus
-                // the absolute seed-anchor floor `mu` so flat (free)
-                // directions stay finite.
-                a[(i, i)] += (st.lambda * st.jtj[(i, i)].max(1e-12) + ctx.mu)
-                    * damp_scale_at(ctx.damp_scale, i);
+                // the absolute seed-anchor floor `mu` (times the phase's anchor
+                // price) so flat (free) directions stay finite.
+                let damp = damp_scale_at(ctx.damp_scale, i);
+                let marquardt = st.lambda * st.jtj[(i, i)].max(1e-12);
+                a[(i, i)] += if anchor_scale.is_none() {
+                    // The single-scale entry (and every proximal phase): keep
+                    // the pre-split lumped arithmetic exactly, so its steps and
+                    // iteration counts are unchanged bit for bit.
+                    (marquardt + ctx.mu) * damp
+                } else {
+                    marquardt * damp + ctx.mu * ctx.anchor_at(anchor_scale, i)
+                };
             }
             let Some(delta) = a.lu().solve(&(-&g)) else {
                 st.lambda *= LAMBDA_UP;
@@ -151,8 +188,8 @@ fn run_phase(
 
             let x_new: Vec<f64> = (0..n).map(|i| st.x[i] + delta[i]).collect();
             let r_new = f(&x_new);
-            let cost_new =
-                0.5 * r_new.iter().map(|&e| e * e).sum::<f64>() + ctx.anchor_cost(&x_new, &target);
+            let cost_new = 0.5 * r_new.iter().map(|&e| e * e).sum::<f64>()
+                + ctx.anchor_cost(anchor_scale, &x_new, &target);
 
             if cost_new < cost {
                 let dx = norm2(delta.as_slice());
@@ -182,7 +219,7 @@ fn run_phase(
                 // vector. For a retract that changed nothing this
                 // recomputes `cost_new` exactly.
                 let residual = st.residual_cost();
-                let anchor = ctx.anchor_cost(&st.x, &target);
+                let anchor = ctx.anchor_cost(anchor_scale, &st.x, &target);
                 cost = residual + anchor;
                 if proximal {
                     // The anchor follows the iterate, so its cost drops to 0.
@@ -220,7 +257,8 @@ fn refresh(st: &mut State, f: &impl Fn(&[f64]) -> Vec<f64>, jac: &impl Fn(&[f64]
 }
 
 /// One Gauss-Newton step in the anchor's metric: solves
-/// `(JᵀJ + eps·A) δ = -(Jᵀr + eps·A·d)` with `A = diag(damp_scale)`. With
+/// `(JᵀJ + eps·A) δ = -(Jᵀr + eps·A·d)` with `A = diag(anchor price)` (the
+/// caller's anchor slice, or `damp_scale` for the single-scale entry). With
 /// `d = x - x0` it is the tangent step: the Jacobian's null space moves all
 /// the way back to the seed (`δ = -d` there, whatever `eps`), the constrained
 /// directions take the Gauss-Newton correction of `r`. With no `d` it is the
@@ -234,12 +272,12 @@ fn anchor_metric_step(ctx: &Ctx, st: &State, d: Option<&DVector<f64>>) -> Option
     let mut g = st.jacm.transpose() * &rv;
     if let Some(d) = d {
         for i in 0..n {
-            g[i] += eps * damp_scale_at(ctx.damp_scale, i) * d[i];
+            g[i] += eps * ctx.anchor_at(ctx.anchor_scale, i) * d[i];
         }
     }
     let mut a = st.jtj.clone();
     for i in 0..n {
-        a[(i, i)] += eps * damp_scale_at(ctx.damp_scale, i);
+        a[(i, i)] += eps * ctx.anchor_at(ctx.anchor_scale, i);
     }
     let delta = a.lu().solve(&(-&g))?;
     delta.iter().all(|v| v.is_finite()).then_some(delta)
@@ -332,7 +370,7 @@ fn manifold_phase(
     );
     for _ in 0..MANIFOLD_STEPS {
         let residual = st.residual_cost();
-        let anchor = ctx.anchor_cost(&st.x, x0);
+        let anchor = ctx.anchor_cost(ctx.anchor_scale, &st.x, x0);
         if residual >= anchor {
             break;
         }
@@ -375,7 +413,7 @@ fn manifold_phase(
             refresh(&mut trial, f, jac);
             if trial.r.iter().all(|v| v.is_finite())
                 && restore(ctx, &mut trial, target, f, jac, iters)
-                && trial.residual_cost() + ctx.anchor_cost(&trial.x, x0) < cost
+                && trial.residual_cost() + ctx.anchor_cost(ctx.anchor_scale, &trial.x, x0) < cost
             {
                 landed = Some(trial);
                 break;
@@ -398,11 +436,18 @@ fn manifold_phase(
 
 /// The dense driver. `project` runs the manifold phase between the anchored
 /// phase and the polish; without it the arithmetic is the two-phase driver's.
+/// `damp_scale` prices the Marquardt damping. `anchor_scale` prices the seed
+/// anchor when it is `Some`; `None` is the single-scale entry, whose anchor
+/// shares `damp_scale` and which keeps that entry's arithmetic bit for bit.
+/// The two are separate because the anchor is absolute and therefore must carry
+/// a lever the damping already carries in its curvature (see
+/// `solve_lm_anchor_projected`).
 pub(super) fn solve(
     x0: &[f64],
     f: &impl Fn(&[f64]) -> Vec<f64>,
     jac: &impl Fn(&[f64]) -> DMatrix<f64>,
     damp_scale: &[f64],
+    anchor_scale: Option<&[f64]>,
     retract: &mut dyn FnMut(&mut [f64]),
     project: bool,
 ) -> LmResult {
@@ -462,7 +507,10 @@ pub(super) fn solve(
     // 1e4+. A small absolute pull toward the seed bounds those free directions to
     // their drawn position while staying negligible against any real curvature, so
     // well-constrained solves are unaffected (the gradient at x=x0 is unchanged).
-    // `damp_scale` weights this anchor per param as well as the Marquardt term.
+    // `anchor_scale` weights this anchor per param, separately from the
+    // Marquardt term's `damp_scale`: the Marquardt term already carries a
+    // rotation column's lever in its curvature, while the anchor is absolute
+    // and needs the lever passed to it explicitly.
     // The anchor is what resolves an underdetermined direction (there the
     // curvature is zero and only this pull acts), so weighting it is what makes a
     // free rotation-vs-translation choice settle on the slide: unlike the
@@ -483,6 +531,7 @@ pub(super) fn solve(
     let ctx = Ctx {
         n,
         damp_scale,
+        anchor_scale,
         mu: 2e-9 * max_diag,
         lambda0,
     };
@@ -603,12 +652,79 @@ mod tests {
     }
 
     #[test]
+    fn the_single_scale_entry_reproduces_the_pre_split_results_bit_for_bit() {
+        // `None` is the stated single-scale entry: the anchor shares
+        // `damp_scale` and the pumped diagonal keeps its pre-split lumped
+        // `(marquardt + mu) * scale` form, so the landing and the iteration
+        // count are the ones recorded from the entry this signature replaced.
+        let (f, jac) = lever();
+        let scale = [1.0, 500.0];
+        let mut noop = |_: &mut [f64]| {};
+        let out = solve_lm_anchor_projected(&[30.0, 0.1], &f, &jac, &scale, None, &mut noop);
+        assert_eq!(out.iters, 31);
+        assert_eq!(
+            [out.x[0].to_bits(), out.x[1].to_bits()],
+            [4628673923031649266, 4602334417286358331]
+        );
+
+        let (f, jac) = circle();
+        let scale = [1.0, 400.0];
+        let out = solve_lm_anchor_projected(&[3.0, 0.5], &f, &jac, &scale, None, &mut noop);
+        assert_eq!(out.iters, 22);
+        assert_eq!(
+            [out.x[0].to_bits(), out.x[1].to_bits()],
+            [4605991492987716736, 4602623828112001683]
+        );
+
+        // A short anchor slice is not "unanchored": its missing entries read
+        // 1.0, the pre-split anchor's fallback, so on a unit damping scale it
+        // is bit-identical to the single-scale entry. (At the 0.0 fallback this
+        // used to have, both params went unanchored here and the landing moved.)
+        let (f, jac) = lever();
+        let unit = [1.0, 1.0];
+        let pre_split = solve_lm_anchor_projected(&[30.0, 0.1], &f, &jac, &unit, None, &mut noop);
+        let short = solve_lm_anchor_projected(&[30.0, 0.1], &f, &jac, &unit, Some(&[]), &mut noop);
+        let explicit =
+            solve_lm_anchor_projected(&[30.0, 0.1], &f, &jac, &unit, Some(&unit), &mut noop);
+        assert_eq!(short.x, pre_split.x);
+        assert_eq!(short.iters, pre_split.iters);
+        assert_eq!(short.x, explicit.x);
+        assert_eq!(short.iters, explicit.iters);
+    }
+
+    #[test]
+    fn a_stiffer_anchor_on_one_free_param_moves_the_landing_to_the_other() {
+        // One row `x0 + x1 = 1` over two params, seeded at (0, 5): the free
+        // direction is coupled, so the anchor alone picks the landing. Pricing
+        // x1 at ten times x0's weight keeps x1 nearer its seed and hands the
+        // residual to x0, which is the mechanism the mate solver's lever-scaled
+        // rotation entries rely on.
+        let f = |x: &[f64]| vec![x[0] + x[1] - 1.0];
+        let jac = |_: &[f64]| DMatrix::from_row_slice(1, 2, &[1.0, 1.0]);
+        let damp = [1.0, 1.0];
+        let mut noop = |_: &mut [f64]| {};
+        let equal = solve_lm_anchor_projected(&[0.0, 5.0], &f, &jac, &damp, None, &mut noop);
+        let stiff =
+            solve_lm_anchor_projected(&[0.0, 5.0], &f, &jac, &damp, Some(&[1e-3, 1e-2]), &mut noop);
+        // Equal weights split the offset evenly; ten times the weight on x1
+        // leaves x1 at (1 + 5k) / (1 + k) = 51/11 and x0 at -40/11.
+        assert!((equal.x[1] - 3.0).abs() < 1e-3, "equal x1 = {}", equal.x[1]);
+        assert!(
+            (stiff.x[1] - 51.0 / 11.0).abs() < 1e-3,
+            "stiff x1 = {}",
+            stiff.x[1]
+        );
+        assert!((stiff.x[0] + stiff.x[1] - 1.0).abs() < 1e-9);
+        assert!((equal.x[0] + equal.x[1] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn projected_driver_lands_at_the_anchor_minimiser_on_a_curved_set() {
         let (f, jac) = circle();
         let seed = [3.0, 0.5];
         let scale = [1.0, 400.0];
         let mut noop = |_: &mut [f64]| {};
-        let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, &mut noop);
+        let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, Some(&scale), &mut noop);
         let want = circle_minimiser(seed[0], seed[1], scale[1]);
         assert!(out.residual_norm < 1e-10, "residual {}", out.residual_norm);
         for i in 0..2 {
@@ -665,7 +781,7 @@ mod tests {
         // or the test would pass on a driver that never moves `b`.
         assert!(want[1] > 0.3, "minimiser at b = {}", want[1]);
         let mut noop = |_: &mut [f64]| {};
-        let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, &mut noop);
+        let out = solve_lm_anchor_projected(&seed, &f, &jac, &scale, Some(&scale), &mut noop);
         assert!(out.residual_norm < 1e-10, "residual {}", out.residual_norm);
         for i in 0..2 {
             assert!(
@@ -685,7 +801,14 @@ mod tests {
         let jac = |_: &[f64]| DMatrix::from_row_slice(3, 2, &[1.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
         let mut noop = |_: &mut [f64]| {};
         let plain = solve_lm_damped(&[0.0, 0.0], &f, &jac, &[1.0, 1.0]);
-        let projected = solve_lm_anchor_projected(&[0.0, 0.0], &f, &jac, &[1.0, 1.0], &mut noop);
+        let projected = solve_lm_anchor_projected(
+            &[0.0, 0.0],
+            &f,
+            &jac,
+            &[1.0, 1.0],
+            Some(&[1.0, 1.0]),
+            &mut noop,
+        );
         // Bit-identical, count included: the conflict never hands over, the
         // manifold phase's leading restoration is the plain driver's polish,
         // and with nothing moved after it no second polish runs.
@@ -701,7 +824,14 @@ mod tests {
         let jac = |x: &[f64]| DMatrix::from_row_slice(2, 2, &[2.0 * x[0], 0.0, -1.0, 1.0]);
         let mut noop = |_: &mut [f64]| {};
         let plain = solve_lm_damped(&[3.0, 1.0], &f, &jac, &[1.0, 1.0]);
-        let projected = solve_lm_anchor_projected(&[3.0, 1.0], &f, &jac, &[1.0, 1.0], &mut noop);
+        let projected = solve_lm_anchor_projected(
+            &[3.0, 1.0],
+            &f,
+            &jac,
+            &[1.0, 1.0],
+            Some(&[1.0, 1.0]),
+            &mut noop,
+        );
         let root = 2f64.sqrt();
         for out in [&plain, &projected] {
             assert!((out.x[0] - root).abs() < 1e-10, "x = {:?}", out.x);
@@ -736,7 +866,14 @@ mod tests {
                 x[1] = 0.0;
             }
         };
-        let out = solve_lm_anchor_projected(&[3.0, 0.5], &f, &jac, &[1.0, 400.0], &mut retract);
+        let out = solve_lm_anchor_projected(
+            &[3.0, 0.5],
+            &f,
+            &jac,
+            &[1.0, 400.0],
+            Some(&[1.0, 400.0]),
+            &mut retract,
+        );
         let recomputed = f(&out.x)[0].abs();
         assert!(
             (recomputed - out.residual_norm).abs() < 1e-12,
