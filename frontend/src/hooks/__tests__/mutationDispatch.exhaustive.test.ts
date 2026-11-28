@@ -29,6 +29,7 @@ const ALL_MUTATION_TYPES = [
   'fillet_corners',
   'split_entity',
   'trim_entity',
+  'extend_entity',
   'pattern_entities',
   'paste_sketch_entities',
   'toggle_construction',

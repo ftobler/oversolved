@@ -40,6 +40,8 @@ export function dispatchSketchClick(
     setSplitPending: state.setSplitPending,
     // The trim tool likewise removes the piece its preview resolved.
     trimPreview: state.trimPreview,
+    // The extend tool grows the end its preview resolved to its boundary.
+    extendPreview: state.extendPreview,
     pushMode: () => {},
     popMode: () => {},
   }

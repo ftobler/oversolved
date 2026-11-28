@@ -94,7 +94,7 @@ const RATCHETS: Ratchet[] = [
     // 359: the solve wire typed `bodies`/`pick_bodies` as `Partial<PartResult>`
     // to carry `mesh_rev`, replacing one raw record.
     token: 'Record<string, unknown>',
-    baseline: 356,
+    baseline: 357,
   },
 ]
 

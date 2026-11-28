@@ -392,6 +392,14 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "set_tool_extend",
+      "label": "Extend tool",
+      "params": [],
+      "shortcut": "shift+x",
+      "undoable": false,
+    },
+    {
+      "enabled": true,
       "id": "set_tool_fit_spline",
       "label": "Spline tool",
       "params": [],

@@ -843,6 +843,22 @@ const TRIM_ENTITY_NOTE =
   'an n-gon member, a ref to a spline handle, an ellipse or fit spline at a cut, a point, and a stored cut ' +
   'that no longer lies on the entity.'
 
+// The extend's stored-boundary and constraint contract; the rules are pinned in
+// yamlMutations/sketchExtend.ts and yamlMutations.extendEntity.test.ts.
+const EXTEND_ENTITY_NOTE =
+  'Grows one open end of a line or an arc along its own carrier to the first boundary. Two forms: send ' +
+  '`{ "type": "extend_entity", "featureId": "sk", "entityId": "l1", "end": "end" }` and the drive runs the ' +
+  'extension query and stores the boundary under `to`/`by`; or send the stored form with `end` (`"start"` or ' +
+  '`"end"`), `to: [x, y]` and `by: <boundary entity id>`. The boundaries are every other curve of the sketch ' +
+  '(construction and projected geometry included) and points lying on the continuation; a line ray never wraps, ' +
+  'and an arc grows CCW from `end` (or CW from `start`) only up to its own other end. The moved end gets a ' +
+  'coincident to its boundary (vertex to vertex at a boundary endpoint, else point on curve). A driving `length` ' +
+  'or a line `equal_length` is removed and named in the step note; carrier relations (horizontal, parallel, ' +
+  'tangent, concentric, radius) stay. Refused by id: a coincident on the moved end, a `fixed` there, a driving ' +
+  'dimension to it, a group, a projection or a whole-entity fixed. Refused by name: a circle, an ellipse, a ' +
+  'spline, a fit spline, a full-turn arc and a point. ' +
+  'A stored `to` that no longer lies on the continuation, behind the end, or on `by` is refused.'
+
 // The fillet's authored-arc contract is what an author cannot infer from the
 // mutation shape; the rules are pinned in yamlMutations/sketchFillet.ts and its
 // test.
@@ -1654,6 +1670,17 @@ export const MUTATION_CATALOG = {
       entityId: str('Bare id of the curve to trim.'),
       from: nullableObj('{ at: [x, y], by: cutter id | null } where the removed piece starts, or null for the curve\'s start.'),
       to: nullableObj('{ at: [x, y], by: cutter id | null } where the removed piece ends, or null for the curve\'s end.'),
+    },
+  },
+  extend_entity: {
+    summary: 'Grow one open end of a line or an arc along its own carrier to the first boundary, and tie it there.',
+    note: EXTEND_ENTITY_NOTE,
+    fields: {
+      featureId: str(),
+      entityId: str('Bare id of the line or arc to extend.'),
+      end: str('"start" or "end": which open end grows.'),
+      to: point('The stored boundary point on the continuation, beyond the current end. Send it with `by`; omit both to let the drive run the extension query.'),
+      by: str('Bare id of the curve or point the end lands on.'),
     },
   },
   pattern_entities: {
@@ -2521,6 +2548,7 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   fillet_corners: 'sketch',
   split_entity: 'sketch',
   trim_entity: 'sketch',
+  extend_entity: 'sketch',
   pattern_entities: 'sketch',
   paste_sketch_entities: 'sketch',
   toggle_construction: 'sketch',

@@ -1,17 +1,19 @@
 /**
- * The TS facade over the trim cut query (`geom_core::sketch_cuts`, exported as
- * `sketch_cuts_bytes`): where the rest of a solved sketch cuts one entity.
+ * The TS facade over the trim cut query and the extend query
+ * (`geom_core::sketch_cuts`, exported as `sketch_cuts_bytes`): where the rest
+ * of a solved sketch cuts one entity, and where one entity's own continuation
+ * first meets another curve.
  *
  * There is no TS approximation behind it. All curve-curve intersection lives
  * in Rust with its near-tangent budgets and arc sweep rules; a second copy here
  * would drift from the area builder. When the export is not installed the
- * caller is told (`sketchCutsAvailable`) and the trim tool stays disabled
- * ("geometry kernel still loading"); `entityCuts` itself throws.
+ * caller is told (`sketchCutsAvailable`) and the trim and extend tools stay
+ * disabled ("geometry kernel still loading"); the queries themselves throw.
  *
  * Input is the SOLVED sketch (the render entity map a solve produces, derived
  * projection members included). Every entity except the origin is a cutter,
- * construction and projected geometry included: the boundaries a trim sees are
- * every curve the user sees.
+ * construction and projected geometry included: the boundaries a trim or an
+ * extension sees are every curve the user sees.
  */
 
 import type { Entity, EntityKind, Point, Sketch } from '@/types/cad'
@@ -21,7 +23,7 @@ import type { SketchCutsBytes } from './wasmTypes'
 
 /** The wire version, checked on both sides; `SKETCH_CUTS_VERSION` in
  *  `sketch-solver/src/sketch_cuts.rs` carries the same number. */
-export const SKETCH_CUTS_VERSION = 1
+export const SKETCH_CUTS_VERSION = 2
 
 /** One boundary on the target entity, sorted along it. `param` is the
  *  target's native parameter (line and Bezier t in [0, 1]; arc radians
@@ -99,27 +101,69 @@ interface WireCut {
   by: string | null
 }
 
-/** Every cut on `entityId` in the solved `sketch`, sorted along it. Throws
- *  when the query is not installed, on a stale js/wasm pairing, or for an id
- *  the sketch does not hold. */
-export function entityCuts(sketch: Sketch, entityId: string): EntityCut[] {
+/** The wire curve list for a solved sketch: every entity but the origin, in
+ *  map order. */
+function wireCurves(sketch: Sketch): Array<[string, WireCurve]> {
+  return Object.entries(sketch)
+    .filter(([id]) => id !== ORIGIN_ID)
+    .map(([id, entity]) => [id, cutCurveOf(entity)])
+}
+
+/** Encode a payload, run the installed query, and check the reply version.
+ *  One path for both queries, so a stale pairing fails the same way. */
+function query<T extends { version: number }>(sketch: Sketch, payload: Record<string, unknown>): T {
   if (installed === null) {
     throw new Error('sketch cuts: Rust core not initialised (run `just wasm`)')
   }
-  if (!(entityId in sketch) || entityId === ORIGIN_ID) {
-    throw new Error(`sketch cuts: no entity '${entityId}' in the sketch`)
+  const target = payload.target
+  if (typeof target !== 'string' || !(target in sketch) || target === ORIGIN_ID) {
+    throw new Error(`sketch cuts: no entity '${String(target)}' in the sketch`)
   }
-  const curves = Object.entries(sketch)
-    .filter(([id]) => id !== ORIGIN_ID)
-    .map(([id, entity]) => [id, cutCurveOf(entity)])
-  const payload = { version: SKETCH_CUTS_VERSION, target: entityId, curves }
+  const request = { version: SKETCH_CUTS_VERSION, curves: wireCurves(sketch), ...payload }
   const reply = JSON.parse(
-    new TextDecoder().decode(installed(new TextEncoder().encode(JSON.stringify(payload)))),
-  ) as { version: number; cuts: WireCut[] }
+    new TextDecoder().decode(installed(new TextEncoder().encode(JSON.stringify(request)))),
+  ) as T
   if (reply.version !== SKETCH_CUTS_VERSION) {
     throw new Error(
       `sketch cuts: reply version ${reply.version}, expected ${SKETCH_CUTS_VERSION} (run \`just wasm\`)`,
     )
   }
+  return reply
+}
+
+/** Every cut on `entityId` in the solved `sketch`, sorted along it. Throws
+ *  when the query is not installed, on a stale js/wasm pairing, or for an id
+ *  the sketch does not hold. */
+export function entityCuts(sketch: Sketch, entityId: string): EntityCut[] {
+  const reply = query<{ version: number; cuts: WireCut[] }>(sketch, { target: entityId })
   return reply.cuts.map(c => ({ param: c.param, at: [c.x, c.y], by: c.by }))
+}
+
+/** Which open end of a curve an extension grows. */
+export type CurveEnd = 'start' | 'end'
+
+/** The first boundary on a curve's continuation: the point, the curve that
+ *  stops it, and the target's native parameter there (unwrapped beyond the
+ *  end, so a line's t runs past 1 and an arc's radians stay continuous). */
+export interface ExtensionHit {
+  at: Point
+  by: string
+  param: number
+}
+
+interface WireHit {
+  x: number
+  y: number
+  param: number
+  by: string
+}
+
+/** Where `entityId`'s own continuation from `end` first meets another curve
+ *  of the solved `sketch`, or null when nothing stands in the way. Only a line
+ *  and an arc have a continuation; every other kind is null. Throws when the
+ *  query is not installed, on a stale js/wasm pairing, or for an id the sketch
+ *  does not hold. */
+export function extensionHit(sketch: Sketch, entityId: string, end: CurveEnd): ExtensionHit | null {
+  const reply = query<{ version: number; hit: WireHit | null }>(sketch, { op: 'extend', target: entityId, end })
+  return reply.hit === null ? null : { at: [reply.hit.x, reply.hit.y], by: reply.hit.by, param: reply.hit.param }
 }

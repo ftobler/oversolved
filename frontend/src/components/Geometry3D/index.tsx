@@ -24,6 +24,7 @@ import { DragPlane, DragSnapIndicator } from '@/components/Geometry3D/Dragging'
 import { InferredContactMarkers } from '@/components/Geometry3D/InferredContactMarkers'
 import { SplitMarker } from '@/components/Geometry3D/SplitMarker'
 import { TrimPreview } from '@/components/Geometry3D/TrimPreview'
+import { ExtendPreview } from '@/components/Geometry3D/ExtendPreview'
 import { inferredContactCandidates } from '@/utils/geometry/snapDetection'
 import { buildFilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -405,6 +406,7 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
       <DrawPreview featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} otherSketches={otherSketches} />
       {isEditing && <SplitMarker featureId={featureId} activeFeatureId={activeFeatureId} feature={featureDef} inferredCandidates={inferredCandidates} />}
       {isEditing && !stale && <TrimPreview featureId={featureId} activeFeatureId={activeFeatureId} feature={featureDef} solved={solved} />}
+      {isEditing && !stale && <ExtendPreview featureId={featureId} activeFeatureId={activeFeatureId} feature={featureDef} solved={solved} />}
       <DrawPlane featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} sketchGroupRef={groupRef} otherSketches={otherSketches} />
       {isEditing && <DimensionPreview featureId={featureId} activeFeatureId={activeFeatureId} sketch={displaySketch} planeTransform={resolvedPlaneTransform} />}
     </group>

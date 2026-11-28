@@ -143,10 +143,11 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // clear_pick_field made the old cap pin 29 stop at 47, and adding
 // set_constraint_driven re-rolled it again: seed 6 now stops at 47, so the cap
 // seed was re-measured to 21, the first one that still reaches 50 with no drop.
-// trim_entity re-rolled it once more: seed 21 stops at 49, and seed 2 is now
-// the first to reach 50 with no drop. Seed 15 is still the first to draw
-// set_rollback, so that pin did not move.
-const CAP_SEED = 2
+// trim_entity re-rolled it once more: seed 21 stops at 49, and seed 2 was then
+// the first to reach 50 with no drop. extend_entity re-rolled it again: seed 2
+// stops at 48, and seed 44 is now the first to reach 50 with no drop. Seed 15
+// is still the first to draw set_rollback, so that pin did not move.
+const CAP_SEED = 44
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [

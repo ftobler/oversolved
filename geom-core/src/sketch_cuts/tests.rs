@@ -318,3 +318,166 @@ fn a_fit_spline_crossing_itself_is_cut_on_both_branches() {
 fn an_out_of_range_target_has_no_cuts() {
     assert!(entity_cuts(&[line(0.0, 0.0, 1.0, 0.0)], 3).is_empty());
 }
+
+// ─── extension_hit ───
+
+#[test]
+fn a_line_extends_to_the_nearest_wall_ahead() {
+    let curves = [
+        line(0.0, 0.0, 5.0, 0.0),
+        line(8.0, -1.0, 8.0, 1.0),
+        line(12.0, -1.0, 12.0, 1.0),
+    ];
+    let hit = extension_hit(&curves, 0, End::End).expect("a wall ahead");
+    assert_eq!(hit.by, 1, "{hit:?}");
+    assert!(close(hit.point, [8.0, 0.0]));
+    assert!(
+        (hit.param - 1.6).abs() < 1e-12,
+        "t = 8/5 in the target's own units"
+    );
+}
+
+#[test]
+fn a_line_extends_from_its_start_the_other_way() {
+    let curves = [line(0.0, 0.0, 5.0, 0.0), line(-3.0, -1.0, -3.0, 1.0)];
+    let back = extension_hit(&curves, 0, End::Start).expect("a wall behind the start");
+    assert_eq!(back.by, 1);
+    assert!(close(back.point, [-3.0, 0.0]));
+    assert!((back.param + 0.6).abs() < 1e-12, "the unwrapped t = -3/5");
+    assert!(extension_hit(&curves, 0, End::End).is_none());
+}
+
+#[test]
+fn a_wall_behind_the_end_is_not_a_boundary() {
+    let curves = [line(0.0, 0.0, 5.0, 0.0), line(2.0, -1.0, 2.0, 1.0)];
+    assert!(extension_hit(&curves, 0, End::End).is_none());
+    assert!(extension_hit(&curves, 0, End::Start).is_none());
+}
+
+#[test]
+fn a_cutter_segment_the_ray_misses_is_not_a_boundary() {
+    // The carrier line x = 8 is crossed by the extension, but the segment
+    // itself stops above it.
+    let curves = [line(0.0, 0.0, 5.0, 0.0), line(8.0, 1.0, 8.0, 3.0)];
+    assert!(extension_hit(&curves, 0, End::End).is_none());
+}
+
+#[test]
+fn a_ray_through_an_authored_point_stops_there() {
+    let curves = [
+        line(0.0, 0.0, 5.0, 0.0),
+        CutCurve::Point { p: [7.0, 0.0] },
+        line(9.0, -1.0, 9.0, 1.0),
+    ];
+    let hit = extension_hit(&curves, 0, End::End).expect("the point bounds it");
+    assert_eq!(hit.by, 1);
+    assert!(close(hit.point, [7.0, 0.0]));
+}
+
+#[test]
+fn no_boundary_along_the_extension_is_none() {
+    let curves = [
+        line(0.0, 0.0, 5.0, 0.0),
+        CutCurve::Circle {
+            c: [3.0, 8.0],
+            r: 1.0,
+        },
+    ];
+    assert!(extension_hit(&curves, 0, End::End).is_none());
+}
+
+#[test]
+fn a_near_tangent_graze_inside_the_gap_budget_is_one_extension_hit() {
+    let graze = [
+        line(0.0, 0.0, 5.0, 0.0),
+        CutCurve::Circle {
+            c: [10.0, 5.0 + 2e-5],
+            r: 5.0,
+        },
+    ];
+    let hit = extension_hit(&graze, 0, End::End).expect("the graze counts");
+    assert_eq!(hit.by, 1);
+    assert!((hit.point[0] - 10.0).abs() < 1e-3, "{hit:?}");
+    let miss = [
+        line(0.0, 0.0, 5.0, 0.0),
+        CutCurve::Circle {
+            c: [10.0, 5.1],
+            r: 5.0,
+        },
+    ];
+    assert!(extension_hit(&miss, 0, End::End).is_none());
+}
+
+#[test]
+fn an_arc_extends_ccw_to_the_line_ahead() {
+    // The upper half of a radius 5 circle. y = 4 meets the carrier at 53.13
+    // degrees (on the arc) and 126.87 (beyond its end), so the end grows to
+    // the second. y = -4 meets it in the gap either side of the start.
+    let arc = CutCurve::Arc {
+        c: [0.0, 0.0],
+        r: 5.0,
+        a0: 0.0,
+        a1: 90.0,
+    };
+    let ahead = [arc.clone(), line(-10.0, 4.0, 10.0, 4.0)];
+    let hit = extension_hit(&ahead, 0, End::End).expect("a boundary past the end");
+    assert_eq!(hit.by, 1);
+    assert!(close(hit.point, [-3.0, 4.0]), "{hit:?}");
+    assert!((hit.param - 4.0_f64.atan2(-3.0)).abs() < 1e-9);
+}
+
+#[test]
+fn an_arc_never_extends_past_its_own_start() {
+    // A tangent at 45 degrees touches only inside the author's own sweep: the
+    // gap from the end round to the start has no boundary.
+    let tangent = [2.535_533_905_926_914, 4.535_533_905_926_914];
+    let other = [4.535_533_905_926_914, 2.535_533_905_926_914];
+    let curves = [
+        CutCurve::Arc {
+            c: [0.0, 0.0],
+            r: 5.0,
+            a0: 0.0,
+            a1: 90.0,
+        },
+        line(tangent[0], tangent[1], other[0], other[1]),
+    ];
+    assert!(extension_hit(&curves, 0, End::End).is_none());
+}
+
+#[test]
+fn an_arc_start_extends_cw_to_the_line_behind_it() {
+    // The arc runs 90 to 180. The start (90) grows clockwise to y = 4 at 53.13
+    // degrees; the end side has no boundary.
+    let arc = CutCurve::Arc {
+        c: [0.0, 0.0],
+        r: 5.0,
+        a0: 90.0,
+        a1: 180.0,
+    };
+    let curves = [arc, line(-10.0, 4.0, 10.0, 4.0)];
+    let hit = extension_hit(&curves, 0, End::Start).expect("a boundary before the start");
+    assert!(close(hit.point, [3.0, 4.0]), "{hit:?}");
+    assert!((hit.param - 4.0_f64.atan2(3.0)).abs() < 1e-9);
+}
+
+#[test]
+fn only_a_line_and_an_arc_have_an_extension() {
+    let curves = [
+        CutCurve::Circle {
+            c: [0.0, 0.0],
+            r: 5.0,
+        },
+        CutCurve::Ellipse {
+            c: [0.0, 0.0],
+            a: 4.0,
+            b: 2.0,
+            theta: 0.0,
+        },
+        CutCurve::Point { p: [0.0, 0.0] },
+        line(-10.0, 0.0, 10.0, 0.0),
+    ];
+    for target in 0..3 {
+        assert!(extension_hit(&curves, target, End::End).is_none());
+    }
+    assert!(extension_hit(&curves, 9, End::End).is_none());
+}

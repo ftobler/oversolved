@@ -41,6 +41,7 @@ export { applyFilletCorners, planFilletCorners, type FilletSketchPlan, type Plan
 
 export { applySplitEntity, planSplitEntity, splitKindProblem } from './sketchSplit'
 export { applyTrimEntity, planTrimEntity, trimKindProblem } from './sketchTrim'
+export { applyExtendEntity, extendKindProblem, planExtendEntity, type CurveEnd, type ExtendPlan } from './sketchExtend'
 
 export { applyPatternEntities, planPatternEntities, type PatternEntitiesStep } from './sketchPattern'
 

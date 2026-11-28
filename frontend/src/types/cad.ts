@@ -14,7 +14,7 @@ export type NumberOrExpr = number | string
 // activeTool === null (the dispatchSketchClick fallback), so the union is
 // exactly the registry key type minus null (see toolRegistry.ts ToolId).
 // mirror/offset are forward-compat placeholders with no registered tool.
-export type ActiveTool = 'dimension' | 'line' | 'rect' | 'center_rect' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'fit_spline' | 'point' | 'ngon' | 'project' | 'drag' | 'split' | 'trim' | 'mirror' | 'offset' | null
+export type ActiveTool = 'dimension' | 'line' | 'rect' | 'center_rect' | 'circle' | 'arc' | 'ellipse' | 'spline' | 'fit_spline' | 'point' | 'ngon' | 'project' | 'drag' | 'split' | 'trim' | 'extend' | 'mirror' | 'offset' | null
 
 // Which geometric space the current selection lives in.
 export type SelectionDomain = 'sketch_2d' | 'body_3d' | 'plane_3d' | 'mixed'
@@ -1705,6 +1705,10 @@ export type Mutation =
   // time (the cut query runs in WASM), so replay needs neither: a null end is
   // the open curve's own end, and both null delete the whole entity.
   | { type: 'trim_entity'; featureId: string; entityId: string; from: TrimCut | null; to: TrimCut | null }
+  // Grow one open end of a line or an arc along its carrier to a boundary. The
+  // boundary is baked at pick time (the extension query runs in WASM), so
+  // replay needs neither: the end moves to `to` and is tied to `by`.
+  | { type: 'extend_entity'; featureId: string; entityId: string; end: 'start' | 'end'; to: Point; by: string }
   | {
       type: 'pattern_entities'; featureId: string; sourceIds: string[]; mode: SketchPatternMode
       count?: number; count2?: number; pitch?: number; pitch2?: number; direction?: Point; direction2?: Point

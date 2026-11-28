@@ -48,6 +48,7 @@ export const COMMAND_NAMES = [
   'set_tool_dimension',
   'set_tool_split',
   'set_tool_trim',
+  'set_tool_extend',
 
   // Constraints: apply_<kind>, one per CONSTRAINTS entry.
   'apply_horizontal',

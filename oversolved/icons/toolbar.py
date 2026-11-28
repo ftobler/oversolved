@@ -326,6 +326,25 @@ def toolbar_trim(ctx):
     ctx.set_dash([])
 
 
+@icon("frontend/src/assets/icons/toolbar-extend.svg")
+def toolbar_extend(ctx):
+    # A horizontal line stops short of a vertical wall; the continuation up to
+    # the wall is dashed, the piece the tool adds.
+    ctx.move_to(0.7, 0.18)
+    ctx.line_to(0.7, 0.82)
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.1, 0.5)
+    ctx.line_to(0.42, 0.5)
+    stroke(ctx, 2)
+
+    ctx.set_dash([px(2), px(1.5)])
+    ctx.move_to(0.42, 0.5)
+    ctx.line_to(0.7, 0.5)
+    stroke(ctx, 1.5)
+    ctx.set_dash([])
+
+
 @icon("frontend/src/assets/icons/toolbar-import-dxf.svg")
 def toolbar_import_dxf(ctx):
     """Import DXF: a picture, a framed image with mountains and a sun."""

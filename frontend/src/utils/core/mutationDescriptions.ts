@@ -58,6 +58,8 @@ export function describeMutation(m: Mutation): string {
       return m.from === null && m.to === null
         ? `trim ${m.entityId} away whole in ${m.featureId}`
         : `trim a piece off ${m.entityId} in ${m.featureId}`
+    case 'extend_entity':
+      return `extend the ${m.end} of ${m.entityId} to ${m.by} in ${m.featureId}`
     case 'pattern_entities':
       return `${m.mode} pattern of ${m.sourceIds.length} entity(ies) in ${m.featureId}`
     case 'paste_sketch_entities':

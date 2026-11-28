@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Sketch } from '@/types/cad'
 import { loadSketchCuts } from '../loadSketchCuts'
 import { missingExportIsAnError, pkgNodeExists } from '../loadPkgNode'
-import { entityCuts, setSketchCutsBytes, sketchCutsAvailable, SKETCH_CUTS_VERSION } from '../sketchCuts'
+import { entityCuts, extensionHit, setSketchCutsBytes, sketchCutsAvailable, SKETCH_CUTS_VERSION } from '../sketchCuts'
 
 const bytes = loadSketchCuts()
 
@@ -82,6 +82,51 @@ describe.skipIf(!bytes)('entityCuts over the real query', () => {
     const cuts = entityCuts(sketch, 's')
     expect(cuts).toHaveLength(2)
     expect(cuts.every(c => c.by === null)).toBe(true)
+  })
+})
+
+describe.skipIf(!bytes)('extensionHit over the real query', () => {
+  afterEach(() => setSketchCutsBytes(null))
+
+  it('a line inside a rectangle extends to the far wall', () => {
+    setSketchCutsBytes(bytes)
+    const sketch: Sketch = {
+      ...rectangle,
+      inner: { start: [2, 2], end: [5, 2] },
+    }
+    const hit = extensionHit(sketch, 'inner', 'end')
+    expect(hit).not.toBeNull()
+    expect(hit!.by).toBe('right')
+    expect(hit!.at[0]).toBeCloseTo(10, 9)
+    expect(hit!.at[1]).toBeCloseTo(2, 9)
+    // Back the other way there is the left wall at x = 0.
+    const back = extensionHit(sketch, 'inner', 'start')
+    expect(back!.by).toBe('left')
+    expect(back!.at[0]).toBeCloseTo(0, 9)
+  })
+
+  it('a construction wall counts', () => {
+    setSketchCutsBytes(bytes)
+    const sketch: Sketch = {
+      ...rectangle,
+      right: { start: [10, 0], end: [10, 5], construction: true },
+      inner: { start: [2, 2], end: [5, 2] },
+    }
+    expect(extensionHit(sketch, 'inner', 'end')!.by).toBe('right')
+  })
+
+  it('no boundary ahead is null, and a circle has no end', () => {
+    setSketchCutsBytes(bytes)
+    const sketch: Sketch = { line: { start: [2, 2], end: [5, 2] } }
+    expect(extensionHit(sketch, 'line', 'end')).toBeNull()
+    expect(extensionHit({ ...sketch, c: { center: [0, 0], radius: 4 } }, 'c', 'end')).toBeNull()
+  })
+})
+
+describe('extensionHit without the kernel', () => {
+  it('throws rather than approximating', () => {
+    setSketchCutsBytes(null)
+    expect(() => extensionHit(rectangle, 'bottom', 'end')).toThrow(/not initialised/)
   })
 })
 

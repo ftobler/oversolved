@@ -346,6 +346,8 @@ const dimensionToolSpec = toolSpec('set_tool_dimension', 'Dimension tool', 'dime
 const splitToolSpec = toolSpec('set_tool_split', 'Split tool', 'split')
 // Trim is the same kind of selection tool: it removes the piece it is clicked on.
 const trimToolSpec = toolSpec('set_tool_trim', 'Trim tool', 'trim')
+// Extend grows the end it is clicked near along its carrier to a boundary.
+const extendToolSpec = toolSpec('set_tool_extend', 'Extend tool', 'extend')
 
 const toggleConstructionSpec: PartCommandSpec = {
   id: 'toggle_construction',
@@ -653,6 +655,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   dimensionToolSpec,
   splitToolSpec,
   trimToolSpec,
+  extendToolSpec,
   toggleConstructionSpec,
   freezeProjectionSpec,
   ...constraintSpecs,

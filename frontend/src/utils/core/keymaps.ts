@@ -30,6 +30,7 @@ export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'shift+f',      command: 'fillet_corners',      label: 'Fillet corners',       description: 'Round the selected sketch corners' },
   { key: 'shift+s',      command: 'set_tool_split',      label: 'Split tool',           description: 'Cut a sketch curve at the clicked point (a circle at two)' },
   { key: 'x',            command: 'set_tool_trim',       label: 'Trim tool',            description: 'Remove the piece of a sketch curve between the nearest cuts' },
+  { key: 'shift+x',      command: 'set_tool_extend',     label: 'Extend tool',          description: 'Grow an open line or arc end along its carrier to the nearest boundary' },
   { key: 'shift+p',      command: 'pattern_entities',    label: 'Pattern entities',     description: 'Repeat the selected sketch entities along X' },
   { key: 'y',            command: 'toggle_sketch_plane_visibility', label: 'Toggle reference geometry', description: 'Hide or show all sketch, plane and helix features' },
   { key: 'e',            command: 'add_extrude',          label: 'Add Extrude',         description: 'Add a new extrude feature (feature mode only)' },

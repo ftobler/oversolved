@@ -67,13 +67,15 @@ export function usesSettledSketchGeometry(raw: unknown, doc?: PartDoc | null): b
     case 'move_sketch_group':
     case 'resize_circle':
       return true
-    // The mirror, offset, fillet, split, trim and pattern plans are built from
-    // the current params (and a trim's `at` sugar runs the cut query on them).
+    // The mirror, offset, fillet, split, trim, extend and pattern plans are
+    // built from the current params (and the trim/extend sugar runs the query
+    // on them).
     case 'mirror_entities':
     case 'apply_offset':
     case 'fillet_corners':
     case 'split_entity':
     case 'trim_entity':
+    case 'extend_entity':
     case 'pattern_entities':
       return true
     // Fit-spline editors decode the positional params they are editing.
