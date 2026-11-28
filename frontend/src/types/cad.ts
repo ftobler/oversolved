@@ -618,6 +618,12 @@ export interface PartResult {
   modified_by: string[]
   mesh?: Mesh3D
   mesh_error?: string
+  // The render token of `mesh` (`<worker nonce>:<counter>`, kernel/meshRev.ts):
+  // equal exactly when the kernel reused the same mesh object across solves,
+  // which is what lets the main thread keep the previous body object instead of
+  // rebuilding its GPU buffers (hooks/carryPartObjects.ts). Absent from an older
+  // reply or a fixture; such a body is never carried.
+  mesh_rev?: string
   edges?: EdgeData[]
   edge_queries?: string[]
   // Per-edge creating feature, aligned with `edge_queries`; the wireframe hint

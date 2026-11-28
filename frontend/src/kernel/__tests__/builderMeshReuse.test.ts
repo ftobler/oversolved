@@ -65,6 +65,13 @@ describe('firstMeshDifference', () => {
     expect(firstMeshDifference({ a: [1] }, { a: [1], b: 0 })).toBe('.b')
     expect(firstMeshDifference({ v: new Float32Array([1, 2]) }, { v: [1, 2] })).toBeNull()
   })
+
+  it('ignores the mesh identity token, which names the mesh rather than its bytes', () => {
+    // The oracle tessellates a reused body afresh to compare renders; the fresh
+    // copy mints its own mesh_rev, so comparing tokens would fail every reuse.
+    expect(firstMeshDifference({ mesh_rev: 'n:1', a: [1] }, { mesh_rev: 'n:2', a: [1] })).toBeNull()
+    expect(firstMeshDifference({ mesh_rev: 'n:1', a: [1] }, { mesh_rev: 'n:2', a: [2] })).toBe('.a[0]')
+  })
 })
 
 // ─── Fake feature stack ───

@@ -96,11 +96,12 @@ export async function handleSolveRequest(
       return { id: req.id, ok: true, payload: null }
     }
     // Strip the Worker-only handle state; it stays here as the checkpoint cache.
-    const { _build_state, ...rest } = response
+    // `pick_bodies` is destructured too, so the spread cannot carry the untyped
+    // wire shape past the packed, typed one below.
+    const { _build_state, pick_bodies: pickParts, ...rest } = response
     void _build_state
     // The pick world packs only when the solve carried one; both halves are the
     // wire cost the main thread never sees as worker work.
-    const pickParts = rest.pick_bodies
     const payload: SolvePayload = {
       ...rest,
       // `generation` rides through from the engine, which stamps it after the
@@ -371,9 +372,11 @@ function packPart(raw: unknown): unknown {
   return { ...part, mesh: packedMesh }
 }
 
-function packParts(parts: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [bid, body] of Object.entries(parts)) out[bid] = packPart(body)
+function packParts(parts: Record<string, unknown>): Record<string, Partial<PartResult>> {
+  const out: Record<string, Partial<PartResult>> = {}
+  // A body is a plain PartResult record at this point; the assertion names the
+  // wire type the payload declares for it (SolvePayload.bodies).
+  for (const [bid, body] of Object.entries(parts)) out[bid] = packPart(body) as Partial<PartResult>
   return out
 }
 
