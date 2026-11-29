@@ -654,18 +654,20 @@ banner on stdout, so a client config must use the direct node invocation.
   name (`line 1, point 2`), the raw ids in the row's `free` list,
   and its `featureDeltas` row carries the same `dof`. Neither makes a run or a
   measure `ok` false, and both are sketch warning rows an export tolerates (see
-  below). A fully constrained sketch can also be a warning row when the solve
-  found a weak (second-order) constraint: an axis dimension holding a point at a
-  circle's or arc's extreme, where its row is stationary, so the sketch can be
-  visibly tilted while every row reads satisfied. That row keeps status
-  `fully_constrained`, its `message` names the dimension by kind and value and
-  states the rotation it allows (`x distance 2 holds the profile only at the
-  arc's extreme, so the profile can rotate by up to 0.045 deg. ...`), and it
-  carries `weak: [{ constraintId, moveEstimate }]` with the raw ids and the
-  rotation in degrees. A body built from that sketch reports the merge-ceiling
-  warning with `; see the warning on sketch <id>`, so the ceiling row is not read
-  as the cause. It is a warning in the tree and over MCP, never a failed run or
-  export. `fixed` makes a sketch read fully constrained but carries no design
+  below). A dimension at an arc's extreme is the same warning row: when an axis
+  distance's value equals the solved radius of the arc endpoint it names, the
+  row only repeats the radius and cannot hold the angle, so the sketch's
+  first-order verdict is underconstrained by one rotation. The message names the
+  dimension by kind and value, the arc, and the free entities by name
+  (`x distance 2 equals the radius of arc 2 (set by the other dimensions), so it
+  only repeats the radius and cannot hold the angle; line 3, arc 2 and line 6
+  can still turn. Make the line vertical.`), and the row carries
+  `extreme: [constraintId]` with the raw ids. A body built from that sketch
+  reports the merge-ceiling warning with `; see the warning on sketch <id>`, so
+  the ceiling row is not read as the cause. It is a warning in the tree and
+  over MCP, never a failed run or export, and exporting is where the authored
+  fix (a vertical or normal row on the line, or a dimension off the extreme)
+  turns the sketch fully constrained. `fixed` makes a sketch read fully constrained but carries no design
   intent: dimension against projected geometry (`add_projected_entity`; a face
   projection follows later edits, `construction: true` (at creation or via
   `toggle_construction`) keeps the whole wire out of the profile while it stays
@@ -689,9 +691,9 @@ banner on stdout, so a client config must use the direct node invocation.
   `export` is the one reply whose `ok` is stricter than a run's: the file is
   the answer, so any feature in `features` (failed, partial or warned) makes it
   `ok: false` even though the bytes are still written; the carve-out is a
-  sketch warning row (underconstrained, fully constrained with an ignored
-  constraint, or fully constrained with a weak constraint), which leaves `ok`
-  true because the file is sound; a note does not change that verdict. An
+  sketch warning row (underconstrained, or fully constrained with an ignored
+  constraint), which leaves `ok` true because the file is sound; a note does not
+  change that verdict. An
   assembly export
   carries `solve`, `mates`, `parts`, `instances` and `summary` like a measure,
   and is `ok: false` when the solve did not run or a mate or bound part reported

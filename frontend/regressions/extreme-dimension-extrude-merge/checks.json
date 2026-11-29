@@ -1,0 +1,42 @@
+{
+  "origin": {
+    "kind": "bug_report",
+    "ref": "bugreports/20261129_1154_extrude_2.md (case A: length(cap2) swapped for radius 2 on the inner arc)",
+    "date": "2026-11-29"
+  },
+  "license": "own",
+  "severity": "hard",
+  "what": "the report sketch with the inner arc's radius authored instead of derived: the x distance at its extreme is solved as the chord to it, and extrude 2's cap merges with the leg (10 faces, no warnings)",
+  "features": {
+    "default": "ok",
+    "except": {
+      "sk1": "fully_constrained"
+    }
+  },
+  "tolerance": {
+    "rel": 0.000001,
+    "abs": 0.000001
+  },
+  "topology": "strict",
+  "measures": {
+    "bodies": 1,
+    "volume": 27.9269908169872,
+    "area": 113.70796326794894,
+    "centroid": [
+      0.8713195593752273,
+      -4.320790143751125,
+      0.5
+    ],
+    "bbox": [
+      -7,
+      -17,
+      0,
+      3,
+      3,
+      1
+    ],
+    "faces": 10,
+    "edges": 24
+  },
+  "snapshot": false
+}

@@ -8,11 +8,11 @@ import { AngleDimension } from './Angle'
 
 /** The owning feature/entity for a dimension's drag interaction. When omitted
  *  the dimension renders read-only (no pointer handlers). The verdict fields
- *  ride along so the label can carry the solve's markings; `weakTitle` is the
- *  sentence the label shows while hovered. */
+ *  ride along so the label can carry the solve's markings; `atExtremeTitle` is
+ *  the sentence the label shows while hovered. */
 export type DimInteractionBase = Pick<
   DimInteraction,
-  'featureId' | 'entityId' | 'redundant' | 'culprit' | 'weak' | 'weakTitle' | 'driven'
+  'featureId' | 'entityId' | 'redundant' | 'culprit' | 'atExtreme' | 'atExtremeTitle' | 'driven'
 >
 
 function interactionFor(base: DimInteractionBase | undefined, cid: string, promptLabel: string): DimInteraction | undefined {

@@ -142,12 +142,12 @@ describe('DimensionLabel text', () => {
   })
 })
 
-describe('DimensionLabel weak tooltip', () => {
-  // A weak constraint's sentence is a solve explanation, not a permanent caption:
-  // it appears only through the label's own hover path (the glyphs take no
-  // pointer events, so the canvas dispatcher owns that state).
+describe('DimensionLabel at-extreme tooltip', () => {
+  // An at-extreme constraint's sentence is a solve explanation, not a permanent
+  // caption: it appears only through the label's own hover path (the glyphs take
+  // no pointer events, so the canvas dispatcher owns that state).
   it('shows the sentence while hovered and hides it otherwise', async () => {
-    const sentence = "x distance 2 holds the profile only at the arc's extreme, so the profile can rotate by up to 0.045 deg."
+    const sentence = 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 2 can still turn. Make the line vertical.'
     const shown = await renderLabel({ title: sentence, hovered: true })
     expect(labelWrapper().textContent).toContain(sentence)
     // Out of flow, or the centred block grows under the cursor and the hover

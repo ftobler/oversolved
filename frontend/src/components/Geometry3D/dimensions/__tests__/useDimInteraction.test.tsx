@@ -4,7 +4,7 @@ import { useSketchEditorStore, setSketchCallback, useSketchUiStore } from '@/sto
 import { useDimInteraction, useDimLabelPointerDown, type DimInteraction } from '../useDimInteraction'
 import { dimensionEditorIcon } from '@/stores/dimensionEditor'
 import { COLOR_CONSTRAINT, COLOR_CONSTRAINT_DIM } from '@/utils/geometry/sketchHelpers'
-import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_WEAK } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME } from '@/components/Geometry3D/constants'
 import type { DragState } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 
@@ -289,11 +289,11 @@ describe('useDimInteraction hover / isDragged', () => {
     expect(clean.current.color).toBe(COLOR_CONSTRAINT)
   })
 
-  it('a weak dimension paints the weak blue and exports its sentence for the label tooltip', () => {
-    const sentence = "x distance 2 holds the profile only at the arc's extreme, so the profile can rotate by up to 0.045 deg."
+  it('an at-extreme dimension paints the blue and exports its sentence for the label tooltip', () => {
+    const sentence = 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
     const { result } = renderHook(() =>
-      useDimInteraction('c1', 2, { ...INTERACTION, weak: true, weakTitle: sentence }))
-    expect(result.current.color).toBe(COLOR_CONSTRAINT_WEAK)
+      useDimInteraction('c1', 2, { ...INTERACTION, redundant: true, atExtreme: true, atExtremeTitle: sentence }))
+    expect(result.current.color).toBe(COLOR_CONSTRAINT_AT_EXTREME)
     expect(result.current.title).toBe(sentence)
     // Hover still outranks the verdict tint, and the sentence stays available.
     act(() => result.current.onOver({ stopPropagation: vi.fn() }))

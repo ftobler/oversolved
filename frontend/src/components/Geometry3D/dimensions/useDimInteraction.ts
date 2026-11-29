@@ -3,7 +3,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { openDimensionEditor } from '@/stores/dimensionEditor'
 import type { Quantity } from '@/utils/fieldUnit'
 import { COLOR_CONSTRAINT, COLOR_CONSTRAINT_DIM, COLOR_CONSTRAINT_DRIVEN } from '@/utils/geometry/sketchHelpers'
-import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_WEAK, LABEL_Z_OFFSET } from '@/components/Geometry3D/constants'
+import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET } from '@/components/Geometry3D/constants'
 import { useDimensionLabelIdRegistration } from '@/picking/useDimensionLabelIdRegistration'
 import { useDimDispatchRegistration } from './useDimDispatchRegistration'
 import type { PlaneTransform } from '@/types/cad'
@@ -37,11 +37,11 @@ export interface DimInteraction {
   /** The solve blamed this constraint for an unsatisfied sketch's miss: its
    *  label takes the deeper error red, on top of the all-red sketch. */
   culprit?: boolean
-  /** The solve found this constraint holds its direction only at an extreme: a
-   *  satisfied sketch that can still be tilted. The label takes the weak blue
-   *  and `weakTitle` is the sentence to show on hover. */
-  weak?: boolean
-  weakTitle?: string
+  /** The solve found this constraint only repeats an arc's radius: its value is
+   *  the solved radius, so it cannot hold the angle. The label takes the
+   *  at-extreme blue and `atExtremeTitle` is the sentence to show on hover. */
+  atExtreme?: boolean
+  atExtremeTitle?: string
   /** The authored row is a reference measurement, not a driver. Its label reads
    *  in parentheses and neutral grey, and its edit dialog opens with the toggle
    *  already on. */
@@ -171,13 +171,13 @@ export function useDimInteraction(
   const color = selected ? COLOR_SELECTED
     : hovered ? '#ffffff'
     : interaction?.culprit ? COLOR_ERROR_DEEP
+    : interaction?.atExtreme ? COLOR_CONSTRAINT_AT_EXTREME
     : interaction?.redundant ? COLOR_CONSTRAINT_DIM
-    : interaction?.weak ? COLOR_CONSTRAINT_WEAK
     : interaction?.driven ? COLOR_CONSTRAINT_DRIVEN
     : COLOR_CONSTRAINT
-  // The weak sentence is the only hover text the dimension label can carry, so
-  // it is passed through here rather than re-derived per component.
-  const title = interaction?.weak ? interaction.weakTitle : undefined
+  // The at-extreme sentence is the only hover text the dimension label can
+  // carry, so it is passed through here rather than re-derived per component.
+  const title = interaction?.atExtreme ? interaction.atExtremeTitle : undefined
   return { hovered, selected, color, driven: interaction?.driven === true, title, onOver, onOut, onClick, onDoubleClick, resetDragMoved, isDragged }
 }
 

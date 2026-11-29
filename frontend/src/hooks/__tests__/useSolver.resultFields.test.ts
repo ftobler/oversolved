@@ -86,29 +86,29 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     expect(result.current.solveResults['sk1'].dof).toBe(4)
   })
 
-  it('keeps a weak constraint warning and the constraint mark', async () => {
-    // Same seam, second verdict: a fully constrained sketch with a weak
-    // dimension is a warning row, and the mark on the authored constraint is
-    // what paints the dimension label. Dropping either here leaves the app
-    // clean while the MCP reply warns.
+  it('keeps an at-extreme warning and the constraint mark', async () => {
+    // Same seam, second verdict: an axis distance at an arc's extreme is a
+    // warning row, and the mark on the authored constraint is what paints the
+    // dimension label. Dropping either here leaves the app clean while the MCP
+    // reply warns.
     const result = setupHook()
     await solveWith(result, {
       sk1: {
-        status: 'fully_constrained',
+        status: 'underconstrained',
         geometry: {},
-        solver_warning: "x distance 2 holds the profile only at the arc's extreme, so the profile can rotate by up to 0.045 deg.",
+        solver_warning: 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.',
         constraints: {
           c1: {
             render: { kind: 'dim_linear', p1: [0, 0], p2: [2, 0], normal: [0, 1], value: 2, dimKind: 'point_distance_x' },
             residual: 0,
-            weak: true,
-            weak_angle: 0.045,
+            superfluous: true,
+            at_extreme: true,
           },
         },
       },
     })
-    expect(result.current.solveResults.sk1.solver_warning).toContain("holds the profile only at the arc's extreme")
-    expect(result.current.solveResults.sk1.constraints?.c1).toMatchObject({ weak: true, weak_angle: 0.045 })
+    expect(result.current.solveResults.sk1.solver_warning).toContain('equals the radius of arc 2')
+    expect(result.current.solveResults.sk1.constraints?.c1).toMatchObject({ at_extreme: true })
   })
 
   it('keeps the per-pick lists the pick chips mark', async () => {

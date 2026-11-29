@@ -59,8 +59,28 @@ describe('featureDeltaRows', () => {
     expect(rows[3].bboxDelta).toEqual([0, 0, 0, 10, 0, 0])
   })
 
-  it('keeps a warned feature\'s row and drops only the ones the kernel did not build', () => {
+  it('carries a sketch\'s at-extreme ids on its delta row', () => {
+    // A sketch at an arc's extreme is underconstrained with one rotation free;
+    // the delta row repeats the dof and the structured ids beside the message.
     const outcomes: Record<string, FeatureOutcome> = {
+      ...CLEAN,
+      sk1: {
+        status: 'underconstrained',
+        dof: 1,
+        warning: 'x distance 2 equals the radius of arc 2 (...); line 2 can still turn. Make the line vertical.',
+        extreme: ['c_x_at_extreme'],
+      },
+    }
+    const rows = featureDeltaRows(DOC, MEASURES, outcomes)
+    expect(rows[0]).toMatchObject({
+      id: 'sk1',
+      status: 'underconstrained',
+      dof: 1,
+      extreme: ['c_x_at_extreme'],
+    })
+  })
+
+  it('keeps a warned feature\'s row and drops only the ones the kernel did not build', () => {    const outcomes: Record<string, FeatureOutcome> = {
       ...CLEAN,
       ex1: { status: 'exception', exception: 'profile missing' },
       fi1: { status: 'ok', warning: 'one edge was skipped' },

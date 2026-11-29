@@ -28,9 +28,9 @@ import {
 
 /** The realised precision of the geometry a body was built from, in radians
  *  (angular) and document length units (linear). `sketch` names the solve that
- *  reported it, so a ceiling warning can say which one; `weak` is true when
- *  that solve also reported a weak (second-order) constraint, which is the
- *  reason the geometry can be visibly tilted while the rows still read tight. */
+ *  reported it, so a ceiling warning can say which one; `extreme` is true when
+ *  that solve also reported an axis distance at an arc's extreme, which is the
+ *  reason the geometry can still turn while the rows read tight. */
 export interface KernelPrecision {
   angular: number
   linear: number
@@ -38,7 +38,7 @@ export interface KernelPrecision {
   // The sketch as the user reads it (`sketch 2` / `sketch 'Base'`); the warning
   // names this, never the raw `sketch` id.
   sketch_name?: string
-  weak?: boolean
+  extreme?: boolean
 }
 
 /** The widest the merge may read, one rung above the contract on each side. */
@@ -55,25 +55,26 @@ function floored(value: unknown, floor: number): number {
 }
 
 /** A solve's reported misses as a precision record, floored at the contract.
- *  The sketch id rides along for the ceiling warning, as does the weak flag: a
- *  weak constraint is the reason a tight-looking solve can still be tilted. */
+ *  The sketch id rides along for the ceiling warning, as does the extreme flag:
+ *  a dimension at an arc's extreme is the reason a tight-looking solve can still
+ *  turn. */
 export function contractPrecision(
   angular: unknown,
   linear: unknown,
   sketch?: string,
-  weak = false,
+  extreme = false,
 ): KernelPrecision {
   return {
     angular: floored(angular, OCC_ANGULAR),
     linear: floored(linear, OCC_CONFUSION),
     ...(sketch ? { sketch } : {}),
-    ...(weak ? { weak: true } : {}),
+    ...(extreme ? { extreme: true } : {}),
   }
 }
 
 /** The componentwise max of two records (either may be absent), keeping the
- *  sketch name (and weak flag) of the record that dominates. "The max over its
- *  producing sketches' misses" is what a body made from several profiles
+ *  sketch name (and extreme flag) of the record that dominates. "The max over
+ *  its producing sketches' misses" is what a body made from several profiles
  *  carries. */
 export function maxPrecision(
   a: KernelPrecision | null | undefined,
@@ -88,7 +89,7 @@ export function maxPrecision(
     linear: Math.max(a.linear, b.linear),
     ...(winner.sketch ? { sketch: winner.sketch } : {}),
     ...(winner.sketch_name ? { sketch_name: winner.sketch_name } : {}),
-    ...(winner.weak ? { weak: true } : {}),
+    ...(winner.extreme ? { extreme: true } : {}),
   }
 }
 
@@ -125,8 +126,9 @@ const tol = (value: number): string => value.toExponential()
  * when nothing was clamped, which is every within-contract solve. The sketch is
  * named when the record knows it; a body whose warning was already emitted at
  * the merge that acquired the precision carries the same name forward. When the
- * named sketch also reported a weak constraint, a closing clause points at that
- * warning: the tilt, not the merge, is the cause the author can act on.
+ * named sketch also reported an at-extreme dimension, a closing clause points at
+ * that warning: the free rotation, not the merge, is the cause the author can
+ * act on.
  */
 export function precisionCeilingWarning(precision: KernelPrecision): string | null {
   const { ceilingMiss } = mergeTolerance(precision)
@@ -149,7 +151,7 @@ export function precisionCeilingWarning(precision: KernelPrecision): string | nu
       'merge ceiling; near-coincident faces may stay split',
     )
   }
-  const pointer = precision.weak && precision.sketch
+  const pointer = precision.extreme && precision.sketch
     ? `; see the warning on ${precision.sketch_name ?? 'the sketch'}`
     : ''
   return parts.join('; ') + pointer
@@ -164,16 +166,16 @@ export function precisionKey(sketchId: string): string {
 /** The precision a solve result reports for `sketchId`, or null when the result
  *  carries neither miss (a non-sketch feature, a failed solve). `sketchName` is
  *  the sketch as the user reads it, so a downstream warning can name it; the
- *  weak flag rides along so a downstream ceiling warning can point at that
+ *  extreme flag rides along so a downstream ceiling warning can point at that
  *  sketch's own warning. */
 export function precisionOfSolve(
-  result: { angular_miss?: unknown; linear_miss?: unknown; weak_constraints?: unknown },
+  result: { angular_miss?: unknown; linear_miss?: unknown; extreme_constraints?: unknown },
   sketchId: string,
   sketchName?: string,
 ): KernelPrecision | null {
   if (!('angular_miss' in result) && !('linear_miss' in result)) return null
-  const weak = Array.isArray(result.weak_constraints) && result.weak_constraints.length > 0
-  const precision = contractPrecision(result.angular_miss, result.linear_miss, sketchId, weak)
+  const extreme = Array.isArray(result.extreme_constraints) && result.extreme_constraints.length > 0
+  const precision = contractPrecision(result.angular_miss, result.linear_miss, sketchId, extreme)
   return sketchName === undefined ? precision : { ...precision, sketch_name: sketchName }
 }
 
@@ -184,7 +186,7 @@ function isPrecisionRecord(value: unknown): value is KernelPrecision {
     && typeof v.linear === 'number' && Number.isFinite(v.linear)
     && (v.sketch === undefined || typeof v.sketch === 'string')
     && (v.sketch_name === undefined || typeof v.sketch_name === 'string')
-    && (v.weak === undefined || typeof v.weak === 'boolean')
+    && (v.extreme === undefined || typeof v.extreme === 'boolean')
 }
 
 /**

@@ -167,11 +167,11 @@ export function ignoredConstraintWarning(
 }
 
 /**
- * The user-facing noun for a constraint in the weak warning: the axis-distance
- * family in its own words ("x distance 2"), any other kind as its name and
- * value. Never the id.
+ * The user-facing noun for a constraint in the at-extreme warning: the
+ * axis-distance family in its own words ("x distance 2"), any other kind as its
+ * name and value. Never the id.
  */
-export function weakConstraintNoun(kind: string | undefined, value: number | undefined): string {
+export function extremeDimensionNoun(kind: string | undefined, value: number | undefined): string {
   const measure = value === undefined || !Number.isFinite(value)
     ? ''
     : ` ${Number(value.toPrecision(6))}`
@@ -180,17 +180,94 @@ export function weakConstraintNoun(kind: string | undefined, value: number | und
   return `${(kind ?? 'constraint').replace(/_/g, ' ')}${measure}`
 }
 
+/** A stored ref as the entity and point key it names, when the sketch holds that
+ *  entity. A whole `$eid` has no key; ids themselves may end in a key word, so
+ *  the known ids decide the split rather than the suffix alone. */
+function refEntityPoint(
+  target: unknown,
+  featureId: string,
+  entityIds: ReadonlySet<string>,
+): { entity: string; point?: string } | null {
+  if (typeof target !== 'string') return null
+  if (target.startsWith('$')) {
+    const rest = target.slice(1)
+    if (entityIds.has(rest)) return { entity: rest }
+    for (const key of ['start', 'end', 'center', 'xy']) {
+      if (rest.endsWith(key) && entityIds.has(rest.slice(0, -key.length))) {
+        return { entity: rest.slice(0, -key.length), point: key }
+      }
+    }
+    return null
+  }
+  const parts = target.split(':')
+  if (parts[0] === 'vertex' && parts[1] === featureId && parts[2] !== undefined && parts[2] !== '') {
+    return { entity: parts[2], point: parts[3] }
+  }
+  if (parts[0] === 'entity' && parts[1] === featureId && parts[2] !== undefined && parts[2] !== '') {
+    return { entity: parts[2] }
+  }
+  return null
+}
+
 /**
- * The build warning a weak (second-order) constraint reports, and the tooltip of
- * its tile. The sketch is fully constrained and still visibly tilted: the
- * dimension holds the profile only at an extreme, where its row is stationary,
- * so the solve accepts the tilt instead of pulling the geometry along a
- * near-free direction. `degrees` is the rotation the solve measured along it.
+ * The arc whose endpoint an axis distance names, as the user reads it ("arc 2"),
+ * or null when the authored row does not name one. The at-extreme sentence names
+ * the arc, never the raw id; the solver's structural resolution also reaches the
+ * endpoint through a coincident, but the authored row names an arc directly or a
+ * point tied to one, and the direct case is what the sentence reads.
  */
-export function weakConstraintWarning(noun: string, degrees: number): string {
-  const shown = Number.isFinite(degrees) && degrees > 0 ? Number(degrees.toPrecision(2)) : 0
-  return `${noun} holds the profile only at the arc's extreme, so the profile can rotate by up to `
-    + `${shown} deg. Constrain the line vertical, or dimension a point that is not at the arc's extreme.`
+export function extremeDimensionArcName(
+  constraint: PartConstraint | undefined,
+  sketch: SketchNamingSource | undefined,
+): string | null {
+  if (constraint === undefined || sketch === undefined) return null
+  const rows = Array.isArray(sketch.entities) ? sketch.entities as NamingRow[] : []
+  const entityIds = new Set(
+    rows.filter(row => typeof row.id === 'string' && typeof row.kind === 'string')
+      .map(row => row.id as string),
+  )
+  const featureId = typeof sketch.id === 'string' ? sketch.id : ''
+  for (const target of [constraint.a, constraint.b, constraint.target]) {
+    const ref = refEntityPoint(target, featureId, entityIds)
+    if (ref === null) continue
+    const row = rows.find(candidate => candidate.id === ref.entity)
+    if (row?.kind !== 'arc') continue
+    if (ref.point !== undefined && ref.point !== 'start' && ref.point !== 'end') continue
+    return entityDisplayName(sketch, ref.entity)
+  }
+  return null
+}
+
+/** A free-entity list as a sentence fragment: `line 3, arc 2 and line 6`. Capped
+ *  the way the generic underconstrained warning caps it, so a long moving chain
+ *  keeps the sentence readable. */
+function freeClause(names: readonly string[]): string {
+  if (names.length === 0) return ''
+  const shown = names.slice(0, 5)
+  const rest = names.length - shown.length
+  if (rest > 0) return `${shown.join(', ')} and ${rest} more`
+  if (shown.length === 1) return shown[0]
+  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+}
+
+/**
+ * The build warning an axis distance at an arc's extreme reports, and the
+ * tooltip of its tile. The value equals the arc's solved radius, so the row only
+ * repeats the radius and cannot hold the angle: the first-order verdict is one
+ * free rotation, and the sentence names the entities that can still turn and
+ * what to author instead. `freeNames` is empty for a tile or label, which has no
+ * per-entity status at hand; the build warning always has the solver's list.
+ */
+export function extremeDimensionWarning(
+  noun: string,
+  arcName: string | null,
+  freeNames: readonly string[] = [],
+): string {
+  const free = freeClause(freeNames)
+  const head = `${noun} equals the radius of ${arcName ?? 'the arc'} (set by the other dimensions), `
+    + 'so it only repeats the radius and cannot hold the angle'
+  const turn = free === '' ? '.' : `; ${free} can still turn.`
+  return `${head}${turn} Make the line vertical.`
 }
 
 /** The keys a midpoint stores, in the document's usual `$`/`@` wire form. The

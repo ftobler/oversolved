@@ -1330,12 +1330,13 @@ export interface Constraint {
   /** The solve blamed this constraint for a share of an unsatisfied sketch's
    *  miss. Rendered in the deeper error red, on top of the all-red sketch. */
   culprit?: boolean
-  /** The solve found this constraint holds its direction only to second order
-   *  (an axis distance at a circle's extreme), so a satisfied sketch can still
-   *  be visibly tilted. Rendered with the weak outline; `weak_angle` is how far
-   *  the profile can rotate along it, in degrees, for the tooltip. */
-  weak?: boolean
-  weak_angle?: number
+  /** The solve found this constraint holds its direction only at an arc's
+   *  extreme: its value equals the arc's solved radius, so its row only repeats
+   *  the radius and cannot hold the angle. A satisfied sketch can still turn
+   *  along that direction. Rendered with the at-extreme outline (over the
+   *  superfluous look) and the warning sentence as its tooltip. Always set with
+   *  `superfluous`. */
+  at_extreme?: boolean
   /** The authored row measures solved geometry instead of driving it. Its
    *  render value comes from the solve, and the label reads as a reference. */
   driven?: boolean

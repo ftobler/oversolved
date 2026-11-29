@@ -91,20 +91,23 @@ export const CONSTRAINT_FLAG = {
    *  operand kind its builder cannot read. The sketch reports it instead of
    *  letting it vanish. */
   dropped: 1 << 1,
+  /** An axis distance whose value equals the solved radius of the arc endpoint
+   *  it names: the point sits at the arc's extreme, so the row only repeats the
+   *  radius and cannot hold the angle. Always set with `redundant`. The host
+   *  paints the row and names the free rotation in the sketch warning. */
+  atExtreme: 1 << 2,
 } as const
 
-// Rev 11 of the wire layout. The input's single `dragAnchorId` entity index is
-// now a counted list of param runs: a group drag holds several members and a
-// selected point anchors only its coordinate pair, not its whole entity, so the
-// host computes the ranges from the layout it owns. The header gains a count and
-// one record per run, so an older reader would take the first entity record as
-// anchors and shift every following block; the output layout is unchanged, but
-// the pair moves together as the version handshake. Rev 10's `SKGA`/`SKRA` pair
-// added the output's `weak` block: the satisfied constraints whose row holds a
-// direction only to second order (an axis distance at a circle's extreme), each
-// with the rotation it allows in degrees. An older reader would read the new
-// count's bytes as the first diagnostic, so the magic moved there too. Rev 9
-// made a `Group` row's third ref name the member point (role `b`) or the whole
+// Rev 12 of the wire layout. The output's `weak` block is gone: its count moved
+// every later field, and the mechanism it reported is now the `atExtreme` bit on
+// `constraint_flags`, which rides the existing per-constraint array. An older
+// reader would take the byte after `entity_moved` as a weak count and run off
+// the end, so the magic moved on both sides. Rev 11's `SKGB`/`SKRB` pair replaced
+// the input's single `dragAnchorId` entity index with a counted list of param
+// runs: a group drag holds several members and a selected point anchors only its
+// coordinate pair, not its whole entity, so the host computes the ranges from the
+// layout it owns. Rev 10's `SKGA`/`SKRA` pair added the output's `weak` block. Rev
+// 9 made a `Group` row's third ref name the member point (role `b`) or the whole
 // arc/ellipse angle (role `arc`) the group's rotation is measured from, so one
 // coordinate pair holds its distance instead of its two coordinates. The record
 // layout was unchanged there, which is exactly why the magic had to move: a rev
@@ -128,8 +131,8 @@ export const CONSTRAINT_FLAG = {
 // and sketch-solver/src/codec.rs) on any layout or verdict-semantics change.
 // Invalidating stale cached payloads is acceptable and safe post-wave-1:
 // bundle-cache reads degrade to cold rebuilds.
-const MAGIC_IN = 0x42474b53  // "SKGB", little-endian on the wire
-const MAGIC_OUT = 0x42524b53  // "SKRB"
+const MAGIC_IN = 0x43474b53  // "SKGC", little-endian on the wire
+const MAGIC_OUT = 0x43524b53  // "SKRC"
 
 export interface FlatEntity {
   kind: number
@@ -153,14 +156,6 @@ export interface FlatConstraint {
   // Orientation selector for directional dimensions (+1/-1). Picks which side /
   // handedness the signed measure must match while value stays non-negative.
   sign?: number
-}
-
-/** One weak-constraint entry on the output wire: the constraint's wire index
- *  (map it back through the lowered constraint ids) and how far the sketch can
- *  rotate along that direction, in degrees. */
-export interface WeakConstraintReport {
-  index: number
-  moveEstimate: number
 }
 
 /** One drag anchor: a contiguous param run the drag solve holds firm toward
@@ -209,11 +204,6 @@ export interface SolverOutput {
    *  set bit means the solve moved that entity by at least half the storage
    *  quantum. Empty on the drag fast path. */
   entityMoved: number[]
-  /** The satisfied constraints that hold a direction only to second order (an
-   *  axis distance at a circle's extreme), by wire index into the constraint
-   *  array that was encoded. Empty on a clean sketch and on the drag path; see
-   *  `WeakConstraint` in sketch-solver/src/lib.rs. */
-  weakConstraints: WeakConstraintReport[]
   diagnostics: {
     residualNorm: number
     rank: number
@@ -354,7 +344,6 @@ export function decodeOutput(buf: Uint8Array): SolverOutput {
   const vfLen = r.u32()
   const nConstraintStatus = r.u32()
   const nMoved = r.u32()
-  const nWeak = r.u32()
   const overallStatus = r.u8()
 
   const paramsSolved: number[] = []
@@ -371,10 +360,6 @@ export function decodeOutput(buf: Uint8Array): SolverOutput {
   for (let i = 0; i < nConstraintStatus; i++) constraintMiss.push(r.f64())
   const entityMoved: number[] = []
   for (let i = 0; i < nMoved; i++) entityMoved.push(r.u8())
-  const weakConstraints: WeakConstraintReport[] = []
-  for (let i = 0; i < nWeak; i++) {
-    weakConstraints.push({ index: r.u32(), moveEstimate: r.f64() })
-  }
 
   const residualNorm = r.f64()
   const rank = r.u32()
@@ -391,7 +376,6 @@ export function decodeOutput(buf: Uint8Array): SolverOutput {
     constraintFlags,
     constraintMiss,
     entityMoved,
-    weakConstraints,
     diagnostics: { residualNorm, rank, dof, iters, ms, angularMiss, linearMiss },
   }
 }

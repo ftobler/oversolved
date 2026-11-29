@@ -1,6 +1,8 @@
-# The report document of bugreports/20261123_2307_solver_accuracy.md as exported
-# (`extrude 2` followed a cap face tilted 0.044 deg). Random ids are kept: the
-# point is the document, and the scripted-fix test names its constraints.
+# The report document of bugreports/20261129_1154_extrude_2.md (the same sketch
+# as bugreports/20261123_2307_solver_accuracy.md). The inner arc has no authored
+# radius, so its x distance only repeats the derived radius and the sketch reads
+# underconstrained. Random ids are kept: the point is the document, and the
+# scripted-fix test names its constraints.
 features:
   - id: sk1
     kind: sketch
