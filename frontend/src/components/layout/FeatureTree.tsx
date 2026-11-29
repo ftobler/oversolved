@@ -8,6 +8,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
+import { featureTimingRows } from '@/components/rebuild/timingRows'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
 import { isEditableFeatureKind } from '@/components/layout/featureItemKinds'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
@@ -202,7 +203,7 @@ export function FeatureTree() {
       <div className="sidebar-header">
         <span>Features</span>
         {onRebuild && (
-          <RebuildButton featureTimings={featureTimings} features={features} onClick={onRebuild} isLoading={isRebuilding} validation={validation} />
+          <RebuildButton timings={featureTimingRows(featureTimings, features)} onClick={onRebuild} isLoading={isRebuilding} validation={validation} />
         )}
       </div>
       <ul

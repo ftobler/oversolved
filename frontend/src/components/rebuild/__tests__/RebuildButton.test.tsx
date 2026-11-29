@@ -3,8 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 
 const defaultProps = {
-  featureTimings: {},
-  features: [],
+  timings: [],
   onClick: vi.fn(),
 }
 
@@ -47,7 +46,7 @@ describe('RebuildButton', () => {
   // that into a bare button with a stray sibling.
   it('puts the total time left of the arrow, in that order', () => {
     const { container } = render(
-      <RebuildButton {...defaultProps} featureTimings={{ ex1: 1000, ex2: 740 }} />,
+      <RebuildButton {...defaultProps} timings={[{ id: 'ex1', label: 'Extrude 1', ms: 1000 }, { id: 'ex2', label: 'Extrude 2', ms: 740 }]} />,
     )
     const label = container.querySelector('.rebuild-time-label')
     expect(label).not.toBeNull()
@@ -60,6 +59,13 @@ describe('RebuildButton', () => {
     expect(container.querySelector('.rebuild-time-label')).toBeNull()
     const row = container.querySelector('.rebuild-button-container') as HTMLElement
     expect(row.firstElementChild).toHaveClass('rebuild-button')
+  })
+
+  it('renders no time label when the rows total zero', () => {
+    const { container } = render(
+      <RebuildButton {...defaultProps} timings={[{ id: 'a1', label: 'A', ms: 0 }]} />,
+    )
+    expect(container.querySelector('.rebuild-time-label')).toBeNull()
   })
 
   // A hover-then-navigate-away can unmount while the 500ms hide delay is still
@@ -89,8 +95,7 @@ describe('RebuildButton', () => {
   describe('validation badge', () => {
     const propsWithEntries = {
       ...defaultProps,
-      featureTimings: { ex1: 12 },
-      features: [{ id: 'ex1', kind: 'extrude', label: 'Extrude 1' }] as never,
+      timings: [{ id: 'ex1', label: 'Extrude 1', ms: 12 }],
     }
 
     it('renders green badge when validation passes', () => {

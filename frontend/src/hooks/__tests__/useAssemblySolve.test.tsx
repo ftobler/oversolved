@@ -394,6 +394,35 @@ describe('useAssemblySolve sub-assemblies', () => {
     expect(h.solveAssemblyViaWorker.mock.calls[2][0]).toBe('asm-1')
   })
 
+  it('folds the main-thread sub-assembly resolution into the solve timing', async () => {
+    const parent = {
+      ...okResponse,
+      payload: {
+        ...okResponse.payload,
+        status: {
+          verdict: 'none' as const, residualNorm: 0, rank: 0, dof: 0, iters: 0,
+          mates: {}, parts: {},
+          timings: { parts: {}, cached: [], mates: 0 },
+        },
+      },
+    }
+    h.solveAssemblyViaWorker
+      .mockResolvedValueOnce(childSolvePayload())
+      .mockResolvedValueOnce(parent)
+
+    const { result } = renderHook(() => useAssemblySolve(
+      'asm-1',
+      docWith(instance('sub', { doc_id: 'doc-sub' })),
+    ))
+    await act(async () => { result.current.requestSolve() })
+
+    // The child solve runs on this thread, outside the worker's own timing, so
+    // the hook adds it as the Sub-assemblies row's phase.
+    const timings = useAssemblyStore.getState().solveStatus?.timings
+    expect(timings?.subassemblies).toBeGreaterThanOrEqual(0)
+    expect(timings?.parts).toEqual({})
+  })
+
   it('carries a non-converged child verdict as a warning on the rigid instance', async () => {
     const child = childSolvePayload()
     const status = child.payload.status!

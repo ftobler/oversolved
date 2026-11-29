@@ -82,6 +82,19 @@ function buildNodes(
   })
 }
 
+/**
+ * The name a top-level part row shows: the part document's name when the
+ * workspace knows it, else the doc id. Never the instance handle, which is an
+ * implementation key. The rebuild timing rows share this so both surfaces name
+ * a part the same way.
+ */
+export function partInstanceLabel(
+  inst: Pick<PartInstance, 'handle' | 'doc_id'>,
+  labelFor?: (handle: string) => string | undefined,
+): string {
+  return labelFor?.(inst.handle) || inst.doc_id
+}
+
 /** Flatten the tree in render order, for consumers that iterate rows. */
 export function flattenAssemblyTree(nodes: readonly AssemblyTreeNode[]): AssemblyTreeNode[] {
   return nodes.flatMap(node => [node, ...flattenAssemblyTree(node.children)])

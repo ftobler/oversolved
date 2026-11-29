@@ -2,12 +2,14 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import rebuildIcon from '@/assets/icons/context-rebuild.svg'
 import { RebuildTimingPopover } from '@/components/rebuild/RebuildTimingPopover'
 import { formatMs } from '@/components/rebuild/formatMs'
+import type { TimingRow } from '@/components/rebuild/timingRows'
 import { Spinner } from '@/components/shared/Spinner'
-import type { PartFeature, RebuildValidation } from '@/types/cad'
+import type { RebuildValidation } from '@/types/cad'
 
 interface RebuildButtonProps {
-  featureTimings: Record<string, number>
-  features: PartFeature[]
+  // The last solve's phases, one row each. The label and the popover both read
+  // the same list, so the part editor and the assembly share one button.
+  timings: readonly TimingRow[]
   onClick: () => void
   isLoading?: boolean
   disabled?: boolean
@@ -18,13 +20,13 @@ interface RebuildButtonProps {
   title?: string
 }
 
-export function RebuildButton({ featureTimings, features, onClick, isLoading, disabled, validation, title = 'Rebuild geometry (clears cache)' }: RebuildButtonProps) {
+export function RebuildButton({ timings, onClick, isLoading, disabled, validation, title = 'Rebuild geometry (clears cache)' }: RebuildButtonProps) {
   const [isButtonHovered, setIsButtonHovered] = useState(false)
   const [isPopoverHovered, setIsPopoverHovered] = useState(false)
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const isVisible = isButtonHovered || isPopoverHovered
-  const totalMs = Object.values(featureTimings).reduce((sum, ms) => sum + ms, 0)
+  const totalMs = timings.reduce((sum, row) => sum + row.ms, 0)
 
   const cancelHide = useCallback(() => {
     if (hideTimerRef.current) {
@@ -71,8 +73,7 @@ export function RebuildButton({ featureTimings, features, onClick, isLoading, di
       </button>
 
       <RebuildTimingPopover
-        featureTimings={featureTimings}
-        features={features}
+        timings={timings}
         isVisible={isVisible}
         validation={validation}
         onMouseEnter={() => {

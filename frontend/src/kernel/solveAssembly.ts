@@ -107,6 +107,24 @@ export interface PartSolveResult {
 }
 
 /**
+ * The `performance.now()` phases of one assembly solve, for the rebuild button's
+ * millisecond label and its popover. Runtime-only; never written to the document.
+ */
+export interface AssemblyTimings {
+  /** Per instance handle: the bundle load, whether a cache read or a cold build.
+   *  A failed load still records the time it spent failing. */
+  parts: Record<string, number>
+  /** Handles whose bundle came from the cache in this solve. A cache hit costs
+   *  almost nothing, which is why the popover marks it. */
+  cached: string[]
+  // The mate record build, the WASM solve and the transform readback.
+  mates: number
+  /** Main-thread rigid sub-assembly resolution. Measured by the hook, which is
+   *  the only place that phase runs, and absent when none was resolved. */
+  subassemblies?: number
+}
+
+/**
  * Everything the solve decided: the overall verdict, the solver diagnostics,
  * the per-mate marks and the per-part bundle marks. One carrier so the UI owns
  * a single object to consult instead of re-deriving failure from partial
@@ -126,6 +144,9 @@ export interface AssemblySolveStatus {
   mates: Record<string, MateResult>
   // Per-instance bundle failure, keyed by part handle.
   parts: Record<string, PartSolveResult>
+  // The measured phases, so the rebuild button can show what the last solve
+  // cost. Optional so test doubles and older worker replies still type.
+  timings?: AssemblyTimings
 }
 
 export interface AssemblyBuildResponse {
@@ -564,16 +585,20 @@ export async function solveAssembly(
   // own list. The solve composes the instance transform onto these at the end.
   const partLeaves = new Map<string, AssemblyLeaf[]>()
   const partResults: Record<string, PartSolveResult> = {}
+  const partTimings: Record<string, number> = {}
+  const cachedParts: string[] = []
   let handleIndex = 0
   const handleToIndex = new Map<string, number>()
 
   for (const part of parts) {
+    const partStart = performance.now()
     // One bad instance must not blank the whole scene. A bundle that fails to
     // fetch or build is recorded against its handle and the loop moves on; the
     // part keeps its seed placement and only its row reddens.
     try {
       const currentHash = hashes[part.doc_id]
       let bundle: PartBundle | undefined = part.bundle
+      let fromCache = false
 
       if (!bundle) {
         // Path 1: cache hit. A missing hash (a store read failure) bypasses the
@@ -601,6 +626,8 @@ export async function solveAssembly(
           }
 
           if (currentHash) await putBundleBestEffort(bundle)
+        } else {
+          fromCache = true
         }
       }
 
@@ -618,12 +645,14 @@ export async function solveAssembly(
       // later pass reads.
       handleToIndex.set(part.handle, handleIndex)
       handleIndex++
+      if (fromCache) cachedParts.push(part.handle)
     } catch (e) {
       partResults[part.handle] = {
         failed: true,
         error: e instanceof Error ? e.message : String(e),
       }
     }
+    partTimings[part.handle] = performance.now() - partStart
   }
 
   // The assembly frame is a synthetic body pinned at identity, allocated only
@@ -641,6 +670,7 @@ export async function solveAssembly(
 
   // ─── Resolve mate anchors & build mate records ───
 
+  const matePhaseStart = performance.now()
   const mateResults: Record<string, MateResult> = {}
   const mateRecords: MateWireRecord[] = []
   // Mate ids in wire order, so the solver's per-mate residual block can be
@@ -1017,6 +1047,15 @@ export async function solveAssembly(
       verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0,
       mates: mateResults, parts: partResults,
     }
+  }
+
+  // One place attaches the measured phases, so every verdict branch (solved,
+  // failed, unavailable, trivial) carries the same table. The mate phase runs
+  // through the branch's readback, so this is the end of its measurement.
+  status.timings = {
+    parts: partTimings,
+    cached: cachedParts,
+    mates: performance.now() - matePhaseStart,
   }
 
   // ─── Apply transforms to body meshes ───

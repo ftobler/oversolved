@@ -371,6 +371,7 @@ export function useAssemblySolve(
       const graph = session
         ? workspaceGraph(id => session.readEntry(id), index.entries, index.edges)
         : null
+      const resolutionStart = performance.now()
       const resolution = graph
         ? await resolveSubassemblyBundles(current, {
           kindOf: (docId) => {
@@ -388,6 +389,7 @@ export function useAssemblySolve(
           },
         }, new Set([uuid]))
         : { overrides: {}, failures: {} }
+      const resolutionMs = performance.now() - resolutionStart
       const solveParts = Object.keys(resolution.overrides).length === 0
         ? parts
         : parts.map(part => (
@@ -412,6 +414,17 @@ export function useAssemblySolve(
               ]),
             ),
           },
+        }
+      }
+      // The sub-assembly phase runs here, not in the worker, so the solve's own
+      // timing table cannot see it. A plain part assembly resolves nothing and
+      // gets no row; a real (or failed) sub-assembly resolution does.
+      const hadSubassemblies = Object.keys(resolution.overrides).length > 0 ||
+        Object.keys(resolution.failures).length > 0
+      if (res?.payload.status?.timings && hadSubassemblies) {
+        res.payload.status = {
+          ...res.payload.status,
+          timings: { ...res.payload.status.timings, subassemblies: resolutionMs },
         }
       }
       if (!res) throw new Error('assembly solver unavailable')
