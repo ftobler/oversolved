@@ -303,11 +303,11 @@ describe('LinearDimension Flip side', () => {
   })
 })
 
-describe('LinearDimension weak verdict', () => {
-  const sentence = "x distance 2 holds the profile only at the arc's extreme, so the profile can rotate by up to 0.045 deg."
+describe('LinearDimension at-extreme verdict', () => {
+  const sentence = 'x distance 2 equals the radius of arc 2, so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
 
   it('hands the label its sentence and shows it through the label hover path', () => {
-    renderDim({}, { interaction: { ...INTERACTION, weak: true, weakTitle: sentence } })
+    renderDim({}, { interaction: { ...INTERACTION, atExtreme: true, atExtremeTitle: sentence } })
 
     // Idle: the sentence is ready but not painted.
     expect(lastLabel()).toMatchObject({ title: sentence, hovered: false })

@@ -134,6 +134,18 @@ describe('solverConstants', () => {
     expect(OCC_CONFUSION * 1e-2).toBe(1e-9)
   })
 
+  // Case A's gate (an axis distance whose value equals the arc's own radius)
+  // compares the two host-evaluated numbers with the solver's `LENGTH_SLACK`.
+  // The two values must agree, or the host could author a row the solver reads
+  // as a different length and the row would silently stay the stationary one.
+  it('the case A length slack mirrors its Rust twin', () => {
+    const rust = rustConstants(
+      RUST_TOLERANCE,
+      /pub(?:\(crate\))? const (LENGTH_SLACK): f64 = ([0-9.e+-]+);/g,
+    )
+    expect(rust.get('LENGTH_SLACK')).toBe(TOL_LENGTH_SLACK)
+  })
+
   // The rung order the contract depends on: the solver's angular target is
   // tighter than the kernel-side surface-parallel rung, so a solve that meets
   // its contract cannot be read as "different surfaces" by the axis check. The
@@ -145,17 +157,6 @@ describe('solverConstants', () => {
     // 1000x above the direction a 100 mm line resolves in f64 (eps * 100 / 80).
     const floor = Number.EPSILON * 100 / 80
     expect(OCC_ANGULAR).toBeGreaterThan(100 * floor)
-  })
-
-  // The weak-constraint test in the solver reads the same two kernel rungs this
-  // side declares (`solve::weak_constraints`: the position uncertainty against
-  // surface identity, and its angular reading against axis parallel). The Rust
-  // twins carry the WEAK_ prefix rather than TOL_ on purpose: that namespace is
-  // the frontend ladder's, and the geom-core mirror count above stays exact.
-  it('the weak-constraint rungs mirror their Rust twins', () => {
-    const rust = rustConstants(RUST_TOLERANCE, /pub const (WEAK_SURFACE_[A-Z_]+): f64 = ([0-9.e+-]+);/g)
-    expect(rust.get('WEAK_SURFACE_IDENTITY')).toBe(TOL_SURFACE_IDENTITY)
-    expect(rust.get('WEAK_SURFACE_PARALLEL')).toBe(TOL_SURFACE_PARALLEL)
   })
 
   // Asserting `!rust.has('OCC_CONFUSION')` would test the regex, not the code:

@@ -1,16 +1,17 @@
 import { useState, useEffect, useRef } from 'react'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
 import type { Sketch, Constraints, Entity, PlaneTransform, PartConstraint, DroppedSketchConstraint } from '@/types/cad'
+import { getEntityKind } from '@/types/cad'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { getEntityBounds, ICON_SIZE, ICON_COLS, getIconUrl } from '@/utils/geometry/sketchHelpers'
 import { renderDimension } from '@/components/Geometry3D/dimensions/renderDimension'
-import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_WEAK, LABEL_Z_OFFSET, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET, highlightState } from '@/components/Geometry3D/constants'
 import { findEntitiesAtPoint } from '@/utils/geometry/drawGeometry'
 import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
-import { ignoredConstraintWarning, weakConstraintNoun, weakConstraintWarning } from '@/utils/constraintProblems'
+import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 
-function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, weak, onContextMenu }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; weak?: boolean; onContextMenu?: (pos: [number, number]) => void }) {
+function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, atExtreme, onContextMenu }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; atExtreme?: boolean; onContextMenu?: (pos: [number, number]) => void }) {
   const [hovered, setHovered] = useState(false)
   const wasHoveredRef = useRef(false)
   const cId = `constraint:${featureId}:${id}`
@@ -41,17 +42,17 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   // paints red on an unsatisfied solve, and the blamed constraints must stand
   // out inside it. A redundant tile keeps the existing non-driver treatment
   // (dimmed, amber outline), which is also the "measurement, not a driver"
-  // reading the user asked for. A weak tile takes a cool blue of its own: it
-  // is satisfied, unlike the culprit, and a real problem, unlike the redundant
-  // measurement.
+  // reading the user asked for. An at-extreme tile takes the cool blue in
+  // preference to the redundant look: the row is satisfied and still the reason
+  // the sketch can turn, which the user must be able to pick out.
   const fgStyle = (hovered || selected) ? 'invert(1.0)'
     : culprit ? 'invert(0.35) sepia(1) saturate(6) hue-rotate(-45deg)'
+    : atExtreme ? 'invert(0.45) sepia(1) saturate(5) hue-rotate(160deg)'
     : superfluous ? 'invert(0.5) sepia(1) saturate(3) hue-rotate(0deg)'
-    : weak ? 'invert(0.45) sepia(1) saturate(5) hue-rotate(160deg)'
     : 'invert(0.7)'
   const outline = culprit ? COLOR_ERROR_DEEP
+    : atExtreme ? COLOR_CONSTRAINT_AT_EXTREME
     : superfluous ? '#b37400'
-    : weak ? COLOR_CONSTRAINT_WEAK
     : undefined
   return (
     <div
@@ -167,16 +168,24 @@ interface SymbolTile {
   highlightIds: string[]
   superfluous?: boolean
   culprit?: boolean
-  weak?: boolean
+  atExtreme?: boolean
 }
 
 export function ConstraintOverlays({ constraints, sketch, extent, featureId, planeTransform, droppedConstraints, authoredConstraints, onSelectionContextMenu, geometryStale = false }: ConstraintOverlaysProps) {
   const showConstraintTiles = useSketchUiStore(s => s.showConstraintTiles)
   const dimOffset = extent * 0.1
   // The authored rows name a constraint in the user's words ("x distance 2"),
-  // which is what a weak tile's sentence needs; the solved render block only
-  // knows its glyph.
+  // which is what an at-extreme tile's sentence needs; the solved render block
+  // only knows its glyph.
   const authoredById = new Map((authoredConstraints ?? []).map(c => [c.id, c]))
+  // The naming helpers read a sketch's entity rows; this overlay holds the
+  // solved sketch keyed by id, so the list is built once for the arc names. The
+  // feature id is the sketch's, so a `vertex:<feature>:<entity>:<key>` operand
+  // resolves here exactly as it does in the build warning.
+  const naming = {
+    id: featureId,
+    entities: Object.entries(sketch).map(([id, entity]) => ({ id, kind: getEntityKind(entity) })),
+  }
 
   const symbolElements: React.ReactNode[] = []
   const dimElements: React.ReactNode[] = []
@@ -233,12 +242,13 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       }
       // A group's whole members and point members are already split by the
       // render, so the counts cannot miscount an entity id containing `:`.
-      // A weak tile's title is the full sentence rather than a name suffix: the
-      // tile is the only thing hovering that constraint can reach, and the
-      // sentence is the one place the user is told what to change. It names the
-      // dimension the way the sketch warning does; a row with no authored
-      // record falls back to the tile name (which keeps any redundant or
-      // conflicting suffix).
+      // An at-extreme tile's title is the full sentence rather than a name
+      // suffix: the tile is the only thing hovering that constraint can reach,
+      // and the sentence is the one place the user is told what to change. It
+      // names the dimension and the arc the way the sketch warning does; a row
+      // with no authored record falls back to the tile name (which keeps any
+      // redundant or conflicting suffix). The free-entity list is the sketch
+      // warning's; the tile does not carry the per-entity status.
       const authored = authoredById.get(cid)
       // The authored `hold` is the durable fact: a solve that lands through a
       // channel which does not forward the per-constraint verdict still knows
@@ -249,28 +259,32 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
         ...(held ? { held: true } : c.superfluous ? { superfluous: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),
       }, r.entities?.length ?? 0, r.points?.length ?? 0)
-      const weakNoun = authored ? weakConstraintNoun(authored.kind, authored.value) : tileName
-      const title = c.weak ? weakConstraintWarning(weakNoun, c.weak_angle ?? 0) : tileName
+      const extremeNoun = authored ? extremeDimensionNoun(authored.kind, authored.value) : tileName
+      const title = c.at_extreme
+        ? extremeDimensionWarning(extremeNoun, extremeDimensionArcName(authored, naming))
+        : tileName
       atGroups.get(atKey)!.icons.push({
         url, title, key: cid, highlightIds,
-        superfluous: held ? undefined : c.superfluous, culprit: c.culprit, weak: c.weak,
+        superfluous: held ? undefined : c.superfluous, culprit: c.culprit, atExtreme: c.at_extreme,
       })
 
     } else {
       // The solve verdicts ride the interaction block so the dimension label
-      // can paint itself: culprit deep red, redundant dimmed amber, weak blue
-      // with the sentence as its tooltip.
+      // can paint itself: culprit deep red, redundant dimmed amber, at-extreme
+      // blue with the sentence as its tooltip.
       const el = renderDimension(cid, r, dimOffset, {
         featureId, entityId: eid,
         ...(c.superfluous && authoredById.get(cid)?.hold !== true && c.held !== true
           ? { redundant: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),
         ...(c.driven ? { driven: true } : {}),
-        ...(c.weak ? {
-          weak: true,
-          weakTitle: weakConstraintWarning(
-            weakConstraintNoun(r.dimKind as string | undefined, typeof r.value === 'number' ? r.value : undefined),
-            c.weak_angle ?? 0,
+        ...(c.at_extreme ? {
+          // The hook paints at-extreme over the redundant dim: a row that only
+          // repeats the radius is a different, more specific finding.
+          atExtreme: true,
+          atExtremeTitle: extremeDimensionWarning(
+            extremeDimensionNoun(r.dimKind as string | undefined, typeof r.value === 'number' ? r.value : undefined),
+            extremeDimensionArcName(authoredById.get(cid), naming),
           ),
         } : {}),
       }, planeTransform)
@@ -285,8 +299,8 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
     symbolElements.push(
       <OverlayHtml key={`icons-${atKey}`} position={[at[0], at[1], LABEL_Z_OFFSET]} style={{ pointerEvents: 'none' }}>
         <div style={{ marginLeft: 20, marginTop: -8, display: 'grid', gridTemplateColumns: `repeat(${cols}, ${ICON_SIZE}px)`, width: cols * ICON_SIZE + (cols - 1) * 2, gap: 2 }}>
-          {icons.map(({ url, title, key, highlightIds, superfluous, culprit, weak }) => (
-            <ConstraintTile key={key} url={url} title={title} id={key} featureId={featureId} highlightIds={highlightIds} superfluous={superfluous} culprit={culprit} weak={weak} onContextMenu={onSelectionContextMenu ? pos => onSelectionContextMenu(`constraint:${featureId}:${key}`, pos) : undefined} />
+          {icons.map(({ url, title, key, highlightIds, superfluous, culprit, atExtreme }) => (
+            <ConstraintTile key={key} url={url} title={title} id={key} featureId={featureId} highlightIds={highlightIds} superfluous={superfluous} culprit={culprit} atExtreme={atExtreme} onContextMenu={onSelectionContextMenu ? pos => onSelectionContextMenu(`constraint:${featureId}:${key}`, pos) : undefined} />
           ))}
         </div>
       </OverlayHtml>

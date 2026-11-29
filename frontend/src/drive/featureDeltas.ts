@@ -42,6 +42,9 @@ export interface FeatureDelta {
   // A sketch's remaining degrees of freedom, so an author sees the count shrink
   // as constraints land without a separate measure. Only a sketch result has it.
   dof?: number
+  // A sketch's at-extreme constraint ids (its warning names them by kind and
+  // free entities; this list is what a machine acts on).
+  extreme?: string[]
   // A sketch's unresolved projections, split into the rows that kept their last
   // position and the rows that never had one.
   projectionErrors?: ProjectionErrorReport
@@ -223,6 +226,7 @@ export function featureDeltaRows(
           ...(outcome.warning !== undefined && { warning: outcome.warning }),
           ...(outcome.direction !== undefined && { direction: outcome.direction }),
           ...(outcome.dof !== undefined && { dof: outcome.dof }),
+          ...(outcome.extreme !== undefined && { extreme: outcome.extreme }),
           ...(outcome.projectionErrors !== undefined && { projectionErrors: outcome.projectionErrors }),
           ...(solid ? partFields(kind, partId, measure.parts, changed) : {}),
         })

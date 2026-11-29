@@ -144,7 +144,7 @@ describe.skipIf(solveBytes === null)('warning text names things, never ids (real
     const sketch = (doc.features ?? []).find(feature => feature.kind === 'sketch') as SketchFeature
     const out = solve(sketch, doc.features ?? [])
     const warning = String(out.solver_warning ?? '')
-    expect(warning).toContain('x distance 2 holds the profile only at the arc')
+    expect(warning).toContain('x distance 2 equals the radius of arc 2')
     const labels = (doc.features ?? [])
       .map(feature => (typeof feature.label === 'string' ? feature.label : ''))
     expect(leakedIds(warning, labels)).toEqual([])

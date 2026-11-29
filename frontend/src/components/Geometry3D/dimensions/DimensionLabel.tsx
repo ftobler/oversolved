@@ -44,8 +44,8 @@ export function DimensionLabel({
   // take no pointer events). A `title` is shown as a small tooltip only then:
   // it is a solve sentence, not something to keep on screen permanently.
   hovered?: boolean
-  // Hover text for a solve verdict that has a sentence of its own (a weak
-  // constraint), beside the usual colour marking.
+  // Hover text for a solve verdict that has a sentence of its own (a dimension
+  // at an arc's extreme), beside the usual colour marking.
   title?: string
   // Publishes the glyph block itself, whether or not it is pickable, so a
   // linear dimension can size the gap in its line from the rendered text and

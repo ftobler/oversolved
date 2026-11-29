@@ -33,7 +33,7 @@ import type { DragMember } from '@/types/drag'
 import { entityVertexIndices, entityCoordPairs, fitSplineHandlesFromFlags } from '@/registry'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { ellipseAxisDrag, isEllipseAxisKey, type EllipseAxisKey } from '@/utils/geometry/ellipseAxis'
-import { ignoredConstraintWarning, weakConstraintNoun, weakConstraintWarning } from '@/utils/constraintProblems'
+import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { constraintDisplayName, entityDisplayName, featureDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
 import {
   lineSplineTangentNeedsContactReason,
@@ -122,11 +122,11 @@ export interface SketchResult {
    *  editor draws each as a red tile at its surviving local operand and the
    *  cleanup command removes them; the warning text names the same ids. */
   dropped_constraints?: DroppedConstraint[]
-  /** The constraints the solve found weak (a second-order root): satisfied, yet
-   *  holding the profile's direction only at an extreme. `moveEstimate` is how
-   *  far the profile can rotate along it, in degrees. The warning text names
+  /** The constraints the solve found at an arc's extreme: their value equals the
+   *  arc's solved radius, so the row only repeats the radius and the sketch
+   *  still has one free rotation (status underconstrained). The warning names
    *  them by kind and value; this list keeps the ids for machines. */
-  weak_constraints?: Array<{ constraintId: string; moveEstimate: number }>
+  extreme_constraints?: string[]
 }
 
 let solverBytes: SolveBytes | null = null
@@ -1104,7 +1104,6 @@ export function solveSketch(
   const culprits = satisfiedSolve
     ? new Set<number>()
     : culpritConstraintIndices(out.constraintMiss)
-  const weakByWire = new Map(out.weakConstraints.map(w => [w.index, w.moveEstimate]))
   const constraintResults: Constraints = {}
   for (const [cid, c] of Object.entries(rendered)) {
     const idx = wireIndexById.get(cid)
@@ -1124,13 +1123,17 @@ export function solveSketch(
     // the tile, the status and the cleanup plan all read it as a driver. The
     // document gate already limits the flag to valueless geometric kinds.
     const held = redundant && authoredById.get(cid)?.hold === true
-    const weakAngle = weakByWire.get(idx)
+    // The at-extreme verdict rides its own bit and is always accompanied by the
+    // redundant bit. Both are published: the tile paints at-extreme in
+    // preference, and the cleanup/cleanup-plan paths still read `superfluous`.
+    const atExtreme = satisfiedSolve
+      && (out.constraintFlags[idx] & CONSTRAINT_FLAG.atExtreme) !== 0
     constraintResults[cid] = {
       ...c,
       residual: out.constraintMiss[idx] ?? 0,
       ...(held ? { held: true } : redundant ? { superfluous: true } : {}),
       ...(culprits.has(idx) ? { culprit: true } : {}),
-      ...(weakAngle !== undefined ? { weak: true, weak_angle: weakAngle } : {}),
+      ...(atExtreme ? { at_extreme: true } : {}),
     }
   }
 
@@ -1138,23 +1141,28 @@ export function solveSketch(
   // result without this field, so a soft solve can never invent a warning. A
   // dropped constraint is a warning on any solve status, including a fully
   // constrained sketch that would otherwise read clean.
-  const warnings: string[] = status === 'underconstrained'
-    ? [underconstrainedWarning(
-      out.diagnostics.dof,
-      freeIds.map(id => entityDisplayName(pf, id) ?? 'a free entity'),
-    )]
-    : []
-  // The weak (second-order) constraints: the solve says the sketch is fully
-  // constrained and still names the rows that only hold at an extreme. The
-  // sentence says what the user can change; the structured list keeps the ids
-  // for the drive reply and the tile mark.
-  const weakReports: Array<{ constraintId: string; moveEstimate: number }> = []
+  const freeNames = freeIds.map(id => entityDisplayName(pf, id) ?? 'a free entity')
+  // The at-extreme rows: an axis distance whose value equals the arc's solved
+  // radius. Their sentence explains the free rotation and replaces the generic
+  // underconstrained sentence, so the user reads one cause, not two. The ids
+  // stay on the result for the drive reply and the tile mark.
+  const extremeReports: Array<{ constraintId: string; message: string }> = []
   for (const [wire, cid] of constraintIds.entries()) {
-    const moveEstimate = weakByWire.get(wire)
-    if (moveEstimate === undefined || cid === null || cid === undefined) continue
+    if (cid === null || cid === undefined) continue
+    if ((out.constraintFlags[wire] & CONSTRAINT_FLAG.atExtreme) === 0) continue
     const authored = authoredById.get(cid)
-    weakReports.push({ constraintId: cid, moveEstimate })
-    warnings.push(weakConstraintWarning(weakConstraintNoun(authored?.kind, authored?.value), moveEstimate))
+    const message = extremeDimensionWarning(
+      extremeDimensionNoun(authored?.kind, authored?.value),
+      extremeDimensionArcName(authored, pf),
+      freeNames,
+    )
+    extremeReports.push({ constraintId: cid, message })
+  }
+  const warnings: string[] = []
+  if (status === 'underconstrained' && extremeReports.length > 0) {
+    warnings.push(...extremeReports.map(report => report.message))
+  } else if (status === 'underconstrained') {
+    warnings.push(underconstrainedWarning(out.diagnostics.dof, freeNames))
   }
   // Both drop routes in one list: the lowering drops (unresolvable refs, bad
   // shapes) and the solver's survivors filter. The editor draws a tile per record
@@ -1200,7 +1208,7 @@ export function solveSketch(
     ...(projectionUnpositioned.length ? { projection_unpositioned: projectionUnpositioned } : {}),
     ...(degenerateList.length ? { degenerate_entities: degenerateList } : {}),
     ...(droppedList.length ? { dropped_constraints: droppedList } : {}),
-    ...(weakReports.length ? { weak_constraints: weakReports } : {}),
+    ...(extremeReports.length ? { extreme_constraints: extremeReports.map(r => r.constraintId) } : {}),
     solve_ms: 0,
   }
 }

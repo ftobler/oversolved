@@ -121,11 +121,12 @@ describe.skipIf(solveBytes === null)('sketch constraint warning (real solver)', 
     expect(out.solver_warning).toBeUndefined()
   })
 
-  it('marks the weak constraint record and keeps its angle in the solve result', () => {
-    // The report document's sketch: fully constrained, one axis distance held at
-    // the inner arc's extreme. The solve result is what the store's constraint
-    // list and the dimension label paint from, so the mark must be on the
-    // authored constraint record, not only in the warning text.
+  it('marks the at-extreme constraint record and names the free rotation', () => {
+    // The report document's sketch: one axis distance equal to the inner arc's
+    // derived radius. The row only repeats the radius, so the first-order
+    // verdict is underconstrained by one rotation. The solve result is what the
+    // store's constraint list and the dimension label paint from, so the mark
+    // must be on the authored constraint record, not only in the warning text.
     const recipe = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), '../../../../regressions/arc-extreme-x-dimension/recipe.yaml'),
       'utf8',
@@ -134,19 +135,25 @@ describe.skipIf(solveBytes === null)('sketch constraint warning (real solver)', 
     const feature = (doc.features ?? []).find(f => f.id === 'sk1') as unknown as SketchFeature
 
     const out = solve(feature)
-    expect(out.status).toBe('fully_constrained')
-    expect(out.solver_warning).toContain('x distance 2 holds the profile only at the arc')
-    expect(out.weak_constraints).toEqual([
-      { constraintId: 'c_point_distance_x_OJPy7uYJ', moveEstimate: expect.any(Number) },
-    ])
+    expect(out.status).toBe('underconstrained')
+    expect(out.dof).toBe(1)
+    expect(out.solver_warning).toContain('x distance 2 equals the radius of arc 2')
+    expect(out.solver_warning).toContain('can still turn')
+    // One explanation, not two: the generic underconstrained sentence is
+    // replaced by the at-extreme one.
+    expect(out.solver_warning).not.toContain('Underconstrained:')
+    expect(out.solver_warning).not.toContain('c_point_distance_x_OJPy7uYJ')
+    expect(out.solver_warning).not.toMatch(/[A-Za-z0-9_-]{16,}/)
+    expect(out.extreme_constraints).toEqual(['c_point_distance_x_OJPy7uYJ'])
     const marked = out.constraints?.['c_point_distance_x_OJPy7uYJ']
-    expect(marked?.weak).toBe(true)
-    expect(marked?.weak_angle).toBeGreaterThan(0)
-    expect(marked?.weak_angle).toBeLessThan(1)
+    expect(marked?.at_extreme).toBe(true)
+    // REDUNDANT rides along, so the cleanup and the non-driver reading still
+    // apply to the same row.
+    expect(marked?.superfluous).toBe(true)
     // No other constraint carries the mark.
     for (const [cid, c] of Object.entries(out.constraints ?? {})) {
       if (cid === 'c_point_distance_x_OJPy7uYJ') continue
-      expect(c.weak, cid).toBeUndefined()
+      expect(c.at_extreme, cid).toBeUndefined()
     }
   })
 

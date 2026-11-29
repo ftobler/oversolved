@@ -133,4 +133,26 @@ impl Problem<'_> {
             None => r.push(d.abs() - value),
         }
     }
+
+    /// The axis distance with the case A swap applied when this wire index has
+    /// one: the value is the arc's own radius, so the extreme is deduced from
+    /// the input and the row becomes the chord to that extreme. The chord's
+    /// root is simple (slope `r0`), which is what lets the solve land exactly.
+    pub(super) fn r_point_distance_axis_at(
+        &self,
+        wire: usize,
+        c: &Constraint,
+        x: &[f64],
+        r: &mut Vec<f64>,
+        axis: usize,
+    ) {
+        if let Some(extreme) = self.axis_extreme(wire) {
+            let offset = self.offset_of(extreme.arc);
+            let ep = self.params(x, extreme.arc);
+            let a = ep[extreme.angle_slot - offset].to_radians();
+            r.push(2.0 * extreme.radius0 * ((a - extreme.target_radians) * 0.5).sin());
+            return;
+        }
+        self.r_point_distance_axis(c, x, r, axis);
+    }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
-import { COLOR_CONSTRAINT_WEAK, COLOR_ERROR, COLOR_ERROR_DEEP } from '@/components/Geometry3D/constants'
+import { COLOR_CONSTRAINT_AT_EXTREME, COLOR_ERROR, COLOR_ERROR_DEEP } from '@/components/Geometry3D/constants'
 import type { Sketch, Constraints } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({
@@ -185,17 +185,18 @@ describe('ConstraintTile see-through background', () => {
     expect(tileStyle(container).background).not.toBe('transparent')
   })
 
-  it('a weak tile is marked and its title is the solve sentence', () => {
-    // The symbol-tile branch is the badge for a weak constraint that rendered
-    // as a glyph; its hover text is the sentence, named the way the sketch
-    // warning names it.
+  it('an at-extreme tile wins over the redundant look and carries the sentence', () => {
+    // The symbol-tile branch is the badge for a constraint that rendered as a
+    // glyph. Its hover text is the sentence, named the way the sketch warning
+    // names it; the row is also redundant (REDUNDANT rides with AT_EXTREME), and
+    // the at-extreme blue must take precedence over the dimmed amber.
     useEditorState.setState({
       normalSelection: new Set(),
     })
     const constraints: Constraints = {
       c1: {
         render: { kind: 'symbol_horizontal', at: [5, 0] },
-        residual: 0, weak: true, weak_angle: 0.045,
+        residual: 0, superfluous: true, at_extreme: true,
       } as Constraints[string],
     }
     const authored: PartConstraint[] = [
@@ -203,11 +204,12 @@ describe('ConstraintTile see-through background', () => {
     ]
     const { container } = renderOverlays(constraints, false, authored)
     const style = tileStyle(container)
-    expect(style.outline).toContain(COLOR_CONSTRAINT_WEAK)
-    expect(container.querySelector('img')!.parentElement!.getAttribute('title'))
-      .toContain('x distance 2 holds the profile only at the arc')
-    expect(container.querySelector('img')!.parentElement!.getAttribute('title'))
-      .toContain('0.045 deg')
+    expect(style.outline).toContain(COLOR_CONSTRAINT_AT_EXTREME)
+    expect(style.outline).not.toContain('#b37400')
+    const title = container.querySelector('img')!.parentElement!.getAttribute('title')
+    expect(title).toContain('x distance 2 equals the radius of')
+    expect(title).toContain('cannot hold the angle')
+    expect(title).toContain('Make the line vertical')
   })
 })
 

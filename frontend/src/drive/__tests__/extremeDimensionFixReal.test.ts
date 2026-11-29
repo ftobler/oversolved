@@ -1,13 +1,13 @@
 // @vitest-environment node
 //
 // The report case end to end, plus the scripted fix the plan prescribes:
-// bugreports/20261123_2307_solver_accuracy.md. The sketch is fully constrained
-// with a dimension at the inner arc's extreme, so it ships tilted 0.044 deg and
-// `extrude 2` follows the tilted cap face. The corpus case
-// (regressions/arc-extreme-x-dimension) pins the document as exported; this
-// suite pins the warnings and the scripted repair:
+// bugreports/20261129_1154_extrude_2.md. The sketch's x distance equals the
+// inner arc's derived radius, so it only repeats the radius and leaves one
+// rotation free: the sketch reads underconstrained with the at-extreme row named.
+// The corpus case (regressions/arc-extreme-x-dimension) pins the document as
+// exported; this suite pins the warnings and the scripted repair:
 //   delete the x distance, add `vertical` on the inner leg,
-//   the weak warning and the merge-ceiling warning are gone, and extrude 2
+//   the at-extreme warning and the merge-ceiling warning are gone, and extrude 2
 //   still adds exactly 10.
 //
 // Runs against the real node wasm; skips when the gitignored builds are absent.
@@ -46,6 +46,7 @@ const INNER_LEG = 'eFnI-hQ5yVyNef-9'
 // The quarter annulus (pi * 5 / 4) plus the two 7 x 1 arms, extruded 1, plus
 // the 1 x 10 bar. Tilted, the arcs sweep 90 + 0.044038 deg: the sector adds
 // (r2^2 - r1^2) / 2 * theta = 2.5 * 7.686e-4, which is the 0.0019 difference.
+// Case B moves no geometry, so the tilted volume stays.
 const FIXED_VOLUME = 27.92699081698724
 const TILTED_VOLUME = 27.928904424438503
 
@@ -85,7 +86,7 @@ describe.skipIf(!ready)('an x distance at the arc extreme is named, and the scri
     setSketchTopology(null)
   })
 
-  it('names the weak dimension and points the ceiling warning at the sketch', { timeout: 240_000 }, async () => {
+  it('names the at-extreme dimension and points the ceiling warning at the sketch', { timeout: 240_000 }, async () => {
     const doc = recipeDoc()
     const run = await runHeadless({ doc, steps: [] })
     expect(run.solve.lastError).toBeNull()
@@ -93,24 +94,28 @@ describe.skipIf(!ready)('an x distance at the arc extreme is named, and the scri
     expect(run.ok).toBe(true)
 
     const sketch = run.features.find(problem => problem.id === SKETCH)
-    // The verdict itself is the bug: fully constrained and tilted.
-    expect(sketch?.status).toBe('fully_constrained')
-    // The weak warning names the dimension by kind and value, never by id.
-    expect(sketch?.message).toContain('x distance 2 holds the profile only at the arc')
-    expect(sketch?.message).toContain('can rotate by up to')
+    // The first-order verdict: the dimension cannot hold the angle, so one
+    // rotation is free.
+    expect(sketch?.status).toBe('underconstrained')
+    // The sentence names the dimension, the arc and the free entities, never an
+    // id.
+    expect(sketch?.message).toContain('x distance 2 equals the radius of arc 2')
+    expect(sketch?.message).toContain('can still turn')
+    expect(sketch?.message).toContain('Make the line vertical')
+    expect(sketch?.message).not.toContain('Underconstrained:')
     expect(sketch?.message).not.toContain(X_DIM)
     expect(sketch?.message).not.toMatch(/[A-Za-z0-9_-]{16,}/)
-    expect(sketch?.weak).toEqual([{ constraintId: X_DIM, moveEstimate: expect.any(Number) }])
+    expect(sketch?.extreme).toEqual([X_DIM])
 
     // The downstream merge ceiling still warns (the rows only close to ~1e-8
-    // rad around the tilt), and now points at the sketch's own warning.
+    // rad around the free rotation), and now points at the sketch's own warning.
     const second = run.features.find(problem => problem.id === SECOND)
     expect(second?.message).toContain('merge ceiling')
     expect(second?.message).toMatch(/see the warning on sketch (\d+|'[^']+')/)
     expect(second?.message).not.toContain(SKETCH)
 
     // The second extrude follows the tilted cap face, and its volume is the
-    // cap face's 1x1 over 10, whatever the tilt.
+    // cap face's 1x1 over 10, whatever the free rotation.
     await expectSecondExtrudeAddsTen(doc)
     expect(Math.abs(await volumeOf(doc) - TILTED_VOLUME)).toBeLessThanOrEqual(1e-6 * TILTED_VOLUME)
   })
@@ -134,12 +139,12 @@ describe.skipIf(!ready)('an x distance at the arc extreme is named, and the scri
     expect(fixed.solve.lastError).toBeNull()
     expect(fixed.doc).not.toBeNull()
 
-    // Neither the weak warning nor the merge-ceiling warning survives; the
-    // sketch is a clean, fully constrained solve.
+    // Neither the at-extreme warning nor the merge-ceiling warning survives;
+    // the sketch is a clean, fully constrained solve.
     expect(fixed.features).toEqual([])
 
-    // The repair does not change the solid: the profile is the same shape,
-    // straightened, so extrude 2 still adds exactly 10.
+    // The repair does not change the solid's shape family: the profile is the
+    // same shape, straightened, so extrude 2 still adds exactly 10.
     const doc = fixed.doc as PartDoc
     await expectSecondExtrudeAddsTen(doc)
     expect(Math.abs(await volumeOf(doc) - FIXED_VOLUME)).toBeLessThanOrEqual(1e-6 * FIXED_VOLUME)

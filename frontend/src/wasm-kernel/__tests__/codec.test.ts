@@ -8,8 +8,9 @@
 // SKG5/SKR5: no dropped verdict bit, SKG6/SKR6: no reference params,
 // SKG7/SKR7: no realised-precision diagnostics, SKG8/SKR8: a Group row holds no
 // rotation carrier, SKR9: no weak-constraint block, SKGA/SKRA: one drag anchor
-// id where the header now carries a counted list of param runs) are refused
-// instead of decoded with shifted offsets or misread verdicts.
+// id where the header now carries a counted list of param runs, SKGB/SKRB: a
+// weak block in the output) are refused instead of decoded with shifted offsets
+// or misread verdicts.
 
 import { describe, it, expect } from 'vitest'
 import {
@@ -21,8 +22,9 @@ import { OCC_ANGULAR, OCC_CONFUSION } from '@/kernel/solverConstants'
 
 const solveBytes = loadSolver()
 
-const MAGIC_IN = 0x42474b53  // "SKGB"
-const MAGIC_OUT = 0x42524b53  // "SKRB"
+const MAGIC_IN = 0x43474b53  // "SKGC"
+const MAGIC_OUT = 0x43524b53  // "SKRC"
+const MAGIC_OUT_SKRB = 0x42524b53  // "SKRB" (rev 11, weak block after entity_moved)
 const MAGIC_OUT_SKRA = 0x41524b53  // "SKRA" (rev 10, one drag anchor id)
 const MAGIC_OUT_SKR9 = 0x39524b53  // "SKR9" (no weak-constraint block)
 const MAGIC_OUT_SKR8 = 0x38524b53  // "SKR8" (a Group row holds no rotation carrier)
@@ -58,12 +60,10 @@ function outputBytes(magic: number, entityMoved = [0b0000_0011]): Uint8Array {
   const vertexFreedom = [0, 1, 1, 0]
   const constraintFlags = [1, 0, 2]
   const constraintMiss = [0.5, 0, 0.125]
-  const weak = [{ index: 2, moveEstimate: 0.0437 }]
-  const size = 4 + 4 + 4 + 4 + 4 + 4 + 4 + 1
+  const size = 4 + 4 + 4 + 4 + 4 + 4 + 1
     + params.length * 8 + entityStatus.length + vertexFreedom.length * 8
     + constraintFlags.length + constraintMiss.length * 8
     + entityMoved.length
-    + weak.length * 12
     + 8 + 4 + 4 + 4 + 8 + 8 + 8
   const buf = new ArrayBuffer(size)
   const dv = new DataView(buf)
@@ -77,7 +77,6 @@ function outputBytes(magic: number, entityMoved = [0b0000_0011]): Uint8Array {
   u32(vertexFreedom.length)  // vertexFreedom length
   u32(constraintFlags.length)  // per-constraint verdict count
   u32(entityMoved.length)  // entity_moved byte count
-  u32(weak.length)  // weak-constraint count
   u8(1)  // overallStatus: underconstrained
   for (const p of params) f64(p)
   for (const s of entityStatus) u8(s)
@@ -85,10 +84,6 @@ function outputBytes(magic: number, entityMoved = [0b0000_0011]): Uint8Array {
   for (const f of constraintFlags) u8(f)
   for (const m of constraintMiss) f64(m)
   for (const m of entityMoved) u8(m)
-  for (const w of weak) {
-    u32(w.index)
-    f64(w.moveEstimate)
-  }
   f64(1.25)  // residualNorm
   u32(5)  // rank
   u32(1)  // dof
@@ -118,7 +113,6 @@ describe('sketch wire magic', () => {
     expect(out.constraintFlags).toEqual([1, 0, 2])
     expect(out.constraintMiss).toEqual([0.5, 0, 0.125])
     expect(out.entityMoved).toEqual([0b0000_0011])
-    expect(out.weakConstraints).toEqual([{ index: 2, moveEstimate: 0.0437 }])
     expect(out.overallStatus).toBe(1)
     expect(out.diagnostics.residualNorm).toBe(1.25)
     expect(out.diagnostics.rank).toBe(5)
@@ -141,15 +135,22 @@ describe('sketch wire magic', () => {
     const vf = view.getUint32(12, true)
     const nCon = view.getUint32(16, true)
     const nMoved = view.getUint32(20, true)
-    const nWeak = view.getUint32(24, true)
-    // The fixture carries one weak entry, and the NaN report sits after it.
-    expect(nWeak).toBe(1)
-    const tail = 29 + n * 8 + nStatus + vf * 8 + nCon * 9 + nMoved + nWeak * 12 + 8 + 4 + 4 + 4 + 8
-    view.setFloat64(tail, Number.NaN, true)
-    view.setFloat64(tail + 8, Number.NaN, true)
+    // The NaN report sits right after the moved bytes: the diagnostic block
+    // starts at 25 bytes (magic plus five counts and the status byte), then the
+    // params, statuses, freedom, flags and misses.
+    const tail = 25 + n * 8 + nStatus + vf * 8 + nCon * 9 + nMoved
+    view.setFloat64(tail + 28, Number.NaN, true)
+    view.setFloat64(tail + 36, Number.NaN, true)
     const out = decodeOutput(bytes)
     expect(Number.isNaN(out.diagnostics.angularMiss)).toBe(true)
     expect(Number.isNaN(out.diagnostics.linearMiss)).toBe(true)
+  })
+
+  it('decodeOutput rejects the rev 11 (SKRB) output magic', () => {
+    // Rev 11's output carried a weak block after `entity_moved`: this reader
+    // would take the count's bytes as the residual norm, and that solver never
+    // sets the AT_EXTREME verdict bit.
+    expect(() => decodeOutput(outputBytes(MAGIC_OUT_SKRB))).toThrow('bad output magic')
   })
 
   it('decodeOutput rejects the rev 10 (SKRA) output magic', () => {
@@ -245,6 +246,14 @@ describe.skipIf(!solveBytes)('sketch wire stale input magic', () => {
     // every document group as a pure translation.
     const bytes = encodeInput(emptyInput())
     bytes.set([0x53, 0x4b, 0x47, 0x38], 0)  // "SKG8"
+    expect(() => solveBytes!(bytes)).toThrow()
+  })
+
+  it('rejects a SKGB buffer, whose solver cannot set the at-extreme bit', () => {
+    // The input layout matches, but that solver reports the old weak block and
+    // would never publish an at-extreme verdict.
+    const bytes = encodeInput(emptyInput())
+    bytes.set([0x53, 0x4b, 0x47, 0x42], 0)  // "SKGB"
     expect(() => solveBytes!(bytes)).toThrow()
   })
 })

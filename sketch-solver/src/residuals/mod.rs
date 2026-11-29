@@ -22,6 +22,7 @@ use std::collections::HashMap;
 
 mod coincident;
 mod distance;
+mod extreme;
 mod geom;
 mod jacobian;
 mod linear;
@@ -29,6 +30,8 @@ mod misc;
 pub(crate) mod rows;
 mod scale;
 mod tangent;
+
+use self::extreme::AxisExtreme;
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +82,10 @@ pub struct Problem<'a> {
     /// the tangency is internal. Decided once from `x0`, so the residual is
     /// one smooth branch for the whole solve.
     curve_tangent_internal: HashMap<(u32, u32), bool>,
+    /// Wire index of an axis distance at an arc's extreme -> the chord row that
+    /// replaces it. Only an arc carrying its own matching radius qualifies (case
+    /// A); a derived one is reported after the solve instead (`at_extreme_rows`).
+    axis_extreme: HashMap<usize, AxisExtreme>,
     /// Characteristic length of the seed geometry (see `scale.rs`).
     scale: f64,
 }
@@ -146,24 +153,63 @@ impl<'a> Problem<'a> {
             equality_pins,
             tangent_contact: HashMap::new(),
             curve_tangent_internal: HashMap::new(),
+            axis_extreme: HashMap::new(),
             scale,
         };
-        problem.tangent_contact = problem.build_tangent_contacts();
+        problem.build_seed_decisions();
+        problem.apply_seed_adjustments(input);
+        problem
+    }
+
+    /// The decisions that read `x0`: the tangent contacts, the internal/external
+    /// branch of each curve/curve tangent, and the case A extreme rows. Rebuilt
+    /// after a signed-side seed nudge so every reader sees the seed the solver
+    /// actually uses.
+    fn build_seed_decisions(&mut self) {
+        self.tangent_contact = self.build_tangent_contacts();
         // Curve/curve tangents follow whichever tangency the drawn geometry is
         // nearest; ties go external.
-        let decided: Vec<((u32, u32), bool)> = problem
+        self.curve_tangent_internal.clear();
+        let decided: Vec<((u32, u32), bool)> = self
             .constraints
             .iter()
             .filter(|c| c.kind() == Some(ConstraintKind::Tangent))
-            .filter_map(|c| problem.tangent_operands(c))
-            .filter(|&(first, _, _)| problem.kind_of(first) != Kind::Line)
+            .filter_map(|c| self.tangent_operands(c))
+            .filter(|&(first, _, _)| self.kind_of(first) != Kind::Line)
             .map(|(first, second, _)| {
-                let (external, internal) = problem.curve_tangent_terms(&problem.x0, first, second);
+                let (external, internal) = self.curve_tangent_terms(&self.x0, first, second);
                 ((first, second), internal.abs() < external.abs())
             })
             .collect();
-        problem.curve_tangent_internal.extend(decided);
-        problem
+        self.curve_tangent_internal.extend(decided);
+        self.axis_extreme = self.build_axis_extremes();
+    }
+
+    /// Bake a signed case A row's side into the seed before any iteration.
+    ///
+    /// The chord row has a stationary point at the antipode, so a seed that sits
+    /// on the far side from the side its sign names cannot cross it. Moving the
+    /// seed angle onto the named side is the static form of that decision (no
+    /// solve-detect-adjust cycle). The seed is the document's geometry, so the
+    /// pin rows, the moved report and the arc-branch rebase all read the same
+    /// angle the solve starts from; `reference` stays the authored shape, which
+    /// `fixed`/`group` hold (a fixed arc is already incompatible with a signed
+    /// extreme dimension).
+    fn apply_seed_adjustments(&mut self, input: &Input) {
+        let adjustments = self.seed_adjustments();
+        if adjustments.is_empty() {
+            return;
+        }
+        for (index, degrees) in adjustments {
+            if index < self.x0.len() {
+                self.x0[index] = degrees;
+            }
+        }
+        // The nudge can move a leg, so the characteristic length is re-read
+        // from the geometry the solve actually starts from (an arc contributes
+        // its centre plus radius, so the row itself cannot change it).
+        self.scale = scale::geometry_scale(input, &self.x0, &self.constraints);
+        self.build_seed_decisions();
     }
 
     /// Map each tangent operand pair to the contact a direct coincident pins.
@@ -703,8 +749,8 @@ impl<'a> Problem<'a> {
     /// rows in order, then the pinned-mask rows, then the equality-pin rows.
     pub fn residuals(&self, x: &[f64]) -> Vec<f64> {
         let mut r: Vec<f64> = Vec::new();
-        for c in &self.constraints {
-            self.residual_one(c, x, &mut r);
+        for (ci, c) in self.constraints.iter().enumerate() {
+            self.residual_one_at(self.constraint_wire_indices[ci], c, x, &mut r);
         }
         for &i in &self.pinned_indices {
             r.push(x[i] - self.x0[i]);
@@ -715,10 +761,26 @@ impl<'a> Problem<'a> {
         r
     }
 
-    /// Residual rows of a single constraint. Caller-only constraints (those
-    /// whose required roles are missing, e.g. a query that did not resolve to a
-    /// local entity) contribute no rows: they are dropped before solve.
+    /// Residual rows of a single constraint, looked up by identity in the
+    /// surviving set. A caller holding a constraint from elsewhere (a fixture)
+    /// has no wire index: no extreme row applies to it, which is the conservative
+    /// reading.
     pub fn residual_one(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
+        let wire = self.wire_of(c).unwrap_or(usize::MAX);
+        self.residual_one_at(wire, c, x, r);
+    }
+
+    /// The wire index of a surviving constraint, by identity.
+    fn wire_of(&self, c: &Constraint) -> Option<usize> {
+        self.constraints
+            .iter()
+            .position(|kept| std::ptr::eq(*kept, c))
+            .map(|ci| self.constraint_wire_indices[ci])
+    }
+
+    /// `residual_one` with the wire index the row layout already knows, so the
+    /// case A row swap does not need a scan per evaluation.
+    fn residual_one_at(&self, wire: usize, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
         let Some(kind) = c.kind() else { return };
         match kind {
             ConstraintKind::Horizontal => self.r_axis_aligned(c, x, r, true),
@@ -734,8 +796,8 @@ impl<'a> Problem<'a> {
             ConstraintKind::Tangent => self.r_tangent(c, x, r),
             ConstraintKind::EqualLength => self.r_equal_length(c, x, r),
             ConstraintKind::PointDistance => self.r_point_distance(c, x, r),
-            ConstraintKind::PointDistanceX => self.r_point_distance_axis(c, x, r, 0),
-            ConstraintKind::PointDistanceY => self.r_point_distance_axis(c, x, r, 1),
+            ConstraintKind::PointDistanceX => self.r_point_distance_axis_at(wire, c, x, r, 0),
+            ConstraintKind::PointDistanceY => self.r_point_distance_axis_at(wire, c, x, r, 1),
             ConstraintKind::Midpoint => self.r_midpoint(c, x, r),
             ConstraintKind::Concentric => self.r_concentric(c, x, r),
             ConstraintKind::Fixed => self.r_fixed(c, x, r),

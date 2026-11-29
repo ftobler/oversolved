@@ -72,16 +72,29 @@ impl Problem<'_> {
     // the common cheap constraints avoid the O(2N) full-FD cost.
 
     /// Sparse rows of the full stacked Jacobian: one row per residual
-    /// (constraint rows from `jac_one`) followed by the pin and equality-pin
+    /// (constraint rows from `jac_one_at`) followed by the pin and equality-pin
     /// rows. Shared by both the dense and sparse Jacobian builders. Rows are
     /// built sparse from the start; materializing them n wide made every drag
     /// tick O(m n) before the sparse solver even saw them.
-    fn jacobian_rows(&self, x: &[f64]) -> Vec<SparseRow> {
+    ///
+    /// `skip` drops every row of the named wire constraints. The status pass
+    /// uses it for a case B axis distance at an arc's extreme: that row is
+    /// stationary there, so counting it would hide the free rotation it cannot
+    /// hold.
+    fn jacobian_rows(
+        &self,
+        x: &[f64],
+        skip: Option<&std::collections::HashSet<usize>>,
+    ) -> Vec<SparseRow> {
         let mut rows: Vec<SparseRow> = Vec::new();
         // One perturbation buffer for every finite-difference constraint.
         let mut scratch = x.to_vec();
-        for c in &self.constraints {
-            self.jac_one(c, x, &mut scratch, &mut rows);
+        for (ci, c) in self.constraints.iter().enumerate() {
+            let wire = self.constraint_wire_indices[ci];
+            if skip.is_some_and(|skip| skip.contains(&wire)) {
+                continue;
+            }
+            self.jac_one_at(wire, c, x, &mut scratch, &mut rows);
         }
         for &i in &self.pinned_indices {
             rows.push(vec![(i, 1.0)]);
@@ -94,7 +107,21 @@ impl Problem<'_> {
 
     /// Jacobian of the full stacked residual at `x` (m rows x `n` params).
     pub fn jacobian(&self, x: &[f64], n: usize) -> DMatrix<f64> {
-        let rows = self.jacobian_rows(x);
+        self.dense_jacobian(self.jacobian_rows(x, None), n)
+    }
+
+    /// The stacked Jacobian without the rows of the constraints named in `skip`,
+    /// for the case B status pass.
+    pub fn jacobian_excluding(
+        &self,
+        x: &[f64],
+        n: usize,
+        skip: &std::collections::HashSet<usize>,
+    ) -> DMatrix<f64> {
+        self.dense_jacobian(self.jacobian_rows(x, Some(skip)), n)
+    }
+
+    fn dense_jacobian(&self, rows: Vec<SparseRow>, n: usize) -> DMatrix<f64> {
         let mut j = DMatrix::<f64>::zeros(rows.len(), n);
         for (r_i, row) in rows.iter().enumerate() {
             for &(c_i, v) in row {
@@ -108,7 +135,7 @@ impl Problem<'_> {
     /// entries, the same row set as `jacobian`. `n` is kept for symmetry with
     /// the dense builder; sparse rows carry their own column indices.
     pub fn jacobian_sparse(&self, x: &[f64], _n: usize) -> Vec<SparseRow> {
-        self.jacobian_rows(x)
+        self.jacobian_rows(x, None)
     }
 
     fn residual_one_vec(&self, c: &Constraint, x: &[f64]) -> Vec<f64> {
@@ -372,7 +399,14 @@ impl Problem<'_> {
         }
     }
 
-    fn jac_one(&self, c: &Constraint, x: &[f64], xp: &mut [f64], rows: &mut Vec<SparseRow>) {
+    fn jac_one_at(
+        &self,
+        wire: usize,
+        c: &Constraint,
+        x: &[f64],
+        xp: &mut [f64],
+        rows: &mut Vec<SparseRow>,
+    ) {
         let Some(kind) = c.kind() else { return };
         // The fit-spline mid-chord reference is the one point `point()` can
         // resolve without a small analytic Jacobian, so the whole constraint
@@ -393,8 +427,8 @@ impl Problem<'_> {
             ConstraintKind::Concentric => self.jac_concentric(c, rows),
             ConstraintKind::EqualLength => self.jac_equal_length(c, x, rows),
             ConstraintKind::PointDistance => self.jac_point_distance(c, x, rows),
-            ConstraintKind::PointDistanceX => self.jac_point_distance_axis(c, x, rows, 0),
-            ConstraintKind::PointDistanceY => self.jac_point_distance_axis(c, x, rows, 1),
+            ConstraintKind::PointDistanceX => self.jac_point_distance_axis_at(wire, c, x, rows, 0),
+            ConstraintKind::PointDistanceY => self.jac_point_distance_axis_at(wire, c, x, rows, 1),
             ConstraintKind::RadiusDifference => self.jac_radius_difference(c, x, rows),
             ConstraintKind::Coincident => self.jac_coincident(c, x, xp, rows),
             ConstraintKind::Fixed => self.jac_fixed(c, x, rows),
@@ -625,13 +659,28 @@ impl Problem<'_> {
     /// (|h| - |-h|) / 2h = 0 there and left an empty row, which cost the
     /// sketch the degree of freedom the zero dimension should remove and made
     /// the dimension read redundant.
-    fn jac_point_distance_axis(
+    ///
+    /// A case A row (an axis distance at an arc's extreme with the arc's own
+    /// radius matching) is the chord `2 r0 sin((a - target) / 2)`: one column,
+    /// the endpoint's angle, with the slope `r0 cos(...)` at the root.
+    fn jac_point_distance_axis_at(
         &self,
+        wire: usize,
         c: &Constraint,
         x: &[f64],
         rows: &mut Vec<SparseRow>,
         axis: usize,
     ) {
+        if let Some(extreme) = self.axis_extreme(wire) {
+            let offset = self.offset_of(extreme.arc);
+            let a = self.params(x, extreme.arc)[extreme.angle_slot - offset].to_radians();
+            let slope =
+                extreme.radius0 * ((a - extreme.target_radians) * 0.5).cos() * crate::DEG2RAD;
+            let mut row = RowBuf::new();
+            row.add(extreme.angle_slot, slope);
+            rows.push(row.finish());
+            return;
+        }
         let (Some(a), Some(b)) = (c.ref_for(RefRole::A), c.ref_for(RefRole::B)) else {
             return;
         };
