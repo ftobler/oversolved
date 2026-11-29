@@ -69,6 +69,19 @@ export const RENDER_ORDER_SKETCH_FILL = -1
 export const RENDER_ORDER_DEFAULT = 0
 export const RENDER_ORDER_EDITING = 10
 export const RENDER_ORDER_HIGHLIGHT = 999
+// Overlays that draw THROUGH a body must state their order, never inherit it.
+// three's opaque pass sorts by renderOrder and only breaks a tie on material.id
+// (r183 painterSortStable), so two layers at the default order are drawn in the
+// order their materials happened to be created. A body remounted after the
+// overlay (Hide/Show, a shading toggle, a section, an analysis mode) mints a
+// newer material and paints over it. One band per purpose: the section cap
+// fills between the bodies and the highlights, manipulators draw over the
+// highlight they sit inside, and their held-handle emphasis sits one above.
+export const RENDER_ORDER_SECTION_CAP = 150
+export const RENDER_ORDER_GIZMO = 1000
+export const RENDER_ORDER_GIZMO_EMPHASIS = 1001
+// The collision/ID debug pass is the last word, above every overlay.
+export const RENDER_ORDER_ID_DEBUG = 9999
 
 // Shared edge highlight line width so Part Editor and Assembly mode read the same
 export const EDGE_HIGHLIGHT_LINE_WIDTH = 3

@@ -1,4 +1,5 @@
 import type * as THREE from 'three'
+import { RENDER_ORDER_GIZMO } from '@/utils/core/partColors'
 
 export interface SectionOutlineProps {
   geometry: THREE.BufferGeometry
@@ -18,7 +19,7 @@ export interface SectionOutlineProps {
 export default function SectionOutline({ geometry, center, quaternion, color }: SectionOutlineProps) {
   return (
     <group position={center} quaternion={quaternion}>
-      <lineLoop geometry={geometry} renderOrder={1000} raycast={() => undefined}>
+      <lineLoop geometry={geometry} renderOrder={RENDER_ORDER_GIZMO} raycast={() => undefined}>
         <lineBasicMaterial color={color} transparent opacity={0.35} depthTest={false} depthWrite={false} />
       </lineLoop>
     </group>

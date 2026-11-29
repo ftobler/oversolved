@@ -56,6 +56,10 @@ export {
   RENDER_ORDER_EDITING,
   RENDER_ORDER_HIGHLIGHT,
   RENDER_ORDER_SKETCH_FILL,
+  RENDER_ORDER_SECTION_CAP,
+  RENDER_ORDER_GIZMO,
+  RENDER_ORDER_GIZMO_EMPHASIS,
+  RENDER_ORDER_ID_DEBUG,
   EDGE_HIGHLIGHT_LINE_WIDTH,
 } from '@/utils/core/partColors'
 
@@ -93,6 +97,9 @@ export function highlightState(
 // (order 150+) can no longer paint over a hover. The hover overlay used to be
 // opaque and at order 0, which is exactly how a hovered edge vanished on a
 // sectioned or transparent body while the selected one beside it stayed.
+// `depthTest: false` alone is not "on top" (see the band table in
+// utils/core/partColors): the caller states RENDER_ORDER_HIGHLIGHT on the
+// drawn object, or a remounted body's newer material would tie-break over it.
 export function overlayLineMaterialProps(color: string) {
   return {
     color,

@@ -3,6 +3,7 @@
 // section plane's offset arrow so their proportions and materials cannot drift.
 import type { ReactNode, RefObject } from 'react'
 import type * as THREE from 'three'
+import { RENDER_ORDER_GIZMO } from '@/utils/core/partColors'
 
 // Proportions in screen pixels. The head is rescaled to p2w(camera) every frame
 // by its owner, so it keeps a constant on-screen size at any zoom.
@@ -47,18 +48,18 @@ export default function ScreenArrow({
           ref={tailRef}
           position={[0, -tailLength / 2, 0]}
           scale={[SHAFT_RADIUS * pixelsPerWorld, tailLength, SHAFT_RADIUS * pixelsPerWorld]}
-          renderOrder={1000}
+          renderOrder={RENDER_ORDER_GIZMO}
         >
           <cylinderGeometry args={[1, 1, 1, 12]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>
       )}
       <group ref={headRef}>
-        <mesh position={[0, (headStartPx + SHAFT_END) / 2, 0]} renderOrder={1000}>
+        <mesh position={[0, (headStartPx + SHAFT_END) / 2, 0]} renderOrder={RENDER_ORDER_GIZMO}>
           <cylinderGeometry args={[SHAFT_RADIUS, SHAFT_RADIUS, SHAFT_END - headStartPx, 12]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>
-        <mesh position={[0, SHAFT_END + CONE_LEN / 2, 0]} renderOrder={1000}>
+        <mesh position={[0, SHAFT_END + CONE_LEN / 2, 0]} renderOrder={RENDER_ORDER_GIZMO}>
           <coneGeometry args={[CONE_RADIUS, CONE_LEN, 16]} />
           <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>

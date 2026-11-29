@@ -33,6 +33,7 @@ import {
 import {
   TRIAD_COLOR, TRIAD_COLOR_HOVER, TRIAD_PLANE_OPACITY, TRIAD_PLANE_OPACITY_HOVER,
 } from '@/utils/core/gizmoColors'
+import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 import type { Quat, Vec3 } from '@/utils/transform3d'
 
 // Line art for everything but the arrowheads and the plane quads:
@@ -40,7 +41,12 @@ import type { Quat, Vec3 } from '@/utils/transform3d'
 // real 2px-on-screen line needs drei's <Line>, which keeps its own
 // LineMaterial/Line2 instead (see Geometry3D/constants.ts). depthTest stays off
 // on every piece: the triad sits at the part's origin, usually inside the
-// solid, so it must draw over the body to stay grabbable.
+// solid, so it must draw over the body to stay grabbable. Every drawn object
+// also states RENDER_ORDER_GIZMO: depthTest off only skips the depth test, and
+// three would otherwise order the triad against the body by material.id, i.e.
+// by whichever was created last. A body remounted after the triad (Hide/Show, a
+// shading toggle, a section) then paints over half of it. See the band table in
+// utils/core/partColors.
 const LINE_WIDTH = 2
 
 // Per part axis: the euler angles that aim a +Y shaft-and-head arrow along it.
@@ -100,7 +106,7 @@ function ArrowHead({ color }: { color: string }) {
   })
 
   return (
-    <mesh ref={ref}>
+    <mesh ref={ref} renderOrder={RENDER_ORDER_GIZMO}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
@@ -131,7 +137,7 @@ function PlaneHandle({ def, hovered }: { def: GizmoAxisDef; hovered: boolean }) 
   }, [def])
 
   return (
-    <mesh>
+    <mesh renderOrder={RENDER_ORDER_GIZMO}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
@@ -163,8 +169,9 @@ export default function TriadGizmo({ origin, orientation, hovered, drag }: Triad
           (IdDebugOverlay, renderOrder 9999 at groupOrder 0) and hide it behind
           the gizmo. The per-axis <group> below already reset groupOrder to 0,
           so the 1000 that used to sit here reached nothing and its removal
-          cannot move a pixel. Handles that must draw above their siblings say
-          so on the drawn object itself, as the plane outline does. */}
+          cannot move a pixel. Every DRAWN object below names its own band
+          instead, from RENDER_ORDER_GIZMO (the triad body) to
+          RENDER_ORDER_GIZMO_EMPHASIS (the held handle's halo and the dial). */}
       <group ref={ref}>
         {GIZMO_AXES.map((def, i) => {
           const arrowRotation = ARROW_ROTATIONS[i]
@@ -177,13 +184,18 @@ export default function TriadGizmo({ origin, orientation, hovered, drag }: Triad
                     color={colorFor(gizmoHandleKey('translate', def.name))}
                     lineWidth={LINE_WIDTH}
                     depthTest={false}
+                    renderOrder={RENDER_ORDER_GIZMO}
                   />
                   <ArrowHead color={colorFor(gizmoHandleKey('translate', def.name))} />
                 </group>
               )}
 
               {shows('ring', def.name) && (
-                <GizmoRing basis={def} color={colorFor(gizmoHandleKey('rotate', def.name))} />
+                <GizmoRing
+                  basis={def}
+                  color={colorFor(gizmoHandleKey('rotate', def.name))}
+                  renderOrder={RENDER_ORDER_GIZMO}
+                />
               )}
 
               {shows('plane', def.name) && (
@@ -199,7 +211,7 @@ export default function TriadGizmo({ origin, orientation, hovered, drag }: Triad
                   lineWidth={1.5}
                   depthTest={false}
                   transparent
-                  renderOrder={1001}
+                  renderOrder={RENDER_ORDER_GIZMO_EMPHASIS}
                 />
               )}
 
