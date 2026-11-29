@@ -77,7 +77,11 @@ function solveSummary(solve: AssemblySolveStatus): unknown {
 function solveChanged(solve: AssemblySolveStatus, problems: readonly MateProblem[]): unknown {
   const ids = new Set(problems.map(problem => problem.id))
   const mates = Object.fromEntries(Object.entries(solve.mates).filter(([id]) => ids.has(id)))
-  const parts = Object.fromEntries(Object.entries(solve.parts).filter(([, part]) => part.failed))
+  // A part entry that did not fail can still be the news: an empty instance is
+  // red on its row, so a `changed` reply must not drop it.
+  const parts = Object.fromEntries(
+    Object.entries(solve.parts).filter(([, part]) => part.failed || part.empty),
+  )
   return { ...solve, mates, parts }
 }
 

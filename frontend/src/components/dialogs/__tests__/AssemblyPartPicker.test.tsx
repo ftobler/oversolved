@@ -87,6 +87,15 @@ describe('AssemblyPartPicker (workspace scoped)', () => {
     expect(screen.getByRole('button', { name: 'Insert' })).toBeEnabled()
   })
 
+  // No solid body is a status on the row, never a pick refusal: an entry carries
+  // no geometry, so a freshly sketched part is listed and inserts like any part.
+  it('lists and enables a part document with no bodies', () => {
+    renderPicker({ entries: [entry('part-empty', 'Sketch Only', 1)] })
+    expect(screen.getByText('Sketch Only')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Sketch Only'))
+    expect(screen.getByRole('button', { name: 'Insert' })).toBeEnabled()
+  })
+
   // I6: an unknown kind is refused, never treated as an insertable part.
   it('excludes a document with an unknown kind', () => {
     renderPicker({ entries: [entry('weird', 'Draft', 1, 'drawing')] })

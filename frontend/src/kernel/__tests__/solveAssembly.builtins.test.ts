@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
-import { solveAssembly, assemblyAnchors, type MateSpec } from '../solveAssembly'
+import { solveAssembly, assemblyAnchors, EMPTY_PART_ERROR, type MateSpec } from '../solveAssembly'
 import { bundleCachePut } from '../bundleCache'
 import { ASSEMBLY_HANDLE, ASSEMBLY_ORIGIN_ID, ASSEMBLY_TOP_ID } from '../../utils/assemblyBuiltins'
 import { mateFailure, partFailure } from '../../utils/core/assemblyStatus'
-import type { AnchorKind } from '../partBundle'
+import { partFrameAnchorId, type AnchorKind } from '../partBundle'
 import {
-  makeRelay, makeBundle, makeAxialBundle, translationTransform, identityTransform,
+  makeRelay, makeBundle, makeAxialBundle, makeEmptyBundle, translationTransform, identityTransform,
   makeCaptureSolver, makeEchoSolver, freshDb,
 } from '../solveAssemblyTestUtils'
 
@@ -310,6 +310,45 @@ describe('solveAssembly', () => {
     expect(result.bodies['hGood']).toHaveLength(1)
     expect(result.bodies['hBad']).toEqual([])
     expect(partFailure('hBad', result.status).failed).toBe(true)
+    expect(partFailure('hGood', result.status).failed).toBe(false)
+  })
+
+  it('loads an instance with no solid body and keeps its origin matable', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc-empty', { kind: 'part', features: [] })
+    partDocs.set('doc-good', { kind: 'part', features: [] })
+    await bundleCachePut(makeEmptyBundle('doc-empty', '1'))
+    await bundleCachePut(makeAxialBundle('doc-good', '1'))
+
+    const parts = [
+      { handle: 'hEmpty', doc_id: 'doc-empty', transform: identityTransform() },
+      { handle: 'hGood', doc_id: 'doc-good', transform: translationTransform(5, 0, 0) },
+    ]
+    const mates: MateSpec[] = [{
+      id: 'm1', kind: 'fixed',
+      ref_a: { part: 'hEmpty', anchor: partFrameAnchorId('Origin')! },
+      ref_b: { part: 'hGood', anchor: 'a1' },
+    }]
+    const { solver, captured } = makeCaptureSolver()
+    const result = await solveAssembly(parts, { 'doc-empty': '1', 'doc-good': '1' }, mates, relay, solver)
+
+    // Loaded, not failed: the empty instance carries the emptiness instead.
+    expect(result.status.parts['hEmpty']).toEqual({
+      failed: false, empty: true, error: EMPTY_PART_ERROR,
+    })
+    // It keeps its seed placement and a solver body index, so its frame anchors
+    // resolve and a mate to its origin solves without a mark.
+    expect(result.transforms['hEmpty']).toEqual(identityTransform())
+    expect(captured.input!.nParts).toBe(2)
+    expect(result.status.mates['m1'].stale).toBe(false)
+    expect(mateFailure('m1', result.status, {
+      ref_a: { part: 'hEmpty', anchor: partFrameAnchorId('Origin')! },
+      ref_b: { part: 'hGood', anchor: 'a1' },
+    }).failed).toBe(false)
+
+    expect(partFailure('hEmpty', result.status)).toMatchObject({
+      failed: true, level: 'error', message: 'The part has no solid body.', cause: 'empty',
+    })
     expect(partFailure('hGood', result.status).failed).toBe(false)
   })
 

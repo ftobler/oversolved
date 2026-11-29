@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PartInstance, Transform3D } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
-import { buildAssemblyBundle, subassemblyWarning, type SubassemblySolvePayload } from '@/kernel/assemblyBundle'
+import { buildAssemblyBundle, subassemblyEmptyWarning, subassemblyWarning, type SubassemblySolvePayload } from '@/kernel/assemblyBundle'
 import type { MeshPayload } from '@/kernel/solveAssembly'
 import { partFrameAnchorId } from '@/kernel/partBundle'
 import { assemblyBundleKey, partBundleKey } from '@/workspace/contentHash'
@@ -117,6 +117,36 @@ describe('buildAssemblyBundle', () => {
   it('reports no warning for a clean child solve', () => {
     expect(subassemblyWarning(childPayload().status)).toBeUndefined()
     expect(subassemblyWarning(undefined)).toBeUndefined()
+  })
+
+  it('warns on the parent when a child with geometry contains an empty part', () => {
+    const payload = childPayload()
+    payload.status!.parts = { left: { failed: false, empty: true, error: 'The part has no solid body.' } }
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies).toHaveLength(2)
+    expect(bundle.warning).toBe('Contains a part with no solid body.')
+    expect(subassemblyEmptyWarning(2, payload.status)).toBe('Contains a part with no solid body.')
+  })
+
+  it('counts more than one empty child in the warning', () => {
+    const payload = childPayload()
+    payload.status!.parts = {
+      left: { failed: false, empty: true },
+      right: { failed: false, empty: true },
+    }
+    expect(subassemblyEmptyWarning(2, payload.status)).toBe('Contains 2 parts with no solid body.')
+  })
+
+  it('leaves a fully empty composite to the parent solve, not to a warning', () => {
+    const payload = childPayload()
+    payload.bodies = {}
+    payload.status!.parts = { left: { failed: false, empty: true } }
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    // Zero bodies is the parent solve's own empty-instance mark, so the row
+    // must not also carry a "partly empty" warning.
+    expect(bundle.bodies).toEqual([])
+    expect(bundle.warning).toBeUndefined()
+    expect(subassemblyEmptyWarning(0, payload.status)).toBeUndefined()
   })
 })
 

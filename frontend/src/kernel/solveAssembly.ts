@@ -96,13 +96,23 @@ export type MateVerdict = typeof MATE_STATUS_NAME[number]
 // consistent and the first descent merely stalled (mate-solver mate_status).
 const MATE_STATUS_NAME = [...STATUS_NAME, 'not_converged'] as const
 
+/** The wording an instance with no solid body carries. Shared by the solve and
+ *  the row mark so the tooltip and the status card cannot drift apart. */
+export const EMPTY_PART_ERROR = 'The part has no solid body.'
+
 /** The assembly counterpart of a failed feature result: one part bundle that
- *  could not be loaded or built. Runtime-only; never written to the document. */
+ *  could not be loaded or built, or one that loaded with nothing in it.
+ *  Runtime-only; never written to the document. */
 export interface PartSolveResult {
   failed: boolean
   error?: string
-  /** A sub-assembly whose own solve did not fully converge. Its leaves still
-   *  enter at their last solved poses; the row shows the child's verdict. */
+  /** The bundle loaded but holds no body: the instance is placed and its part
+   *  frame anchors are matable, so this is not a failure, but there is no solid
+   *  to draw or pick. The row marks it red all the same (partFailure). */
+  empty?: boolean
+  /** A sub-assembly whose own solve did not fully converge, or whose composite
+   *  still drew geometry but contains an empty instance. Its leaves still enter
+   *  at their last solved poses; the row shows the child's verdict. */
   warning?: string
 }
 
@@ -639,7 +649,19 @@ export async function solveAssembly(
           ?? [{ doc_id: part.doc_id, transform: IDENTITY_TRANSFORM, visible: true }],
       )
       const warning = (bundle as AssemblyBundle).warning
-      if (warning !== undefined) partResults[part.handle] = { failed: false, warning }
+      if (bundle.bodies.length === 0) {
+        // A part with no solid body still loads: it keeps its body index and its
+        // frame anchors stay matable, so only the row's status changes. The
+        // bundle carries no per-body solid flag, so "no body" is the test.
+        partResults[part.handle] = {
+          failed: false,
+          empty: true,
+          error: EMPTY_PART_ERROR,
+          ...(warning !== undefined && { warning }),
+        }
+      } else if (warning !== undefined) {
+        partResults[part.handle] = { failed: false, warning }
+      }
       // Only a loaded part takes a solver body index: a failed part occupies
       // none, so handleToIndex stays the single handle-to-body mapping every
       // later pass reads.

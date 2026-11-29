@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IDBFactory } from 'fake-indexeddb'
 import { resetBundleDbConnection } from './bundleCache'
-import { anchorIdFor, BUNDLE_SCHEMA, type Anchor, type PartBundle } from './partBundle'
+import { anchorIdFor, BUNDLE_SCHEMA, PART_FRAME_ANCHORS, type Anchor, type PartBundle } from './partBundle'
 import type { Transform3D } from '../types/cad'
 import type { RelayService } from './worker/solverProtocol'
 
@@ -95,6 +95,24 @@ export function makeDeterministicBundle(doc_id: string, content_hash: string): P
     anchors[anchorIdFor(a.geom_hash, a.kind)] = a
   }
   return { ...bundle, anchors }
+}
+
+/**
+ * A part with no solid body: no meshes, only the part frame anchors every
+ * bundle mints (`toPartBundle` adds them even when there is no geometry). A
+ * mate to one of those anchors still resolves, which is what keeps the empty
+ * instance placed and usable.
+ */
+export function makeEmptyBundle(doc_id: string, content_hash: string): PartBundle {
+  const anchors: Record<string, Anchor> = {}
+  for (const anchor of Object.values(PART_FRAME_ANCHORS)) {
+    anchors[anchorIdFor(anchor.geom_hash, anchor.kind)] = {
+      ...anchor,
+      point: [...anchor.point] as [number, number, number],
+      axis: [...anchor.axis] as [number, number, number],
+    }
+  }
+  return { doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: [], anchors }
 }
 
 // A bundle whose a1 carries a real axis (a plane), for the wire tests that

@@ -70,6 +70,24 @@ export function subassemblyWarning(status: AssemblySolveStatus | undefined): str
   return `child assembly ${status.verdict}${detail}`
 }
 
+/**
+ * A sub-assembly whose composite still drew geometry but contains an instance
+ * with no solid body. The parent row warns rather than reddens: the placement
+ * is valid, one leaf inside it is not. A composite with no body at all is
+ * marked by the parent solve itself, so the count here is only the partial case.
+ */
+export function subassemblyEmptyWarning(
+  meshCount: number,
+  status: AssemblySolveStatus | undefined,
+): string | undefined {
+  if (meshCount === 0) return undefined
+  const count = Object.values(status?.parts ?? {}).filter(part => part.empty).length
+  if (count === 0) return undefined
+  return count === 1
+    ? 'Contains a part with no solid body.'
+    : `Contains ${count} parts with no solid body.`
+}
+
 function prefixIds(handle: string, lists: string[][]): string[][] {
   return lists.map(list => list.map(id => `${handle}/${id}`))
 }
@@ -176,6 +194,11 @@ export function buildAssemblyBundle(
     }
   }
 
+  const warnings = [
+    subassemblyWarning(child.status),
+    subassemblyEmptyWarning(meshes.length, child.status),
+  ].filter((warning): warning is string => warning !== undefined)
+
   return {
     // The composite is never cached under doc_id; the key is its identity.
     doc_id: '',
@@ -184,6 +207,6 @@ export function buildAssemblyBundle(
     bodies: meshes,
     anchors,
     leaves,
-    warning: subassemblyWarning(child.status),
+    warning: warnings.length > 0 ? warnings.join('; ') : undefined,
   }
 }
