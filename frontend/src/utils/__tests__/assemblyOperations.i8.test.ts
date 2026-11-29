@@ -71,4 +71,19 @@ describe('I8: add_part is refused at the mutation', () => {
     expect(host.mutateOneShot).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
   })
+
+  // A part with no solid body is a status, not a refusal: the guard checks only
+  // the outbound link, so a freshly sketched part inserts and its row reports
+  // the condition.
+  it('appends a part with no solid body like any other live entry', () => {
+    const plan = planAssemblyOperation(
+      'add_part',
+      { docId: 'part-empty', docRev: 1 },
+      { doc, transforms: {}, knownPartIds: new Set(['part-empty']) },
+    )
+    expect(plan).not.toBeNull()
+    expect(plan!.changed).toBe(true)
+    expect(plan!.doc.features!.filter(f => f.kind === 'part_instance')).toHaveLength(2)
+    expect(plan!.doc.features!.some(f => f.instance?.doc_id === 'part-empty')).toBe(true)
+  })
 })

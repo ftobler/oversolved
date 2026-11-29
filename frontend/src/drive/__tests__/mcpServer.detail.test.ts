@@ -111,6 +111,21 @@ describe('shapeAssemblyState', () => {
     expect(shaped.instances).toEqual([])
     expect(shaped.mateFrames).toEqual({})
   })
+
+  it('changed keeps an empty part row beside the failed ones', () => {
+    const state = stateOf(output)
+    state.solve = {
+      ...state.solve,
+      parts: {
+        hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' },
+        hBad: { failed: true, error: 'part doc not found: hBad' },
+        // A converged child's warning is not the news this reply carries.
+        hWarn: { failed: false, warning: 'child assembly overconstrained' },
+      },
+    }
+    const shaped = shapeAssemblyState(state, 'changed', output, { inputDoc: input, baseline })
+    expect(Object.keys((shaped.solve as AssemblySolveStatus).parts).sort()).toEqual(['hBad', 'hEmpty'])
+  })
 })
 
 describe('shapeAssemblyExport', () => {

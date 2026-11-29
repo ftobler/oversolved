@@ -139,6 +139,14 @@ describe('mateFailure', () => {
     })
   })
 
+  it('does not blame an empty part for a mate that solved against its frame', () => {
+    const status = stub({
+      mates: { m1: { stale: false, residual: 1e-9 } },
+      parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
+    })
+    expect(mateFailure('m1', status, ['hEmpty', 'hGood'])).toEqual({ failed: false, level: null, message: '' })
+  })
+
   it('marks a mate whose solved residual exceeds the acceptance tolerance', () => {
     const status = stub({ mates: { m1: { stale: false, residual: 1e-3 } } })
     expect(mateFailure('m1', status)).toMatchObject({
@@ -212,5 +220,22 @@ describe('partFailure', () => {
       level: 'warning',
       message: 'child assembly overconstrained: residual above tolerance',
     })
+  })
+
+  it('marks a part that loaded with no solid body red, with its own cause', () => {
+    const status = stub({
+      parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
+    })
+    expect(partFailure('hEmpty', status)).toMatchObject({
+      failed: true,
+      level: 'error',
+      message: 'The part has no solid body.',
+      cause: 'empty',
+    })
+  })
+
+  it('falls back to the empty wording when the entry carries no message', () => {
+    const status = stub({ parts: { hEmpty: { failed: false, empty: true } } })
+    expect(partFailure('hEmpty', status).message).toBe('The part has no solid body.')
   })
 })

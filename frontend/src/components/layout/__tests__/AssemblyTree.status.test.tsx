@@ -12,7 +12,7 @@ function instance(handle: string): PartInstance {
   return { handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true }
 }
 
-const instances = [instance('hGood'), instance('hBad')]
+const instances = [instance('hGood'), instance('hBad'), instance('hEmpty')]
 const mates: MateFeature[] = [
   { id: 'm1', mate: { kind: 'fixed', label: 'Fixed 1', ref_a: { part: 'hGood', anchor: 'a1' }, ref_b: { part: 'hBad', anchor: 'b1' } } },
 ]
@@ -134,6 +134,19 @@ describe('AssemblyTree solve-status marks', () => {
 
     const row = rowByName(container, 'Fixed 1')
     expect(row.getAttribute('title')).toBe('The referenced part failed to load.')
+  })
+
+  it('reddens an instance with no solid body and keeps its rebind repair', () => {
+    const { container } = renderTree(status({
+      parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
+    }))
+
+    const row = rowByName(container, 'doc-hEmpty')
+    expect(nameByName(container, 'doc-hEmpty').className).toContain('feature-name-error')
+    expect(row.getAttribute('title')).toBe('The part has no solid body.')
+
+    fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
+    expect(screen.getByRole('menuitem', { name: 'Rebind part' })).toBeInTheDocument()
   })
 
   it('badges the assembly root row for overconstrained and underconstrained', () => {

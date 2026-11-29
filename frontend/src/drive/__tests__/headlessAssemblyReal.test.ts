@@ -14,6 +14,8 @@ import { loadPkgNodeExport, PKG_MATE } from '@/wasm-kernel/loadPkgNode'
 import type { PartDoc } from '@/types/cad'
 import { docHashOf } from '@/drive/docHash'
 import { partFrameAnchorId } from '@/kernel/partBundle'
+import { EMPTY_PART_ERROR } from '@/kernel/solveAssembly'
+import { partFailure } from '@/utils/core/assemblyStatus'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type AssemblyScriptStep } from '../headlessAssembly'
 import { runAssemblyHeadless } from '../headlessOps'
 import { instancePoses } from '../assemblyOutcome'
@@ -499,6 +501,29 @@ describeReal('headless assembly with the real mate solver', () => {
     expect(pin).toBeDefined()
     expect(pin!.features.map(problem => problem.id)).toContain('h1')
     expect(pin!.features[0]).toMatchObject({ status: 'exception' })
+  }, 180_000)
+
+  it('inserts a part with no solid body and marks its row red', async () => {
+    const parts = new Map([['plate', plateDoc()], ['empty', emptyPart()]])
+    const result = await runAssemblyHeadless({
+      doc: emptyDriveAssemblyDoc(),
+      parts,
+      steps: [
+        { mutation: { type: 'add_part', handle: 'plate', part: 'plate', fixed: true } },
+        { mutation: { type: 'add_part', handle: 'empty', part: 'empty', position: [40, 0, 0] } },
+      ],
+    })
+
+    // The insert is never refused: the instance is placed and the run succeeds.
+    expect(result.ok).toBe(true)
+    expect(result.instances.map(instance => instance.handle).sort()).toEqual(['empty', 'plate'])
+    expect(result.solve.parts['empty']).toEqual({
+      failed: false, empty: true, error: EMPTY_PART_ERROR,
+    })
+    // The row mark is the load-failure red, with the emptiness as its cause.
+    expect(partFailure('empty', result.solve)).toMatchObject({
+      failed: true, level: 'error', message: EMPTY_PART_ERROR, cause: 'empty',
+    })
   }, 180_000)
 
   it('has no part problems once a union resolved a touch warning', async () => {

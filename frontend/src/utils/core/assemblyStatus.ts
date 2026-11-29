@@ -9,7 +9,7 @@
  * status, the per-mate marks and the per-part bundle marks. These functions only
  * translate that object into a row mark, no React, no store, no viewport.
  */
-import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
+import { EMPTY_PART_ERROR, type AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { NO_MARK, type StatusMark } from './statusMark'
 
 /**
@@ -26,8 +26,9 @@ export const MATE_RESIDUAL_TOL = 1e-4
 export interface AssemblyMark extends StatusMark {
   // Why a mate marked, so a consumer can pick the right row style without
   // re-deriving the cause ('stale' keeps the legacy unresolved-ref look, the
-  // others redden the name with the specific message).
-  cause?: 'error' | 'stale' | 'part'
+  // others redden the name with the specific message). 'empty' is a part that
+  // loaded with no solid body: red, but a mate to its frame anchors is fine.
+  cause?: 'error' | 'stale' | 'part' | 'empty'
 }
 
 const OK: AssemblyMark = NO_MARK
@@ -42,7 +43,9 @@ const OK: AssemblyMark = NO_MARK
  *
  * `refParts`, when given, are the mate's two referenced part handles. A mate
  * whose reference names a part that failed to load names that cause instead of
- * telling the user to re-pick geometry that is actually fine.
+ * telling the user to re-pick geometry that is actually fine. An empty part is
+ * skipped: its frame anchors still solve, and a ref into its geometry already
+ * reports stale on its own.
  */
 export function mateFailure(
   id: string,
@@ -54,7 +57,10 @@ export function mateFailure(
 
   if (result.error) return { failed: true, level: 'error', message: result.error, cause: 'error' }
 
-  const refPartFailed = refParts?.some(part => partFailure(part, status).failed)
+  const refPartFailed = refParts?.some((part) => {
+    const mark = partFailure(part, status)
+    return mark.failed && mark.cause !== 'empty'
+  })
   if (refPartFailed) {
     return { failed: true, level: 'error', message: 'The referenced part failed to load.', cause: 'part' }
   }
@@ -110,16 +116,28 @@ export function mateFailure(
 }
 
 /**
- * Whether part instance `handle` failed to load. Absent means healthy: only a
- * bundle that failed records an entry.
+ * Whether part instance `handle` failed to load or loaded empty. Absent means
+ * healthy; only a bundle that failed, or that holds no solid body, records an
+ * entry. An empty part is a red error mark even though `failed` on its result
+ * stays false: the row is not what the user asked for, but the instance itself
+ * is placed and its frame anchors are matable.
  */
 export function partFailure(handle: string, status: AssemblySolveStatus | null): AssemblyMark {
   const result = status?.parts[handle]
-  if (!result?.failed) {
+  if (!result) return OK
+  if (result.empty) {
+    return {
+      failed: true,
+      level: 'error',
+      message: result.error || EMPTY_PART_ERROR,
+      cause: 'empty',
+    }
+  }
+  if (!result.failed) {
     // A rigid sub-assembly whose own solve did not converge still entered at
     // its solved poses; the row warns with the child's verdict instead of
     // reddening the parent's placement.
-    if (result?.warning) return { failed: false, level: 'warning', message: result.warning, cause: 'part' }
+    if (result.warning) return { failed: false, level: 'warning', message: result.warning, cause: 'part' }
     return OK
   }
   return { failed: true, level: 'error', message: result.error || 'The part failed to load.', cause: 'part' }
