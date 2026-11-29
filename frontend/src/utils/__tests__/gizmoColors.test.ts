@@ -69,6 +69,15 @@ describe('gizmoColors', () => {
   })
 })
 
+// The triad takes its render orders from the one band table too; importing the
+// RENDER_ORDER_ names is not borrowing a colour, so the check below is scoped to
+// what it was written for: no colour value or colour name comes from partColors.
+function partColorsImports(source: string): string[] {
+  const match = source.match(/import\s*\{([^}]*)\}\s*from\s*'@\/utils\/core\/partColors'/)
+  if (!match) return []
+  return match[1].split(',').map(name => name.trim()).filter(name => name.length > 0)
+}
+
 describe('triad components source their colours centrally', () => {
   it('TriadGizmo imports from gizmoColors and holds no hex literals', () => {
     const source = readFileSync(TRIAD_GIZMO, 'utf8')
@@ -88,7 +97,7 @@ describe('triad components source their colours centrally', () => {
       const source = readFileSync(file, 'utf8')
       expect(source).not.toMatch(/(?<![A-Z_])COLOR_HOVER/)
       expect(source).not.toMatch(/(?<![A-Z_])COLOR_PREVIEW_EDGE/)
-      expect(source).not.toContain("from '@/utils/core/partColors'")
+      for (const name of partColorsImports(source)) expect(name).toMatch(/^RENDER_ORDER_/)
     }
   })
 })

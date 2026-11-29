@@ -22,6 +22,7 @@ import {
   DIAL_SWEEP_OPACITY, DIAL_TICK_OPACITY, DIAL_TICK_OPACITY_DISARMED,
   TRIAD_COLOR, TRIAD_COLOR_DIM, TRIAD_COLOR_HOVER,
 } from '@/utils/core/gizmoColors'
+import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 import type { GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 
 // The dial is part of the triad, so it stays in the triad's one hue and says
@@ -33,16 +34,12 @@ const TICK_COLOR = TRIAD_COLOR_DIM
 const LIVE_COLOR = TRIAD_COLOR
 const SNAP_COLOR = TRIAD_COLOR_HOVER
 
-const RENDER_ORDER = 1001
-
-// The readout draws one step below the dial's line art, which is exactly where
-// it already sat: <Billboard> is a group, so it used to reset groupOrder to 0
-// for the text while the ticks and spokes inherited the dial group's 1001 and
-// therefore always won. Now that the group carries no renderOrder (see below)
-// both sides share groupOrder 0, and without this the tie would fall through to
-// a depth sort and let the text flip in front of a spoke when the ring is
-// viewed edge-on and the billboard swings across it.
-const READOUT_RENDER_ORDER = RENDER_ORDER - 1
+// The dial's line art is the triad's emphasis band, one above the triad itself;
+// its readout sits at the triad's own band, because a Billboard is a group and
+// the text used to inherit the dial group's order. Both come from the table in
+// utils/core/partColors, never from a literal here.
+const RENDER_ORDER = RENDER_ORDER_GIZMO_EMPHASIS
+const READOUT_RENDER_ORDER = RENDER_ORDER_GIZMO
 
 const READOUT_SIZE = DIAL_READOUT_RADIUS * 0.2
 

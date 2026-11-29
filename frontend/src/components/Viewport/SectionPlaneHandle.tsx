@@ -28,6 +28,7 @@ import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { beginRingDrag, moveRingDrag, type RingDragState } from '@/utils/ringDrag'
 import { GIZMO_PIXELS, RING_RADIUS, type GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 import { TRIAD_COLOR, TRIAD_COLOR_HOVER } from '@/utils/core/gizmoColors'
+import { RENDER_ORDER_GIZMO } from '@/utils/core/partColors'
 import { cross } from '@/utils/vec3'
 import type { Vec3 } from '@/utils/transform3d'
 
@@ -451,14 +452,14 @@ export default function SectionPlaneHandle() {
       </group>
 
       <group ref={pitchRingRef} position={planePoint} quaternion={ringViews.pitch.quaternion}>
-        <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_PITCH_RING_KEY)} />
+        <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_PITCH_RING_KEY)} renderOrder={RENDER_ORDER_GIZMO} />
         {ringDrag?.key === SECTION_PITCH_RING_KEY && (
           <SectionAngleDial drag={ringDrag} />
         )}
       </group>
 
       <group ref={yawRingRef} position={planePoint} quaternion={ringViews.yaw.quaternion}>
-        <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_YAW_RING_KEY)} />
+        <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_YAW_RING_KEY)} renderOrder={RENDER_ORDER_GIZMO} />
         {ringDrag?.key === SECTION_YAW_RING_KEY && (
           <SectionAngleDial drag={ringDrag} />
         )}

@@ -3,7 +3,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
 import { DashedLine } from '@/components/Geometry3D/dimensions/primitives'
-import { COLOR_ERROR } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR, RENDER_ORDER_EDITING } from '@/components/Geometry3D/constants'
 import type { Sketch, SketchFeature } from '@/types/cad'
 import { initSketchSolver } from '@/kernel/features/sketch'
 import { entityCuts, sketchCutsAvailable } from '@/wasm-kernel/sketchCuts'
@@ -115,7 +115,7 @@ export function TrimPreview({ featureId, activeFeatureId, feature, solved }: {
           color={COLOR_ERROR}
           lineWidth={3}
           depthTest={false}
-          renderOrder={10}
+          renderOrder={RENDER_ORDER_EDITING}
         />
       )}
       {[preview.from, preview.to].map((cut, i) => cut === null ? null : (

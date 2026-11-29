@@ -3,7 +3,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
 import { DashedLine } from '@/components/Geometry3D/dimensions/primitives'
-import { COLOR_ERROR, COLOR_HOVER } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR, COLOR_HOVER, RENDER_ORDER_EDITING } from '@/components/Geometry3D/constants'
 import type { Sketch, SketchFeature } from '@/types/cad'
 import { initSketchSolver } from '@/kernel/features/sketch'
 import { extensionHit, sketchCutsAvailable, type CurveEnd, type ExtensionHit } from '@/wasm-kernel/sketchCuts'
@@ -100,7 +100,7 @@ export function ExtendPreview({ featureId, activeFeatureId, feature, solved }: {
           color={preview.refusal === null ? COLOR_HOVER : COLOR_ERROR}
           lineWidth={2}
           depthTest={false}
-          renderOrder={10}
+          renderOrder={RENDER_ORDER_EDITING}
         />
       )}
       {preview.to !== null && <Dot x={preview.to[0]} y={preview.to[1]} px={4} color={COLOR_HOVER} billboard transparent />}

@@ -4,7 +4,10 @@
 // Line art only: THREE.LineBasicMaterial's `linewidth` is ignored by most WebGL
 // backends, so a real 2px-on-screen line needs drei's <Line>, which keeps its
 // own LineMaterial/Line2 instead. `depthTest` stays off because a gizmo usually
-// sits inside the solid it manipulates and must draw over it.
+// sits inside the solid it manipulates and must draw over it, and the caller
+// states the render order for the same reason: depthTest off alone leaves the
+// ring at three's default order, where the tie-break against the body is the
+// material.id, so a body remounted after the ring paints over it.
 //
 // The points come from `dialPoint`, the same angle-to-point math the angle
 // dial's ticks are built from, so the drawn ring and the dial that grows out of
@@ -21,10 +24,12 @@ const LINE_WIDTH = 2
 // scale (RING_RADIUS * GIZMO_PIXELS px radius on screen).
 const RING_LINE_SEGMENTS = 64
 
-export default function GizmoRing({ basis, color }: {
+export default function GizmoRing({ basis, color, renderOrder }: {
   // The ring's in-plane axes, right-handed about its rotation axis.
   basis: GizmoRingBasis
   color: string
+  // The caller's band (RENDER_ORDER_GIZMO for both gizmos that use this ring).
+  renderOrder: number
 }) {
   const points = useMemo<Vec3[]>(() => {
     const out: Vec3[] = []
@@ -34,5 +39,13 @@ export default function GizmoRing({ basis, color }: {
     return out
   }, [basis])
 
-  return <Line points={points} color={color} lineWidth={LINE_WIDTH} depthTest={false} />
+  return (
+    <Line
+      points={points}
+      color={color}
+      lineWidth={LINE_WIDTH}
+      depthTest={false}
+      renderOrder={renderOrder}
+    />
+  )
 }
