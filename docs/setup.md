@@ -71,8 +71,9 @@ one artifact, nothing to configure per deployment. Both assume `public/occ` and
 ## Hosting the OCC payload
 
 The app is static files, and the largest of them is the OCC artifact under
-`/occ/`. Sizes of the pinned `occt-8.0.1-r3` build (`frontend/occ.pin.json`),
-measured 2026-11-18 with Node's zlib (gzip level 9; brotli quality 11 at zlib's
+`/occ/`. Sizes of the pinned `occt-8.0.1-r4` build (`frontend/occ.pin.json`;
+its `occt.js` and `occt.wasm` are byte-identical to r3's, where they were
+measured 2026-11-18) with Node's zlib (gzip level 9; brotli quality 11 at zlib's
 default 22-bit window):
 
 | file | raw | gzip -9 | brotli q11 |
