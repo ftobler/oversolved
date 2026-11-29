@@ -1108,9 +1108,11 @@ export default function Part() {
 
   // The authoring gate for a new constraint: the probe runs the real solver on
   // a draft copy of the active sketch feature, so a redundant add is refused
-  // before `applyConstraint` creates a mutation. `null` reports an add the
-  // mutation layer would drop (the caller emits nothing, including no planned
-  // projection). docRef is a ref, so the callback never goes stale.
+  // before `applyConstraint` creates a mutation, unless it is a satisfied
+  // geometric row worth holding ('hold'). An unsatisfied draft ('conflict') is
+  // refused too. `null` reports an add the mutation layer would drop (the
+  // caller emits nothing, including no planned projection). docRef is a ref,
+  // so the callback never goes stale.
   const checkRedundantAdd = useCallback((pending: PendingConstraint) => {
     // The stored kind is the pick-time one; the solve's render sketch carries
     // the resolved kinds (a circle seen edge-on is a line), and the bake wrote
@@ -1124,7 +1126,10 @@ export default function Part() {
       ? undefined
       : Object.values(projectionMembers).flatMap(report => report.entities)
     const verdict = classifyPendingAdd(docRef.current, pending, resolvedKinds, derivedMembers)
-    return verdict === 'redundant' ? true : verdict === 'dropped' ? null : false
+    return verdict === 'redundant' ? true
+      : verdict === 'conflict' ? 'conflict'
+        : verdict === 'redundant_satisfied' ? 'hold'
+          : verdict === 'dropped' ? null : false
   }, [docRef, solveResults])
 
   // The edit dialog asks the same question as the placement dialog, but about a

@@ -59,4 +59,27 @@ describe('cleanup and a live face projection', () => {
     applyRemoveDanglingContent(d, plan)
     expect(constraints(d)).toContain('c_ref')
   })
+
+  it('a held row survives the cleanup and never makes a dead undo entry', () => {
+    // The trap: a held row is flagged superfluous by the same solve as an
+    // unheld one. Sweeping it would delete the constraint the user added on
+    // purpose, and an all-held plan would push a no-op undo entry.
+    const d = doc()
+    const feature = d.features?.[0]
+    if (feature?.kind !== 'sketch') throw new Error('no sketch')
+    feature.constraints?.push(
+      { id: 'c_held', kind: 'parallel', a: '$p1', b: '$p1', hold: true },
+      { id: 'c_spare', kind: 'parallel', a: '$p1', b: '$p1' },
+    )
+    const heldPlan = { sk1: { projections: [], constraints: ['c_held'] } }
+    expect(hasDanglingContentInDoc(d, heldPlan)).toBe(false)
+    applyRemoveDanglingContent(d, heldPlan)
+    expect(constraints(d)).toContain('c_held')
+
+    const mixedPlan = { sk1: { projections: [], constraints: ['c_held', 'c_spare'] } }
+    expect(hasDanglingContentInDoc(d, mixedPlan)).toBe(true)
+    applyRemoveDanglingContent(d, mixedPlan)
+    expect(constraints(d)).toContain('c_held')
+    expect(constraints(d)).not.toContain('c_spare')
+  })
 })

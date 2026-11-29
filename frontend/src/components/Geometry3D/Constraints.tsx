@@ -239,11 +239,22 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       // dimension the way the sketch warning does; a row with no authored
       // record falls back to the tile name (which keeps any redundant or
       // conflicting suffix).
-      const tileName = constraintTileLabel(r.kind, c, r.entities?.length ?? 0, r.points?.length ?? 0)
       const authored = authoredById.get(cid)
+      // The authored `hold` is the durable fact: a solve that lands through a
+      // channel which does not forward the per-constraint verdict still knows
+      // the row was kept on purpose. `held` on the solve result is the same
+      // answer from the kernel's own flag walk.
+      const held = authored?.hold === true || c.held === true
+      const tileName = constraintTileLabel(r.kind, {
+        ...(held ? { held: true } : c.superfluous ? { superfluous: true } : {}),
+        ...(c.culprit ? { culprit: true } : {}),
+      }, r.entities?.length ?? 0, r.points?.length ?? 0)
       const weakNoun = authored ? weakConstraintNoun(authored.kind, authored.value) : tileName
       const title = c.weak ? weakConstraintWarning(weakNoun, c.weak_angle ?? 0) : tileName
-      atGroups.get(atKey)!.icons.push({ url, title, key: cid, highlightIds, superfluous: c.superfluous, culprit: c.culprit, weak: c.weak })
+      atGroups.get(atKey)!.icons.push({
+        url, title, key: cid, highlightIds,
+        superfluous: held ? undefined : c.superfluous, culprit: c.culprit, weak: c.weak,
+      })
 
     } else {
       // The solve verdicts ride the interaction block so the dimension label
@@ -251,7 +262,8 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       // with the sentence as its tooltip.
       const el = renderDimension(cid, r, dimOffset, {
         featureId, entityId: eid,
-        ...(c.superfluous ? { redundant: true } : {}),
+        ...(c.superfluous && authoredById.get(cid)?.hold !== true && c.held !== true
+          ? { redundant: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),
         ...(c.driven ? { driven: true } : {}),
         ...(c.weak ? {

@@ -544,6 +544,23 @@ export function isDrivableConstraintKind(kind: string): boolean {
   return CONSTRAINT_BY_KIND.get(kind)?.drivable === true
 }
 
+/**
+ * The one capability gate for `PartConstraint.hold`: a geometric kind carrying
+ * no value, so a locally redundant satisfied add can be kept to hold a branch
+ * instead of being refused. `coincident` and `fixed` stay eligible, they are
+ * ordinary solver rows that can select one branch of a sketch. `group` and
+ * `projection` are deliberately excluded even though the registry calls them
+ * geometric: a group is sugar over authored entities with no solver row of its
+ * own, and a projection pins sourced geometry, so neither has a redundancy
+ * verdict worth holding. Dimensions are excluded by `hasValue`: a redundant
+ * value belongs to the driven-dimension feature, not to this one.
+ */
+export function isHoldableConstraintKind(kind: string): boolean {
+  const def = CONSTRAINT_BY_KIND.get(kind)
+  return def !== undefined && def.category === 'geometric' && !def.hasValue
+    && kind !== 'group' && kind !== 'projection'
+}
+
 /** The label a dimension's value editor shows, keyed by the render kind the
  *  label draws: the same words a double-clicked label uses, so a placement and
  *  an edit of the same dimension read alike. A future angular glyph that shares
@@ -650,7 +667,7 @@ const RENDER_KIND_TO_LABEL: Readonly<Record<string, string>> = {
 
 export function constraintTileLabel(
   renderKind: string,
-  verdict: { superfluous?: boolean; culprit?: boolean } = {},
+  verdict: { superfluous?: boolean; culprit?: boolean; held?: boolean } = {},
   count?: number,
   pointCount = 0,
 ): string {
@@ -666,6 +683,10 @@ export function constraintTileLabel(
     if (parts.length > 0) name = `${base} (${parts.join(', ')})`
   }
   if (verdict.culprit) return `${name} (conflicting)`
+  // A held row is a choice to keep a branch, not a non-driver measurement. It
+  // wins over a stale superfluous flag so an older solve result cannot make it
+  // read as dead weight.
+  if (verdict.held) return `${name} (holds configuration)`
   if (verdict.superfluous) return `${name} (redundant)`
   return name
 }

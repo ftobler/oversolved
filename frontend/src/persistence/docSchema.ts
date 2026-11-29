@@ -14,7 +14,7 @@ import { parse as parseYaml } from 'yaml'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { isVertexPointKey, MAX_FIT_POINT_KEY } from '@/types/vertexKeys'
 import { entityPointKeys } from '@/registry/entityRegistry'
-import { isDrivableConstraintKind } from '@/registry/constraintRegistry'
+import { isDrivableConstraintKind, isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import { resolveVertexRef } from '@/types/vertexRef'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { evalExpr } from '@/kernel/evalExpr'
@@ -772,6 +772,15 @@ function checkConstraint(value: unknown, field: string): void {
     if (v !== true) fail(f, `must be true when present, got ${JSON.stringify(v)}`)
     if (!isDrivableConstraintKind(kind)) {
       fail(f, `is not allowed on ${kind}; only dimension constraints can be driven`)
+    }
+  })
+  // A held row is a geometric driver kept on purpose. True or absent, and the
+  // same capability gate the applier and the drive use; a value-bearing row can
+  // be redundant too, but that is a driven dimension instead.
+  checkOptional(constraint, 'hold', field, (v, f) => {
+    if (v !== true) fail(f, `must be true when present, got ${JSON.stringify(v)}`)
+    if (!isHoldableConstraintKind(kind)) {
+      fail(f, `is not allowed on ${kind}; only valueless geometric constraints can be held`)
     }
   })
   for (const key of CONSTRAINT_OPERAND_KEYS) {

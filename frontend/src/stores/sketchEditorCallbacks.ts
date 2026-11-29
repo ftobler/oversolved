@@ -58,12 +58,14 @@ export const sketchCallbacks: {
   beginPlacement: (() => void) | null
   commitPlacement: (() => void) | null
   cancelPlacement: (() => void) | null
-  // The authoring gate for a new constraint: true when the add would make the
-  // constraint set redundant, null when the mutation layer would drop it (the
-  // caller emits nothing, planned projections included), false to author.
-  // Registered by Part.tsx (it owns the doc and the solver probe); a headless
-  // store use has no port and allows every add.
-  checkRedundantAdd: ((pending: PendingConstraint) => boolean | null) | null
+  // The authoring gate for a new constraint: true when the add is redundant and
+  // must be refused, 'conflict' when the draft is unsatisfied (also refused),
+  // 'hold' when it is redundant but satisfied and is worth keeping (one
+  // add_constraint with hold: true), null when the mutation layer would drop it
+  // (the caller emits nothing, planned projections included), false to author
+  // normally. Registered by Part.tsx (it owns the doc and the solver probe); a
+  // headless store use has no port and allows every add.
+  checkRedundantAdd: ((pending: PendingConstraint) => boolean | null | 'hold' | 'conflict') | null
   // True when an existing dimension must stay driven: asked as if it were added
   // at the end of the sketch, with the row itself removed from the probe copy.
   // The edit dialog presets and locks its toggle from this, the same answer the
@@ -137,7 +139,7 @@ export function setSketchCallback(key: 'getProjectionMembers', cb: ((featureId: 
 export function setSketchCallback(key: 'resolveEdgeKind', cb: ((query: string) => string | null) | null): void
 export function setSketchCallback(key: 'isEditSessionOpen', cb: (() => boolean) | null): void
 export function setSketchCallback(key: 'beginPlacement' | 'commitPlacement' | 'cancelPlacement', cb: (() => void) | null): void
-export function setSketchCallback(key: 'checkRedundantAdd', cb: ((pending: PendingConstraint) => boolean | null) | null): void
+export function setSketchCallback(key: 'checkRedundantAdd', cb: ((pending: PendingConstraint) => boolean | null | 'hold' | 'conflict') | null): void
 export function setSketchCallback(key: 'checkConstraintDriven', cb: ((featureId: string, constraintId: string) => boolean) | null): void
 export function setSketchCallback(key: 'showMessage', cb: ((payload: SketchMessage) => void) | null): void
 export function setSketchCallback(key: 'openDialog', cb: ((dialog: DialogState) => void) | null): void

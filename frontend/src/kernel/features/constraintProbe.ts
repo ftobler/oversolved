@@ -15,8 +15,9 @@
 import type { PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
 import { applyAddConstraint, applyAddProjectedEntity } from '@/utils/yamlMutations/sketch'
 import { duplicateConstraintOf } from '@/utils/constraintProblems'
+import { isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import type { ProjectionMemberEntity } from './projectionMembers'
-import { probeRedundantConstraint } from './sketch'
+import { probeRedundantConstraintDetail } from './sketch'
 import { emitWire, local } from '@/kernel/query'
 import { overconstrainReason } from '@/utils/core/constraintRefusals'
 
@@ -103,8 +104,12 @@ export function draftPendingConstraint(
   return drafted?.status === 'drafted' ? drafted : null
 }
 
-/** What the authoring gate should do with a pending add. */
-export type PendingConstraintVerdict = 'ok' | 'redundant' | 'dropped'
+/** What the authoring gate should do with a pending add. `redundant_satisfied`
+ *  is the one add worth keeping: a valueless geometric row that the rank walk
+ *  calls redundant but that is satisfied in the current geometry, so it can
+ *  hold a branch the local walk cannot see. `conflict` is an unsatisfied draft:
+ *  refused, never held. */
+export type PendingConstraintVerdict = 'ok' | 'redundant' | 'redundant_satisfied' | 'conflict' | 'dropped'
 
 /**
  * Classify a pending constraint add before any mutation is created. `dropped`
@@ -112,6 +117,8 @@ export type PendingConstraintVerdict = 'ok' | 'redundant' | 'dropped'
  * operand set), so the caller must emit nothing rather than its planned
  * projections. An exact duplicate is `redundant`, whether the duplicate is
  * visible in the stored targets or only after the applier resolves a projection.
+ * A conclusive unsatisfied solve is `conflict`; only a missing answer (no solver
+ * or an unlowerable sketch) falls open as `ok`, as it always did.
  *
  * `resolvedKinds` and `derivedMembers` are the last solve's render kinds and
  * face-projection rows. A caller that holds that solve must pass them: the
@@ -142,7 +149,19 @@ export function classifyPendingAdd(
   const drafted = draftPendingConstraintStatus(doc, pending)
   if (drafted === null || drafted.status === 'dropped') return 'dropped'
   if (drafted.status === 'duplicate') return 'redundant'
-  return probeRedundantConstraint(drafted.probeFeature, drafted.draft.id, resolvedKinds, derivedMembers) === true ? 'redundant' : 'ok'
+  const detail = probeRedundantConstraintDetail(drafted.probeFeature, drafted.draft.id, resolvedKinds, derivedMembers)
+  if (detail === null) return 'ok'
+  // An unsatisfied draft cannot hold a branch: the solve could not settle on
+  // one configuration at all. Refuse it before any mutation exists.
+  if (detail.conflict) return 'conflict'
+  if (!detail.redundant) return 'ok'
+  // Holding is opt-in to valueless geometry that is satisfied here. A value is
+  // a dimension (a redundant value becomes a driven dimension instead), and a
+  // structural row such as group/projection has no branch to hold.
+  if (detail.satisfied && drafted.draft.value === undefined && isHoldableConstraintKind(drafted.draft.kind)) {
+    return 'redundant_satisfied'
+  }
+  return 'redundant'
 }
 
 /** Convert a stored constraint's operands to the target spellings the applier
@@ -190,12 +209,16 @@ export function redundantWithoutConstraint(
       ? { ...f, constraints: (f.constraints ?? []).filter(row => row.id !== constraintId) }
       : f),
   }
-  return classifyPendingAdd(probeDoc, {
+  // Both redundant answers mean the dimension is implied by the rest; this
+  // dialog asks only about dimensions, where "satisfied and geometric" cannot
+  // apply, but it must not regress if the probe's answer is refined later.
+  const verdict = classifyPendingAdd(probeDoc, {
     featureId, kind: c.kind, targets,
     ...(c.value !== undefined && { value: c.value }),
     ...(c.pos && { pos: c.pos }),
     ...(c.sign !== undefined && { sign: c.sign }),
-  }, resolvedKinds, derivedMembers) === 'redundant'
+  }, resolvedKinds, derivedMembers)
+  return verdict === 'redundant' || verdict === 'redundant_satisfied'
 }
 
 /**

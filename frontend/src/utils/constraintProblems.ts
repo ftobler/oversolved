@@ -387,19 +387,40 @@ const SYMMETRIC_CONSTRAINT_KINDS: ReadonlySet<string> = new Set([
   'colinear', 'horizontal', 'vertical', 'point_distance', 'radius_difference',
 ])
 
+/** One stored operand in the `$`/`@` wire spelling the pending targets are
+ *  normalized to. The applier writes strings, but a hand-edited document can
+ *  carry `{entity, point}` dicts; the lowering reads both, so a duplicate check
+ *  that saw only strings missed the reversed symmetric pick. */
+function storedRef(value: unknown): string | null {
+  if (typeof value === 'string') return value
+  if (value !== null && typeof value === 'object') {
+    const ref = value as { entity?: unknown; point?: unknown }
+    if (typeof ref.entity === 'string') {
+      return emitWire(local(ref.entity, typeof ref.point === 'string' ? ref.point : ''))
+    }
+  }
+  return null
+}
+
 /** The refs a stored row holds, in the order the applier writes them. */
 function storedOperands(c: PartConstraint): string[] {
-  if (typeof c.target === 'string') return [c.target]
-  if (typeof c.a === 'string' || typeof c.b === 'string') {
-    return [c.a, c.b].filter((ref): ref is string => typeof ref === 'string')
+  if (c.target !== undefined) {
+    const target = storedRef(c.target)
+    return target === null ? [] : [target]
   }
-  if (typeof c.line === 'string') {
-    return [c.line, c.point].filter((ref): ref is string => typeof ref === 'string')
+  if (c.a !== undefined || c.b !== undefined) {
+    return [storedRef(c.a), storedRef(c.b)].filter((ref): ref is string => ref !== null)
   }
-  if (typeof c.point_a === 'string') {
-    return [c.point_a, c.point_b, c.point].filter((ref): ref is string => typeof ref === 'string')
+  if (c.line !== undefined) {
+    return [storedRef(c.line), storedRef(c.point)].filter((ref): ref is string => ref !== null)
   }
-  if (Array.isArray(c.refs)) return c.refs.filter((ref): ref is string => typeof ref === 'string')
+  if (c.point_a !== undefined || c.point_b !== undefined) {
+    return [storedRef(c.point_a), storedRef(c.point_b), storedRef(c.point)]
+      .filter((ref): ref is string => ref !== null)
+  }
+  if (Array.isArray(c.refs)) {
+    return c.refs.map(storedRef).filter((ref): ref is string => ref !== null)
+  }
   return []
 }
 

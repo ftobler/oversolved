@@ -100,6 +100,30 @@ describe('applySolveResult branches', () => {
     expect(solved.render.kind).toBe('horizontal')
   })
 
+  it('forwards the kernel held verdict on a solve result', async () => {
+    // The authored doc is not the only source of this flag: the solve result
+    // carries the kernel's own redundant-and-held answer, and the overlay reads
+    // it from solveResults too.
+    const { result } = setupHook()
+    mockSolveLocally.mockResolvedValue(response({
+      sk1: {
+        status: 'ok',
+        geometry: {},
+        constraints: { c1: { residual: 0, render: { kind: 'symbol_parallel' }, held: true } },
+      },
+    }))
+    const doc = makeDoc({
+      features: [{
+        id: 'sk1', kind: 'sketch',
+        constraints: [{ id: 'c1', kind: 'parallel', hold: true }],
+      }],
+    })
+
+    await act(async () => { await result.current.reSolve(doc) })
+
+    expect(result.current.solveResults.sk1.constraints!.c1.held).toBe(true)
+  })
+
   it('carries originLocal and plane_transform on a geometry result', async () => {
     const { result } = setupHook()
     mockSolveLocally.mockResolvedValue(response({

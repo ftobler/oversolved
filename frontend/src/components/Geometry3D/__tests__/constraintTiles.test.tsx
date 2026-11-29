@@ -211,6 +211,45 @@ describe('ConstraintTile see-through background', () => {
   })
 })
 
+// A held row is flagged redundant by the same rank walk as an unheld one, but
+// it is a choice that keeps a branch. It must not read as a non-driver: normal
+// tile colour, a "holds configuration" name, no cleanup invitation.
+describe('a held redundant tile', () => {
+  const heldAuthored = [{ id: 'c1', kind: 'parallel', a: '$line1', b: '$line1', hold: true }] as PartConstraint[]
+
+  it('reads (holds configuration) with no dimming outline', () => {
+    const constraints: Constraints = {
+      c1: { render: { kind: 'symbol_parallel', at: [5, 0] }, residual: 0, superfluous: true } as Constraints[string],
+    }
+    const { container } = renderOverlays(constraints, false, heldAuthored)
+    const tile = container.querySelector('img')!.parentElement!
+    expect(tile.title).toBe('Parallel (holds configuration)')
+    expect(tile.style.outline).toBe('')
+    expect(tile.querySelector('img')!.style.filter).not.toContain('sepia')
+  })
+
+  it('keeps the redundant reading for an unheld row', () => {
+    const constraints: Constraints = {
+      c1: { render: { kind: 'symbol_parallel', at: [5, 0] }, residual: 0, superfluous: true } as Constraints[string],
+    }
+    const { container } = renderOverlays(constraints, false, [
+      { id: 'c1', kind: 'parallel', a: '$line1', b: '$line1' } as PartConstraint,
+    ])
+    const tile = container.querySelector('img')!.parentElement!
+    expect(tile.title).toBe('Parallel (redundant)')
+    expect(tile.style.outline).toContain('solid')
+  })
+
+  it('understands a solve result that names the held row itself', () => {
+    const constraints: Constraints = {
+      c1: { render: { kind: 'symbol_parallel', at: [5, 0] }, residual: 0, held: true } as Constraints[string],
+    }
+    const { container } = renderOverlays(constraints)
+    expect(container.querySelector('img')!.parentElement!.title)
+      .toBe('Parallel (holds configuration)')
+  })
+})
+
 // Hovering a symbol tile highlights the geometry the constraint actually
 // targets, which differs by constraint shape. These are the three branches the
 // overlay derives before informing the store.

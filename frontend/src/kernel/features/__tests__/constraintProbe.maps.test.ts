@@ -12,10 +12,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const probe = vi.hoisted(() =>
-  vi.fn<(feature: unknown, draftId: string, kinds?: unknown, members?: unknown) => boolean>(() => false))
+  vi.fn<(feature: unknown, draftId: string, kinds?: unknown, members?: unknown) => {
+    redundant: boolean
+    satisfied: boolean
+    conflict: boolean
+  }>(() => ({ redundant: false, satisfied: true, conflict: false })))
 vi.mock('../sketch', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../sketch')>()
-  return { ...actual, probeRedundantConstraint: probe }
+  return { ...actual, probeRedundantConstraintDetail: probe }
 })
 
 import { classifyPendingAdd, decideUnDrive } from '../constraintProbe'
@@ -100,6 +104,12 @@ describe('classifyPendingAdd projection facts', () => {
     expect(classifyPendingAdd(crossSketchDoc(), repeat)).toBe('redundant')
     expect(probe).not.toHaveBeenCalled()
   })
+
+  it('answers conflict for a conclusive unsatisfied solve', () => {
+    probe.mockReturnValue({ redundant: false, satisfied: false, conflict: true })
+    expect(classifyPendingAdd(doc(), pending)).toBe('conflict')
+    expect(probe).toHaveBeenCalledTimes(1)
+  })
 })
 
 /** A driven length on a face projection's derived member. The member is a
@@ -128,8 +138,11 @@ describe('decideUnDrive on projected geometry', () => {
     probe.mockClear()
     // The real solver can only flag the row when the derived member rows are
     // present in the lowered copy; model that instead of a blanket `true`.
-    probe.mockImplementation((_feature, _id, _kinds, members) =>
-      Array.isArray(members) && members.length > 0)
+    probe.mockImplementation((_feature, _id, _kinds, members) => ({
+      redundant: Array.isArray(members) && members.length > 0,
+      satisfied: true,
+      conflict: false,
+    }))
   })
 
   it('forwards the solve members so a redundant un-drive is refused', () => {

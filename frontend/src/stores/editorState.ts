@@ -851,13 +851,23 @@ export const editorState = createStore<EditorState>((set, get) => ({
     const pending: PendingConstraint = { featureId: activeFeatureId, kind, targets }
     if (projections.length > 0) pending.prelude = projections
     const verdict = sketchCallbacks.checkRedundantAdd?.(pending)
-    if (verdict === true) return overconstrainReason(kind)
+    // Both redundant and unsatisfied drafts are refused before any mutation
+    // exists, with the same command sentence. The solve has no culprits to
+    // show for an add that never landed, so the reason names the kind here.
+    if (verdict === true || verdict === 'conflict') return overconstrainReason(kind)
     // The probe drafted the prelude and the add together and found the add
     // would append nothing (a malformed operand set). Emit neither, or the
     // projection would be stranded without its constraint.
     if (verdict === null) return null
+    // A redundant-but-satisfied geometric add is authored, not refused: the
+    // rank walk is local and cannot see the other branch this row rules out.
+    // One mutation carries the flag, so undo removes exactly the authored row.
+    const held = verdict === 'hold'
 
-    const constraint: Mutation = { type: 'add_constraint', featureId: activeFeatureId, kind, targets }
+    const constraint: Mutation = {
+      type: 'add_constraint', featureId: activeFeatureId, kind, targets,
+      ...(held && { hold: true as const }),
+    }
     if (projections.length === 0) {
       onMutation(constraint)
     } else if (sketchCallbacks.onMutationBatch) {
@@ -870,6 +880,14 @@ export const editorState = createStore<EditorState>((set, get) => ({
       if (devOnly) console.warn('[editorState] applyConstraint: no onMutationBatch port; the projection and its constraint are two history entries.')
       for (const m of projections) onMutation(m)
       onMutation(constraint)
+    }
+    if (held) {
+      const label = CONSTRAINT_BY_KIND.get(kind)?.label ?? kind
+      sketchCallbacks.showMessage?.({
+        title: `${label} constraint kept`,
+        message: `${label} is implied locally; kept to hold this configuration.`,
+        variant: 'info',
+      })
     }
     // The constraint consumed the operands, so the selection goes with it. Every
     // refusal above returns before this point and keeps the picks for a retry.
@@ -1253,7 +1271,12 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // so the measurement lands with the toggle already on and locked. The
     // command door (applyConstraint, no value dialog) still refuses as before.
     const verdict = sketchCallbacks.checkRedundantAdd?.(pending)
-    const forcedDriven = verdict === true
+    // A dimension's own redundancy reads as "author it driven". A port can
+    // never answer 'hold' here (only valueless geometric kinds are held), but
+    // if it ever does, the dimension still lands driven, never with `hold`.
+    // A conflicting dimension keeps this path's established behaviour: it
+    // lands as a driver and the solve names the culprits; it is never held.
+    const forcedDriven = verdict === true || verdict === 'hold'
     if (verdict === null) {
       // The probe found the add would append nothing: drop the gesture (and
       // its scratch projections) without authoring a dead constraint.

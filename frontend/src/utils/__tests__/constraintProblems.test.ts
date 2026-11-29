@@ -436,6 +436,18 @@ describe('duplicate constraint rows', () => {
     expect(row?.id).toBe('c_stored')
   })
 
+  it('matches a symmetric row whose stored operands are dict refs', () => {
+    // A hand-written document may name operands as {entity, point} instead of
+    // the applier's `$` wire form. Both spellings are one row, in either order.
+    const dictRow = {
+      id: 'c_dict', kind: 'equal_length',
+      a: { entity: 'L0' }, b: { entity: 'L2' },
+    } as unknown as PartConstraint
+    expect(duplicateConstraintOf(
+      [dictRow], 'sk1', 'equal_length', ['entity:sk1:L2', 'entity:sk1:L0'],
+    )?.id).toBe('c_dict')
+  })
+
   it('compares a dimension value at the stored precision', () => {
     const withValue = withRows({ id: 'c_len', kind: 'length', target: '$ax', value: 0.123457 })
     const feature = withValue.features![0]

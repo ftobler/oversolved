@@ -1,6 +1,7 @@
 import type { PartDoc, PartConstraint, PartTarget } from '@/types/cad'
 import type { DragMember } from '@/types/drag'
 import { entityVertexIndices, entityCoordPairs, constraintOperandArity, isDrivableConstraintKind } from '@/registry'
+import { isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import {
   warn, round, allFinite, findSketchFeature, parseTarget, uniqueConstraintId,
   resolveSketch, mintEntityId, CONSTRAINT_REF_FIELDS, refMatchesEntity,
@@ -538,6 +539,9 @@ export function applyAddConstraint(
   // A driven reference measures without constraining. The capability lives in
   // the registry, so this applier cannot be handed a flag for a geometric row.
   driven?: true,
+  // A geometric row kept even though it is locally redundant and satisfied.
+  // Explicit only: the authoring probe decides it, never this applier.
+  hold?: true,
 ): AddConstraintOutcome {
   // A missing feature is a stale id, not a refusal: nothing can be authored.
   // The containers are deliberately not materialized here, so every refusal
@@ -547,6 +551,9 @@ export function applyAddConstraint(
   if (!feature) return 'refused'
   if (driven === true && !isDrivableConstraintKind(kind)) {
     throw new MutationRefusal(`add_constraint: ${kind} cannot be driven; only dimension constraints can measure without constraining`)
+  }
+  if (hold === true && !isHoldableConstraintKind(kind)) {
+    throw new MutationRefusal(`add_constraint: ${kind} cannot be held; only valueless geometric constraints can hold a configuration`)
   }
   // Checked before any target is materialized: a refused zero dimension must
   // not leave a promoted point behind.
@@ -727,6 +734,7 @@ export function applyAddConstraint(
   if (storedPos !== undefined && Number.isFinite(storedPos[0]) && Number.isFinite(storedPos[1])) c.pos = [round(storedPos[0]), round(storedPos[1])]
   if (sign !== undefined && Number.isFinite(sign)) c.sign = sign < 0 ? -1 : 1
   if (driven === true) c.driven = true
+  if (hold === true) c.hold = true
   if (!feature.constraints) feature.constraints = []
   feature.constraints.push(c)
   // The constraint is accepted, so the held entities it names can land too. A

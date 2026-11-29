@@ -1076,8 +1076,9 @@ export function solveSketch(
   // Per-constraint verdicts: map the wire-order flags back to the authored ids
   // and attach the render block computed from the SOLVED geometry. A constraint
   // the solve calls redundant is marked `superfluous` (the existing non-driver
-  // language the overlays and the cleanup command already read); a conflict
-  // culprit is marked `culprit` for the deeper-red paint. Sugar expanded to
+  // language the overlays and the cleanup command already read), unless the
+  // author kept the row with `hold`, in which case it is marked `held` instead;
+  // a conflict culprit is marked `culprit` for the deeper-red paint. Sugar expanded to
   // synthetic ids (ngon/dock) has no authored id on the wire, so its pieces
   // stay unmarked.
   const memberEntities = Object.entries(derivedKinds).map(([id, kind]) => ({
@@ -1118,11 +1119,16 @@ export function solveSketch(
       continue
     }
     const redundant = satisfiedSolve && (out.constraintFlags[idx] & CONSTRAINT_FLAG.redundant) !== 0
+    // A held row is a user choice to keep a branch the local rank walk cannot
+    // see, not a non-driver. Publish it as `held` instead of `superfluous` so
+    // the tile, the status and the cleanup plan all read it as a driver. The
+    // document gate already limits the flag to valueless geometric kinds.
+    const held = redundant && authoredById.get(cid)?.hold === true
     const weakAngle = weakByWire.get(idx)
     constraintResults[cid] = {
       ...c,
       residual: out.constraintMiss[idx] ?? 0,
-      ...(redundant ? { superfluous: true } : {}),
+      ...(held ? { held: true } : redundant ? { superfluous: true } : {}),
       ...(culprits.has(idx) ? { culprit: true } : {}),
       ...(weakAngle !== undefined ? { weak: true, weak_angle: weakAngle } : {}),
     }
@@ -1304,32 +1310,46 @@ export function pinProjectionTargets(
 // ─── Authoring probe ───
 
 /**
- * True when the draft constraint (the one appended last to `feature` by the
- * authoring path) would add no new rank to the sketch's constraint set.
+ * What one cold solve of the draft says about the add. Satisfaction is the
+ * solve's overall status, not a miss threshold: on this path the wire publishes
+ * zero constraint misses for every non-overconstrained solve, so comparing a
+ * fraction against a mirrored verdict width would also call a conflict
+ * satisfied. `null` still means no answer (no solver or an unlowerable sketch);
+ * a conflict is a conclusive answer and must be refused by the gate.
+ */
+export interface RedundancyProbeDetail {
+  redundant: boolean
+  satisfied: boolean
+  conflict: boolean
+}
+
+/**
+ * Probe the draft constraint (the one appended last to `feature` by the
+ * authoring path) with its rank walk and the solve's satisfied verdict.
  *
- * The authoring refusal (`applyConstraint` in editorState) asks this before
- * creating a mutation, so a redundant constraint is refused like most CAD,
- * while documents that already carry one are tolerated and flagged instead.
- * The probe runs the real solver, not a static scan, exactly as
+ * The authoring gate asks this before creating a mutation. A redundant row
+ * that is satisfied may still be worth keeping: the rank walk is local and
+ * cannot see that the row rules out another branch of the same constraint set.
+ * A duplicate, a dimension or an unsatisfied draft never get that answer. The
+ * probe runs the real solver, not a static scan, exactly as
  * `probeCircleDragMode` probes the real drag solver: a static duplicate check
  * would miss the implied cases (a parallel already implied by two horizontals)
  * and could not see chained edits.
  *
  * Runs cold with the status pass skipped, because only the per-constraint
- * walk's answer is read. Returns null when no answer can be determined: no
- * solver, an unlowerable sketch, or an UNSATISFIED draft set (that is a
- * conflict, not redundancy; the solve will report it and the UI will mark the
- * culprits). Projected entities are pinned from their last resolved params, as
- * in `prepareDragContext`; `resolvedKinds` is that solve's render kinds, so a
- * projected entity that changed kind (a circle seen edge-on) is probed in its
- * resolved kind rather than the document's pick-time one.
+ * walk's answer is read. An unsatisfied draft is a conflict, not an unknown:
+ * the detail says so and the gate refuses the add. Projected entities are
+ * pinned from their last resolved params, as in `prepareDragContext`;
+ * `resolvedKinds` is that solve's render kinds, so a projected entity that
+ * changed kind (a circle seen edge-on) is probed in its resolved kind rather
+ * than the document's pick-time one.
  */
-export function probeRedundantConstraint(
+export function probeRedundantConstraintDetail(
   feature: SketchFeature,
   draftId: string,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
-): boolean | null {
+): RedundancyProbeDetail | null {
   if (!solverBytes) return null
   try {
     const { loweredFeature, pinnedIds } = pinProjectionTargets(feature, resolvedKinds, derivedMembers)
@@ -1338,22 +1358,40 @@ export function probeRedundantConstraint(
     const { input, constraintIds } = lowerSketch(extract.sketches[0].sketch, { skipStatusPass: true })
     const out = runSolverBytes(solverBytes, input)
     assertConstraintVerdictsMatchInput(out, input.constraints.length, false, featureDisplayName(feature))
-    if (out.overallStatus === Status.overconstrained) return null
+    if (out.overallStatus === Status.overconstrained) {
+      return { redundant: false, satisfied: false, conflict: true }
+    }
     // The draft may lower to several wire constraints (sugar expansion); it
     // counts as redundant only when every piece of it is.
     let sawDraft = false
+    let redundant = true
     for (let i = 0; i < constraintIds.length; i++) {
       const cid = constraintIds[i]
       if (cid === null) continue
       if (cid !== draftId && !cid.startsWith(`${draftId}_`)) continue
       sawDraft = true
-      if ((out.constraintFlags[i] & CONSTRAINT_FLAG.redundant) === 0) return false
+      if ((out.constraintFlags[i] & CONSTRAINT_FLAG.redundant) === 0) redundant = false
     }
-    return sawDraft ? true : null
+    return sawDraft ? { redundant, satisfied: true, conflict: false } : null
   } catch (e) {
     swallowUnlessTrap(e)
     return null
   }
+}
+
+/**
+ * The rank-only answer, kept for every caller that does not hold a branch.
+ * An unsatisfied solve has no rank verdict to report, so it stays null exactly
+ * as it did before the detail variant existed.
+ */
+export function probeRedundantConstraint(
+  feature: SketchFeature,
+  draftId: string,
+  resolvedKinds?: Readonly<Record<string, string>>,
+  derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
+): boolean | null {
+  const detail = probeRedundantConstraintDetail(feature, draftId, resolvedKinds, derivedMembers)
+  return detail === null || detail.conflict ? null : detail.redundant
 }
 
 // ─── Drag-solve infrastructure ───
