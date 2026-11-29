@@ -8,10 +8,21 @@
 // gizmoMath.ts) and so grows past a full turn without bound, so nothing here may
 // reduce it modulo a turn. A 725 degree swing belongs near 720, not near 0.
 
-import { RING_RADIUS } from '@/utils/gizmoPickGeometry'
-
 export const SNAP_STEP_DEG = 15
 export const SNAP_TOLERANCE_DEG = 4
+/**
+ * How far a swing may leave a tick once it is on one. Wider than the entry band
+ * on purpose: a cursor resting on the band edge otherwise flips snapped/free on
+ * every sample, and the part jumps a whole step back and forth.
+ */
+export const SNAP_RELEASE_DEG = 6
+/**
+ * The arm gate's dead band, as fractions of the drawn ring's radius. The grab
+ * lands ON the rim, so without it a pixel of drift flips the gate; the gate
+ * opens inside `ARM_ENTER_FRACTION` and closes past `ARM_RELEASE_FRACTION`.
+ */
+export const ARM_ENTER_FRACTION = 0.95
+export const ARM_RELEASE_FRACTION = 1.05
 
 const DEG_TO_RAD = Math.PI / 180
 const RAD_TO_DEG = 180 / Math.PI
@@ -26,26 +37,34 @@ export interface SwingSnap {
 }
 
 /**
- * Whether snapping is armed for a sample point this far from the ring's centre.
+ * Whether snapping is armed for a sample point `sampleRadius` from the ring's
+ * centre.
  *
  * "Pull away for precision": drag near the ring and it clicks onto the ticks,
  * pull the cursor out past the ring and it goes free, however close to a tick
  * the angle happens to be. The ring the user can see IS the boundary, which is
- * why the threshold is the ring's own radius and nothing is drawn for it.
+ * why the threshold carries the ring's own radius and nothing is drawn for it.
  *
- * `gizmoWorldScale` is what the triad is currently scaled by (GIZMO_PIXELS
- * worth of world units, see useScreenScale): the gizmo holds a constant SIZE ON
- * SCREEN, so its radius in world units shrinks as the camera zooms in. Passing
- * a scale captured earlier in the drag would let this gate drift away from the
- * circle actually on screen, which is the only thing the user is aiming at.
+ * `ringRadius` is the drawn ring's radius in the SAME units as `sampleRadius`.
+ * The caller owns that conversion: a world-space sample passes the world radius
+ * (`RING_RADIUS * gizmoWorldScale`), a screen-space one passes the pixel radius.
+ *
+ * `wasArmed` is last sample's outcome, so the gate holds a dead band instead of
+ * flipping: the press lands on the rim by construction, and the gate must not
+ * chatter there. A caller with no previous sample passes false.
  */
-export function snapArmedAtRadius(sampleRadius: number, gizmoWorldScale: number): boolean {
-  return sampleRadius <= RING_RADIUS * gizmoWorldScale
+export function snapArmedAtRadius(
+  sampleRadius: number,
+  ringRadius: number,
+  wasArmed = false,
+): boolean {
+  const limit = ringRadius * (wasArmed ? ARM_RELEASE_FRACTION : ARM_ENTER_FRACTION)
+  return sampleRadius <= limit
 }
 
 /**
  * The swing pulled onto the nearest multiple of SNAP_STEP_DEG when it is within
- * SNAP_TOLERANCE_DEG of one, otherwise handed back verbatim.
+ * the tolerance band of one, otherwise handed back verbatim.
  *
  * The tolerance band is what makes this read as "it clicks when you drag across
  * the line" rather than a hard quantise; motion between bands stays free, and
@@ -55,12 +74,18 @@ export function snapArmedAtRadius(sampleRadius: number, gizmoWorldScale: number)
  * `armed` is a master switch layered OVER that band, not a replacement for it:
  * disarmed, every angle is free; armed, the band decides as it always did. The
  * caller derives it from snapArmedAtRadius.
+ *
+ * `wasSnapped` is last sample's outcome and widens the band from SNAP_TOLERANCE
+ * to SNAP_RELEASE. Entering a snap stays tight so it still reads as clicking
+ * onto the line; leaving it takes deliberate motion, so a cursor held on the
+ * band edge cannot toggle. The caller passes the state's previous result.
  */
-export function snapSwing(swingRad: number, armed = true): SwingSnap {
+export function snapSwing(swingRad: number, armed = true, wasSnapped = false): SwingSnap {
   const swingDeg = swingRad * RAD_TO_DEG
   const step = Math.round(swingDeg / SNAP_STEP_DEG)
   const targetDeg = step * SNAP_STEP_DEG
-  if (armed && Math.abs(swingDeg - targetDeg) <= SNAP_TOLERANCE_DEG) {
+  const band = wasSnapped ? SNAP_RELEASE_DEG : SNAP_TOLERANCE_DEG
+  if (armed && Math.abs(swingDeg - targetDeg) <= band) {
     return { angle: targetDeg * DEG_TO_RAD, snapped: true, step }
   }
   return { angle: swingRad, snapped: false, step }

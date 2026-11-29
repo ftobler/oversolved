@@ -24,7 +24,7 @@ import {
   sub,
   type Ray,
 } from '@/utils/gizmoMath'
-import { beginRingDrag, moveRingDrag, type RingDragState } from '@/utils/ringDrag'
+import { beginRingDrag, moveRingDrag, type RingDragState, type RingScreenInput } from '@/utils/ringDrag'
 import { isStationaryPrimaryClick, type ClickGestureState } from '@/utils/clickGesture'
 import {
   createAssemblyGestureMachine,
@@ -153,6 +153,9 @@ export interface AssemblyPointerAdapter {
     origin: Vec3,
     ray: Ray,
     pointer: PointerRef,
+    // The ring's screen-space sample at the press. Production always supplies
+    // one; omitting it falls back to the ring-plane law (see ringDrag.ts).
+    screen?: RingScreenInput,
   ) => boolean
   /**
    * `gizmoWorldScale` is the world size of one gizmo unit right now, which the
@@ -161,8 +164,12 @@ export interface AssemblyPointerAdapter {
    * mid-drag cannot leave the gate and the visible ring disagreeing. Omitting it
    * leaves snapping armed: a caller with no camera to measure has no business
    * disarming a feature the user asked for.
+   *
+   * `screen` is the ring's screen-space sample for this move: the pointer in
+   * canvas pixels and a projector for the ring's centre. A ring drag is measured
+   * by it, so a drag that opened with one must keep supplying it.
    */
-  onPointerMove: (ray: Ray, gizmoWorldScale?: number) => void
+  onPointerMove: (ray: Ray, gizmoWorldScale?: number, screen?: RingScreenInput) => void
   // Commits the session when the release owns the gesture. An unowned release
   // is inert and the session survives it. The release position closes the click
   // tracker, so the travel from the down to the up is measured even when no
@@ -210,6 +217,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
     origin: Vec3,
     ray: Ray,
     pointer: PointerRef,
+    screen?: RingScreenInput,
   ): boolean => {
     // Same foreign-pointer refusal before the store write as the body grab.
     if (!machine.canOpen(pointer)) return false
@@ -246,9 +254,11 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
       return openGesture({ kind: 'plane', grab: hit, normal: axis }, 'gizmo', pointer)
     }
 
-    // The shared law re-intersects the ray it was handed, so a grazing ring is
-    // refused here rather than opening a session that measures nothing.
-    const ring = beginRingDrag(ray, origin, axis, reference)
+    // Without a screen sample the shared law re-intersects the ray it was
+    // handed, so a grazing ring is refused rather than opening a session that
+    // measures nothing; with one it opens on the projected bearing, which stays
+    // readable at any view angle.
+    const ring = beginRingDrag(ray, origin, axis, reference, screen)
     if (!ring) {
       store.cancelPartManipulation()
       return false
@@ -262,7 +272,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
     return openGesture({ kind: 'ring', axisName, drag: ring }, 'gizmo', pointer)
   }
 
-  const onPointerMove = (ray: Ray, gizmoWorldScale?: number): void => {
+  const onPointerMove = (ray: Ray, gizmoWorldScale?: number, screen?: RingScreenInput): void => {
     if (!gesture) return
 
     if (gesture.kind === 'bodyDrag') {
@@ -293,7 +303,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
       return
     }
 
-    const moved = moveRingDrag(gesture.drag, ray, gizmoWorldScale)
+    const moved = moveRingDrag(gesture.drag, ray, gizmoWorldScale, screen)
     if (!moved) return
     // `moved` follows the angle the part receives, not the cursor's: a wobble
     // small enough to be pulled back onto zero moves nothing, and must leave a

@@ -245,14 +245,17 @@ describe('assembly pointer adapter (triad gizmo)', () => {
     }
 
     adapter.onGizmoPointerDown('p1', 'rotate', 'z', [0, 0, 1], [1, 0, 0], [0, 0, 0], armAt(0))
-    for (const deg of [90, 170, 250, 330, 400]) adapter.onPointerMove(armAt(deg))
+    // Between two ticks, so the applied swing is the pointer's own angle and the
+    // unwrap is the only thing under test here.
+    const bearings = [97.5, 172.5, 247.5, 322.5, 397.5]
+    for (const deg of bearings) adapter.onPointerMove(armAt(deg))
     adapter.onPointerUp()
 
     const degrees = swings.map((rad) => rad * 180 / Math.PI)
     expect(degrees).toHaveLength(5)
-    // Without unwrapping, atan2 would report 250 as -110 and the part would
+    // Without unwrapping, atan2 would report 247.5 as -112.5 and the part would
     // snap back through most of a turn mid-drag.
-    for (const [i, want] of [90, 170, 250, 330, 400].entries()) {
+    for (const [i, want] of bearings.entries()) {
       expect(degrees[i]).toBeCloseTo(want, 6)
     }
   })

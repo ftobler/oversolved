@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { beginRingDrag, moveRingDrag } from '@/utils/ringDrag'
 import { RING_RADIUS } from '@/utils/gizmoPickGeometry'
 import type { Ray } from '@/utils/gizmoMath'
+import type { Vec3 } from '@/utils/transform3d'
 
 const DEG = Math.PI / 180
 const Z_AXIS: [number, number, number] = [0, 0, 1]
@@ -47,10 +48,11 @@ describe('moveRingDrag', () => {
 
   it('unwraps past a half turn instead of flipping sign', () => {
     const drag = grab()
-    let last = 0
+    // The raw accumulator, not the applied swing: the snap may pull a reading
+    // onto a tick on the way through.
     for (const deg of [90, 170, 250, 330, 400]) {
-      last = moveRingDrag(drag, armAt(deg))!.swing / DEG
-      expect(last).toBeCloseTo(deg, 9)
+      moveRingDrag(drag, armAt(deg))
+      expect(drag.swing / DEG).toBeCloseTo(deg, 9)
     }
   })
 
@@ -91,6 +93,80 @@ describe('moveRingDrag', () => {
     const drag = grab()
     const before = drag.swing
     expect(moveRingDrag(drag, { origin: [0, 0, 0], direction: [1, 0, 0] })).toBeNull()
+    expect(drag.swing).toBe(before)
+  })
+})
+
+// The screen-space law: the swing is the cursor's bearing about the ring's
+// projected centre, so the rate the part turns is the rate the user's hand
+// turns, at any view angle. These rings are the same shapes the viewport hands
+// it, written out by hand: a projection into pixels with y down and a camera
+// forward direction.
+describe('moveRingDrag in screen space', () => {
+  const SCALE = 10  // pixels per world unit
+  const project = (p: Vec3): [number, number] => [p[0] * SCALE, -p[1] * SCALE]
+  const screenAt = (p: Vec3, viewForward: Vec3 = [0, 0, -1]) => ({
+    cursor: project(p),
+    project,
+    viewForward,
+  })
+  const rayTo = (p: Vec3): Ray => ({ origin: [p[0], p[1], 10], direction: [0, 0, -1] })
+
+  const begin = (at: Vec3, axis: Vec3 = Z_AXIS, reference: Vec3 = X_REF, forward: Vec3 = [0, 0, -1]) => {
+    const drag = beginRingDrag(rayTo(at), [0, 0, 0], axis, reference, screenAt(at, forward))
+    if (!drag) throw new Error('ring grab missed')
+    return drag
+  }
+
+  it('a quarter turn of the cursor reads a quarter turn', () => {
+    const drag = begin([5, 0, 0])
+    expect(moveRingDrag(drag, rayTo([0, 5, 0]), undefined, screenAt([0, 5, 0]))!.swing).toBeCloseTo(Math.PI / 2, 12)
+  })
+
+  it('reads the cursor, not the world plane, on a ring seen nearly edge-on', () => {
+    // The plane 10 degrees off edge-on: its intersection travels many world
+    // units per pixel, but the cursor's bearing is exact.
+    const tilt = 80 * DEG
+    const axis: Vec3 = [Math.sin(tilt), 0, Math.cos(tilt)]
+    const reference: Vec3 = [Math.cos(tilt), 0, -Math.sin(tilt)]
+    const drag = begin([0, 5, 0], axis, reference)
+    const at = [-5 * Math.sin(22.5 * DEG), 5 * Math.cos(22.5 * DEG), 0] as Vec3
+    const moved = moveRingDrag(drag, rayTo(at), undefined, screenAt(at))!
+    expect(moved.swing / DEG).toBeCloseTo(22.5, 9)
+    expect(moved.snapped).toBe(false)
+  })
+
+  it('holds the bearing inside the dead zone instead of spinning on noise', () => {
+    const drag = begin([5, 0, 0])
+    // A wide quarter turn first, so a held reading is distinguishable from zero.
+    const quarter = moveRingDrag(drag, rayTo([0, 5, 0]), undefined, screenAt([0, 5, 0]))!
+    expect(quarter.swing).toBeCloseTo(Math.PI / 2, 12)
+    // Then millimetres from the centre, all around it: nothing may move.
+    for (const at of [[0.1, 0, 0], [0, 0.1, 0], [-0.1, 0, 0], [0, -0.1, 0]] as Vec3[]) {
+      expect(moveRingDrag(drag, rayTo(at), undefined, screenAt(at))!.swing).toBeCloseTo(Math.PI / 2, 12)
+    }
+  })
+
+  it('turns the other way when the axis points away from the camera', () => {
+    const drag = begin([5, 0, 0], Z_AXIS, X_REF, [0, 0, 1])
+    const moved = moveRingDrag(drag, rayTo([0, 5, 0]), undefined, screenAt([0, 5, 0], [0, 0, 1]))!
+    expect(moved.swing).toBeCloseTo(-Math.PI / 2, 12)
+  })
+
+  it('opens a ring whose plane the ray never meets, once it can be projected', () => {
+    const at: Vec3 = [5, 0, 0]
+    const drag = beginRingDrag(
+      { origin: [0, 0, 0], direction: [1, 0, 0] }, [0, 0, 0], Z_AXIS, X_REF, screenAt(at),
+    )
+    expect(drag).not.toBeNull()
+    expect(drag!.screen).not.toBeNull()
+    expect(drag!.datum).toBeCloseTo(0, 12)
+  })
+
+  it('a drag that opened in screen space ignores a plane-only move', () => {
+    const drag = begin([5, 0, 0])
+    const before = drag.swing
+    expect(moveRingDrag(drag, rayTo([0, 5, 0]))).toBeNull()
     expect(drag.swing).toBe(before)
   })
 })
