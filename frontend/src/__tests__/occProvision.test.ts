@@ -162,6 +162,28 @@ describe('occProvision', () => {
     expect(existsSync(join(cache, 'occt.wasm'))).toBe(false)
   })
 
+  // bound.json (what the release binds) is an ordinary release file: no code
+  // names it, so it must ride the generic path from manifest to public/occ,
+  // under the same digest check as the kernel itself.
+  it('carries a release bound.json from the manifest into the pin, the cache and public/occ', async () => {
+    const manifest = fakeManifest()
+    ;(manifest.files as Record<string, string>)['bound.json'] = sha256(part('bound.json'))
+    const pin = pinFromManifest('r/o', 'occt-8.0.1-r4', manifest)
+    expect(Object.keys(pin.artifacts)).toContain('bound.json')
+    const cache = join(workDir, 'install-bound')
+    const { impl, asked } = fakeFetch(manifest)
+    await installOcc(pin, cache, impl as never)
+    expect(asked).toContain(releaseUrl('r/o', 'occt-8.0.1-r4', 'bound.json'))
+    expect(verifyOccInstall(pin, cache)).toEqual([])
+    const out = join(workDir, 'provision-bound')
+    provisionOcc(pin, cache, out)
+    expect(readFileSync(join(out, 'bound.json'), 'utf8')).toBe(part('bound.json'))
+
+    const { impl: tampered } = fakeFetch(manifest, 'bound.json')
+    await expect(installOcc(pin, join(workDir, 'install-bound-tampered'), tampered as never))
+      .rejects.toThrow(/bound\.json .* sha256/)
+  })
+
   it('skips a file the cache already holds verified', async () => {
     const manifest = fakeManifest()
     const pin = pinFromManifest('r/o', 'occt-8.0.1-r1', manifest)

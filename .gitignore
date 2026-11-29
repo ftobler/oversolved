@@ -37,6 +37,10 @@ docs/notes.md
 bugreports/
 feature/
 
+# Checkouts of the sibling repos this one consumes (external/oversolved-occt,
+# driven by `just occt-repo` / `just occt`); each has its own git.
+external/
+
 # AI Agent scratchpad & project temp space
 .tmp/
 .scratch/

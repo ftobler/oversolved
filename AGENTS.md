@@ -11,6 +11,7 @@ There is no server and no database process.
 - `oversolved/` - build-time icon generation only (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher)
 - `tests/` - pytest suite for the Python tooling and the docs/config invariants
 - `lint.py` - the project's own comment-style and file-hygiene linter
+- `external/oversolved-occt` - gitignored checkout of the OCCT build repo (see "OCCT build repo")
 
 ## Python Commands
 from the justfile: `just python`
@@ -89,6 +90,24 @@ just action-matrix           # the matrix alone
 just fuzz-sketch 0 300       # harvest a sketch range (writes fixtures)
 ```
 
+## OCCT build repo
+OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
+release (`frontend/occ.pin.json`). Its one checkout is `external/oversolved-occt`
+in the main tree (gitignored, its own git and its own `AGENTS.md`); worktrees
+share it, branched there per change. Each release ships `bound.json` (what it
+binds), and `frontend/src/__tests__/occUsage.test.ts` (in `just frontend-test`)
+fails by name when the kernel uses a class the pinned release does not bind.
+
+```bash
+just occt-repo                    # clone it, or fetch its tags
+just occt bindings link smoke     # run its recipes from any tree's root
+just occt-diff                    # used-not-bound and listed-not-released
+```
+
+A capability bump (a class the kernel needs) is a branch there plus a repin
+here; agents stop before its merge and tag, which are the user's. The steps
+are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
+
 ## Branch flow
 - `dev` takes every change, merged often. `fuzz` is a `dev` snapshot the user merges when CI is free, so the long suite runs on it; a green `fuzz` is later merged to `main`. Agents never merge or push to `fuzz` or `main`.
 - A red fuzz report belongs to the `fuzz` tip, which `dev` may have moved past: reproduce at that commit (a detached worktree), bisect if the cause is not obvious, and land the fix on `dev`.
@@ -125,6 +144,7 @@ When asked to plan a feature:
 - Read existing `feature/*.md` files first to know what is already in development
 - A plan built from MCP practice findings cites the run directory as evidence and never lists deleting it as an action (see the implement rules below).
 - Keep an overview and order of execution of features to apply documented in `feature/overview.md`. Keep it very short. One line per feature.
+- A plan that needs OCCT classes the pinned release does not bind (`just occt-diff`, or `bound.json` in the release) lists them in a section `## ─── OCCT capability ───`, and its build repo work is its own `oversolved-occt-<topic>` overview entry ahead of the feature.
 
 When asked to implement a feature:
 - Consult `feature/overview.md` to find the next feature to implement in sequence.

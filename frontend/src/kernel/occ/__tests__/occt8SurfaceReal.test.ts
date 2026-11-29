@@ -15,7 +15,10 @@
 // (`boundArity`; `length` reads 0 since the build's lazy invokers), and reports
 // a constructor's in the error it throws on a wrong argument count.
 //
-// Skips when OCC is absent, like every *Real suite.
+// Skips when OCC is absent, like every *Real suite. A class the release does
+// not bind at all fails earlier and without WASM, in src/__tests__/occUsage.test.ts
+// against the release's bound.json; this probe proves the binary's members
+// and arities, which that list cannot.
 
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'

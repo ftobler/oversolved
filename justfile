@@ -10,6 +10,7 @@
 #              fuzz-geometry, fuzz-sketch
 #   assets     wasm, icons
 #   setup      install (install-npm, install-wasm, install-occ), worktree
+#   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
 #
 # `just fuzz` is the one command for the full main-gate suite locally; the CI
@@ -391,6 +392,60 @@ worktree topic:
         fi
     done
     echo "$wt"
+
+
+# ─── occt build repo ───
+
+# The OCCT kernel is built in its own repo, ftobler/oversolved-occt, and this
+# one consumes only its pinned release (frontend/occ.pin.json). A capability
+# bump (a class the kernel needs that the release does not bind) is worked in
+# one checkout at external/oversolved-occt, gitignored, in the main tree: a
+# worktree uses the same checkout, branched there per bump. These recipes are
+# the rule-compliant way to drive it from any tree's root, since the agent shell
+# rules forbid `cd` chains and `just -f`/`-d`.
+
+occt_repo_url := "https://github.com/ftobler/oversolved-occt.git"
+
+# Clone the OCCT build repo into external/oversolved-occt, or fetch its tags.
+occt-repo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+    dir="$root/external/oversolved-occt"
+    # Fetch, never pull: a feature branch or a dirty tree there is a bump in flight.
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" fetch --tags
+    else
+        git clone {{occt_repo_url}} "$dir"
+    fi
+    echo "$dir"
+
+# Run OCCT build repo recipes from its root, e.g. `just occt bindings link smoke`.
+occt +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+    dir="$root/external/oversolved-occt"
+    if [ ! -f "$dir/justfile" ]; then
+        echo "missing $dir: run \`just occt-repo\` first" >&2
+        exit 1
+    fi
+    mkdir -p "{{justfile_directory()}}/tmp"
+    cd "$dir"
+    # A path argument (`smoke tmp/dist`) must not become a directory in the log name.
+    just {{args}} 2>&1 | tee "{{justfile_directory()}}/tmp/occt_{{replace(replace(args, ' ', '_'), '/', '_')}}.log"
+
+# What a capability bump still lacks: classes the kernel uses that the pinned
+# release does not bind, and classes listed in the build repo's classes.txt that
+# no pinned release carries yet. A read-only report.
+
+# Diff the kernel's OCCT usage against the pinned release and the build repo.
+[working-directory: "frontend"]
+occt-diff:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+    node scripts/occUsage.mjs diff --classes "$root/external/oversolved-occt/bindings/classes.txt"
 
 
 # ─── cleanup ───

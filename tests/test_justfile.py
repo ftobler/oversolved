@@ -123,3 +123,19 @@ def test_fuzz_recipe_is_the_full_main_gate_suite() -> None:
     text = "\n".join(body)
     for command in ("just fuzz-session 200 40", "just action-matrix", "just fuzz-geometry 1500 4"):
         assert command in text, f"`just fuzz` no longer runs `{command}`"
+
+
+def test_occt_recipes_drive_the_one_gitignored_checkout() -> None:
+    """The OCCT build repo has one home: external/oversolved-occt in the main tree.
+
+    It lived in scratch/ before, a place nothing pointed at. The recipes must
+    resolve the main tree (a worktree shares the one checkout rather than
+    cloning its own), and the directory must stay out of this repo.
+    """
+    justfile = (ROOT / "justfile").read_text()
+    for header in ("occt-repo:", "occt +args:", "occt-diff:"):
+        body = justfile[justfile.index(f"\n{header}"):].split("\n\n", 1)[0]
+        assert "--git-common-dir" in body, f"`{header}` does not resolve the main tree"
+        assert "external/oversolved-occt" in body, f"`{header}` does not use external/oversolved-occt"
+    ignored = (ROOT / ".gitignore").read_text().splitlines()
+    assert "external/" in ignored, "external/ (the sibling repo checkouts) is not gitignored"
