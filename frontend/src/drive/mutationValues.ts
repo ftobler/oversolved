@@ -20,7 +20,7 @@
 import type { EntityKind, FeatureKind, FilletCorner, Mutation, PartDoc, PatternKind, Point, SketchPatternMode, TrimCut } from '@/types/cad'
 import { patternSubOf } from '@/types/cad'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
-import { CONSTRAINT_BY_KIND, isDrivableConstraintKind } from '@/registry/constraintRegistry'
+import { CONSTRAINT_BY_KIND, isDrivableConstraintKind, isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import { BUILTIN_PLANES, resolveBarePlaneId } from '@/kernel/solverConstants'
 import { mirrorAxisFromLineParams, mirrorsToItself } from '@/utils/geometry/mirrorSketch'
 import { planFilletCorners } from '@/utils/yamlMutations/sketchFillet'
@@ -573,6 +573,15 @@ function addConstraint(raw: RawStep, ctx: ValueContext): ValueViolation | null {
     if (raw.driven !== true) return invalid('driven must be true when present; omit it for a driving dimension')
     if (typeof kind === 'string' && !isDrivableConstraintKind(kind)) {
       return invalid(`${kind} cannot be driven; only dimension constraints can measure without constraining`)
+    }
+  }
+  // The drive accepts the author's hold decision, never guesses it from the
+  // document or the solve. The capability gate is the one the applier and the
+  // document reader use, so a value-bearing row cannot be held by script.
+  if (raw.hold !== undefined) {
+    if (raw.hold !== true) return invalid('hold must be true when present; omit it for an ordinary driver')
+    if (typeof kind === 'string' && !isHoldableConstraintKind(kind)) {
+      return invalid(`${kind} cannot be held; only valueless geometric constraints can hold a configuration`)
     }
   }
   const targets = raw.targets

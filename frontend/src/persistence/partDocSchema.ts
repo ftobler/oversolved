@@ -154,6 +154,10 @@ const CONSTRAINT_SCHEMA: JsonSchema = {
     construction: { type: 'boolean' },
     // A reference dimension: measures solved geometry without constraining it.
     driven: { enum: [true] },
+    // A geometric driver kept on purpose although the local rank walk finds it
+    // redundant and satisfied (it rules out another branch). True or absent;
+    // the loader's capability gate checks which kinds may carry it.
+    hold: { enum: [true] },
   },
   additionalProperties: true,
   allOf: [

@@ -31,7 +31,8 @@ export interface DimInteraction {
   constraintId: string
   promptLabel: string
   /** The solve flagged this constraint redundant: its label drops to the
-   *  dimmed amber (a measurement, not a driver). */
+   *  dimmed amber (a measurement, not a driver). A row authored with `hold` is
+   *  never passed here: it is a driver even when the rank walk finds it local. */
   redundant?: boolean
   /** The solve blamed this constraint for an unsatisfied sketch's miss: its
    *  label takes the deeper error red, on top of the all-red sketch. */

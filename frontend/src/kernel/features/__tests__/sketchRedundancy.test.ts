@@ -199,13 +199,15 @@ describe.skipIf(!solveBytes)('the point-on-line twin is the flagged row, not the
     expect(out.status).toBe('underconstrained')
   })
 
-  it('the authoring gate refuses the twin on this sketch', () => {
+  it('the authoring gate holds the twin on this sketch', () => {
     // The constraint tool's pick is vertex + line, which the probe must read as
-    // the same row the twin would author: implied, so refused as redundant.
+    // the row the twin would author: locally implied and satisfied, so it is
+    // kept with `hold` (option B) rather than refused. An exact duplicate of
+    // the point-point joiner would still be `redundant`.
     const doc = { id: 'd1', features: [cornerSketch({ twin: false })] } as unknown as PartDoc
     expect(classifyPendingAdd(doc, {
       featureId: 'sk1', kind: 'coincident', targets: ['vertex:sk1:E4f:end', 'entity:sk1:rml'],
-    })).toBe('redundant')
+    })).toBe('redundant_satisfied')
   })
 })
 
@@ -289,13 +291,14 @@ describe.skipIf(!solveBytes)('the authoring gate (classifyPendingAdd)', () => {
     })).toBe(true)
   })
 
-  it('allows a dimension that conflicts instead of duplicating', () => {
-    // A different value on the same line is a conflict: most CAD lets it land
-    // and reports the overconstraint, which is what this solver does too.
+  it('refuses a dimension that conflicts instead of duplicating', () => {
+    // A different value on the same line is a conflict, not a new driver. The
+    // user's decision refuses unsatisfied drafts even when no exact duplicate
+    // exists; a redundant value that is satisfied is the driven feature.
     const doc = docWith([originPin, horizontal, length('c_len', 10)])
-    expect(redundant(doc, {
+    expect(classifyPendingAdd(doc, {
       featureId: 'sk1', kind: 'length', targets: ['entity:sk1:l1'], value: 12,
-    })).toBe(false)
+    })).toBe('conflict')
   })
 
   it('allows a genuinely new driver', () => {
@@ -305,14 +308,15 @@ describe.skipIf(!solveBytes)('the authoring gate (classifyPendingAdd)', () => {
     })).toBe(false)
   })
 
-  it('allows a conflicting constraint (the solve reports it, not the gate)', () => {
-    // Vertical on a horizontal line cannot hold; the draft set is unsatisfied,
-    // which is a conflict, not redundancy, so the gate lets it through and the
-    // solve marks the culprits.
+  it('refuses a conflicting constraint before a mutation exists', () => {
+    // Vertical on a horizontal line cannot hold; the draft set is unsatisfied.
+    // The user's decision is to refuse that add, not to author it and let the
+    // solve paint culprits. The redundant() helper only reads one verdict, so
+    // ask for the full answer here.
     const doc = docWith([originPin, horizontal, length('c_len', 10)])
-    expect(redundant(doc, {
+    expect(classifyPendingAdd(doc, {
       featureId: 'sk1', kind: 'vertical', targets: ['entity:sk1:l1'],
-    })).toBe(false)
+    })).toBe('conflict')
   })
 
   it('leaves the live document untouched', () => {
@@ -367,12 +371,15 @@ describe.skipIf(!solveBytes)('the authoring gate (classifyPendingAdd)', () => {
     expect(classifyPendingAdd(doc, pending)).toBe('dropped')
   })
 
-  it('answers false without a document, a feature or a solver', () => {
+  it('answers false without a document, a feature or a solver, but still refuses an exact duplicate', () => {
     const doc = docWith([originPin, horizontal, length('c_len', 10)])
     const pending = { featureId: 'sk1', kind: 'length', targets: ['entity:sk1:l1'], value: 10 }
     expect(redundant(null, pending)).toBe(false)
     expect(redundant(doc, { ...pending, featureId: 'nope' })).toBe(false)
     resetSketchSolver()
-    expect(redundant(doc, pending)).toBe(false)
+    // The duplicate check is static: an add the applier would drop stays
+    // redundant with no solve. An implied-but-not-duplicate add falls open.
+    expect(redundant(doc, pending)).toBe(true)
+    expect(redundant(doc, { ...pending, value: 11 })).toBe(false)
   })
 })

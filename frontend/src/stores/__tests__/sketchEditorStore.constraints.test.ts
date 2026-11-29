@@ -379,6 +379,77 @@ describe('sketchEditorStore', () => {
       expect(handler).not.toHaveBeenCalled()
     })
 
+    it('authors a locally redundant satisfied geometric add as hold, with an info message', () => {
+      // Option B: the rank walk is local, so refusing it would rule out the
+      // crossed branch. One mutation carries the flag, no refusal is returned,
+      // and the picks go with a normal successful add.
+      const handler = vi.fn()
+      const messages = vi.fn()
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('showMessage', messages)
+      setSketchCallback('checkRedundantAdd', () => 'hold')
+      useSketchEditorStore.getState().setActiveFeatureId('S1')
+      useSketchEditorStore.getState().setEntityKindMap({
+        'entity:S1:L2': 'line', 'entity:S1:L0': 'line',
+      })
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L2')
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L0')
+
+      expect(useSketchEditorStore.getState().applyConstraint('parallel')).toBeNull()
+      expect(handler).toHaveBeenCalledOnce()
+      expect(handler).toHaveBeenCalledWith({
+        type: 'add_constraint', featureId: 'S1', kind: 'parallel',
+        targets: ['entity:S1:L2', 'entity:S1:L0'], hold: true,
+      })
+      expect(messages).toHaveBeenCalledWith({
+        title: expect.stringContaining('Parallel'),
+        message: 'Parallel is implied locally; kept to hold this configuration.',
+        variant: 'info',
+      })
+      expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+    })
+
+    it('a plain redundant verdict still refuses and keeps the picks', () => {
+      const handler = vi.fn()
+      const messages = vi.fn()
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('showMessage', messages)
+      setSketchCallback('checkRedundantAdd', () => true)
+      useSketchEditorStore.getState().setActiveFeatureId('S1')
+      useSketchEditorStore.getState().setEntityKindMap({
+        'entity:S1:L2': 'line', 'entity:S1:L0': 'line',
+      })
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L2')
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L0')
+
+      expect(useSketchEditorStore.getState().applyConstraint('parallel'))
+        .toMatch(/would overconstrain/i)
+      expect(handler).not.toHaveBeenCalled()
+      expect(messages).not.toHaveBeenCalled()
+      expect(useSketchEditorStore.getState().normalSelection.size).toBe(2)
+    })
+
+    it('refuses a conflicting add, emitting nothing and keeping the picks', () => {
+      const handler = vi.fn()
+      const messages = vi.fn()
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('showMessage', messages)
+      setSketchCallback('checkRedundantAdd', () => 'conflict')
+      useSketchEditorStore.getState().setActiveFeatureId('S1')
+      useSketchEditorStore.getState().setEntityKindMap({
+        'entity:S1:L2': 'line', 'entity:S1:L0': 'line',
+      })
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L2')
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L0')
+
+      const reason = useSketchEditorStore.getState().applyConstraint('parallel')
+
+      expect(reason).toMatch(/overconstrain/i)
+      expect(handler).not.toHaveBeenCalled()
+      expect(messages).not.toHaveBeenCalled()
+      expect(useSketchEditorStore.getState().normalSelection.size).toBe(2)
+    })
+
     it('projects the origin and authors the coincident as one undo group', () => {
       const handler = vi.fn()
       const batch = vi.fn()

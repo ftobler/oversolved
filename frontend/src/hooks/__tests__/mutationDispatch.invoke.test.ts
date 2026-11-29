@@ -191,6 +191,17 @@ describe('mutationHandlers forward sketch mutations', () => {
     expect(sketch1(doc).constraints!.some(c => c.kind === 'horizontal')).toBe(true)
   })
 
+  it('add_constraint forwards hold to the stored row', () => {
+    // The dispatcher is the one place a drive/undo replay could drop the flag;
+    // the applier only stores what its caller passes.
+    const doc = sketchDoc()
+    mutationHandlers.add_constraint(doc, {
+      type: 'add_constraint', featureId: 'S1', kind: 'parallel',
+      targets: ['$l1', '$l2'], hold: true,
+    })
+    expect(sketch1(doc).constraints!.find(c => c.kind === 'parallel')?.hold).toBe(true)
+  })
+
   it('set_constraint_value updates the value', () => {
     const doc = sketchDoc()
     mutationHandlers.set_constraint_value(doc, {

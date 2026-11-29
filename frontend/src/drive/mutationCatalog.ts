@@ -761,6 +761,14 @@ const DRIVEN_CONSTRAINT_NOTE =
   'instead of refusing it: the editor presets and locks the toggle when the measurement would ' +
   'overconstrain the sketch.'
 
+const HELD_CONSTRAINT_NOTE =
+  'A geometric constraint may author `hold: true` when it is satisfied and adds no local rank: the ' +
+  'rank walk cannot see that the row rules out another branch of the same sketch (a crossed ' +
+  'quadrilateral, for instance), so the constraint is kept as a driver rather than refused. It is ' +
+  'explicit, never inferred from an omitted field; only valueless geometric kinds accept it, and an ' +
+  'exact duplicate or a conflicting add is still refused. The tile reads "holds configuration" and ' +
+  'the cleanup command does not sweep it.'
+
 const ANGLE_SET_VALUE_NOTE =
   'An `angle` value is the corner the label shows: the constraint\'s stored `pos`, or the ' +
   'renderer\'s default wedge when it has none, picks the wedge, and the document stores the ' +
@@ -1343,7 +1351,8 @@ export const MUTATION_CATALOG = {
   add_constraint: {
     summary: 'Add a sketch constraint over entity refs.',
     note: VERTEX_REF_NOTE + ' ' + MIDPOINT_TARGET_NOTE + CONSTRAINT_PROJECTION_NOTE + ' ' + ANGLE_VALUE_NOTE
-      + ' ' + CONSTRAINT_DUPLICATE_NOTE + ' ' + TANGENT_PAIR_NOTE + ' ' + DRIVEN_CONSTRAINT_NOTE,
+      + ' ' + CONSTRAINT_DUPLICATE_NOTE + ' ' + TANGENT_PAIR_NOTE + ' ' + DRIVEN_CONSTRAINT_NOTE + ' '
+      + HELD_CONSTRAINT_NOTE,
     fields: {
       featureId: str(),
       kind: str(CONSTRAINT_KIND_NOTE),
@@ -1353,6 +1362,7 @@ export const MUTATION_CATALOG = {
       sign: optNum(CONSTRAINT_SIGN_NOTE),
       id: optStr('A caller-supplied constraint id (the editor names the row it opens for the value it just placed); omitted mints a unique one.'),
       driven: optBool('True authors a reference dimension; only drivable dimension kinds accept it.'),
+      hold: optBool('True keeps a satisfied, locally redundant geometric row as a hold row and driver; never inferred.'),
     },
   },
   set_constraint_value: {

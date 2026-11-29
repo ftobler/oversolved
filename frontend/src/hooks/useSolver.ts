@@ -129,7 +129,7 @@ export function useSolver(
       topology?: import('@/types/cad').Topology
       originLocal?: [number, number]
       plane_transform?: import('@/types/cad').PlaneTransform
-      constraints?: Record<string, { residual: number; render: import('@/types/cad').ConstraintRender; superfluous?: boolean; culprit?: boolean; weak?: boolean; weak_angle?: number; driven?: boolean }>
+      constraints?: Record<string, { residual: number; render: import('@/types/cad').ConstraintRender; superfluous?: boolean; held?: boolean; culprit?: boolean; weak?: boolean; weak_angle?: number; driven?: boolean }>
       plane?: { origin: number[]; x_axis: number[]; y_axis: number[]; normal: number[] }
       body_id?: string
       body_ids?: string[]
@@ -203,8 +203,10 @@ export function useSolver(
         )
         // Superfluous (redundant) constraints stay visible and flagged instead
         // of being written out of the doc; the flag is what the cleanup command
-        // reads. A culprit flag rides alongside for an unsatisfied solve, so
-        // the overlays can paint the constraints that carry the miss.
+        // reads. A held row's verdict rides beside it so the overlay can name a
+        // configuration hold rather than a non-driver. A culprit flag rides
+        // alongside for an unsatisfied solve, so the overlays can paint the
+        // constraints that carry the miss.
         const constraints: import('@/types/cad').Constraints | undefined = feature.constraints
           ? Object.fromEntries(
               Object.entries(feature.constraints).map(([cid, c]) => {
@@ -214,6 +216,7 @@ export function useSolver(
                   render,
                   residual: c.residual,
                   ...(c.superfluous ? { superfluous: true } : {}),
+                  ...(c.held ? { held: true } : {}),
                   ...(c.culprit ? { culprit: true } : {}),
                   ...(c.weak ? { weak: true } : {}),
                   ...(c.weak ? { weak_angle: c.weak_angle ?? 0 } : {}),

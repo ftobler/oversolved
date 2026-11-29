@@ -487,6 +487,29 @@ describe('sketchEditorStore', () => {
       setSketchCallback('cancelPlacement', null)
     })
 
+    it('a dimension can never be authored as hold, even if the gate answers hold', () => {
+      // The dimension confirm path has its own meaning for redundancy: it lands
+      // the row driven. A hold answer there (a port that cannot arise for a
+      // dimension) must not leak `hold` onto a value-bearing row.
+      const handler = vi.fn()
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('checkRedundantAdd', () => 'hold')
+      const cancelPlacement = vi.fn()
+      setSketchCallback('cancelPlacement', cancelPlacement)
+      setSketchCallback('getSketch', () => ({}))
+      useSketchEditorStore.getState().addBrepDimensionPick('?b1/edge:3', { isVertexPick: false, sourceKind: 'line' })
+      handler.mockClear()
+      useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+
+      const insert = handler.mock.calls.find(([m]) => m.type === 'add_constraint')?.[0]
+      expect(insert).toMatchObject({ type: 'add_constraint', driven: true, kind: 'length' })
+      expect(insert.hold).toBeUndefined()
+      expect(cancelPlacement).not.toHaveBeenCalled()
+      setSketchCallback('getSketch', null)
+      setSketchCallback('checkRedundantAdd', null)
+      setSketchCallback('cancelPlacement', null)
+    })
+
     it('a second brep pick after an insert banks the placement and clears its bookkeeping', () => {
       // The commit in finalize leaves the projection id pending and the prompt
       // open. Starting a new brep pick must resolve that gesture first: a later

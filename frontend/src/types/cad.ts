@@ -769,6 +769,11 @@ export interface PartConstraint {
   // The stored value is the last measurement, kept as a seed for un-driving;
   // readers display the measurement from the current solve instead.
   driven?: true
+  // A geometric row kept on purpose even though the rank walk finds it locally
+  // redundant and satisfied. Its job is to rule out another branch of the same
+  // constraint set (a crossed quadrilateral, for instance), which a local rank
+  // test cannot see. Unlike `driven` it carries no value and is still a driver.
+  hold?: true
 }
 
 export interface PartEntityDef {
@@ -1315,8 +1320,13 @@ export interface Constraint {
   render: ConstraintRender
   residual: number
   /** The solve flagged this constraint as adding no rank beyond the others: a
-   *  measurement, not a driver. Rendered dimmed with the non-driver outline. */
+   *  measurement, not a driver. Rendered dimmed with the non-driver outline. A
+   *  held row is published as `held` instead, never as `superfluous`. */
   superfluous?: boolean
+  /** The row is authored with `hold` and the solve confirmed it locally
+   *  redundant and satisfied. It still drives: read as "holds configuration",
+   *  with the normal tile colour and no cleanup invitation. */
+  held?: boolean
   /** The solve blamed this constraint for a share of an unsatisfied sketch's
    *  miss. Rendered in the deeper error red, on top of the all-red sketch. */
   culprit?: boolean
@@ -1640,7 +1650,7 @@ export type Mutation =
   // lands where the drag showed.
   | { type: 'move_sketch_group'; featureId: string; members: DragMember[]; delta: Point; solvedGeometry?: Record<string, number[]> }
   | { type: 'resize_circle'; featureId: string; entityId: string; radius: number; solvedGeometry?: Record<string, number[]> }
-  | { type: 'add_constraint'; featureId: string; kind: string; targets: string[]; value?: number; pos?: Point; sign?: number; id?: string; driven?: true }
+  | { type: 'add_constraint'; featureId: string; kind: string; targets: string[]; value?: number; pos?: Point; sign?: number; id?: string; driven?: true; hold?: true }
   | { type: 'set_constraint_value'; featureId: string; constraintId: string; value: number }
   // Toggle a dimension between a driver and a reference measurement. The
   // optional value is the current measurement the toggle writes when it makes

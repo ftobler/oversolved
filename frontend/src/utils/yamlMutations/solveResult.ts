@@ -171,9 +171,11 @@ export function applyRemoveDanglingContent(
     if (feature.constraints) {
       const superfluous = new Set(constraints)
       feature.constraints = feature.constraints.filter(
-        // A driven reference is a measurement the author chose, never solver
-        // dead weight, even if a stale plan names it.
-        c => (c.driven === true || !superfluous.has(c.id))
+        // A driven reference is a measurement the author chose, and a held row
+        // is a geometric driver kept on purpose to hold a branch. Neither is
+        // solver dead weight, even if a stale plan names it: sweeping a held
+        // row would delete the constraint the author just added deliberately.
+        c => (c.driven === true || c.hold === true || !superfluous.has(c.id))
           // A targetless projection is a live face projection (the schema
           // reserves that form for it), even when its member map is empty after
           // all members were excluded. Cleaning it would delete the constraint
@@ -197,7 +199,9 @@ export function hasDanglingContentInDoc(
     if (feature?.kind !== 'sketch') continue
     if (projections.some(cid => (feature.constraints ?? []).some(c =>
       c.id === cid && c.kind === 'projection' && c.target !== undefined))) return true
-    if (constraints.some(cid => (feature.constraints ?? []).some(c => c.id === cid && !c.driven))) return true
+    // Mirror the handler exactly: a held row is not eligible either, so an
+    // all-held plan cannot push a dead undo entry.
+    if (constraints.some(cid => (feature.constraints ?? []).some(c => c.id === cid && !c.driven && c.hold !== true))) return true
   }
   return false
 }
