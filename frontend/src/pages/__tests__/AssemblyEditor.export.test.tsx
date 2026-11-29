@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react'
 import { screen, fireEvent, act, waitFor } from '@testing-library/react'
 import JSZip from 'jszip'
+import { stringify as stringifyYaml } from 'yaml'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 
 const navigateSpy = vi.fn()
@@ -84,8 +85,19 @@ import { resetFakeIndexedDb } from '@/testing/fakeIndexedDb'
 import { resetDbConnection } from '@/persistence/idb'
 import { tick, renderEditor, installSessionFromList } from './AssemblyEditor.harness'
 
-// Stage 9: assembly export. Two paths that must not be confused: STEP rebuilds
-// each part's B-rep on the OCC worker, STL re-encodes the solved meshes in place.
+// jsdom's Blob has no .text(), so go through FileReader.
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(blob)
+  })
+}
+
+// Stage 9: assembly export. STEP and STL both rebuild each part on the OCC
+// worker (STL additionally meshes at the dialog's preset); YAML writes the
+// document itself.
 describe('AssemblyEditor export (Stage 9)', () => {
   const ASSEMBLY_WITH_PART = [
     'kind: assembly',
@@ -145,13 +157,19 @@ describe('AssemblyEditor export (Stage 9)', () => {
     expect(screen.getByText('Export Model')).toBeTruthy()
   })
 
-  it('hides the tessellation preset: assembly STL comes from the bundle meshes', async () => {
+  it('offers the part editor formats and the tessellation preset for STL', async () => {
     await openExportDialog()
+    expect(screen.getByRole('tab', { name: 'STEP' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'STL' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'YAML' })).toBeInTheDocument()
+
     fireEvent.click(screen.getByLabelText('STL'))
-    // Guard the section itself and a preset control, so the test fails if the
-    // control is rendered even though assembly STL has no deflection to steer.
+    // Assembly STL re-meshes on the worker, so the preset is a real choice.
+    expect(screen.getByText('Tessellation')).toBeInTheDocument()
+    expect(screen.getByLabelText('Fine')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('YAML'))
     expect(screen.queryByText('Tessellation')).toBeNull()
-    expect(screen.queryByLabelText('Fine')).toBeNull()
   })
 
   it('STEP: sends every part with its solved transform, then downloads the bytes', async () => {
@@ -191,23 +209,45 @@ describe('AssemblyEditor export (Stage 9)', () => {
     expect(Array.from(call[2][entry.id])).toEqual([4, 5, 6])
   })
 
-  it('STL: encodes the solved meshes without touching the OCC worker', async () => {
+  it('STL: re-meshes on the worker at the preset the dialog chose', async () => {
     await openExportDialog()
     fireEvent.click(screen.getByLabelText('STL'))
+    fireEvent.click(screen.getByLabelText('Coarse'))
+    download()
+    await waitFor(() => expect(h.exportAssemblyViaWorker).toHaveBeenCalledTimes(1))
+
+    const [parts, options] = h.exportAssemblyViaWorker.mock.calls[0]
+    expect(options.format).toBe('stl')
+    expect(options.tessellation).toBe('coarse')
+    expect(parts[0].transform).toEqual(SOLVED_TRANSFORM)
+
+    await waitFor(() => expect(h.downloadBlob).toHaveBeenCalledTimes(1))
+    expect(h.downloadBlob.mock.calls[0][1]).toBe('My_Assembly.stl')
+  })
+
+  // The source is the document the save path stores, so the workspace list's
+  // export of the same row hands out the very same bytes.
+  it('YAML: downloads the assembly document, byte-identical to the stored source', async () => {
+    await openExportDialog()
+    fireEvent.click(screen.getByLabelText('YAML'))
     download()
     await waitFor(() => expect(h.downloadBlob).toHaveBeenCalledTimes(1))
 
     expect(h.exportAssemblyViaWorker).not.toHaveBeenCalled()
     const [blob, name] = h.downloadBlob.mock.calls[0]
-    expect(name).toBe('My_Assembly.stl')
-    // 84-byte prefix + one 50-byte triangle: the solved mesh, re-encoded.
-    expect(blob.size).toBe(84 + 50)
+    expect(name).toBe('My_Assembly.yaml')
+    expect(blob.type).toBe('application/yaml')
+    const liveDoc = useAssemblyStore.getState().doc
+    expect(await readBlobText(blob)).toBe(stringifyYaml(liveDoc))
+    expect(screen.queryByText('Export Model')).toBeNull()
   })
 
   it('reports rather than downloads when the assembly has no visible geometry', async () => {
     h.solveAssemblyViaWorker.mockResolvedValue({
       payload: { transforms: { hA: SOLVED_TRANSFORM }, bodies: {} },
     })
+    // A part with no solid: the worker answers null rather than handing back bytes.
+    h.exportAssemblyViaWorker.mockResolvedValue(null)
     await openExportDialog()
     fireEvent.click(screen.getByLabelText('STL'))
     download()

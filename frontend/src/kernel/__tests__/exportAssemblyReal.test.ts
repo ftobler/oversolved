@@ -63,6 +63,23 @@ function partB() {
   return { id: 'partB', features: [rectSketch('skB', 6, 6), extrude('skB', 'exB', 4)] }
 }
 
+// A cylinder: its curved side is where the tessellation preset binds. Boxes are
+// flat, so every preset meshes them to the same twelve triangles.
+function partCylinder() {
+  return {
+    id: 'partCyl',
+    features: [
+      {
+        id: 'skC', kind: 'sketch' as const, label: 'Circle', plane: '@builtin_plane_front',
+        entities: [{ id: 'c1', kind: 'circle' as const }],
+        initial: { c1: [0, 0, 10] },
+        constraints: [{ id: 'd1', kind: 'diameter' as const, target: { entity: 'c1' }, value: 20 }],
+      },
+      extrude('skC', 'exC', 4),
+    ],
+  }
+}
+
 function placed(tx: number, ty: number, tz: number): Transform3D {
   return { ...IDENTITY_TRANSFORM, tx, ty, tz }
 }
@@ -94,6 +111,26 @@ function stlTriangleCount(bytes: Uint8Array): number {
   const count = view.getUint32(80, true)
   expect(bytes.length).toBe(84 + count * 50)
   return count
+}
+
+/** The AABB of a binary STL's triangle corners. */
+function stlBbox(bytes: Uint8Array): Bbox {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const count = view.getUint32(80, true)
+  const min: Vec3 = [Infinity, Infinity, Infinity]
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity]
+  for (let t = 0; t < count; t++) {
+    // 12 bytes of facet normal, then three 12-byte corners.
+    const corner = 84 + t * 50 + 12
+    for (let v = 0; v < 3; v++) {
+      for (let i = 0; i < 3; i++) {
+        const value = view.getFloat32(corner + v * 12 + i * 4, true)
+        min[i] = Math.min(min[i], value)
+        max[i] = Math.max(max[i], value)
+      }
+    }
+  }
+  return { min, max }
 }
 
 describe.skipIf(!oc || !solveBytes)('exportAssemblyLocally (real OCC + Rust solver)', () => {
@@ -201,6 +238,30 @@ describe.skipIf(!oc || !solveBytes)('exportAssemblyLocally (real OCC + Rust solv
     )
     expect(stlTriangleCount(one!)).toBeGreaterThanOrEqual(12)
     expect(stlTriangleCount(two!)).toBe(stlTriangleCount(one!) * 2)  // two boxes, 12 triangles each
+  })
+
+  // The dialog's preset has to reach the mesher: a coarser deflection must thin
+  // the curved side out, otherwise the control would be inert.
+  it('STL honours the tessellation preset: Fine carries more triangles than Coarse', async () => {
+    const parts = [{ spec: partCylinder(), transform: IDENTITY_TRANSFORM }]
+    const fine = await exportAssemblyLocally(parts, { format: 'stl', tessellation: 'fine' })
+    const coarse = await exportAssemblyLocally(parts, { format: 'stl', tessellation: 'coarse' })
+    expect(stlTriangleCount(fine!)).toBeGreaterThan(stlTriangleCount(coarse!))
+  })
+
+  // The solved pose is applied worker-side; an STL that ignored it would put the
+  // part where it was authored instead of where it is drawn.
+  it('STL places the mesh at the instance transform', async () => {
+    const rest = stlBbox((await exportAssemblyLocally(
+      [{ spec: partA(), transform: IDENTITY_TRANSFORM }],
+      { format: 'stl', tessellation: 'normal' },
+    ))!)
+    const moved = stlBbox((await exportAssemblyLocally(
+      [{ spec: partA(), transform: placed(100, 0, 0) }],
+      { format: 'stl', tessellation: 'normal' },
+    ))!)
+    expectVecClose(moved.min, [rest.min[0] + 100, rest.min[1], rest.min[2]])
+    expectVecClose(moved.max, [rest.max[0] + 100, rest.max[1], rest.max[2]])
   })
 
   it('returns null for an assembly with no parts', async () => {

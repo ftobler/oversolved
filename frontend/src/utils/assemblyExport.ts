@@ -1,25 +1,20 @@
-// Assembly export, main-thread side. Pure and viewport-free: the document and
-// the solved transforms in, either a worker request payload or STL bytes out.
+// Assembly export, main-thread side. Pure and viewport-free: the document, the
+// solved transforms and the loaded part contents in, a worker request payload
+// out.
 //
-// Two paths, deliberately asymmetric:
+// Both geometry formats are analytic: `exportAssemblyViaWorker` re-runs each
+// part's feature stack on the OCC worker, places the solids at their solved
+// poses, and compounds or meshes them there. STEP writes the compound; STL
+// meshes it at the dialog's tessellation preset. The solved bundle meshes in
+// `assemblyStore` are drawn at a finer deflection than any preset, so exporting
+// them would silently override the user's choice. Heavy; exports are rare.
 //
-//   STEP is analytic, so it needs real B-rep. The anchor solver only ever held
-//   meshes, so `exportAssemblyViaWorker` re-runs each part's feature stack on
-//   the OCC worker and compounds the placed solids. Heavy; exports are rare.
-//
-//   STL is a triangle soup, and the solved bodies in `assemblyStore` are already
-//   a triangle soup in world pose (the worker baked each part's transform into
-//   its vertices). So the mesh path is a re-encode of data we hold, with no
-//   rebuild, no OCC, and no worker round-trip.
-//
-// A hidden part is absent from both. The export mirrors the scene the user is
-// looking at, which is the only reading of "hide" that does not surprise.
+// A hidden part is absent from both formats. The export mirrors the scene the
+// user is looking at, which is the only reading of "hide" that does not surprise.
 
-import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types/cad'
+import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { AssemblyExportPartSpec } from '@/kernel/worker/solverProtocol'
-import type { StlMesh } from '@/kernel/stl'
-import { encodeBinaryStl } from '@/kernel/stl'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { backendBundle } from '@/adapters/backend'
 import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
@@ -162,51 +157,4 @@ export function buildExportParts(
 // part file referenced by N instances crosses the worker boundary once.
 export function collectExportFileIds(parts: AssemblyExportPartSpec[]): string[] {
   return fileIdsInParts(parts)
-}
-
-/**
- * The solved meshes of the given instances, as the flat arrays the STL encoder
- * wants. `BodyResult.created_by` is the owning part handle (assemblyBodies.ts),
- * which is what scopes a body to its instance.
- *
- * A body whose mesh came back in the kernel's tuple form is skipped: the
- * assembly path always produces typed arrays, and silently mis-encoding a
- * `[x,y,z][]` as a flat buffer would write garbage triangles.
- */
-export function assemblyStlMeshes(
-  parts: Record<string, PartResult>,
-  instances: PartInstance[],
-  hiddenLeafPaths?: ReadonlySet<string>,
-): StlMesh[] {
-  const handles = new Set(instances.map(i => i.handle))
-  const out: StlMesh[] = []
-  for (const part of Object.values(parts)) {
-    if (!handles.has(part.created_by)) continue
-    // The tree's view-only eye hides one child leaf; the export mirrors the
-    // scene, so its body is left out of the solid.
-    if (part.leaf_path !== undefined && hiddenLeafPaths?.has(`${part.created_by}/${part.leaf_path}`)) continue
-    const mesh = part.mesh
-    if (!mesh) continue
-    const { vertices, faces } = mesh
-    if (!(vertices instanceof Float32Array) || !(faces instanceof Uint32Array)) {
-      // Tuple form means the export would quietly miss bodies shown on screen.
-      // Never mis-encode them as a flat buffer; make the gap visible instead of
-      // handing the user an STL that is silently short a solid.
-      if (import.meta.env.DEV) console.warn(`assemblyStlMeshes: skipping body "${part.id}" whose mesh is tuple form, not typed arrays`)
-      continue
-    }
-    out.push({ vertices, indices: faces })
-  }
-  return out
-}
-
-/** The mesh fast path: solved bodies straight to binary STL, no OCC, no worker. */
-export function assemblyStlBytes(
-  parts: Record<string, PartResult>,
-  instances: PartInstance[],
-  hiddenLeafPaths?: ReadonlySet<string>,
-): Uint8Array | null {
-  const meshes = assemblyStlMeshes(parts, instances, hiddenLeafPaths)
-  if (meshes.length === 0) return null
-  return encodeBinaryStl(meshes)
 }

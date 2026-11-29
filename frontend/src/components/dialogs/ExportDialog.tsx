@@ -43,12 +43,6 @@ export interface ExportDialogProps {
   onDownload: (request: ExportRequest) => void | Promise<void>
   onCancel: () => void
   /**
-   * Offer the STL tessellation choice. The assembly export writes STL straight
-   * from the already-tessellated bundle meshes, so there is no deflection left
-   * to choose and the control would be inert.
-   */
-  showTessellation?: boolean
-  /**
    * The parts the caller can export. Omitted when the caller has no part list
    * to offer (a workspace row, a part whose solve published no bodies): the
    * scope controls are hidden and the export covers everything.
@@ -69,10 +63,10 @@ export interface ExportDialogProps {
   defaultScope?: ExportScope
   /**
    * The formats offered, in display order; the first is the one selected when
-   * the current pick is not offered. The editor's assembly export emits only
-   * STEP/STL, and an assembly exported from the workspace list only its source,
-   * so each caller names what it can actually produce rather than presenting a
-   * broken option.
+   * the current pick is not offered. An assembly exported from the workspace
+   * list only offers its source, since the list never runs the mate solve; each
+   * caller names what it can actually produce rather than presenting a broken
+   * option.
    */
   formats?: readonly ExportFormat[]
   /**
@@ -95,7 +89,6 @@ export default function ExportDialog({
   defaultName,
   onDownload,
   onCancel,
-  showTessellation = true,
   parts,
   selectedPartIds = [],
   defaultScope = 'all',
@@ -281,7 +274,11 @@ export default function ExportDialog({
       >
         {format === 'yaml' ? (
           <p className="export-dialog-note">
-            YAML exports the complete document, unit included. Part options do not apply.
+            {documentUnit === undefined
+              // An assembly has no length unit, so the note must not promise one
+              // the document does not carry.
+              ? 'YAML exports the complete document as saved. Part options do not apply.'
+              : 'YAML exports the complete document, unit included. Part options do not apply.'}
           </p>
         ) : (
           <>
@@ -311,7 +308,7 @@ export default function ExportDialog({
               </div>
             )}
 
-            {format === 'stl' && showTessellation && (
+            {format === 'stl' && (
               <div className="export-dialog-section">
                 <span className="export-dialog-label">Tessellation</span>
                 <div className="export-dialog-choices">

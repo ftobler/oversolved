@@ -1,5 +1,10 @@
 /* Only the export-specific controls live here. Overlay, header, footer buttons
-   and the base input styling come from the shared dialog shell. */
+   and the base input styling come from the shared dialog shell.
+
+   Every control is a borderless, filled pill on the shared `--radius-pill`, so
+   the tabs, choices, note and file field read as the same family as the Download
+   and Cancel buttons. Selection is carried by a fill, never an outline; the
+   keyboard gets a `:focus-visible` ring instead. */
 
 /* The format tabs and the two part choices need more room than a message box;
    the shared shell stays at its own width for every other dialog. */
@@ -12,15 +17,15 @@
   gap: 4px;
   padding: 4px;
   background: #151515;
-  border: 1px solid #2c2c2c;
-  border-radius: 10px;
+  border: none;
+  border-radius: var(--radius-pill);
 }
 
 .export-dialog-tab {
   flex: 1;
   padding: 8px 12px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: #888;
   font-size: 13px;
@@ -34,10 +39,16 @@
   color: #ccc;
 }
 
+/* The chosen tab is the secondary button's fill, so the tray and its pick read
+   as one segmented pill rather than a boxed control. */
 .export-dialog-tab[aria-selected='true'] {
-  background: #2d2d2d;
+  background: #333;
   color: #f3f4f6;
-  box-shadow: inset 0 0 0 1px #3a3a3a;
+}
+
+.export-dialog-tab:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: -2px;
 }
 
 .export-dialog-tab:disabled {
@@ -70,17 +81,19 @@
   gap: 8px;
 }
 
-/* A choice is a small card rather than a bare radio row: the scope and bundle
+/* A choice is a small pill rather than a bare radio row: the scope and bundle
    options carry enough meaning that the selected state should be obvious from
-   the whole pill, not only from the dot. */
+   the whole pill, not only from the dot. The resting fill matches the STEP
+   import card, dark enough that the shared `--selected-fill` still reads as a
+   highlight rather than a step down. */
 .export-dialog-choice {
   display: flex;
   align-items: center;
   gap: 7px;
   min-height: 34px;
-  padding: 6px 11px;
-  border: 1px solid #333;
-  border-radius: 8px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
   background: #191919;
   color: #bbb;
   font-size: 13px;
@@ -88,14 +101,20 @@
 }
 
 .export-dialog-choice:hover:has(input:not(:disabled)) {
-  border-color: #444;
+  background: #222;
   color: #ddd;
 }
 
 .export-dialog-choice:has(input:checked) {
-  border-color: #4fc3f7;
-  background: rgba(79, 195, 247, 0.08);
+  background: var(--selected-fill);
   color: #f3f4f6;
+}
+
+/* The radio is visible but the fill is the selection cue; the ring stands in for
+   it when the choice is reached from the keyboard. */
+.export-dialog-choice:has(input:focus-visible) {
+  outline: 2px solid #4fc3f7;
+  outline-offset: -2px;
 }
 
 .export-dialog-choice:has(input:disabled) {
@@ -130,9 +149,9 @@
 }
 
 .export-dialog-note {
-  padding: 10px 12px;
-  border: 1px solid #2c2c2c;
-  border-radius: 8px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: var(--radius-pill);
   background: #191919;
 }
 
@@ -143,9 +162,26 @@
   padding-top: 2px;
 }
 
+/* The shell styles only text-like fields now, and its 4px corner and 1px border
+   are exactly what this field must not wear. Restating it at class-plus-class
+   specificity outranks the shell; the focus glow is replaced by a ring. */
 .export-dialog-filename .export-dialog-filename-input {
   flex: 1;
+  padding: 8px 16px;
+  background: #111;
+  border: none;
+  border-radius: var(--radius-pill);
   font-family: 'Roboto Mono', monospace;
+}
+
+.export-dialog-filename .export-dialog-filename-input:focus {
+  box-shadow: none;
+  outline: none;
+}
+
+.export-dialog-filename .export-dialog-filename-input:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: 1px;
 }
 
 .export-dialog-spinner {

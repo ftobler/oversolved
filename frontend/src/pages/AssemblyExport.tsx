@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useState } from 'react'
+import { stringify as stringifyYaml } from 'yaml'
 import ExportDialog from '@/components/dialogs/ExportDialog'
-import type { ExportRequest } from '@/components/dialogs/ExportDialog'
+import type { ExportFormat, ExportRequest } from '@/components/dialogs/ExportDialog'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useNotify } from '@/contexts/ToastContext'
 import { exportAssemblyViaWorker } from '@/kernel/worker/solverClient'
@@ -11,7 +12,6 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { swapExtension } from '@/utils/core/exportFileName'
 import {
-  assemblyStlBytes,
   buildExportPartsFromLeaves,
   collectExportFileIds,
   exportableInstances,
@@ -19,11 +19,13 @@ import {
   loadPartContents,
 } from '@/utils/assemblyExport'
 import { planExport, zipExportFiles, type ExportPart } from '@/utils/exportSelection'
+import type { TessellationPreset } from '@/kernel/tessellationPresets'
 import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 
-// The editor holds the solved poses and meshes, so it offers geometry only; the
-// source is what the workspace list's export hands out.
-const GEOMETRY_FORMATS = ['step', 'stl'] as const
+// The editor holds the solved poses and part documents, so it offers every
+// format the part editor does. An assembly exported from the workspace list
+// offers its source only: the list never runs the mate solve.
+const ASSEMBLY_FORMATS: readonly ExportFormat[] = ['step', 'stl', 'yaml']
 
 export interface AssemblyExportHandle {
   openExport: () => void
@@ -38,9 +40,10 @@ interface AssemblyExportProps {
 }
 
 /**
- * The assembly's export dialog. STEP rehydrates every part's B-rep on the OCC
- * worker and compounds the placed solids; STL re-encodes the solved bundle
- * meshes in place. See `utils/assemblyExport.ts` for why the two paths differ.
+ * The assembly's export dialog. STEP and STL both rehydrate each leaf part's
+ * B-rep on the OCC worker and place the solids at their solved poses; STEP
+ * writes the compound, STL meshes it at the dialog's tessellation preset. YAML
+ * writes the assembly document itself. See `utils/assemblyExport.ts`.
  *
  * The parts choice comes from the document: the selection made in the tree or
  * viewport before the dialog opened, or every visible instance. Multiple parts
@@ -65,12 +68,20 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
     )
 
     const handleDownload = async (request: ExportRequest) => {
-      const { format, fileName, selection } = request
+      const { format, fileName, selection, tessellation } = request
       if (!doc) return
       if (format === 'yaml') {
-        // The dialog hides YAML for assemblies; guard the worker path anyway.
-        notify('Export failed: YAML is not supported for assemblies', 'error')
-        setIsOpen(false)
+        // The source is the assembly document itself, serialised exactly as the
+        // save path stores it, so the file re-imports as this assembly and the
+        // bytes match the workspace list's export of the same row.
+        try {
+          downloadBlob(new Blob([stringifyYaml(doc)], { type: 'application/yaml' }), fileName)
+        } catch (e) {
+          console.error('Assembly export error:', e)
+          notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+        } finally {
+          setIsOpen(false)
+        }
         return
       }
       if (instances.length === 0) {
@@ -87,7 +98,7 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
       try {
         const poses = useAssemblyStore.getState().settledPoses()
         const bytesFor = (ids: string[]): Promise<Uint8Array | null> =>
-          buildBytes(format, subsetInstances(instances, ids), poses)
+          buildBytes(format, tessellation, subsetInstances(instances, ids), poses)
 
         if (selection.bundle === 'zip') {
           // One archive, always: a single chosen part still arrives as a
@@ -122,8 +133,7 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
       <ExportDialog
         isOpen={isOpen}
         defaultName={docName || 'assembly'}
-        showTessellation={false}
-        formats={GEOMETRY_FORMATS}
+        formats={ASSEMBLY_FORMATS}
         parts={exportParts.length > 0 ? exportParts : undefined}
         selectedPartIds={selectedPartIds}
         onDownload={handleDownload}
@@ -147,26 +157,25 @@ function exportMime(format: 'step' | 'stl'): string {
 }
 
 /**
- * Serialise a subset of the placed instances. STL re-encodes the solved bundle
- * meshes; STEP rebuilds each part's B-rep on the worker and compounds it.
+ * Serialise a subset of the placed instances on the worker. Both formats rebuild
+ * each leaf part's B-rep, so a rigid sub-assembly is flattened to its leaves at
+ * their composed poses first; STL additionally meshes at the chosen preset. The
+ * solved bundle meshes are no use here: they are tessellated for drawing, at a
+ * finer deflection than any preset, so re-encoding them would ignore the choice.
  */
 async function buildBytes(
   format: 'step' | 'stl',
+  tessellation: TessellationPreset,
   instances: PartInstance[],
   poses: Record<string, Transform3D>,
 ): Promise<Uint8Array | null> {
   const store = useAssemblyStore.getState()
-  if (format === 'stl') {
-    return assemblyStlBytes(store.parts, instances, store.hiddenLeafPaths)
-  }
-  // STEP rebuilds the real B-rep of every underlying part, so a rigid
-  // sub-assembly must be flattened to its leaves at their composed poses first.
   const leaves = flattenExportLeaves(instances, store.leaves ?? {}, store.hiddenLeafPaths, poses)
   const parts = buildExportPartsFromLeaves(leaves, await loadPartContents(leaves))
   const session = useWorkspaceSessionStore.getState().session
   const fileIds = fileIdsMissingFromWorker(collectExportFileIds(parts))
   const files = fileIds.length ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds) : undefined
-  return exportAssemblyViaWorker(parts, { format }, files)
+  return exportAssemblyViaWorker(parts, format === 'stl' ? { format, tessellation } : { format }, files)
 }
 
 export default AssemblyExport
