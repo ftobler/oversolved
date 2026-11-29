@@ -1,7 +1,9 @@
 /* Insert-part document browser. It lives inside the standardized dialog shell
    (.dialog-component) and reuses the documents grid's tile classes, so a part
-   looks the same here as in the library. Only the layout is local: the shell is
-   widened and the body becomes a search box over a scrolling tile grid. */
+   looks the same here as in the library. The local sheet owns the layout (the
+   widened shell, a fixed search box over a scrolling tile grid) plus the two
+   corrections the shell would otherwise override: the search field's pill
+   radius and the borderless selection fill. */
 
 .dialog-component.doc-browser-dialog {
   max-width: 860px;
@@ -33,13 +35,17 @@
 
 /* The shell's `.dialog-component input` is a class-plus-type selector and so
    outranks `.search-input`, flattening its padding and letting the typed text
-   run under the search icon. Restore the gutters at higher specificity. */
+   run under the search icon. Restore the gutters at higher specificity, and
+   repeat the pill radius here because the shell's 4px corner would otherwise
+   outrank the base `.search-input` rule. At this height the round ends stay
+   clear of the icon (left 10), the text (left 36) and the clear button. */
 .doc-browser-search {
   width: 100%;
 }
 
 .dialog-component .doc-browser-search .search-input {
   padding: 8px 32px 8px 36px;
+  border-radius: var(--radius-pill);
 }
 
 .doc-browser-status {
@@ -79,7 +85,8 @@
 }
 
 /* Tiles are buttons here (select / double-click insert), not links: strip the
-   button chrome and mark the selection the way the old picker list did. */
+   button chrome and mark the selection with the shared fill. `border: 0`
+   rather than a transparent border keeps the UA button border from returning. */
 .doc-browser-tile {
   display: block;
   width: 100%;
@@ -88,12 +95,19 @@
   color: inherit;
   background: none;
   cursor: pointer;
-  border: 1px solid transparent;
+  border: 0;
 }
 
 .doc-browser-tile.selected {
-  border-color: #6ab0ff;
-  background: #1c2b3a;
+  background: var(--selected-fill);
+}
+
+/* The fill is the only selection cue, so a keyboard user needs its own visible
+   ring; a mouse click shows the fill alone. Inset like the workspace entry's
+   ring so the scrolling grid cannot clip it; matches the search field's accent. */
+.doc-browser-tile:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: -2px;
 }
 
 /* A cycle-making assembly stays visible so its reason can be read, but it can
