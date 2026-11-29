@@ -107,6 +107,23 @@ describe('PartInstanceEditor rotation', () => {
   })
 })
 
+describe('PartInstanceEditor vector rows', () => {
+  // The position and rotation vectors used to share one row of three boxes (and
+  // a squeezed unit slot), which clipped the values. One ordinary row per axis
+  // gives each box the full width.
+  it('stacks each position and rotation axis in its own row', () => {
+    const { container } = renderEditor(instance())
+    expect(container.querySelector('.instance-triple')).toBeNull()
+    const groups = [...container.querySelectorAll('.vector-field-rows')]
+    expect(groups).toHaveLength(2)
+    const labels = groups.map(group =>
+      [...group.querySelectorAll('.feature-field-label')].map(label => label.textContent))
+    expect(labels).toEqual([['X', 'Y', 'Z'], ['X', 'Y', 'Z']])
+    expect(screen.getByText('Position')).toBeTruthy()
+    expect(screen.getByText('Rotation')).toBeTruthy()
+  })
+})
+
 describe('PartInstanceEditor part field', () => {
   // The Part field is the one door into the shared picker: a second list in the
   // card would drift from the one the insert guard and the tiles use.

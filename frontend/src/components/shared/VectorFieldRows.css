@@ -1,0 +1,17 @@
+/* The axis rows keep the field list's own 6px rhythm; the group is one field
+   block, so the card's gap must not be the only spacing between its rows. */
+.vector-field-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The group caption above a stack of axis rows. Muted and small like a field
+   label, and pinned left because index.css centers text app-wide. */
+.vector-field-caption {
+  display: block;
+  padding-left: 6px;
+  color: #999;
+  font-size: 12px;
+  text-align: left;
+}

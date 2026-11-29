@@ -1,0 +1,49 @@
+// A vector drawn as three ordinary field rows, one per axis, the way the part
+// editor draws a translation or an euler rotation. One row per component gives
+// each box the full row width and the standard unit slot; sharing one row
+// clipped the values and squeezed the unit to a few pixels.
+//
+// Presentational: the callers own the dirty text and the commit rules, so the
+// document shape (a transform, a mate offset) never has to be known here.
+
+import type { Quantity } from '@/utils/fieldUnit'
+import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
+import '@/components/shared/VectorFieldRows.css'
+
+interface VectorFieldRowsProps {
+  // The group caption above the axis rows, e.g. "Position".
+  label: string
+  // Bare axis letters in row order, e.g. ['X', 'Y', 'Z'].
+  axes: readonly string[]
+  // The box text per axis, in the same order as `axes`.
+  values: readonly string[]
+  quantity: Quantity
+  // The accessible name prefix, so each box reads "<prefix> <axis>".
+  ariaPrefix: string
+  placeholder?: string
+  onChange: (index: number, raw: string) => void
+  onStep: (index: number, next: number) => void
+}
+
+export function VectorFieldRows({
+  label, axes, values, quantity, ariaPrefix, placeholder, onChange, onStep,
+}: VectorFieldRowsProps) {
+  return (
+    <div className="vector-field-rows">
+      <span className="vector-field-caption">{label}</span>
+      {axes.map((axis, i) => (
+        <div className="feature-field-row" key={axis}>
+          <span className="feature-field-label">{axis}</span>
+          <WheelNumberInput
+            ariaLabel={`${ariaPrefix} ${axis}`}
+            value={values[i] ?? ''}
+            placeholder={placeholder}
+            quantity={quantity}
+            onChange={raw => onChange(i, raw)}
+            onStep={next => onStep(i, next)}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
