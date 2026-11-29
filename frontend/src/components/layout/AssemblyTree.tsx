@@ -28,14 +28,15 @@ import {
   useRowReorderGesture,
 } from '@/components/layout/useRowReorderGesture'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
-import RightClickMenu, { type ContextMenuItem } from '@/components/dialogs/RightClickMenu'
+import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import {
+  assemblyMenuItems,
+  type AssemblyMenuCallbacks,
+  type AssemblyMenuSubject,
+} from '@/utils/assemblyContextMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
-import contextDeleteIcon from '@/assets/icons/context-delete.svg'
-import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
-import contextHideIcon from '@/assets/icons/context-hide.svg'
-import iconRenameIcon from '@/assets/icons/rename.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
@@ -169,7 +170,7 @@ export function AssemblyTree({
   onDeleteMate,
   onRequestRenameMate,
 }: AssemblyTreeProps) {
-  const [menu, setMenu] = useState<{ position: [number, number]; items: ContextMenuItem[] } | null>(null)
+  const [menu, setMenu] = useState<{ position: [number, number]; subject: AssemblyMenuSubject } | null>(null)
 
   // Expanded sub-assembly rows are a view state keyed by the handle path, not a
   // document write and not an undo step. A new document starts folded.
@@ -240,10 +241,28 @@ export function AssemblyTree({
       .filter((row): row is MateFeature => row !== undefined)
   }, [mates, mateIds, draggedMate, mateSlot])
 
-  const openMenu = (e: ReactMouseEvent, items: ContextMenuItem[]) => {
+  const openMenu = (e: ReactMouseEvent, subject: AssemblyMenuSubject) => {
     e.stopPropagation()
-    setMenu({ position: [e.clientX, e.clientY], items })
+    setMenu({ position: [e.clientX, e.clientY], subject })
   }
+
+  // The one item source for the dots button, the row right-click and (through
+  // the store) the viewport: the menu keeps its subject and re-resolves the
+  // items every render, so a Fix toggled elsewhere cannot leave a stale label.
+  const menuCallbacks: AssemblyMenuCallbacks = {
+    onRebindInstance,
+    onEditInstance,
+    onOpenPartNewTab,
+    onDuplicateInstance,
+    onToggleVisible,
+    onToggleFixed,
+    onDeleteInstance,
+    onRequestRenameMate,
+    onDeleteMate,
+  }
+  // A null list means the subject vanished behind the open menu (an undo, a
+  // delete from another surface); nothing is drawn then.
+  const menuItems = menu ? assemblyMenuItems(menu.subject, { instances, mates, status }, menuCallbacks) : null
 
   // Enter/Space on a focused row selects it, mirroring the row's click. Only the
   // row itself reacts: a key event bubbling from a row action must not re-select
@@ -297,13 +316,7 @@ export function AssemblyTree({
           const hidden = hiddenLeafPaths?.has(child.key) ?? false
           const selected = view.parts.has(topHandle) && view.leafPath === leafPathOf(child)
           const expandable = child.children.length > 0
-          const childMenu: ContextMenuItem[] = [
-            {
-              label: 'Open in new tab',
-              icon: featurePartIcon,
-              onClick: () => onOpenPartNewTab(topHandle, child.docId),
-            },
-          ]
+          const childSubject: AssemblyMenuSubject = { kind: 'child', topHandle, docId: child.docId }
           return (
             <li
               key={child.key}
@@ -315,6 +328,13 @@ export function AssemblyTree({
               onClick={(e) => {
                 e.stopPropagation()
                 onSelectPart?.(topHandle, leafPathOf(child))
+              }}
+              // The row right-click selects what it names, exactly like a left
+              // click, and opens that row's own menu.
+              onContextMenu={(e) => {
+                e.preventDefault()
+                onSelectPart?.(topHandle, leafPathOf(child))
+                openMenu(e, childSubject)
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
@@ -353,7 +373,7 @@ export function AssemblyTree({
                   <button
                     type="button"
                     className="feature-context-btn"
-                    onClick={(e) => openMenu(e, childMenu)}
+                    onClick={(e) => openMenu(e, childSubject)}
                     title="More options"
                     aria-label={`${child.label} options`}
                   >
@@ -436,30 +456,9 @@ export function AssemblyTree({
             const related = relatedIds.has(inst.handle)
             const editing = editingInstanceHandle === inst.handle
             const failMark = partFailure(inst.handle, status ?? null)
-            const menuItems: ContextMenuItem[] = [
-              // A failed part is the one row with a repair action of its own:
-              // it opens the shared picker directly, without asking the user
-              // to open an editor whose other fields cannot fix the reference.
-              ...(failMark.failed
-                ? [{
-                    label: 'Rebind part',
-                    icon: featurePartIcon,
-                    onClick: () => {
-                      if (onRebindInstance) onRebindInstance(inst.handle)
-                      else onEditInstance(inst.handle)
-                    },
-                  }]
-                : []),
-              { label: 'Open in new tab', icon: featurePartIcon, onClick: () => onOpenPartNewTab(inst.handle, inst.doc_id) },
-              { label: 'Duplicate', icon: contextDuplicateIcon, onClick: () => onDuplicateInstance(inst.handle) },
-              { label: visible ? 'Hide' : 'Show', icon: contextHideIcon, onClick: () => onToggleVisible(inst.handle, !visible) },
-              {
-                label: inst.fixed ? 'Unfix' : 'Fix',
-                icon: constraintFixedIcon,
-                onClick: () => onToggleFixed(inst.handle, !inst.fixed),
-              },
-              { label: 'Delete', icon: contextDeleteIcon, className: 'danger', onClick: () => onDeleteInstance(inst.handle) },
-            ]
+            // The tridot and the row's right-click open the same subject; the
+            // item list is built from it where the menu renders.
+            const menuSubject: AssemblyMenuSubject = { kind: 'part', handle: inst.handle }
             return (
               <li
                 key={inst.handle}
@@ -473,6 +472,13 @@ export function AssemblyTree({
                   onSelectPart?.(inst.handle)
                 }}
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectPart?.(inst.handle))}
+                // A right-click selects the row it names, as a left click would,
+                // and opens that same part's menu at the pointer.
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onSelectPart?.(inst.handle)
+                  openMenu(e, menuSubject)
+                }}
                 // Not grabbable while its editor is open: a reorder mid-edit is
                 // not a requested gesture, and the edited row is the anchor the
                 // right card is describing.
@@ -564,7 +570,7 @@ export function AssemblyTree({
                     <button
                       type="button"
                       className="feature-context-btn"
-                      onClick={(e) => openMenu(e, menuItems)}
+                      onClick={(e) => openMenu(e, menuSubject)}
                       title="More options"
                       aria-label="Part options"
                     >
@@ -604,10 +610,7 @@ export function AssemblyTree({
             const selected = view.mate === id
             const related = relatedIds.has(id)
             const editing = editingMateId === id
-            const menuItems: ContextMenuItem[] = [
-              { label: 'Rename', icon: iconRenameIcon, onClick: () => onRequestRenameMate(id, name) },
-              { label: 'Delete', icon: contextDeleteIcon, className: 'danger', onClick: () => onDeleteMate(id) },
-            ]
+            const menuSubject: AssemblyMenuSubject = { kind: 'mate', id }
             return (
               <li
                 key={id}
@@ -621,6 +624,11 @@ export function AssemblyTree({
                   onSelectMate?.(id)
                 }}
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onSelectMate?.(id)
+                  openMenu(e, menuSubject)
+                }}
                 onPointerDown={(e) => {
                   if (editing) return
                   // The committed index: a press never starts mid-preview, but
@@ -670,7 +678,7 @@ export function AssemblyTree({
                     <button
                       type="button"
                       className="feature-context-btn"
-                      onClick={(e) => openMenu(e, menuItems)}
+                      onClick={(e) => openMenu(e, menuSubject)}
                       title="More options"
                       aria-label="Mate options"
                     >
@@ -687,9 +695,9 @@ export function AssemblyTree({
         </ul>
       </div>
 
-      {menu && (
+      {menu && menuItems && (
         <RightClickMenu
-          items={menu.items}
+          items={menuItems}
           position={menu.position}
           onClose={() => setMenu(null)}
         />

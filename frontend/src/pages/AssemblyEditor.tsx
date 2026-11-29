@@ -52,6 +52,8 @@ import { MateEditor } from '@/components/layout/MateEditor'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
 import RenameDialog from '@/components/dialogs/RenameDialog'
+import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
 import RawDocumentDialog from '@/components/dialogs/RawDocumentDialog'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
@@ -133,6 +135,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const subject = useAssemblyStore(s => s.subject)
   const selectedPartHandle = subject?.kind === 'part' ? subject.handle : null
   const selectedMateId = subject?.kind === 'mate' ? subject.id : null
+  // The menu the viewport's right-click opened. The tree keeps its own menu
+  // state; this slice is the page-owned surface's.
+  const contextMenu = useAssemblyStore(s => s.contextMenu)
   const activeMateField = useAssemblyStore(s => s.activeMateField)
   const solveStatus = useAssemblyStore(s => s.solveStatus)
   const anchors = useAssemblyStore(s => s.anchors)
@@ -564,6 +569,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     useAssemblyStore.getState().deleteSubject(subjectToDelete)
   }, [])
 
+  const closeContextMenu = useCallback(() => useAssemblyStore.getState().closeContextMenu(), [])
+
   // One dispatch path for every page-level command. A failed Result is a
   // refusal the user has to see: the tree and editor commands used to drop it,
   // which left visibility toggles and edits looking dead. Dialog-opening and
@@ -934,6 +941,33 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
 
   const builtins = useMemo(() => getAssemblyBuiltins(doc), [doc])
 
+  // The viewport's right-click menu is the tree's part menu: one subject,
+  // resolved through the same builders against the live doc, so the two
+  // surfaces cannot drift. A null list means the subject vanished while the
+  // menu was open.
+  const viewportMenuItems = useMemo(() => (contextMenu
+    // The builders store these callbacks; they run from the menu's own click
+    // handlers, never during this render. The doc refs they read are read on
+    // that event path, which is what the rule cannot see through a value.
+    // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
+    ? assemblyMenuItems(contextMenu.subject, { instances, mates, status: solveStatus }, {
+        onRebindInstance: handleRebindInstance,
+        onEditInstance: handleEditInstance,
+        onOpenPartNewTab: handleOpenPartNewTab,
+        onDuplicateInstance: handle => runCommand('duplicate_part', handle),
+        onToggleVisible: (handle, visible) => runCommand('set_part_visible', { handle, visible }),
+        onToggleFixed: (handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed }),
+        onDeleteInstance: handle => runCommand('delete_part', handle),
+        // The viewport has no mate glyph, so these cannot be reached from it
+        // today; the subject union keeps the one builder honest for both.
+        onRequestRenameMate: requestRenameMate,
+        onDeleteMate: id => runCommand('delete_mate', id),
+      })
+    : null), [
+    contextMenu, instances, mates, solveStatus,
+    handleRebindInstance, handleEditInstance, handleOpenPartNewTab, requestRenameMate, runCommand,
+  ])
+
   const selectedMate = doc && selectedMateId ? findMate(doc, selectedMateId) : undefined
 
   // The mate went away by some path other than the editor's delete button (an
@@ -1177,6 +1211,15 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onClose={closePicker}
         onPick={handlePick}
       />
+      {/* One menu for the page-owned surfaces. The tree draws its own beside
+          its rows; both resolve their items through the shared builders. */}
+      {contextMenu && viewportMenuItems && (
+        <RightClickMenu
+          items={viewportMenuItems}
+          position={contextMenu.position}
+          onClose={closeContextMenu}
+        />
+      )}
       <RenameDialog
         isOpen={renameMateTarget !== null}
         title="Rename Mate"

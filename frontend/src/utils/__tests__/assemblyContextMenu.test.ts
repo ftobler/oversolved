@@ -1,0 +1,191 @@
+// The assembly editor's one context-menu builder. The tree's tridot, a tree
+// row's right-click and the viewport's right-click must show the same items, so
+// the list is asserted here once instead of three times through the DOM; the
+// tree test only proves the rows and the right-click reach this builder.
+
+import { describe, it, expect, vi } from 'vitest'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
+import type { MateFeature, PartInstance } from '@/types/cad'
+import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import {
+  assemblyMenuItems,
+  childMenuItems,
+  mateMenuItems,
+  partMenuItems,
+  type AssemblyMenuCallbacks,
+} from '@/utils/assemblyContextMenu'
+
+function instance(handle: string, extra: Partial<PartInstance> = {}): PartInstance {
+  return { handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true, ...extra }
+}
+
+function mate(id: string, extra: Partial<MateFeature['mate']> = {}): MateFeature {
+  return {
+    id,
+    mate: {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a1' },
+      ref_b: { part: 'h2', anchor: 'a2' },
+      ...extra,
+    },
+  }
+}
+
+function noopCallbacks(): AssemblyMenuCallbacks {
+  return {
+    onRebindInstance: vi.fn(),
+    onEditInstance: vi.fn(),
+    onOpenPartNewTab: vi.fn(),
+    onDuplicateInstance: vi.fn(),
+    onToggleVisible: vi.fn(),
+    onToggleFixed: vi.fn(),
+    onDeleteInstance: vi.fn(),
+    onRequestRenameMate: vi.fn(),
+    onDeleteMate: vi.fn(),
+  }
+}
+
+function labels(items: ContextMenuItem[]): string[] {
+  return items.map(item => item.label)
+}
+
+function item(items: ContextMenuItem[], label: string): ContextMenuItem {
+  const found = items.find(entry => entry.label === label)
+  if (!found) throw new Error(`menu item not found: ${label}`)
+  return found
+}
+
+function failedPartStatus(handle: string): AssemblySolveStatus {
+  return {
+    verdict: 'none',
+    residualNorm: 0,
+    rank: 0,
+    dof: 0,
+    iters: 0,
+    mates: {},
+    parts: { [handle]: { failed: true, error: 'bundle missing' } },
+  }
+}
+
+describe('partMenuItems', () => {
+  it('lists the row menu in its authored order for a normal part', () => {
+    const items = partMenuItems(instance('h1'), { visible: true, failed: false }, noopCallbacks())
+    expect(labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+  })
+
+  it('leads with Rebind on a failed part', () => {
+    const items = partMenuItems(instance('h1'), { visible: true, failed: true }, noopCallbacks())
+    expect(labels(items)).toEqual(['Rebind part', 'Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+  })
+
+  it('reads Unfix for a fixed instance and Show for a hidden one', () => {
+    const items = partMenuItems(
+      instance('h1', { fixed: true, visible: false }),
+      { visible: false, failed: false },
+      noopCallbacks(),
+    )
+    expect(labels(items)).toContain('Show')
+    expect(labels(items)).toContain('Unfix')
+    expect(labels(items)).not.toContain('Hide')
+    expect(labels(items)).not.toContain('Fix')
+  })
+
+  it('routes every item to its callback with the row handle', () => {
+    const callbacks = noopCallbacks()
+    const inst = instance('h1', { fixed: true })
+    const items = partMenuItems(inst, { visible: false, failed: false }, callbacks)
+
+    item(items, 'Open in new tab').onClick()
+    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('h1', 'doc-h1')
+    item(items, 'Duplicate').onClick()
+    expect(callbacks.onDuplicateInstance).toHaveBeenCalledWith('h1')
+    item(items, 'Show').onClick()
+    expect(callbacks.onToggleVisible).toHaveBeenCalledWith('h1', true)
+    // The toggle asks for the opposite of what the instance holds, so one menu
+    // item covers both directions.
+    item(items, 'Unfix').onClick()
+    expect(callbacks.onToggleFixed).toHaveBeenCalledWith('h1', false)
+    item(items, 'Delete').onClick()
+    expect(callbacks.onDeleteInstance).toHaveBeenCalledWith('h1')
+  })
+
+  it('sends Rebind to the picker, or to the editor when the owner has no picker', () => {
+    const callbacks = noopCallbacks()
+    item(partMenuItems(instance('h1'), { visible: true, failed: true }, callbacks), 'Rebind part').onClick()
+    expect(callbacks.onRebindInstance).toHaveBeenCalledWith('h1')
+
+    const withoutPicker = { ...noopCallbacks(), onRebindInstance: undefined }
+    item(partMenuItems(instance('h1'), { visible: true, failed: true }, withoutPicker), 'Rebind part').onClick()
+    expect(withoutPicker.onEditInstance).toHaveBeenCalledWith('h1')
+  })
+})
+
+describe('mateMenuItems and childMenuItems', () => {
+  it('lists Rename then Delete and names the mate', () => {
+    const callbacks = noopCallbacks()
+    const items = mateMenuItems({ id: 'm1', name: 'Fixed 1' }, callbacks)
+    expect(labels(items)).toEqual(['Rename', 'Delete'])
+    item(items, 'Rename').onClick()
+    expect(callbacks.onRequestRenameMate).toHaveBeenCalledWith('m1', 'Fixed 1')
+    item(items, 'Delete').onClick()
+    expect(callbacks.onDeleteMate).toHaveBeenCalledWith('m1')
+  })
+
+  it('offers only Open in new tab for a sub-assembly child', () => {
+    const callbacks = noopCallbacks()
+    const items = childMenuItems('sub', { docId: 'part-bolt' }, callbacks)
+    expect(labels(items)).toEqual(['Open in new tab'])
+    item(items, 'Open in new tab').onClick()
+    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('sub', 'part-bolt')
+  })
+})
+
+describe('assemblyMenuItems', () => {
+  const data = { instances: [instance('h1')], mates: [mate('m1')] }
+
+  it('resolves a part subject against the live instance list', () => {
+    const items = assemblyMenuItems({ kind: 'part', handle: 'h1' }, data, noopCallbacks())
+    expect(items && labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+  })
+
+  it('re-reads the fixed flag, so an open menu cannot show a stale label', () => {
+    // The same subject, resolved before and after a set_part_fixed write lands:
+    // the items come from the instance each time rather than from a stored list.
+    const before = assemblyMenuItems({ kind: 'part', handle: 'h1' }, data, noopCallbacks())
+    expect(before && labels(before)).toContain('Fix')
+    const after = assemblyMenuItems(
+      { kind: 'part', handle: 'h1' },
+      { ...data, instances: [instance('h1', { fixed: true })] },
+      noopCallbacks(),
+    )
+    expect(after && labels(after)).toContain('Unfix')
+  })
+
+  it('marks a part failed from the solve status, not from a stored flag', () => {
+    const items = assemblyMenuItems(
+      { kind: 'part', handle: 'h1' },
+      { ...data, status: failedPartStatus('h1') },
+      noopCallbacks(),
+    )
+    expect(items && labels(items)[0]).toBe('Rebind part')
+  })
+
+  it('falls back to the bare kind label for a legacy mate with no name', () => {
+    const items = assemblyMenuItems({ kind: 'mate', id: 'm1' }, data, noopCallbacks())
+    expect(items && labels(items)).toEqual(['Rename', 'Delete'])
+  })
+
+  it('returns null when the subject no longer exists', () => {
+    expect(assemblyMenuItems({ kind: 'part', handle: 'gone' }, data, noopCallbacks())).toBeNull()
+    expect(assemblyMenuItems({ kind: 'mate', id: 'gone' }, data, noopCallbacks())).toBeNull()
+  })
+
+  it('resolves a child subject to the child document tab', () => {
+    const callbacks = noopCallbacks()
+    const items = assemblyMenuItems({ kind: 'child', topHandle: 'sub', docId: 'part-bolt' }, data, callbacks)
+    expect(items && labels(items)).toEqual(['Open in new tab'])
+    item(items as ContextMenuItem[], 'Open in new tab').onClick()
+    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('sub', 'part-bolt')
+  })
+})

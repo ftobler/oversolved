@@ -180,6 +180,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     h.captureScreenshotForSaving.mockResolvedValue('data:image/png;base64,QVNN')
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     useAssemblyStore.getState().selectPart(null)
+    useAssemblyStore.getState().closeContextMenu()
     useAssemblyStore.getState().setActiveMateField(null)
     useAssemblyStore.getState().selectMate(null)
     useAssemblyStore.setState({ editingSubject: { kind: 'none' } })
@@ -813,6 +814,26 @@ describe('AssemblyEditor (Stage 6b)', () => {
     fireEvent.click(screen.getByText('Delete'))
     await tick()
     expect(useAssemblyStore.getState().instances).toHaveLength(0)
+  })
+
+  // The viewport's right release writes this store slice (covered by its own
+  // suite); the page has to draw that menu and run the same command the tree's
+  // menu runs, or a Fix from the viewport would be a silent no-op.
+  it('draws the viewport right-click menu with the part items and fixes from it', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    const handle = useAssemblyStore.getState().instances[0].handle
+    act(() => { useAssemblyStore.getState().openContextMenu([40, 60], { kind: 'part', handle }) })
+
+    const menu = document.querySelector('.right-click-menu') as HTMLElement
+    expect(menu).toBeTruthy()
+    expect([...menu.querySelectorAll('.right-click-menu-item')].map(node => node.textContent))
+      .toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+
+    fireEvent.click(within(menu).getByText('Fix'))
+    await tick()
+    expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
+    expect(useAssemblyStore.getState().contextMenu).toBeNull()
   })
 
   it('opens the floating edit card for an edited instance and fixes via its checkbox', async () => {
