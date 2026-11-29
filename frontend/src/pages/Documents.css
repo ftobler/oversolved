@@ -16,6 +16,12 @@
 }
 
 .documents-sidebar {
+  /* The rail's two fills. Active sits halfway between the hover fill and
+     black, so a hovered row reads as one step toward the selected row
+     instead of the reverse. */
+  --sidebar-hover: #101014;
+  --sidebar-active: #08080a;
+
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -40,12 +46,18 @@
 }
 
 .sidebar-item:hover {
-  background-color: #101014;
+  background-color: var(--sidebar-hover);
 }
 
 .sidebar-item.active {
-  background: #000;
+  background: var(--sidebar-active);
   color: #fff;
+}
+
+/* Keeps the selected row on its own fill under the pointer, so hovering it
+   cannot read as a step back toward the unselected hover. */
+.sidebar-item.active:hover {
+  background: var(--sidebar-active);
 }
 
 .sidebar-item-icon {
@@ -67,9 +79,10 @@
    Documents/Trash views; the Storage header only appears where a folder or
    file can be opened and the user can switch the document library. */
 .sidebar-section {
-  margin: 18px 12px 6px 12px;
-  padding-top: 12px;
-  border-top: 1px solid #26262c;
+  /* 18px of the old margin plus its 12px padding and 1px rule keep the label
+     at the same height now that the rule above it is gone; the zero left
+     margin lines it up with the row boxes. */
+  margin: 31px 12px 6px 0;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
