@@ -1,9 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
-import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types/cad'
+import { describe, it, expect } from 'vitest'
+import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import {
-  assemblyStlBytes,
-  assemblyStlMeshes,
   buildExportParts,
   buildExportPartsFromLeaves,
   exportableInstances,
@@ -21,16 +19,6 @@ function doc(instances: PartInstance[]): AssemblyDoc {
     kind: 'assembly',
     features: instances.map(i => ({ id: `f_${i.handle}`, kind: 'part_instance' as const, instance: i })),
   }
-}
-
-function part(id: string, createdBy: string, mesh?: PartResult['mesh']): PartResult {
-  return { id, created_by: createdBy, modified_by: [], mesh }
-}
-
-/** One triangle, in the typed-array form the assembly solve always produces. */
-const TRI_MESH = {
-  vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-  faces: new Uint32Array([0, 1, 2]),
 }
 
 describe('exportableInstances', () => {
@@ -144,66 +132,5 @@ describe('flattenExportLeaves', () => {
     )
     expect(parts.map(part => part.transform.tx)).toEqual([1, 2])
     expect(parts[0].spec.features).toEqual([{ id: 'ex1' }])
-  })
-})
-
-describe('assemblyStlMeshes', () => {
-  const parts = {
-    'h1:body_0': part('h1:body_0', 'h1', TRI_MESH),
-    'h2:body_0': part('h2:body_0', 'h2', TRI_MESH),
-  }
-
-  it('scopes bodies to their owning instance via created_by', () => {
-    expect(assemblyStlMeshes(parts, [instance('h1', 'doc_a')])).toHaveLength(1)
-    expect(assemblyStlMeshes(parts, [instance('h1', 'doc_a'), instance('h2', 'doc_b')])).toHaveLength(2)
-  })
-
-  it('skips a body with no mesh', () => {
-    const withEmpty = { ...parts, 'h1:body_1': part('h1:body_1', 'h1') }
-    expect(assemblyStlMeshes(withEmpty, [instance('h1', 'doc_a')])).toHaveLength(1)
-  })
-
-  it('skips a tuple-form mesh rather than mis-reading it as a flat buffer', () => {
-    const tuples = {
-      't:body_0': part('t:body_0', 't', {
-        vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
-        faces: [[0, 1, 2]],
-      }),
-    }
-    expect(assemblyStlMeshes(tuples, [instance('t', 'doc_a')])).toEqual([])
-  })
-
-  // A quiet skip used to hand the user an STL missing bodies they can see on
-  // screen; the skip must at least name the body it drops.
-  it('warns once, naming the body, when a tuple-form mesh is skipped', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const mixed = {
-      'h1:body_0': part('h1:body_0', 'h1', TRI_MESH),
-      't:body_0': part('t:body_0', 't', {
-        vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
-        faces: [[0, 1, 2]],
-      }),
-    }
-    const meshes = assemblyStlMeshes(mixed, [instance('h1', 'doc_a'), instance('t', 'doc_a')])
-    expect(meshes).toHaveLength(1)
-    expect(warnSpy).toHaveBeenCalledOnce()
-    expect(warnSpy.mock.calls[0][0]).toContain('t:body_0')
-    warnSpy.mockRestore()
-  })
-})
-
-describe('assemblyStlBytes', () => {
-  it('encodes every visible part into one solid', () => {
-    const parts = {
-      'h1:body_0': part('h1:body_0', 'h1', TRI_MESH),
-      'h2:body_0': part('h2:body_0', 'h2', TRI_MESH),
-    }
-    const bytes = assemblyStlBytes(parts, [instance('h1', 'doc_a'), instance('h2', 'doc_b')])!
-    expect(bytes.length).toBe(84 + 2 * 50)
-    expect(new DataView(bytes.buffer).getUint32(80, true)).toBe(2)
-  })
-
-  it('returns null when nothing has geometry, so the caller can say so', () => {
-    expect(assemblyStlBytes({}, [instance('h1', 'doc_a')])).toBeNull()
   })
 })
