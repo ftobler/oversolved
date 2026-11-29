@@ -148,7 +148,7 @@ export function AssemblyEditPanel({
         icon={MATE_KIND_ICONS[mate.mate.kind]}
         alt={mate.mate.kind}
         title={title}
-        mark={mateFailure(mate.id, status ?? null, [mate.mate.ref_a.part, mate.mate.ref_b.part])}
+        mark={mateFailure(mate.id, status ?? null, mate.mate)}
         onCommit={onCommitMate}
         onCancel={onCancelMate}
         onRename={onRenameMate && (() => onRenameMate(mate.id, title))}

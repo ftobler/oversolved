@@ -56,12 +56,6 @@
     filter: invert(0.4);
 }
 
-/* A mate whose reference no longer resolves: red, matching the part editor's
-   error rows. Never auto-retargeted, so never silently fine. */
-.feature-item.mate-item.stale .feature-name {
-  color: #ff6b6b;
-}
-
 /* ─── Editor bodies (mate + instance) ─── */
 /* The instance and mate editor bodies now render in the right edit card, under
    its header, which already draws the separating line. No row divider or row

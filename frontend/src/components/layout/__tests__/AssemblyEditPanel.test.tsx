@@ -197,10 +197,20 @@ describe('AssemblyEditPanel', () => {
     expect(line.textContent).toBe("unsupported mate kind 'worm_gear'")
   })
 
-  it('draws no status card for a healthy subject', () => {
+  it('marks an open mate with no picks as incomplete', () => {
     const { container } = renderPanel({ editing: { kind: 'mate', id: 'm2' } })
-    expect(container.querySelector('.feature-status-panel')).toBeNull()
-    expect(container.querySelector('.status-message')).toBeNull()
+    const line = container.querySelector('.status-message') as HTMLElement
+    expect(line.className).toContain('status-message--error')
+    expect(line.textContent).toBe('Pick both references.')
+  })
+
+  it('draws no status card for a healthy subject', () => {
+    const healthy = renderPanel({ editing: { kind: 'mate', id: 'm1' } })
+    expect(healthy.container.querySelector('.feature-status-panel')).toBeNull()
+    expect(healthy.container.querySelector('.status-message')).toBeNull()
+
+    const instanceRow = renderPanel({ editing: { kind: 'instance', handle: 'p1' } })
+    expect(instanceRow.container.querySelector('.feature-status-panel')).toBeNull()
   })
 
   it('renders nothing for a subject the document no longer holds', () => {

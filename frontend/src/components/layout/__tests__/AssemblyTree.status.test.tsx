@@ -30,13 +30,19 @@ function status(overrides: Partial<AssemblySolveStatus> = {}): AssemblySolveStat
 function renderTree(
   statusProp: AssemblySolveStatus,
   onRebindInstance: (handle: string) => void = noop,
-  extra: { onRebuild?: () => void; labelFor?: (handle: string) => string | undefined } = {},
+  extra: {
+    onRebuild?: () => void
+    labelFor?: (handle: string) => string | undefined
+    // The mate list is overridable so a case can render an unpicked mate beside
+    // the shared picked one; omitted, the shared list stands.
+    mates?: MateFeature[]
+  } = {},
 ) {
   return render(
     <AssemblyTree
       instances={instances}
       builtins={[]}
-      mates={mates}
+      mates={extra.mates ?? mates}
       status={statusProp}
       onRebuild={extra.onRebuild}
       labelFor={extra.labelFor}
@@ -71,19 +77,20 @@ function nameByName(container: HTMLElement, name: string): HTMLElement {
 }
 
 describe('AssemblyTree solve-status marks', () => {
-  it('reddens only the failed part row and puts its message on the row', () => {
+  it('reddens only the failed part row and puts its message on the name', () => {
     const { container } = renderTree(status({
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     }))
 
     const badRow = rowByName(container, 'doc-hBad')
     expect(nameByName(container, 'doc-hBad').className).toContain('feature-name-error')
-    expect(badRow.getAttribute('title')).toBe('part doc not found: hBad')
+    expect(nameByName(container, 'doc-hBad').getAttribute('title')).toBe('part doc not found: hBad')
+    expect(badRow.getAttribute('title')).toBeNull()
 
     const goodRow = rowByName(container, 'doc-hGood')
     expect(goodRow.className).not.toContain('feature-name-error')
     expect(nameByName(container, 'doc-hGood').className).not.toContain('feature-name-error')
-    expect(goodRow.getAttribute('title')).toBeNull()
+    expect(nameByName(container, 'doc-hGood').getAttribute('title')).toBeNull()
   })
 
   it('names an unsupported mate kind instead of the re-pick text', () => {
@@ -91,26 +98,34 @@ describe('AssemblyTree solve-status marks', () => {
       mates: { m1: { stale: true, error: "unsupported mate kind 'worm_gear'" } },
     }))
 
-    const row = rowByName(container, 'Fixed 1')
-    const title = row.getAttribute('title') ?? ''
+    const name = nameByName(container, 'Fixed 1')
+    const title = name.getAttribute('title') ?? ''
     expect(title).toContain('unsupported mate kind')
     expect(title).not.toContain('re-pick')
-    expect(nameByName(container, 'Fixed 1').className).toContain('feature-name-error')
-    // A real cause does not carry the bare-stale class.
-    expect(row.className).not.toContain('stale')
+    expect(name.className).toContain('feature-name-error')
+    expect(rowByName(container, 'Fixed 1').getAttribute('title')).toBeNull()
   })
 
-  it('keeps the legacy stale look for a bare unresolved reference', () => {
+  it('reddens a stale mate through the shared error class, not a second red', () => {
     const { container } = renderTree(status({
       mates: { m1: { stale: true, staleRefs: ['ref_b'] } },
     }))
 
-    const row = rowByName(container, 'Fixed 1')
-    expect(row.className).toContain('stale')
-    expect(row.getAttribute('title')).toContain('re-pick')
-    // The legacy `.stale .feature-name` rule reddens the name; the real-cause
-    // class is not added on top.
-    expect(nameByName(container, 'Fixed 1').className).not.toContain('feature-name-error')
+    const name = nameByName(container, 'Fixed 1')
+    expect(name.className).toContain('feature-name-error')
+    expect(name.getAttribute('title')).toContain('re-pick')
+  })
+
+  it('marks a mate with no picks as incomplete on its name', () => {
+    const unpicked: MateFeature[] = [{
+      id: 'm2',
+      mate: { kind: 'fixed', label: 'Unpicked', ref_a: { part: '', anchor: '' }, ref_b: { part: '', anchor: '' } },
+    }]
+    const { container } = renderTree(status(), noop, { mates: unpicked })
+
+    const name = nameByName(container, 'Unpicked')
+    expect(name.className).toContain('feature-name-error')
+    expect(name.getAttribute('title')).toBe('Pick both references.')
   })
 
   it('offers the rebind repair on a failed row and opens the picker directly', () => {
@@ -135,8 +150,8 @@ describe('AssemblyTree solve-status marks', () => {
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     }))
 
-    const row = rowByName(container, 'Fixed 1')
-    expect(row.getAttribute('title')).toBe('The referenced part failed to load.')
+    const name = nameByName(container, 'Fixed 1')
+    expect(name.getAttribute('title')).toBe('The referenced part failed to load.')
   })
 
   it('badges the assembly root row for overconstrained and underconstrained', () => {
