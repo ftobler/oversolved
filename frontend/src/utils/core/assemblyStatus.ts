@@ -6,10 +6,14 @@
  * partial signal (`stale`, a throw, solveError) the way the tree used to.
  *
  * `AssemblySolveStatus` already carries the whole verdict: the Rust overall
- * status, the per-mate marks and the per-part bundle marks. These functions only
- * translate that object into a row mark, no React, no store, no viewport.
+ * status, the per-mate marks and the per-part bundle marks. These functions
+ * translate that object into a row mark, plus the document's own unfinished
+ * state that never reaches the solve (an unpicked mate ref), no React, no
+ * store, no viewport.
  */
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
+import type { MateRef } from '@/types/cad'
+import { isMateRefEmpty } from '@/utils/mateKinds'
 import { NO_MARK, type StatusMark } from './statusMark'
 
 /**
@@ -24,10 +28,10 @@ export const MATE_RESIDUAL_TOL = 1e-4
 
 /** The shared item mark (utils/core/statusMark.ts) plus the assembly's cause. */
 export interface AssemblyMark extends StatusMark {
-  // Why a mate marked, so a consumer can pick the right row style without
-  // re-deriving the cause ('stale' keeps the legacy unresolved-ref look, the
-  // others redden the name with the specific message).
-  cause?: 'error' | 'stale' | 'part'
+  // Why a mate marked, so a consumer can word the cause without re-deriving it
+  // from a partial signal. Every cause renders the same way: the name takes
+  // markNameClass(mark), exactly like a part editor feature row.
+  cause?: 'error' | 'stale' | 'part' | 'incomplete'
 }
 
 const OK: AssemblyMark = NO_MARK
@@ -40,21 +44,38 @@ const OK: AssemblyMark = NO_MARK
  * `stale` is unset on the trap path. Only a bare unresolved reference falls
  * through to the re-pick advice.
  *
- * `refParts`, when given, are the mate's two referenced part handles. A mate
- * whose reference names a part that failed to load names that cause instead of
- * telling the user to re-pick geometry that is actually fine.
+ * `refs`, when given, are the mate's two authored references. One with no pick
+ * is decided here, from the document, before the solve is read: an empty mate
+ * is not sent to the solver at all (utils/assemblySolveInput.ts), and a
+ * half-picked one would otherwise reach the stale branch and tell the user to
+ * re-pick a slot that was never filled. The referenced part handles are read
+ * from the same object, so a mate whose reference names a part that failed to
+ * load names that cause instead of telling the user to re-pick geometry that is
+ * actually fine.
  */
 export function mateFailure(
   id: string,
   status: AssemblySolveStatus | null,
-  refParts?: readonly string[],
+  refs?: { ref_a: MateRef; ref_b: MateRef },
 ): AssemblyMark {
+  if (refs) {
+    const missingA = isMateRefEmpty(refs.ref_a)
+    const missingB = isMateRefEmpty(refs.ref_b)
+    if (missingA || missingB) {
+      const message = missingA && missingB
+        ? 'Pick both references.'
+        : `Pick reference ${missingA ? 'A' : 'B'}.`
+      return { failed: true, level: 'error', message, cause: 'incomplete' }
+    }
+  }
+
   const result = status?.mates[id]
   if (!result) return OK
 
   if (result.error) return { failed: true, level: 'error', message: result.error, cause: 'error' }
 
-  const refPartFailed = refParts?.some(part => partFailure(part, status).failed)
+  const refPartFailed = refs !== undefined &&
+    [refs.ref_a.part, refs.ref_b.part].some(part => partFailure(part, status).failed)
   if (refPartFailed) {
     return { failed: true, level: 'error', message: 'The referenced part failed to load.', cause: 'part' }
   }

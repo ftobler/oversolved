@@ -467,7 +467,6 @@ export function AssemblyTree({
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
-                title={failMark.level ? failMark.message : undefined}
                 onClick={() => {
                   if (partsReorder.suppressClick()) return  // the drag's release, not a select
                   onSelectPart?.(inst.handle)
@@ -490,7 +489,12 @@ export function AssemblyTree({
                   {isAssembly
                     ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
                     : <img className="feature-icon" src={featurePartIcon} alt="" />}
-                  <span className={`feature-name${markNameClass(failMark)}`}>{label}</span>
+                  <span
+                    className={`feature-name${markNameClass(failMark)}`}
+                    title={failMark.message || undefined}
+                  >
+                    {label}
+                  </span>
                   {/* A fixed part carries the fixed-mate glyph, greyed, after its
                       name -- the mark of the static frame without stealing a row
                       action. Opening the part now lives in the tridot menu. */}
@@ -597,10 +601,9 @@ export function AssemblyTree({
             // keeps no render ordinal, which is what used to renumber a mate
             // when an earlier sibling of the same kind was deleted.
             const name = mate.label || MATE_KIND_LABELS[mate.kind]
-            const mateMark = mateFailure(id, status ?? null, [mate.ref_a.part, mate.ref_b.part])
-            // mateFailure owns the cause: 'stale' keeps the legacy unresolved-ref
-            // look, a model cause reddens the name with its own message.
-            const bareStale = mateMark.cause === 'stale'
+            // The mate's refs travel with the status: an unpicked slot is the
+            // document's own "not finished yet", which the solve never sees.
+            const mateMark = mateFailure(id, status ?? null, mate)
             const selected = view.mate === id
             const related = relatedIds.has(id)
             const editing = editingMateId === id
@@ -611,11 +614,10 @@ export function AssemblyTree({
             return (
               <li
                 key={id}
-                className={`feature-item mate-item${bareStale ? ' stale' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}`}
+                className={`feature-item mate-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
-                title={mateMark.level ? mateMark.message : undefined}
                 onClick={() => {
                   if (matesReorder.suppressClick()) return  // the drag's release, not a select
                   onSelectMate?.(id)
@@ -635,7 +637,12 @@ export function AssemblyTree({
               >
                 <div className="feature-item-title">
                   <img className="feature-icon" src={mateIcon} alt="" />
-                  <span className={`feature-name${bareStale ? '' : markNameClass(mateMark)}`}>{name}</span>
+                  <span
+                    className={`feature-name${markNameClass(mateMark)}`}
+                    title={mateMark.message || undefined}
+                  >
+                    {name}
+                  </span>
                   <div className="feature-item-actions">
                     {editing ? (
                       <>

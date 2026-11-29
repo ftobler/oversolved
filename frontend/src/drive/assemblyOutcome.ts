@@ -14,7 +14,7 @@ import { quatToEulerXyz } from '@/utils/transform3d'
 import { round } from '@/utils/yamlMutations/helpers'
 import type { FeatureProblem } from '@/drive/featureOutcome'
 
-export type MateProblemStatus = 'stale' | 'error' | 'residual' | 'overconstrained' | 'not_converged'
+export type MateProblemStatus = 'incomplete' | 'stale' | 'error' | 'residual' | 'overconstrained' | 'not_converged'
 
 export interface MateProblem {
   id: string
@@ -80,13 +80,16 @@ export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): Mat
   const problems: MateProblem[] = []
   for (const { id, mate } of mateFeatures(doc)) {
     const result = status.mates[id]
-    const mark = mateFailure(id, status, [mate.ref_a.part, mate.ref_b.part])
+    const mark = mateFailure(id, status, mate)
     if (!mark.failed) continue
-    // The predicate owns "is this a problem"; the word below says which of the
-    // three causes it is, from the same per-mate result it read.
-    const word: MateProblemStatus = result?.error !== undefined
-      ? 'error'
-      : result?.stale === true ? 'stale' : 'residual'
+    // The predicate owns "is this a problem"; the word below says which cause
+    // it is, from the same mark and per-mate result it read. A mate with no
+    // picks has no solve entry at all, so its cause comes only from the mark.
+    let word: MateProblemStatus
+    if (mark.cause === 'incomplete') word = 'incomplete'
+    else if (result?.error !== undefined) word = 'error'
+    else if (result?.stale === true) word = 'stale'
+    else word = 'residual'
     const message = word === 'stale'
       ? (result?.staleRefs?.join(', ') ?? mark.message)
       : (result?.error ?? mark.message)

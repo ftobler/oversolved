@@ -134,9 +134,53 @@ describe('mateFailure', () => {
       mates: { m1: { stale: true, staleRefs: ['ref_a'] } },
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     })
-    expect(mateFailure('m1', status, ['hBad', 'hGood'])).toMatchObject({
+    const refs = {
+      ref_a: { part: 'hBad', anchor: 'a' },
+      ref_b: { part: 'hGood', anchor: 'b' },
+    }
+    expect(mateFailure('m1', status, refs)).toMatchObject({
       failed: true, level: 'error', message: 'The referenced part failed to load.',
     })
+  })
+
+  // A freshly added mate never reaches the solve (assemblySolveInput filters
+  // it), so the document itself has to say the mate is not finished yet.
+  it('marks a mate with no picks as incomplete before reading the solve', () => {
+    const refs = {
+      ref_a: { part: '', anchor: '' },
+      ref_b: { part: '', anchor: '' },
+    }
+    expect(mateFailure('m1', stub(), refs)).toEqual({
+      failed: true, level: 'error', cause: 'incomplete', message: 'Pick both references.',
+    })
+  })
+
+  it('names the empty slot of a half-picked mate instead of telling the user to re-pick', () => {
+    const status = stub({ mates: { m1: { stale: true, staleRefs: ['ref_b'] } } })
+    const pickB = {
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: '', anchor: '' },
+    }
+    expect(mateFailure('m1', status, pickB)).toMatchObject({
+      failed: true, level: 'error', cause: 'incomplete', message: 'Pick reference B.',
+    })
+    const pickA = {
+      ref_a: { part: '', anchor: '' },
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    expect(mateFailure('m1', status, pickA)).toMatchObject({
+      failed: true, level: 'error', cause: 'incomplete', message: 'Pick reference A.',
+    })
+  })
+
+  it('keeps the re-pick wording once both references are picked', () => {
+    const status = stub({ mates: { m1: { stale: true, staleRefs: ['ref_b'] } } })
+    const refs = {
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    expect(mateFailure('m1', status, refs).message).toContain('re-pick')
+    expect(mateFailure('m1', stub(), refs).failed).toBe(false)
   })
 
   it('marks a mate whose solved residual exceeds the acceptance tolerance', () => {

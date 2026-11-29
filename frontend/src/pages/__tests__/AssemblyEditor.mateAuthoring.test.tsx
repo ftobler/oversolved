@@ -361,7 +361,9 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
     fireEvent.click(cardAction('OK'))
     await waitFor(() => expect(useAssemblyStore.getState().solveStatus?.mates[id]?.stale).toBe(true))
 
-    expect(document.querySelector('.mate-item.stale')).toBeTruthy()
+    const name = [...document.querySelectorAll('.mate-item .feature-name')]
+      .find(node => node.textContent === 'Fixed 1')
+    expect(name!.className).toContain('feature-name-error')
     expect(mateDef().ref_a).toEqual({ part: 'hA', anchor: 'a_v' })
   })
 
