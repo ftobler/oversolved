@@ -1,31 +1,71 @@
-/* The mode rows of the STEP import chooser. The overlay, header and footer
-   buttons come from the shared dialog shell. */
+/* The mode cards of the STEP import chooser. The overlay, header, footer
+   buttons and text-field styling come from the shared dialog shell. */
 
-.step-import-dialog-modes {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* Three cards need more room than a message box; the shell keeps its own width
+   for every other dialog. */
+.dialog-component.step-import-dialog {
+  max-width: 720px;
 }
 
-.step-import-dialog-row {
-  display: flex;
-  align-items: flex-start;
+/* One row of equal columns, whatever the count: the workspace variant offers
+   three modes and the assembly editor two. `minmax(0, 1fr)` lets a long hint
+   wrap inside its card instead of widening the row. */
+.step-import-dialog-modes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+.step-import-dialog-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 12px;
+  border: none;
+  border-radius: 12px;
+  background: #191919;
+  color: #ddd;
+  text-align: left;
   cursor: pointer;
 }
 
-/* The shell stretches and pads every input; a radio keeps its own size. */
-.step-import-dialog-row input {
-  flex: none;
-  width: auto;
-  margin: 2px 0 0;
-  padding: 0;
+.step-import-dialog-card:hover:not(:has(input:checked)) {
+  background: #222;
 }
 
-.step-import-dialog-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+/* The fill alone marks the chosen card. It outlives the pointer, so hovering
+   the chosen card must not read as a step back toward the resting fill (the
+   hover rule above opts out of a checked card). */
+.step-import-dialog-card:has(input:checked) {
+  background: var(--selected-fill);
+}
+
+/* The radio is clipped rather than hidden: it keeps the native radiogroup and
+   the tab order, so the card can wear its focus ring on its behalf. */
+.step-import-dialog-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  opacity: 0;
+}
+
+.step-import-dialog-card:has(input:focus-visible) {
+  outline: 2px solid #4fc3f7;
+  outline-offset: -2px;
+}
+
+/* The generated glyphs are black strokes, so the card inverts them to the
+   grey the sidebar's feature icons wear. */
+.step-import-dialog-icon {
+  width: 28px;
+  height: 28px;
+  filter: invert(0.8);
 }
 
 .step-import-dialog-label {
@@ -36,4 +76,14 @@
 .step-import-dialog-hint {
   font-size: 12px;
   color: #888;
+  line-height: 1.4;
+}
+
+/* Phone widths: three columns would leave a word or two per line, so the cards
+   stack and keep their text readable. */
+@media (max-width: 600px) {
+  .step-import-dialog-modes {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr;
+  }
 }

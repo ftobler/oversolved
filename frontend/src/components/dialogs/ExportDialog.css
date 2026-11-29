@@ -103,11 +103,9 @@
   opacity: 0.55;
 }
 
-/* `.dialog-component input` stretches every field to full width, which would
-   blow up the inline radios. */
+/* The shell no longer stretches radios, so only the inline spacing and the
+   accent colour stay here. */
 .export-dialog-choice input {
-  width: auto;
-  padding: 0;
   margin: 0;
   accent-color: #4fc3f7;
 }

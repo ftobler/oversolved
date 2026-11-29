@@ -8,6 +8,14 @@ import StepImportDialog from '@/components/dialogs/StepImportDialog'
 
 const importButton = () => screen.getByRole('button', { name: 'Import' })
 
+function cardLabels(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('.step-import-dialog-label')].map(label => label.textContent)
+}
+
+function cardOf(label: string): HTMLElement {
+  return screen.getByLabelText(label).closest('.step-import-dialog-card') as HTMLElement
+}
+
 async function confirm() {
   await act(async () => { fireEvent.click(importButton()) })
 }
@@ -22,7 +30,9 @@ describe('StepImportDialog', () => {
 
   it('offers all three modes and defaults to one part', async () => {
     const onImport = vi.fn()
-    render(<StepImportDialog isOpen fileName="bracket.step" onImport={onImport} onCancel={vi.fn()} />)
+    const { container } = render(
+      <StepImportDialog isOpen fileName="bracket.step" onImport={onImport} onCancel={vi.fn()} />,
+    )
 
     expect(screen.getByLabelText('One part')).toBeChecked()
     expect(screen.getByLabelText('Assembly with one part')).not.toBeChecked()
@@ -31,6 +41,33 @@ describe('StepImportDialog', () => {
 
     await confirm()
     expect(onImport).toHaveBeenCalledWith('part')
+
+    // The cards read left to right in the documented order, each with its own
+    // glyph, so the row is the list the plan describes rather than any order.
+    expect(cardLabels(container)).toEqual([
+      'One part',
+      'Assembly with one part',
+      'Assembly, a part per solid',
+    ])
+    expect(container.querySelectorAll('.step-import-dialog-icon')).toHaveLength(3)
+  })
+
+  it('checks the card the user clicks, not only its radio dot', () => {
+    render(<StepImportDialog isOpen fileName="bracket.step" onImport={vi.fn()} onCancel={vi.fn()} />)
+
+    fireEvent.click(cardOf('Assembly with one part'))
+
+    expect(screen.getByLabelText('Assembly with one part')).toBeChecked()
+    expect(screen.getByLabelText('One part')).not.toBeChecked()
+  })
+
+  it('imports with that card on a double-click, skipping the confirm button', () => {
+    const onImport = vi.fn()
+    render(<StepImportDialog isOpen fileName="bracket.step" onImport={onImport} onCancel={vi.fn()} />)
+
+    fireEvent.doubleClick(cardOf('Assembly, a part per solid'))
+
+    expect(onImport).toHaveBeenCalledWith('assembly_split')
   })
 
   it('reports the picked assembly mode', async () => {
@@ -44,13 +81,14 @@ describe('StepImportDialog', () => {
 
   it('hides B1 in the assembly editor, where the assembly already exists', async () => {
     const onImport = vi.fn()
-    render(
+    const { container } = render(
       <StepImportDialog isOpen fileName="bracket.step" variant="assembly" onImport={onImport} onCancel={vi.fn()} />,
     )
 
     expect(screen.getByLabelText('Add as one part')).toBeChecked()
     expect(screen.getByLabelText('Add a part per solid')).toBeInTheDocument()
     expect(screen.queryByLabelText('Assembly with one part')).toBeNull()
+    expect(cardLabels(container)).toEqual(['Add as one part', 'Add a part per solid'])
 
     await confirm()
     expect(onImport).toHaveBeenCalledWith('part')
