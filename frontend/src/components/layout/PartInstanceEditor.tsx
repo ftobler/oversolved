@@ -20,7 +20,7 @@
 import { useState } from 'react'
 import type { PartInstance, Transform3D } from '@/types/cad'
 import { rotationFromTransform, type EulerDeg } from '@/utils/assemblyMutations'
-import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
+import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 
 interface PartInstanceEditorProps {
   instance: PartInstance
@@ -46,13 +46,12 @@ interface PartInstanceEditorProps {
 
 type Axis = 'tx' | 'ty' | 'tz'
 const AXES: readonly Axis[] = ['tx', 'ty', 'tz']
-const AXIS_LABELS: Record<Axis, string> = { tx: 'X', ty: 'Y', tz: 'Z' }
+// Bare axis letters, one row each: the vector's caption already names the
+// group, and the extra R on rotation only ate width.
+const VECTOR_AXES = ['X', 'Y', 'Z'] as const
 
 type RotAxis = 'rx' | 'ry' | 'rz'
 const ROT_AXES: readonly RotAxis[] = ['rx', 'ry', 'rz']
-// Bare axis letters, like the position row: the "Rotation" label already names
-// the row, and the extra R only ate width the value boxes need.
-const ROT_LABELS: Record<RotAxis, string> = { rx: 'X', ry: 'Y', rz: 'Z' }
 
 /** Degrees are round-tripped through a quaternion, so 90 can come back 89.999...
  *  3 decimals is far below anything visible and keeps the boxes readable. */
@@ -174,40 +173,24 @@ export function PartInstanceEditor({
           onChange={e => onSetFixed(e.target.checked)}
         />
       </label>
-      <div className="feature-field-row">
-        <span className="feature-field-label">Pos.</span>
-        <div className="instance-triple">
-          {AXES.map(axis => (
-            <label key={axis} className="instance-axis">
-              <span>{AXIS_LABELS[axis]}</span>
-              <WheelNumberInput
-                ariaLabel={`Position ${AXIS_LABELS[axis]}`}
-                value={text[axis]}
-                quantity="length"
-                onChange={raw => commitAxis(axis, raw)}
-                onStep={n => commitAxis(axis, String(n))}
-              />
-            </label>
-          ))}
-        </div>
-      </div>
-      <div className="feature-field-row">
-        <span className="feature-field-label">Rot.</span>
-        <div className="instance-triple">
-          {ROT_AXES.map(axis => (
-            <label key={axis} className="instance-axis">
-              <span>{ROT_LABELS[axis]}</span>
-              <WheelNumberInput
-                ariaLabel={`Rotation ${ROT_LABELS[axis]}`}
-                value={rotText[axis]}
-                quantity="angle"
-                onChange={raw => commitRot(axis, raw)}
-                onStep={n => commitRot(axis, String(n))}
-              />
-            </label>
-          ))}
-        </div>
-      </div>
+      <VectorFieldRows
+        label="Position"
+        axes={VECTOR_AXES}
+        values={AXES.map(axis => text[axis])}
+        quantity="length"
+        ariaPrefix="Position"
+        onChange={(i, raw) => commitAxis(AXES[i], raw)}
+        onStep={(i, next) => commitAxis(AXES[i], String(next))}
+      />
+      <VectorFieldRows
+        label="Rotation"
+        axes={VECTOR_AXES}
+        values={ROT_AXES.map(axis => rotText[axis])}
+        quantity="angle"
+        ariaPrefix="Rotation"
+        onChange={(i, raw) => commitRot(ROT_AXES[i], raw)}
+        onStep={(i, next) => commitRot(ROT_AXES[i], String(next))}
+      />
     </div>
   )
 }

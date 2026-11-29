@@ -26,6 +26,7 @@ import {
   mateRefLabel, normalizeMateAngleDeg, type MateParam,
 } from '@/utils/mateKinds'
 import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
+import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 
 interface MateEditorProps {
   featureId: string
@@ -67,6 +68,7 @@ function numericValue(v: unknown): string {
 
 type Triple = readonly [string, string, string]
 const OFFSET_AXES = ['x', 'y', 'z'] as const
+const OFFSET_LABELS = ['X', 'Y', 'Z'] as const
 
 /**
  * The three boxes folded back into the document's shape. An empty box is an
@@ -131,7 +133,7 @@ export function MateEditor({
     numericValue(offsetVec?.x), numericValue(offsetVec?.y), numericValue(offsetVec?.z),
   ]
   // Same dirty-text discipline as the angle box and the instance editor's
-  // triples: the boxes hold the user's keystrokes, and follow the document only
+  // vectors: the boxes hold the user's keystrokes, and follow the document only
   // when the committed offset (or the mate itself) changes from elsewhere.
   const offsetKey = `${featureId}|${offsetValues.join('|')}`
   const [offsetText, setOffsetText] = useState<Triple>(offsetValues)
@@ -240,24 +242,16 @@ export function MateEditor({
       if (offsetTriple) {
         return (
           <div key={param} className="mate-param-offset">
-            <div className="feature-field-row mate-offset-row">
-              <span className="feature-field-label">{MATE_PARAM_LABELS.offset}</span>
-              <div className="instance-triple">
-                  {OFFSET_AXES.map((axis, i) => (
-                    <label key={axis} className="instance-axis">
-                      <span>{axis.toUpperCase()}</span>
-                      <WheelNumberInput
-                        ariaLabel={`Offset ${axis.toUpperCase()}`}
-                        value={offsetText[i]}
-                        placeholder="0"
-                        quantity="length"
-                        onChange={raw => commitOffsetAxis(i, raw)}
-                        onStep={n => commitOffsetAxis(i, String(n))}
-                      />
-                    </label>
-                  ))}
-              </div>
-            </div>
+            <VectorFieldRows
+              label={MATE_PARAM_LABELS.offset}
+              axes={OFFSET_LABELS}
+              values={offsetText}
+              quantity="length"
+              ariaPrefix={MATE_PARAM_LABELS.offset}
+              placeholder="0"
+              onChange={commitOffsetAxis}
+              onStep={(i, next) => commitOffsetAxis(i, String(next))}
+            />
             {/* A vector authored on a kind that reduces it to one distance: the
                 boxes stay editable so the data can be fixed or cleared, but the
                 row must not pretend the other two components do anything. */}

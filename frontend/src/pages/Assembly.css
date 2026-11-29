@@ -148,13 +148,6 @@
   line-height: 1.3;
 }
 
-/* The offset triple borrows the instance editor's axis boxes, so it needs that
-   row's narrower label column too: at the shared 80px the three boxes are left
-   with a digit each. */
-.mate-offset-row .feature-field-label {
-  width: 46px;
-}
-
 /* One button, parked at the right edge under the value box it steps. */
 .mate-angle-buttons {
   display: flex;
@@ -174,44 +167,6 @@
 .mate-angle-buttons button:hover {
   border-color: #b83b88;
   color: #e060b0;
-}
-
-/* Part instance editor: the position and rotation triples share one label cell,
-   so each box keeps a small axis caption of its own. Grey, not pink: the pink is
-   reserved for focus and for the editing header above. */
-.instance-triple {
-  display: flex;
-  flex: 1;
-  gap: 4px;
-  min-width: 0;
-}
-
-.instance-axis {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-  color: #777;
-  font-size: 11px;
-}
-
-.instance-axis input {
-  min-width: 0;
-  /* Three boxes to a row: spend the width on digits. The right padding is the
-     unit slot (Part.css), which these boxes keep. */
-  padding-left: 4px;
-}
-
-/* The tighter unit slot the instance and mate triples get: three boxes on one
-   row cannot each afford a dialog field's slot. */
-.instance-axis .field-unit-box {
-  --field-unit-slot: 22px;
-}
-
-.instance-axis .field-unit-box > .field-unit {
-  right: 4px;
-  font-size: 9px;
 }
 
 /* The missing-part repair notice sits under its picker and reads as the
@@ -246,20 +201,6 @@
    the room it needs to spell itself out. */
 .instance-editor .instance-label--wide {
   width: auto;
-}
-
-/* Six boxes share the row, so the native number spinners cost more width than
-   they are worth: with them the value is clipped to a digit or two. Scroll and
-   arrow keys still step the value. */
-.instance-axis input[type='number'] {
-  -moz-appearance: textfield;
-  appearance: textfield;
-}
-
-.instance-axis input[type='number']::-webkit-outer-spin-button,
-.instance-axis input[type='number']::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
 }
 
 /* The assembly root row: the whole-solve verdict, above the part rows. An

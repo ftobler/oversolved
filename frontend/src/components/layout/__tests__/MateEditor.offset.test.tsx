@@ -47,6 +47,19 @@ describe('MateEditor offset vector', () => {
     for (const axis of ['X', 'Y', 'Z'] as const) expect(box(axis)).toBeTruthy()
   })
 
+  it('stacks the offset axes one row each, like the instance editor', () => {
+    // Shared vector rows, no mate-specific variant: the same three-row shape
+    // that gives every box the full width and the standard unit slot.
+    const { container } = renderEditor(mate())
+    expect(container.querySelector('.instance-triple')).toBeNull()
+    expect(container.querySelector('.mate-offset-row')).toBeNull()
+    const group = container.querySelector('.vector-field-rows')
+    expect(group).not.toBeNull()
+    const labels = [...group!.querySelectorAll('.feature-field-label')].map(label => label.textContent)
+    expect(labels).toEqual(['X', 'Y', 'Z'])
+    expect(screen.getByText('Offset')).toBeTruthy()
+  })
+
   it('renders an authored vector rather than a blank box', () => {
     // The bug itself: `numericValue` returned '' for the object form, so a mate
     // holding a real offset looked unset.
