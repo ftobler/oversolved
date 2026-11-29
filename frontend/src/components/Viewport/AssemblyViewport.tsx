@@ -65,6 +65,7 @@ import { captureThumbnail } from '@/components/Viewport/captureThumbnail'
 import { createAssemblyPointerAdapter, gestureAllowsSelect, missClearPlan, missClearsSelection } from '@/picking/assemblyPointer'
 import type { PointerRef } from '@/utils/assemblyGesture'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
+import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { GIZMO_PIXELS, parseGizmoHandleKey } from '@/utils/gizmoPickGeometry'
 import { isManipulable } from '@/utils/partManipulation'
 import { offsetPickParts } from '@/utils/assemblyPick'
@@ -654,6 +655,16 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (!handle) return
     const ray = rayFromEvent(e)
     if (!ray) return
+    // The ring's swing is measured against the projected centre: a world plane
+    // seen at a shallow angle carries a pixel of cursor motion many world units,
+    // which is what made the snap race near the pivot. Only the ring branch
+    // reads it; no sample means no screen law, and the drag falls back to the
+    // plane.
+    const gl = glRef.current
+    const camera = cameraRef.current
+    const screen = handle.kind === 'rotate' && camera && gl
+      ? ringScreenSample(camera, gl.domElement, e.clientX, e.clientY) ?? undefined
+      : undefined
     // The registered handles carry the part-local axis and its `u` companion;
     // the ray math works in world space, so lift both through the pose the
     // triad is drawn in. The axis NAME stays local, because that is what the
@@ -661,7 +672,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     const axis = rotateVector(triad.orientation, handle.axis)
     const reference = rotateVector(triad.orientation, handle.reference)
     if (adapter.onGizmoPointerDown(
-      selectedPartHandle, handle.kind, handle.name, axis, reference, triad.origin, ray, pointerOf(e),
+      selectedPartHandle, handle.kind, handle.name, axis, reference, triad.origin, ray, pointerOf(e), screen,
     )) {
       pointerClaims.claim(e.pointerId)
       clearHover()  // the gizmo moves the part too; same stale-anchor trail
@@ -725,7 +736,13 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // is aiming at the same circle. GizmoPickLayer quantizes the same product,
     // but only because re-registering the ID buffer is expensive; this is free.
     const camera = cameraRef.current
-    adapter.onPointerMove(ray, camera ? GIZMO_PIXELS * p2w(camera) : undefined)
+    const gl = glRef.current
+    // Only a ring drag measures in screen space; the other gestures keep the
+    // ray math and pay no projection.
+    const screen = useAssemblyStore.getState().gizmoDrag?.kind === 'ring' && camera && gl
+      ? ringScreenSample(camera, gl.domElement, e.clientX, e.clientY) ?? undefined
+      : undefined
+    adapter.onPointerMove(ray, camera ? GIZMO_PIXELS * p2w(camera) : undefined, screen)
   }, [adapter, rayFromEvent, scheduleHover])
 
   // The cursor left the pane, so nothing is under it. Gizmos drawn from the last

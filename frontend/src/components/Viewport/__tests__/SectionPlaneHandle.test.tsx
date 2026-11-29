@@ -159,6 +159,17 @@ function screenAt(y: number, z: number): [number, number] {
   return [400 - z, 300 - y]
 }
 
+// The canvas's own pixel frame for an arbitrary camera: what the ring's
+// screen-space sample projects with.
+function screenOf(camera: THREE.Camera, point: [number, number, number]): [number, number] {
+  const v = new THREE.Vector3(...point).project(camera)
+  return [((v.x + 1) / 2) * 800, ((1 - v.y) / 2) * 600]
+}
+
+function pixelDistance(a: [number, number], b: [number, number]): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1])
+}
+
 beforeEach(() => {
   seams.registrations = []
   seams.callbacks = new Map()
@@ -293,6 +304,41 @@ describe('SectionPlaneHandle', () => {
     expect(useSketchEditorStore.getState().isPointerDown).toBe(false)
     expect(onMutation).not.toHaveBeenCalled()
     expect(usePartEditorStore.getState().doc).toBe(before.doc)
+  })
+
+  it('turns the pitch ring by the cursor angle at a shallow view angle too', () => {
+    // The section's rings ride the triad's screen-space law. This camera puts
+    // the pitch ring nearly edge-on, where the old ray-plane bearing turned a
+    // pixel of cursor into many world units; a 45 degree sweep of the cursor
+    // must still be a 45 degree tilt.
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, -1000, 1000)
+    camera.position.set(10, 20, 100)
+    camera.up.set(0, 1, 0)
+    camera.lookAt(0, 0, 0)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld(true)
+    seams.camera = camera
+    useSectionStore.setState({ enabled: true })
+    render(<SectionPlaneHandle />)
+
+    const center = screenOf(camera, [0, 0, 0])
+    const points = registration(SECTION_PITCH_RING_KEY)!.points as [number, number, number][]
+    const grab = points
+      .map(p => screenOf(camera, p))
+      .reduce((best, p) => (pixelDistance(center, p) > pixelDistance(center, best) ? p : best))
+    const radius = pixelDistance(center, grab)
+    const bearing = Math.atan2(center[1] - grab[1], grab[0] - center[0])
+    const moved = [
+      center[0] + radius * Math.cos(bearing + 45 * DEG),
+      center[1] - radius * Math.sin(bearing + 45 * DEG),
+    ] as [number, number]
+
+    act(() => { seams.callbacks.get(SECTION_PITCH_RING_KEY)!.onPointerDown(grab[0], grab[1]) })
+    pointerMove(moved[0], moved[1])
+
+    expect(useSectionStore.getState().tilt.pitch).toBeCloseTo(45 * DEG, 9)
+    expect(useSectionStore.getState().tilt.yaw).toBe(0)
+    act(() => { window.dispatchEvent(new MouseEvent('pointerup')) })
   })
 
   it('Escape mid-drag puts the ring back where the press found it', () => {

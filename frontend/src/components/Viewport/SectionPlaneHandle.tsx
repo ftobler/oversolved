@@ -24,6 +24,7 @@ import GizmoRing from '@/components/Viewport/GizmoRing'
 import SectionOutline from '@/components/Viewport/SectionOutline'
 import AngleDial from '@/components/Viewport/assembly/AngleDial'
 import { useAxisDrag } from '@/components/Viewport/useAxisDrag'
+import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { beginRingDrag, moveRingDrag, type RingDragState } from '@/utils/ringDrag'
 import { GIZMO_PIXELS, RING_RADIUS, type GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 import { TRIAD_COLOR, TRIAD_COLOR_HOVER } from '@/utils/core/gizmoColors'
@@ -121,7 +122,7 @@ function buildOutlineGeometry(halfU: number, halfV: number): THREE.BufferGeometr
 
 /** The arrow, the plane outline and the two tilt rings of the live section. */
 export default function SectionPlaneHandle() {
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
   const { active, frame, offset, tilt } = useSectionClip()
   const parts = usePartEditorStore(s => s.parts)
   const features = usePartEditorStore(s => s.features)
@@ -245,7 +246,11 @@ export default function SectionPlaneHandle() {
     ) => (clientX: number, clientY: number) => {
       const ray = rayFrom(clientX, clientY)
       if (!ray) return
-      const drag = beginRingDrag(ray, center, ringAxis, reference)
+      // The swing is measured against the ring's projected centre, so the
+      // section's rings turn at the same rate the user's cursor does whatever
+      // angle the plane is seen from.
+      const screen = ringScreenSample(camera, gl.domElement, clientX, clientY) ?? undefined
+      const drag = beginRingDrag(ray, center, ringAxis, reference, screen)
       if (!drag) return
       // The camera yields through the press claim (viewport/pointerClaim), not
       // through this store flag: the dispatcher claims the pointer on the
@@ -273,7 +278,7 @@ export default function SectionPlaneHandle() {
       unregisterPitch()
       unregisterYaw()
     }
-  }, [active, frame, tilted, planePoint, capturing, rayFrom])
+  }, [active, frame, tilted, planePoint, capturing, rayFrom, camera, gl])
 
   // Grab: the dispatcher has already resolved the arrow's pixels in the ID
   // buffer. This records a pending drag; the move listener activates past the
@@ -315,7 +320,8 @@ export default function SectionPlaneHandle() {
       if (!ray) return
       // The gate is the drawn ring's own radius, so the pick chain above and
       // the snap boundary are the same circle.
-      const moved = moveRingDrag(ring.drag, ray, GIZMO_PIXELS * pxToWorld)
+      const screen = ringScreenSample(camera, gl.domElement, e.clientX, e.clientY) ?? undefined
+      const moved = moveRingDrag(ring.drag, ray, GIZMO_PIXELS * pxToWorld, screen)
       if (!moved) return
       const applied = applySectionTiltSwing(ring.startTilt, ring.axis, moved.swing)
       // Viewer state only: no Mutation, no solve request. Undo re-solves nothing

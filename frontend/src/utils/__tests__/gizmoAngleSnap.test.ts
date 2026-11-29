@@ -4,6 +4,9 @@ import { describe, it, expect } from 'vitest'
 import {
   SNAP_STEP_DEG,
   SNAP_TOLERANCE_DEG,
+  SNAP_RELEASE_DEG,
+  ARM_ENTER_FRACTION,
+  ARM_RELEASE_FRACTION,
   snapArmedAtRadius,
   snapSwing,
   datumAngle,
@@ -53,6 +56,22 @@ describe('snapSwing', () => {
     expect(r.snapped).toBe(false)
   })
 
+  it('holds a snapped swing past the entry band, out to the release band', () => {
+    // The entry band is 4 degrees around the tick; once on it, the cursor may
+    // wander to 6 before the drag lets go, and a still cursor at the edge cannot
+    // flip back and forth.
+    const atEntryEdge = deg(SNAP_STEP_DEG - SNAP_TOLERANCE_DEG)
+    expect(snapSwing(atEntryEdge, true, true).snapped).toBe(true)
+    expect(snapSwing(deg(SNAP_STEP_DEG + SNAP_RELEASE_DEG), true, true).snapped).toBe(true)
+    expect(snapSwing(deg(SNAP_STEP_DEG + SNAP_RELEASE_DEG + 0.01), true, true).snapped).toBe(false)
+  })
+
+  it('does not widen the band for a swing that was free last sample', () => {
+    // 20 is outside the 4 degree entry band but inside the 6 degree release one.
+    expect(snapSwing(deg(SNAP_STEP_DEG + 5), true, false).snapped).toBe(false)
+    expect(snapSwing(deg(SNAP_STEP_DEG + 5), true, true).snapped).toBe(true)
+  })
+
   it('snaps a zero swing, so a nudge that goes nowhere authors nothing', () => {
     const r = snapSwing(0)
     expect(r.snapped).toBe(true)
@@ -95,30 +114,42 @@ describe('snapSwing', () => {
 })
 
 describe('snapArmedAtRadius', () => {
+  const RING = 1  // one drawn unit; the caller passes sample and ring in the same units
+
   it('arms a sample inside the ring and disarms one outside it', () => {
-    expect(snapArmedAtRadius(RING_RADIUS * 0.5, 1)).toBe(true)
-    expect(snapArmedAtRadius(RING_RADIUS * 1.5, 1)).toBe(false)
+    expect(snapArmedAtRadius(RING * 0.5, RING)).toBe(true)
+    expect(snapArmedAtRadius(RING * 1.5, RING)).toBe(false)
   })
 
   it('arms the hub, so a cursor dragged toward the centre never loses the ticks', () => {
-    expect(snapArmedAtRadius(0, 1)).toBe(true)
+    expect(snapArmedAtRadius(0, RING)).toBe(true)
   })
 
-  it('counts the ring itself as armed, so the boundary belongs to the snapping side', () => {
-    // The grab lands on the ring by construction, and a drag that opened while
-    // disarmed would read as broken snapping rather than as deliberate freedom.
-    expect(snapArmedAtRadius(RING_RADIUS, 1)).toBe(true)
+  it('opens only inside the ring when it starts disarmed, and holds on to the rim once armed', () => {
+    // The grab lands on the ring, so the gate opens armed; from there the rim
+    // belongs to the snapping side and only pulling clear disarms it.
+    expect(snapArmedAtRadius(RING, RING, true)).toBe(true)
+    expect(snapArmedAtRadius(RING, RING)).toBe(false)
+    expect(snapArmedAtRadius(RING * ARM_ENTER_FRACTION, RING)).toBe(true)
+    expect(snapArmedAtRadius(RING * (ARM_ENTER_FRACTION + 0.01), RING)).toBe(false)
   })
 
-  it('scales the threshold with the gizmo, so it follows the drawn circle', () => {
+  it('gives an armed sample a dead band before it disarms', () => {
+    expect(snapArmedAtRadius(RING * ARM_RELEASE_FRACTION, RING, true)).toBe(true)
+    expect(snapArmedAtRadius(RING * (ARM_RELEASE_FRACTION + 0.01), RING, true)).toBe(false)
+    // Inside the release edge it stays armed however long the cursor sits there.
+    expect(snapArmedAtRadius(RING * 0.99, RING, true)).toBe(true)
+  })
+
+  it('the caller scales the ring radius, so the same sample follows the drawn circle', () => {
     // The triad is screen-scaled: zooming IN raises camera.zoom, which shrinks
     // p2w and with it the ring's world radius, so one and the same world sample
     // falls outside the circle it was inside of a moment earlier.
     const scaleAt = (zoom: number) => GIZMO_PIXELS / zoom  // p2w is 1 / zoom for the ortho camera
     const sample = RING_RADIUS * GIZMO_PIXELS / 4  // exactly the rim at zoom 4
 
-    expect(snapArmedAtRadius(sample, scaleAt(2))).toBe(true)  // zoomed out: ring is wider
-    expect(snapArmedAtRadius(sample, scaleAt(8))).toBe(false)  // zoomed in: ring has shrunk past it
+    expect(snapArmedAtRadius(sample, RING_RADIUS * scaleAt(2))).toBe(true)  // zoomed out: ring is wider
+    expect(snapArmedAtRadius(sample, RING_RADIUS * scaleAt(8))).toBe(false)  // zoomed in: ring has shrunk past it
   })
 })
 
