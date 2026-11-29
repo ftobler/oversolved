@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import { acquireModalEscape } from '@/utils/core/modalEscape'
+import '@/components/dialogs/Dialog.css'
 
 interface DialogProps {
   isOpen: boolean

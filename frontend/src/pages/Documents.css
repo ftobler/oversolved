@@ -344,23 +344,6 @@
   min-width: 100px;
 }
 
-.dialog-component input {
-  padding: 8px 10px;
-  background: #111;
-  border: 1px solid #333;
-  border-radius: 4px;
-  color: #ccc;
-  font-size: 14px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.dialog-component input:focus {
-  outline: none;
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.2);
-}
-
 .dialog-checkbox {
   display: flex;
   align-items: center;

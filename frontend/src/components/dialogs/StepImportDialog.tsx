@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import Dialog from '@/components/dialogs/Dialog'
 import type { StepImportMode } from '@/workspace/stepImportMode'
+import featurePartIcon from '@/assets/icons/feature-part.svg'
+import importAssemblyIcon from '@/assets/icons/import-assembly.svg'
+import importAssemblyPartsIcon from '@/assets/icons/import-assembly-parts.svg'
 import '@/components/dialogs/StepImportDialog.css'
 
 // Which STEP import the user asked for. Presentational only: the chosen mode is
@@ -20,27 +23,31 @@ export interface StepImportDialogProps {
   onCancel: () => void
 }
 
-interface ModeRow {
+interface ModeCard {
   mode: StepImportMode
   label: string
   hint: string
+  // The bare part cube, or a part (or parts) sitting in the assembly holder.
+  icon: string
 }
 
-// The solid count is only known after the parse, so all rows show for a STEP
+// The solid count is only known after the parse, so all cards show for a STEP
 // that holds one solid; B2 on such a file produces the B1 result and says
 // nothing extra.
-function modeRows(variant: StepImportDialogVariant): ModeRow[] {
+function modeCards(variant: StepImportDialogVariant): ModeCard[] {
   if (variant === 'assembly') {
     return [
       {
         mode: 'part',
         label: 'Add as one part',
         hint: 'One part document holding one body per solid in the file.',
+        icon: importAssemblyIcon,
       },
       {
         mode: 'assembly_split',
         label: 'Add a part per solid',
         hint: 'A separate part document per solid, all added to this assembly.',
+        icon: importAssemblyPartsIcon,
       },
     ]
   }
@@ -49,16 +56,19 @@ function modeRows(variant: StepImportDialogVariant): ModeRow[] {
       mode: 'part',
       label: 'One part',
       hint: 'One part document holding one body per solid in the file.',
+      icon: featurePartIcon,
     },
     {
       mode: 'assembly_one_part',
       label: 'Assembly with one part',
       hint: 'A new assembly holding one part document for the whole file.',
+      icon: importAssemblyIcon,
     },
     {
       mode: 'assembly_split',
       label: 'Assembly, a part per solid',
       hint: 'A new assembly with a separate part document per solid in the file.',
+      icon: importAssemblyPartsIcon,
     },
   ]
 }
@@ -81,7 +91,7 @@ export default function StepImportDialog({
     if (isOpen) setMode('part')
   }
 
-  const rows = modeRows(variant)
+  const cards = modeCards(variant)
 
   return (
     <Dialog
@@ -91,21 +101,30 @@ export default function StepImportDialog({
       onClose={onCancel}
       onConfirm={() => onImport(mode)}
       confirmLabel="Import"
+      className="step-import-dialog"
     >
       <div className="step-import-dialog-modes" role="radiogroup" aria-label="STEP import mode">
-        {rows.map(row => (
-          <label className="step-import-dialog-row" key={row.mode}>
+        {cards.map(card => (
+          // The label is the card: the radio stays a native one (arrow keys, one
+          // tab stop) but is not drawn, and its aria-label is the card's name so
+          // the hint never joins the announcement. A double-click skips the
+          // confirm button, the part picker's insert habit.
+          <label
+            className="step-import-dialog-card"
+            key={card.mode}
+            onDoubleClick={() => onImport(card.mode)}
+          >
             <input
               type="radio"
+              className="step-import-dialog-input"
               name="step-import-mode"
-              aria-label={row.label}
-              checked={mode === row.mode}
-              onChange={() => setMode(row.mode)}
+              aria-label={card.label}
+              checked={mode === card.mode}
+              onChange={() => setMode(card.mode)}
             />
-            <span className="step-import-dialog-text">
-              <span className="step-import-dialog-label">{row.label}</span>
-              <span className="step-import-dialog-hint">{row.hint}</span>
-            </span>
+            <img className="step-import-dialog-icon" src={card.icon} alt="" aria-hidden="true" />
+            <span className="step-import-dialog-label">{card.label}</span>
+            <span className="step-import-dialog-hint">{card.hint}</span>
           </label>
         ))}
       </div>
