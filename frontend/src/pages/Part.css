@@ -1584,6 +1584,7 @@
   gap: 3px;
   font-size: 12px;
   color: #bbb;
+  text-align: left;
   overflow-y: auto;
   overflow-x: hidden;
   flex-wrap: nowrap;

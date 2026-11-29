@@ -75,14 +75,15 @@
 }
 
 /* The reference chip carries .feature-pick-chip, so the box, the hover, the
-   armed-orange and the pink pill inside all come from Part.css. A mate ref
-   cannot reuse PickChip itself -- that component drives sketchEditorStore's
+   armed-orange, the pink pill and the 12px text all come from Part.css. A mate
+   ref cannot reuse PickChip itself -- that component drives sketchEditorStore's
    selection and resolves labels through queryLabel, neither of which the
    assembly has -- so only what the part chip cannot express is set here: the
-   two sibling buttons, and `stale`. */
+   two sibling buttons, and `stale`. This sheet resets button chrome only: it
+   must never set a font size, or the 12px from Part.css is lost. `text-align` is
+   part of that chrome: buttons carry a UA-centred value, so the shell's left
+   alignment cannot reach them. */
 .mate-ref-chip {
-  font: inherit;
-  text-align: left;
   width: 100%;
 }
 
@@ -92,7 +93,6 @@
   border: none;
   color: inherit;
   font-family: inherit;
-  font-size: inherit;
   text-align: left;
   cursor: pointer;
   padding: 0;
