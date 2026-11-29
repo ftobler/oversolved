@@ -2,16 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import '@/components/dialogs/RightClickMenu.css'
 import { acquireModalEscape } from '@/utils/core/modalEscape'
 import { clampMenuPosition } from '@/components/dialogs/menuPosition'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
 
-export interface ContextMenuItem {
-  label: string
-  onClick: () => void
-  icon?: string
-  className?: string
-  // An unusable command keeps its slot and greys out instead of disappearing,
-  // so the menu's shape never changes under the pointer.
-  disabled?: boolean
-}
+// Re-exported so the pages and the pure builders keep one import for the item
+// shape, while the shape itself sits below the component layer.
+export type { ContextMenuItem }
 
 interface RightClickMenuProps {
   items: ContextMenuItem[]

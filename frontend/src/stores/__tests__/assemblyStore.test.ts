@@ -360,4 +360,34 @@ describe('assemblyStore', () => {
       expect(getState().hoveredEntity).toBeNull()
     })
   })
+
+  // The viewport's menu lives here so the page can draw it without threading
+  // state through the viewport. It stores the SUBJECT, not the items, so an item
+  // label behind an open menu is re-resolved on render.
+  describe('context menu slice', () => {
+    it('opens on a position and subject, and closes', () => {
+      const { getState } = useAssemblyStore
+      getState().openContextMenu([40, 60], { kind: 'part', handle: 'P' })
+      expect(getState().contextMenu).toEqual({
+        position: [40, 60],
+        subject: { kind: 'part', handle: 'P' },
+      })
+      getState().closeContextMenu()
+      expect(getState().contextMenu).toBeNull()
+    })
+
+    it('is store-owned, so a snapshot landing behind it does not close it', () => {
+      const { getState } = useAssemblyStore
+      getState().openContextMenu([1, 2], { kind: 'part', handle: 'P' })
+      getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: { kind: 'assembly', features: [] } })
+      expect(getState().contextMenu?.subject).toEqual({ kind: 'part', handle: 'P' })
+    })
+
+    it('is cleared by the transient reset that a document swap runs', () => {
+      const { getState } = useAssemblyStore
+      getState().openContextMenu([1, 2], { kind: 'part', handle: 'P' })
+      getState().resetTransientAssemblyState()
+      expect(getState().contextMenu).toBeNull()
+    })
+  })
 })
