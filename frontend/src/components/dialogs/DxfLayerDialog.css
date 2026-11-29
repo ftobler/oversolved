@@ -18,12 +18,10 @@
   cursor: pointer;
 }
 
-/* The shell stretches and pads every input; a checkbox keeps its own size. */
+/* The shell no longer stretches checkboxes, so only the inline sizing stays. */
 .dxf-layer-dialog-row input {
   flex: none;
-  width: auto;
   margin: 0;
-  padding: 0;
 }
 
 .dxf-layer-dialog-name {

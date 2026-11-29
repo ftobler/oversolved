@@ -18,6 +18,7 @@ import { captureMateFlipPatch } from '@/utils/mateCapture'
 import { snapPoseForMate, type MateMover } from '@/utils/mateSnap'
 import { isMateRefEmpty } from '@/utils/mateKinds'
 import { ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
+import type { AssemblyMenuSubject } from '@/utils/assemblyContextMenu'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
 import type { GizmoDragState } from '@/types/drag'
 import {
@@ -61,6 +62,16 @@ import {
  *  below are the session History's read mirror (stores/assemblyHistory.ts). */
 export type AssemblyUndoEntry = HistoryEntry<AssemblyDoc>
 
+/**
+ * One open context menu: where it was opened and what it names. The subject,
+ * not a prebuilt item list, so the page re-resolves the items on render and a
+ * Fix or Hide toggled elsewhere cannot leave a stale label behind.
+ */
+export interface AssemblyContextMenu {
+  position: [number, number]
+  subject: AssemblyMenuSubject
+}
+
 export interface AssemblyEditorData {
   doc: AssemblyDoc | null
   instances: PartInstance[]
@@ -101,6 +112,10 @@ export interface AssemblyEditorData {
   // The tree subject: the one selected part handle or mate id, as a union so
   // "both a part and a mate are selected" is unrepresentable.
   subject: AssemblySubject | null
+  // The context menu opened from the viewport. The tree keeps its own menu
+  // state (it stays presentational and standalone-testable); this slice is only
+  // for the surface the page owns. Transient UI state, not a document write.
+  contextMenu: AssemblyContextMenu | null
   // Which subject (if any) has its inline editor open. One tagged value instead
   // of two independent ids, so "a mate and an instance at once" is impossible.
   editingSubject: EditingSubject
@@ -194,6 +209,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     pickGeometry: [],
     pickGeometryPose: {},
     subject: null,
+    contextMenu: null,
     editingSubject: { kind: 'none' },
     activeMateField: null,
     mateFieldDirty: false,
@@ -274,7 +290,7 @@ export function sameInstances(a: readonly PartInstance[], b: readonly PartInstan
 // would survive anyway, but naming them here keeps setSnapshot's
 // "React-mirrored state only" contract intact.
 const STORE_OWNED_FIELDS = [
-  'subject', 'manipulation', 'gizmoDrag', 'settlingOffsets',
+  'subject', 'contextMenu', 'manipulation', 'gizmoDrag', 'settlingOffsets',
   'pickGeometryPose',
   'activeMateField', 'mateFieldDirty',
   'editingSubject',
@@ -341,6 +357,9 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // drops any mate subject, so the two can never both be set. `leafPath` narrows
   // the subject to one child leaf of a rigid sub-assembly.
   selectPart: (handle: string | null, leafPath?: string) => void
+  // Open the viewport's context menu on one subject, or close the open one.
+  openContextMenu: (position: [number, number], subject: AssemblyMenuSubject) => void
+  closeContextMenu: () => void
   // Toggle one child leaf row's view-only eye; the key is the full handle path.
   setLeafVisible: (key: string, visible: boolean) => void
   // Set the tree subject to one mate id, or clear it. Closing or deleting a mate
@@ -529,6 +548,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       ? null
       : { kind: 'part', handle, ...(leafPath !== undefined && leafPath !== '' && { leafPath }) },
   }),
+
+  openContextMenu: (position, subject) => set({ contextMenu: { position, subject } }),
+  closeContextMenu: () => set(prev => (prev.contextMenu === null ? prev : { contextMenu: null })),
 
   setLeafVisible: (key, visible) => set(prev => {
     const next = new Set(prev.hiddenLeafPaths)

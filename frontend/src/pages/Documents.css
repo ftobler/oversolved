@@ -147,7 +147,7 @@
   padding: 8px 32px 8px 36px;
   background: #111;
   border: 1px solid #333;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   color: #ccc;
   font-size: 14px;
 }
@@ -342,23 +342,6 @@
    shrink to a stub next to a long one. Shape and colour come from `.btn`. */
 .dialog-component-buttons .btn {
   min-width: 100px;
-}
-
-.dialog-component input {
-  padding: 8px 10px;
-  background: #111;
-  border: 1px solid #333;
-  border-radius: 4px;
-  color: #ccc;
-  font-size: 14px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.dialog-component input:focus {
-  outline: none;
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.2);
 }
 
 .dialog-checkbox {

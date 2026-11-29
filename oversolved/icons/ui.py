@@ -2,7 +2,7 @@ import math
 
 from icon_cairo import icon, px, stroke
 
-from .helpers import _arrowhead, _draw_arrow, _draw_x
+from .helpers import _arrowhead, _draw_arrow, _draw_iso_cube, _draw_x
 
 
 @icon("frontend/src/assets/icons/viewport-reset.svg")
@@ -193,6 +193,31 @@ def icon_upload(ctx):
 def icon_download(ctx):
     """Icon for Download: downward arrow from a bracket (flipped upload)."""
     icon_upload(ctx)
+
+
+@icon("frontend/src/assets/icons/import-assembly.svg")
+def import_assembly(ctx):
+    """Icon for importing a STEP as an assembly: one part sitting in a holder."""
+    _draw_iso_cube(ctx, 0.5, 0.37, 0.21)
+    # The holder is the assembly: a bracket under the part, the upload glyph's
+    # shape so a container reads as a container rather than as a second part.
+    ctx.move_to(0.2, 0.64)
+    ctx.line_to(0.2, 0.84)
+    ctx.line_to(0.8, 0.84)
+    ctx.line_to(0.8, 0.64)
+    stroke(ctx, 1.5)
+
+
+@icon("frontend/src/assets/icons/import-assembly-parts.svg")
+def import_assembly_parts(ctx):
+    """Icon for importing a STEP as a part per solid: several parts in a holder."""
+    for cx in (0.18, 0.5, 0.82):
+        _draw_iso_cube(ctx, cx, 0.37, 0.115)
+    ctx.move_to(0.14, 0.64)
+    ctx.line_to(0.14, 0.84)
+    ctx.line_to(0.86, 0.84)
+    ctx.line_to(0.86, 0.64)
+    stroke(ctx, 1.5)
 
 
 @icon("frontend/src/assets/icons/exit-sketch.svg")

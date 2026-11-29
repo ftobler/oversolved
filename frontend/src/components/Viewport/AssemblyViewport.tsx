@@ -71,6 +71,7 @@ import { isManipulable } from '@/utils/partManipulation'
 import { offsetPickParts } from '@/utils/assemblyPick'
 import { readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
+import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
 import { HoverScheduler } from '@/picking/HoverScheduler'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import type { Ray } from '@/utils/gizmoMath'
@@ -759,6 +760,28 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (!outcome.owned) return
     pointerClaims.release(e.pointerId)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    // A stationary right release opens the part menu under the cursor, the same
+    // items the tree's tridot shows. The verdict comes from the click tracker
+    // the adapter already keeps for the orbit a right press starts: Chrome on
+    // Linux fires `contextmenu` on the press itself, so the event cannot tell a
+    // menu click from an orbit. Every orbit ends here and the hit resolve is a
+    // GPU sync, so only the stationary release pays for it.
+    if (e.button === 2) {
+      const store = useAssemblyStore.getState()
+      if (!adapter.clickState.wasDrag) {
+        const subject = rightClickMenuSubject(adapter.clickState, resolveHitsAt(e), {
+          aiming: store.activeMateField !== null,
+          dragging: store.manipulation !== null,
+        })
+        if (subject) {
+          // The menu acts on the clicked part only, and the click selects it
+          // first so Hide/Fix/Delete visibly name the highlighted row.
+          store.selectPart(subject.handle)
+          store.openContextMenu([e.clientX, e.clientY], subject)
+        }
+      }
+      return
+    }
     // Selection mode: a left click that never became a drag toggles the top
     // entity under the cursor into the measurement set. Which gestures are still
     // a click is gestureAllowsSelect's call, not this handler's: a triad handle
