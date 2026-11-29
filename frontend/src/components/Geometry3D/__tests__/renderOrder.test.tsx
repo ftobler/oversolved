@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING, RENDER_ORDER_HIGHLIGHT, RENDER_ORDER_SKETCH_FILL } from '@/utils/core/partColors'
+import {
+  RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING, RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS,
+  RENDER_ORDER_HIGHLIGHT, RENDER_ORDER_ID_DEBUG, RENDER_ORDER_SECTION_CAP, RENDER_ORDER_SKETCH_FILL,
+} from '@/utils/core/partColors'
 import * as geomConstants from '@/components/Geometry3D/constants'
 import { entityRenderLayer, dimensionRenderLayer, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
 
@@ -25,11 +28,28 @@ describe('render order constants', () => {
     expect(RENDER_ORDER_HIGHLIGHT).toBeGreaterThan(RENDER_ORDER_DEFAULT)
   })
 
+  it('bands every overlay that draws through a body above the bodies', () => {
+    // The section cap fills between the bodies and the highlights; a manipulator
+    // draws over the highlight it sits inside; its held-handle emphasis, the
+    // angle dial, sits one above; the ID debug pass stays above everything.
+    // A tie inside a band falls back to material.id, which is creation order,
+    // not stated order, so every band has to be distinct.
+    expect(RENDER_ORDER_SECTION_CAP).toBeGreaterThan(RENDER_ORDER_DEFAULT)
+    expect(RENDER_ORDER_SECTION_CAP).toBeLessThan(RENDER_ORDER_HIGHLIGHT)
+    expect(RENDER_ORDER_GIZMO).toBeGreaterThan(RENDER_ORDER_HIGHLIGHT)
+    expect(RENDER_ORDER_GIZMO_EMPHASIS).toBeGreaterThan(RENDER_ORDER_GIZMO)
+    expect(RENDER_ORDER_ID_DEBUG).toBeGreaterThan(RENDER_ORDER_GIZMO_EMPHASIS)
+  })
+
   it('re-exports from Geometry3D constants', () => {
     expect(geomConstants.RENDER_ORDER_DEFAULT).toBe(0)
     expect(geomConstants.RENDER_ORDER_EDITING).toBe(10)
     expect(geomConstants.RENDER_ORDER_HIGHLIGHT).toBe(999)
     expect(geomConstants.RENDER_ORDER_SKETCH_FILL).toBe(-1)
+    expect(geomConstants.RENDER_ORDER_GIZMO).toBe(RENDER_ORDER_GIZMO)
+    expect(geomConstants.RENDER_ORDER_GIZMO_EMPHASIS).toBe(RENDER_ORDER_GIZMO_EMPHASIS)
+    expect(geomConstants.RENDER_ORDER_SECTION_CAP).toBe(RENDER_ORDER_SECTION_CAP)
+    expect(geomConstants.RENDER_ORDER_ID_DEBUG).toBe(RENDER_ORDER_ID_DEBUG)
   })
 })
 

@@ -13,15 +13,18 @@
 // Each body therefore owns a band of three consecutive orders, assigned by its
 // position in the render list (see sectionCapRenderOrders).
 import * as THREE from 'three'
+import { RENDER_ORDER_HIGHLIGHT, RENDER_ORDER_SECTION_CAP } from '@/utils/core/partColors'
 import { getSectionClipPlane, getSectionClipPlaneList } from '@/viewport/sectionClipping'
 
 // The first body's back-face order. The band width is three; a scene with more
 // than 282 bodies would cross RENDER_ORDER_HIGHLIGHT (999), which no real
 // document reaches. The cap draws after the bodies (order 0) and before the
 // highlights, so a hovered face is never buried by the fill.
-export const SECTION_CAP_BASE_ORDER = 150
+export const SECTION_CAP_BASE_ORDER = RENDER_ORDER_SECTION_CAP
 export const SECTION_CAP_BAND = 3
-export const SECTION_CAP_MAX_BAND = Math.floor((999 - SECTION_CAP_BASE_ORDER - SECTION_CAP_BAND) / SECTION_CAP_BAND)
+export const SECTION_CAP_MAX_BAND = Math.floor(
+  (RENDER_ORDER_HIGHLIGHT - SECTION_CAP_BASE_ORDER - SECTION_CAP_BAND) / SECTION_CAP_BAND,
+)
 
 /**
  * The back/front/fill orders for one body. Contiguous by construction, so the

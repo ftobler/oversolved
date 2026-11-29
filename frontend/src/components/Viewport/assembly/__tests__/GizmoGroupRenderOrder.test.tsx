@@ -13,6 +13,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 
 // drei's <Line> is a Line2 primitive and <Text> pulls in troika; neither
 // survives jsdom, and neither is what is under test. Recording the props they
@@ -55,6 +56,45 @@ describe('TriadGizmo group render order', () => {
     )
     expectNoGroupRenderOrder(container)
   })
+
+  it('states the gizmo band on every drawn piece instead', async () => {
+    lineProps.length = 0
+    const { default: TriadGizmo } = await import('@/components/Viewport/assembly/TriadGizmo')
+    const { container } = render(
+      <TriadGizmo origin={[0, 0, 0]} orientation={[0, 0, 0, 1]} hovered={null} drag={null} />
+    )
+
+    // The drei lines (three shafts, three rings) carry their order as props.
+    expect(lineProps.length).toBeGreaterThan(0)
+    for (const props of lineProps) {
+      expect(props.renderOrder).toBe(RENDER_ORDER_GIZMO)
+      expect(props.depthTest).toBe(false)
+    }
+
+    // The JSX meshes (three arrowheads, three plane quads) carry it as an
+    // attribute, and none is left at the default that a remounted body wins.
+    const meshes = [...container.querySelectorAll('mesh')]
+    expect(meshes.length).toBeGreaterThan(0)
+    for (const mesh of meshes) {
+      expect(mesh.getAttribute('renderorder')).toBe(String(RENDER_ORDER_GIZMO))
+    }
+  })
+
+  it('lifts a held plane handle into the emphasis band, above its siblings', async () => {
+    lineProps.length = 0
+    const { default: TriadGizmo } = await import('@/components/Viewport/assembly/TriadGizmo')
+    const { GIZMO_AXES } = await import('@/utils/gizmoPickGeometry')
+    render(
+      <TriadGizmo
+        origin={[0, 0, 0]}
+        orientation={[0, 0, 0, 1]}
+        hovered={null}
+        drag={{ kind: 'plane', axis: GIZMO_AXES[0].name } as never}
+      />
+    )
+    const halo = lineProps.find(props => props.transparent === true)
+    expect(halo?.renderOrder).toBe(RENDER_ORDER_GIZMO_EMPHASIS)
+  })
 })
 
 describe('AngleDial group render order', () => {
@@ -78,17 +118,17 @@ describe('AngleDial group render order', () => {
 
     // The sweep wedge.
     const mesh = container.querySelector('mesh')
-    expect(mesh?.getAttribute('renderorder')).toBe('1001')
+    expect(mesh?.getAttribute('renderorder')).toBe(String(RENDER_ORDER_GIZMO_EMPHASIS))
 
     // Ticks and both spokes.
     expect(lineProps.length).toBeGreaterThan(0)
     for (const props of lineProps) {
-      expect(props.renderOrder).toBe(1001)
+      expect(props.renderOrder).toBe(RENDER_ORDER_GIZMO_EMPHASIS)
     }
 
-    // The readout draws just under the line art, which is exactly where the
-    // Billboard's groupOrder reset used to put it.
+    // The readout draws at the triad's own band, one under the dial's line art,
+    // which is exactly where the Billboard's groupOrder reset used to put it.
     expect(textProps.length).toBe(1)
-    expect(textProps[0].renderOrder).toBe(1000)
+    expect(textProps[0].renderOrder).toBe(RENDER_ORDER_GIZMO)
   })
 })

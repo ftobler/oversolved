@@ -5,7 +5,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
-import { COLOR_ERROR, COLOR_PREVIEW } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR, COLOR_PREVIEW, RENDER_ORDER_EDITING } from '@/components/Geometry3D/constants'
 import type { SketchFeature } from '@/types/cad'
 import type { SnapCandidate } from '@/utils/geometry/snapDetection'
 import { resolveSplitPreview, splitSnapPoint, type SplitPreview } from '@/tools/SplitTool'
@@ -16,9 +16,9 @@ const CROSS_B: [number, number, number][] = [[-1, 1, 0], [1, -1, 0]]
 function Cross({ x, y, color }: { x: number; y: number; color: string }) {
   const groupRef = useScreenScale<THREE.Group>(5, { billboard: true })
   return (
-    <group ref={groupRef} position={[x, y, 0]} renderOrder={10}>
-      <Line points={CROSS_A} color={color} lineWidth={2} depthTest={false} />
-      <Line points={CROSS_B} color={color} lineWidth={2} depthTest={false} />
+    <group ref={groupRef} position={[x, y, 0]}>
+      <Line points={CROSS_A} color={color} lineWidth={2} depthTest={false} renderOrder={RENDER_ORDER_EDITING} />
+      <Line points={CROSS_B} color={color} lineWidth={2} depthTest={false} renderOrder={RENDER_ORDER_EDITING} />
     </group>
   )
 }
