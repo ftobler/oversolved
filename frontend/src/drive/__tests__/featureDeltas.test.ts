@@ -80,7 +80,8 @@ describe('featureDeltaRows', () => {
     })
   })
 
-  it('keeps a warned feature\'s row and drops only the ones the kernel did not build', () => {    const outcomes: Record<string, FeatureOutcome> = {
+  it('keeps a warned feature\'s row and drops only the ones the kernel did not build', () => {
+    const outcomes: Record<string, FeatureOutcome> = {
       ...CLEAN,
       ex1: { status: 'exception', exception: 'profile missing' },
       fi1: { status: 'ok', warning: 'one edge was skipped' },

@@ -1334,8 +1334,9 @@ export interface Constraint {
    *  extreme: its value equals the arc's solved radius, so its row only repeats
    *  the radius and cannot hold the angle. A satisfied sketch can still turn
    *  along that direction. Rendered with the at-extreme outline (over the
-   *  superfluous look) and the warning sentence as its tooltip. Always set with
-   *  `superfluous`. */
+   *  superfluous look) and the warning sentence as its tooltip. Usually also
+   *  `superfluous` (REDUNDANT rides with the flag); a row authored with `hold`
+   *  publishes `held` instead and keeps this mark. */
   at_extreme?: boolean
   /** The authored row measures solved geometry instead of driving it. Its
    *  render value comes from the solve, and the label reads as a reference. */

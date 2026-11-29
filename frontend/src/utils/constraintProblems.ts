@@ -264,7 +264,7 @@ export function extremeDimensionWarning(
   freeNames: readonly string[] = [],
 ): string {
   const free = freeClause(freeNames)
-  const head = `${noun} equals the radius of ${arcName ?? 'the arc'} (set by the other dimensions), `
+  const head = `${noun} equals the radius of ${arcName ?? 'the arc'}, `
     + 'so it only repeats the radius and cannot hold the angle'
   const turn = free === '' ? '.' : `; ${free} can still turn.`
   return `${head}${turn} Make the line vertical.`

@@ -147,7 +147,7 @@ describe('DimensionLabel at-extreme tooltip', () => {
   // caption: it appears only through the label's own hover path (the glyphs take
   // no pointer events, so the canvas dispatcher owns that state).
   it('shows the sentence while hovered and hides it otherwise', async () => {
-    const sentence = 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 2 can still turn. Make the line vertical.'
+    const sentence = 'x distance 2 equals the radius of arc 2, so it only repeats the radius and cannot hold the angle; line 2 can still turn. Make the line vertical.'
     const shown = await renderLabel({ title: sentence, hovered: true })
     expect(labelWrapper().textContent).toContain(sentence)
     // Out of flow, or the centred block grows under the cursor and the hover

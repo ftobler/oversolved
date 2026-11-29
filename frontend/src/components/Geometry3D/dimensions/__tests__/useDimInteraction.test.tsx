@@ -290,7 +290,7 @@ describe('useDimInteraction hover / isDragged', () => {
   })
 
   it('an at-extreme dimension paints the blue and exports its sentence for the label tooltip', () => {
-    const sentence = 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
+    const sentence = 'x distance 2 equals the radius of arc 2, so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
     const { result } = renderHook(() =>
       useDimInteraction('c1', 2, { ...INTERACTION, redundant: true, atExtreme: true, atExtremeTitle: sentence }))
     expect(result.current.color).toBe(COLOR_CONSTRAINT_AT_EXTREME)

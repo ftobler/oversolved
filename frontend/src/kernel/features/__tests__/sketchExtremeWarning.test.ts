@@ -66,7 +66,7 @@ function solveResult(): Record<string, unknown> {
 describe('extremeDimensionWarning', () => {
   it('names the constraint, the arc and the free entities, never an id', () => {
     expect(sentence).toBe(
-      'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats '
+      'x distance 2 equals the radius of arc 2, so it only repeats '
       + 'the radius and cannot hold the angle; line 3, arc 2 and line 6 can still turn. '
       + 'Make the line vertical.',
     )
@@ -77,7 +77,7 @@ describe('extremeDimensionWarning', () => {
 
   it('drops the free clause when the caller has no per-entity status', () => {
     expect(extremeDimensionWarning('x distance 2', 'arc 2')).toBe(
-      'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats '
+      'x distance 2 equals the radius of arc 2, so it only repeats '
       + 'the radius and cannot hold the angle. Make the line vertical.',
     )
   })

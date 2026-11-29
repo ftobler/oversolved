@@ -57,7 +57,7 @@ fn overall_status(
 
 pub fn solve_sketch(input: &Input) -> Output {
     let problem = Problem::new(input);
-    let mut x0: Vec<f64> = problem.x0.clone();
+    let x0: Vec<f64> = problem.x0.clone();
     let n = x0.len();
 
     // Drag fast path: sparse CG solves, no SVD/rank analysis.
@@ -147,15 +147,9 @@ pub fn solve_sketch(input: &Input) -> Output {
     }
 
     // Cold solve: dense LM, full status/rank analysis.
-    // A signed case A row names its side from the sign, which wins over the
-    // seed. The chord has a stationary point at the antipode, so a seed that
-    // sits on the far side cannot cross it; putting the seed angle on the named
-    // side is the static form of that decision (no detect-and-resolve cycle).
-    for (index, degrees) in problem.seed_adjustments() {
-        if index < x0.len() {
-            x0[index] = degrees;
-        }
-    }
+    // `Problem::new` already baked a signed case A row's side into the seed
+    // (the chord's antipode is stationary, so the sign must win before the
+    // iteration); every seed reader below sees that same angle.
     let f = |x: &[f64]| problem.residuals(x);
     let jac = |x: &[f64]| problem.jacobian(x, n);
     let mut result = solve_lm(&x0, &f, &jac);

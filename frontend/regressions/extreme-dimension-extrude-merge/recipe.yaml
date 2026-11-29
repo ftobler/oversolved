@@ -1,8 +1,11 @@
 # Case A of bugreports/20261129_1154_extrude_2.md: the report document with the
 # inner arc's `length(cap2) = 1` (the row that derived its radius) swapped for an
 # explicit `radius 2`. The extreme is then deduced from the input, the x distance
-# is solved as the chord to it, and extrude 2's faces merge with the leg's (16
-# faces, no warnings). Random ids are kept: the point is the document.
+# is solved as the chord to it, and extrude 2's cap merges with the leg: 10 faces
+# and no warnings, exactly the body the authored fix (delete the dimension, add
+# `vertical`) builds. The report's unmerged body is 12 faces; the plan's 16-face
+# number belongs to a different MCP measure, not to this corpus. Random ids are
+# kept: the point is the document.
 features:
   - id: sk1
     kind: sketch

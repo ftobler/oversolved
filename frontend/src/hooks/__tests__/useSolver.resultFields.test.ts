@@ -96,7 +96,7 @@ describe('applySolveResult -- fields the feature tree reads', () => {
       sk1: {
         status: 'underconstrained',
         geometry: {},
-        solver_warning: 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.',
+        solver_warning: 'x distance 2 equals the radius of arc 2, so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.',
         constraints: {
           c1: {
             render: { kind: 'dim_linear', p1: [0, 0], p2: [2, 0], normal: [0, 1], value: 2, dimKind: 'point_distance_x' },

@@ -179,8 +179,11 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
   // only knows its glyph.
   const authoredById = new Map((authoredConstraints ?? []).map(c => [c.id, c]))
   // The naming helpers read a sketch's entity rows; this overlay holds the
-  // solved sketch keyed by id, so the list is built once for the arc names.
+  // solved sketch keyed by id, so the list is built once for the arc names. The
+  // feature id is the sketch's, so a `vertex:<feature>:<entity>:<key>` operand
+  // resolves here exactly as it does in the build warning.
   const naming = {
+    id: featureId,
     entities: Object.entries(sketch).map(([id, entity]) => ({ id, kind: getEntityKind(entity) })),
   }
 

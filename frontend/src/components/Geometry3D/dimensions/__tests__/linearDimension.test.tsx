@@ -304,7 +304,7 @@ describe('LinearDimension Flip side', () => {
 })
 
 describe('LinearDimension at-extreme verdict', () => {
-  const sentence = 'x distance 2 equals the radius of arc 2 (set by the other dimensions), so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
+  const sentence = 'x distance 2 equals the radius of arc 2, so it only repeats the radius and cannot hold the angle; line 3 can still turn. Make the line vertical.'
 
   it('hands the label its sentence and shows it through the label hover path', () => {
     renderDim({}, { interaction: { ...INTERACTION, atExtreme: true, atExtremeTitle: sentence } })

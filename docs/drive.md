@@ -657,17 +657,18 @@ banner on stdout, so a client config must use the direct node invocation.
   below). A dimension at an arc's extreme is the same warning row: when an axis
   distance's value equals the solved radius of the arc endpoint it names, the
   row only repeats the radius and cannot hold the angle, so the sketch's
-  first-order verdict is underconstrained by one rotation. The message names the
-  dimension by kind and value, the arc, and the free entities by name
-  (`x distance 2 equals the radius of arc 2 (set by the other dimensions), so it
-  only repeats the radius and cannot hold the angle; line 3, arc 2 and line 6
-  can still turn. Make the line vertical.`), and the row carries
-  `extreme: [constraintId]` with the raw ids. A body built from that sketch
-  reports the merge-ceiling warning with `; see the warning on sketch <id>`, so
-  the ceiling row is not read as the cause. It is a warning in the tree and
-  over MCP, never a failed run or export, and exporting is where the authored
-  fix (a vertical or normal row on the line, or a dimension off the extreme)
-  turns the sketch fully constrained. `fixed` makes a sketch read fully constrained but carries no design
+  first-order verdict is underconstrained by one rotation. The message names
+  the dimension by kind and value, the arc, and the free entities by name
+  (`x distance 2 equals the radius of arc 2, so it only repeats the radius and
+  cannot hold the angle; line 3, arc 2 and line 6 can still turn. Make the line
+  vertical.`), and the row carries `extreme: [constraintId]` with the raw ids.
+  A body built from that sketch reports the merge-ceiling warning with `; see
+  the warning on sketch <id>`, so the ceiling row is not read as the cause. It
+  is a warning in the tree and over MCP, never a failed run or export; the
+  authored fix (a vertical or normal row on the line, or a dimension off the
+  extreme) turns the sketch fully constrained, and until then an export keeps
+  the warning row and still writes the sound file.
+  `fixed` makes a sketch read fully constrained but carries no design
   intent: dimension against projected geometry (`add_projected_entity`; a face
   projection follows later edits, `construction: true` (at creation or via
   `toggle_construction`) keeps the whole wire out of the profile while it stays

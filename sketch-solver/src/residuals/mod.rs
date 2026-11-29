@@ -156,23 +156,60 @@ impl<'a> Problem<'a> {
             axis_extreme: HashMap::new(),
             scale,
         };
-        problem.tangent_contact = problem.build_tangent_contacts();
+        problem.build_seed_decisions();
+        problem.apply_seed_adjustments(input);
+        problem
+    }
+
+    /// The decisions that read `x0`: the tangent contacts, the internal/external
+    /// branch of each curve/curve tangent, and the case A extreme rows. Rebuilt
+    /// after a signed-side seed nudge so every reader sees the seed the solver
+    /// actually uses.
+    fn build_seed_decisions(&mut self) {
+        self.tangent_contact = self.build_tangent_contacts();
         // Curve/curve tangents follow whichever tangency the drawn geometry is
         // nearest; ties go external.
-        let decided: Vec<((u32, u32), bool)> = problem
+        self.curve_tangent_internal.clear();
+        let decided: Vec<((u32, u32), bool)> = self
             .constraints
             .iter()
             .filter(|c| c.kind() == Some(ConstraintKind::Tangent))
-            .filter_map(|c| problem.tangent_operands(c))
-            .filter(|&(first, _, _)| problem.kind_of(first) != Kind::Line)
+            .filter_map(|c| self.tangent_operands(c))
+            .filter(|&(first, _, _)| self.kind_of(first) != Kind::Line)
             .map(|(first, second, _)| {
-                let (external, internal) = problem.curve_tangent_terms(&problem.x0, first, second);
+                let (external, internal) = self.curve_tangent_terms(&self.x0, first, second);
                 ((first, second), internal.abs() < external.abs())
             })
             .collect();
-        problem.curve_tangent_internal.extend(decided);
-        problem.axis_extreme = problem.build_axis_extremes();
-        problem
+        self.curve_tangent_internal.extend(decided);
+        self.axis_extreme = self.build_axis_extremes();
+    }
+
+    /// Bake a signed case A row's side into the seed before any iteration.
+    ///
+    /// The chord row has a stationary point at the antipode, so a seed that sits
+    /// on the far side from the side its sign names cannot cross it. Moving the
+    /// seed angle onto the named side is the static form of that decision (no
+    /// solve-detect-adjust cycle). The seed is the document's geometry, so the
+    /// pin rows, the moved report and the arc-branch rebase all read the same
+    /// angle the solve starts from; `reference` stays the authored shape, which
+    /// `fixed`/`group` hold (a fixed arc is already incompatible with a signed
+    /// extreme dimension).
+    fn apply_seed_adjustments(&mut self, input: &Input) {
+        let adjustments = self.seed_adjustments();
+        if adjustments.is_empty() {
+            return;
+        }
+        for (index, degrees) in adjustments {
+            if index < self.x0.len() {
+                self.x0[index] = degrees;
+            }
+        }
+        // The nudge can move a leg, so the characteristic length is re-read
+        // from the geometry the solve actually starts from (an arc contributes
+        // its centre plus radius, so the row itself cannot change it).
+        self.scale = scale::geometry_scale(input, &self.x0, &self.constraints);
+        self.build_seed_decisions();
     }
 
     /// Map each tangent operand pair to the contact a direct coincident pins.

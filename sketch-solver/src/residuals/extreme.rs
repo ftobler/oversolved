@@ -165,6 +165,15 @@ impl Problem<'_> {
 
     /// The arc endpoints a reference names, directly or through the coincident
     /// graph.
+    ///
+    /// Accepted limitations, both deliberate. A point tied to the arc by a
+    /// point-on-curve coincident is not resolved: that coincident says the point
+    /// lies somewhere on the carrier, not which angle it has, so such a
+    /// dimension is neither swapped by case A nor reported by case B. A radius
+    /// tied in by an `equal` from another curve is not the arc's own
+    /// constraint: case A keeps the original `r cos(theta) - value` row, but
+    /// case B still detects it on the solved radius. Only the arc's own
+    /// `radius`/`diameter` can swap the row in case A.
     fn arc_endpoint_candidates(
         &self,
         r: &Ref,
@@ -286,6 +295,14 @@ impl Problem<'_> {
                     (offset + 3, self.x0[offset + 3])
                 };
                 let target = self.extreme_angle(c, axis, endpoint_is_b, (arc, angle0))?;
+                let radius0 = self.x0[offset + 2];
+                // The chord is scaled by the seed radius. A zero or non-finite
+                // one would make the row identically zero and leave the
+                // dimension silently inert, so the authored row is kept
+                // instead (and case B reports it if it lands at an extreme).
+                if !radius0.is_finite() || radius0.abs() <= LENGTH_SLACK {
+                    continue;
+                }
                 let seed_angle = (c.sign.is_some()
                     && wrap_radians(angle0.to_radians() - target).abs()
                         > std::f64::consts::FRAC_PI_2)
@@ -294,7 +311,7 @@ impl Problem<'_> {
                     arc,
                     angle_slot,
                     target_radians: target,
-                    radius0: self.x0[offset + 2],
+                    radius0,
                     seed_angle,
                 });
             }

@@ -134,6 +134,18 @@ describe('solverConstants', () => {
     expect(OCC_CONFUSION * 1e-2).toBe(1e-9)
   })
 
+  // Case A's gate (an axis distance whose value equals the arc's own radius)
+  // compares the two host-evaluated numbers with the solver's `LENGTH_SLACK`.
+  // The two values must agree, or the host could author a row the solver reads
+  // as a different length and the row would silently stay the stationary one.
+  it('the case A length slack mirrors its Rust twin', () => {
+    const rust = rustConstants(
+      RUST_TOLERANCE,
+      /pub(?:\(crate\))? const (LENGTH_SLACK): f64 = ([0-9.e+-]+);/g,
+    )
+    expect(rust.get('LENGTH_SLACK')).toBe(TOL_LENGTH_SLACK)
+  })
+
   // The rung order the contract depends on: the solver's angular target is
   // tighter than the kernel-side surface-parallel rung, so a solve that meets
   // its contract cannot be read as "different surfaces" by the axis check. The

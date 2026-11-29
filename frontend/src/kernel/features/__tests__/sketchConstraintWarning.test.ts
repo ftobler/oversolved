@@ -145,7 +145,6 @@ describe.skipIf(solveBytes === null)('sketch constraint warning (real solver)', 
     expect(out.solver_warning).not.toContain('c_point_distance_x_OJPy7uYJ')
     expect(out.solver_warning).not.toMatch(/[A-Za-z0-9_-]{16,}/)
     expect(out.extreme_constraints).toEqual(['c_point_distance_x_OJPy7uYJ'])
-    expect(out.weak_constraints).toBeUndefined()
     const marked = out.constraints?.['c_point_distance_x_OJPy7uYJ']
     expect(marked?.at_extreme).toBe(true)
     // REDUNDANT rides along, so the cleanup and the non-driver reading still

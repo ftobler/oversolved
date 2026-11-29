@@ -20,7 +20,8 @@
   "topology": "strict",
   "measures": {
     "bodies": 1,
-    "volume": 27.928904424438503
+    "volume": 27.928904424438503,
+    "faces": 12
   },
   "snapshot": false,
   "warnings": {

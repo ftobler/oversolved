@@ -508,6 +508,22 @@ fn assert_report_verdict(tilt: f64) {
         flagged(&out, crate::CONSTRAINT_FLAG_AT_EXTREME),
         vec![x_dim]
     );
+    // The blame lands on the x distance at an extreme, not on the later length
+    // or radius rows the authoring-order rank walk used to name: none of the
+    // strong dimensions is a non-driver.
+    for (index, c) in inp.constraints.iter().enumerate() {
+        if matches!(
+            c.kind(),
+            Some(ConstraintKind::Length | ConstraintKind::Radius)
+        ) {
+            assert_eq!(
+                out.constraint_flags[index] & crate::CONSTRAINT_FLAG_REDUNDANT,
+                0,
+                "tilt {tilt}: the strong dimension {:?} was blamed",
+                c.kind()
+            );
+        }
+    }
     // The moving branch is the right side; the three left/top entities stay
     // fully constrained.
     let status = |index: usize| out.entity_status[index];
