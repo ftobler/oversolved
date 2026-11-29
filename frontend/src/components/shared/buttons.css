@@ -8,10 +8,18 @@
    `flex: 1` into the variants is what forced every dialog on the shell to undo
    it one by one. */
 
+/* Shape and fill values interactive chrome shares beyond the buttons: the
+   search fields take the same pill radius so they read as the same family, and
+   the selected fill marks a chosen tile or card without drawing an outline. */
+:root {
+  --radius-pill: 9999px;
+  --selected-fill: #1c2b3a;
+}
+
 .btn {
   padding: 8px 16px;
   border: none;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
