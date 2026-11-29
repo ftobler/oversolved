@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
-import type { AssemblyDoc, PartInstance, MateFeature, PartFeature } from '@/types/cad'
+import type { AssemblyDoc, PartInstance, MateFeature } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partFailure, assemblyVerdict } from '@/utils/core/assemblyStatus'
 import { markNameClass } from '@/utils/core/statusMark'
@@ -16,6 +16,7 @@ import { readSelection, type AssemblySubject } from '@/utils/assemblySelection'
 import {
   buildAssemblyTree,
   leafPathOf,
+  partInstanceLabel,
   type AssemblyTreeNode,
 } from '@/utils/assemblyTreeModel'
 import { hintDrivers, relatedHints } from '@/picking/relationHint'
@@ -35,6 +36,7 @@ import {
   type AssemblyMenuSubject,
 } from '@/utils/assemblyContextMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
+import { assemblyTimingRows } from '@/components/rebuild/timingRows'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
@@ -48,12 +50,6 @@ import mateIcon from '@/assets/icons/constraint-coincident.svg'
 // The tree has no entity selection of its own; the accessor still wants the
 // orthogonal set, and a shared empty instance keeps the read allocation-free.
 const EMPTY_ENTITIES: ReadonlySet<string> = new Set()
-
-// The assembly rebuild has no per-feature timing table yet: the button shares the
-// part editor's popover, which hides itself when it has nothing to show. Shared
-// empties keep the hover machinery from seeing a new value every render.
-const EMPTY_TIMINGS: Record<string, number> = {}
-const EMPTY_FEATURES: PartFeature[] = []
 
 export interface AssemblyTreeProps {
   instances: PartInstance[]
@@ -189,6 +185,14 @@ export function AssemblyTree({
     kindOf: docId => docKindOf?.(docId),
     nameOf: (handle, docId) => labelFor?.(handle) ?? docNames?.[docId] ?? docId,
   }), [instances, subassemblies, docKindOf, labelFor, docNames])
+
+  // The rebuild button's millisecond label and popover read the last solve's
+  // phases, the same way the part editor's do. A status with no timing table
+  // yields no rows, so the header stays bare on an old worker or a failed solve.
+  const timingRows = useMemo(
+    () => assemblyTimingRows(status, instances, labelFor),
+    [status, instances, labelFor],
+  )
 
   // Parts and mates are two independent lists, so each one gets its own
   // gesture: a part can never land among mates, nor a mate among parts, and a
@@ -396,8 +400,7 @@ export function AssemblyTree({
           <span>Parts</span>
           {onRebuild && (
             <RebuildButton
-              featureTimings={EMPTY_TIMINGS}
-              features={EMPTY_FEATURES}
+              timings={timingRows}
               onClick={onRebuild}
               isLoading={isRebuilding}
               title="Rebuild assembly (rebuilds every part, clears cache)"
@@ -451,7 +454,7 @@ export function AssemblyTree({
             const node = tree[index]
             const isAssembly = node?.kind === 'assembly'
             const visible = inst.visible !== false
-            const label = labelFor?.(inst.handle) || inst.doc_id
+            const label = partInstanceLabel(inst, labelFor)
             const selected = view.parts.has(inst.handle)
             const related = relatedIds.has(inst.handle)
             const editing = editingInstanceHandle === inst.handle

@@ -1,9 +1,9 @@
-import type { PartFeature, RebuildValidation } from '@/types/cad'
+import type { RebuildValidation } from '@/types/cad'
 import { formatMs } from '@/components/rebuild/formatMs'
+import type { TimingRow } from '@/components/rebuild/timingRows'
 
 interface RebuildTimingPopoverProps {
-  featureTimings: Record<string, number>
-  features: PartFeature[]
+  timings: readonly TimingRow[]
   isVisible: boolean
   onMouseEnter?: () => void
   onMouseLeave?: () => void
@@ -20,16 +20,12 @@ function validationBadge(v: RebuildValidation) {
   return { color: '#c62828', symbol: '✕', label: `L${v.level} structural mismatch`, kind: 'red' as const }
 }
 
-export function RebuildTimingPopover({ featureTimings, features, isVisible, onMouseEnter, onMouseLeave, validation }: RebuildTimingPopoverProps) {
+export function RebuildTimingPopover({ timings, isVisible, onMouseEnter, onMouseLeave, validation }: RebuildTimingPopoverProps) {
   if (!isVisible) return null
 
-  const entries = features
-    .filter(f => f.id in featureTimings)
-    .map(f => ({ id: f.id, label: f.label ?? f.kind, ms: featureTimings[f.id] }))
+  const totalMs = timings.reduce((sum, row) => sum + row.ms, 0)
 
-  const totalMs = Object.values(featureTimings).reduce((sum, ms) => sum + ms, 0)
-
-  if (entries.length === 0 && !validation) return null
+  if (timings.length === 0 && !validation) return null
 
   const badge = validation ? validationBadge(validation) : null
 
@@ -50,7 +46,7 @@ export function RebuildTimingPopover({ featureTimings, features, isVisible, onMo
         )}
       </div>
       <div className="popover-stats">
-        {entries.map(e => (
+        {timings.map(e => (
           <div key={e.id} className="stat-row">
             <span className="label">{e.label}:</span>
             <span className="value">{formatMs(e.ms)}</span>

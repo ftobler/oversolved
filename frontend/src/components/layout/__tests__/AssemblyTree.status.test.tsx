@@ -30,6 +30,7 @@ function status(overrides: Partial<AssemblySolveStatus> = {}): AssemblySolveStat
 function renderTree(
   statusProp: AssemblySolveStatus,
   onRebindInstance: (handle: string) => void = noop,
+  extra: { onRebuild?: () => void; labelFor?: (handle: string) => string | undefined } = {},
 ) {
   return render(
     <AssemblyTree
@@ -37,6 +38,8 @@ function renderTree(
       builtins={[]}
       mates={mates}
       status={statusProp}
+      onRebuild={extra.onRebuild}
+      labelFor={extra.labelFor}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
@@ -159,5 +162,19 @@ describe('AssemblyTree solve-status marks', () => {
   it('shows no assembly root row for a fully constrained or trivial verdict', () => {
     expect(renderTree(status()).container.querySelector('.assembly-verdict')).toBeNull()
     expect(renderTree(status({ verdict: 'fully_constrained' })).container.querySelector('.assembly-verdict')).toBeNull()
+  })
+
+  it('shows the rebuild button label from the last solve timing', () => {
+    const withTimings = renderTree(
+      status({ timings: { parts: { hGood: 4, hBad: 1 }, cached: ['hGood'], mates: 2 } }),
+      noop,
+      { onRebuild: noop, labelFor: handle => (handle === 'hGood' ? 'Bracket' : undefined) },
+    )
+    expect(withTimings.container.querySelector('.rebuild-time-label')?.textContent).toBe('7ms')
+
+    // A status with no timing table (an old worker, a failed solve) leaves the
+    // header bare, which is the pre-feature behaviour.
+    const untimed = renderTree(status(), noop, { onRebuild: noop })
+    expect(untimed.container.querySelector('.rebuild-time-label')).toBeNull()
   })
 })

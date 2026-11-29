@@ -3,39 +3,36 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 import { RebuildTimingPopover } from '@/components/rebuild/RebuildTimingPopover'
 
-describe('RebuildTimingPopover', () => {
-  const sampleFeatures = [
-    { id: 'sketch1', kind: 'sketch' as const, label: 'Sketch 1' },
-    { id: 'extrude1', kind: 'extrude' as const, label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
-  ]
+const sampleRows = [
+  { id: 'sketch1', label: 'Sketch 1', ms: 2.3 },
+  { id: 'extrude1', label: 'Extrude 1', ms: 1.1 },
+]
 
+describe('RebuildTimingPopover', () => {
   it('returns null when not visible', () => {
     const { container } = render(
       <RebuildTimingPopover
-        featureTimings={{ sketch1: 2.3, extrude1: 1.1 }}
-        features={sampleFeatures}
+        timings={sampleRows}
         isVisible={false}
       />
     )
     expect(container.firstChild).toBeNull()
   })
 
-  it('returns null when no features have timings', () => {
+  it('returns null when there are no rows', () => {
     const { container } = render(
       <RebuildTimingPopover
-        featureTimings={{}}
-        features={sampleFeatures}
+        timings={[]}
         isVisible
       />
     )
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders per-feature timings when visible', () => {
+  it('renders one row per timing when visible', () => {
     render(
       <RebuildTimingPopover
-        featureTimings={{ sketch1: 2.3, extrude1: 1.1 }}
-        features={sampleFeatures}
+        timings={sampleRows}
         isVisible
       />
     )
@@ -49,8 +46,7 @@ describe('RebuildTimingPopover', () => {
   it('shows total at the bottom', () => {
     render(
       <RebuildTimingPopover
-        featureTimings={{ sketch1: 2.3, extrude1: 1.1 }}
-        features={sampleFeatures}
+        timings={sampleRows}
         isVisible
       />
     )
@@ -61,33 +57,17 @@ describe('RebuildTimingPopover', () => {
   it('formats seconds correctly', () => {
     render(
       <RebuildTimingPopover
-        featureTimings={{ slow: 1500 }}
-        features={[{ id: 'slow', kind: 'extrude', label: 'Slow', extrude: { sketch: [], distance: 1 } }]}
+        timings={[{ id: 'slow', label: 'Slow', ms: 1500 }]}
         isVisible
       />
     )
     expect(screen.getAllByText('1.50s').length).toBeGreaterThan(0)
   })
-
-  it('uses kind as label when no label is set', () => {
-    render(
-      <RebuildTimingPopover
-        featureTimings={{ f1: 5 }}
-        features={[{ id: 'f1', kind: 'sketch' }]}
-        isVisible
-      />
-    )
-    expect(screen.getByText('sketch:')).toBeInTheDocument()
-  })
 })
 
 describe('RebuildButton with timing', () => {
   const baseProps = {
-    featureTimings: { sketch1: 2.3, extrude1: 1.1 },
-    features: [
-      { id: 'sketch1', kind: 'sketch' as const, label: 'Sketch 1' },
-      { id: 'extrude1', kind: 'extrude' as const, label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
-    ],
+    timings: sampleRows,
     onClick: vi.fn(),
   }
 
@@ -122,7 +102,7 @@ describe('RebuildButton with timing', () => {
   })
 
   it('shows nothing on hover when no timings exist', async () => {
-    render(<RebuildButton {...baseProps} featureTimings={{}} />)
+    render(<RebuildButton {...baseProps} timings={[]} />)
     const button = screen.getByRole('button', { name: /Rebuild geometry/i })
 
     fireEvent.mouseEnter(button)
