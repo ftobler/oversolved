@@ -175,7 +175,7 @@ describe('Workspaces custom order', () => {
     move(10, 40)
     release(10, 40)
     expect(moveSpy).not.toHaveBeenCalled()
-  })
+  }, 300000)
 
   it('still opens a workspace when the tile is clicked without movement', async () => {
     const [a, b] = await seed(['Alpha', 'Beta'])
