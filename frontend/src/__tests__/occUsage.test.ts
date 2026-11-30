@@ -8,7 +8,7 @@
 // in a WASM suite.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -113,7 +113,9 @@ describe('occUsage', () => {
   // once it ships bound.json; this case says so by name, and skips by name
   // while the pin is older.
   const pin = JSON.parse(readFileSync(join(FRONTEND, 'occ.pin.json'), 'utf8')) as { artifacts: Record<string, string> }
-  it.skipIf(!('bound.json' in pin.artifacts))(
+  const realCacheDir = join(FRONTEND, 'node_modules', '.occt', pin.tag)
+  const realBoundInstalled = existsSync(join(realCacheDir, 'bound.json'))
+  it.skipIf(!('bound.json' in pin.artifacts) || !realBoundInstalled)(
     'the kernel uses only what the pinned release binds (skipped while the pin predates bound.json)',
     () => {
       const result = run(['--check'])

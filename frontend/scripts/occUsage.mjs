@@ -189,6 +189,11 @@ const PIN_PATH = path.join(FRONTEND_DIR, 'occ.pin.json')
  */
 export function locateBound(pin, cacheDir) {
   if (!(BOUND in (pin.artifacts ?? {}))) return { state: 'absent' }
+  // A cache directory that was never created (an unprovisioned checkout, e.g.
+  // the OCC-free CI leg) is not a broken install: there is nothing to verify,
+  // so it reads as an old pin and prints a notice instead of failing. A
+  // directory that exists but lacks bound.json is the broken-install case.
+  if (!existsSync(cacheDir)) return { state: 'absent' }
   const file = path.join(cacheDir, BOUND)
   if (!existsSync(file)) return { state: 'missing', file }
   return { state: 'present', file, bound: JSON.parse(readFileSync(file, 'utf8')) }
