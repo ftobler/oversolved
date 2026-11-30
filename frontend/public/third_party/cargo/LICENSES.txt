@@ -19,7 +19,12 @@ Where a crate offers a choice of licenses, every text it ships is reproduced.
 Oversolved takes them under the permissive option, and the crate's own terms
 below are what governs.
 
-Crates: 35
+Crates: 36
+
+Crates that declare a license but vendor no text for it. Where a canonical
+copy of those terms is published beside this file, the entry names it.
+
+  sheet-core@0.0.0  license not declared
 
 ==============================================================================
 
@@ -5186,6 +5191,12 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+
+sheet-core@0.0.0
+
+This crate vendors no license file of its own.
 
 ==============================================================================
 

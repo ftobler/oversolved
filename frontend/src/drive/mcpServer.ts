@@ -88,6 +88,8 @@ export interface McpMeasureRequest extends McpDocArguments {
   /** Answer one pick or pick pair instead of the whole document: one selection
    *  query for a single-pick readout, two for a pair. */
   between?: string[]
+  // Flatten any body on request: sheet tracking is not required.
+  flat?: { face: string; k?: number; thickness?: number; outline?: boolean }
 }
 
 export interface McpExportRequest extends McpDocArguments {
@@ -559,6 +561,22 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
             + 'On an assembly, an entity key `handle|partIndex|kind|index` (kind face, edge, vertex or body) '
             + 'or a `__builtin|<id>` frame key.',
         },
+        flat: {
+          type: 'object',
+          description: 'Flatten any body, sheet tracking not required. `face` is the fixed face query; '
+            + '`k` defaults to 0.44, `thickness` is checked against the solid. The reply is '
+            + '`flat: { ok, thickness, k, area, bbox, min_web, panels, bend_table, forms, notes }` or '
+            + '`flat: { ok: false, refusal: { text, faces, edges } }`; every panel and bend row is a query string. '
+            + '`outline: true` adds the outline, holes and bend lines as curves with their source edge queries.',
+          properties: {
+            face: { type: 'string', description: 'The fixed face query.' },
+            k: { type: 'number', description: 'The K factor, 0..1 of the thickness.' },
+            thickness: { type: 'number', description: 'An entered thickness; a disagreeing solid refuses.' },
+            outline: { type: 'boolean', description: 'Add the outline, holes and bend lines as curves.' },
+          },
+          required: ['face'],
+          additionalProperties: false,
+        },
       },
       additionalProperties: false,
     },
@@ -746,6 +764,14 @@ function optionalString(value: unknown, name: string): string | undefined {
   return value
 }
 
+function optionalPositive(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new McpInvalidParams(`field "${name}" must be a positive number`)
+  }
+  return value
+}
+
 function requiredObject(value: unknown, name: string): Record<string, unknown> {
   if (value === undefined) throw new McpInvalidParams(`field "${name}" is required`)
   return asObject(value, `field "${name}"`)
@@ -913,19 +939,46 @@ function parseRunArgs(raw: unknown): McpRunRequest {
   }
 }
 
-function parseMeasureArgs(raw: unknown): McpMeasureRequest {
+export function parseMeasureArgs(raw: unknown): McpMeasureRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'parts', 'docId', 'files', 'detail', 'between'])
+  rejectUnknown(record, ['doc', 'docHash', 'parts', 'docId', 'files', 'detail', 'between', 'flat'])
   const parts = readParts(record.parts)
   const detail = readDetail(record.detail)
   const between = readBetween(record.between)
+  const flat = readFlat(record.flat, between !== undefined)
   return {
     ...readDocArguments(record, 'exactly-one'),
     ...(detail !== undefined && { detail }),
     ...(parts !== undefined && { parts }),
     ...(between !== undefined && { between }),
+    ...(flat !== undefined && { flat }),
     ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
     files: readFiles(record.files),
+  }
+}
+
+/** The `flat` argument: one face query, an optional K and thickness, and the
+ *  optional outline. It cannot be combined with `between`. */
+function readFlat(
+  raw: unknown,
+  hasBetween: boolean,
+): { face: string; k?: number; thickness?: number; outline?: boolean } | undefined {
+  if (raw === undefined) return undefined
+  if (hasBetween) throw new McpInvalidParams('field "flat" cannot be combined with "between"')
+  const obj = requiredObject(raw, 'flat')
+  rejectUnknown(obj, ['face', 'k', 'thickness', 'outline'])
+  const face = optionalString(obj.face, 'flat.face')
+  if (face === undefined) throw new McpInvalidParams('field "flat.face" is required')
+  const k = optionalPositive(obj.k, 'flat.k')
+  const thickness = optionalPositive(obj.thickness, 'flat.thickness')
+  if (obj.outline !== undefined && typeof obj.outline !== 'boolean') {
+    throw new McpInvalidParams('field "flat.outline" must be a boolean')
+  }
+  return {
+    face,
+    ...(k !== undefined && { k }),
+    ...(thickness !== undefined && { thickness }),
+    ...(obj.outline === true && { outline: true }),
   }
 }
 

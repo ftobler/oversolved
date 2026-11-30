@@ -301,6 +301,8 @@ async function measureBaselineFeatures(opts: HeadlessRunOptions): Promise<Baseli
 export interface HeadlessMeasureOptions {
   docId?: string
   files?: ReadonlyMap<string, Uint8Array>
+  // The on-request flatten (spine, "MCP surface").
+  flat?: import('@/kernel/sheet/flatReply').FlatArgs
 }
 
 export interface HeadlessMeasure {
@@ -321,11 +323,17 @@ export interface HeadlessMeasure {
   // The placement of every resolved helix, the same whole map a run reply
   // carries (it is never filtered).
   curves: FeatureCurveMap
+  // Present only when the caller passed `flat`.
+  flat?: import('@/kernel/sheet/flatReply').FlatReply
 }
 
 /** Measure a document through the local kernel; null when OCC is unavailable. */
 export async function measureHeadless(doc: PartDoc, opts: HeadlessMeasureOptions = {}): Promise<HeadlessMeasure | null> {
-  const built = await buildAndMeasureLocally(partSolvePayload(doc, opts.docId ?? 'headless'), opts.files)
+  const built = await buildAndMeasureLocally(
+    partSolvePayload(doc, opts.docId ?? 'headless'),
+    opts.files,
+    opts.flat,
+  )
   if (built === null) return null
   const outcomes = readSolveOutcomes(built.response.result)
   const features = featureProblems(doc, outcomes)
@@ -337,6 +345,7 @@ export async function measureHeadless(doc: PartDoc, opts: HeadlessMeasureOptions
     notes: featureNotes(doc, outcomes, frameConflicts(doc, frames)),
     frames,
     curves: featureCurves(doc, built.response.result),
+    ...(built.flat !== undefined && { flat: built.flat }),
   }
 }
 

@@ -493,6 +493,7 @@ export interface OccGProps extends OccDisposable {
 
 export interface OccSurfaceAdaptor extends OccDisposable {
   GetType(): OccEnumValue
+  Tolerance(): number
   FirstUParameter(): number
   LastUParameter(): number
   FirstVParameter(): number
@@ -656,6 +657,9 @@ export interface OccLocation extends OccDisposable {
 /** A sub-shape (edge/vertex) we dedup by topological identity. */
 export interface OccSubShape extends OccDisposable {
   IsSame(other: OccDisposable): boolean
+  /** The shape's orientation in its parent (FORWARD or REVERSED); every shape
+   *  proxy in this build exposes it. */
+  Orientation_1(): OccEnumValue
   // True when the two shapes share the same TShape (ignores orientation).
   IsPartner(other: OccDisposable): boolean
   /** The same shape carried under `loc`. Passing an identity `TopLoc_Location`
@@ -698,6 +702,7 @@ export interface OccCurveAdaptor extends OccDisposable {
   FirstParameter(): number
   LastParameter(): number
   Value(u: number): OccXYZ
+  Tolerance(): number
   Circle(): OccCircle
   Ellipse(): OccEllipse
   /** The B-spline this edge was built from (only when GetType is

@@ -21,16 +21,25 @@ export type ProfileLoopsBytes = (input: Uint8Array) => Uint8Array
 /** The trim cut query (`sketch_cuts_bytes`): versioned JSON bytes in and out. */
 export type SketchCutsBytes = (input: Uint8Array) => Uint8Array
 
+/** The sheet recognizer (`sheet_recognize_bytes`): SHT1 bytes in and out. */
+export type SheetRecognizeBytes = (input: Uint8Array) => Uint8Array
+
+/** The K6 code list (`sheet_codes_bytes`): little-endian u32 code lists. */
+export type SheetCodesBytes = (input: Uint8Array) => Uint8Array
+
 /**
  * The sketch solver and the area builder that shares its wasm instance, as one
  * load hands them back. They must come from the SAME instance: `solve_sketch_bytes`
  * and `detect_topology_bytes` are exports of one package and one heap. The
- * profile-loop family rides the same instance for the same reason.
+ * profile-loop family and the sheet recognizer ride the same instance for the
+ * same reason.
  */
 export interface SketchSolverBundle {
   solve: SolveBytes
   topology: TopologyBytes | null
   profileLoops: ProfileLoopsBytes | null
+  sheetRecognize: SheetRecognizeBytes | null
+  sheetCodes: SheetCodesBytes | null
 }
 
 /**
@@ -43,4 +52,6 @@ export interface SketchPkgNodeModule {
   detect_topology_bytes?: TopologyBytes
   profile_loops_bytes?: ProfileLoopsBytes
   sketch_cuts_bytes?: SketchCutsBytes
+  sheet_recognize_bytes?: SheetRecognizeBytes
+  sheet_codes_bytes?: SheetCodesBytes
 }

@@ -131,6 +131,15 @@ export const GPROP_EPS = 1e-9
 // roughly 1e4 model units (feature/backlog.md).
 export const TOL_PREVIEW_CELL = 1e-3
 
+// The sheet metal K9 policy (feature/sheet-metal.md, "K9 Tolerance policy").
+// Mirrored by value into sheet-core/src/tolerance.rs and held equal by the
+// solverConstants mirror test. The native linear rung is the topology merge or
+// this fraction of thickness, whichever is larger; the imported cap keeps a
+// sloppy STEP tolerance from accepting a thicker panel.
+export const TOL_SHEET_LINEAR_FACTOR = 1e-5
+export const TOL_SHEET_ANGULAR = 1e-7
+export const TOL_SHEET_IMPORTED_CAP_FACTOR = 0.01
+
 export const BUILTIN_PLANES: Record<string, Record<string, unknown>> = {
   builtin_plane_front: {
     origin: [0, 0, 0],

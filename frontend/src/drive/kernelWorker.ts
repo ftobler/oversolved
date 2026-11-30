@@ -57,7 +57,9 @@ export interface KernelRunArgs extends DocArgs {
   featureDeltas?: 'all'
   frames?: 'all'
 }
-export type KernelMeasureArgs = DocArgs
+export type KernelMeasureArgs = DocArgs & {
+  flat?: import('@/kernel/sheet/flatReply').FlatArgs
+}
 export interface KernelMeasureBetweenArgs extends DocArgs {
   // One selection query for a single-pick readout, two for a pair.
   between: string[]
@@ -113,7 +115,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
     }
     case 'measure': {
       const a = req.args as KernelMeasureArgs
-      return measureHeadless(a.doc, { docId: a.docId, files: a.files })
+      return measureHeadless(a.doc, { docId: a.docId, files: a.files, ...(a.flat !== undefined && { flat: a.flat }) })
     }
     case 'measureBetween': {
       const a = req.args as KernelMeasureBetweenArgs

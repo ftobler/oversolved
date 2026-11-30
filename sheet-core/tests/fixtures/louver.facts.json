@@ -1,0 +1,887 @@
+{
+  "faces": [
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          0,
+          30,
+          1
+        ],
+        "normal": [
+          -1,
+          0,
+          0
+        ],
+        "xdir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outward_sign": -1,
+      "area": 120,
+      "loops": [
+        [
+          {
+            "edge": 0,
+            "reversed": false
+          },
+          {
+            "edge": 1,
+            "reversed": false
+          },
+          {
+            "edge": 2,
+            "reversed": true
+          },
+          {
+            "edge": 3,
+            "reversed": true
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          50,
+          0,
+          1
+        ],
+        "normal": [
+          0,
+          -1,
+          0
+        ],
+        "xdir": [
+          -1,
+          0,
+          0
+        ]
+      },
+      "outward_sign": -1,
+      "area": 200,
+      "loops": [
+        [
+          {
+            "edge": 4,
+            "reversed": false
+          },
+          {
+            "edge": 5,
+            "reversed": false
+          },
+          {
+            "edge": 6,
+            "reversed": true
+          },
+          {
+            "edge": 0,
+            "reversed": true
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          49.68457520367559,
+          29.999999999999996,
+          2
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "xdir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outward_sign": 1,
+      "area": 5960.730091830128,
+      "loops": [
+        [
+          {
+            "edge": 7,
+            "reversed": true
+          },
+          {
+            "edge": 1,
+            "reversed": true
+          },
+          {
+            "edge": 6,
+            "reversed": false
+          },
+          {
+            "edge": 10,
+            "reversed": false
+          },
+          {
+            "edge": 9,
+            "reversed": true
+          },
+          {
+            "edge": 8,
+            "reversed": false
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          50,
+          60,
+          1
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "xdir": [
+          1,
+          0,
+          0
+        ]
+      },
+      "outward_sign": 1,
+      "area": 200,
+      "loops": [
+        [
+          {
+            "edge": 11,
+            "reversed": true
+          },
+          {
+            "edge": 2,
+            "reversed": false
+          },
+          {
+            "edge": 7,
+            "reversed": false
+          },
+          {
+            "edge": 12,
+            "reversed": true
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          49.734342792653244,
+          30,
+          0
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "xdir": [
+          0,
+          -1,
+          0
+        ]
+      },
+      "outward_sign": -1,
+      "area": 5967.013277137306,
+      "loops": [
+        [
+          {
+            "edge": 11,
+            "reversed": false
+          },
+          {
+            "edge": 13,
+            "reversed": true
+          },
+          {
+            "edge": 14,
+            "reversed": false
+          },
+          {
+            "edge": 15,
+            "reversed": true
+          },
+          {
+            "edge": 4,
+            "reversed": true
+          },
+          {
+            "edge": 3,
+            "reversed": false
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          100,
+          12.56867006312261,
+          0.9972570127738473
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "xdir": [
+          0,
+          -1,
+          0
+        ]
+      },
+      "outward_sign": 1,
+      "area": 50.27346372920056,
+      "loops": [
+        [
+          {
+            "edge": 10,
+            "reversed": true
+          },
+          {
+            "edge": 5,
+            "reversed": true
+          },
+          {
+            "edge": 15,
+            "reversed": false
+          },
+          {
+            "edge": 16,
+            "reversed": true
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          100,
+          47.4313299368774,
+          0.9972570127738473
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "xdir": [
+          0,
+          -1,
+          0
+        ]
+      },
+      "outward_sign": 1,
+      "area": 50.27346372920056,
+      "loops": [
+        [
+          {
+            "edge": 8,
+            "reversed": true
+          },
+          {
+            "edge": 17,
+            "reversed": true
+          },
+          {
+            "edge": 13,
+            "reversed": false
+          },
+          {
+            "edge": 12,
+            "reversed": false
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "sphere",
+        "origin": [
+          100,
+          30,
+          2
+        ],
+        "radius": 5
+      },
+      "outward_sign": 1,
+      "area": 282.7433388230814,
+      "loops": [
+        [
+          {
+            "edge": 18,
+            "reversed": false
+          },
+          {
+            "edge": 20,
+            "reversed": true
+          },
+          {
+            "edge": 18,
+            "reversed": true
+          },
+          {
+            "edge": 19,
+            "reversed": false
+          }
+        ],
+        [
+          {
+            "edge": 9,
+            "reversed": false
+          },
+          {
+            "edge": 16,
+            "reversed": false
+          },
+          {
+            "edge": 14,
+            "reversed": true
+          },
+          {
+            "edge": 17,
+            "reversed": false
+          }
+        ]
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          0,
+          0
+        ],
+        "p1": [
+          0,
+          0,
+          2
+        ]
+      },
+      "faces": [
+        0,
+        1
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          0,
+          2
+        ],
+        "p1": [
+          0,
+          60,
+          2
+        ]
+      },
+      "faces": [
+        0,
+        2
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          60,
+          0
+        ],
+        "p1": [
+          0,
+          60,
+          2
+        ]
+      },
+      "faces": [
+        0,
+        3
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          0,
+          0
+        ],
+        "p1": [
+          0,
+          60,
+          0
+        ]
+      },
+      "faces": [
+        0,
+        4
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          0,
+          0
+        ],
+        "p1": [
+          100,
+          0,
+          0
+        ]
+      },
+      "faces": [
+        1,
+        4
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          0,
+          0
+        ],
+        "p1": [
+          100,
+          0,
+          2
+        ]
+      },
+      "faces": [
+        1,
+        5
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          0,
+          2
+        ],
+        "p1": [
+          100,
+          0,
+          2
+        ]
+      },
+      "faces": [
+        1,
+        2
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          60,
+          2
+        ],
+        "p1": [
+          100,
+          60,
+          2
+        ]
+      },
+      "faces": [
+        2,
+        3
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          35,
+          2
+        ],
+        "p1": [
+          100,
+          60,
+          2
+        ]
+      },
+      "faces": [
+        2,
+        6
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          100,
+          30,
+          2
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "radius": 5,
+        "p0": [
+          100,
+          35,
+          2
+        ],
+        "p1": [
+          100,
+          25,
+          2
+        ],
+        "sweep": 3.141592653589793
+      },
+      "faces": [
+        2,
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          0,
+          2
+        ],
+        "p1": [
+          100,
+          25,
+          2
+        ]
+      },
+      "faces": [
+        2,
+        5
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          0,
+          60,
+          0
+        ],
+        "p1": [
+          100,
+          60,
+          0
+        ]
+      },
+      "faces": [
+        3,
+        4
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          60,
+          0
+        ],
+        "p1": [
+          100,
+          60,
+          2
+        ]
+      },
+      "faces": [
+        3,
+        6
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          34.58257569495584,
+          0
+        ],
+        "p1": [
+          100,
+          60,
+          0
+        ]
+      },
+      "faces": [
+        4,
+        6
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          100,
+          30,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "radius": 4.58257569495584,
+        "p0": [
+          100,
+          34.58257569495584,
+          0
+        ],
+        "p1": [
+          100,
+          25.41742430504416,
+          0
+        ],
+        "sweep": 3.141592653589793
+      },
+      "faces": [
+        4,
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          100,
+          0,
+          0
+        ],
+        "p1": [
+          100,
+          25.417424305044158,
+          0
+        ]
+      },
+      "faces": [
+        4,
+        5
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          100,
+          30,
+          2
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 5,
+        "p0": [
+          100,
+          25,
+          2.0000000000000004
+        ],
+        "p1": [
+          100,
+          25.417424305044158,
+          8.881784197001252e-16
+        ],
+        "sweep": 0.41151684606748784
+      },
+      "faces": [
+        5,
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          100,
+          30,
+          2
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 5,
+        "p0": [
+          100,
+          34.58257569495584,
+          0
+        ],
+        "p1": [
+          100,
+          35,
+          1.9999999999999991
+        ],
+        "sweep": 0.41151684606748784
+      },
+      "faces": [
+        6,
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          100,
+          30,
+          2
+        ],
+        "axis": [
+          -2.4492935982947064e-16,
+          -1,
+          0
+        ],
+        "radius": 5,
+        "p0": [
+          100,
+          30,
+          -3
+        ],
+        "p1": [
+          100,
+          30,
+          7
+        ],
+        "sweep": 3.141592653589793
+      },
+      "faces": [
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "sampled",
+        "points": [
+          [
+            100,
+            30,
+            -3
+          ],
+          [
+            100,
+            30,
+            -3
+          ]
+        ],
+        "closed": false
+      },
+      "faces": [
+        7
+      ]
+    },
+    {
+      "curve": {
+        "kind": "sampled",
+        "points": [
+          [
+            100,
+            30,
+            7
+          ],
+          [
+            100,
+            30,
+            7
+          ]
+        ],
+        "closed": false
+      },
+      "faces": [
+        7
+      ]
+    }
+  ],
+  "uuids": [
+    "u_fixture_0",
+    "u_fixture_1",
+    "u_fixture_2",
+    "u_fixture_3",
+    "u_fixture_4",
+    "u_fixture_5",
+    "u_fixture_6",
+    "u_fixture_7"
+  ],
+  "edge_uuids": [
+    "e_fixture_0",
+    "e_fixture_1",
+    "e_fixture_2",
+    "e_fixture_3",
+    "e_fixture_4",
+    "e_fixture_5",
+    "e_fixture_6",
+    "e_fixture_7",
+    "e_fixture_8",
+    "e_fixture_9",
+    "e_fixture_10",
+    "e_fixture_11",
+    "e_fixture_12",
+    "e_fixture_13",
+    "e_fixture_14",
+    "e_fixture_15",
+    "e_fixture_16",
+    "e_fixture_17",
+    "e_fixture_18",
+    "e_fixture_19",
+    "e_fixture_20"
+  ],
+  "parent_uuid": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+  ],
+  "shape_tol": 1e-7,
+  "imported": false,
+  "seed": {
+    "fixed_face": "u_fixture_2",
+    "k": 0.44,
+    "thickness": null,
+    "default_radius": null,
+    "rips": [],
+    "bend_k": [],
+    "previous": {
+      "panels": [],
+      "bends": []
+    }
+  },
+  "volume": 12449.247749463339
+}

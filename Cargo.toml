@@ -1,6 +1,6 @@
 # Rust workspace for the CAD solver kernels.
 #
-# Four crates, two WASM binaries. `solver-core` holds what both solvers
+# Five crates, two WASM binaries. `solver-core` holds what both solvers
 # genuinely share (the Levenberg-Marquardt driver, the sparse row type, the
 # little-endian byte cursor); `geom-core` holds the pure 2D geometry (curves,
 # profiles, fits) that never touches OCC and compiles INTO the sketch-solver
@@ -12,7 +12,7 @@
 
 [workspace]
 resolver = "2"
-members = ["solver-core", "geom-core", "sketch-solver", "mate-solver"]
+members = ["solver-core", "geom-core", "sketch-solver", "mate-solver", "sheet-core"]
 
 [workspace.package]
 version = "0.0.0"
@@ -35,6 +35,7 @@ serde_json = "1"
 wasm-bindgen = "0.2"
 solver-core = { path = "solver-core" }
 geom-core = { path = "geom-core" }
+sheet-core = { path = "sheet-core" }
 
 # Release profile is workspace-wide: both wasm binaries want the same
 # size/speed treatment.

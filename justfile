@@ -271,7 +271,7 @@ rust-test:
 rust-lint:
     mkdir -p tmp
     cargo clippy --workspace --tests -- -D warnings 2>&1 | tee tmp/cargo_clippy.log
-    .venv/bin/python lint.py solver-core geom-core sketch-solver mate-solver --language rust 2>&1 | tee tmp/lint_rust.log
+    .venv/bin/python lint.py solver-core geom-core sheet-core sketch-solver mate-solver --language rust 2>&1 | tee tmp/lint_rust.log
 
 # Check Rust formatting without rewriting files; CI runs the same command.
 rust-fmt:

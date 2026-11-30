@@ -419,6 +419,7 @@ const ops: McpCadOps = {
         doc: resolved.doc,
         docId: req.docId ?? 'mcp',
         files,
+        ...(req.flat !== undefined && { flat: req.flat }),
       })
       if (!answer.ok) return answer
       const measure = answer.value
@@ -434,8 +435,12 @@ const ops: McpCadOps = {
         ...(measure.notes.length > 0 && { notes: measure.notes }),
         frames: measure.frames,
         ...(Object.keys(curves).length > 0 && { curves }),
+        ...(measure.flat !== undefined && { flat: measure.flat }),
         ...replyUnits(resolved.doc),
       }
+    }
+    if (req.flat !== undefined) {
+      return { ok: false, error: 'flat applies to a part document in this phase; an assembly flatten is a later phase' }
     }
     const answer = await callKernel<HeadlessAssemblyMeasure | null>('assemblyMeasure', {
       doc: resolved.doc,

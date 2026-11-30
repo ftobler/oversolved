@@ -13,6 +13,9 @@ import {
   TOL_SELECT_DIRECTION,
   TOL_SURFACE_IDENTITY,
   TOL_SURFACE_PARALLEL,
+  TOL_SHEET_ANGULAR,
+  TOL_SHEET_IMPORTED_CAP_FACTOR,
+  TOL_SHEET_LINEAR_FACTOR,
   TOL_TOPOLOGY_EPS,
   TOL_TOPOLOGY_MERGE,
   TOL_TOPOLOGY_SPLIT,
@@ -65,6 +68,9 @@ describe('solverConstants', () => {
     TOL_VOLUME_DEGENERATE,
     TOL_VOLUME_SUM,
     TOL_PREVIEW_CELL,
+    TOL_SHEET_LINEAR_FACTOR,
+    TOL_SHEET_ANGULAR,
+    TOL_SHEET_IMPORTED_CAP_FACTOR,
   ]
 
   // All tolerance constants are importable, finite, and positive.
@@ -95,6 +101,21 @@ describe('solverConstants', () => {
     ]
     // Exact count: a rename on the Rust side must break this loudly, not
     // shrink the comparison set silently.
+    expect(rust.size).toBe(mirrored.length)
+    for (const [name, tsValue] of mirrored) {
+      expect(rust.get(name), name).toBeDefined()
+      expect(rust.get(name)).toBe(tsValue)
+    }
+  })
+
+  it('the sheet tolerances equal their Rust mirrors', () => {
+    const path = join(__dirname, '../../../../sheet-core/src/tolerance.rs')
+    const rust = rustConstants(path, /pub const (TOL_SHEET_[A-Z_]+): f64 = ([0-9.e+-]+);/g)
+    const mirrored: Array<[string, number]> = [
+      ['TOL_SHEET_LINEAR_FACTOR', TOL_SHEET_LINEAR_FACTOR],
+      ['TOL_SHEET_ANGULAR', TOL_SHEET_ANGULAR],
+      ['TOL_SHEET_IMPORTED_CAP_FACTOR', TOL_SHEET_IMPORTED_CAP_FACTOR],
+    ]
     expect(rust.size).toBe(mirrored.length)
     for (const [name, tsValue] of mirrored) {
       expect(rust.get(name), name).toBeDefined()
@@ -182,6 +203,11 @@ describe('solverConstants', () => {
     'TOL_VOLUME_DEGENERATE',
     'TOL_VOLUME_SUM',
     'TOL_PREVIEW_CELL',
+    // Mirrored in sheet-core/src/tolerance.rs instead of geom-core; the sheet
+    // mirror test below holds the values equal.
+    'TOL_SHEET_LINEAR_FACTOR',
+    'TOL_SHEET_ANGULAR',
+    'TOL_SHEET_IMPORTED_CAP_FACTOR',
   ]
 
   it('every TOL_ constant is mirrored in Rust or listed as a TS-side rung', () => {

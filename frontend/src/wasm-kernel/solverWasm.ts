@@ -20,7 +20,7 @@
  * URL is fetched at runtime instead.
  */
 
-import type { ProfileLoopsBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
+import type { ProfileLoopsBytes, SheetCodesBytes, SheetRecognizeBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
 
 /** wasm-bindgen's init signature since 0.2.93: one options object. The
  *  positional wasm path is still accepted but logs the deprecation warning on
@@ -34,6 +34,9 @@ interface SketchModule {
   profile_loops_bytes: ProfileLoopsBytes
   // Optional: a build that predates the trim cut query lacks it.
   sketch_cuts_bytes?: SketchCutsBytes
+  // Optional: a build that predates the sheet recognizer lacks it.
+  sheet_recognize_bytes?: SheetRecognizeBytes
+  sheet_codes_bytes?: SheetCodesBytes
 }
 
 interface MateModule {
@@ -107,6 +110,18 @@ export function loadProfileLoopsWasm(base = DEFAULT_BASE): Promise<ProfileLoopsB
  *  the export resolves to null and the tool stays disabled. */
 export function loadSketchCutsWasm(base = DEFAULT_BASE): Promise<SketchCutsBytes | null> {
   return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sketch_cuts_bytes ?? null)
+}
+
+/** Browser loader for the sheet recognizer (`sheet_recognize_bytes`), the same
+ *  sketch package. A build that predates it resolves to null, so the facade
+ *  throws "sheet core not loaded" rather than the loader failing a solve. */
+export function loadSheetRecognizeWasm(base = DEFAULT_BASE): Promise<SheetRecognizeBytes | null> {
+  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_recognize_bytes ?? null)
+}
+
+/** Browser loader for the K6 code list (`sheet_codes_bytes`), the same package. */
+export function loadSheetCodesWasm(base = DEFAULT_BASE): Promise<SheetCodesBytes | null> {
+  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_codes_bytes ?? null)
 }
 
 /** Browser loader for the Rust mate solver (`solve_mate_bytes`), a separate

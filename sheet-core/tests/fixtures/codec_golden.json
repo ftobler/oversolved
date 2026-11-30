@@ -1,0 +1,73 @@
+{
+  "faces": [
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [0.0, 0.0, 2.0],
+        "normal": [0.0, 0.0, 1.0],
+        "xdir": [1.0, 0.0, 0.0]
+      },
+      "outward_sign": 1.0,
+      "area": 6000.0,
+      "loops": [
+        [
+          { "edge": 0, "reversed": false },
+          { "edge": 1, "reversed": false }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "cylinder",
+        "origin": [0.0, 0.0, 0.0],
+        "axis": [0.0, 0.0, 1.0],
+        "radius": 2.0,
+        "fitted": false
+      },
+      "outward_sign": -1.0,
+      "area": 12.566370614359172,
+      "loops": []
+    }
+  ],
+  "edges": [
+    {
+      "curve": { "kind": "line", "p0": [0.0, 0.0, 0.0], "p1": [100.0, 0.0, 0.0] },
+      "faces": [0]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [0.0, 0.0, 0.0],
+        "axis": [0.0, 0.0, 1.0],
+        "radius": 2.0,
+        "p0": [2.0, 0.0, 0.0],
+        "p1": [0.0, 2.0, 0.0],
+        "sweep": 1.5707963267948966
+      },
+      "faces": [0, 1]
+    },
+    {
+      "curve": { "kind": "sampled", "points": [[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0]], "closed": false },
+      "faces": [0]
+    }
+  ],
+  "uuids": ["u_fixed", null],
+  "edge_uuids": ["e_0", null, "e_2"],
+  "parent_uuid": [null, "u_parent"],
+  "shape_tol": 1e-7,
+  "imported": false,
+  "seed": {
+    "fixed_face": "u_fixed",
+    "k": 0.44,
+    "thickness": 2.0,
+    "default_radius": 2.0,
+    "rips": [
+      { "wall_faces": ["u_wall"], "gap": 0.2, "relief": { "kind": "round", "d": 4.0 } }
+    ],
+    "bend_k": [{ "bend_id": "bend-1", "k": 0.5 }],
+    "previous": {
+      "panels": [{ "id": "p1", "faces": ["u_a"] }],
+      "bends": [{ "id": "b1", "faces": ["u_b"] }]
+    }
+  }
+}

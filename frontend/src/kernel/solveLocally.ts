@@ -38,6 +38,7 @@ import { canonicalFaces, pickableEdgeCount } from './occ/partNames'
 import { shapesIntersect } from './occ/booleans'
 import { edgeLength, minDistance } from './occ/measureExtrema'
 import { resolveMeasurePick } from './measurePick'
+import { flattenPart } from './sheet/flatReply'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
 import { OCC_CONFUSION } from './solverConstants'
 import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
@@ -915,6 +916,8 @@ export async function warmUpLocally(index: number, state: WarmUpState): Promise<
 export interface LocalBuildAndMeasure {
   response: BuildResponse
   measures: MeasureRecord
+  // The on-request flatten, when the caller asked for one.
+  flat?: import('./sheet/flatReply').FlatReply
 }
 
 /**
@@ -1197,6 +1200,7 @@ function answerMeasureShapes(
 export async function buildAndMeasureLocally(
   spec: Record<string, unknown>,
   files?: ReadonlyMap<string, Uint8Array>,
+  flatArgs?: import('./sheet/flatReply').FlatArgs,
 ): Promise<LocalBuildAndMeasure | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -1218,7 +1222,17 @@ export async function buildAndMeasureLocally(
       partIds.push(id)
       shapes.push(table.get<OccShape>(body.shape))
     }
-    return { response, measures: measureParts(oc, scope, shapes, partIds) }
+    const flat = flatArgs === undefined
+      ? undefined
+      : flattenPart(
+          oc,
+          scope,
+          table,
+          parts,
+          response.bodies as Record<string, import('@/types/cad').PartResult>,
+          flatArgs,
+        ) ?? undefined
+    return { response, measures: measureParts(oc, scope, shapes, partIds), ...(flat !== undefined && { flat }) }
   } catch (e) {
     if (isKernelTrap(e)) {
       faulted = true

@@ -23,7 +23,8 @@
 import { loadPkgNodeExport, loadPkgNodeModuleFresh } from './loadPkgNode'
 import { setProfileLoopsBytes } from './profileLoops'
 import { setSketchCutsBytes } from './sketchCuts'
-import type { ProfileLoopsBytes, SketchCutsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
+import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
+import type { ProfileLoopsBytes, SheetCodesBytes, SheetRecognizeBytes, SketchCutsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
 
 /** Adopt the facade from one module evaluation. A build without the export
  *  clears it, which is the loud "run `just wasm`" error rather than a stale
@@ -37,6 +38,17 @@ function adoptSketchCuts(cuts: SketchCutsBytes | null | undefined): void {
   setSketchCutsBytes(typeof cuts === 'function' ? cuts : null)
 }
 
+/** The sheet recognizer rides the same instance; a build that predates it
+ *  clears the facade, so a sheet call fails loudly instead of using a stale
+ *  function from another heap. */
+function adoptSheet(
+  recognize: SheetRecognizeBytes | null | undefined,
+  codes: SheetCodesBytes | null | undefined,
+): void {
+  setSheetRecognizeBytes(typeof recognize === 'function' ? recognize : null)
+  setSheetCodesBytes(typeof codes === 'function' ? codes : null)
+}
+
 export function loadSolver(): SolveBytes | null {
   const solve = loadPkgNodeExport<SolveBytes>('solve_sketch_bytes')
   if (typeof solve !== 'function') return null
@@ -44,6 +56,10 @@ export function loadSolver(): SolveBytes | null {
   // the same wasm instance, not a second instantiation.
   adoptProfileLoops(loadPkgNodeExport<ProfileLoopsBytes>('profile_loops_bytes'))
   adoptSketchCuts(loadPkgNodeExport<SketchCutsBytes>('sketch_cuts_bytes'))
+  adoptSheet(
+    loadPkgNodeExport<SheetRecognizeBytes>('sheet_recognize_bytes'),
+    loadPkgNodeExport<SheetCodesBytes>('sheet_codes_bytes'),
+  )
   return solve
 }
 
@@ -65,9 +81,12 @@ export function loadSolverFresh(): SketchSolverBundle | null {
   const profileLoops = mod.profile_loops_bytes
   adoptProfileLoops(typeof profileLoops === 'function' ? profileLoops : null)
   adoptSketchCuts(mod.sketch_cuts_bytes)
+  adoptSheet(mod.sheet_recognize_bytes, mod.sheet_codes_bytes)
   return {
     solve,
     topology: typeof topology === 'function' ? topology : null,
     profileLoops: typeof profileLoops === 'function' ? profileLoops : null,
+    sheetRecognize: typeof mod.sheet_recognize_bytes === 'function' ? mod.sheet_recognize_bytes : null,
+    sheetCodes: typeof mod.sheet_codes_bytes === 'function' ? mod.sheet_codes_bytes : null,
   }
 }
