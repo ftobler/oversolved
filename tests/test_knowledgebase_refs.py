@@ -157,7 +157,7 @@ def test_knowledgebase_has_no_line_number_refs() -> None:
 
 
 def test_knowledgebase_names_the_current_fuzz_gate() -> None:
-    """The main-gate suite is `just fuzz` on main, not a nightly job.
+    """The main-gate suite is `just fuzz` on every Gitea push and PR, not a nightly job.
 
     The rename in 83c82d2e changed the workflow, docs and code comments but
     could not touch `feature/` (its own repo), so the knowledge base kept the
@@ -167,7 +167,10 @@ def test_knowledgebase_names_the_current_fuzz_gate() -> None:
     text = _kb_text()
     assert "nightly" not in text.lower(), (
         "feature/knowledgebase.agent.md calls the main-gate suite nightly; it is "
-        "the `fuzz` job, gated to refs/heads/main and refs/heads/fuzz."
+        "the `fuzz` job, gated only to Gitea and run on every push and PR."
+    )
+    assert "on every Gitea push and PR" in text, (
+        "feature/knowledgebase.agent.md lost the fuzz job's CI gate"
     )
     for name in ("`just fuzz`", "fuzz-session", "action-matrix", "fuzz-geometry", "fuzz-sketch"):
         assert name in text, f"feature/knowledgebase.agent.md lost the current fuzz name {name}"

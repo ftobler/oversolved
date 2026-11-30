@@ -79,7 +79,7 @@ def test_no_dead_server_env_vars_are_documented() -> None:
 
 
 def test_main_gate_is_named_fuzz_not_nightly() -> None:
-    """The long suite is the `fuzz` job on `refs/heads/main` and `refs/heads/fuzz`.
+    """The long suite is the `fuzz` job on every Gitea push and PR.
 
     It was called nightly before 83c82d2e; the schedule is gone. Prose that
     still says nightly sends the next reader looking for a job that does not
@@ -89,17 +89,20 @@ def test_main_gate_is_named_fuzz_not_nightly() -> None:
     for rel in ("AGENTS.md", "docs/testing.md", ".github/workflows/ci-gitea.yaml"):
         assert "nightly" not in _read(rel).lower(), (
             f"{rel} calls the main-gate suite nightly; it is the `fuzz` job, "
-            "gated to refs/heads/main and refs/heads/fuzz."
+            "gated only to Gitea and run on every push and PR."
         )
     ci = _read(".github/workflows/ci-gitea.yaml")
     start = ci.index("  fuzz:")
     body = ci[start:].split("\n  #", 1)[0]
-    assert "refs/heads/main" in body and "refs/heads/fuzz" in body, (
-        "the fuzz job is no longer gated to both refs/heads/main and refs/heads/fuzz"
+    assert "if: github.server_url != 'https://github.com'" in body, (
+        "the fuzz job lost the Gitea-only guard"
+    )
+    assert "refs/heads/" not in body, (
+        "the fuzz job is branch-gated again; it runs on every Gitea push and PR"
     )
     comment = ci[ci.rindex("\n\n", 0, start) + 2:start]
     assert "on main only" not in comment, (
-        "the fuzz job's leading comment still says main only; it runs on refs/heads/main or refs/heads/fuzz"
+        "the fuzz job's leading comment still says main only; it runs on every Gitea push and PR"
     )
     for command in (
         "run: just fuzz-session 200 40",
@@ -236,15 +239,16 @@ def test_testing_doc_session_fuzz_count_matches_the_registry() -> None:
     )
 
 
-def test_testing_doc_ci_fuzz_size_and_branches_match_the_workflow() -> None:
+def test_testing_doc_ci_fuzz_size_and_gate_match_the_workflow() -> None:
     ci = _read(".github/workflows/ci-gitea.yaml")
     start = ci.index("  fuzz:")
     body = ci[start:].split("\n  #", 1)[0]
-    assert "refs/heads/main" in body and "refs/heads/fuzz" in body
+    assert "if: github.server_url != 'https://github.com'" in body
+    assert "refs/heads/" not in body, "the fuzz job is no longer ungated across branches"
     assert "run: just fuzz-session 200 40" in body
     assert "run: just fuzz-geometry 1500 4" in body
     doc = _squashed(_read("docs/testing.md"))
-    assert "`refs/heads/main` or `refs/heads/fuzz`" in doc, "docs/testing.md lost the fuzz branch from the CI gate"
+    assert "on every Gitea push and PR" in doc, "docs/testing.md lost the fuzz job's CI gate"
     assert "just fuzz-session 200 40" in doc, "docs/testing.md no longer states the main-gate session size"
     assert "just fuzz-geometry 1500 4" in doc, "docs/testing.md no longer states the main-gate geometry size"
 
@@ -289,6 +293,6 @@ def test_kb_counts_match_the_live_files() -> None:
     assert f"({cases} recipe parts" in text, (
         f"the knowledge base no longer states the live oracle case count ({cases})"
     )
-    assert "refs/heads/main` or `refs/heads/fuzz" in text, (
-        "the knowledge base lost the fuzz branch from the main-gate job gate"
+    assert "on every Gitea push and PR" in text, (
+        "the knowledge base lost the fuzz job's CI gate"
     )

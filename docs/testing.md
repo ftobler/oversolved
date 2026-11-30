@@ -12,14 +12,14 @@ chains against the real kernel), the volume oracle (analytic geometry against
 the real kernel), the document loader fuzz, and the Rust sketch area-builder
 fuzz. Their baselines are committed and reviewed like code.
 
-The Gitea `fuzz` job in `.github/workflows/ci-gitea.yaml` is gated to
-`refs/heads/main` or `refs/heads/fuzz`: it provisions the WASM solvers and
-OCC.js and runs `just fuzz-session 200 40`, `just action-matrix` and
-`just fuzz-geometry 1500 4` as three separate steps, so the job view names the
-failing suite and its duration. `just fuzz` remains the one-command local
-aggregate of the same three recipes. Every recipe tees its output to tmp/ and
-the job uploads the logs as its report artifact; the fuzz steps use
-`!cancelled()` so a failure in one still lets the others report.
+The Gitea `fuzz` job in `.github/workflows/ci-gitea.yaml` runs on every Gitea
+push and PR, like the other Gitea jobs (GitHub keeps its own separate gate): it
+provisions the WASM solvers and OCC.js and runs `just fuzz-session 200 40`,
+`just action-matrix` and `just fuzz-geometry 1500 4` as three separate steps, so
+the job view names the failing suite and its duration. `just fuzz` remains the
+one-command local aggregate of the same three recipes. Every recipe tees its
+output to tmp/ and the job uploads the logs as its report artifact; the fuzz
+steps use `!cancelled()` so a failure in one still lets the others report.
 
 The other fuzzes are not in the long job: the document loader fuzz
 (`frontend/src/persistence/__tests__/docSchema.fuzz.test.ts`) and the volume

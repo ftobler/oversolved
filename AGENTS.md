@@ -70,10 +70,10 @@ from the justfile: `just fuzz`
 `just fuzz` is the top-level entry point for the main-gate suite: `fuzz-session`
 (seeded mutation and undo/redo sequences, 200 x 40), `action-matrix` (the full
 command sweep against its baseline), then `fuzz-geometry` (seeded feature chains,
-1500 seeds). It runs on a push to `main` or `fuzz` and takes roughly an hour; the CI job
-calls the three recipes as separate steps so each suite has its own status and
-duration, while the aggregate tees to `tmp/just_fuzz.log` and each recipe to its
-own log.
+1500 seeds). It runs on every Gitea push and PR and takes about 17 minutes; the
+CI job calls the three recipes as separate steps so each suite has its own status
+and duration, while the aggregate tees to `tmp/just_fuzz.log` and each recipe to
+its own log.
 
 A fuzz is a seeded generator plus invariant checks. A ratchet is a committed
 baseline that fails when it moves: the action matrix, the volume oracle, and the
@@ -109,8 +109,8 @@ here; agents stop before its merge and tag, which are the user's. The steps
 are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
 
 ## Branch flow
-- `dev` takes every change, merged often. `fuzz` is a `dev` snapshot the user merges when CI is free, so the long suite runs on it; a green `fuzz` is later merged to `main`. Agents never merge or push to `fuzz` or `main`.
-- A red fuzz report belongs to the `fuzz` tip, which `dev` may have moved past: reproduce at that commit (a detached worktree), bisect if the cause is not obvious, and land the fix on `dev`.
+- `dev` takes every change, merged often. Gitea runs the long suite on every push and PR, so no snapshot branch is needed to reach it; a green `dev` is later merged to `main`. Agents never merge or push to `fuzz` or `main`.
+- A red fuzz report belongs to the commit CI checked out, which `dev` may have moved past: reproduce at that commit (a detached worktree), bisect if the cause is not obvious, and land the fix on `dev`.
 - An unfired pin is a finding, not a table edit: find out why it stopped firing before deleting it. It may be a regression that now stops the chain earlier.
 
 ## Conventions

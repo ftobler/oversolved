@@ -2,11 +2,10 @@
 # Gitea; GitHub runs its own full suite in ci-github.yaml instead, and keeps
 # pages-github.yaml main-only for the site publish.
 #
-# Two tiers, keyed on the branch. Every push and PR runs the regular jobs, with
-# the arm64 leg reduced to compiling (it is a slow self-hosted box that falls
-# hours behind dev if it runs vitest on every push). A push to main is the full
-# gate: the arm64 leg runs vitest too, and the long fuzz job runs. A manual
-# dispatch on main reruns that full gate.
+# Every push and PR runs the regular jobs and the long fuzz job. The arm64 leg
+# is the one remaining branch-keyed tier: it stays reduced to compiling except
+# on main, because it is a slow self-hosted box that falls hours behind dev if
+# it runs vitest on every push. A manual dispatch reruns the same gate.
 name: CI
 
 on:
@@ -228,19 +227,20 @@ jobs:
           wasm-pack build --target web --out-dir pkg --release
           wasm-pack build --target nodejs --out-dir pkg-node --release
 
-  # The long fuzz suite, on main and the fuzz branch: the seeded session fuzz,
-  # the full action-matrix sweep and the geometry fuzz take about an hour
-  # together, so they never join a dev, feature or PR run. The provisioning
-  # mirrors the frontend job (nodejs WASM solvers + OCC.js) because all three
-  # recipes use the real kernel where it is installed; the recipes tee their
-  # full output to
-  # tmp/ and keep their exit codes, so each job step is its own gate, and the
-  # logs upload as the fuzz report artifact. The three sweeps are separate
+  # The long fuzz suite: the seeded session fuzz, the full action-matrix sweep
+  # and the geometry fuzz take about 17 minutes together. It runs on every
+  # Gitea push and PR, like the other jobs here: a branch gate meant dev only
+  # saw the long suite after a merge, too late to catch a regression. The
+  # provisioning mirrors the frontend job (nodejs WASM solvers + OCC.js)
+  # because all three recipes use the real kernel where it is installed; the
+  # recipes tee their full output to tmp/ and keep their exit codes, so each job
+  # step is its own gate, and the logs upload as the fuzz report artifact. The
+  # three sweeps are separate
   # steps so the job view names the failing suite and shows its own duration;
   # `!cancelled()` lets the remaining sweeps run after one fails, because the
   # artifact is the report and any failed step still fails the job.
   fuzz:
-    if: github.server_url != 'https://github.com' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fuzz')
+    if: github.server_url != 'https://github.com'  # gitea
     runs-on: ubuntu-latest
     timeout-minutes: 180
     # This job provisions OCC.js and both WASM builds, so an unprovisioned
