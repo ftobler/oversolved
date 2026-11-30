@@ -112,7 +112,7 @@ describe('occUsage', () => {
   // The real-tree `--check` above already holds the list to the pinned release
   // once it ships bound.json; this case says so by name, and skips by name
   // while the pin is older.
-  const pin = JSON.parse(readFileSync(join(FRONTEND, 'occ.pin.json'), 'utf8')) as { artifacts: Record<string, string> }
+  const pin = JSON.parse(readFileSync(join(FRONTEND, 'occ.pin.json'), 'utf8')) as { tag: string; artifacts: Record<string, string> }
   const realCacheDir = join(FRONTEND, 'node_modules', '.occt', pin.tag)
   const realBoundInstalled = existsSync(join(realCacheDir, 'bound.json'))
   it.skipIf(!('bound.json' in pin.artifacts) || !realBoundInstalled)(
