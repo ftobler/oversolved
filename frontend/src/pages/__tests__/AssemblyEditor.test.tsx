@@ -546,8 +546,10 @@ describe('AssemblyEditor (Stage 6b)', () => {
     h.list = h.list.filter(entry => entry.uuid !== 'part-2')
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    await waitFor(() => expect(pickerItem('Bracket')).toBeTruthy())
-    expect(screen.queryByText('Bolt')).toBeNull()
+    await waitFor(() => {
+      expect(pickerItem('Bracket')).toBeTruthy()
+      expect(screen.queryByText('Bolt')).toBeNull()
+    })
   })
 
   // A healthy part keeps its pose card; repicking is a deliberate field click,
@@ -559,10 +561,13 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.queryByRole('heading', { name: 'Replace part' })).toBeNull()
 
     fireEvent.click(screen.getByLabelText(/Part document/))
-    await waitFor(() => expect(pickerItem('Bracket')).toBeTruthy())
+    await waitFor(() => {
+      expect(pickerItem('Bracket')).toBeTruthy()
+      const current = pickerItem('Bracket')!.closest('button')!
+      expect(current).toHaveClass('selected')
+    })
     expect(screen.getByRole('heading', { name: 'Replace part' })).toBeTruthy()
     const current = pickerItem('Bracket')!.closest('button')!
-    expect(current).toHaveClass('selected')
     expect(current).not.toBeDisabled()
 
     fireEvent.click(pickerItem('Bolt')!)
