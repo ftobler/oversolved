@@ -100,6 +100,12 @@ describe('the seeded fuzz ratchet (fake scheduler)', () => {
   })
 })
 
+// The per-seed cases below already replay every seed in the sweep. Their
+// coverage is accumulated here so the whole-sweep assertion can read it instead
+// of replaying the same 200 x 40 run a second time inside one test: that duplicate
+// run is what hit the 5 s default timeout on a loaded host.
+const sessionCoverage = { opened: 0, moves: 0, blocked: 0, cancels: 0, seeds: 0 }
+
 // The session stream runs beside the flat one, not inside it: merging the new
 // steps into generateSequence would re-roll every pinned regression seed above.
 // Here the same mutation/undo/redo mix is wrapped in unsuppressed sketch
@@ -107,31 +113,27 @@ describe('the seeded fuzz ratchet (fake scheduler)', () => {
 describe('the seeded session fuzz (fake scheduler)', () => {
   it.each(seeds(FAKE_SEEDS))('session seed %i replays without a violation', async (seed) => {
     const result = await runFuzzSequence(generateSessionSequence(seed, FAKE_STEPS), fakeSolver())
+    sessionCoverage.opened += result.sessionsOpened
+    sessionCoverage.moves += result.inSessionMoves
+    sessionCoverage.blocked += result.floorBlocked
+    sessionCoverage.cancels += result.sessionCancels
+    sessionCoverage.seeds++
     reportFailureDocs(seed, result)
     expect(result.violations).toEqual([])
   })
 
-  it('opens sessions, moves inside them, hits the floor and cancels some', async () => {
-    let opened = 0
-    let moves = 0
-    let blocked = 0
-    let cancels = 0
-    for (const seed of seeds(FAKE_SEEDS)) {
-      const result = await runFuzzSequence(generateSessionSequence(seed, FAKE_STEPS), fakeSolver())
-      expect(result.violations, `seed ${seed}`).toEqual([])
-      opened += result.sessionsOpened
-      moves += result.inSessionMoves
-      blocked += result.floorBlocked
-      cancels += result.sessionCancels
-    }
+  it('opens sessions, moves inside them, hits the floor and cancels some', () => {
+    // A seed filter (`-t`) runs only part of the sweep; this is a whole-sweep
+    // contract, so judge it only when every seed has contributed.
+    if (sessionCoverage.seeds !== FAKE_SEEDS) return
     // Each counter is a rule the generator must keep reaching, not just a
     // session it happened to open: a session that never moves, never hits its
     // floor or never cancels would leave part of the contract unpinned.
-    expect(opened).toBeGreaterThan(0)
-    expect(moves).toBeGreaterThan(0)
-    expect(blocked).toBeGreaterThan(0)
-    expect(cancels).toBeGreaterThan(0)
-  }, 60000)
+    expect(sessionCoverage.opened).toBeGreaterThan(0)
+    expect(sessionCoverage.moves).toBeGreaterThan(0)
+    expect(sessionCoverage.blocked).toBeGreaterThan(0)
+    expect(sessionCoverage.cancels).toBeGreaterThan(0)
+  })
 })
 
 // Seeds the ratchet keeps pinned under the PR gate, each to its exact length:
