@@ -190,10 +190,10 @@ const PIN_PATH = path.join(FRONTEND_DIR, 'occ.pin.json')
 export function locateBound(pin, cacheDir) {
   if (!(BOUND in (pin.artifacts ?? {}))) return { state: 'absent' }
   // A cache directory that was never created (an unprovisioned checkout, e.g.
-  // the OCC-free CI leg) is not a broken install: there is nothing to verify,
-  // so it reads as an old pin and prints a notice instead of failing. A
-  // directory that exists but lacks bound.json is the broken-install case.
-  if (!existsSync(cacheDir)) return { state: 'absent' }
+  // the OCC-free CI leg) is not a broken install and not an old pin: there is
+  // simply no release to check against, so it prints a notice instead of failing.
+  // A directory that exists but lacks bound.json is the broken-install case.
+  if (!existsSync(cacheDir)) return { state: 'uninstalled' }
   const file = path.join(cacheDir, BOUND)
   if (!existsSync(file)) return { state: 'missing', file }
   return { state: 'present', file, bound: JSON.parse(readFileSync(file, 'utf8')) }
@@ -291,6 +291,9 @@ function checkRelease(usage, flags) {
   const located = locateBound(pin, cacheDirOf(flags, pin))
   if (located.state === 'absent') {
     return { notice: `occ.pin.json (${pin.tag}) predates ${BOUND}: the release check needs a pin of a release that ships it` }
+  }
+  if (located.state === 'uninstalled') {
+    return { notice: `${BOUND} is not installed for ${pin.tag}: run npm run occ:install` }
   }
   if (located.state === 'missing') {
     return { problems: [`${located.file} is missing although ${pin.tag} lists it: run npm run occ:install`] }
@@ -390,7 +393,9 @@ function main() {
     if (located.state !== 'present') {
       console.log(located.state === 'absent'
         ? `occ.pin.json (${pin.tag}) predates ${BOUND}: no release surface to diff against`
-        : `${located.file} is missing although ${pin.tag} lists it: run npm run occ:install`)
+        : located.state === 'uninstalled'
+          ? `${BOUND} is not installed for ${pin.tag}: run npm run occ:install`
+          : `${located.file} is missing although ${pin.tag} lists it: run npm run occ:install`)
       return
     }
     const classesPath = typeof flags.classes === 'string' ? path.resolve(flags.classes) : undefined
