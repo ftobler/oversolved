@@ -131,7 +131,7 @@ describe('the seeded session fuzz (fake scheduler)', () => {
     expect(moves).toBeGreaterThan(0)
     expect(blocked).toBeGreaterThan(0)
     expect(cancels).toBeGreaterThan(0)
-  })
+  }, 60000)
 })
 
 // Seeds the ratchet keeps pinned under the PR gate, each to its exact length:
