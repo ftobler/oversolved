@@ -9,11 +9,15 @@ import { afterEach, beforeEach, expect } from 'vitest'
 // some suites sample a loop BEFORE the first per-test hook: `postRegister`'s
 // fixture sweep runs at describe collection, and `measureReal` solves in
 // `beforeAll`. A beforeEach-only install left both on the throwing facade.
-const [{ setProfileLoopsBytes }, { loadProfileLoops }] = await Promise.all([
+const [{ setProfileLoopsBytes }, { loadProfileLoops }, { setSheetRecognizeBytes, setSheetCodesBytes }, { loadSheetRecognize, loadSheetCodes }] = await Promise.all([
   import('./wasm-kernel/profileLoops'),
   import('./wasm-kernel/loadProfileLoops'),
+  import('./kernel/sheet/sheetCore'),
+  import('./wasm-kernel/loadSheet'),
 ])
 setProfileLoopsBytes(loadProfileLoops())
+setSheetRecognizeBytes(loadSheetRecognize())
+setSheetCodesBytes(loadSheetCodes())
 
 // Topology is wired in a beforeEach via DYNAMIC import (not a static top-level
 // import) so `sketch.ts`/`solverWasm` are evaluated inside each test's mocked
@@ -29,6 +33,8 @@ beforeEach(async () => {
   setSketchTopology(loadTopology())
   // Re-install after a test's own reset/trap-recovery hook may have cleared it.
   setProfileLoopsBytes(loadProfileLoops())
+  setSheetRecognizeBytes(loadSheetRecognize())
+  setSheetCodesBytes(loadSheetCodes())
 })
 
 // Event-loop starvation watchdog. A test that awaits only settled promises

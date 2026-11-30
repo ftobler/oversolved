@@ -232,6 +232,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sheet-core"
+version = "0.0.0"
+dependencies = [
+ "geom-core",
+ "serde",
+ "serde_json",
+ "solver-core",
+]
+
+[[package]]
 name = "simba"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -252,6 +262,7 @@ dependencies = [
  "nalgebra",
  "serde",
  "serde_json",
+ "sheet-core",
  "solver-core",
  "wasm-bindgen",
 ]

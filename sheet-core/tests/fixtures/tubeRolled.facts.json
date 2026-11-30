@@ -1,0 +1,215 @@
+{
+  "faces": [
+    {
+      "surface": {
+        "kind": "cylinder",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "radius": 10,
+        "fitted": false
+      },
+      "outward_sign": -1,
+      "area": 1256.6370614359173,
+      "loops": [
+        [
+          {
+            "edge": 0,
+            "reversed": true
+          },
+          {
+            "edge": 1,
+            "reversed": true
+          },
+          {
+            "edge": 2,
+            "reversed": false
+          },
+          {
+            "edge": 1,
+            "reversed": false
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          1.7763568394002505e-15,
+          -9.860196518387504e-16,
+          20
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "xdir": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outward_sign": 1,
+      "area": 314.1592653589793,
+      "loops": [
+        [
+          {
+            "edge": 0,
+            "reversed": false
+          }
+        ]
+      ]
+    },
+    {
+      "surface": {
+        "kind": "plane",
+        "origin": [
+          1.7763568394002505e-15,
+          -9.860196518387504e-16,
+          0
+        ],
+        "normal": [
+          0,
+          0,
+          -1
+        ],
+        "xdir": [
+          0,
+          -1,
+          0
+        ]
+      },
+      "outward_sign": -1,
+      "area": 314.1592653589793,
+      "loops": [
+        [
+          {
+            "edge": 2,
+            "reversed": true
+          }
+        ]
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          0,
+          0,
+          20
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "radius": 10,
+        "p0": [
+          10,
+          0,
+          20
+        ],
+        "p1": [
+          10,
+          -2.4492935982947065e-15,
+          20
+        ],
+        "sweep": 6.283185307179586
+      },
+      "faces": [
+        0,
+        1
+      ]
+    },
+    {
+      "curve": {
+        "kind": "line",
+        "p0": [
+          10,
+          -2.4492935982947065e-15,
+          0
+        ],
+        "p1": [
+          10,
+          -2.4492935982947065e-15,
+          20
+        ]
+      },
+      "faces": [
+        0
+      ]
+    },
+    {
+      "curve": {
+        "kind": "circle",
+        "centre": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "radius": 10,
+        "p0": [
+          10,
+          0,
+          0
+        ],
+        "p1": [
+          10,
+          -2.4492935982947065e-15,
+          0
+        ],
+        "sweep": 6.283185307179586
+      },
+      "faces": [
+        0,
+        2
+      ]
+    }
+  ],
+  "uuids": [
+    "u_fixture_0",
+    "u_fixture_1",
+    "u_fixture_2"
+  ],
+  "edge_uuids": [
+    "e_fixture_0",
+    "e_fixture_1",
+    "e_fixture_2"
+  ],
+  "parent_uuid": [
+    null,
+    null,
+    null
+  ],
+  "shape_tol": 1e-7,
+  "imported": false,
+  "seed": {
+    "fixed_face": "u_fixture_0",
+    "k": 0.44,
+    "thickness": null,
+    "default_radius": null,
+    "rips": [],
+    "bend_k": [],
+    "previous": {
+      "panels": [],
+      "bends": []
+    }
+  },
+  "volume": 6283.185307179586
+}

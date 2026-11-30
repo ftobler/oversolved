@@ -96,6 +96,30 @@ export function shellFacePath(createdBy: string, role: ShellFaceRole, sourceKey:
 }
 
 /**
+ * A face a sheet feature created: `<createdBy>|sheet|<role>|<key>`. The role is
+ * the face's job (a bend skin, a flange skin, a rip wall, a relief), and the key
+ * is symbolic (a bend id, a flange edge UUID), never a position. A bend centre
+ * line has no 3D edge, so its flat curve is named by `bendLinePath` instead.
+ */
+export type SheetFaceRole =
+  | 'bend_inner'
+  | 'bend_outer'
+  | 'flange_a'
+  | 'flange_b'
+  | 'flange_side'
+  | 'rip_wall'
+  | 'relief'
+
+export function sheetFacePath(createdBy: string, role: SheetFaceRole, key: string): string {
+  return `${createdBy}|sheet|${role}|${key}`
+}
+
+/** The flat curve of a bend centre line: `<startFeatureId>|bendline|<bendId>`. */
+export function bendLinePath(startFeatureId: string, bendId: string): string {
+  return `${startFeatureId}|bendline|${bendId}`
+}
+
+/**
  * A lateral move-face cell face: `<createdBy>|extend|<neighbourUuid>`. The
  * direct tweak never mints one (the neighbour grows in place and keeps its own
  * UUID); the path is retained because an old document may still pick a dead

@@ -28,6 +28,9 @@ solver-core.workspace = true
 # lives in its own crate so the TS kernel can reach one implementation through
 # the same WASM binary. It compiles in, it is not a package of its own.
 geom-core.workspace = true
+# The sheet metal recognizer is an rlib compiled in beside geom-core: the same
+# OCC/builder Worker is the only caller, so it needs no package of its own.
+sheet-core.workspace = true
 nalgebra.workspace = true
 
 # serde + serde_json back ONLY the topology boundary (`detect_topology_bytes`):

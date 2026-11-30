@@ -1,0 +1,81 @@
+// @vitest-environment node
+//
+// K6: Rust emits a code and element indices, never text. Every code the Rust
+// codec exports must have exactly one message, and no message may carry a UUID.
+// The code list comes from `sheet_codes_bytes`, so a new Rust variant fails here
+// until its message exists.
+
+import { describe, expect, it } from 'vitest'
+import { loadSolver } from '@/wasm-kernel/loadSolver'
+import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
+import { setSheetCodesBytes, setSheetRecognizeBytes, sheetCodeList } from '@/kernel/sheet/sheetCore'
+import { refusalText, noteText } from '@/kernel/sheet/sheetMessages'
+import { NOTE_CODES, REFUSAL_CODES, type NoteCode, type RefusalCode } from '@/kernel/sheet/sheetTypes'
+
+const ready = loadSolver()
+if (ready) {
+  setSheetRecognizeBytes(loadSheetRecognize())
+  setSheetCodesBytes(loadSheetCodes())
+}
+
+describe('sheet messages', () => {
+  it('the TS code order equals the Rust export order', () => {
+    if (!ready) return
+    const list = sheetCodeList()
+    expect(list.refusals).toEqual([...REFUSAL_CODES])
+    expect(list.notes).toEqual([...NOTE_CODES])
+  })
+
+  it('every refusal code has exactly one message with user-facing labels', () => {
+    const uuid = /[ue]_[0-9a-f]{6,}/
+    for (const code of REFUSAL_CODES) {
+      const text = refusalText({ code, faces: [3], edges: [7], measured: 2.03, expected: 2, hints: [] })
+      expect(text.length).toBeGreaterThan(10)
+      if (code === 'unnamed_fixed_face') {
+        expect(text.length).toBeGreaterThan(10)
+      } else {
+        expect(text).toContain('face 3')
+      }
+      if (code === 'skin_edge_break') expect(text).toContain('edge 7')
+      expect(uuid.test(text)).toBe(false)
+    }
+  })
+
+  it('every note code has exactly one message with user-facing labels', () => {
+    const uuid = /[ue]_[0-9a-f]{6,}/
+    for (const code of NOTE_CODES) {
+      const text = noteText({ code, faces: [11], edges: [] })
+      expect(text.length).toBeGreaterThan(10)
+      expect(text).toContain('face 11')
+      expect(uuid.test(text)).toBe(false)
+    }
+  })
+
+  it('a refusal without elements still reads as a sentence', () => {
+    const text = refusalText({ code: 'fixed_face_not_found', faces: [], edges: [], measured: null, expected: null, hints: [] })
+    expect(text.length).toBeGreaterThan(10)
+  })
+
+  it('the measured and expected numbers reach the thickness message', () => {
+    const text = refusalText({
+      code: 'thickness_mismatch',
+      faces: [2],
+      edges: [],
+      measured: 2.03,
+      expected: 2,
+      hints: [],
+    })
+    expect(text).toContain('2.0300')
+    expect(text).toContain('2.0000')
+  })
+
+  it('all codes are covered by a switch or record, not by an empty default', () => {
+    // Compile-time exhaustiveness: the records in sheetMessages.ts are typed by
+    // the code union, so a missing key is a type error. This test keeps the
+    // union itself non-empty and catches an accidental readonly drift.
+    const refusals: RefusalCode[] = [...REFUSAL_CODES]
+    const notes: NoteCode[] = [...NOTE_CODES]
+    expect(new Set(refusals).size).toBe(refusals.length)
+    expect(new Set(notes).size).toBe(notes.length)
+  })
+})

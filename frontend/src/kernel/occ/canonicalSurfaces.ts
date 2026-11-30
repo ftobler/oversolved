@@ -68,9 +68,7 @@ const unit = (a: V3): V3 => mul(a, 1 / norm(a))
 export interface CanonicalFaceSwap {
   from: OccSubShape
   to: OccSubShape
-}
-
-export interface CanonicalizedShape {
+}export interface CanonicalizedShape {
   shape: OccShape
   changed: boolean
   swaps: CanonicalFaceSwap[]
@@ -200,6 +198,20 @@ function fitCylinder(oc: OccModule, scope: DisposeScope, face: OccShape): CylFit
   // Accept-on-within so a NaN residual rejects instead of slipping through.
   for (const [x, y] of q2) if (!(Math.abs(Math.hypot(x - cx, y - cy) - r) <= FIT_TOL)) return null
   return { face, d, c: add(mul(e1, cx), mul(e2, cy)), r, pts, nMid, pMid }
+}
+
+/**
+ * The pure cylinder fit, exported for the sheet fact extraction: null when the
+ * face does not sit on a true cylinder within `FIT_TOL`. The `axis` is a unit
+ * direction (its sign is arbitrary) and `origin` a point on the axis.
+ */
+export function fitCylinderToFace(
+  oc: OccModule,
+  scope: DisposeScope,
+  face: OccShape,
+): { origin: V3; axis: V3; radius: number } | null {
+  const fit = fitCylinder(oc, scope, face)
+  return fit === null ? null : { origin: fit.c, axis: fit.d, radius: fit.r }
 }
 
 /**

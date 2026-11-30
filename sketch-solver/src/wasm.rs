@@ -63,3 +63,24 @@ pub fn detect_topology_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
 pub fn sketch_cuts_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
     crate::api::sketch_cuts_bytes_guarded(input).map_err(|e| JsError::new(&e))
 }
+
+/// The sheet metal recognizer (K1): `SheetFacts` plus `SheetSeed` in, one
+/// model and flat pattern or one refusal out, SHT1 magic and version. A refusal
+/// is an `Err` payload inside the reply bytes, so it travels as data; a
+/// `JsError` is only a codec or panic failure.
+#[wasm_bindgen]
+pub fn sheet_recognize_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
+    let facts = sheet_core::codec::decode_input(input)
+        .map_err(|e| JsError::new(&format!("sheet codec: {e}")))?;
+    Ok(match sheet_core::recognize(&facts) {
+        Ok((outcome, roles)) => sheet_core::codec::encode_outcome(&outcome, &roles),
+        Err(refusal) => sheet_core::codec::encode_refusal(&refusal),
+    })
+}
+
+/// The K6 code lists `sheetMessages.ts` is held exhaustive against: refusal
+/// count and codes, then note count and codes, all little endian u32.
+#[wasm_bindgen]
+pub fn sheet_codes_bytes(_input: &[u8]) -> Vec<u8> {
+    sheet_core::codec::encode_codes()
+}

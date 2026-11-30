@@ -1,0 +1,26 @@
+[package]
+name = "sheet-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Sheet metal recognition, the flat pattern model and the SHT1 wire: pure data, no OCC and no wasm-bindgen."
+
+[lib]
+# rlib only. Like geom-core this crate is compiled INTO `sketch-solver`; it
+# never owns a wasm-bindgen boundary, so the browser and the native tests run
+# the same code.
+crate-type = ["rlib"]
+
+[dependencies]
+# The little-endian cursor the SHT1 wire reads and writes through.
+solver-core.workspace = true
+# Curve fitting and the 2D area / sampling helpers the flat pattern uses.
+geom-core.workspace = true
+# The fact fixtures are shared JSON between the TS harvester and the Rust
+# tests, so the fact types derive serde. It also lets a caller dump a model for
+# a bugreport, which is why this is not test-only.
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

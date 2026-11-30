@@ -13,8 +13,10 @@ import { loadOcc } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { loadProfileLoops } from '@/wasm-kernel/loadProfileLoops'
+import { loadSheetRecognize, loadSheetCodes } from '@/wasm-kernel/loadSheet'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { setProfileLoopsBytes } from '@/wasm-kernel/profileLoops'
+import { setSheetRecognizeBytes, setSheetCodesBytes } from '@/kernel/sheet/sheetCore'
 import { extractErrorMessage } from '@/kernel/errors'
 
 setOccLoader(loadOcc)
@@ -23,6 +25,8 @@ setSketchTopology(loadTopology())
 // The profile-loop facade crosses the same package; a solve that builds a
 // sketch area would otherwise throw its "not initialised" error here.
 setProfileLoopsBytes(loadProfileLoops())
+setSheetRecognizeBytes(loadSheetRecognize())
+setSheetCodesBytes(loadSheetCodes())
 
 process.on('message', async ({ id, spec, options }) => {
   try {
