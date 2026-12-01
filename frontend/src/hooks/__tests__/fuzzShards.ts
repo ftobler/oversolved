@@ -6,8 +6,8 @@
 // the seeds inside one test, so the shards are separate test files
 // (fuzzReal.test.ts is shard 0, fuzzShard<N>Real.test.ts the rest), each
 // replaying its own slice through one shared driver (fuzzRealShard.ts). The
-// fork pool in vitest.config.ts then runs up to half the host's CPUs at once,
-// lowered by the machine budget: each shard holds its own ~0.75 GB OCC kernel.
+// fork pool in vitest.config.ts then uses the machine budget, or half the host's
+// CPUs when none is set: each shard holds its own ~0.75 GB OCC kernel.
 //
 // This module stays kernel-free so the partition and the shard-file roster are
 // checked on every checkout (fuzzShards.test.ts).

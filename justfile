@@ -197,9 +197,9 @@ fuzz:
 # replayed alone. The real seeds split round robin over `shards` test files
 # (FUZZ_SHARDS, at most 4: fuzzReal.test.ts and fuzzShard<N>Real.test.ts), so
 # vitest replays them in parallel forks, each with its own ~0.75 GB kernel; the
-# fork pool in vitest.config.ts runs half the host's CPUs at most, lowered by
-# the machine budget. `shards` defaults to 4 and the machine budget lowers it; `shards=1`
-# replays every seed in one fork, as the PR gate does.
+# fork pool in vitest.config.ts uses the machine budget, or half the host's CPUs
+# when none is set. `shards` defaults to 4 and the machine budget lowers it;
+# `shards=1` replays every seed in one fork, as the PR gate does.
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
 [working-directory: "frontend"]

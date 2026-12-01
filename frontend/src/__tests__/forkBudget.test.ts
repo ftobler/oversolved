@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The fork pool's width is the one number that decides how much of a host a run
 // claims, and it used to be computed inline in vitest.config.ts where no test
-// could reach it. These cases pin the default (half the host's CPUs), the
-// machine budget lowering it, and the .env lookup the config shares with just.
+// could reach it. These cases pin the default (half the host's CPUs), a set
+// budget as the width itself, and the .env lookup the config shares with just.
 import { describe, it, expect, afterAll, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -54,16 +54,17 @@ describe('maxForks without a budget', () => {
 })
 
 describe('maxForks with a machine budget', () => {
-  it('lowers the pool to the budget', () => {
+  it('uses the budget as the pool width', () => {
+    expect(maxForks({ ...machine(36), env: { OVERSOLVED_CPUS: '36' } })).toBe(36)
+    expect(maxForks({ ...machine(36), dotenv: { OVERSOLVED_CPUS: '36' } })).toBe(36)
+  })
+
+  it('does not clamp the budget to half the CPUs', () => {
+    expect(maxForks({ ...machine(4), env: { OVERSOLVED_CPUS: '32' } })).toBe(32)
+  })
+
+  it('lowers the pool when the budget is below the default', () => {
     expect(maxForks({ ...machine(12), env: { OVERSOLVED_CPUS: '2' } })).toBe(2)
-  })
-
-  it('allows a wide pool when the host has the CPUs', () => {
-    expect(maxForks({ ...machine(36), dotenv: { OVERSOLVED_CPUS: '12' } })).toBe(12)
-  })
-
-  it('never raises the pool above half the CPUs', () => {
-    expect(maxForks({ ...machine(4), env: { OVERSOLVED_CPUS: '32' } })).toBe(2)
   })
 
   it('ignores a budget that is not a positive integer, with one warning', () => {
@@ -92,6 +93,11 @@ describe('maxForks precedence', () => {
   it('lets VITEST_MAX_FORKS beat a budget from the environment', () => {
     const env = { VITEST_MAX_FORKS: '3', OVERSOLVED_CPUS: '2' }
     expect(maxForks({ ...machine(12), env })).toBe(3)
+  })
+
+  it('lets VITEST_MAX_FORKS beat a wide budget', () => {
+    const env = { VITEST_MAX_FORKS: '8', OVERSOLVED_CPUS: '36' }
+    expect(maxForks({ ...machine(36), env })).toBe(8)
   })
 
   it('lets VITEST_MAX_FORKS beat a budget from the .env', () => {

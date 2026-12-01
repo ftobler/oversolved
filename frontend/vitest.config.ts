@@ -13,7 +13,7 @@ import { loadDotenv, maxForks } from './scripts/forkBudget.mjs'
 // local keeps the snappy vitest defaults for fast feedback.
 const ci = !!process.env.CI
 
-// The fork pool is sized from the host's CPUs and lowered by the machine budget,
+// The fork pool uses the machine budget when set, else half the host's CPUs,
 // and scripts/forkBudget.mjs holds that computation and the .env lookup so a
 // test can state a machine exactly. The geometry robustness fuzz
 // (testing/robustnessFuzz) forks its own watchdog children on top of the pool:
