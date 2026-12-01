@@ -6,7 +6,10 @@
 //! Rust's UTF-8 byte order: a non-BMP key starts with a high surrogate and
 //! sorts before a BMP key above U+E000). Arrays keep their order, strings escape
 //! as `JSON.stringify` escapes them, and numbers print as
-//! `Number.prototype.toString` prints them.
+//! `Number.prototype.toString` prints them, including its rule for a value
+//! exactly halfway between two shortest decimals: JavaScript takes the even
+//! last digit, Rust's formatter rounds away from zero, so a tie is corrected
+//! here.
 //!
 //! `stableJson` in TypeScript also normalises a `Map` to a sorted-key object
 //! and lets `JSON.stringify` drop undefined-valued object keys. `serde_json`
@@ -121,9 +124,14 @@ pub fn format_number(value: f64) -> String {
         .split_once('e')
         .expect("lower-exponential format always has an exponent");
     let exponent: i32 = exponent.parse().expect("exponent is an integer");
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let n = exponent + 1;
+    let mut digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let mut k = digits.len() as i32;
+    let mut n = exponent + 1;
+    if let Some((adjusted, adjusted_n)) = evened_tie(magnitude, &digits, n) {
+        digits = adjusted;
+        k = digits.len() as i32;
+        n = adjusted_n;
+    }
 
     let mut out = String::new();
     if negative {
@@ -154,6 +162,97 @@ pub fn format_number(value: f64) -> String {
         let _ = write!(out, "{}", e.abs());
     }
     out
+}
+
+/// ECMAScript breaks a shortest-decimal tie towards the even last digit, while
+/// Rust's formatter rounds the tie away from zero. A value exactly halfway
+/// between two shortest decimals would otherwise print one digit apart in the
+/// two languages and hash differently, so the odd digit moves onto its even
+/// twin once the midpoint test proves the tie.
+fn evened_tie(value: f64, digits: &str, n: i32) -> Option<(String, i32)> {
+    let last = *digits.as_bytes().last()?;
+    if (last - b'0') % 2 == 0 {
+        return None;
+    }
+    let shortest: u128 = digits.parse().ok()?;
+    // The place of the last digit: the value is `digits * 10^t`.
+    let t = n - digits.len() as i32;
+    let mut out = digits.to_string();
+    if is_decimal_midpoint(value, 2 * shortest - 1, t) {
+        // `value` sits exactly between `shortest - 1` and `shortest`, so the
+        // even twin is the one below. A shortest mantissa never ends in zero,
+        // so the borrow cannot reach past the last digit.
+        out.pop();
+        out.push(char::from(last - 1));
+        return Some((out, n));
+    }
+    if is_decimal_midpoint(value, 2 * shortest + 1, t) {
+        // The even twin is above. Rust rounds away from zero today, so this arm
+        // is what keeps the port right if that ever becomes round-half-even.
+        if last < b'9' {
+            out.pop();
+            out.push(char::from(last + 1));
+            return Some((out, n));
+        }
+        // All nines: 99..9 + 1 is 10^k, which carries into the next decade.
+        return Some(("1".to_string(), n + 1));
+    }
+    None
+}
+
+/// Whether `value` is exactly `odd / 2 * 10^t`, the midpoint between the two
+/// shortest decimals either side of it. `odd` is odd and below 2^58, and a
+/// midpoint needs a factor of 5^|t| no larger than it, so the exact test fits
+/// in u128; an overflow means the sides cannot be equal.
+fn is_decimal_midpoint(value: f64, odd: u128, t: i32) -> bool {
+    let bits = value.abs().to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mantissa, exponent) = if biased == 0 {
+        (u128::from(fraction), -1074)
+    } else {
+        (u128::from(fraction | (1u64 << 52)), biased - 1075)
+    };
+    // 2 * value == odd * 10^t, and 2 * value == mantissa * 2^(exponent + 1).
+    if t >= 0 {
+        let Ok(scale) = u32::try_from(t) else {
+            return false;
+        };
+        let Some(five) = 5u128.checked_pow(scale) else {
+            return false;
+        };
+        let Some(target) = odd.checked_mul(five) else {
+            return false;
+        };
+        return exponent + 1 == t && mantissa == target;
+    }
+    let Ok(scale) = u32::try_from(-t) else {
+        return false;
+    };
+    let Some(five) = 5u128.checked_pow(scale) else {
+        return false;
+    };
+    let Some(left) = mantissa.checked_mul(five) else {
+        return false;
+    };
+    let shift = exponent + 1 - t;
+    if shift >= 0 {
+        let Ok(shift) = u32::try_from(shift) else {
+            return false;
+        };
+        let Some(pow2) = 1u128.checked_shl(shift) else {
+            return false;
+        };
+        left.checked_mul(pow2) == Some(odd)
+    } else {
+        let Ok(shift) = u32::try_from(-shift) else {
+            return false;
+        };
+        let Some(pow2) = 1u128.checked_shl(shift) else {
+            return false;
+        };
+        odd.checked_mul(pow2) == Some(left)
+    }
 }
 
 fn write_string(text: &str, out: &mut String) {
@@ -221,6 +320,12 @@ mod tests {
             (1.5e21, "1.5e+21"),
             (123456789012345680000.0, "123456789012345680000"),
             (9007199254740993.0, "9007199254740992"),
+            // A value exactly halfway between two shortest decimals:
+            // JavaScript takes the even last digit, Rust's formatter rounds the
+            // other way, so these pin the tie-break.
+            (2140515060585607.2, "2140515060585607.2"),
+            (-2140515060585607.2, "-2140515060585607.2"),
+            (-278047015010762.12, "-278047015010762.12"),
             (f64::INFINITY, "null"),
             (f64::NEG_INFINITY, "null"),
             (f64::NAN, "null"),

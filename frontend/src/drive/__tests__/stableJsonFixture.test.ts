@@ -44,6 +44,11 @@ const INPUTS = [
   '9007199254740992',
   '9007199254740993',
   '18446744073709551615',
+  // Exactly halfway between two shortest decimals: JavaScript takes the even
+  // last digit where Rust's formatter rounds away from zero.
+  '2140515060585607.2',
+  '-2140515060585607.2',
+  '-278047015010762.12',
   '""',
   '"plain"',
   '"quote\\"here"',
