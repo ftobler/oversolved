@@ -1,0 +1,318 @@
+{
+ "cap": 3,
+ "operations": [
+  {
+   "op": "push",
+   "label": "a",
+   "doc": "a"
+  },
+  {
+   "op": "push",
+   "label": "b",
+   "doc": "b"
+  },
+  {
+   "op": "push",
+   "label": "c",
+   "doc": "c"
+  },
+  {
+   "op": "undo",
+   "current": "x"
+  },
+  {
+   "op": "redo",
+   "current": "y"
+  },
+  {
+   "op": "mark"
+  },
+  {
+   "op": "push",
+   "label": "x",
+   "doc": "x"
+  },
+  {
+   "op": "push",
+   "label": "y",
+   "doc": "y"
+  },
+  {
+   "op": "rollbackTo"
+  },
+  {
+   "op": "saveSnapshot"
+  },
+  {
+   "op": "push",
+   "label": "d",
+   "doc": "d"
+  },
+  {
+   "op": "push",
+   "label": "e",
+   "doc": "e"
+  },
+  {
+   "op": "restoreSnapshot"
+  },
+  {
+   "op": "undo",
+   "current": "f",
+   "preserveSnapshot": true
+  },
+  {
+   "op": "restoreSnapshot"
+  },
+  {
+   "op": "undo",
+   "current": "g"
+  },
+  {
+   "op": "restoreSnapshot"
+  },
+  {
+   "op": "undo",
+   "current": "h"
+  },
+  {
+   "op": "pushSnapshot",
+   "label": "z",
+   "doc": "z"
+  },
+  {
+   "op": "redo",
+   "current": "i"
+  },
+  {
+   "op": "clear"
+  },
+  {
+   "op": "push",
+   "label": "f",
+   "doc": "f"
+  },
+  {
+   "op": "saveSnapshot"
+  },
+  {
+   "op": "clearSnapshot"
+  },
+  {
+   "op": "restoreSnapshot"
+  }
+ ],
+ "expected": [
+  {
+   "undo": [
+    "a"
+   ],
+   "redo": [],
+   "result": 0
+  },
+  {
+   "undo": [
+    "a",
+    "b"
+   ],
+   "redo": [],
+   "result": 0
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": 0
+  },
+  {
+   "undo": [
+    "a",
+    "b"
+   ],
+   "redo": [
+    "c"
+   ],
+   "result": "c"
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": "c"
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "b",
+    "c",
+    "x"
+   ],
+   "redo": [],
+   "result": 1
+  },
+  {
+   "undo": [
+    "c",
+    "x",
+    "y"
+   ],
+   "redo": [],
+   "result": 1
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "b",
+    "c",
+    "d"
+   ],
+   "redo": [],
+   "result": 1
+  },
+  {
+   "undo": [
+    "c",
+    "d",
+    "e"
+   ],
+   "redo": [],
+   "result": 1
+  },
+  {
+   "undo": [
+    "a",
+    "b",
+    "c"
+   ],
+   "redo": [],
+   "result": true
+  },
+  {
+   "undo": [
+    "a",
+    "b"
+   ],
+   "redo": [
+    "c"
+   ],
+   "result": "c"
+  },
+  {
+   "undo": [
+    "a",
+    "b"
+   ],
+   "redo": [
+    "c"
+   ],
+   "result": false
+  },
+  {
+   "undo": [
+    "a"
+   ],
+   "redo": [
+    "c",
+    "b"
+   ],
+   "result": "b"
+  },
+  {
+   "undo": [
+    "a"
+   ],
+   "redo": [
+    "c",
+    "b"
+   ],
+   "result": false
+  },
+  {
+   "undo": [],
+   "redo": [
+    "c",
+    "b",
+    "a"
+   ],
+   "result": "a"
+  },
+  {
+   "undo": [
+    "z"
+   ],
+   "redo": [],
+   "result": 0
+  },
+  {
+   "undo": [
+    "z"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "f"
+   ],
+   "redo": [],
+   "result": 0
+  },
+  {
+   "undo": [
+    "f"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "f"
+   ],
+   "redo": [],
+   "result": null
+  },
+  {
+   "undo": [
+    "f"
+   ],
+   "redo": [],
+   "result": false
+  }
+ ]
+}

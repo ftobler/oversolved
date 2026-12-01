@@ -77,10 +77,11 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
-      - name: Build WASM solvers (nodejs for vitest)
+      - name: Build WASM packages (nodejs for vitest)
         run: |
           wasm-pack build --target nodejs --out-dir pkg-node --release -- --features fuzz
           cd ../mate-solver && wasm-pack build --target nodejs --out-dir pkg-node --release
+          cd ../doc-wasm && wasm-pack build --target nodejs --out-dir pkg-node --release
         working-directory: sketch-solver
 
       - name: npm test (vitest)
@@ -114,10 +115,11 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
-      - name: Build WASM solvers (web, served from public/wasm)
+      - name: Build WASM packages (web, served from public/wasm)
         run: |
           wasm-pack build --target web --out-dir pkg --release
           cd ../mate-solver && wasm-pack build --target web --out-dir pkg --release
+          cd ../doc-wasm && wasm-pack build --target web --out-dir pkg --release
         working-directory: sketch-solver
 
       - uses: actions/setup-node@v4

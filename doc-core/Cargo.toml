@@ -1,0 +1,24 @@
+[package]
+name = "doc-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Generic document engine: Document/Mutation traits, history and session transactions, seeded ids, the load ladder, and the stable JSON doc hash."
+
+[features]
+# Exposes the seeded fuzz harness and the no-null serialisation helper to a
+# sibling crate's tests (drawing-core). Never a default feature, so the shipped
+# wasm pays nothing for it; plain `cargo test` compiles it via cfg(test).
+fuzz = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# Build-time generators only. The cfg_attr(test) derives keep both out of the
+# wasm binary and out of the Rust licence notices (generateRustNotices.mjs
+# walks the runtime graph only).
+[dev-dependencies]
+ts-rs.workspace = true
+schemars.workspace = true

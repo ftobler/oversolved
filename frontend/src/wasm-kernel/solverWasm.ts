@@ -1,14 +1,16 @@
 /**
- * Browser entry points for the Rust solver WASM packages (wasm-pack
- * `--target web` builds).
+ * Browser entry points for the Rust WASM packages (wasm-pack `--target web`
+ * builds).
  *
- * There are TWO packages, not one: `sketch_solver` (sketch solve + topology)
- * and `mate_solver` (assembly mates). They are separate crates compiled to
- * separate binaries so each Worker downloads and compiles only what it calls --
- * the OCC/sketch builder Worker never pays for the mate solver, and the anchor
- * solver Worker never pays for the sketch solver or the topology builder. Their
- * wire formats are independent too (separate magics, separate codecs), so
- * either can version without dragging the other along.
+ * There are two solver packages, not one: `sketch_solver` (sketch solve +
+ * topology) and `mate_solver` (assembly mates). They are separate crates
+ * compiled to separate binaries so each Worker downloads and compiles only what
+ * it calls -- the OCC/sketch builder Worker never pays for the mate solver, and
+ * the anchor solver Worker never pays for the sketch solver or the topology
+ * builder. Their wire formats are independent too (separate magics, separate
+ * codecs), so either can version without dragging the other along. The generic
+ * `loadWasmPackage` also serves the third package, `doc_wasm`, which
+ * `docWasm.ts` loads on the main thread.
  *
  * Loading is lazy, per-package, and failure-tolerant: the `--target web`
  * packages are gitignored build artifacts served from a configurable base
@@ -49,15 +51,18 @@ interface MateModule {
 }
 
 /** Base URL the `--target web` pkgs are served from. Override per deployment. */
-const DEFAULT_BASE = `${import.meta.env?.BASE_URL ?? '/'}wasm/`  // plain Node (solve-timeout runner) has no import.meta.env
+export const DEFAULT_WASM_BASE = `${import.meta.env?.BASE_URL ?? '/'}wasm/`  // plain Node (solve-timeout runner) has no import.meta.env
 
 /** One entry per package, so a Worker that only mates never inits the sketch
  *  wasm. Keyed by `${base}${stem}`: a test can reload from a different base
  *  without hitting a stale entry. */
 const moduleCache = new Map<string, Promise<unknown>>()
 
-/** Load + init one wasm-pack `--target web` package, once per key. */
-function loadPackage<M>(stem: string, base: string): Promise<M | null> {
+/** Load + init one wasm-pack `--target web` package, once per key.
+ *  Exported for the document package (`docWasm.ts`): the cache key is the base
+ *  plus the stem, so `doc_wasm` is an entry of its own and no Worker ever inits
+ *  it. */
+export function loadWasmPackage<M>(stem: string, base: string): Promise<M | null> {
   const key = `${base}${stem}`
   const hit = moduleCache.get(key)
   if (hit) return hit as Promise<M | null>
@@ -84,23 +89,23 @@ function loadPackage<M>(stem: string, base: string): Promise<M | null> {
 }
 
 /** Browser loader for the Rust sketch solver (`solve_sketch_bytes`). */
-export function loadSolverWasm(base = DEFAULT_BASE): Promise<SolveBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.solve_sketch_bytes ?? null)
+export function loadSolverWasm(base = DEFAULT_WASM_BASE): Promise<SolveBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.solve_sketch_bytes ?? null)
 }
 
 /** Browser loader for the Rust area builder (`detect_topology_bytes`). Shares
  *  the sketch package: topology and solve cross the boundary independently but
  *  ship in one binary, both being sketch-side concerns. */
-export function loadTopologyWasm(base = DEFAULT_BASE): Promise<TopologyBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.detect_topology_bytes ?? null)
+export function loadTopologyWasm(base = DEFAULT_WASM_BASE): Promise<TopologyBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.detect_topology_bytes ?? null)
 }
 
 /** Browser loader for the pure profile-loop family (`profile_loops_bytes`), the
  *  same sketch package. A build that predates the export resolves to null, so
  *  the caller leaves the module unwired and the facade throws its own clear
  *  "run `just wasm`" error rather than this loader failing the solve. */
-export function loadProfileLoopsWasm(base = DEFAULT_BASE): Promise<ProfileLoopsBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.profile_loops_bytes ?? null)
+export function loadProfileLoopsWasm(base = DEFAULT_WASM_BASE): Promise<ProfileLoopsBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.profile_loops_bytes ?? null)
 }
 
 /** Browser loader for the trim cut query (`sketch_cuts_bytes`), the same sketch
@@ -108,34 +113,34 @@ export function loadProfileLoopsWasm(base = DEFAULT_BASE): Promise<ProfileLoopsB
  *  the trim tool computes its hover preview; the drag solver already loads
  *  this package there, so it costs no second download. A build that predates
  *  the export resolves to null and the tool stays disabled. */
-export function loadSketchCutsWasm(base = DEFAULT_BASE): Promise<SketchCutsBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sketch_cuts_bytes ?? null)
+export function loadSketchCutsWasm(base = DEFAULT_WASM_BASE): Promise<SketchCutsBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.sketch_cuts_bytes ?? null)
 }
 
 /** Browser loader for the sheet recognizer (`sheet_recognize_bytes`), the same
  *  sketch package. A build that predates it resolves to null, so the facade
  *  throws "sheet core not loaded" rather than the loader failing a solve. */
-export function loadSheetRecognizeWasm(base = DEFAULT_BASE): Promise<SheetRecognizeBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_recognize_bytes ?? null)
+export function loadSheetRecognizeWasm(base = DEFAULT_WASM_BASE): Promise<SheetRecognizeBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_recognize_bytes ?? null)
 }
 
 /** Browser loader for the K6 code list (`sheet_codes_bytes`), the same package. */
-export function loadSheetCodesWasm(base = DEFAULT_BASE): Promise<SheetCodesBytes | null> {
-  return loadPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_codes_bytes ?? null)
+export function loadSheetCodesWasm(base = DEFAULT_WASM_BASE): Promise<SheetCodesBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_codes_bytes ?? null)
 }
 
 /** Browser loader for the Rust mate solver (`solve_mate_bytes`), a separate
  *  package from the sketch one -- see the module header. */
-export function loadMateWasm(base = DEFAULT_BASE): Promise<SolveBytes | null> {
-  return loadPackage<MateModule>('mate_solver', base).then((m) => m?.solve_mate_bytes ?? null)
+export function loadMateWasm(base = DEFAULT_WASM_BASE): Promise<SolveBytes | null> {
+  return loadWasmPackage<MateModule>('mate_solver', base).then((m) => m?.solve_mate_bytes ?? null)
 }
 
 /** Browser loader for the mate solver's live-drag entry point
  *  (`solve_mate_bytes_live`), the same package as `loadMateWasm`. Returns null
  *  when the build predates the entry point; the caller falls back to the full
  *  solve. */
-export function loadMateWasmLive(base = DEFAULT_BASE): Promise<SolveBytes | null> {
-  return loadPackage<MateModule>('mate_solver', base).then((m) => m?.solve_mate_bytes_live ?? null)
+export function loadMateWasmLive(base = DEFAULT_WASM_BASE): Promise<SolveBytes | null> {
+  return loadWasmPackage<MateModule>('mate_solver', base).then((m) => m?.solve_mate_bytes_live ?? null)
 }
 
 /** Reset every memoized package loader (tests / hot-reload). */

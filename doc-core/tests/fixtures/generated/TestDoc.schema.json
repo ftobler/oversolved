@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TestDoc",
+  "type": "object",
+  "properties": {
+    "counter": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TestFeature"
+      }
+    },
+    "oversolved": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "oversolved",
+    "features",
+    "counter"
+  ],
+  "$defs": {
+    "TestFeature": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "note": {
+          "description": "An optional field follows the document rule: absent, never `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "value"
+      ]
+    }
+  }
+}

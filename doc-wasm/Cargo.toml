@@ -1,0 +1,21 @@
+[package]
+name = "doc-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The wasm-bindgen boundary for documents: the main-thread document package loaded by the drawing editor and headless drawing runs."
+
+[lib]
+# cdylib for the wasm-pack build; rlib so native cargo test exercises the same
+# serialisation and hashing helpers the browser calls.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+doc-core.workspace = true
+serde_json.workspace = true
+
+# wasm-bindgen is only needed for the wasm32 boundary (src/wasm.rs). Keeping it
+# target-scoped means native cargo test never pulls in the JS-glue crate.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true

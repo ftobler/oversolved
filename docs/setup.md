@@ -2,8 +2,9 @@
 
 Oversolved runs entirely in the browser. There is no server, no database
 process and no API to configure: documents live in IndexedDB, and the CAD
-kernel (OpenCascade) plus both solvers are WASM running in Web Workers. A
-build produces static files that any static host can serve.
+kernel (OpenCascade) and the Rust solvers are WASM running in Web Workers,
+with the document package on the main thread. A build produces static files
+that any static host can serve.
 
 Python survives only as build-time tooling: the icon generator and the repo's
 own lint/test gates. It is never deployed.

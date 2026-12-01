@@ -1,6 +1,8 @@
 // Copy the wasm-pack `--target web` builds into public/wasm so the dev server
-// and production build serve them at /wasm/. Two packages, one per solver crate
-// (see src/wasm-kernel/solverWasm.ts for why they are split). Safe to re-run.
+// and production build serve them at /wasm/. Three packages: the two solver
+// crates and the main-thread document package (see
+// src/wasm-kernel/solverWasm.ts and docWasm.ts for why they are split). Safe to
+// re-run.
 
 import { cp, mkdir, access } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +14,7 @@ const dest = path.resolve(here, '../public/wasm')
 const PACKAGES = [
   { dir: 'sketch-solver', stem: 'sketch_solver' },
   { dir: 'mate-solver', stem: 'mate_solver' },
+  { dir: 'doc-wasm', stem: 'doc_wasm' },
 ]
 
 let copied = 0
@@ -22,7 +25,7 @@ for (const { dir, stem } of PACKAGES) {
   } catch {
     console.error(`No web pkg at ${pkg}. Build it first:`)
     console.error(`  cd ../${dir} && wasm-pack build --target web --out-dir pkg --release`)
-    console.error('  (or just: `just wasm`, which builds both crates and runs this script)')
+    console.error('  (or just: `just wasm`, which builds every crate and runs this script)')
     process.exit(1)
   }
   await mkdir(dest, { recursive: true })

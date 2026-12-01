@@ -28,6 +28,8 @@ const CORE_ENTRIES: Array<[string, () => Promise<unknown>]> = [
   ['@/registry', () => import('@/registry')],
   ['@/workspace/index', () => import('@/workspace/index')],
   ['@/wasm-kernel/lowerSketch', () => import('@/wasm-kernel/lowerSketch')],
+  ['@/wasm-kernel/docWasm', () => import('@/wasm-kernel/docWasm')],
+  ['@/wasm-kernel/loadDocWasmNode', () => import('@/wasm-kernel/loadDocWasmNode')],
   ['@/types/cad', () => import('@/types/cad')],
   ['@/utils/core/commandNames', () => import('@/utils/core/commandNames')],
   ['@/utils/core/commandSpec', () => import('@/utils/core/commandSpec')],

@@ -167,7 +167,8 @@ def test_worktree_copies_the_solver_wasm_instead_of_linking_it() -> None:
     copy_line = next(line for line in body.splitlines() if "for out in" in line)
     outputs = (
         "sketch-solver/pkg ", "sketch-solver/pkg-node", "mate-solver/pkg ",
-        "mate-solver/pkg-node", "frontend/public/wasm",
+        "mate-solver/pkg-node", "doc-wasm/pkg ", "doc-wasm/pkg-node",
+        "frontend/public/wasm",
     )
     for out in outputs:
         assert out in copy_line + " ", f"`just worktree` no longer copies {out.strip()}"
