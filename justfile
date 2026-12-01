@@ -13,9 +13,8 @@
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
 #
-# `just fuzz` is the one command for the full main-gate suite locally; the CI
-# job calls the same three recipes as separate steps. The fuzz section below
-# says what it runs and how fuzz and ratchet differ.
+# `just fuzz` is the one command for the full main-gate suite locally; the
+# fuzz section below says what it runs and how fuzz and ratchet differ.
 #
 # Start here: `just install` once, then `just dev` to run the app. The everyday
 # gate is `just default` (Python + Rust + frontend).
