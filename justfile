@@ -149,14 +149,13 @@ frontend-test:
 # These are not two suites: every fuzz is a ratchet, and the matrix and oracle
 # are ratchets without a generator.
 #
-# `just fuzz` is the top-level entry point for a local main-gate run. It runs
-# the session fuzz, the action matrix and the geometry fuzz at the sizes main
-# runs, in that order, and takes roughly an hour. The CI main-gate job calls
-# those three recipes as separate steps so each suite reports its own status
-# and duration. The loader fuzz and the volume oracle run in `just frontend-test`;
-# the sketch fuzz's PR range runs in `just rust-test`, and `fuzz-sketch`
-# harvests wider ranges. A bigger sweep is a sub-recipe call, e.g.
+# `just fuzz` is the local entry point for the main-gate suite: the session
+# fuzz, the action matrix and the geometry fuzz at the sizes main runs, in that
+# order. The loader fuzz and the volume oracle run in `just frontend-test`; the
+# sketch fuzz's PR range runs in `just rust-test` and `fuzz-sketch` harvests
+# wider ranges. A bigger sweep is a sub-recipe call, e.g.
 # `just fuzz-session 500 60` or `just fuzz-geometry 5000 4`.
+# Durations and CI wiring: AGENTS.md, Fuzz Suite.
 
 # The full main-gate fuzz suite: session fuzz, action matrix, geometry fuzz.
 fuzz:
