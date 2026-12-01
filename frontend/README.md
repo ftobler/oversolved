@@ -15,7 +15,7 @@ just dev        # Vite dev server on :5173, this is the whole app
 ## Gates
 
 ```bash
-just frontend   # icons + lint + vitest + licenses + build
+just frontend   # icons check + lint + vitest + licenses + build
 ```
 
 ## Rebuilding the WASM kernels

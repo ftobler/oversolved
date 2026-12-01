@@ -139,6 +139,19 @@ def test_rust_recipe_runs_every_ci_rust_gate() -> None:
     assert "just rust &&" in recipe_body("check"), "`just check` no longer runs `just rust`"
 
 
+def test_frontend_gate_never_writes_icons() -> None:
+    """A gate must name a stale icon, not repair it.
+
+    `just frontend` used to run `just icons`, which rewrote the working tree
+    before anyone could see the diff, so a forgotten regeneration went green.
+    """
+    body = recipe_body("frontend")
+    assert "just icons-check" in body, "`just frontend` no longer checks the icon SVGs"
+    assert "just icons " not in body and "just icons &&" not in body, (
+        "`just frontend` regenerates the icon SVGs in place"
+    )
+
+
 def test_worktree_copies_the_solver_wasm_instead_of_linking_it() -> None:
     """A worktree owns its solver build; only the dependencies are shared.
 

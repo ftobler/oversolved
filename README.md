@@ -36,7 +36,7 @@ Prerequisites and the full setup are in `docs/setup.md`.
 just            # list the recipes
 just check      # every gate (python + rust + frontend)
 just python     # mypy, ruff, lint.py, pytest over the repo tooling
-just frontend   # icons, lint, vitest, licenses, build
+just frontend   # icons check, lint, vitest, licenses, build
 just rust-test  # cargo test over the solver workspace
 just rust-lint  # cargo clippy over the solver workspace
 just rust-fmt   # cargo fmt --check over the solver workspace
