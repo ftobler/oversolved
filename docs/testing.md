@@ -51,7 +51,10 @@ targets x 64 commands, 37,824 rows, one row per line so the diff is readable).
 - Main gate: `just action-matrix` (`ACTION_MATRIX_FULL=1`) replays the whole
   corpus exactly against the baseline, with the real kernel when provisioned
   and the fake scheduler otherwise (a command's status cannot depend on the
-  scheduler). It takes minutes, not seconds, hence the separate recipe.
+  scheduler). It takes minutes, not seconds, hence the separate recipe. The
+  corpus splits round robin over up to 18 shard files (`actionMatrixReal.test.ts`
+  is shard 0, `actionMatrixShard<N>Real.test.ts` the rest), sized from
+  `OVERSOLVED_CPUS` or half the host's CPUs, capped at those files.
 - Update: `cd frontend && npm run regen:action-matrix` (vite-node), then review
   the row diff. A new command or corpus document fails the full sweep until the
   baseline is regenerated and reviewed. A row that disappears or changes status
@@ -96,11 +99,12 @@ document, by deep equality.
   fake) plus pinned regression seeds and the minimiser tests.
 - Long run: `just fuzz-session <seeds> <steps> [shards]` (defaults 200 x 40;
   the main gate's `just fuzz` uses those defaults), widening both the fake and
-  real sweeps. The real seeds split round robin over up to 4 shard files
+  real sweeps. The real seeds split round robin over up to 18 shard files
   (`fuzzReal.test.ts` is shard 0, `fuzzShard<N>Real.test.ts` the rest, one
   driver in `fuzzRealShard.ts`), so vitest replays them in parallel forks, each
-  with its own kernel; the recipe defaults to 4 shards, and `FUZZ_SHARDS` unset
-  (the PR gate) keeps every seed in shard 0.
+  with its own kernel. The recipe sizes the count from `OVERSOLVED_CPUS`, else
+  half the host's CPUs, capped at those files; `FUZZ_SHARDS` unset (the PR gate)
+  keeps every seed in shard 0.
 - Failure: a failing seed becomes a pinned regression entry with the seed kept;
   `minimizeSequence` reduces the sequence while a replay still fails.
 

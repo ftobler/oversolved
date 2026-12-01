@@ -195,31 +195,34 @@ fuzz:
 # and real) and settles every step before asserting its document, idle and
 # history-cap invariants. A failing seed is printed by number and can be
 # replayed alone. The real seeds split round robin over `shards` test files
-# (FUZZ_SHARDS, at most 4: fuzzReal.test.ts and fuzzShard<N>Real.test.ts), so
-# vitest replays them in parallel forks, each with its own ~0.75 GB kernel; the
-# fork pool in vitest.config.ts uses the machine budget, or half the host's CPUs
-# when none is set. `shards` defaults to 4 and the machine budget lowers it;
+# (FUZZ_SHARDS, up to the 18 shard files: fuzzReal.test.ts and
+# fuzzShard<N>Real.test.ts), so vitest replays them in parallel forks, each with
+# its own ~0.75 GB kernel; the fork pool in vitest.config.ts uses the machine
+# budget, or half the host's CPUs when none is set. `shards` defaults to half
+# the host's CPUs, or OVERSOLVED_CPUS when it is set, capped at the shard files;
 # `shards=1` replays every seed in one fork, as the PR gate does.
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
 [working-directory: "frontend"]
-fuzz-session seeds="200" steps="40" shards="4":
+fuzz-session seeds="200" steps="40" shards="":
     mkdir -p ../tmp
-    . {{machine_budget}} && FUZZ_SHARDS=$(budget_width "{{shards}}" 4) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
+    . {{machine_budget}} && FUZZ_SHARDS=$(shard_count "${FUZZ_SHARDS:-{{shards}}}" 18) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts src/hooks/__tests__/fuzzShard4Real.test.ts src/hooks/__tests__/fuzzShard5Real.test.ts src/hooks/__tests__/fuzzShard6Real.test.ts src/hooks/__tests__/fuzzShard7Real.test.ts src/hooks/__tests__/fuzzShard8Real.test.ts src/hooks/__tests__/fuzzShard9Real.test.ts src/hooks/__tests__/fuzzShard10Real.test.ts src/hooks/__tests__/fuzzShard11Real.test.ts src/hooks/__tests__/fuzzShard12Real.test.ts src/hooks/__tests__/fuzzShard13Real.test.ts src/hooks/__tests__/fuzzShard14Real.test.ts src/hooks/__tests__/fuzzShard15Real.test.ts src/hooks/__tests__/fuzzShard16Real.test.ts src/hooks/__tests__/fuzzShard17Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
 
 # The full action-matrix sweep: every part command on every target of every
 # corpus document (the regression baseline plus the doc-shaped fixtures),
 # compared exactly against the committed baseline. The real kernel runs where
 # provisioned (the fake scheduler otherwise; a command's status cannot depend on
 # the scheduler), so it is a main-gate, not a PR-gate, cost. The PR gate keeps
-# the bounded smoke slices. Regenerate the baseline with
+# the bounded smoke slices. The corpus splits round robin over the shard files;
+# the count defaults to half the host's CPUs, or OVERSOLVED_CPUS when it is set,
+# capped at the 18 files. Regenerate the baseline with
 # `npm run regen:action-matrix` from frontend/.
 
 # Full action-matrix sweep against the committed baseline.
 [working-directory: "frontend"]
 action-matrix:
     mkdir -p ../tmp
-    . {{machine_budget}} && ACTION_MATRIX_FULL=1 ACTION_MATRIX_SHARDS=$(budget_width 4) npx vitest run src/testing/actionMatrix/actionMatrixReal.test.ts src/testing/actionMatrix/actionMatrixShard1Real.test.ts src/testing/actionMatrix/actionMatrixShard2Real.test.ts src/testing/actionMatrix/actionMatrixShard3Real.test.ts 2>&1 | tee ../tmp/action_matrix.log
+    . {{machine_budget}} && ACTION_MATRIX_FULL=1 ACTION_MATRIX_SHARDS=$(shard_count "${ACTION_MATRIX_SHARDS:-}" 18) npx vitest run src/testing/actionMatrix/actionMatrixReal.test.ts src/testing/actionMatrix/actionMatrixShard1Real.test.ts src/testing/actionMatrix/actionMatrixShard2Real.test.ts src/testing/actionMatrix/actionMatrixShard3Real.test.ts src/testing/actionMatrix/actionMatrixShard4Real.test.ts src/testing/actionMatrix/actionMatrixShard5Real.test.ts src/testing/actionMatrix/actionMatrixShard6Real.test.ts src/testing/actionMatrix/actionMatrixShard7Real.test.ts src/testing/actionMatrix/actionMatrixShard8Real.test.ts src/testing/actionMatrix/actionMatrixShard9Real.test.ts src/testing/actionMatrix/actionMatrixShard10Real.test.ts src/testing/actionMatrix/actionMatrixShard11Real.test.ts src/testing/actionMatrix/actionMatrixShard12Real.test.ts src/testing/actionMatrix/actionMatrixShard13Real.test.ts src/testing/actionMatrix/actionMatrixShard14Real.test.ts src/testing/actionMatrix/actionMatrixShard15Real.test.ts src/testing/actionMatrix/actionMatrixShard16Real.test.ts src/testing/actionMatrix/actionMatrixShard17Real.test.ts 2>&1 | tee ../tmp/action_matrix.log
 
 # The geometry fuzz: random realistic feature chains and primitive boolean
 # pairs against the real kernel, checked after every step (validity, volume,

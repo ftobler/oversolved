@@ -42,7 +42,7 @@ describe('the real session fuzz shard split', () => {
     vi.stubEnv('FUZZ_SHARDS', String(SHARD_FILES))
     expect(shardCount()).toBe(SHARD_FILES)
     vi.stubEnv('FUZZ_SHARDS', String(SHARD_FILES + 1))
-    expect(() => shardCount()).toThrow(/exceeds the 4 shard files/)
+    expect(() => shardCount()).toThrow(new RegExp(`exceeds the ${SHARD_FILES} shard files`))
   })
 
   it('has one file per shard index, each registering its own index', () => {
@@ -61,6 +61,11 @@ describe('the real session fuzz shard split', () => {
     for (let shard = 0; shard < SHARD_FILES; shard++) {
       expect(recipe![1], shardFileName(shard)).toContain(`src/hooks/__tests__/${shardFileName(shard)}`)
     }
+    // The shell cap and the roster must name the same maximum; drift either way
+    // silently strands files or fails the sweep above the files on disk.
+    const cap = /shard_count "[^"]*" (\d+)/.exec(recipe![1])
+    expect(cap, 'fuzz-session does not size its shards with shard_count').not.toBeNull()
+    expect(Number(cap![1])).toBe(SHARD_FILES)
   })
 
   it('has no shard file beyond SHARD_FILES', () => {

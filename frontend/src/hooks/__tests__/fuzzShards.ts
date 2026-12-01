@@ -6,15 +6,16 @@
 // the seeds inside one test, so the shards are separate test files
 // (fuzzReal.test.ts is shard 0, fuzzShard<N>Real.test.ts the rest), each
 // replaying its own slice through one shared driver (fuzzRealShard.ts). The
-// fork pool in vitest.config.ts then uses the machine budget, or half the host's
-// CPUs when none is set: each shard holds its own ~0.75 GB OCC kernel.
+// recipe sizes the shard count like the fork pool: OVERSOLVED_CPUS when set,
+// else half the host's CPUs, capped at the files below. Each shard holds its own
+// ~0.75 GB OCC kernel.
 //
 // This module stays kernel-free so the partition and the shard-file roster are
 // checked on every checkout (fuzzShards.test.ts).
 import { envInt } from '@/testing/__tests__/envInt'
 
 /** The number of shard files on disk; FUZZ_SHARDS can use up to this many. */
-export const SHARD_FILES = 4
+export const SHARD_FILES = 18
 
 /**
  * The active shard count, from FUZZ_SHARDS. The PR gate leaves it unset: one

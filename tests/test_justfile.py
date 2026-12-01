@@ -410,17 +410,22 @@ def test_cargo_recipes_honour_the_budget() -> None:
             assert limit in body, f"`{name}` does not size {limit} from the budget"
 
 
-def test_fuzz_widths_clamp_to_the_budget() -> None:
-    """The fuzz recipes take their width from the budget, never from a constant.
+def test_fuzz_widths_follow_the_machine_budget() -> None:
+    """The sharded sweeps size themselves from the budget or the host's CPUs.
 
-    Shard counts are safe to lower: `shardSeeds` splits indices round robin, so
-    every document or seed is still covered for any count. The geometry pool
-    keeps one core for the vitest fork the chains run under.
+    `shardSeeds` splits indices round robin, so every document or seed is still
+    covered for any count. A set budget is the shard count directly and half the
+    host's CPUs is only the default, capped at the files on disk. The geometry
+    pool keeps one core for the vitest fork the chains run under, so its width
+    stays a ceiling.
     """
-    for name in ("fuzz-session", "action-matrix", "fuzz-geometry"):
+    for name in ("fuzz-session", "action-matrix"):
         body = recipe_body(name)
         assert "machine_budget" in body, f"`{name}` does not read the machine budget"
-        assert "budget_width" in body, f"`{name}` does not clamp its width to the budget"
+        assert "shard_count" in body, f"`{name}` does not size its shards from the budget"
+    geometry = recipe_body("fuzz-geometry")
+    assert "machine_budget" in geometry, "`fuzz-geometry` does not read the machine budget"
+    assert "budget_width" in geometry, "`fuzz-geometry` does not clamp its width to the budget"
 
 
 def test_no_machine_specs_in_comments() -> None:
@@ -497,20 +502,27 @@ def test_tsbuildinfo_is_per_tree() -> None:
 
 
 def test_machine_budget_helper_never_raises_a_width() -> None:
-    """Pin what the sourced helper does, not just that a recipe names it.
+    """Pin what the sourced helpers do, not just that a recipe names them.
 
     A bug in `machine-budget.sh` silently resizes every gate, and the textual
     guards above cannot see one: the export must never raise a requested width,
     an explicit tool variable wins, and an invalid budget warns once and leaves
-    the default. The script runs under the recipes' own shell flags.
+    the default. `shard_count` instead takes a valid budget directly and falls
+    back to half the host's CPUs, capped at the shard files. The script runs
+    under the recipes' own shell flags.
     """
-    script = (
+    width_script = (
         '. ./machine-budget.sh CARGO_BUILD_JOBS RUST_TEST_THREADS\n'
         'printf "%s|%s|%s|%s|%s" "${CARGO_BUILD_JOBS-}" "${RUST_TEST_THREADS-}" '
         '"$(budget_width 8)" "$(budget_width 4 4 1)" "$(budget_width "" 4)"\n'
     )
+    shard_script = (
+        '. ./machine-budget.sh\n'
+        'printf "%s|%s|%s|%s" "$(shard_count "" 18)" "$(shard_count 7 18)" '
+        '"$(shard_count "" 4)" "$(shard_count "" 1)"\n'
+    )
 
-    def run(**overrides: str) -> subprocess.CompletedProcess[str]:
+    def run(script: str, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = {
             key: value
             for key, value in os.environ.items()
@@ -525,13 +537,27 @@ def test_machine_budget_helper_never_raises_a_width() -> None:
             text=True,
         )
 
-    unset = run()
+    unset = run(width_script)
     assert unset.stdout == "||8|4|4", unset.stdout
     assert unset.stderr == ""
-    budget = run(OVERSOLVED_CPUS="2")
+    budget = run(width_script, OVERSOLVED_CPUS="2")
     assert budget.stdout == "2|2|2|1|2", budget.stdout
-    explicit = run(OVERSOLVED_CPUS="2", CARGO_BUILD_JOBS="1")
+    explicit = run(width_script, OVERSOLVED_CPUS="2", CARGO_BUILD_JOBS="1")
     assert explicit.stdout == "1|2|2|1|2", explicit.stdout
-    invalid = run(OVERSOLVED_CPUS="abc")
+    invalid = run(width_script, OVERSOLVED_CPUS="abc")
     assert invalid.stdout == "||8|4|4", invalid.stdout
     assert "warning" in invalid.stderr and "OVERSOLVED_CPUS" in invalid.stderr
+
+    # `nproc` follows the Linux affinity mask, like os.availableParallelism().
+    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    cpu_half = max(1, cpus // 2)
+    expected_unset = f"{min(cpu_half, 18)}|7|{min(cpu_half, 4)}|1"
+    shards = run(shard_script)
+    assert shards.stdout == expected_unset, shards.stdout
+    shard_budget = run(shard_script, OVERSOLVED_CPUS="2")
+    assert shard_budget.stdout == "2|7|2|1", shard_budget.stdout
+    shard_capped = run(shard_script, OVERSOLVED_CPUS="36")
+    assert shard_capped.stdout == "18|7|4|1", shard_capped.stdout
+    shard_invalid = run(shard_script, OVERSOLVED_CPUS="abc")
+    assert shard_invalid.stdout == expected_unset, shard_invalid.stdout
+    assert "warning" in shard_invalid.stderr and "OVERSOLVED_CPUS" in shard_invalid.stderr
