@@ -9,6 +9,10 @@ one-line summary of its own.
 
 import pathlib
 import re
+import shutil
+import subprocess
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -62,9 +66,14 @@ def test_every_recipe_has_a_one_line_summary() -> None:
 
 
 def recipe_body(name: str) -> str:
-    """The recipe's lines up to the first blank line."""
+    """The recipe's lines up to the first blank line.
+
+    The header may carry arguments (`fuzz-sketch from to`), so it is matched by
+    shape rather than by an exact `name:` line.
+    """
     lines = (ROOT / "justfile").read_text().splitlines()
-    start = lines.index(f"{name}:")
+    header = re.compile(rf"^{re.escape(name)}(?: [^:]*)?:$")
+    start = next(i for i, line in enumerate(lines) if header.match(line))
     body: list[str] = []
     for line in lines[start + 1:]:
         if not line.strip():
@@ -314,4 +323,103 @@ def test_docs_name_no_retired_recipe() -> None:
     assert not stale, (
         "these docs still name a retired recipe; the current name is what "
         "`just --list` shows:\n" + "\n".join(stale)
+    )
+
+
+# ─── machine budget ───
+
+# Host names and RAM figures belong to one machine, not to the gates; a comment
+# that carries one is stale as soon as the runner changes.
+HOST_SPECS = ("Raspberry", "Ryzen", "Xeon", "EPYC")
+
+
+def test_justfile_loads_dotenv() -> None:
+    """just reads the optional .env itself; nothing in the recipes sources it."""
+    settings = [line.strip() for line in (ROOT / "justfile").read_text().splitlines()]
+    assert "set dotenv-load" in settings
+
+
+def test_dotenv_is_gitignored() -> None:
+    """Machine config must never reach the repository.
+
+    `git check-ignore` is the only honest answer to "is it ignored": a future
+    `.gitignore` cleanup that drops the pattern would otherwise start offering
+    one machine's budget for commit.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("git is unavailable")
+    top = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+    )
+    if top.returncode != 0:
+        pytest.skip("not a git checkout")
+    result = subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", ".env"])
+    assert result.returncode == 0, ".env is not gitignored: the machine budget would be committable"
+
+
+def test_cargo_recipes_honour_the_budget() -> None:
+    """Every cargo invocation is capped to the machine budget.
+
+    Nothing else caps cargo: each worktree compiles in its own target/ from
+    scratch, so parallel gate runs would each compile at the machine's full
+    width. The parsing lives in the shared helper, so a recipe only names the
+    tool limits it wants sized.
+    """
+    helper = (ROOT / "machine-budget.sh").read_text()
+    assert "OVERSOLVED_CPUS" in helper, "the shared budget helper no longer reads OVERSOLVED_CPUS"
+    sized = {
+        "rust-test": ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS"),
+        "rust-lint": ("CARGO_BUILD_JOBS",),
+        "fuzz-sketch": ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS"),
+        "wasm": ("CARGO_BUILD_JOBS",),
+        "install-wasm-pack": ("CARGO_BUILD_JOBS",),
+    }
+    for name, limits in sized.items():
+        body = recipe_body(name)
+        assert "machine_budget" in body or "OVERSOLVED_CPUS" in body, (
+            f"`{name}` runs cargo without the machine budget"
+        )
+        for limit in limits:
+            assert limit in body, f"`{name}` does not size {limit} from the budget"
+
+
+def test_fuzz_widths_clamp_to_the_budget() -> None:
+    """The fuzz recipes take their width from the budget, never from a constant.
+
+    Shard counts are safe to lower: `shardSeeds` splits indices round robin, so
+    every document or seed is still covered for any count. The geometry pool
+    keeps one core for the vitest fork the chains run under.
+    """
+    for name in ("fuzz-session", "action-matrix", "fuzz-geometry"):
+        body = recipe_body(name)
+        assert "machine_budget" in body, f"`{name}` does not read the machine budget"
+        assert "budget_width" in body, f"`{name}` does not clamp its width to the budget"
+
+
+def test_no_machine_specs_in_comments() -> None:
+    """The gates describe the code, never the box it last ran on.
+
+    The per-fork measurements stay: they are about the tests, so the rule only
+    flags a RAM figure on a line that does not talk about forks.
+    """
+    files = (
+        ROOT / "justfile",
+        ROOT / "machine-budget.sh",
+        ROOT / "frontend" / "vitest.config.ts",
+        ROOT / "frontend" / "scripts" / "forkBudget.mjs",
+    )
+    offenders: list[str] = []
+    for path in files:
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            where = f"{path.relative_to(ROOT)}:{number}"
+            if re.search(r"\b\d+\s*GB\b", line) and "fork" not in line:
+                offenders.append(f"{where}: {line.strip()}")
+            for spec in HOST_SPECS:
+                if spec in line:
+                    offenders.append(f"{where}: names a host ({spec}): {line.strip()}")
+    assert not offenders, (
+        "the gates must not name one machine's specs; the budget and the defaults "
+        "are how a run sizes itself:\n" + "\n".join(offenders)
     )

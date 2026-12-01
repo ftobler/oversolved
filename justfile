@@ -25,9 +25,20 @@
 # gate below does; without it the gate would report tee's success instead.
 set shell := ["bash", "-cuo", "pipefail"]
 
+# The one optional, gitignored .env at the repo root sets how many cores one
+# gate run may use here. just loads it itself (a worktree finds the main tree's
+# file by walking up) and an OVERSOLVED_CPUS already in the environment wins
+# over it. Contract: "Machine budget" in AGENTS.md.
+set dotenv-load
+
 # wasm-pack is installed project-local by `install-wasm-pack`, never into
 # ~/.cargo/bin, so the asset recipes must invoke it by absolute path to match.
 wasm_pack := justfile_directory() / "tmp" / "tools" / "bin" / "wasm-pack"
+
+# The parsing and clamping of the budget lives in one sourced script; a recipe
+# that sizes a tool splices it in and names the limits it wants. vitest.config.ts
+# reads the same .env for a direct `npx vitest` that skips just.
+machine_budget := justfile_directory() / "machine-budget.sh"
 
 
 # List the recipes (what a bare `just` runs).
@@ -177,13 +188,14 @@ fuzz:
 # (FUZZ_SHARDS, at most 4: fuzzReal.test.ts and fuzzShard<N>Real.test.ts), so
 # vitest replays them in parallel forks, each with its own ~0.75 GB kernel; the
 # fork pool in vitest.config.ts still caps how many run at once by cores and
-# memory. `shards=1` replays every seed in one fork, as the PR gate does.
+# memory. `shards` defaults to 4 and the machine budget lowers it; `shards=1`
+# replays every seed in one fork, as the PR gate does.
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
 [working-directory: "frontend"]
-fuzz-session seeds="200" steps="40" shards="4":
+fuzz-session seeds="200" steps="40" shards="":
     mkdir -p ../tmp
-    FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_SHARDS={{shards}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
+    . {{machine_budget}} && FUZZ_SHARDS=$(budget_width "{{shards}}" 4) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
 
 # The full action-matrix sweep: every part command on every target of every
 # corpus document (the regression baseline plus the doc-shaped fixtures),
@@ -197,7 +209,7 @@ fuzz-session seeds="200" steps="40" shards="4":
 [working-directory: "frontend"]
 action-matrix:
     mkdir -p ../tmp
-    ACTION_MATRIX_FULL=1 ACTION_MATRIX_SHARDS=4 npx vitest run src/testing/actionMatrix/actionMatrixReal.test.ts src/testing/actionMatrix/actionMatrixShard1Real.test.ts src/testing/actionMatrix/actionMatrixShard2Real.test.ts src/testing/actionMatrix/actionMatrixShard3Real.test.ts 2>&1 | tee ../tmp/action_matrix.log
+    . {{machine_budget}} && ACTION_MATRIX_FULL=1 ACTION_MATRIX_SHARDS=$(budget_width 4) npx vitest run src/testing/actionMatrix/actionMatrixReal.test.ts src/testing/actionMatrix/actionMatrixShard1Real.test.ts src/testing/actionMatrix/actionMatrixShard2Real.test.ts src/testing/actionMatrix/actionMatrixShard3Real.test.ts 2>&1 | tee ../tmp/action_matrix.log
 
 # The geometry fuzz: random realistic feature chains and primitive boolean
 # pairs against the real kernel, checked after every step (validity, volume,
@@ -209,19 +221,20 @@ action-matrix:
 # frontend/src/testing/robustnessFuzz/chainTimeout.ts). Each chain child holds
 # its own ~0.75 GB OCC kernel, so the pool defaults to 2 and the vitest forks
 # are pinned to 1: the two suites run in sequence instead of two extra kernels
-# deep. The main gate passes 4 (about 3 GB of kernels, inside the CI runner's
-# 8 GB share); raise it further on a wide, memory-rich box. The PR suite
-# runs a bounded 24-chain-seed range and its identity sweep derives a quarter of
-# this one. The default 200 is the plan's acceptance range; the main gate runs
-# 1500; 5000 is the plan's dedicated full scale. KERNEL_PROVISIONED and
-# FUZZ_REQUIRE_REAL are set here so a missing OCC.js or WASM build fails the
-# sweep instead of skipping it and reporting green.
+# deep. The main gate asks for 4 chain workers; the machine budget lowers that
+# (one core left for the vitest fork) and a wide, memory-rich box can raise it
+# with `just fuzz-geometry <seeds> <workers>`. The PR suite runs a bounded
+# 24-chain-seed range and its identity sweep derives a quarter of this one. The
+# default 200 is the plan's acceptance range; the main gate runs 1500; 5000 is
+# the plan's dedicated full scale. KERNEL_PROVISIONED and FUZZ_REQUIRE_REAL are
+# set here so a missing OCC.js or WASM build fails the sweep instead of skipping
+# it and reporting green.
 
 # Seeded feature chains and primitive boolean pairs against the real kernel.
 [working-directory: "frontend"]
-fuzz-geometry seeds="200" workers="2":
+fuzz-geometry seeds="200" workers="":
     mkdir -p ../tmp
-    KERNEL_PROVISIONED=1 FUZZ_REQUIRE_REAL=1 VITEST_MAX_FORKS=1 ROBUSTNESS_FUZZ_WORKERS={{workers}} ROBUSTNESS_FUZZ_SEEDS={{seeds}} npx vitest run src/testing/robustnessFuzz 2>&1 | tee ../tmp/fuzz_geometry.log
+    . {{machine_budget}} && KERNEL_PROVISIONED=1 FUZZ_REQUIRE_REAL=1 VITEST_MAX_FORKS=1 ROBUSTNESS_FUZZ_WORKERS=${ROBUSTNESS_FUZZ_WORKERS:-$(budget_width "{{workers}}" 2 1)} ROBUSTNESS_FUZZ_SEEDS={{seeds}} npx vitest run src/testing/robustnessFuzz 2>&1 | tee ../tmp/fuzz_geometry.log
 
 # The long area-builder fuzz: seeds <from>..<to> through the motif generator and
 # the invariant oracle, judged against the per-seed catalogue in fuzz/tests.rs.
@@ -234,7 +247,7 @@ fuzz-geometry seeds="200" workers="2":
 # Harvesting area-builder fuzz over seeds <from>..<to> (writes fuzz_cases/).
 fuzz-sketch from to:
     mkdir -p tmp
-    SKETCH_FUZZ_FROM={{from}} SKETCH_FUZZ_TO={{to}} SKETCH_FUZZ_WRITE=1 cargo test -p sketch-solver --lib topology::fuzz::tests::fuzz_range_from_env -- --ignored --nocapture 2>&1 | tee tmp/fuzz_sketch.log
+    . {{machine_budget}} CARGO_BUILD_JOBS RUST_TEST_THREADS && SKETCH_FUZZ_FROM={{from}} SKETCH_FUZZ_TO={{to}} SKETCH_FUZZ_WRITE=1 cargo test -p sketch-solver --lib topology::fuzz::tests::fuzz_range_from_env -- --ignored --nocapture 2>&1 | tee tmp/fuzz_sketch.log
 
 # ─── retired names ───
 
@@ -271,12 +284,12 @@ rust:
 # Test the Rust solver workspace (solver-core + geom-core + sketch-solver + mate-solver).
 rust-test:
     mkdir -p tmp
-    cargo test --workspace 2>&1 | tee tmp/cargo_test.log
+    . {{machine_budget}} CARGO_BUILD_JOBS RUST_TEST_THREADS && cargo test --workspace 2>&1 | tee tmp/cargo_test.log
 
 # Lint the Rust solver workspace (clippy incl. tests, deny warnings, comment lint).
 rust-lint:
     mkdir -p tmp
-    cargo clippy --workspace --tests -- -D warnings 2>&1 | tee tmp/cargo_clippy.log
+    . {{machine_budget}} CARGO_BUILD_JOBS && cargo clippy --workspace --tests -- -D warnings 2>&1 | tee tmp/cargo_clippy.log
     .venv/bin/python lint.py solver-core geom-core sheet-core sketch-solver mate-solver --language rust 2>&1 | tee tmp/lint_rust.log
 
 # Check Rust formatting without rewriting files; CI runs the same command.
@@ -302,7 +315,7 @@ rust-fmt:
 # Build both Rust solvers to WASM and copy them into the frontend.
 wasm:
     mkdir -p tmp
-    { \
+    . {{machine_budget}} CARGO_BUILD_JOBS && { \
         (cd sketch-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
         (cd sketch-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release -- --features fuzz) && \
         (cd mate-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
@@ -347,7 +360,7 @@ install-npm:
 # Install the wasm build tool into tmp/tools.
 install-wasm-pack:
     mkdir -p tmp
-    cargo install wasm-pack --version 0.15.0 --locked --root tmp/tools 2>&1 | tee tmp/cargo_install_wasm_pack.log
+    . {{machine_budget}} CARGO_BUILD_JOBS && cargo install wasm-pack --version 0.15.0 --locked --root tmp/tools 2>&1 | tee tmp/cargo_install_wasm_pack.log
 
 # Download, verify and provision the pinned OCCT release into public/occ.
 [working-directory: "frontend"]
@@ -488,5 +501,5 @@ deepclean:
     # The downloaded OCCT release (restored by `just install-occ`); worktrees
     # link to this directory.
     rm -rf frontend/public/occ
-    # wasm-pack, installed by `just install-wasm`.
+    # wasm-pack, installed by `just install-wasm-pack`.
     rm -rf tmp/tools
