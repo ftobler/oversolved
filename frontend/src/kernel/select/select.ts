@@ -12,6 +12,7 @@ import type { PartResult } from '@/types/cad'
 import { parseAncestry } from '@/kernel/query'
 import { DEFAULT_MEASURE_TOLERANCE, valueWithinTolerance } from '@/kernel/occ/measureTolerance'
 import { TOL_SELECT_DIRECTION } from '@/kernel/solverConstants'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { SelectorError } from './errors'
 import {
   bboxOf,
@@ -32,7 +33,7 @@ import {
   vertexCandidates,
   type Candidate,
 } from './geometry'
-import type { CenterTest, Predicate, RadiusTest, SelectKind, SelectResult, Selector, Vec3 } from './types'
+import type { CenterTest, Predicate, RadiusTest, SelectKind, SelectResult, Selector, SheetPredicate, Vec3 } from './types'
 
 // Direction tests compare unit vectors against one angular rung,
 // TOL_SELECT_DIRECTION in solverConstants, stated as a sine: parallel when
@@ -43,6 +44,8 @@ import type { CenterTest, Predicate, RadiusTest, SelectKind, SelectResult, Selec
 export interface EvalContext {
   parts: Record<string, PartResult>
   from?: string
+  // Per tracked body: the sheet role tables the `sheet` predicate reads.
+  sheets?: Record<string, SheetResult>
 }
 
 function isZero(v: Vec3): boolean {
@@ -161,8 +164,7 @@ function withinGroup(spec: { axis: 'x' | 'y' | 'z'; min?: number; max?: number }
   })
 }
 
-function onFace(inner: Selector, pool: Candidate[], ctx: EvalContext): Candidate[] {
-  if (inner.kind !== 'face') {
+function onFace(inner: Selector, pool: Candidate[], ctx: EvalContext): Candidate[] {  if (inner.kind !== 'face') {
     throw new SelectorError('on_face needs a face selector (kind "face")')
   }
   // An inner selector that omits `from` inherits the outer one: "edges bounding
@@ -173,13 +175,81 @@ function onFace(inner: Selector, pool: Candidate[], ctx: EvalContext): Candidate
     ...(from !== undefined && { from }),
     ...(inner.where !== undefined && { where: inner.where }),
   }
-  const faces = runSelector(faceSelector, ctx.parts)
+  const faces = runSelector(faceSelector, ctx.parts, ctx.sheets)
   const boundary = new Set<string>()
   for (const face of faces) {
     const faceEdges = ctx.parts[face.partId]?.mesh?.face_edge_queries?.[face.index]
     if (faceEdges) for (const q of faceEdges) boundary.add(q)
   }
   return pool.filter(c => c.kind === 'edge' && boundary.has(c.query))
+}
+
+/** The index of the face a query names on a body, so a `panel`/`bend` filter
+ *  can be turned into a UUID. `face:` wrappers unwrap; an unknown query is -1. */
+function faceIndexOfQuery(part: PartResult | undefined, query: string): number {
+  const queries = part?.mesh?.face_queries ?? []
+  const bare = query.startsWith('face:') ? query.slice('face:'.length) : query
+  return queries.findIndex((candidate) => candidate === query || candidate === bare)
+}
+
+/** The sheet role row for one candidate, from its UUID in the tracked body's
+ *  role tables. */
+function sheetRoleOf(
+  candidate: Candidate,
+  sheet: SheetResult,
+): { role: string; panel: number | null; bend: number | null } | null {
+  const uuids = candidate.kind === 'edge' ? sheet.edge_uuids : sheet.face_uuids
+  const uuid = uuids[candidate.index] ?? null
+  if (uuid === null) return null
+  if (candidate.kind === 'edge') {
+    const row = sheet.roles.edge_roles.find((entry) => entry.edge === uuid)
+    return row === undefined ? null : { role: row.role, panel: row.panel, bend: row.bend }
+  }
+  const row = sheet.roles.face_roles.find((entry) => entry.face === uuid)
+  return row === undefined ? null : { role: row.role, panel: row.panel, bend: row.bend }
+}
+
+/** The panel index a `panel` filter names: 'fixed', or a face query naming one
+ *  of its A faces. Null when the filter matches no panel. */
+function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
+  if (value === 'fixed') return sheet.model.fixed_panel
+  const at = faceIndexOfQuery(part, value)
+  if (at < 0) return null
+  const uuid = sheet.face_uuids[at] ?? null
+  if (uuid === null) return null
+  const index = sheet.model.panels.findIndex((panel) => panel.a_faces.includes(uuid))
+  return index < 0 ? null : index
+}
+
+/** The bend index a `bend` filter names: a face query naming one of its inner or
+ *  outer faces. Null when the filter matches no bend. */
+function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
+  const at = faceIndexOfQuery(part, value)
+  if (at < 0) return null
+  const uuid = sheet.face_uuids[at] ?? null
+  if (uuid === null) return null
+  const index = sheet.model.bends.findIndex(
+    (bend) => bend.inner_faces.includes(uuid) || bend.outer_faces.includes(uuid),
+  )
+  return index < 0 ? null : index
+}
+
+function sheetMatches(predicate: SheetPredicate, candidate: Candidate, ctx: EvalContext): boolean {
+  const sheet = ctx.sheets?.[candidate.partId]
+  // An untracked body is refused by runSelector before any candidate is tested;
+  // one met here belongs to a mixed body set, where it simply has no role.
+  if (sheet === undefined) return false
+  const row = sheetRoleOf(candidate, sheet)
+  if (row === null || row.role !== predicate.role) return false
+  if (predicate.panel !== undefined) {
+    const panel = panelIndexOf(sheet, predicate.panel, ctx.parts[candidate.partId])
+    if (panel === null || row.panel !== panel) return false
+  }
+  if (predicate.bend !== undefined) {
+    const bend = bendIndexOf(sheet, predicate.bend, ctx.parts[candidate.partId])
+    if (bend === null || row.bend !== bend) return false
+  }
+  return true
 }
 
 function evaluate(p: Predicate, pool: Candidate[], ctx: EvalContext): Candidate[] {
@@ -215,6 +285,7 @@ function evaluate(p: Predicate, pool: Candidate[], ctx: EvalContext): Candidate[
   // An edge-only leaf: a face or vertex candidate has no seam flag, so it
   // matches neither `true` nor `false` (the `radius`-on-a-vertex rule).
   if ('seam' in p) return pool.filter(c => c.kind === 'edge' && isSeamEdge(c) === p.seam)
+  if ('sheet' in p) return pool.filter(c => sheetMatches(p.sheet, c, ctx))
   return pool.filter(c => radiusMatches(radiusOf(c), p.radius))
 }
 
@@ -231,6 +302,7 @@ function label(p: Predicate): string {
   if ('radius' in p) return `radius ${JSON.stringify(p.radius)}`
   if ('convexity' in p) return `convexity "${p.convexity}"`
   if ('seam' in p) return `seam ${p.seam}`
+  if ('sheet' in p) return `sheet ${JSON.stringify(p.sheet)}`
   if ('not' in p) return 'not(...)'
   if ('and' in p) return 'and(...)'
   return 'or(...)'
@@ -281,6 +353,20 @@ function typeDetail(p: { type: string }, pool: Candidate[], kind: SelectKind): s
 function describeOne(p: Predicate, pool: Candidate[], matched: number, ctx: EvalContext, kind: SelectKind): string[] {
   if ('and' in p) return diagnose(p, pool, ctx, kind)
   if ('type' in p && matched === 0) return [typeDetail(p, pool, kind)]
+  if ('sheet' in p && matched === 0) {
+    // The counts answer "which role did I mean": a typo, a wrong body, or a
+    // role this body does not have.
+    const counts = new Map<string, number>()
+    for (const candidate of pool) {
+      const sheet = ctx.sheets?.[candidate.partId]
+      if (sheet === undefined) continue
+      const row = sheetRoleOf(candidate, sheet)
+      if (row === null) continue
+      counts.set(row.role, (counts.get(row.role) ?? 0) + 1)
+    }
+    const present = [...counts.entries()].map(([role, count]) => `${role} ${count}`).join(', ') || 'none'
+    return [`${label(p)} matched 0; roles present: ${present}`]
+  }
   return [`${label(p)} matched ${matched}`]
 }
 
@@ -300,12 +386,38 @@ function candidatesFor(selector: Selector, parts: Record<string, PartResult>): C
 }
 
 /** Run a selector, throwing SelectorError with diagnostics on an empty match. */
-function runSelector(selector: Selector, parts: Record<string, PartResult>): Candidate[] {
-  const ctx: EvalContext = { parts, ...(selector.from !== undefined && { from: selector.from }) }
+function runSelector(
+  selector: Selector,
+  parts: Record<string, PartResult>,
+  sheets?: Record<string, SheetResult>,
+): Candidate[] {
+  const ctx: EvalContext = {
+    parts,
+    ...(selector.from !== undefined && { from: selector.from }),
+    ...(sheets !== undefined && { sheets }),
+  }
+  if (selector.where !== undefined && hasSheetPredicate(selector.where)) {
+    // A sheet predicate reads role tables a body only has once Convert tracked
+    // it. Say so, and name the two ways forward, rather than matching nothing.
+    if (selector.from !== undefined && sheets?.[selector.from] === undefined) {
+      throw new SelectorError(`body "${selector.from}" is not a sheet; convert it or use measure flat`)
+    }
+    if (sheets === undefined || Object.keys(sheets).length === 0) {
+      throw new SelectorError('this body is not a sheet; convert it or use measure flat')
+    }
+  }
   const pool = candidatesFor(selector, parts)
   const out = selector.where ? evaluate(selector.where, pool, ctx) : pool
   if (out.length === 0) throw emptyError(selector, pool, ctx)
   return out
+}
+
+function hasSheetPredicate(p: Predicate): boolean {
+  if ('sheet' in p) return true
+  if ('and' in p) return p.and.some(hasSheetPredicate)
+  if ('or' in p) return p.or.some(hasSheetPredicate)
+  if ('not' in p) return hasSheetPredicate(p.not)
+  return false
 }
 
 /**
@@ -314,8 +426,12 @@ function runSelector(selector: Selector, parts: Record<string, PartResult>): Can
  * (body id sorted, then face/edge/vertex index). Throws SelectorError on an
  * invalid expression or an empty match.
  */
-export function selectByPredicate(selector: Selector, parts: Record<string, PartResult>): SelectResult {
-  const candidates = runSelector(selector, parts)
+export function selectByPredicate(
+  selector: Selector,
+  parts: Record<string, PartResult>,
+  sheets?: Record<string, SheetResult>,
+): SelectResult {
+  const candidates = runSelector(selector, parts, sheets)
   const items = candidates.map(c => ({
     query: c.query,
     kind: c.kind,

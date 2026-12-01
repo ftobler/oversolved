@@ -103,6 +103,7 @@ export function FeatureEditor({
               variables={variables}
               laterVariables={laterVariables}
               unitHint={nf.unitHint?.(data)}
+              placeholder={nf.placeholder?.(solved)}
             />
           }
           case 'select': {

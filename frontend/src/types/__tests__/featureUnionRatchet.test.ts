@@ -96,8 +96,12 @@ const RATCHETS: Ratchet[] = [
     // query helper takes its payload as one record across both queries.
     // 357: the build bench's label helpers take a `BenchFeature` shape instead
     // of raw records, so the bench adds no loose record to the count.
+    // 368: the sheet-metal leaf and transaction modules spell one `Dict` alias
+    // each for the sub-definition and leaf-result bags they read (the same
+    // allowance every other leaf spends), and the schema/select additions add
+    // their own row. The sheet's model, flat and role tables are typed.
     token: 'Record<string, unknown>',
-    baseline: 357,
+    baseline: 368,
   },
 ]
 

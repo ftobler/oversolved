@@ -251,6 +251,7 @@ describe('set_*_field field names', () => {
     set_split_field: 'keep',
     set_variable_field: 'expression',
     set_helix_field: 'pitch',
+    set_sheet_metal_start_field: 'k_factor',
   }
 
   it('maps every catalog setter to its schema sub-definition', () => {

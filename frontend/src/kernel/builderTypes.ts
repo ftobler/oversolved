@@ -132,6 +132,10 @@ export interface BuildResponse {
    *  the build; `build()` itself knows no generations, so an in-process build
    *  leaves it absent and a measurement cannot be asked against it. */
   generation?: string
+  // Per tracked body: its UUID-keyed sheet model, flat, role maps and notes,
+  // built from the final store on every build (spine, K7). Never on the
+  // tessellated body result and never in the mesh-reuse stamp.
+  sheets?: Record<string, import('./sheet/sheetState').SheetResult>
 }
 
 export interface RebuildValidation {

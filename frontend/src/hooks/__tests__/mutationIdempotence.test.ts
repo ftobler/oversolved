@@ -59,6 +59,8 @@ const GUARDED = [
   'set_split_field',
   'set_variable_field',
   'set_helix_field',
+  'set_sheet_metal_start_field',
+  'set_sheet_view',
   'set_constraint_value',
   'set_fit_spline_handle',
   'set_constraint_pos',
@@ -87,8 +89,8 @@ const GUARDED = [
 ]
 
 describe('mutationIdempotence classification', () => {
-  it('classifies exactly the 133 Mutation variants, no more and no fewer', () => {
-    expect(Object.keys(IDEMPOTENT_MUTATION)).toHaveLength(133)
+  it('classifies exactly the 136 Mutation variants, no more and no fewer', () => {
+    expect(Object.keys(IDEMPOTENT_MUTATION)).toHaveLength(136)
     // Sorting ignores key order, so regrouping the table stays free while adding
     // or dropping a name does not.
     expect([...Object.keys(IDEMPOTENT_MUTATION)].sort()).toEqual(Object.keys(mutationHandlers).sort())

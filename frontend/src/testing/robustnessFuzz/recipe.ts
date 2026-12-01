@@ -235,6 +235,31 @@ export interface RecipeMoveFace {
   distance: number
 }
 
+/** Convert the running body to sheet metal: the sheet tail's first step. */
+export interface RecipeSheetStart {
+  kind: 'sheet-start'
+  id: string
+  target: string
+  // Index into the target's planar faces, taken modulo the count at run time.
+  face: number
+}
+
+/** A through cut after Convert: the checked follow-up. */
+export interface RecipeSheetCut {
+  kind: 'sheet-cut'
+  id: string
+  target: string
+  face: number
+}
+
+/** An add after Convert: refused by the policy, an expected outcome. */
+export interface RecipeSheetAdd {
+  kind: 'sheet-add'
+  id: string
+  target: string
+  face: number
+}
+
 // Deliberately not drawn: `wrap`. Its tool is a ruled loft between two analytic
 // surfaces the closed-form oracles in kernel/occ/__tests__/wrapSolidReal.test.ts
 // and kernel/features/__tests__/wrapReal.test.ts already pin per surface kind,
@@ -257,6 +282,9 @@ export type RecipeStep =
   | RecipeHelix
   | RecipeSplit
   | RecipeMoveFace
+  | RecipeSheetStart
+  | RecipeSheetCut
+  | RecipeSheetAdd
 
 export interface Recipe {
   seed: number
@@ -301,6 +329,10 @@ export interface RecipeOptions {
   // pinned seed draws the same chain. The direct tweak refuses some picks (a
   // curved split sibling, the cone apex), and the chain records that as a stop.
   moveFaceTail?: boolean
+  // Append the sheet tail (Convert, a checked through cut, a refused add) from a
+  // DERIVED PRNG (`seed ^ SHEET_SALT`). A new seed family: the main stream is
+  // untouched, so every existing pinned seed draws the same chain.
+  sheetTail?: boolean
 }
 
 // The number of leading display-sorted edges an edge pick is allowed to land
@@ -509,6 +541,7 @@ export function generateRecipe(seed: number, options: RecipeOptions = {}): Recip
   if (options.instancePatternTail) steps.push(drawInstancePatternTail(seed))
   if (options.featureMirrorTail) steps.push(drawFeatureMirrorTail(seed))
   if (options.moveFaceTail) steps.push(drawMoveFaceTail(seed))
+  if (options.sheetTail) steps.push(...drawSheetTail(seed))
   return { seed, steps }
 }
 
@@ -601,6 +634,25 @@ export const FEATURE_MIRROR_SALT = 0x2c8d4b61
  * build; a curved body may refuse, which the chain records as a stop.
  */
 export const MOVE_FACE_SALT = 0x6b1e94d3
+
+/**
+ * The sheet tail's derived stream: Convert, a through cut the recognizer must
+ * accept, then an add the policy must refuse. All three steps share this one
+ * stream, so the main chain (and every pinned seed) is untouched. The cut and
+ * the add sit on the same picked planar face, so a body that cannot be
+ * converted simply stops the tail at its first step.
+ */
+export const SHEET_SALT = 0x4d21f8a7
+
+function drawSheetTail(seed: number): RecipeStep[] {
+  const rnd = makePrng((seed ^ SHEET_SALT) >>> 0)
+  const face = drawInt(rnd, 0, 3)
+  return [
+    { kind: 'sheet-start', id: 'sheet_start_tail', target: PRIMARY_PART, face },
+    { kind: 'sheet-cut', id: 'sheet_cut_tail', target: PRIMARY_PART, face },
+    { kind: 'sheet-add', id: 'sheet_add_tail', target: PRIMARY_PART, face },
+  ]
+}
 
 function drawMoveFaceTail(seed: number): RecipeMoveFace {
   const rnd = makePrng((seed ^ MOVE_FACE_SALT) >>> 0)

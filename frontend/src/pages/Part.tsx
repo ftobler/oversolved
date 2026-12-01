@@ -3,10 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom'
 import type { ViewportHandle } from '@/components/Viewport'
 import type { PartDoc, PartFeature, Mutation, Sketch, LengthUnit } from '@/types/cad'
 import { randomId } from '@/utils/yamlMutations'
-import { isWholePartSelectionId, parseTopoFallbackQuery, stripSelectionWrapper } from '@/utils/query/selectionId'
+import { isWholePartSelectionId, stripSelectionWrapper } from '@/utils/query/selectionId'
+import { faceSelectionQuery } from '@/utils/query/faceSelection'
 import { parseQuery } from '@/utils/query'
 import { selectionSourceFeatureIds } from '@/utils/query/pickOrder'
-import { isFaceRestriction } from '@/kernel/occ/primitives'
 import { findEdgeKindForQuery } from '@/picking/partDispatchCallbacks'
 import { classifyPendingAdd, redundantWithoutConstraint, decideUnDrive } from '@/kernel/features/constraintProbe'
 import { isDrivableConstraintKind } from '@/registry/constraintRegistry'
@@ -187,20 +187,6 @@ function dxfImportMessage(profile: DxfProfile, fileName: string, grouped = true)
  * pick lands in its unresolved_faces instead of healing. A whole-body pick
  * (`@body_...`) names no face and returns null.
  */
-function faceSelectionQuery(id: string): string | null {
-  if (id.startsWith('?')) {
-    try {
-      const q = parseQuery(id)
-      return q.kind === 'ancestry' && isFaceRestriction(q.typeRestriction) ? stripSelectionWrapper(id) : null
-    } catch {
-      return null
-    }
-  }
-  if (id.startsWith('face:')) return stripSelectionWrapper(id)
-  if (parseTopoFallbackQuery(id)?.kind === 'face') return stripSelectionWrapper(id)
-  return null
-}
-
 export default function Part() {
   // The workspace route spells the entry `:entryId`; the older `/documents/:uuid`
   // route the Part suites still mount keeps `uuid`. Both name the same thing, so
@@ -830,6 +816,11 @@ export default function Part() {
     const seedFaces = kind === 'delete_face'
       ? [...selection].map(faceSelectionQuery).filter((q): q is string => q !== null)
       : []
+    // Convert starts from an armed face: the picked face is the one that stays
+    // fixed. With nothing picked the form opens waiting for it.
+    const seedFixedFace = kind === 'sheet_metal_start'
+      ? [...selection].map(faceSelectionQuery).find((q) => q !== null)
+      : undefined
     // An add extrude extends an existing body, so on an empty part the editor
     // would seed a feature that cannot solve. Start the part with `new`; once a
     // body exists the add default is the one the user expects. The document
@@ -842,6 +833,7 @@ export default function Part() {
     const result = handleMutation({
       type: `add_${kind}`, featureId: fid, ...(label === undefined ? {} : { label }), ...addExtra,
       ...(seedFaces.length > 0 ? { faces: seedFaces } : {}),
+      ...(seedFixedFace !== undefined ? { fixed_face: seedFixedFace } : {}),
       insertAt,
     } as Mutation)
     // Move Face starts from what the user already has selected: pre-fill the

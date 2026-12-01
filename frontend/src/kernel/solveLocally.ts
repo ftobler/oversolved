@@ -39,6 +39,7 @@ import { shapesIntersect } from './occ/booleans'
 import { edgeLength, minDistance } from './occ/measureExtrema'
 import { resolveMeasurePick } from './measurePick'
 import { flattenPart } from './sheet/flatReply'
+import { sheetsOfStore } from './sheet/sheetState'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
 import { OCC_CONFUSION } from './solverConstants'
 import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
@@ -671,6 +672,7 @@ async function solveLocallyGuarded(
     const response = outcome
     // Remember the state (and the live handles it points at) for the next solve.
     lastBuildState = response._build_state
+    response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
     // The token moves with the state: the previous generation's geometry is now
     // a clean prefix of this build's, and only this state's snapshots are live.
     bumpGeneration()
@@ -1210,6 +1212,7 @@ export async function buildAndMeasureLocally(
   let faulted = false
   try {
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
     const order = response._build_state.feature_order
     const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined
     const parts = lastCp?.body_store_snapshot ?? {}
@@ -1257,6 +1260,9 @@ export interface FeatureMeasurePart {
   // delta row can see a shape change the volume cannot.
   faces: number
   edges: number
+  // Present while the body is a tracked sheet: the summary a feature row
+  // carries so a Convert or a checked edit reads back without a measure call.
+  sheet?: { bends: number; flat_bbox: [[number, number], [number, number]]; area: number }
 }
 
 /** The volume and bbox a feature checkpoint's body set carried. */
@@ -1313,7 +1319,18 @@ function measureFeatureCheckpoints(
         }
         volume += measured.volume
         bbox = unionBbox(bbox, measured.bbox)
-        parts[bodyId] = { volume: measured.volume, faces: measured.faces, edges: measured.edges }
+        parts[bodyId] = {
+          volume: measured.volume,
+          faces: measured.faces,
+          edges: measured.edges,
+          ...(body.sheet !== undefined && {
+            sheet: {
+              bends: body.sheet.model.bends.length,
+              flat_bbox: body.sheet.flat.bbox,
+              area: body.sheet.flat.area,
+            },
+          }),
+        }
       }
       out.push({ id, volume, bbox, parts })
     }

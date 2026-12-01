@@ -97,11 +97,15 @@ interface Found {
   partId: string
   part: PartSolid
   shape: OccShape
-  faceUuid: string
+  // Null when the resolved face carries no construction UUID; a caller that
+  // needs an identity (the start) refuses by name, the on-request flatten reads
+  // it through `flatSeed`.
+  faceUuid: string | null
 }
 
-/** Find the body and fixed face a query names. */
-function resolveFixed(
+/** Find the body and face a query names. Exported because the start leaf
+ *  resolves its fixed face the same way the on-request flatten does. */
+export function resolveSheetFixedFace(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
@@ -118,7 +122,6 @@ function resolveFixed(
     const faces = canonicalFaces(oc, scope, shape)
     const at = faces.findIndex((f) => f.IsSame(face))
     const uuid = at >= 0 ? part.face_uuids?.[at] ?? null : null
-    if (uuid === null) return null
     return { partId, part, shape, faceUuid: uuid }
   }
   return null
@@ -256,8 +259,8 @@ export function flattenPart(
   partResults: Record<string, PartResult> | null,
   args: FlatArgs,
 ): FlatReply | null {
-  const found = resolveFixed(oc, scope, table, parts, args.face)
-  if (found === null) {
+  const found = resolveSheetFixedFace(oc, scope, table, parts, args.face)
+  if (found === null || found.faceUuid === null) {
     const refusal = {
       code: 'fixed_face_not_found' as const,
       faces: [] as number[],

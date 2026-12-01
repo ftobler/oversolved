@@ -12,6 +12,8 @@ export function SelectFieldWidget({
         className="feature-field-select"
         aria-label={field.label}
         value={shown}
+        disabled={field.disabled === true}
+        title={field.hint}
         onChange={(e) => {
           e.stopPropagation()
           const write = field.getMutation

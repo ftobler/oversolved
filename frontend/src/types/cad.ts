@@ -664,6 +664,12 @@ export interface BuildResponse {
   result: Record<string, unknown>
   bodies: Record<string, PartResult>
   pick_bodies?: Record<string, PartResult>
+  // Per tracked body: its UUID-keyed sheet model, flat, role maps and notes,
+  // built from the final store on every build (spine, K7). Never on the
+  // tessellated body result and never in the mesh-reuse stamp: a K change
+  // re-recognizes without re-seating, so a sheet riding the mesh would go
+  // stale.
+  sheets?: Record<string, import('@/kernel/sheet/sheetState').SheetResult>
   _build_state?: unknown
   validation?: RebuildValidation
   /** The solve generation the rendered bodies belong to (`<bootId>:<n>`); the
@@ -958,6 +964,35 @@ export type ImportStepFeature = FeatureBase & {
   scale?: NumberOrExpr
 }
 
+/** The rip targets a Convert stores. Phase 4 cuts them; until then a non-empty
+ *  list is refused by the leaf so the field cannot silently do nothing. */
+export type SheetMetalRipDef = {
+  targets?: string[]
+  gap?: NumberOrExpr
+  relief?: 'round' | 'square'
+}
+
+export type SheetMetalStartFeatureDef = {
+  // A face query; it names the body too. Its UUID enters the seed.
+  fixed_face: string
+  // Absent means "deduce from the solid" at recognition.
+  thickness?: NumberOrExpr
+  // Defaults to 0.44 when absent (decision 12).
+  k_factor?: NumberOrExpr
+  default_radius?: NumberOrExpr
+  rips?: SheetMetalRipDef
+}
+
+export type SheetView = 'folded' | 'flat'
+
+export type SheetMetalStartFeature = FeatureBase & {
+  kind: 'sheet_metal_start'
+  // Top-level and volatile: the kernel never reads it, and only the flat-view
+  // feature gives it an effect. Stored from this phase so the schema is final.
+  sheet_view?: SheetView
+  sheet_metal_start: SheetMetalStartFeatureDef
+}
+
 export type PartFeature =
   | OriginFeature
   | SketchFeature
@@ -984,6 +1019,7 @@ export type PartFeature =
   | VariableFeature
   | HelixFeature
   | ImportStepFeature
+  | SheetMetalStartFeature
 
 export type FeatureKind = PartFeature['kind']
 
@@ -1836,6 +1872,16 @@ export type Mutation =
   // `auto_hidden` is the sketch-class show stamp, a feature-level key rather
   // than a helix parameter, so it rides beside Partial<HelixFeatureDef>.
   | ({ type: 'add_helix'; featureId: string; label?: string } & Omit<Partial<HelixFeatureDef>, 'reference'> & { reference?: PickInput } & { auto_hidden?: boolean } & FeatureInsertion)
+  // Convert: the fixed face names the body; the rest is the seed. A rip target
+  // is accepted but refused until the rips phase cuts it.
+  | ({
+      type: 'add_sheet_metal_start'; featureId: string; label?: string
+      fixed_face?: PickInput
+    } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
+  | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
+  // The view toggle is a top-level document field (never the kernel's), so it
+  // has its own mutation rather than the nested setter.
+  | { type: 'set_sheet_view'; featureId: string; view: SheetView }
   | { type: 'set_helix_field'; featureId: string; field: keyof HelixFeatureDef; value: unknown }
   // Exactly one of toIndex (an absolute log slot), before or after (a feature id
   // to land next to); the anchors spare a script from counting rows.

@@ -76,6 +76,11 @@ describe('createMcpServer', () => {
     // The add_plane mode frames are served as one sentence whose mode list is
     // checked against the plane schema by the faceFrameDocs test.
     expect(instructions).toContain(addPlaneFrameSentence())
+    // The sheet paragraph, whose absence would leave an agent without the one
+    // place the Convert/policy/measure contract is stated.
+    expect(instructions).toContain('add_sheet_metal_start')
+    expect(instructions).toContain('measure flat')
+    expect(instructions).toContain('sheet` predicate')
   })
 
   it('falls back to the oldest known version for an unknown one', async () => {
@@ -247,7 +252,7 @@ describe('createMcpServer', () => {
       families: Record<string, Array<{ type: string; summary: string; fields: unknown }>>
       examples: Array<{ name: string; steps: unknown[] }>
     }
-    expect(payload.examples.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder'])
+    expect(payload.examples.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-start'])
     expect(payload.families.sketch.some(entry => entry.type === 'add_sketch')).toBe(true)
     expect(payload.families.features.some(entry => entry.type === 'add_fillet')).toBe(true)
 

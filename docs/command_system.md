@@ -281,6 +281,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `add_linear_pattern` | Add linear pattern | - | yes | sketch/part |
 | `add_move_face` | Add move face | - | yes | sketch/part |
 | `add_part` | Add part | - | yes | assembly |
+| `add_sheet_metal_start` | Convert to sheet metal | - | yes | sketch/part |
 | `add_shell` | Add shell | - | yes | sketch/part |
 | `add_split` | Add split | - | yes | sketch/part |
 | `add_transform` | Add transform | - | yes | sketch/part |

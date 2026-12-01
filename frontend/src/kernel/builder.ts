@@ -53,6 +53,10 @@ import {
 
 const VOLATILE_FEATURE_KEYS = new Set([
   'drag_anchor',
+  // The flat-view toggle is document state the kernel never reads; only the
+  // flat-view feature gives it an effect. Volatile so toggling it asks for a
+  // build that finds a clean prefix instead of a re-solve.
+  'sheet_view',
 ])
 
 // Extract a variable feature's published value from its solve result, or null

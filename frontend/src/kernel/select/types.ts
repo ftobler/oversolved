@@ -88,6 +88,21 @@ export type Predicate =
   // seam flag and matches none, so `{not: {seam: true}}` is the filletable
   // boundary workaround. Never changes what the direction predicates do.
   | { seam: boolean }
+  // A tracked sheet's classified role (K-model role tables), read from the
+  // body's `sheets` entry by UUID, never by geometry. `panel` narrows to one
+  // panel ('fixed' or a face query naming one of its A faces); `bend` narrows
+  // to one bend (a face query naming one of its inner or outer faces).
+  | { sheet: SheetPredicate }
+
+export type SheetFaceRole = 'a_skin' | 'b_skin' | 'side' | 'hole_wall' | 'form'
+export type SheetEdgeRole = 'outline_a' | 'outline_b' | 'tangent' | 'thickness' | 'hole_a' | 'hole_b'
+export type SheetRole = SheetFaceRole | SheetEdgeRole
+
+export interface SheetPredicate {
+  role: SheetRole
+  panel?: string
+  bend?: string
+}
 
 export interface Selector {
   // Restrict to one body id; omit for every body.

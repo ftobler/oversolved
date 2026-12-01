@@ -212,6 +212,20 @@ const planeDoc = (): PartDoc => makeDoc({
   definition: { mode: 'offset', plane: '@builtin_plane_front' },
 })
 
+// A converted plate: the body the start tracks, plus the start row the two
+// sheet setters write.
+const sheetStartDoc = (): PartDoc => {
+  const doc = extrudeDoc()
+  doc.features = [
+    ...(doc.features ?? []),
+    {
+      id: 'sm1', kind: 'sheet_metal_start', label: 'Convert',
+      sheet_metal_start: { fixed_face: '@body_ex1/face/0', k_factor: 0.44 },
+    },
+  ]
+  return doc
+}
+
 const treeDoc = (): PartDoc => makeDoc(
   { id: 'Origin', kind: 'origin' },
   { id: 'Top', kind: 'plane' },
@@ -882,5 +896,20 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
     makeDoc: emptyDoc,
     mutation: { type: 'preview_commit', description: 'apply previewed color' },
     labelOnly: true,
+  },
+
+  // sheet metal: the start tracks the extruded body, and its view is a
+  // top-level document field the kernel never reads
+  add_sheet_metal_start: {
+    makeDoc: extrudeDoc,
+    mutation: { type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert', fixed_face: '@body_ex1/face/0' },
+  },
+  set_sheet_metal_start_field: {
+    makeDoc: sheetStartDoc,
+    mutation: { type: 'set_sheet_metal_start_field', featureId: 'sm1', field: 'k_factor', value: 0.5 },
+  },
+  set_sheet_view: {
+    makeDoc: sheetStartDoc,
+    mutation: { type: 'set_sheet_view', featureId: 'sm1', view: 'flat' },
   },
 }

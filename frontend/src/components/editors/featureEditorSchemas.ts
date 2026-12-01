@@ -1122,8 +1122,39 @@ export const HELIX_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
-  extrude: EXTRUDE_SCHEMA,
+// The deduced placeholder reads the last solve: the transaction writes the
+// recognized thickness and bend radius onto the start's result, so the form can
+// show what leaving the field empty would produce without a second build.
+const deducedPlaceholder = (value: unknown): string =>
+  typeof value === 'number' && Number.isFinite(value) ? `deduced: ${value.toFixed(2)}` : 'deduced'
+
+export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_sheet_metal_start',
+  subKey: 'sheet_metal_start',
+  defaults: { fixed_face: '', k_factor: 0.44 },
+  fields: [
+    { type: 'pick', key: 'fixed_face', label: 'Fixed face',
+      transform: stripSelectionWrapper,
+      emptyText: '(pick the face that stays fixed)' },
+    { type: 'number', key: 'thickness', label: 'Thickness', quantity: 'length',
+      validate: positive, placeholder: (solved) => deducedPlaceholder((solved as { thickness?: unknown } | null)?.thickness) },
+    { type: 'number', key: 'k_factor', label: 'K-factor', default: 0.44, quantity: 'none',
+      validate: between(0, 1) },
+    { type: 'number', key: 'default_radius', label: 'Default bend radius', quantity: 'length',
+      validate: positive,
+      placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+    // The flat view is phase 3's; the field is present and readable now so the
+    // schema never changes later, and disabled so this phase cannot promise an
+    // effect it does not have.
+    { type: 'select', key: 'sheet_view', label: 'View', default: 'folded',
+      disabled: true, hint: 'Flat view arrives in a later version.',
+      options: [{ value: 'folded', label: 'Folded' }, { value: 'flat', label: 'Flat' }] },
+    // Rips are phase 4's; the field is not rendered until a version can cut
+    // them, so a user cannot author a rip this build silently ignores.
+  ],
+}
+
+export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {  extrude: EXTRUDE_SCHEMA,
   revolve: REVOLVE_SCHEMA,
   sweep: SWEEP_SCHEMA,
   wrap: WRAP_SCHEMA,
@@ -1144,4 +1175,5 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   delete_body: DELETE_PART_SCHEMA,
   variable: VARIABLE_SCHEMA,
   helix: HELIX_SCHEMA,
+  sheet_metal_start: SHEET_METAL_START_SCHEMA,
 }

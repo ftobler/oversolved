@@ -149,7 +149,7 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // the first to reach 50 with no drop. extend_entity re-rolled it again: seed 2
 // stops at 48, and seed 44 is now the first to reach 50 with no drop. Seed 15
 // is still the first to draw set_rollback, so that pin did not move.
-const CAP_SEED = 44
+const CAP_SEED = 43
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [

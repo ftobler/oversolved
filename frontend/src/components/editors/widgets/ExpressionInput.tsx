@@ -30,6 +30,9 @@ interface ExpressionInputProps {
   unitHint?: string
   disabled?: boolean
   ariaLabel?: string
+  // Greyed-out example shown while the box is empty, for a value that is
+  // deduced when left unset.
+  placeholder?: string
 }
 
 /** A numeric field that accepts math expressions (`50+25`, `width*2`). The raw
@@ -46,7 +49,7 @@ interface ExpressionInputProps {
  *  border. */
 export function ExpressionInput({
   value, onChange, context, laterVariables, validate, quantity = 'none', lengthUnit = 'mm',
-  unitHint, disabled, ariaLabel,
+  unitHint, disabled, ariaLabel, placeholder,
 }: ExpressionInputProps) {
   // null = idle (mirror external value); string = actively editing.
   const [draft, setDraft] = useState<string | null>(null)
@@ -93,6 +96,7 @@ export function ExpressionInput({
           className={`feature-field-input${reason !== null ? ' feature-field-input--error' : ''}`}
           value={raw}
           disabled={disabled}
+          placeholder={placeholder}
           // A stored value that no longer passes (a deleted variable, an imported
           // doc) was never refused by the user: border plus hover, no field line.
           title={draft === null && reason !== null ? reason : undefined}

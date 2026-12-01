@@ -33,6 +33,7 @@ import type {
   CircularPatternFeature,
   InstancePatternFeature,
   SplitFeature,
+  SheetMetalStartFeature,
   SweepFeature,
   TransformFeature,
   WrapFeature,
@@ -71,6 +72,7 @@ describe('the part feature union is closed', () => {
       | 'variable'
       | 'helix'
       | 'import_step'
+      | 'sheet_metal_start'
     >()
   })
 })
@@ -99,6 +101,7 @@ describe('solver dispatch maps each kind to its variant', () => {
     expectTypeOf<FeatureParam<'split'>>().toEqualTypeOf<SplitFeature>()
     expectTypeOf<FeatureParam<'variable'>>().toEqualTypeOf<VariableFeature>()
     expectTypeOf<FeatureParam<'helix'>>().toEqualTypeOf<HelixFeature>()
+    expectTypeOf<FeatureParam<'sheet_metal_start'>>().toEqualTypeOf<SheetMetalStartFeature>()
   })
 
   it('rejects a feature of the wrong kind', () => {

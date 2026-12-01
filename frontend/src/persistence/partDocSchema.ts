@@ -88,6 +88,9 @@ interface SubDef {
   // necessity depends on another field (hole.depth is required only when
   // depth_mode is blind).
   allOf?: JsonSchema[]
+  // Extra feature-level properties this kind alone carries beside its params
+  // (the Convert view toggle, which the kernel never reads).
+  topLevel?: JsonSchema
   // The container may be absent: a builtin reference plane is just {id, kind}
   // and carries no definition.
   optional?: boolean
@@ -100,7 +103,7 @@ const FEATURE_PARAM_KEY = new Map<FeatureKind, string | null>()
 
 function feature(kind: FeatureKind, sub: SubDef): JsonSchema {
   FEATURE_PARAM_KEY.set(kind, sub.key)
-  const properties: JsonSchema = { ...BASE_PROPERTIES, kind: { const: kind } }
+  const properties: JsonSchema = { ...BASE_PROPERTIES, kind: { const: kind }, ...(sub.topLevel ?? {}) }
   const required = ['id', 'kind']
   if (sub.key === null) {
     Object.assign(properties, sub.properties)
@@ -500,6 +503,32 @@ export const FEATURE_SCHEMA_BY_KIND = {
     key: null,
     required: ['file_id'],
     properties: { file_id: { type: 'string', minLength: 1 }, file_data: { type: 'string' }, scale: NUMBER_OR_EXPR },
+  }),
+  sheet_metal_start: feature('sheet_metal_start', {
+    key: 'sheet_metal_start',
+    // The face names the body; it is required from the schema's point of view,
+    // and an empty string is the "waiting for the pick" state the editor saves
+    // while the field has no chip. The leaf refuses it by name.
+    required: ['fixed_face'],
+    topLevel: { sheet_view: { enum: ['folded', 'flat'] } },
+    properties: {
+      fixed_face: REF,
+      thickness: NUMBER_OR_EXPR,
+      k_factor: NUMBER_OR_EXPR,
+      default_radius: NUMBER_OR_EXPR,
+      // Stored from this phase so no later phase changes the schema. Phase 4
+      // cuts these; until then the leaf refuses a non-empty target list with
+      // "rips arrive in a later version".
+      rips: {
+        type: 'object',
+        properties: {
+          targets: REF_LIST,
+          gap: NUMBER_OR_EXPR,
+          relief: { enum: ['round', 'square'] },
+        },
+        additionalProperties: false,
+      },
+    },
   }),
 } as const satisfies Record<FeatureKind, JsonSchema>
 

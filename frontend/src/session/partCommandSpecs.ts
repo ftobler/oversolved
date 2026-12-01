@@ -17,6 +17,7 @@ import { MAX_PATTERN_INSTANCES } from '@/utils/geometry/sketchPattern'
 import type { CommandName } from '@/utils/core/commandNames'
 import { noParams, objectParams, Field, type CommandResult, type ErasedCommandSpec, type CommandSpec, type FieldSpec, type ParseOutcome } from '@/utils/core/commandSpec'
 import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
+import { faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -633,6 +634,17 @@ const addCircularPatternSpec = addFeatureSpec('add_circular_pattern', 'Add circu
 const addCurvePatternSpec = addFeatureSpec('add_curve_pattern', 'Add curve pattern', 'curve_pattern')
 const addInstancePatternSpec = addFeatureSpec('add_instance_pattern', 'Add instance pattern', 'instance_pattern')
 const addWrapSpec = addFeatureSpec('add_wrap', 'Add wrap', 'wrap', { sketchQuery: '' })
+// The start's face is the whole of its intent, so the command seeds it from an
+// armed face selection; with none the form opens waiting for the pick.
+const addSheetMetalStartSpec: PartCommandSpec = {
+  ...addFeatureSpec('add_sheet_metal_start', 'Convert to sheet metal', 'sheet_metal_start'),
+  run: ctx => {
+    const face = [...ctx.state().normalSelection]
+      .map(faceSelectionQuery)
+      .find((query): query is string => query !== null)
+    return ctx.addFeature('sheet_metal_start', face === undefined ? undefined : { fixed_face: face }) ?? okResult()
+  },
+}
 
 /**
  * The sketch/part editor's full command table. Static data: every body reads
@@ -677,4 +689,5 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   addCurvePatternSpec,
   addInstancePatternSpec,
   addWrapSpec,
+  addSheetMetalStartSpec,
 ]

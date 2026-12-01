@@ -56,6 +56,10 @@ export interface FeatureDelta {
   // changedBodyCount, so a disjoint array does not single out its source.
   body?: string
   bodyVolume?: number
+  // A sheet summary when this feature is a sheet kind or the transaction
+  // recognized the body it changed (spine, "MCP surface"). The body names which
+  // tracked body it belongs to.
+  sheet?: { bends: number; flat_bbox: [[number, number], [number, number]]; area: number }
   // How many live bodies changed, set only when more than one did. Not the
   // model's live-body count, which `run` reports as the summary's `bodies`.
   changedBodyCount?: number
@@ -92,8 +96,7 @@ export function isSolidProducingKind(kind: string): boolean {
   return !NON_SOLID_KINDS.has(kind)
 }
 
-function subtractBbox(after: number[] | null, before: number[] | null): number[] | null {
-  if (after === null) return null
+function subtractBbox(after: number[] | null, before: number[] | null): number[] | null {  if (after === null) return null
   const from = before ?? ZERO_BBOX
   return after.map((value, index) => value - from[index])
 }
@@ -136,6 +139,21 @@ function changedPartIds(
 // from the kernel's identity anchor. `body_id` stays a feature's stable anchor
 // (a disjoint array deliberately keeps the source's id), so it only names the
 // row when that body itself changed.
+function sheetSummary(
+  measure: FeatureMeasure,
+  partId: string | undefined,
+): { body: string; sheet: NonNullable<FeatureMeasurePart['sheet']> } | null {
+  const parts = measure.parts
+  if (parts === undefined) return null
+  if (partId !== undefined && parts[partId]?.sheet !== undefined) {
+    return { body: partId, sheet: parts[partId].sheet as NonNullable<FeatureMeasurePart['sheet']> }
+  }
+  const tracked = Object.entries(parts).filter(([, part]) => part.sheet !== undefined)
+  if (tracked.length !== 1) return null
+  const [body, part] = tracked[0]
+  return { body, sheet: part.sheet as NonNullable<FeatureMeasurePart['sheet']> }
+}
+
 function partFields(
   kind: string,
   partId: string | undefined,
@@ -215,6 +233,9 @@ export function featureDeltaRows(
         const changed = solid && measure.parts !== undefined
           ? changedPartIds(measure.parts, previousParts)
           : []
+        const sheet = solid && (touched.has(id) || kind === 'sheet_metal_start')
+          ? sheetSummary(measure, partId)
+          : null
         rows.push({
           id,
           kind,
@@ -229,6 +250,7 @@ export function featureDeltaRows(
           ...(outcome.extreme !== undefined && { extreme: outcome.extreme }),
           ...(outcome.projectionErrors !== undefined && { projectionErrors: outcome.projectionErrors }),
           ...(solid ? partFields(kind, partId, measure.parts, changed) : {}),
+          ...(sheet !== null && { body: sheet.body, sheet: sheet.sheet }),
         })
       }
     }

@@ -59,6 +59,9 @@ function referencedParts(step: RecipeStep): string[] {
     case 'helix': return [step.target]
     case 'split': return [step.target]
     case 'move-face': return [step.target]
+    case 'sheet-start': return [step.target]
+    case 'sheet-cut': return [step.target]
+    case 'sheet-add': return [step.target]
   }
 }
 
@@ -135,6 +138,9 @@ describe('the geometry-fuzz recipe generator', () => {
       case 'helix': return [step.pitch]
       case 'split': return []
       case 'move-face': return [step.distance]
+      case 'sheet-start': return []
+      case 'sheet-cut': return []
+      case 'sheet-add': return []
     }
   }
 
@@ -155,6 +161,9 @@ describe('the geometry-fuzz recipe generator', () => {
       case 'helix': return [step.face, step.turns]
       case 'split': return [step.fraction * 10]
       case 'move-face': return [step.face]
+      case 'sheet-start': return [step.face]
+      case 'sheet-cut': return [step.face]
+      case 'sheet-add': return [step.face]
     }
   }
 
@@ -178,6 +187,18 @@ describe('the geometry-fuzz recipe generator', () => {
       expect(tailed.steps.slice(0, plain.steps.length)).toEqual(plain.steps)
       expect(tailed.steps).toHaveLength(plain.steps.length + 1)
       expect(tailed.steps.at(-1)?.kind).toBe('move-face')
+    }
+  })
+
+  it('the sheet-tail option leaves the default chain byte-identical', () => {
+    // The tail is drawn from a derived PRNG: Convert, the checked cut and the
+    // refused add, append-only, so no pinned seed is redrawn.
+    for (let seed = 0; seed < 50; seed++) {
+      const plain = generateRecipe(seed)
+      const tailed = generateRecipe(seed, { sheetTail: true })
+      expect(tailed.steps.slice(0, plain.steps.length)).toEqual(plain.steps)
+      expect(tailed.steps).toHaveLength(plain.steps.length + 3)
+      expect(tailed.steps.slice(-3).map((step) => step.kind)).toEqual(['sheet-start', 'sheet-cut', 'sheet-add'])
     }
   })
 

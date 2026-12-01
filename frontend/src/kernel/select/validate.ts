@@ -3,7 +3,7 @@
 // (`parallelish`) is rejected rather than silently matching everything, which
 // is the same contract the tool schemas keep for top-level fields.
 
-import type { CenterAxisTest, CenterPointTest, CenterTest, Predicate, RadiusTest, SelectKind, Selector, Vec3 } from './types'
+import type { CenterAxisTest, CenterPointTest, CenterTest, Predicate, RadiusTest, SelectKind, Selector, SheetRole, Vec3 } from './types'
 import type { EdgeKind } from '@/types/cad'
 import { SelectorError } from './errors'
 import { suggestTypeName, typeVocabulary } from './geometry'
@@ -12,8 +12,16 @@ import { suggestTypeName, typeVocabulary } from './geometry'
 // are leaves. Kept as data so the unknown-key rejection and the schema agree.
 export const PREDICATE_KEYS = [
   'and', 'or', 'not', 'parallel', 'perpendicular', 'type', 'extreme', 'within', 'center', 'on_face', 'created_by',
-  'radius', 'convexity', 'seam',
+  'radius', 'convexity', 'seam', 'sheet',
 ] as const
+
+// The sheet role tables' full closed vocabulary, faces and edges together. A
+// role outside it is refused by name (an `a_skin` on an edge selector simply
+// matches nothing, which is a different, honest answer).
+export const SHEET_ROLES: readonly SheetRole[] = [
+  'a_skin', 'b_skin', 'side', 'hole_wall', 'form',
+  'outline_a', 'outline_b', 'tangent', 'thickness', 'hole_a', 'hole_b',
+]
 
 // The four classes BRepOffset_Analyse reports. A closed enum, not a free
 // string: a typo must be refused by name, especially under a `not` where it
@@ -251,6 +259,26 @@ function predicate(raw: unknown, path: string): Predicate {
       // coerced, the same contract the other leaves keep for their types.
       if (typeof value !== 'boolean') throw new SelectorError(`${path}.seam must be true or false`)
       return { seam: value }
+    case 'sheet': {
+      const spec = asObject(value, `${path}.sheet`)
+      rejectUnknown(spec, ['role', 'panel', 'bend'], `${path}.sheet`)
+      if (typeof spec.role !== 'string' || !(SHEET_ROLES as readonly string[]).includes(spec.role)) {
+        throw new SelectorError(`${path}.sheet.role must be one of ${SHEET_ROLES.join(', ')}`)
+      }
+      for (const key of ['panel', 'bend'] as const) {
+        if (spec[key] === undefined) continue
+        if (typeof spec[key] !== 'string' || spec[key] === '') {
+          throw new SelectorError(`${path}.sheet.${key} must be a non-empty query string`)
+        }
+      }
+      return {
+        sheet: {
+          role: spec.role as SheetRole,
+          ...(spec.panel !== undefined && { panel: spec.panel as string }),
+          ...(spec.bend !== undefined && { bend: spec.bend as string }),
+        },
+      }
+    }
     default:
       // Unreachable: the key check above gates this.
       throw new SelectorError(`${path} has unknown predicate "${key}"`)

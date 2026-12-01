@@ -124,6 +124,9 @@ export {
   applySetVariableField,
   applyAddHelix,
   applySetHelixField,
+  applyAddSheetMetalStart,
+  applySetSheetMetalStartField,
+  applySetSheetView,
   DEFAULT_EXTRUDE_DISTANCE,
   DEFAULT_WRAP_HEIGHT,
 } from './featureDefs'

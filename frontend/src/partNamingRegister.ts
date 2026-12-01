@@ -57,6 +57,8 @@ const WIRE_FILES = [
   'drive/kernelWorker.ts',
   'drive/featureOutcome.ts',
   'kernel/solveAssembly.ts',
+  'kernel/sheet/sheetState.ts',
+  'kernel/sheet/__fixtures__/trackedParts.ts',
   'regressions/corpus.ts',
   'oracle/corpus.ts',
   'testing/robustnessFuzz/chain.ts',

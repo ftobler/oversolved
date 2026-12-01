@@ -1159,6 +1159,37 @@ helix is never a `bodyStore` body. A bare `$<id>` or `@<id>` is a valid sweep
 `path` (the way to sweep a thread): it must be the sweep's only path ref, and a
 `multisection` sweep refuses it.
 
+### sheet_metal_start
+
+Convert a body to sheet metal. The top-level `sheet_view` field is a document
+setting (folded or flat) the kernel never reads; the flat view arrives in a
+later version, so the stored value has no effect yet.
+
+```yaml
+- id: sm1
+  kind: sheet_metal_start
+  sheet_view: folded        # folded | flat, top level
+  sheet_metal_start:
+    fixed_face: ?...:flatface   # the face that stays fixed; it names the body
+    thickness: 2             # optional; deduced from the solid when absent
+    k_factor: 0.44           # 0..1 of the thickness
+    default_radius: 3        # optional; deduced when absent
+    rips:                    # stored now, refused until the rips phase
+      targets: []
+      gap: 0.2
+      relief: round          # round | square
+```
+
+Convert starts tracking the body. While tracked, a cut, hole, fillet, chamfer, a
+feature-mode pattern or feature-mode mirror is re-checked by the sheet
+recognizer; an add, a body-mode pattern or mirror, a split, a shell, a boolean
+that uses the sheet as a tool, a union and an intersect are refused with "end
+the sheet first". A non-empty `rips.targets` is refused until the rips phase
+cuts it. Delete the body (or cut all of it away) to end tracking with it. The
+`measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
+predicate names its panels, bends and outline edges by role.
+
+
 ## Constraints
 
 Constraint operands are query strings: a local ref (`$line1`, or `$line1start`

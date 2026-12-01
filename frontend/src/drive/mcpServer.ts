@@ -375,6 +375,30 @@ const SELECTOR_DEFS: Record<string, unknown> = {
           description: CONVEXITY_DESCRIPTION,
         },
         seam: { type: 'boolean', description: SEAM_DESCRIPTION },
+        sheet: {
+          type: 'object',
+          required: ['role'],
+          properties: {
+            role: {
+              enum: ['a_skin', 'b_skin', 'side', 'hole_wall', 'form',
+                'outline_a', 'outline_b', 'tangent', 'thickness', 'hole_a', 'hole_b'],
+              description: 'A tracked sheet\'s classified role from the recognizer\'s role tables, read by element '
+                + 'identity, never geometry. Face roles: a_skin, b_skin, side, hole_wall, form. Edge roles: '
+                + 'outline_a, outline_b, tangent, thickness, hole_a, hole_b.',
+            },
+            panel: {
+              type: 'string',
+              description: 'Narrow to one panel: "fixed", or a face query naming one of its A faces.',
+            },
+            bend: {
+              type: 'string',
+              description: 'Narrow to one bend: a face query naming one of its inner or outer faces.',
+            },
+          },
+          additionalProperties: false,
+          description: 'A sheet role (Convert must have tracked the body first). An untracked body is refused: '
+            + '"not a sheet; convert it or use measure flat".',
+        },
       },
       additionalProperties: false,
     },
@@ -1161,6 +1185,13 @@ export function createMcpServer(ops: McpCadOps): McpServer {
               + 'A dimension that would overconstrain can be authored with `driven: true` instead of being '
               + 'refused: it measures solved geometry without constraining it, keeps dof and status unchanged, '
               + 'and its label shows the measurement in parentheses. Toggle one later with set_constraint_driven. '
+              + 'Sheet metal: add_sheet_metal_start converts a body after its base extrude (the fixed face names '
+              + 'the body; K-factor defaults to 0.44). While tracked, a cut, hole, fillet, chamfer, feature pattern '
+              + 'or feature mirror is re-checked by the sheet recognizer, while an add, a body copy, a split, a '
+              + 'shell, a boolean using the sheet as a tool, a union or an intersect is refused with "end the '
+              + 'sheet first". A tracked body is listed by `measure` under `sheets` without asking; `select`\'s '
+              + '`sheet` predicate ({role, panel?, bend?}) names its panels, bends and outline edges by role; '
+              + 'flatten any body (a foreign STEP included) with `measure flat`. A bend angle is a deflection. '
               + worldFrameSentence() + ' ' + faceFrameSentence() + ' ' + addPlaneFrameSentence() + ' '
               + 'Part replies name the document\'s length_unit (mm unless the document family\'s '
               + 'set_length_unit mutation made it inch): their lengths follow it, while STEP and STL exports are '
