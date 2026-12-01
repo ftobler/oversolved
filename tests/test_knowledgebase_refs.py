@@ -25,6 +25,7 @@ SOURCE_TREES = (
     "frontend/src",
     "frontend/scripts",
     "geom-core",
+    "sheet-core",
     "sketch-solver",
     "mate-solver",
     "solver-core",
