@@ -32,7 +32,7 @@ function callbacks(): PartEditorCallbacks {
 function renderEditing(feature: PartFeature, solveResults: Record<string, unknown>, parts: Record<string, PartResult> = {}) {
   usePartEditorStore.setState({
     features: [feature], visibleFeatures: new Set([feature.id]), doc: { version: 1, kind: 'part', features: [feature] } as never,
-    visibleParts: new Set(), partLabels: {}, solveResults, parts: parts, isRebuilding: false, featureTimings: {},
+    visibleParts: new Set(), partLabels: {}, solveResults, parts: parts, sheets: {}, isRebuilding: false, featureTimings: {},
   })
   useEditorState.setState({
     editingFeatureId: feature.id, rollbackPosition: null,
@@ -122,7 +122,7 @@ describe('feature status line', () => {
     const cb = callbacks()
     usePartEditorStore.setState({
       features: [EXTRUDE], visibleFeatures: new Set(['ex1']), doc: null, visibleParts: new Set(), partLabels: {},
-      solveResults: { ex1: { status: 'exception', exception: 'sketch not found' } }, parts: {}, isRebuilding: false, featureTimings: {},
+      solveResults: { ex1: { status: 'exception', exception: 'sketch not found' } }, parts: {}, sheets: {}, isRebuilding: false, featureTimings: {},
     })
     useEditorState.setState({ editingFeatureId: 'ex1', normalSelection: new Set(), activePickField: null, modeStack: [] })
     render(

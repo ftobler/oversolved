@@ -12,6 +12,8 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
 import type { OccModule, OccShape } from '../occ/occTypes'
 import type { PartSolid } from '../types3d'
+import type { RefusalHint } from '../errors'
+import { constructionUuidToken, makeAncestryQuery } from '../query'
 import { snapshotParts } from '../builderSnapshot'
 import { splitSolids } from '../features/partSplit'
 import { resolvePart } from '../features/shared/partResolution'
@@ -19,11 +21,41 @@ import { recognizeBody } from './recognizeBody'
 import { SHEET_POLICY, sheetPolicyRefusal, type SheetRole } from './sheetPolicy'
 import { previousIdMap, type SheetState } from './sheetState'
 import { noteText, refusalText } from './sheetMessages'
-import type { SheetSeed } from './sheetTypes'
+import type { SheetRefusal, SheetSeed } from './sheetTypes'
 
 /** Owner tag of the transaction's temporary retains. Cannot collide with a
  *  feature id (base64url), the same rule `RESTORE_OWNER` follows. */
 export const SHEET_TX_OWNER = '\u0000sheet-tx'
+
+/** A sheet refusal that named elements. The builder copies `hint` onto the
+ *  exception result, so the MCP row can expose the queries without parsing the
+ *  message. */
+class SheetRefusalError extends Error {
+  readonly hint?: RefusalHint
+
+  constructor(message: string, hint: RefusalHint | undefined) {
+    super(message)
+    this.name = 'SheetRefusalError'
+    this.hint = hint
+  }
+}
+
+/** The canonical element indices a refusal names, as the construction-UUID
+ *  queries a caller can paste into a later feature. */
+function refusalHint(
+  refusal: SheetRefusal,
+  faceUuids: (string | null)[] | undefined,
+  edgeUuids: (string | null)[] | undefined,
+): RefusalHint | undefined {
+  const query = (uuid: string | null | undefined): string | null =>
+    uuid === null || uuid === undefined ? null : makeAncestryQuery([constructionUuidToken(uuid)])
+  const faces = refusal.faces.map((index) => query(faceUuids?.[index]))
+    .filter((entry): entry is string => entry !== null)
+  const edges = refusal.edges.map((index) => query(edgeUuids?.[index]))
+    .filter((entry): entry is string => entry !== null)
+  if (faces.length === 0 && edges.length === 0) return undefined
+  return { queries: [...faces, ...edges], faces, edges }
+}
 
 type Dict = Record<string, unknown>
 
@@ -205,7 +237,12 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       }
       const seed = nextSeed(record, result)
       const recognition = recognizeBody(ctx.oc, ctx.scope, { solid: record, shape }, seed)
-      if (!recognition.ok) throw new Error(refusalText(recognition.refusal))
+      if (!recognition.ok) {
+        throw new SheetRefusalError(
+          refusalText(recognition.refusal),
+          refusalHint(recognition.refusal, recognition.face_uuids, recognition.edge_uuids),
+        )
+      }
       const state: SheetState = {
         start: record.sheet?.start ?? ctx.featureId,
         status: 'tracked',

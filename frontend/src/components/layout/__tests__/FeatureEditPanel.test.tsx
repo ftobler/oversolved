@@ -11,10 +11,11 @@
  * under the panel, pinned here for its place outside the panel and its icon.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import { FeatureTree } from '@/components/layout/FeatureTree'
 import type { PartFeature } from '@/types/cad'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { PartEditorProvider } from '@/contexts/PartEditorContext'
 import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
@@ -50,6 +51,7 @@ function seedStores(features: PartFeature[], doc: unknown = null, activeSketchFe
     partLabels: {},
     solveResults: {},
     parts: {},
+    sheets: {},
     isRebuilding: false,
     featureTimings: {},
   })
@@ -84,6 +86,30 @@ const extrudeFeature: PartFeature = {
   kind: 'extrude',
   label: 'Extrude 1',
   extrude: { sketch: '$sk1', distance: 10, direction: 'normal' },
+}
+
+const startFeature: PartFeature = {
+  id: 'sm1',
+  kind: 'sheet_metal_start',
+  label: 'Convert',
+  sheet_metal_start: { fixed_face: '?face', k_factor: 0.44 },
+}
+
+function sheetResult(): SheetResult {
+  return {
+    body: 'body_ex1', start: 'sm1', status: 'tracked',
+    model: {
+      thickness: 2, k_factor: 0.44, default_radius: 1, fixed_panel: 0,
+      panels: [{}], bends: [{}, {}], rips: [], forms: [], tolerance: 1e-5,
+    },
+    flat: {
+      outer: [], holes: [], bend_lines: [], forms: [], bend_table: [],
+      fixed_frame: { rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], trans: [0, 0, 0] },
+      area: 0, bbox: [[0, 0], [0, 0]], min_web: 0,
+    },
+    roles: { face_roles: [], edge_roles: [] },
+    notes: [], face_uuids: [], edge_uuids: [],
+  } as unknown as SheetResult
 }
 
 beforeEach(() => {
@@ -311,6 +337,26 @@ describe('FeatureEditPanel', () => {
       expect(status.querySelector('img')!.getAttribute('src')).toBe(icon)
       view.unmount()
     }
+  })
+
+  it('shows the tracked sheet section on a healthy Convert card', () => {
+    renderPanel([startFeature], 'sm1')
+    act(() => {
+      usePartEditorStore.setState({
+        solveResults: { sm1: { status: 'ok', body_id: 'body_ex1' } },
+        sheets: { body_ex1: sheetResult() },
+      })
+    })
+
+    const status = document.querySelector('.feature-status-panel') as HTMLElement
+    expect(status).not.toBeNull()
+    expect(status.querySelector('.status-message')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Sheet model summary' })).toBeInTheDocument()
+    expect(screen.getByText('Panels')).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByText('Bends')).toBeInTheDocument()
+    expect(screen.getByText('2.00 mm')).toBeInTheDocument()
+    expect(screen.getByText('0.44')).toBeInTheDocument()
   })
 
   it('renders the plane editor for a not-built-in plane', () => {

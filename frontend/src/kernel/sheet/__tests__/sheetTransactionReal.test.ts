@@ -146,6 +146,10 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     expect(sheet.flat.holes.length).toBeGreaterThanOrEqual(1)
   }, 240_000)
 
+  // The cone's walls are not normal to the panel. This is the accepted
+  // non-normal-wall path the shipped recognizer has: the phase-1 post-form and
+  // straddle fixtures are marked pending, and a document-level bore through
+  // the bend has not produced an A-side hole loop in probe runs.
   it('accepts a countersunk hole and carries its recognition note', () => {
     const countersunk: Dict = {
       ...HOLE,
@@ -228,6 +232,31 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     const cleanResponse = clean.run(tracked()) as unknown as AnyResponse
     assertRestored(h, response, clean, cleanResponse)
     expect(response.sheets?.body_ex1).toBeDefined()
+  }, 240_000)
+
+  it('builds a downstream feature against the restored body after refusals', () => {
+    const downstream: Dict = {
+      id: 'tr9', kind: 'transform', label: 'After',
+      transform: { bodies: ['@body_ex1'], operation: 'replace', translation: [2, 0, 0] },
+    }
+    const union: Dict = {
+      id: 'bo9', kind: 'boolean', label: 'Union',
+      boolean: { operation: 'union', target: '@body_ex1', tools: ['@body_ex2'] },
+    }
+    const h = new SharedHarness(oc!)
+    const response = h.run(tracked([
+      ...CROSS_BOX, CUT_SKETCH, ADD, union, downstream,
+    ])) as unknown as AnyResponse
+    // Two representative refusals: a policy-refused add and union.
+    expect(String(res(response, 'add1').exception)).toContain('is not a sheet operation')
+    expect(String(res(response, 'bo9').exception)).toContain('is not a sheet operation')
+    // The feature behind them still builds, against the restored tracked body.
+    expect(res(response, 'tr9'), JSON.stringify(res(response, 'tr9'))).toMatchObject({ status: 'ok' })
+    expect(response.sheets?.body_ex1).toBeDefined()
+
+    const clean = new SharedHarness(oc!)
+    const cleanResponse = clean.run(tracked([...CROSS_BOX, CUT_SKETCH, downstream])) as unknown as AnyResponse
+    assertRestored(h, response, clean, cleanResponse)
   }, 240_000)
 
   it('refuses a split', () => {

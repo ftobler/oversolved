@@ -6,7 +6,7 @@
 // sibling modules (builderAncestry.ts, builderSnapshot.ts, builderHash.ts); this file
 // stays the orchestrator and re-exports the public surface those modules used to expose.
 
-import { extractErrorMessage, isKernelTrap } from './errors'
+import { extractErrorMessage, isKernelTrap, refusalHintOf } from './errors'
 import { clearConsumedPartAncestry, setCurrentFeatureId, type Repository } from './query'
 import { nextMacrotask } from './nextMacrotask'
 import { timePhase } from './occ/phaseTimer'
@@ -493,7 +493,14 @@ export function* buildSteps(
       // feature error for what is actually a dead kernel.
       if (isKernelTrap(e)) throw e
       const err = extractErrorMessage(e)
-      result[fid] = { status: 'exception', exception: err, solve_ms: 0 }
+      // A refusal that names elements leaves its selector-ready queries on the
+      // error. Keep the standard exception verdict and carry the hint beside
+      // it; a plain error has none and the reply is unchanged.
+      const hint = refusalHintOf((e as { hint?: unknown }).hint)
+      result[fid] = {
+        status: 'exception', exception: err, solve_ms: 0,
+        ...(hint !== undefined && { hint }),
+      }
     } finally {
       setCurrentFeatureId(null)
     }

@@ -14,6 +14,7 @@ import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { runHeadless, measureHeadless, selectHeadless, seedBuiltins } from '../headlessOps'
 import { createDriveJournal } from '../journal'
 import { MUTATION_EXAMPLES } from '../mutationExamples'
+import type { ScriptStep } from '../scriptRunner'
 
 const installed = occInstalled()
 if (installed) {
@@ -76,5 +77,34 @@ describe.skipIf(!installed)('the sheet metal example script', () => {
     })
     expect(tracked?.flat?.ok, JSON.stringify(tracked?.flat)).toBe(true)
     if (tracked?.flat?.ok) expect(tracked.flat.k).toBeCloseTo(0.44, 9)
+  }, 240_000)
+
+  it('reports a sheet refusal with selector-ready hint queries', async () => {
+    const box = MUTATION_EXAMPLES.find((entry) => entry.name === 'box')
+    const sheet = MUTATION_EXAMPLES.find((entry) => entry.name === 'sheet-metal-start')
+    expect(box).toBeDefined()
+    expect(sheet).toBeDefined()
+    const start = sheet!.steps.find(
+      (step) => 'mutation' in step && step.mutation.type === 'add_sheet_metal_start',
+    )
+    if (start === undefined || !('mutation' in start) || start.mutation.type !== 'add_sheet_metal_start') {
+      throw new Error('the sheet example has no start step')
+    }
+    const steps: ScriptStep[] = [
+      ...box!.steps,
+      { mutation: { ...start.mutation, thickness: 1.5 } },
+    ]
+    const doc = seedBuiltins({ version: 1, kind: 'part', features: [] })
+    const result = await runHeadless({ doc, steps, journal: createDriveJournal(doc) })
+    const problem = result.features.find((entry) => entry.id === 'sm1')
+    expect(problem, JSON.stringify(result.features)).toBeDefined()
+    expect(problem!.status).toBe('exception')
+    expect(problem!.hint).toBeDefined()
+    expect(problem!.hint!.faces.length).toBeGreaterThan(0)
+    expect(problem!.hint!.queries).toEqual([...problem!.hint!.faces, ...problem!.hint!.edges])
+    for (const query of problem!.hint!.queries) {
+      expect(query.startsWith('?'), query).toBe(true)
+      expect(query).toContain('@u|')
+    }
   }, 240_000)
 })

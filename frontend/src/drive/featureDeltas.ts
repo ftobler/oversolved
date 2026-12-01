@@ -234,9 +234,10 @@ export function featureDeltaRows(
         const changed = solid && measure.parts !== undefined
           ? changedPartIds(measure.parts, previousParts)
           : []
-        const sheet = solid && (touched.has(id) || kind === 'sheet_metal_start')
-          ? sheetSummary(measure, partId)
-          : null
+        // Any row whose own body carries a sheet gets the summary, including a
+        // downstream row a later upstream change re-recognized without this run
+        // touching it; the row's body is still the tracked one.
+        const sheet = solid ? sheetSummary(measure, partId) : null
         rows.push({
           id,
           kind,
