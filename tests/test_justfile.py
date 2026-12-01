@@ -139,3 +139,41 @@ def test_occt_recipes_drive_the_one_gitignored_checkout() -> None:
         assert "external/oversolved-occt" in body, f"`{header}` does not use external/oversolved-occt"
     ignored = (ROOT / ".gitignore").read_text().splitlines()
     assert "external/" in ignored, "external/ (the sibling repo checkouts) is not gitignored"
+
+
+def test_clean_never_walks_other_trees() -> None:
+    """`just clean` must not reach into another tree's state.
+
+    The main tree holds .worktrees/* (each a live worktree), external/ (the
+    separate OCCT build repo), .venv and frontend/node_modules. A walk that
+    entered them deleted caches in every tree from one clean.
+    """
+    body = recipe_body("clean")
+    assert "-prune" in body, "`just clean` walks the whole tree"
+    for pruned in (".worktrees", "external", ".venv", "frontend/node_modules"):
+        assert f"-path ./{pruned}" in body, f"`just clean` no longer prunes {pruned}"
+
+
+def test_clean_keeps_the_occt_release() -> None:
+    """The OCCT release is a download, not a build output of this tree.
+
+    In the main tree every worktree links to frontend/public/occ, so one clean
+    there broke every worktree's real-kernel gates; only deepclean removes it.
+    """
+    assert "frontend/public/occ" not in recipe_body("clean")
+    assert "frontend/public/occ" in recipe_body("deepclean")
+
+
+def test_clean_does_not_silence_errors() -> None:
+    """A failed delete must fail the recipe, not look like success."""
+    body = recipe_body("clean")
+    assert "2>/dev/null" not in body
+    assert "; true" not in body
+    assert "|| true" not in body
+
+
+def test_deepclean_refuses_with_worktrees() -> None:
+    """Removing the shared dependencies while worktrees exist needs FORCE=1."""
+    body = recipe_body("deepclean")
+    assert ".worktrees" in body
+    assert "FORCE" in body
