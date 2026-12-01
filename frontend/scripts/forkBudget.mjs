@@ -1,13 +1,12 @@
 // The vitest fork pool's width, as one pure function so vitest.config.ts and its
 // test agree, so the computation can be exercised without spawning a run, and so
 // the per-run machine budget (OVERSOLVED_CPUS, see "Machine budget" in
-// AGENTS.md) can lower it.
+// AGENTS.md) sets it.
 //
-// Without a budget the pool is half the host's CPUs. A full-width pool on a
-// wide box only makes the forks contend for the same cores, so half is the
-// default on every host and there is no further cap on it. The budget is what a
-// run uses when several of them share a host: this function cannot see siblings,
-// so each run is told how much of the machine it may claim. An explicit
+// With no budget the pool is half the host's CPUs: that is a default suggestion,
+// not a ceiling. A configured OVERSOLVED_CPUS is the width itself, so a run can
+// claim as many forks as it needs; this function cannot see sibling runs, so the
+// orchestrator sets that number when several share a host. An explicit
 // VITEST_MAX_FORKS still overrides both, because the recipe that sets it is
 // already reasoning about its own child processes.
 
@@ -22,8 +21,8 @@ function positiveInteger(raw) {
 }
 
 /**
- * The fork count for one run: half the host's CPUs, lowered by the machine
- * budget when one is set, never below one.
+ * The fork count for one run: a configured budget, else half the host's CPUs,
+ * never below one.
  *
  * `env` is the process environment, `dotenv` the parsed repo-root `.env`.
  * VITEST_MAX_FORKS wins outright from either. `cpus` is passed in rather than
@@ -36,21 +35,15 @@ export function maxForks({ env = {}, cpus, dotenv = {} }) {
   const explicit = positiveInteger(env.VITEST_MAX_FORKS ?? dotenv.VITEST_MAX_FORKS)
   if (explicit !== null) return explicit
 
-  const caps = [Number.isFinite(cpus) ? Math.floor(cpus / 2) : 1]
-
-  // An absent or malformed budget is no budget at all: the default above stands.
-  // A malformed one is worth one line because a typo would otherwise silently
-  // leave the gate at full width; `just` prints the same warning from
+  // A malformed budget is worth one line because a typo would otherwise
+  // silently fall back to the default; `just` prints the same warning from
   // machine-budget.sh.
   const rawBudget = env.OVERSOLVED_CPUS ?? dotenv.OVERSOLVED_CPUS
   const budget = positiveInteger(rawBudget)
-  if (budget !== null) {
-    caps.push(budget)
-  } else if (rawBudget !== undefined) {
-    warnInvalidBudget(rawBudget)
-  }
+  if (budget !== null) return budget
+  if (rawBudget !== undefined) warnInvalidBudget(rawBudget)
 
-  return Math.max(1, Math.min(...caps))
+  return Number.isFinite(cpus) ? Math.max(1, Math.floor(cpus / 2)) : 1
 }
 
 const warnedBudgets = new Set()

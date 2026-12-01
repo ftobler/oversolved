@@ -64,11 +64,12 @@ up to the repo root, so both agree. The value is a per-run budget, not the
 machine total: when several gate runs share one machine, each gets its own (for
 example `OVERSOLVED_CPUS=4` with two runs at a time on eight cores). Every gate
 derives its own limits from it (the vitest fork pool, cargo's build jobs and
-Rust test threads, the fuzz shard and worker counts), and the budget only ever
-lowers a width. A variable already in the environment wins over the file, and so
-does a tool's own knob, e.g. `VITEST_MAX_FORKS=2 npx vitest run`. Without the
-file every gate keeps its built-in defaults: vitest uses half the host's CPU
-count, with no further cap. A value that is not a positive integer is ignored
+Rust test threads, the fuzz shard and worker counts). A recipe's width is only
+lowered by the budget; vitest has no width of its own, so a set budget is its
+fork count directly. A variable already in the environment wins over the file,
+and so does a tool's own knob, e.g. `VITEST_MAX_FORKS=2 npx vitest run`. Without
+the file every gate keeps its built-in defaults: vitest defaults to half the
+host's CPU count. A value that is not a positive integer is ignored
 with one warning. Never commit the file; `*.env` is gitignored.
 
 ## Running
