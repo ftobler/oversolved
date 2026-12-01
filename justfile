@@ -2,14 +2,14 @@
 #
 # `just` command runner. Targets can be run with `just <target>`.
 #
-#   everyday   dev, build, static
-#   gates      default (python + rust + frontend), python (mypy, ruff, lint-py,
-#              pytest), frontend (icons, frontend-lint, frontend-test,
+#   everyday   dev, build, serve
+#   gates      check (python + rust + frontend), python (mypy, ruff, lint-py,
+#              pytest), frontend (icons, frontend-lint, vitest,
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
 #   assets     wasm, icons
-#   setup      install (install-npm, install-wasm, install-occ), worktree
+#   setup      install (install-npm, install-wasm-pack, install-occ), worktree
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
 #
@@ -17,17 +17,22 @@
 # fuzz section below says what it runs and how fuzz and ratchet differ.
 #
 # Start here: `just install` once, then `just dev` to run the app. The everyday
-# gate is `just default` (Python + Rust + frontend).
+# gate is `just check` (Python + Rust + frontend).
 #
-# A bare `just` runs the first recipe, `dev`, not `default`.
+# A bare `just` lists the recipes.
 
 # pipefail keeps a recipe's own exit code when it pipes into `tee`, which every
 # gate below does; without it the gate would report tee's success instead.
 set shell := ["bash", "-cuo", "pipefail"]
 
-# wasm-pack is installed project-local by `install-wasm`, never into ~/.cargo/bin,
-# so the asset recipes must invoke it by absolute path to match.
+# wasm-pack is installed project-local by `install-wasm-pack`, never into
+# ~/.cargo/bin, so the asset recipes must invoke it by absolute path to match.
 wasm_pack := justfile_directory() / "tmp" / "tools" / "bin" / "wasm-pack"
+
+
+# List the recipes (what a bare `just` runs).
+help:
+    @just --list
 
 
 # ─── everyday ───
@@ -55,16 +60,16 @@ build:
 # Run `just build` first; this serves the artifact, it does not create it.
 
 # Serve frontend/dist on a plain static server (npx serve, SPA fallback).
-static:
+serve:
     npx --yes serve -s frontend/dist
 
 
 # ─── gates ───
 
 # Run every gate (Python + Rust + frontend).
-default:
+check:
     mkdir -p tmp
-    { just python && just rust && just frontend; } 2>&1 | tee tmp/just_default.log
+    { just python && just rust && just frontend; } 2>&1 | tee tmp/just_check.log
 
 # Every Python gate. No Python runs at app runtime any more, so this covers only
 # the repo's own tooling: the icon generator under oversolved/ and the tests
@@ -112,7 +117,7 @@ pytest:
 # Every frontend gate (icons + lint + tests + licenses + build).
 frontend:
     mkdir -p tmp
-    { just icons && just frontend-lint && just frontend-test && just licenses && just build; } 2>&1 | tee tmp/just_frontend.log
+    { just icons && just frontend-lint && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_frontend.log
 
 # Regenerating the notices is a separate, deliberate act
 # (npm run licenses:generate).
@@ -132,9 +137,9 @@ frontend-lint:
 
 # Run the frontend unit tests (vitest, real kernel where provisioned).
 [working-directory: "frontend"]
-frontend-test:
+vitest:
     mkdir -p ../tmp
-    npx vitest run 2>&1 | tee ../tmp/npx_test.log
+    npx vitest run 2>&1 | tee ../tmp/vitest.log
 
 # ─── fuzz ───
 
@@ -143,14 +148,14 @@ frontend-test:
 # A fuzz is a seeded generator plus invariant checks. Four live here: the
 # session mutations (`fuzz-session`), the feature chains (`fuzz-geometry`), the
 # sketch area builder (`fuzz-sketch`) and the document loader (inside
-# `frontend-test`). A ratchet is a committed baseline that fails when it moves:
+# `vitest`). A ratchet is a committed baseline that fails when it moves:
 # the action matrix, the volume oracle, and the pinned seeds of every fuzz.
 # These are not two suites: every fuzz is a ratchet, and the matrix and oracle
 # are ratchets without a generator.
 #
 # `just fuzz` is the local entry point for the main-gate suite: the session
 # fuzz, the action matrix and the geometry fuzz at the sizes main runs, in that
-# order. The loader fuzz and the volume oracle run in `just frontend-test`; the
+# order. The loader fuzz and the volume oracle run in `just vitest`; the
 # sketch fuzz's PR range runs in `just rust-test` and `fuzz-sketch` harvests
 # wider ranges. A bigger sweep is a sub-recipe call, e.g.
 # `just fuzz-session 500 60` or `just fuzz-geometry 5000 4`.
@@ -231,23 +236,26 @@ fuzz-sketch from to:
     mkdir -p tmp
     SKETCH_FUZZ_FROM={{from}} SKETCH_FUZZ_TO={{to}} SKETCH_FUZZ_WRITE=1 cargo test -p sketch-solver --lib topology::fuzz::tests::fuzz_range_from_env -- --ignored --nocapture 2>&1 | tee tmp/fuzz_sketch.log
 
-# Old names, kept for scripts and notes written before the fuzz naming cleanup.
-# Hidden from `just --list`; new work should use the names above.
+# ─── retired names ───
 
-# Deprecated alias for `action-matrix`.
-[private]
-ratchet-matrix:
-    @just action-matrix
+# Hidden aliases for names that predate the current recipe names; each goes
+# once no doc, test, CI file or plan under feature/ names it.
 
-# Deprecated alias for `fuzz-geometry`.
+# Deprecated alias for `check`.
 [private]
-robustness-fuzz seeds="200" workers="2":
-    @just fuzz-geometry {{seeds}} {{workers}}
+alias default := check
 
-# Deprecated alias for `fuzz-sketch`.
+# Deprecated alias for `vitest`.
 [private]
-sketch-fuzz from to:
-    @just fuzz-sketch {{from}} {{to}}
+alias frontend-test := vitest
+
+# Deprecated alias for `serve`.
+[private]
+alias static := serve
+
+# Deprecated alias for `install-wasm-pack`.
+[private]
+alias install-wasm := install-wasm-pack
 
 
 # ─── rust ───
@@ -321,7 +329,7 @@ install:
         (test -d .venv || python3 -m venv .venv) && \
         .venv/bin/pip install -e ".[dev,cadquery]" && \
         just install-npm && \
-        just install-wasm && \
+        just install-wasm-pack && \
         just wasm && \
         just install-occ; \
     } 2>&1 | tee tmp/just_install.log
@@ -337,7 +345,7 @@ install-npm:
 # every zip 2.x (pulled in by binary-install) was yanked, a lockfile still may pin one.
 
 # Install the wasm build tool into tmp/tools.
-install-wasm:
+install-wasm-pack:
     mkdir -p tmp
     cargo install wasm-pack --version 0.15.0 --locked --root tmp/tools 2>&1 | tee tmp/cargo_install_wasm_pack.log
 

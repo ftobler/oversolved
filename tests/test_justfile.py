@@ -40,7 +40,10 @@ def test_recipes_are_found() -> None:
     # Guards the parser itself: a regex that matched nothing would pass the
     # description test vacuously.
     docs = recipe_docs()
-    assert {"dev", "python", "frontend", "wasm", "install", "fuzz"} <= docs.keys()
+    assert {
+        "dev", "python", "frontend", "wasm", "install", "fuzz",
+        "help", "check", "vitest", "serve", "install-wasm-pack",
+    } <= docs.keys()
 
 
 def test_every_recipe_has_a_one_line_summary() -> None:
@@ -70,6 +73,51 @@ def recipe_body(name: str) -> str:
     return "\n".join(body)
 
 
+def first_recipe() -> str:
+    """The recipe a bare `just` runs: the first one in file order.
+
+    `just` 1.40.0 predates the `[default]` attribute, so file order is the
+    portable way to choose the no-argument recipe.
+    """
+    for line in (ROOT / "justfile").read_text().splitlines():
+        match = RECIPE.match(line)
+        if match and not line.startswith("set "):
+            return match.group(1)
+    raise AssertionError("the justfile declares no recipes")
+
+
+def test_bare_just_lists_recipes() -> None:
+    """A bare `just` must list the recipes, not start the dev server.
+
+    It used to run `dev`, so the user typing `just` got the app and an agent
+    typing `just` got a server that never exits. `help` is the first recipe and
+    the only one that is safe to run by accident.
+    """
+    name = first_recipe()
+    assert name == "help", f"a bare `just` would run `{name}`, not `help`"
+    assert recipe_body(name).strip() == "@just --list", "`help` no longer runs `just --list`"
+
+
+def test_renamed_recipes_keep_private_aliases() -> None:
+    """The renamed recipes keep their old names working, hidden from `--list`.
+
+    Scripts and notes written before the rename still call them, and the old
+    name is a compatibility alias, not a second implementation to keep in sync.
+    """
+    lines = (ROOT / "justfile").read_text().splitlines()
+    for old, new in (
+        ("default", "check"),
+        ("frontend-test", "vitest"),
+        ("static", "serve"),
+        ("install-wasm", "install-wasm-pack"),
+    ):
+        alias = f"alias {old} := {new}"
+        assert alias in lines, f"the justfile no longer aliases `{old}` to `{new}`"
+        index = lines.index(alias)
+        assert lines[index - 1] == "[private]", f"`{old}` is listed again; put `[private]` above its alias"
+        assert not any(line.startswith(f"{old}:") for line in lines), f"`{old}` is a recipe header again"
+
+
 def test_rust_recipe_runs_every_ci_rust_gate() -> None:
     """`just rust` mirrors CI's rust job, format check included.
 
@@ -79,7 +127,7 @@ def test_rust_recipe_runs_every_ci_rust_gate() -> None:
     text = recipe_body("rust")
     for command in ("just rust-fmt", "just rust-lint", "just rust-test"):
         assert command in text, f"`just rust` no longer runs `{command}`"
-    assert "just rust &&" in recipe_body("default"), "`just` no longer runs `just rust`"
+    assert "just rust &&" in recipe_body("check"), "`just check` no longer runs `just rust`"
 
 
 def test_worktree_copies_the_solver_wasm_instead_of_linking_it() -> None:
@@ -239,3 +287,31 @@ def test_deepclean_refuses_with_worktrees() -> None:
     body = recipe_body("deepclean")
     assert ".worktrees" in body
     assert "FORCE" in body
+
+
+def test_docs_name_no_retired_recipe() -> None:
+    """Docs must use the current recipe names; the old ones are hidden aliases.
+
+    The old names keep working, so nothing breaks, but a doc written from
+    memory of them sends the next reader to a name `just --list` never shows.
+    `install-wasm` is matched only when a non-dash follows, so the current
+    `install-wasm-pack` passes.
+    """
+    retired = (
+        "just default",
+        "just frontend-test",
+        "just static",
+        "just install-wasm",
+    )
+    paths = [ROOT / "AGENTS.md", ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+    stale = []
+    for path in paths:
+        text = path.read_text()
+        for phrase in retired:
+            pattern = re.compile(re.escape(phrase) + r"(?!-)")
+            if pattern.search(text):
+                stale.append(f"{path.relative_to(ROOT)}: {phrase!r}")
+    assert not stale, (
+        "these docs still name a retired recipe; the current name is what "
+        "`just --list` shows:\n" + "\n".join(stale)
+    )
