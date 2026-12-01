@@ -21,7 +21,7 @@ just frontend   # icons check + lint + typecheck + vitest + licenses + build
 ## Rebuilding the WASM kernels
 
 ```bash
-just wasm               # both solvers, web + nodejs targets
+just wasm               # every wasm crate, web + nodejs targets
 npm run regen:corpus    # regenerate the full-doc regression baseline
 ```
 

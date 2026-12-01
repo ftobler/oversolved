@@ -396,12 +396,13 @@ install-occ:
 
 # A worktree shares what no branch writes and copies what a branch builds. The
 # dependencies are symlinked to the main tree: .venv, node_modules, the
-# wasm-pack tool under tmp/tools and the vendored OCC build. The solver WASM
-# (both crates' pkg and pkg-node, and frontend/public/wasm) is copied instead:
-# it is the output of the branch's own Rust, and while it was a shared symlink
-# one worktree's `just wasm` swapped the solver under every other tree's gates.
-# The copy is the main tree's last build, a seed that lets the gates run at
-# once; a branch that changes Rust rebuilds its own copy with `just wasm`.
+# wasm-pack tool under tmp/tools and the vendored OCC build. The Rust WASM
+# (every wasm crate's pkg and pkg-node, plus frontend/public/wasm) is copied
+# instead, because it is the output of the branch's own Rust: while it was a
+# shared symlink, one worktree's `just wasm` swapped the solver under every
+# other tree's gates. The copy is the main tree's last build, a seed that lets
+# the gates run at once; a branch that changes Rust rebuilds its own copy with
+# `just wasm`.
 # Cargo's target/ is not seeded, so each worktree compiles in isolation. A
 # re-run never replaces an output already present, link or copy, so it cannot
 # clobber a branch's own build. The vendored OCC build is shared by link, which
