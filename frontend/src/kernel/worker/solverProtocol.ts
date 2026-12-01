@@ -277,6 +277,10 @@ export interface SolvePayload {
    *  request names. Optional only so a payload from before the field existed
    *  still types; the Worker always stamps it. */
   generation?: string
+  // Per tracked body: its UUID-keyed sheet model, flat, role maps and notes,
+  // built from the final store on every build (spine, K7). Never on the
+  // tessellated body result and never in the mesh-reuse stamp.
+  sheets?: Record<string, import('../sheet/sheetState').SheetResult>
 }
 
 export interface SolveOkResponse {

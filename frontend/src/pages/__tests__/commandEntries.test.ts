@@ -30,7 +30,8 @@ const PROGRAMMATIC_ONLY = new Set([
   'add_linear_pattern',  // toolbar-only (no keyboard shortcut)
   'add_circular_pattern',  // toolbar-only (no keyboard shortcut)
   'add_curve_pattern',  // toolbar-only (no keyboard shortcut)
-  'add_instance_pattern',  // toolbar-only (no keyboard shortcut)
+  'add_instance_pattern',
+  'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)  // toolbar-only (no keyboard shortcut)
   'add_wrap',  // toolbar-only (no keyboard shortcut)
   ...TOOLBAR_ONLY_CONSTRAINT_COMMANDS,
 ])

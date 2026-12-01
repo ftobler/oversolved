@@ -8,7 +8,7 @@ import { mutationCatalogPayload } from '../mutationCatalogPayload'
 describe('mutationCatalogPayload', () => {
   it('keeps the part families and adds the assembly section', () => {
     const payload = mutationCatalogPayload()
-    expect(Object.keys(payload.families)).toEqual(['sketch', 'features', 'picks', 'part style', 'document'])
+    expect(Object.keys(payload.families)).toEqual(['sketch', 'features', 'picks', 'sheet_metal', 'part style', 'document'])
     expect(Object.keys(payload.assembly.families)).toEqual(['parts', 'mates'])
     expect(payload.assembly.examples.map(example => example.name)).toEqual(['pin_on_plate', 'door_frame'])
   })

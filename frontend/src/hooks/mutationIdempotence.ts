@@ -245,6 +245,13 @@ export const IDEMPOTENT_MUTATION = {
   // point; there is no doc change to compare.
   edit_session: false,
   preview_commit: false,
+  // A creator that lands a feature and a setter whose value may already be the
+  // stored one. The creator is total by construction (a repeated add would
+  // rebuild the same row); the view toggle can legally write what it already
+  // holds.
+  add_sheet_metal_start: false,
+  set_sheet_metal_start_field: true,
+  set_sheet_view: true,
 } satisfies Record<Mutation['type'], boolean>
 
 // The payload shapes usePartDoc's noOpSliceFor can read a mutation's target

@@ -210,6 +210,47 @@ const WRAP_ON_CYLINDER_STEPS: ScriptStep[] = [
   },
 ]
 
+// The sheet-metal path: a plate converted with its top face fixed, a cut that
+// the recognizer accepts, then an add the policy refuses on purpose. The example
+// is the one place the refusal sentence is demonstrated; the catalog test runs
+// only its validation, and the real suite asserts each outcome.
+const SHEET_METAL_START_STEPS: ScriptStep[] = [
+  ...BOX_STEPS,
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert',
+      // The box's top face, the same query TOP_FACE carries (the drive seeds
+      // ids deterministically, so this pastes onto the box steps).
+      fixed_face: TOP_FACE,
+    },
+  },
+  { mutation: { type: 'add_sketch', featureId: 'skh', label: 'Hole', plane: '@builtin_plane_top' } },
+  {
+    mutation: {
+      type: 'add_entity', featureId: 'skh', kind: 'circle', params: [10, 15, 2],
+      entityId: 'hc1', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_constraint', featureId: 'skh', kind: 'coincident',
+      targets: ['vertex:skh:hc1:center', '@builtin_origin'],
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'ex2', label: 'Hole cut',
+      sketchQuery: '$skh', distance: 20, direction: 'normal', operation: 'cut',
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'ex3', label: 'Refused add',
+      sketchQuery: '$skh', distance: 5, operation: 'add',
+    },
+  },
+]
+
 export const MUTATION_EXAMPLES: readonly MutationExample[] = [
   {
     name: 'box',
@@ -250,5 +291,10 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'wrap-on-cylinder',
     summary: 'The same footprint wrapped onto the 20 mm cylinder wall and raised 0.5: 37800.362 mm3, lengths kept on the wall.',
     steps: WRAP_ON_CYLINDER_STEPS,
+  },
+  {
+    name: 'sheet-metal-start',
+    summary: 'A plate converted to sheet metal, a cut across it (accepted), then an add (refused by the sheet policy on purpose).',
+    steps: SHEET_METAL_START_STEPS,
   },
 ]

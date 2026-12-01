@@ -436,6 +436,7 @@ const ops: McpCadOps = {
         frames: measure.frames,
         ...(Object.keys(curves).length > 0 && { curves }),
         ...(measure.flat !== undefined && { flat: measure.flat }),
+        ...(measure.sheets !== undefined && { sheets: measure.sheets }),
         ...replyUnits(resolved.doc),
       }
     }

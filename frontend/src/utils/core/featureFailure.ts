@@ -87,11 +87,19 @@ export function featureFailure(
     && status !== 'ok'
     && !NON_FAILURE_STATUSES.has(status)
 
-  const r = result as { exception?: unknown; solver_warning?: unknown; mesh_warning?: unknown }
+  const r = result as { exception?: unknown; solver_warning?: unknown; sheet_note?: unknown; mesh_warning?: unknown }
   const exception = str(r.exception)
   const solverWarning = str(r.solver_warning)
+  // The sheet transaction's recognition notes (a countersink or post-form hole
+  // workaround, an unnamed panel). The build is valid, so this is a yellow mark,
+  // not an error; the drive reply still reads the same text from `solver_note`.
+  const sheetNote = str(r.sheet_note)
 
   if (!statusFailed && !meshError) {
+    if (sheetNote) {
+      const text = solverWarning === undefined ? sheetNote : `${sheetNote}; ${solverWarning}`
+      return { failed: false, level: 'warning', message: text }
+    }
     // A good solve is unmarked unless the kernel noted a fallback on it. An
     // underconstrained sketch is the one warning that has not failed: the
     // geometry is sound, it just still has freedom.

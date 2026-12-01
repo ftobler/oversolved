@@ -1,6 +1,7 @@
 
 import type { OccHandle } from './occ/handleTable'
 import type { KernelPrecision } from './precision'
+import type { SheetState } from './sheet/sheetState'
 
 /** History from an OCC boolean operation, classifying output sub-shapes. */
 export interface BrepDiff {
@@ -121,6 +122,16 @@ export interface PartSolid {
    * features that set or merge the body's geometry.
    */
   precision?: KernelPrecision
+  /**
+   * The sheet a `sheet_metal_start` feature tracks (kernel/sheet/sheetState.ts).
+   * Runtime only: never persisted, out of `partVersion`, every geometry hash and
+   * the mesh-reuse stamp, like `split_from`. The sheet transaction re-derives
+   * it on every build from this body's B-rep and its seed, so suppression and
+   * rollback work for free; only `status: 'tracked'` arms the transaction for a
+   * later feature. Never inherited by a split sibling or a copy (both are
+   * refused while tracking).
+   */
+  sheet?: SheetState
 }
 
 /** Cached state at a single feature boundary for partial rebuild. */

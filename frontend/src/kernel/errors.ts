@@ -20,6 +20,38 @@ export function extractErrorMessage(e: unknown): string {
 export const KERNEL_FAULT_PREFIX = 'kernel fault'
 
 /**
+ * Selector-ready elements a feature refusal can name. The kernel's own refusal
+ * carries canonical element indices, so the throwing leaf maps them to the
+ * construction UUID query strings a caller can paste into a later feature. The
+ * channel is structural (`Error.hint`) so a leaf can attach it without the
+ * builder importing that leaf's module.
+ */
+export interface RefusalHint {
+  // Every named element, faces then edges, as selector-ready query strings.
+  queries: string[]
+  faces: string[]
+  edges: string[]
+}
+
+function stringList(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+    ? value as string[]
+    : null
+}
+
+/** Read a structural refusal hint off an unknown value, or undefined when it
+ *  is absent or malformed. */
+export function refusalHintOf(value: unknown): RefusalHint | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const record = value as { queries?: unknown; faces?: unknown; edges?: unknown }
+  const queries = stringList(record.queries)
+  const faces = stringList(record.faces)
+  const edges = stringList(record.edges)
+  if (queries === null || faces === null || edges === null) return undefined
+  return { queries, faces, edges }
+}
+
+/**
  * A solve that stopped between two features because a newer solve made it
  * stale (`solveLocally`'s `shouldAbort`). The engine kept the checkpoints it
  * finished as the next solve's prevState; the Worker answers the request with

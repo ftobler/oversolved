@@ -553,6 +553,11 @@ export interface Mesh3D {
   face_data?: FaceData[]
   triangle_to_face?: number[]
   face_queries?: string[]
+  // The construction UUID behind each `face_queries` entry, in render order
+  // (the tessellation's flat-before-curved order), not the solid's canonical
+  // order. The sheet predicate needs it to map a candidate index to the UUID
+  // its role table is keyed by.
+  face_uuids?: (string | null)[]
   // Per-face creating feature, aligned with `face_queries` / `face_data`. The
   // relation hint tints the faces a selected feature made and recovers this from
   // the query lineage when an older body predates the field.
@@ -626,6 +631,10 @@ export interface PartResult {
   mesh_rev?: string
   edges?: EdgeData[]
   edge_queries?: string[]
+  // The construction UUID behind each `edge_queries` entry, in render order
+  // (the edge sort), not the solid's canonical order. The sheet predicate maps
+  // a candidate index through it.
+  edge_uuids?: (string | null)[]
   // Per-edge creating feature, aligned with `edge_queries`; the wireframe hint
   // reads it and falls back to the query lineage when absent.
   edge_created_by?: string[]
@@ -664,6 +673,12 @@ export interface BuildResponse {
   result: Record<string, unknown>
   bodies: Record<string, PartResult>
   pick_bodies?: Record<string, PartResult>
+  // Per tracked body: its UUID-keyed sheet model, flat, role maps and notes,
+  // built from the final store on every build (spine, K7). Never on the
+  // tessellated body result and never in the mesh-reuse stamp: a K change
+  // re-recognizes without re-seating, so a sheet riding the mesh would go
+  // stale.
+  sheets?: Record<string, import('@/kernel/sheet/sheetState').SheetResult>
   _build_state?: unknown
   validation?: RebuildValidation
   /** The solve generation the rendered bodies belong to (`<bootId>:<n>`); the
@@ -958,6 +973,35 @@ export type ImportStepFeature = FeatureBase & {
   scale?: NumberOrExpr
 }
 
+/** The rip targets a Convert stores. Phase 4 cuts them; until then a non-empty
+ *  list is refused by the leaf so the field cannot silently do nothing. */
+export type SheetMetalRipDef = {
+  targets?: string[]
+  gap?: NumberOrExpr
+  relief?: 'round' | 'square'
+}
+
+export type SheetMetalStartFeatureDef = {
+  // A face query; it names the body too. Its UUID enters the seed.
+  fixed_face: string
+  // Absent means "deduce from the solid" at recognition.
+  thickness?: NumberOrExpr
+  // Defaults to 0.44 when absent (decision 12).
+  k_factor?: NumberOrExpr
+  default_radius?: NumberOrExpr
+  rips?: SheetMetalRipDef
+}
+
+export type SheetView = 'folded' | 'flat'
+
+export type SheetMetalStartFeature = FeatureBase & {
+  kind: 'sheet_metal_start'
+  // Top-level and volatile: the kernel never reads it, and only the flat-view
+  // feature gives it an effect. Stored from this phase so the schema is final.
+  sheet_view?: SheetView
+  sheet_metal_start: SheetMetalStartFeatureDef
+}
+
 export type PartFeature =
   | OriginFeature
   | SketchFeature
@@ -984,6 +1028,7 @@ export type PartFeature =
   | VariableFeature
   | HelixFeature
   | ImportStepFeature
+  | SheetMetalStartFeature
 
 export type FeatureKind = PartFeature['kind']
 
@@ -1549,6 +1594,9 @@ export interface SketchData {
   // Informational text about geometry the solve did build (a blend's tangent
   // chain); it is not a failure and the tree shows no mark for it.
   solver_note?: string
+  // A sheet recognition note (a named workaround inside a valid sheet). The
+  // tree marks it yellow; `solver_note` carries the same text to the drive.
+  sheet_note?: string
   mesh_warning?: string
   // Per-pick verdicts of a partial result, marked on the pick chips.
   unresolved_edges?: string[]
@@ -1836,6 +1884,16 @@ export type Mutation =
   // `auto_hidden` is the sketch-class show stamp, a feature-level key rather
   // than a helix parameter, so it rides beside Partial<HelixFeatureDef>.
   | ({ type: 'add_helix'; featureId: string; label?: string } & Omit<Partial<HelixFeatureDef>, 'reference'> & { reference?: PickInput } & { auto_hidden?: boolean } & FeatureInsertion)
+  // Convert: the fixed face names the body; the rest is the seed. A rip target
+  // is accepted but refused until the rips phase cuts it.
+  | ({
+      type: 'add_sheet_metal_start'; featureId: string; label?: string
+      fixed_face?: PickInput
+    } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
+  | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
+  // The view toggle is a top-level document field (never the kernel's), so it
+  // has its own mutation rather than the nested setter.
+  | { type: 'set_sheet_view'; featureId: string; view: SheetView }
   | { type: 'set_helix_field'; featureId: string; field: keyof HelixFeatureDef; value: unknown }
   // Exactly one of toIndex (an absolute log slot), before or after (a feature id
   // to land next to); the anchors spare a script from counting rows.

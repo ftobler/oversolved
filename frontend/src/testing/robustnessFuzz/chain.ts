@@ -36,6 +36,8 @@ import { solveShell } from '@/kernel/features/shell'
 import { solveMoveFace } from '@/kernel/features/moveFace'
 import { solveHelix } from '@/kernel/features/helix'
 import { solveSplit } from '@/kernel/features/splitByPlane'
+import { solveSheetMetalStart } from '@/kernel/features/sheetMetalStart'
+import { solveLeafWithSheets } from '@/kernel/sheet/sheetTransaction'
 import { extractOccErrorMessage } from '@/kernel/errors'
 import { noProgress } from '@/kernel/occ/defaultArgs'
 import { threadEntry } from '@/kernel/threadTable'
@@ -713,6 +715,84 @@ interface StepOutcome {
   violation?: string
 }
 
+// The record fields the transaction's copy restores. `shape` is a handle number
+// and stays stable across a rollback; a new handle would be a leak, not a
+// restore.
+const FINGERPRINT_FIELDS = [
+  'created_by', 'modified_by', 'shape', 'sketch_id', 'brep_diff', 'profile_queries',
+  'split_from', 'face_uuids', 'edge_uuids', 'face_ancestry', 'edge_ancestry',
+  'face_cap_ancestry', 'face_owner', 'edge_owner', 'imported', 'import_color',
+  'precision', 'sheet',
+] as const
+
+/** Store fingerprint across a refusal, so the tail can prove the transaction
+ *  put every record back (the sheet is plain data and part of the compare). */
+function storeFingerprint(store: Record<string, PartSolid>): string {
+  return JSON.stringify(Object.keys(store).sort().map((id) => {
+    const part = store[id]
+    return [id, ...FINGERPRINT_FIELDS.map((field) => part[field])]
+  }))
+}
+
+/** The sheet tail: Convert, a through cut the recognizer must accept, then an
+ *  add the policy must refuse. Each leaf runs through `solveLeafWithSheets`,
+ *  the same gate production uses. */
+function applySheetStep(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  partStore: Record<string, PartSolid>,
+  repo: ChainRepo,
+  step: Extract<RecipeStep, { kind: 'sheet-start' | 'sheet-cut' | 'sheet-add' }>,
+  stepIndex: number,
+  picks: PickRecord[],
+): StepOutcome {
+  const part = requirePart(partStore, step.target)
+  const shape = table.get<OccShape>(part.shape as OccHandle)
+  const face = pickFace(facesOf(oc, scope, shape, part), step.face)
+  if (face.query) picks.push({ step: stepIndex, kind: 'face', body: step.target, query: face.query, elementKind: face.surfaceType })
+  const tx = <R extends Dict>(feature: Dict, leaf: () => R): R => solveLeafWithSheets({
+    oc, scope, table, store: partStore,
+    featureId: String(feature.id),
+    kind: String(feature.kind),
+    params: (feature[String(feature.kind)] ?? feature) as Dict,
+    featuresById: {},
+  }, leaf)
+
+  if (step.kind === 'sheet-start') {
+    const feature: Dict = {
+      id: step.id, kind: 'sheet_metal_start',
+      sheet_metal_start: { fixed_face: face.query, k_factor: 0.44 },
+    }
+    const result = tx(feature, () => solveSheetMetalStart(
+      oc, scope, table, feature, repo as unknown as Repository, partStore, {},
+    ))
+    return { editedIds: (result.body_ids as string[] | undefined) ?? [step.target] }
+  }
+
+  const sketchId = `sk_${step.id}`
+  const xAxis = perpendicular(face.normal)
+  const yAxis = cross(face.normal, xAxis)
+  repo.register('_pt_' + sketchId, { origin: face.centroid, x_axis: xAxis, y_axis: yAxis, normal: face.normal })
+  repo.register('_topo_' + sketchId, { surfaces: [{ boundary: rectLoop(-0.5, 0.5, -0.5, 0.5) }] })
+  const bbox = shapeBndBox(oc, scope, shape)
+  const span = Math.max(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], bbox.max[2] - bbox.min[2])
+  // A cut drills past the far side; an add grows a small boss off the face. The
+  // add is refused by policy after the leaf fuses it, which the transaction
+  // rolls back.
+  const feature: Dict = {
+    id: step.id, kind: 'extrude',
+    extrude: {
+      sketch: '@' + sketchId,
+      distance: step.kind === 'sheet-cut' ? span * 2 + FUZZ_GRID_MM * 2 : FUZZ_GRID_MM,
+      direction: step.kind === 'sheet-cut' ? 'reverse' : 'normal',
+      operation: step.kind === 'sheet-cut' ? 'cut' : 'add',
+    },
+  }
+  const result = tx(feature, () => solveExtrude(oc, scope, table, feature, repo as unknown as Repository, partStore))
+  return { editedIds: result.body_ids }
+}
+
 /** One step against the live store. Throws on any feature refusal. */
 function applyStep(
   oc: OccModule,
@@ -730,6 +810,9 @@ function applyStep(
   if (step.kind === 'start') {
     applyStart(oc, scope, table, partStore, step)
     return {}
+  }
+  if (step.kind === 'sheet-start' || step.kind === 'sheet-cut' || step.kind === 'sheet-add') {
+    return applySheetStep(oc, scope, table, partStore, repo, step, stepIndex, picks)
   }
   if (step.kind === 'boolean') {
     const toolPart = applyTool(oc, scope, table, partStore, step)
@@ -1050,6 +1133,7 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
       const step = recipe.steps[i]
       options.onStep?.(i, step.kind)
       const before = withTransientScope((s) => readVolumes(oc, s, table, partStore))
+      const sheetBefore = step.kind === 'sheet-add' ? storeFingerprint(partStore) : null
       const scope = new CountingScope()
       let report: StepReport
       try {
@@ -1086,6 +1170,16 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
         } else if (e instanceof SkipStepError) {
           report = {
             step: i, kind: step.kind, status: 'skipped', error: message,
+            trackCount: scope.trackCount, releaseCount: scope.releaseCount, peakLive: scope.peakLive,
+          }
+        } else if (step.kind === 'sheet-add') {
+          // The sheet policy refused the add: an expected outcome, and the
+          // transaction owes the pre-step store back exactly.
+          if (sheetBefore !== null && storeFingerprint(partStore) !== sheetBefore) {
+            run.violations.push({ step: i, message: 'a refused sheet add left the store modified' })
+          }
+          report = {
+            step: i, kind: step.kind, status: 'refused', error: message,
             trackCount: scope.trackCount, releaseCount: scope.releaseCount, peakLive: scope.peakLive,
           }
         } else {

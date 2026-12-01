@@ -22,6 +22,7 @@ import featureMirrorIcon from '@/assets/icons/feature-mirror.svg'
 import featureSplitIcon from '@/assets/icons/feature-split.svg'
 import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
+import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureImportIcon from '@/assets/icons/icon-upload.svg'
 
 // Falls back to the plane icon for unknown kinds (covers the `plane` kind and
@@ -52,6 +53,7 @@ export function getFeatureIcon(kind: string | undefined): string {
     case 'split':           return featureSplitIcon
     case 'variable':        return featureVariableIcon
     case 'helix':           return featureHelixIcon
+    case 'sheet_metal_start': return featureSheetMetalIcon
     case 'import_step':     return featureImportIcon
     default:                return featurePlaneIcon
   }

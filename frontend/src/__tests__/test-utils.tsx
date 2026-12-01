@@ -218,6 +218,7 @@ export async function partDocMockModule(overrides: Record<string, unknown> = {})
           solveResults: value.solveResults as never,
           parts: value.bodies as never,
           pickParts: value.pickBodies as never,
+          sheets: {},
           featureTimings: value.featureTimings as never,
           validation: value.validation as never,
         })

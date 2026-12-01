@@ -35,6 +35,7 @@ describe('partEditorStore publication contract', () => {
       solveResults: { sk1: { solved: {} } },
       parts: {},
       pickParts: {},
+      sheets: {},
       featureTimings: { sk1: 4 },
       validation: null,
     })

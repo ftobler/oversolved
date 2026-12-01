@@ -20,7 +20,7 @@ import { ASSEMBLY_MUTATION_EXAMPLES, type AssemblyMutationExample } from '@/driv
 export const MUTATION_CATALOG_URI = 'oversolved://catalog/mutations'
 
 export const MUTATION_FAMILIES: readonly MutationFamily[] = [
-  'sketch', 'features', 'picks', 'part style', 'document',
+  'sketch', 'features', 'picks', 'sheet_metal', 'part style', 'document',
 ]
 
 export interface CatalogFieldListing {

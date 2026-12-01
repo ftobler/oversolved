@@ -55,6 +55,13 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   variable: { toggle: true },
   helix: { toggle: true },
   import_step: { toggle: true },
+  // Convert builds no geometry of its own; the body it tracks stays visible
+  // and its own visibility is the body's rule, so a row eye would toggle
+  // nothing.
+  sheet_metal_start: {
+    toggle: false,
+    reason: 'Convert only tracks the body it names; the body keeps its own visibility and the row has no geometry to hide',
+  },
 } as const satisfies Record<FeatureKind, FeatureVisibilityRule>
 
 /** Whether a tree row of `kind` offers the visibility toggle. Own-property

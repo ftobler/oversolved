@@ -12,6 +12,7 @@
 // cannot derive two different part sets.
 import { create } from 'zustand'
 import type { PartResult, PartFeature, PartDoc, Sketch, Mutation, RebuildValidation } from '@/types/cad'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import type { ActivePickField } from '@/stores/sketchEditorTypes'
 
 type UndoEntry = { doc: unknown; mutation: Mutation }
@@ -25,6 +26,9 @@ export interface PartEditorData {
   solveResults: Record<string, unknown>
   parts: Record<string, PartResult>
   pickParts: Record<string, PartResult>
+  // Per tracked body: the build response's sheet model, flat, roles and notes
+  // (spine K7). The viewport never draws it; the status card reads it.
+  sheets: Record<string, SheetResult>
   isRebuilding: boolean
   featureTimings: Record<string, number>
   validation: RebuildValidation | null
@@ -42,6 +46,7 @@ export const DEFAULT_PART_EDITOR_DATA: PartEditorData = {
   solveResults: {},
   parts: {},
   pickParts: {},
+  sheets: {},
   isRebuilding: false,
   featureTimings: {},
   validation: null,
@@ -56,7 +61,7 @@ interface PartEditorState extends PartEditorData {
   publishSession: (data: Pick<PartEditorData, 'doc' | 'features' | 'undoStack' | 'redoStack'>) => void
   // The solve facts: useSolver publishes them where it used to set its own
   // React state, so the solver remains the writer.
-  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'parts' | 'pickParts' | 'featureTimings' | 'validation'>) => void
+  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation'>) => void
   // The doc-derived view data the page computes (visibility sets, labels,
   // sibling sketches) plus its own rebuild flag. Editor-derived fields
   // (ghostMode, partColors, partStyle, activeSketchFeatureId) go to the L2

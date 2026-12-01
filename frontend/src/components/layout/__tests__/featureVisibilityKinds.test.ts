@@ -33,18 +33,20 @@ describe('feature visibility table', () => {
     }
   })
 
-  it('excludes only the origin, the world datum', () => {
+  it('excludes only the origin and Convert', () => {
     // Deliberate list: a second exclusion has to change this test as well as
-    // the table, so it cannot arrive as an unnoticed table edit.
+    // the table, so it cannot arrive as an unnoticed table edit. Convert only
+    // tracks a body; the body keeps its own visibility, so a row eye would
+    // toggle nothing.
     const excluded = Object.entries(TABLE)
       .filter(([, rule]) => !rule.toggle)
       .map(([kind]) => kind)
-    expect(excluded).toEqual(['origin'])
+    expect(excluded).toEqual(['origin', 'sheet_metal_start'])
   })
 
   it('answers the tree predicate from the table', () => {
     for (const kind of KINDS) {
-      expect(hasFeatureVisibilityToggle(kind)).toBe(kind !== 'origin')
+      expect(hasFeatureVisibilityToggle(kind)).toBe(kind !== 'origin' && kind !== 'sheet_metal_start')
     }
     expect(hasFeatureVisibilityToggle(undefined)).toBe(false)
     // Own-property lookup: a prototype member is not a decided kind.

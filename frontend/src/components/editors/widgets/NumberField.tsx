@@ -5,9 +5,11 @@ import { validateNumberFieldValue } from './numberFieldValidate'
 
 export function NumberFieldWidget({
   field, value, data, arrayData, fid, onMutation, mutationType, lengthUnit = 'mm',
-  variables, laterVariables, unitHint,
+  variables, laterVariables, unitHint, placeholder,
 }: NumberFieldWidgetProps) {
-  const dv = field.default ?? 0
+  // A field whose value is deduced when unset shows an empty box with its
+  // placeholder instead of a zero the user never typed.
+  const dv = field.placeholder !== undefined ? '' : field.default ?? 0
   const isArraySplice = field.arrayField != null && field.arrayIndex != null
   return (
     <div className="feature-field-row">
@@ -20,6 +22,7 @@ export function NumberFieldWidget({
         context={variables}
         laterVariables={laterVariables}
         unitHint={unitHint}
+        placeholder={placeholder}
         validate={(v) => validateNumberFieldValue(field, v, data)}
         onChange={(v) => {
           if (isArraySplice && arrayData) {

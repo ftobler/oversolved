@@ -50,6 +50,10 @@ function _copyPart(part: PartSolid, mapShape?: ShapeMapper): PartSolid {
     // Derived from the producing solves, carried with the body so a checkpoint
     // restore hands the next merge the same widening it had before.
     ...(part.precision ? { precision: { ...part.precision } } : {}),
+    // Runtime sheet state, plain data with no handles. A deep copy, so the
+    // checkpoint's sheet and the live body's cannot share a model; the sheet
+    // transaction restores this record to roll a leaf back.
+    ...(part.sheet ? { sheet: structuredClone(part.sheet) } : {}),
   }
 }
 

@@ -29,6 +29,7 @@ import featureMirrorIcon from '@/assets/icons/feature-mirror.svg'
 import featureSplitIcon from '@/assets/icons/feature-split.svg'
 import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
+import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import featureAddPlaneIcon from '@/assets/icons/feature-add-plane.svg'
@@ -122,6 +123,7 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Add Sweep" onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><img src={featureSweepIcon} alt="Add Sweep" /></button>
               <button className="editor-btn" title="Add Wrap" onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><img src={featureWrapIcon} alt="Add Wrap" /></button>
               <button className="editor-btn" title="Add Helix" onClick={() => handleAddFeature('helix')}><img src={featureHelixIcon} alt="Add Helix" /></button>
+              <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><img src={featureSheetMetalIcon} alt="Convert to sheet metal" /></button>
               <button className="editor-btn" title="Add Fillet" onClick={() => handleAddFeature('fillet')}><img src={featureFilletIcon} alt="Add Fillet" /></button>
               <button className="editor-btn" title="Add Chamfer" onClick={() => handleAddFeature('chamfer')}><img src={featureChamferIcon} alt="Add Chamfer" /></button>
               <button className="editor-btn" title="Add Shell" onClick={() => handleAddFeature('shell')}><img src={featureShellIcon} alt="Add Shell" /></button>

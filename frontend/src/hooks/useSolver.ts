@@ -3,6 +3,7 @@ import type { PartDoc, SketchData, EntityStatus, BuildResponse, PartResult, Rebu
 import { useSolverStore } from '@/stores/solverStore'
 import { editorState, clampRollback } from '@/stores/editorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
 
@@ -92,6 +93,9 @@ export function useSolver(
   setDoc: React.Dispatch<React.SetStateAction<PartDoc | null>>,
 ) {
   const [solveResults, setSolveResults] = useState<Record<string, SketchData>>({})
+  // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
+  // the status card; never part of a body result or the mesh-reuse stamp.
+  const [sheets, setSheets] = useState<Record<string, SheetResult>>({})
   // Single state atom for the dual-world invariant: the body geometry in
   // normal mode vs. the pair (bodies + pickBodies) during feature editing.
   // The WorldState union enforces at compile time that pickBodies only exists
@@ -137,6 +141,7 @@ export function useSolver(
       exception?: string
       solver_warning?: string
       solver_note?: string
+      sheet_note?: string
       mesh_warning?: string
       unresolved_edges?: string[]
       failed_edges?: string[]
@@ -294,6 +299,9 @@ export function useSolver(
           // it, because it is not a failure and `StatusLevel` has no
           // informational level yet.
           ...(feature.solver_note !== undefined && { solver_note: feature.solver_note }),
+          // A sheet recognition note marks the tree yellow: the build is valid,
+          // but the sheet took a named workaround the author must see.
+          ...(feature.sheet_note !== undefined && { sheet_note: feature.sheet_note }),
           ...(feature.mesh_warning !== undefined && { mesh_warning: feature.mesh_warning }),
           ...(feature.unresolved_edges !== undefined && { unresolved_edges: feature.unresolved_edges }),
           ...(feature.failed_edges !== undefined && { failed_edges: feature.failed_edges }),
@@ -313,6 +321,7 @@ export function useSolver(
       reconcilePartStyle(cloned, data.bodies)
     }
     setSolveResults(results)
+    setSheets(data.sheets ?? {})
     // A fresh solve owns the per-primitive pick claims: the geometry that just
     // re-tessellated can shift a pickKey's positional index onto a different
     // primitive, so every claim recorded before this solve is stale. Clear them
@@ -490,6 +499,7 @@ export function useSolver(
       if (solveFeatures.length === 0) {
         if (isStale()) return
         setSolveResults({})
+        setSheets({})
         const empty: WorldState = { status: 'full', parts: {}, generation: null }
         worldRef.current = empty
         setWorld(empty)
@@ -620,10 +630,11 @@ export function useSolver(
       solveResults,
       parts: world.parts,
       pickParts: world.status === 'editing' ? { ...world.pickParts } : {},
+      sheets,
       featureTimings,
       validation,
     })
-  }, [solveResults, world, featureTimings, validation])
+  }, [solveResults, world, sheets, featureTimings, validation])
 
   return {
     solveResults,

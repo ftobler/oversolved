@@ -400,4 +400,8 @@ export interface SheetRecognition {
 export interface SheetRecognitionRefusal {
   ok: false
   refusal: SheetRefusal
+  // The body's canonical index -> UUID lists, so the MCP can turn the
+  // refusal's element indices into query strings (K6).
+  face_uuids?: (string | null)[]
+  edge_uuids?: (string | null)[]
 }

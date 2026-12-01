@@ -56,6 +56,10 @@ export interface FeatureDelta {
   // changedBodyCount, so a disjoint array does not single out its source.
   body?: string
   bodyVolume?: number
+  // A sheet summary when this feature is a sheet kind or the transaction
+  // recognized the body it changed (spine, "MCP surface"). The body names which
+  // tracked body it belongs to.
+  sheet?: { bends: number; flat_bbox: [[number, number], [number, number]]; area: number }
   // How many live bodies changed, set only when more than one did. Not the
   // model's live-body count, which `run` reports as the summary's `bodies`.
   changedBodyCount?: number
@@ -136,6 +140,21 @@ function changedPartIds(
 // from the kernel's identity anchor. `body_id` stays a feature's stable anchor
 // (a disjoint array deliberately keeps the source's id), so it only names the
 // row when that body itself changed.
+function sheetSummary(
+  measure: FeatureMeasure,
+  partId: string | undefined,
+): { body: string; sheet: NonNullable<FeatureMeasurePart['sheet']> } | null {
+  const parts = measure.parts
+  // The row's own body is the only one it may claim: falling back to the sole
+  // tracked body would put a sheet delta on a feature that edited a different,
+  // untracked body.
+  if (parts === undefined || partId === undefined) return null
+  const part = parts[partId]
+  return part?.sheet === undefined
+    ? null
+    : { body: partId, sheet: part.sheet as NonNullable<FeatureMeasurePart['sheet']> }
+}
+
 function partFields(
   kind: string,
   partId: string | undefined,
@@ -215,6 +234,10 @@ export function featureDeltaRows(
         const changed = solid && measure.parts !== undefined
           ? changedPartIds(measure.parts, previousParts)
           : []
+        // Any row whose own body carries a sheet gets the summary, including a
+        // downstream row a later upstream change re-recognized without this run
+        // touching it; the row's body is still the tracked one.
+        const sheet = solid ? sheetSummary(measure, partId) : null
         rows.push({
           id,
           kind,
@@ -229,6 +252,7 @@ export function featureDeltaRows(
           ...(outcome.extreme !== undefined && { extreme: outcome.extreme }),
           ...(outcome.projectionErrors !== undefined && { projectionErrors: outcome.projectionErrors }),
           ...(solid ? partFields(kind, partId, measure.parts, changed) : {}),
+          ...(sheet !== null && { body: sheet.body, sheet: sheet.sheet }),
         })
       }
     }

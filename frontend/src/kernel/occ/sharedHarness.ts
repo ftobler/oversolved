@@ -27,6 +27,7 @@ import { assertOneSolidPerPart } from '../features/partSplit'
 import type { OccShape } from '../occ/occTypes'
 import { indexModifierDiffs, newIndexSets } from './modifierAttribution'
 import { swallowUnlessTrap } from '../errors'
+import { sheetsOfStore } from '../sheet/sheetState'
 
 export class SharedHarness {
   readonly oc: OccModule
@@ -53,7 +54,7 @@ export class SharedHarness {
     const solved: string[] = []
     this.lastSolved = solved
     try {
-      return build(spec, {
+      const response = build(spec, {
         prevState: opts?.prevState ?? null,
         pickBoundary: opts?.pickBoundary ?? null,
         rollbackPosition: opts?.rollbackPosition ?? null,
@@ -64,6 +65,12 @@ export class SharedHarness {
           return deps.trySolveFeature(feature, ...rest)
         },
       })
+      // Production parity (spine, K7): the `sheets` map is built from the final
+      // body store on every build, outside mesh reuse.
+      const state = response._build_state
+      const last = state.feature_order[state.feature_order.length - 1]
+      response.sheets = sheetsOfStore(last === undefined ? {} : state.checkpoints[last]?.body_store_snapshot ?? {})
+      return response
     } finally {
       scope.dispose()
     }

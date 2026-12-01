@@ -44,7 +44,10 @@ import { faceBoundaryLookup } from './features/faceBoundary'
 import { solvePlane } from './features/plane'
 import { solveHelix } from './features/helix'
 import { solveVariable } from './features/variable'
+import { solveSheetMetalStart } from './features/sheetMetalStart'
 import { nestedFeatureParams } from './features/shared/featureParams'
+import { FEATURE_DEF_SUBKEY, type SubDefKind } from './features/shared/featureParams'
+import { runSheetTransaction } from './sheet/sheetTransaction'
 
 // ─── Kind → solver dispatch ───
 
@@ -125,6 +128,7 @@ const KIND_SOLVER: SolverTable = {
   // ``createFeatureSolver`` (passing the live variable context); this entry is
   // the ``getSolver`` fallback and resolves against an empty context.
   variable: (_oc, _scope, _table, feature) => solveVariable(feature, {}),
+  sheet_metal_start: solveSheetMetalStart,
 }
 
 type AnyLeafSolver = SolverTable[DispatchedKind]
@@ -246,11 +250,34 @@ export function createFeatureSolver(
     // solvers ignore it. The pattern leaf alone reads the variable context, to
     // resolve an earlier source feature's expressions exactly as the source's
     // own solve did.
-    return dispatchFeature(
+    const dispatch = () => dispatchFeature(
       kind, oc, scope, table, resolved.feature, globalRepo, partStore, featuresById,
       { variables: variableContext, laterVariables },
     )
+    // The sheet transaction (spine, K3) wraps the whole leaf while a body is
+    // tracked or the kind is a sheet kind. Every other part runs the leaf
+    // plainly, at zero cost.
+    return runSheetTransaction(
+      {
+        oc, scope, table, store: partStore,
+        featureId: String(feature.id ?? ''),
+        kind,
+        params: kindParams(resolved.feature, kind),
+        featuresById,
+      },
+      dispatch,
+    )
   }
+}
+
+/** The canonical params under a feature kind's own key, for the sheet policy. */
+function kindParams(feature: Record<string, unknown>, kind: string): Record<string, unknown> {
+  const key = FEATURE_DEF_SUBKEY[kind as SubDefKind]
+  if (key === undefined) return feature
+  const sub = feature[key]
+  return typeof sub === 'object' && sub !== null && !Array.isArray(sub)
+    ? (sub as Record<string, unknown>)
+    : {}
 }
 
 /**

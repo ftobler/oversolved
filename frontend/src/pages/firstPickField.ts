@@ -27,6 +27,7 @@ const FIRST_PICK_FIELD: Record<string, { field: string; multi?: boolean }> = {
   split: { field: 'bodies', multi: true },
   delete_body: { field: 'bodies', multi: true },
   helix: { field: 'reference' },
+  sheet_metal_start: { field: 'fixed_face' },
 }
 
 export function firstPickField(kind: string): FirstPickField | undefined {

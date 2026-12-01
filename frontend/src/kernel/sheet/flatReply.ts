@@ -97,11 +97,15 @@ interface Found {
   partId: string
   part: PartSolid
   shape: OccShape
-  faceUuid: string
+  // Null when the resolved face carries no construction UUID; a caller that
+  // needs an identity (the start) refuses by name, the on-request flatten reads
+  // it through `flatSeed`.
+  faceUuid: string | null
 }
 
-/** Find the body and fixed face a query names. */
-function resolveFixed(
+/** Find the body and face a query names. Exported because the start leaf
+ *  resolves its fixed face the same way the on-request flatten does. */
+export function resolveSheetFixedFace(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
@@ -118,7 +122,6 @@ function resolveFixed(
     const faces = canonicalFaces(oc, scope, shape)
     const at = faces.findIndex((f) => f.IsSame(face))
     const uuid = at >= 0 ? part.face_uuids?.[at] ?? null : null
-    if (uuid === null) return null
     return { partId, part, shape, faceUuid: uuid }
   }
   return null
@@ -154,11 +157,56 @@ function bendRow(row: BendTableRow, bendQuery: string): FlatBendRow {
   }
 }
 
-function labelsFor(partResult: PartResult | undefined): SheetLabels {
-  return {
-    face: (i) => partResult?.mesh?.face_queries?.[i] || `face ${i}`,
-    edge: (i) => partResult?.edge_queries?.[i] || `edge ${i}`,
+/** The reply's element queries. A recognition index is canonical, while the
+ *  render result's `face_queries`/`edge_queries` are in the tessellation and
+ *  edge-sort order; the render results carry their own UUID lists, so this maps
+ *  a UUID to the query a click would store instead of pairing two orders. */
+function renderQueries(
+  partId: string,
+  partResult: PartResult | undefined,
+  canonicalFaceUuids: (string | null)[],
+  canonicalEdgeUuids: (string | null)[],
+) {
+  const faceQueries = partResult?.mesh?.face_queries ?? []
+  const edgeQueries = partResult?.edge_queries ?? []
+  const faceIndex = new Map<string, number>()
+  partResult?.mesh?.face_uuids?.forEach((uuid, index) => {
+    if (uuid !== null) faceIndex.set(uuid, index)
+  })
+  const edgeIndex = new Map<string, number>()
+  partResult?.edge_uuids?.forEach((uuid, index) => {
+    if (uuid !== null) edgeIndex.set(uuid, index)
+  })
+  const face = (index: number): string => faceQueries[index] || `@${partId}/face/${index}`
+  const edge = (index: number): string => edgeQueries[index] || `@${partId}/edge/${index}`
+  const faceFor = (uuid: string | null): string => {
+    if (uuid === null) return ''
+    const at = faceIndex.get(uuid)
+    return at === undefined ? `@${partId}/face/${uuid}` : face(at)
   }
+  const edgeFor = (uuid: string | null): string => {
+    if (uuid === null) return ''
+    const at = edgeIndex.get(uuid)
+    return at === undefined ? `@${partId}/edge/${uuid}` : edge(at)
+  }
+  // A canonical index is what a recognizer refusal and a role row carry.
+  const faceAt = (index: number): string => faceFor(canonicalFaceUuids[index] ?? null) || face(index)
+  const edgeAt = (index: number): string => edgeFor(canonicalEdgeUuids[index] ?? null) || edge(index)
+  const labels: SheetLabels = {
+    // A message names an element; it falls back to the ordinal rather than an
+    // unresolvable UUID when the render result predates the UUID lists.
+    face: (index) => {
+      const uuid = canonicalFaceUuids[index] ?? null
+      const at = uuid === null ? undefined : faceIndex.get(uuid)
+      return at === undefined ? `face ${index}` : face(at)
+    },
+    edge: (index) => {
+      const uuid = canonicalEdgeUuids[index] ?? null
+      const at = uuid === null ? undefined : edgeIndex.get(uuid)
+      return at === undefined ? `edge ${index}` : edge(at)
+    },
+  }
+  return { faceFor, edgeFor, faceAt, edgeAt, labels }
 }
 
 /** Turn an Ok recognition into the reply contract. */
@@ -168,34 +216,24 @@ export function flatReply(
   partResult: PartResult | undefined,
   outline: boolean,
 ): FlatReplyOk {
-  const faceQuery = (i: number): string => partResult?.mesh?.face_queries?.[i] || `@${partId}/face/${i}`
-  const edgeQuery = (i: number): string => partResult?.edge_queries?.[i] || `@${partId}/edge/${i}`
-  const edgeQueryByUuid = new Map<string, string>()
-  recognition.edge_uuids.forEach((u, i) => {
-    if (u !== null) edgeQueryByUuid.set(u, edgeQuery(i))
-  })
-  const sourceQuery = (uuid: string): string => edgeQueryByUuid.get(uuid) ?? `@${partId}/edge/${uuid}`
+  const q = renderQueries(partId, partResult, recognition.face_uuids, recognition.edge_uuids)
+  const sourceQuery = (uuid: string): string => q.edgeFor(uuid)
   const model = recognition.model
   const panels = model.panels.map((p) => {
     const first = p.a_faces.find((u): u is string => u !== null)
-    if (first === undefined) return `@${partId}/face/0`
-    return faceQuery(recognition.face_uuids.indexOf(first))
+    return first === undefined ? '' : q.faceFor(first)
   })
-  const faceIndexOfBend = (bend: number): number => {
+  const faceOfBend = (bend: number): string => {
     const inner = model.bends[bend]?.inner_faces[0] ?? null
-    if (inner === null) return -1
-    return recognition.face_uuids.indexOf(inner)
+    return q.faceFor(inner)
   }
-  const bendRows = recognition.flat.bend_table.map((row) => {
-    const at = faceIndexOfBend(row.bend)
-    return bendRow(row, at < 0 ? '' : faceQuery(at))
-  })
+  const bendRows = recognition.flat.bend_table.map((row) => bendRow(row, faceOfBend(row.bend)))
   const forms = model.forms.map((f, i) => ({
     form: `form ${i + 1}`,
     centre: f.centre,
-    faces: f.faces,
+    faces: f.faces.map((uuid) => (uuid === null ? null : q.faceFor(uuid))),
   }))
-  const notes = recognition.notes.map((n) => noteText(n, labelsFor(partResult)))
+  const notes = recognition.notes.map((n) => noteText(n, q.labels))
   const reply: FlatReplyOk = {
     ok: true,
     thickness: model.thickness,
@@ -208,15 +246,19 @@ export function flatReply(
     forms,
     notes,
     roles: {
-      face_roles: recognition.roles.face_roles.map((r) => ({ face: r.face, role: r.role, panel: r.panel, bend: r.bend })),
-      edge_roles: recognition.roles.edge_roles.map((r) => ({ edge: r.edge, role: r.role, panel: r.panel, bend: r.bend })),
+      face_roles: recognition.roles.face_roles.map((r) => ({
+        face: r.face === null ? null : q.faceFor(r.face), role: r.role, panel: r.panel, bend: r.bend,
+      })),
+      edge_roles: recognition.roles.edge_roles.map((r) => ({
+        edge: r.edge === null ? null : q.edgeFor(r.edge), role: r.role, panel: r.panel, bend: r.bend,
+      })),
     },
   }
   if (outline) {
     reply.outline = recognition.flat.outer.map((c) => curveReply(c, sourceQuery))
     reply.holes = recognition.flat.holes.map((lp) => lp.map((c) => curveReply(c, sourceQuery)))
     reply.bend_lines = recognition.flat.bend_lines.map((line) => ({
-      bend: faceQuery(faceIndexOfBend(line.bend)),
+      bend: faceOfBend(line.bend),
       kind: line.kind,
       a: line.a,
       b: line.b,
@@ -228,19 +270,19 @@ export function flatReply(
 /** The refusal half, with the K6 text and the element queries. */
 export function flatRefusal(
   refusal: SheetRecognitionRefusal,
-  _recognition: { face_uuids: (string | null)[]; edge_uuids: (string | null)[] } | null,
   partId: string,
   partResult: PartResult | undefined,
 ): FlatReplyRefusal {
-  const faceQuery = (i: number): string => partResult?.mesh?.face_queries?.[i] || `@${partId}/face/${i}`
-  const edgeQuery = (i: number): string => partResult?.edge_queries?.[i] || `@${partId}/edge/${i}`
-  const text = refusalText(refusal.refusal, labelsFor(partResult))
+  const q = renderQueries(
+    partId, partResult, refusal.face_uuids ?? [], refusal.edge_uuids ?? [],
+  )
+  const text = refusalText(refusal.refusal, q.labels)
   return {
     ok: false,
     refusal: {
       text,
-      faces: refusal.refusal.faces.map(faceQuery),
-      edges: refusal.refusal.edges.map(edgeQuery),
+      faces: refusal.refusal.faces.map(q.faceAt),
+      edges: refusal.refusal.edges.map(q.edgeAt),
       measured: refusal.refusal.measured,
       expected: refusal.refusal.expected,
     },
@@ -256,8 +298,8 @@ export function flattenPart(
   partResults: Record<string, PartResult> | null,
   args: FlatArgs,
 ): FlatReply | null {
-  const found = resolveFixed(oc, scope, table, parts, args.face)
-  if (found === null) {
+  const found = resolveSheetFixedFace(oc, scope, table, parts, args.face)
+  if (found === null || found.faceUuid === null) {
     const refusal = {
       code: 'fixed_face_not_found' as const,
       faces: [] as number[],
@@ -269,7 +311,7 @@ export function flattenPart(
     return {
       ok: false,
       refusal: {
-        text: refusalText(refusal, labelsFor(undefined)),
+        text: refusalText(refusal),
         faces: [],
         edges: [],
         measured: null,
@@ -278,10 +320,30 @@ export function flattenPart(
     }
   }
   const seed = flatSeed(found.faceUuid, args.k ?? 0.44, args.thickness)
+  // A tracked body already holds the model Convert derived (its own K, rips and
+  // per-bend overrides); re-recognizing with a default seed would answer a
+  // different flat. The one reply contract is unchanged.
+  const tracked = found.part.sheet
+  if (tracked !== undefined) {
+    return flatReply(
+      {
+        ok: true,
+        model: tracked.model,
+        flat: tracked.flat,
+        notes: tracked.notes,
+        roles: tracked.roles,
+        face_uuids: tracked.face_uuids,
+        edge_uuids: tracked.edge_uuids,
+      },
+      found.partId,
+      partResults?.[found.partId],
+      args.outline === true,
+    )
+  }
   const result = recognizeBody(oc, scope, { solid: found.part, shape: found.shape }, seed)
   const partResult = partResults?.[found.partId]
   if (result.ok) return flatReply(result, found.partId, partResult, args.outline === true)
-  return flatRefusal(result, null, found.partId, partResult)
+  return flatRefusal(result, found.partId, partResult)
 }
 
 /** The flat's role tables as UUID-keyed maps, for `select` in phase 2. */

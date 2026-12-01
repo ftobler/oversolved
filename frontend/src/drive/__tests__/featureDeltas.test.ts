@@ -59,6 +59,30 @@ describe('featureDeltaRows', () => {
     expect(rows[3].bboxDelta).toEqual([0, 0, 0, 10, 0, 0])
   })
 
+  it('carries the sheet summary on every row whose own body has one', () => {
+    // A downstream row need not be touched by this run: an upstream change can
+    // re-solve it, and its own body is still the tracked sheet.
+    const doc = {
+      version: 1, kind: 'part',
+      features: [{ id: 'sm1', kind: 'sheet_metal_start' }, { id: 'cut1', kind: 'extrude' }],
+    } as unknown as PartDoc
+    const summary = { bends: 1, flat_bbox: [[0, 0], [10, 5]] as [[number, number], [number, number]], area: 50 }
+    const sheetPart = (): FeatureMeasurePart => ({ volume: 100, faces: 6, edges: 12, sheet: summary })
+    const measures: FeatureMeasure[] = [
+      { id: 'sm1', volume: 100, bbox: null, parts: { body_ex1: sheetPart() } },
+      { id: 'cut1', volume: 90, bbox: null, parts: { body_ex1: sheetPart() } },
+    ]
+    const outcomes: Record<string, FeatureOutcome> = {
+      sm1: { status: 'ok', bodyId: 'body_ex1' },
+      cut1: { status: 'ok', bodyId: 'body_ex1' },
+    }
+    const rows = featureDeltaRows(doc, measures, outcomes, { mode: 'all' })
+    expect(rows.find(row => row.id === 'cut1')).toMatchObject({
+      body: 'body_ex1', sheet: summary,
+    })
+    expect(rows.find(row => row.id === 'sm1')?.sheet).toEqual(summary)
+  })
+
   it('carries a sketch\'s at-extreme ids on its delta row', () => {
     // A sketch at an arc's extreme is underconstrained with one rotation free;
     // the delta row repeats the dof and the structured ids beside the message.

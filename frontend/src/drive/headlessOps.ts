@@ -26,6 +26,7 @@ import { featureProblems, featureNotes, readSolveOutcomes, blocksExport, MISSING
 import { featureDeltaRows, touchedFeatureIds, type FeatureDelta } from '@/drive/featureDeltas'
 import { featureFrames, frameConflicts, type FeatureFrameMap } from '@/drive/featureFrames'
 import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
+import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
 import type { CommandJournal } from '@/drive/journal'
@@ -325,6 +326,9 @@ export interface HeadlessMeasure {
   curves: FeatureCurveMap
   // Present only when the caller passed `flat`.
   flat?: import('@/kernel/sheet/flatReply').FlatReply
+  // Every tracked body's sheet summary, built from the build response's
+  // `sheets` map without asking. Absent when no body is tracked.
+  sheets?: import('@/kernel/sheet/sheetState').SheetMeasureRow[]
 }
 
 /** Measure a document through the local kernel; null when OCC is unavailable. */
@@ -338,6 +342,7 @@ export async function measureHeadless(doc: PartDoc, opts: HeadlessMeasureOptions
   const outcomes = readSolveOutcomes(built.response.result)
   const features = featureProblems(doc, outcomes)
   const frames = featureFrames(doc, built.response.result)
+  const sheets = built.response.sheets === undefined ? undefined : sheetMeasureRows(built.response.sheets)
   return {
     ok: !features.some(problem => problem.status === MISSING_VERDICT_STATUS),
     measures: built.measures,
@@ -346,6 +351,7 @@ export async function measureHeadless(doc: PartDoc, opts: HeadlessMeasureOptions
     frames,
     curves: featureCurves(doc, built.response.result),
     ...(built.flat !== undefined && { flat: built.flat }),
+    ...(sheets !== undefined && sheets.length > 0 && { sheets }),
   }
 }
 
@@ -514,7 +520,7 @@ export async function selectHeadless(
     ...(opts.files ? { files: opts.files } : {}),
   })
   if (!response) return null
-  return selectByPredicate(selector, response.bodies as Record<string, PartResult>)
+  return selectByPredicate(selector, response.bodies as Record<string, PartResult>, response.sheets)
 }
 
 // ─── assembly ───

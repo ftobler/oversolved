@@ -68,7 +68,7 @@ export interface MutationInfo {
   hidden?: true
 }
 
-export type MutationFamily = 'sketch' | 'features' | 'picks' | 'part style' | 'document'
+export type MutationFamily = 'sketch' | 'features' | 'picks' | 'part style' | 'document' | 'sheet_metal'
 
 // The helpers keep `type`, `required` and `nullable` as literal types so the
 // type-level check in mutationCatalogTypecheck.ts can compare a union member's
@@ -340,6 +340,7 @@ export const FIELD_SETTER_KIND = {
   set_split_field: 'split',
   set_variable_field: 'variable',
   set_helix_field: 'helix',
+  set_sheet_metal_start_field: 'sheet_metal_start',
 } as const satisfies Record<FieldSetterType, FeatureKind>
 
 /** The setter mutation that names one kind's fields, read back out of
@@ -2397,6 +2398,41 @@ export const MUTATION_CATALOG = {
     summary: 'Remove a split part by index.',
     fields: { featureId: str(), index: num() },
   },
+  add_sheet_metal_start: {
+    summary: 'Convert a body to sheet metal from a fixed face.',
+    note: 'The fixed face names the body too; it needs a stable construction UUID, and a topo-only pick is refused '
+      + 'with "this face has no stable name; pick another". Thickness and the default bend radius are deduced from '
+      + 'the solid when left out; an entered thickness that disagrees with the solid is refused. K defaults to 0.44. '
+      + 'After Convert the body is tracked: a cut, hole, fillet, chamfer, feature pattern, feature mirror or rigid '
+      + 'replace transform is checked by the same recognizer, while an add, a body pattern, a body mirror, a split, '
+      + 'a shell, a boolean that uses the sheet as a tool, a union or an intersect is refused with "end the sheet '
+      + 'first". A non-empty `rips` target list is refused until the rips phase cuts it.',
+    fields: {
+      ...featureAddFields(),
+      fixed_face: optQueryOrSelector(
+        'The face that stays fixed: a named flat face query. ' + SINGLE_PICK_SELECTOR_NOTE,
+      ),
+      thickness: optScalar('Stored sheet thickness; deduced from the solid when absent.'),
+      k_factor: optScalar('K-factor, 0..1 of the thickness; defaults to 0.44.'),
+      default_radius: optScalar('Default bend radius; deduced from the solid when absent.'),
+      rips: shapedObj(
+        (featureParamsSchema('sheet_metal_start')?.properties as Record<string, JsonSchema>).rips,
+        'The rip targets and their gap and relief; stored now and refused until the rips phase cuts them.',
+      ),
+    },
+  },
+  set_sheet_metal_start_field: {
+    summary: 'Set one Convert field, e.g. thickness or k_factor.',
+    note: 'A null value clears an optional field. `fixed_face` is required: an empty value is the waiting-for-a-pick '
+      + 'state and is refused by the leaf. ' + selectorSetterNote('set_sheet_metal_start_field'),
+    fields: { featureId: str(), field: fieldOf('sheet metal start', 'set_sheet_metal_start_field'), value: setterValue('sheet_metal_start') },
+  },
+  set_sheet_view: {
+    summary: 'Set the Convert view (folded or flat).',
+    note: 'A document field the kernel never reads: the flat view is a later phase, so the stored value has no effect '
+      + 'yet and asking for a build finds a clean prefix.',
+    fields: { featureId: str(), view: str('folded | flat') },
+  },
   add_variable: {
     summary: 'Add a variable feature, optionally with its expression in the same call.',
     note:
@@ -2663,6 +2699,9 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   edit_session: 'document',
   preview_commit: 'document',
   remove_dangling_content: 'document',
+  add_sheet_metal_start: 'sheet_metal',
+  set_sheet_metal_start_field: 'sheet_metal',
+  set_sheet_view: 'sheet_metal',
 }
 
 export type MutationValidationErrorCode = 'unknown-mutation' | 'invalid-mutation' | 'internal-mutation' | 'unknown-target'

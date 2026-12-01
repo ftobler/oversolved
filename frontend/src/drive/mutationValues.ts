@@ -2488,6 +2488,30 @@ function addVariable(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   return inlineFeatureFieldsProblem(raw, ctx, 'variable', 'set_variable_field')
 }
 
+// The fixed face may be a query string or a `{selector}` the drive resolves
+// before the applier runs, exactly like the other face picks; the rest of the
+// fields ride the schema the setter reads.
+function addSheetMetalStart(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const face = raw.fixed_face
+  if (face !== undefined && face !== null) {
+    const problem = isRecord(face)
+      ? selectorRefProblem(face, 'fixed_face', 'face')
+      : typeof face !== 'string' ? `fixed_face must be a face query or {selector}, got ${json(face)}`
+        : refValueProblem(face, 'fixed_face')
+    if (problem !== null) return invalid(problem)
+  }
+  return inlineFeatureFieldsProblem(
+    raw, ctx, 'sheet_metal_start', 'set_sheet_metal_start_field', ['fixed_face'],
+  )
+}
+
+function setSheetView(raw: RawStep): ValueViolation | null {
+  const view = raw.view
+  return view === 'folded' || view === 'flat'
+    ? null
+    : invalid(`view must be "folded" or "flat", got ${json(view)}`)
+}
+
 function addHelix(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const reference = raw.reference
   if (reference !== undefined) {
@@ -3061,6 +3085,9 @@ export const MUTATION_VALUE_RULES = {
   remove_split_body: indexField('index'),
   add_variable: addVariable,
   set_variable_field: fieldValue,
+  add_sheet_metal_start: addSheetMetalStart,
+  set_sheet_metal_start_field: fieldValue,
+  set_sheet_view: setSheetView,
   add_helix: addHelix,
   set_helix_field: fieldValue,
   reorder_features: reorderFeatures,

@@ -8,6 +8,7 @@
 import type { BuildResponse, PartDoc } from '@/types/cad'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { STATUS_NAME, Status } from '@/wasm-kernel/codec'
+import { refusalHintOf, type RefusalHint } from '@/kernel/errors'
 
 /** One sketch's failing projections, split by whether the held entity still has
  *  a position to show. Constraint ids: they name the row the author deletes to
@@ -61,6 +62,8 @@ export interface FeatureOutcome {
   // hold the angle. The ids are for machines; the warning message names the
   // constraint by kind and the entities that can still turn.
   extreme?: string[]
+  // Selector-ready elements a refusal named, carried from the exception result.
+  hint?: RefusalHint
 }
 
 /** A feature the solve did not finish cleanly, in feature log order. */
@@ -78,6 +81,9 @@ export interface FeatureProblem {
   // A sketch's free entity ids, when its warning names them. The message says
   // "line 1, line 2"; this list says which rows those are.
   free?: string[]
+  // Selector-ready elements a refusal named (the sheet transaction's faces and
+  // edges). The text stays the human message; this is the machine's handle.
+  hint?: RefusalHint
 }
 
 /**
@@ -167,7 +173,7 @@ export function readSolveOutcomes(
       status?: unknown; exception?: unknown; solver_warning?: unknown; solver_note?: unknown
       resolved_warning?: unknown; direction?: unknown; body_id?: unknown; dof?: unknown
       projection_errors?: unknown; projection_unpositioned?: unknown; extreme_constraints?: unknown
-      free_entities?: unknown
+      free_entities?: unknown; hint?: unknown
     }
     if (typeof row.status !== 'string') continue
     const exception = typeof row.exception === 'string' && row.exception !== '' ? row.exception : undefined
@@ -184,6 +190,7 @@ export function readSolveOutcomes(
     const projectionErrors = projectionErrorReport(row.projection_errors, row.projection_unpositioned)
     const extreme = idList(row.extreme_constraints)
     const free = idList(row.free_entities)
+    const hint = refusalHintOf(row.hint)
     outcomes[id] = {
       status: row.status,
       ...(exception !== undefined && { exception }),
@@ -196,6 +203,7 @@ export function readSolveOutcomes(
       ...(free.length > 0 && { free }),
       ...(projectionErrors !== undefined && { projectionErrors }),
       ...(extreme.length > 0 && { extreme }),
+      ...(hint !== undefined && { hint }),
     }
   }
   return outcomes
@@ -273,6 +281,7 @@ export function featureProblems(
       ...(outcome.free !== undefined && { free: outcome.free }),
       ...(outcome.projectionErrors !== undefined && { projectionErrors: outcome.projectionErrors }),
       ...(outcome.extreme !== undefined && { extreme: outcome.extreme }),
+      ...(outcome.hint !== undefined && { hint: outcome.hint }),
     })
   }
   return problems

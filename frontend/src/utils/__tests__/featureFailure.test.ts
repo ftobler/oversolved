@@ -192,6 +192,15 @@ describe('featureFailure', () => {
       .toEqual({ failed: false, level: null, message: '' })
   })
 
+  it('marks a sheet recognition note yellow without calling it a failure', () => {
+    // The sheet transaction's own field: the build is a valid sheet, but the
+    // recognizer took a named workaround the author must see.
+    const note = 'a countersink was machined after forming; the flat uses its through loop'
+    expect(featureFailure('h1', {
+      h1: { status: 'ok', body_id: 'body_ex1', solver_note: note, sheet_note: note },
+    }, {})).toEqual({ failed: false, level: 'warning', message: note })
+  })
+
   it('joins a partial result exception with its solver warning', () => {
     expect(featureFailure('h1', { h1: { status: 'partial', exception: '1/4 sites missed', solver_warning: 'body deleted' } }, {}))
       .toEqual({ failed: true, level: 'warning', message: '1/4 sites missed; body deleted' })

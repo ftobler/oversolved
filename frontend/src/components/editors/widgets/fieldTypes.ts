@@ -16,6 +16,9 @@ export interface NumberFieldDef extends BaseFieldDef {
   type: 'number'
   default?: number
   parse?: 'float' | 'int'
+  // Greyed-out hint in the empty box, for a field whose value is deduced when it
+  // is left empty (the Convert thickness). Read from the feature's last solve.
+  placeholder?: (solved: unknown) => string
   // The field's own value rule, the same contract as `validatePick`: null
   // accepts, a string is the reason the value is refused and what the user
   // sees. Use the shared rules in numberFieldValidate.ts.
@@ -40,6 +43,11 @@ export interface SelectFieldDef extends BaseFieldDef {
   type: 'select'
   default?: string
   options: { value: string; label: string }[]
+  // A control the current phase cannot honour yet (the Convert view toggle
+  // before the flat-view phase). Rendered disabled with its `hint` as tooltip,
+  // so the field is visible but never writes.
+  disabled?: boolean
+  hint?: string
   // How the control is rendered: a dropdown by default, or a tab strip for a
   // field whose choice decides what the feature does (Mirror/Pattern subject,
   // Boolean operation). Data path is unchanged; only the widget differs.
@@ -175,6 +183,8 @@ export interface NumberFieldWidgetProps extends WidgetBaseProps {
   laterVariables?: Record<string, number>
   // A document-carried unit word shown beside a quantity that has no unit.
   unitHint?: string
+  // Greyed-out hint in the empty box (a deduced Convert value).
+  placeholder?: string
 }
 
 export interface SelectFieldWidgetProps extends WidgetBaseProps {

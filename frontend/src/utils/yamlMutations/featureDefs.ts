@@ -1,4 +1,4 @@
-import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef } from '@/types/cad'
+import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef, SheetMetalRipDef, SheetView } from '@/types/cad'
 import { isPatternKind, patternSubOf } from '@/types/cad'
 import { warn, findFeature, normalizeRefList, round, MutationRefusal } from './helpers'
 import { arrayCountProblem } from '@/persistence/docSchema'
@@ -1844,4 +1844,75 @@ export function applySetHelixField(
   const sub = feature?.kind === 'helix' ? feature.helix : undefined
   if (sub !== undefined && refuseHelixAngle(field, value, 'applySetHelixField')) return
   setSubFeatureField(featureId, 'helix', sub, field, value, 'applySetHelixField')
+}
+
+// ─── Convert to sheet metal ───
+
+const SHEET_METAL_START_FIELDS: readonly string[] = [
+  'fixed_face', 'thickness', 'k_factor', 'default_radius', 'rips',
+]
+
+/** The rips bag an inline add may carry; copied so a journaled step and its
+ *  replay cannot share one object. */
+function sheetRips(value: unknown): SheetMetalRipDef | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const raw = value as SheetMetalRipDef
+  return {
+    ...(Array.isArray(raw.targets) ? { targets: [...raw.targets] } : {}),
+    ...(raw.gap !== undefined && { gap: raw.gap }),
+    ...(raw.relief !== undefined && { relief: raw.relief }),
+  }
+}
+
+export function applyAddSheetMetalStart(
+  doc: PartDoc,
+  featureId: string,
+  label?: string,
+  inline: Partial<SheetMetalStartFeatureDef> & { sheet_view?: SheetView } = {},
+): void {
+  const start: SheetMetalStartFeatureDef = {
+    // Empty is the "waiting for the pick" state the form saves; the leaf
+    // refuses it by name, and the schema still accepts the document.
+    fixed_face: '',
+    k_factor: 0.44,
+  }
+  const accepted: Record<string, unknown> = Object.fromEntries(
+    Object.entries(inline).filter(([field]) => field !== 'sheet_view' && SHEET_METAL_START_FIELDS.includes(field)),
+  )
+  if (accepted.rips !== undefined) accepted.rips = sheetRips(accepted.rips)
+  mergeInlineFields(start, accepted as Partial<SheetMetalStartFeatureDef>)
+  pushFeature(doc, {
+    id: featureId,
+    kind: 'sheet_metal_start',
+    label: label ?? 'Convert to sheet metal',
+    sheet_metal_start: start,
+    ...(inline.sheet_view !== undefined && { sheet_view: inline.sheet_view }),
+  })
+}
+
+export function applySetSheetMetalStartField(
+  doc: PartDoc, featureId: string, field: keyof SheetMetalStartFeatureDef, value: unknown,
+): void {
+  const feature = findFeature(doc, featureId)
+  const sub = feature?.kind === 'sheet_metal_start' ? feature.sheet_metal_start : undefined
+  const stored = field === 'rips' && value !== undefined ? sheetRips(value) : value
+  setSubFeatureField(
+    featureId, 'sheet_metal_start', sub, field, stored, 'applySetSheetMetalStartField',
+    SHEET_METAL_START_FIELDS,
+  )
+}
+
+/** The view toggle is a top-level document field the kernel never reads, so it
+ *  writes beside the params, never inside them. */
+export function applySetSheetView(doc: PartDoc, featureId: string, view: SheetView): void {
+  const feature = findFeature(doc, featureId)
+  if (feature === undefined || feature.kind !== 'sheet_metal_start') {
+    warn(`applySetSheetView: feature ${featureId} is not a sheet metal start`)
+    return
+  }
+  if (view !== 'folded' && view !== 'flat') {
+    warn(`applySetSheetView: unknown view ${JSON.stringify(view)}; use "folded" or "flat"`)
+    return
+  }
+  feature.sheet_view = view
 }

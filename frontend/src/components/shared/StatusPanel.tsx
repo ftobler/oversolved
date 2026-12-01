@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { StatusMark } from '@/utils/core/statusMark'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 import '@/components/layout/Glass.css'
@@ -20,13 +21,26 @@ const LEVEL_ICONS = {
  * The icon is decorative (`alt=""`): the message carries the meaning and the
  * card's role comes from the StatusMessage inside it. Field refusals keep their
  * plain line under the offending control and never reach this card.
+ *
+ * `summary` is a data section beside the mark (the tracked sheet's model). It
+ * can stand alone on a healthy solve, so the card renders whenever either part
+ * has something to say.
  */
-export function StatusPanel({ mark }: { mark: Pick<StatusMark, 'level' | 'message'> }) {
-  if (mark.level === null) return null
+export function StatusPanel({
+  mark, summary,
+}: {
+  mark: Pick<StatusMark, 'level' | 'message'>
+  summary?: ReactNode
+}) {
+  const hasMark = mark.level !== null
+  if (!hasMark && summary === undefined) return null
   return (
     <div className="glass-panel feature-status-panel">
-      <img className="feature-status-icon" src={LEVEL_ICONS[mark.level]} alt="" />
-      <StatusMessage mark={mark} />
+      {mark.level !== null && <img className="feature-status-icon" src={LEVEL_ICONS[mark.level]} alt="" />}
+      <div className="feature-status-content">
+        {hasMark && <StatusMessage mark={mark} />}
+        {summary}
+      </div>
     </div>
   )
 }

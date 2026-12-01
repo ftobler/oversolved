@@ -140,6 +140,15 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     expect(result.current.solveResults.ex1).toMatchObject({ solver_warning: 'up_to has no target; nothing was built', mesh_warning: 'no shape' })
   })
 
+  it('keeps a sheet recognition note, which the tree marks yellow', async () => {
+    // The sheet transaction writes this beside `solver_note`; the tree's mark
+    // reads it, so this seam must carry it.
+    const result = setupHook()
+    const note = 'a countersink was machined after forming; the flat uses its through loop'
+    await solveWith(result, { h1: { status: 'ok', body_id: 'body_ex1', solver_note: note, sheet_note: note } })
+    expect(result.current.solveResults.h1.sheet_note).toBe(note)
+  })
+
   it('keeps an informational solver note, even though the tree does not mark it', async () => {
     // A tangent-chain note describes geometry the solve did build. It is
     // dropped here only if this seam forgets it; featureFailure ignores it.
