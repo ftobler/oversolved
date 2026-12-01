@@ -7,6 +7,7 @@ silently."), so every recipe keeps its explanation in a separate block and a
 one-line summary of its own.
 """
 
+import json
 import pathlib
 import re
 import shutil
@@ -436,3 +437,48 @@ def test_no_machine_specs_in_comments() -> None:
         "the gates must not name one machine's specs; the budget and the defaults "
         "are how a run sizes itself:\n" + "\n".join(offenders)
     )
+
+
+def test_frontend_typechecks_before_vitest() -> None:
+    """A type error must stop the gate before the slow vitest run.
+
+    `npm run build` was the only type check and it runs last, so a type error
+    surfaced only after the full vitest run, which strips types and never
+    reports one.
+    """
+    body = recipe_body("frontend")
+    assert "just typecheck" in body, "`just frontend` no longer runs `just typecheck`"
+    assert body.index("just typecheck") < body.index("just vitest"), (
+        "`just typecheck` runs after `just vitest`"
+    )
+
+
+def test_typecheck_uses_build_mode() -> None:
+    """`tsc --noEmit` checks nothing here.
+
+    The root frontend/tsconfig.json has `"files": []` and only `references`,
+    so a plain `tsc --noEmit` sees no sources. Only `tsc -b` walks them.
+    """
+    body = recipe_body("typecheck")
+    assert "tsc -b" in body, "`just typecheck` does not run `tsc -b`"
+    assert "--noEmit" not in body, "`just typecheck` uses --noEmit, which checks nothing"
+
+
+def test_tsbuildinfo_is_per_tree() -> None:
+    """Build info must live in the tree's own tmp/, not the shared node_modules.
+
+    `just worktree` symlinks frontend/node_modules to the main tree, so a
+    tsBuildInfoFile under node_modules/ is written by whichever tree ran last
+    and shared by all of them.
+    """
+    for name in ("tsconfig.app.json", "tsconfig.node.json", "tsconfig.scripts.json"):
+        text = (ROOT / "frontend" / name).read_text()
+        # The configs are JSONC; the comments here are whole-line and block.
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+        text = re.sub(r"(?m)^\s*//.*$", "", text)
+        config = json.loads(text)
+        path = config["compilerOptions"].get("tsBuildInfoFile")
+        assert path, f"{name} does not set tsBuildInfoFile"
+        assert "node_modules" not in path, (
+            f"{name} writes build info into the shared node_modules: {path!r}"
+        )

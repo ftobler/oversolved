@@ -4,7 +4,7 @@
 #
 #   everyday   dev, build, serve
 #   gates      check (python + rust + frontend), python (mypy, ruff, lint-py,
-#              pytest), frontend (icons-check, frontend-lint, vitest,
+#              pytest), frontend (icons-check, frontend-lint, typecheck, vitest,
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
@@ -125,10 +125,10 @@ pytest:
     mkdir -p tmp
     .venv/bin/python -m pytest tests/ 2>&1 | tee tmp/pytest.log
 
-# Every frontend gate (icons check + lint + tests + licenses + build).
+# Every frontend gate (icons check + lint + typecheck + tests + licenses + build).
 frontend:
     mkdir -p tmp
-    { just icons-check && just frontend-lint && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_frontend.log
+    { just icons-check && just frontend-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_frontend.log
 
 # Regenerating the notices is a separate, deliberate act
 # (npm run licenses:generate).
@@ -145,6 +145,16 @@ frontend-lint:
     mkdir -p ../tmp
     npm run lint 2>&1 | tee ../tmp/npm_lint.log
     ../.venv/bin/python ../lint.py src scripts eslint.config.js resolve-alias.loader.mjs vite.config.ts vitest.config.ts 2>&1 | tee ../tmp/lint_ts.log
+
+# `tsc --noEmit` from frontend/ checks nothing: the root tsconfig.json has
+# `"files": []` and only `references`, so only `tsc -b` reaches the sources.
+# This is the cheap failure, so it runs before vitest, which strips types.
+
+# Type-check every referenced tsconfig (tsc -b, never --noEmit).
+[working-directory: "frontend"]
+typecheck:
+    mkdir -p ../tmp
+    npx tsc -b 2>&1 | tee ../tmp/tsc.log
 
 # Run the frontend unit tests (vitest, real kernel where provisioned).
 [working-directory: "frontend"]

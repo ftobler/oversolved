@@ -35,17 +35,18 @@ just pytest    # the tooling and docs/config tests
 ## Frontend Commands
 from the justfile: `just frontend`
 
-`just frontend` chains five recipes: `icons-check` (fail on a stale SVG
+`just frontend` chains six recipes: `icons-check` (fail on a stale SVG
 against `oversolved/icons.py`), `frontend-lint` (`npm run lint` plus `lint.py
-src scripts`), `vitest` (`npx vitest run`), `licenses` (verify the
-checked-in notice bundles are current), and `build` (`npm run build`). Run from
-the project root; the aggregate tees to `tmp/just_frontend.log` and each gate
-to its own `tmp/` log.
+src scripts`), `typecheck` (`npx tsc -b`), `vitest` (`npx vitest run`),
+`licenses` (verify the checked-in notice bundles are current), and `build`
+(`npm run build`). Run from the project root; the aggregate tees to
+`tmp/just_frontend.log` and each gate to its own `tmp/` log.
 
 ```bash
 just icons          # regenerate frontend/src/assets/icons from oversolved/icons.py
 just icons-check    # fail if a committed SVG differs from its generator (writes nothing)
 just frontend-lint  # npm run lint + .venv/bin/python lint.py src scripts
+just typecheck      # tsc -b over every referenced tsconfig
 just vitest         # npx vitest run
 just licenses       # npm run licenses:check
 just build          # npm run build
