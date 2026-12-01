@@ -450,17 +450,37 @@ occt-diff:
 
 # ─── cleanup ───
 
-# Remove build artifacts (keeps .venv and node_modules).
+# `clean` stays inside this tree: .worktrees/* are other live trees with their
+# own build state, external/ is a separate repo, and .venv, node_modules and
+# tmp/tools are downloads that only `deepclean` removes.
+
+# Remove this tree's build outputs (keeps dependencies and the OCCT release).
 clean:
-    find . -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -exec rm -rf {} + 2>/dev/null; true
-    find . -name '*.pyc' -delete
+    find . \( -path ./.worktrees -o -path ./external -o -path ./.venv -o -path ./frontend/node_modules -o -path ./target -o -path ./.git \) -prune -o \( -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -o -name '*.pyc' \) -exec rm -rf {} +
     rm -rf *.egg-info dist build
     rm -rf sketch-solver/pkg sketch-solver/pkg-node
     rm -rf mate-solver/pkg mate-solver/pkg-node
-    rm -rf frontend/dist frontend/public/wasm frontend/public/occ
+    rm -rf frontend/dist frontend/public/wasm
 
-# Remove everything above plus venv and node_modules.
+# deepclean also removes the downloaded and shared inputs. Deleting the main
+# tree's .venv, node_modules or OCCT release breaks every worktree that links
+# them, so it refuses unless FORCE=1 is set.
+
+# Remove build outputs, dependencies and downloads (refuses while worktrees exist).
 deepclean:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -d .worktrees ] && [ -n "$(ls -A .worktrees)" ] && [ "${FORCE:-0}" != "1" ]; then
+        echo "refusing: .worktrees/ holds live worktrees that share this tree's .venv, node_modules and OCCT release" >&2
+        ls -1 .worktrees >&2
+        echo "set FORCE=1 to remove the shared dependencies anyway" >&2
+        exit 1
+    fi
     just clean
     rm -rf .venv
     rm -rf frontend/node_modules
+    # The downloaded OCCT release (restored by `just install-occ`); worktrees
+    # link to this directory.
+    rm -rf frontend/public/occ
+    # wasm-pack, installed by `just install-wasm`.
+    rm -rf tmp/tools
