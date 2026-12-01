@@ -65,11 +65,26 @@ export function maxForks({ env = {}, cpus, totalMem, dotenv = {} }) {
   const caps = [MAX_FORKS, cpus, memForks]
 
   // An absent or malformed budget is no budget at all: the caps above are
-  // exactly what the run got before the file existed.
-  const budget = positiveInteger(env.OVERSOLVED_CPUS ?? dotenv.OVERSOLVED_CPUS)
-  if (budget !== null) caps.push(budget)
+  // exactly what the run got before the file existed. A malformed one is worth
+  // one line because a typo would otherwise silently leave the gate at full
+  // width; `just` prints the same warning from machine-budget.sh.
+  const rawBudget = env.OVERSOLVED_CPUS ?? dotenv.OVERSOLVED_CPUS
+  const budget = positiveInteger(rawBudget)
+  if (budget !== null) {
+    caps.push(budget)
+  } else if (rawBudget !== undefined) {
+    warnInvalidBudget(rawBudget)
+  }
 
   return Math.max(1, Math.min(...caps))
+}
+
+const warnedBudgets = new Set()
+
+function warnInvalidBudget(raw) {
+  if (warnedBudgets.has(raw)) return
+  warnedBudgets.add(raw)
+  console.warn(`warning: ignoring OVERSOLVED_CPUS=${raw}, it is not a positive integer`)
 }
 
 /**

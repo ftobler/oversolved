@@ -125,6 +125,8 @@ def test_committed_svgs_match_a_fresh_render(monkeypatch):
     repaired silently.
     """
     _icons, icon_cairo = _load(monkeypatch)
+    # The registry stores repo-relative paths, as `just icons` runs from the root.
+    monkeypatch.chdir(ROOT)
 
     stale = icon_cairo.check_all()
 

@@ -3,7 +3,7 @@
 // claims, and it used to be computed inline in vitest.config.ts where no test
 // could reach it. These cases pin today's default without a budget, the machine
 // budget joining the caps, and the .env lookup the config shares with just.
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ const TEMP_ROOTS: string[] = []
 
 // Temp dirs live under the project's own tmp/ (gitignored), never system /tmp.
 function tempRoot(): string {
+  mkdirSync(join(FRONTEND, '..', 'tmp'), { recursive: true })
   const root = mkdtempSync(join(FRONTEND, '..', 'tmp', 'fork-budget-'))
   TEMP_ROOTS.push(root)
   return root
@@ -60,9 +61,16 @@ describe('maxForks with a machine budget', () => {
     expect(maxForks({ ...machine(16, 5), env: { OVERSOLVED_CPUS: '32' } })).toBe(3)
   })
 
-  it('ignores a budget that is not a positive integer', () => {
-    for (const value of ['0', '-1', 'abc', '', '2.5', '  ']) {
-      expect(maxForks({ ...machine(4, 32), env: { OVERSOLVED_CPUS: value } }), value).toBe(4)
+  it('ignores a budget that is not a positive integer, with one warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      for (const value of ['0', '-1', 'abc', '', '2.5', '  ']) {
+        expect(maxForks({ ...machine(4, 32), env: { OVERSOLVED_CPUS: value } }), value).toBe(4)
+      }
+      expect(warn).toHaveBeenCalledTimes(6)
+      expect(String(warn.mock.calls[0][0])).toContain('OVERSOLVED_CPUS=0')
+    } finally {
+      warn.mockRestore()
     }
   })
 

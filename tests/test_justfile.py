@@ -8,6 +8,7 @@ one-line summary of its own.
 """
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -197,7 +198,9 @@ def test_fuzz_recipe_is_the_full_main_gate_suite() -> None:
 
 
 DURATION = re.compile(
-    r"\b\d+\s*(?:minutes?|min|hours?|seconds?|s)\b|\b(?:an|half an) hour\b",
+    r"\b\d+\s*(?:minutes?|min|hours?|seconds?|s)\b"
+    r"|\b(?:an|half an) hour\b"
+    r"|\b(?:seconds?|minutes?|hours?)\b",
     re.IGNORECASE,
 )
 
@@ -283,7 +286,7 @@ def test_clean_never_walks_other_trees() -> None:
     """
     body = recipe_body("clean")
     assert "-prune" in body, "`just clean` walks the whole tree"
-    for pruned in (".worktrees", "external", ".venv", "frontend/node_modules"):
+    for pruned in (".worktrees", "external", "feature", ".venv", "frontend/node_modules"):
         assert f"-path ./{pruned}" in body, f"`just clean` no longer prunes {pruned}"
 
 
@@ -310,6 +313,8 @@ def test_deepclean_refuses_with_worktrees() -> None:
     body = recipe_body("deepclean")
     assert ".worktrees" in body
     assert "FORCE" in body
+    assert "exit 1" in body, "`just deepclean` no longer refuses when worktrees exist"
+    assert "FORCE:-0" in body, "`just deepclean` no longer defaults the guard to refuse"
 
 
 def test_docs_name_no_retired_recipe() -> None:
@@ -326,7 +331,13 @@ def test_docs_name_no_retired_recipe() -> None:
         "just static",
         "just install-wasm",
     )
-    paths = [ROOT / "AGENTS.md", ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+    paths = [
+        ROOT / "AGENTS.md",
+        ROOT / "README.md",
+        ROOT / "code_guideline.md",
+        ROOT / "frontend" / "README.md",
+        *(path for path in sorted((ROOT / "docs").glob("*.md")) if path.name != "notes.md"),
+    ]
     stale = []
     for path in paths:
         text = path.read_text()
@@ -479,6 +490,48 @@ def test_tsbuildinfo_is_per_tree() -> None:
         config = json.loads(text)
         path = config["compilerOptions"].get("tsBuildInfoFile")
         assert path, f"{name} does not set tsBuildInfoFile"
-        assert "node_modules" not in path, (
-            f"{name} writes build info into the shared node_modules: {path!r}"
+        expected = f"../tmp/tsbuildinfo/{name.removesuffix('.json')}.tsbuildinfo"
+        assert path == expected, (
+            f"{name} keeps its build info outside this tree's tmp/: {path!r}"
         )
+
+
+def test_machine_budget_helper_never_raises_a_width() -> None:
+    """Pin what the sourced helper does, not just that a recipe names it.
+
+    A bug in `machine-budget.sh` silently resizes every gate, and the textual
+    guards above cannot see one: the export must never raise a requested width,
+    an explicit tool variable wins, and an invalid budget warns once and leaves
+    the default. The script runs under the recipes' own shell flags.
+    """
+    script = (
+        '. ./machine-budget.sh CARGO_BUILD_JOBS RUST_TEST_THREADS\n'
+        'printf "%s|%s|%s|%s|%s" "${CARGO_BUILD_JOBS-}" "${RUST_TEST_THREADS-}" '
+        '"$(budget_width 8)" "$(budget_width 4 4 1)" "$(budget_width "" 4)"\n'
+    )
+
+    def run(**overrides: str) -> subprocess.CompletedProcess[str]:
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"OVERSOLVED_CPUS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS"}
+        }
+        env.update(overrides)
+        return subprocess.run(
+            ["bash", "-cuo", "pipefail", script],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    unset = run()
+    assert unset.stdout == "||8|4|4", unset.stdout
+    assert unset.stderr == ""
+    budget = run(OVERSOLVED_CPUS="2")
+    assert budget.stdout == "2|2|2|1|2", budget.stdout
+    explicit = run(OVERSOLVED_CPUS="2", CARGO_BUILD_JOBS="1")
+    assert explicit.stdout == "1|2|2|1|2", explicit.stdout
+    invalid = run(OVERSOLVED_CPUS="abc")
+    assert invalid.stdout == "||8|4|4", invalid.stdout
+    assert "warning" in invalid.stderr and "OVERSOLVED_CPUS" in invalid.stderr

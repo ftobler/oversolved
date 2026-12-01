@@ -113,8 +113,9 @@ Precedence, most specific first: a tool's own variable (`VITEST_MAX_FORKS`,
 default. A recipe's width argument asks for a width; the budget lowers it when
 it is smaller, so the budget is a ceiling and never raises a width. Unset means
 today's defaults, and a value that is not a positive integer is ignored with one
-warning line, never a failed gate. The file is gitignored (`*.env`) and is never
-committed.
+warning line, never a failed gate. Write it as a bare integer: the `.env` reader
+used for a direct `npx vitest` does not strip quotes. The file is gitignored
+(`*.env`) and is never committed.
 
 ## OCCT build repo
 OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned

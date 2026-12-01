@@ -200,10 +200,18 @@ def test_ci_fuzz_job_requires_a_real_kernel() -> None:
 def test_ci_never_regenerates_icons_in_place() -> None:
     """CI compares the committed SVGs; regenerating them first compares them to
     themselves. `just icons` stays the one deliberate writer."""
-    for rel in (".github/workflows/ci-gitea.yaml", ".github/workflows/ci-github.yaml"):
-        for line in _read(rel).splitlines():
+    required = (".github/workflows/ci-gitea.yaml", ".github/workflows/ci-github.yaml")
+    for rel in (*required, ".github/workflows/pages-github.yaml"):
+        text = _read(rel)
+        for line in text.splitlines():
             if "oversolved/icons.py" in line:
                 assert "--check" in line, f"{rel} regenerates the icon SVGs in place: {line.strip()}"
+    # Every workflow that installs Python runs the check; a dropped step must
+    # fail here rather than leaving no line to inspect.
+    for rel in required:
+        assert "oversolved/icons.py --check" in _read(rel), (
+            f"{rel} no longer checks the committed icons"
+        )
 
 
 def test_frontend_lint_scans_the_root_configs() -> None:

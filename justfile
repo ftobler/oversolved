@@ -190,7 +190,7 @@ fuzz:
 # Seeded mutation and undo/redo fuzz over the mutation registry, driven
 # headlessly through DocSession with the real kernel. The PR gate skips the real
 # side where it is not provisioned; this recipe sets FUZZ_REQUIRE_REAL so a
-# missing build fails instead of passing in seconds on the fake side alone. The
+# missing build fails instead of passing on the fake side alone. The
 # PR gate runs a bounded 4 seeds x 6 steps; this recipe widens both sides (fake
 # and real) and settles every step before asserting its document, idle and
 # history-cap invariants. A failing seed is printed by number and can be
@@ -203,7 +203,7 @@ fuzz:
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
 [working-directory: "frontend"]
-fuzz-session seeds="200" steps="40" shards="":
+fuzz-session seeds="200" steps="40" shards="4":
     mkdir -p ../tmp
     . {{machine_budget}} && FUZZ_SHARDS=$(budget_width "{{shards}}" 4) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
 
@@ -211,8 +211,8 @@ fuzz-session seeds="200" steps="40" shards="":
 # corpus document (the regression baseline plus the doc-shaped fixtures),
 # compared exactly against the committed baseline. The real kernel runs where
 # provisioned (the fake scheduler otherwise; a command's status cannot depend on
-# the scheduler), and the run takes minutes, so it is a main-gate, not a PR-gate,
-# cost. The PR gate keeps the bounded smoke slices. Regenerate the baseline with
+# the scheduler), so it is a main-gate, not a PR-gate, cost. The PR gate keeps
+# the bounded smoke slices. Regenerate the baseline with
 # `npm run regen:action-matrix` from frontend/.
 
 # Full action-matrix sweep against the committed baseline.
@@ -242,7 +242,7 @@ action-matrix:
 
 # Seeded feature chains and primitive boolean pairs against the real kernel.
 [working-directory: "frontend"]
-fuzz-geometry seeds="200" workers="":
+fuzz-geometry seeds="200" workers="2":
     mkdir -p ../tmp
     . {{machine_budget}} && KERNEL_PROVISIONED=1 FUZZ_REQUIRE_REAL=1 VITEST_MAX_FORKS=1 ROBUSTNESS_FUZZ_WORKERS=${ROBUSTNESS_FUZZ_WORKERS:-$(budget_width "{{workers}}" 2 1)} ROBUSTNESS_FUZZ_SEEDS={{seeds}} npx vitest run src/testing/robustnessFuzz 2>&1 | tee ../tmp/fuzz_geometry.log
 
@@ -490,7 +490,7 @@ occt-diff:
 
 # Remove this tree's build outputs (keeps dependencies and the OCCT release).
 clean:
-    find . \( -path ./.worktrees -o -path ./external -o -path ./.venv -o -path ./frontend/node_modules -o -path ./target -o -path ./.git \) -prune -o \( -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -o -name '*.pyc' \) -exec rm -rf {} +
+    find . \( -path ./.worktrees -o -path ./external -o -path ./feature -o -path ./.venv -o -path ./frontend/node_modules -o -path ./target -o -path ./.git \) -prune -o \( -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -o -name '*.pyc' \) -exec rm -rf {} +
     rm -rf *.egg-info dist build
     rm -rf sketch-solver/pkg sketch-solver/pkg-node
     rm -rf mate-solver/pkg mate-solver/pkg-node
