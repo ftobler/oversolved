@@ -13,9 +13,9 @@ import { loadDotenv, maxForks } from './scripts/forkBudget.mjs'
 // local keeps the snappy vitest defaults for fast feedback.
 const ci = !!process.env.CI
 
-// The fork pool is bounded by CPU, by memory and by the machine budget, and
-// scripts/forkBudget.mjs holds that computation, its measurements and the .env
-// lookup so a test can state a machine exactly. The geometry robustness fuzz
+// The fork pool is sized from the host's CPUs and lowered by the machine budget,
+// and scripts/forkBudget.mjs holds that computation and the .env lookup so a
+// test can state a machine exactly. The geometry robustness fuzz
 // (testing/robustnessFuzz) forks its own watchdog children on top of the pool:
 // each child loads its own OCC kernel, so the `just fuzz-geometry` recipe pins
 // VITEST_MAX_FORKS=1 and sizes the child pool instead, letting the two suites
@@ -23,7 +23,6 @@ const ci = !!process.env.CI
 const forks = maxForks({
   env: process.env,
   cpus: os.availableParallelism(),
-  totalMem: os.totalmem(),
   dotenv: loadDotenv(__dirname),
 })
 
@@ -67,8 +66,8 @@ export default defineConfig({
     setupFiles: ['src/test-setup.ts'],
     testTimeout: ci ? 180000 : undefined,
     hookTimeout: ci ? 300000 : undefined,
-    // Isolation is what bounds the memory above: it tears each file's OCC
-    // kernel down with its module registry. Running with `isolate: false` lets
+    // Isolation is what keeps each fork's memory bounded: it tears each file's
+    // OCC kernel down with its module registry. Running with `isolate: false` lets
     // those heaps accumulate per worker without limit until the host OOMs, so
     // the flag is not an option here however tempting the saved WASM compiles.
     poolOptions: { forks: { maxForks: forks, execArgv } },

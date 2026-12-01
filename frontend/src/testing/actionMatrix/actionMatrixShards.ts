@@ -7,8 +7,8 @@
 // separate test files (actionMatrixReal.test.ts is shard 0,
 // actionMatrixShard<N>Real.test.ts the rest), each replaying its own slice
 // through one shared driver (actionMatrixRealShard.ts). The fork pool in
-// vitest.config.ts then runs as many at once as the host's cores and memory
-// allow: each shard holds its own ~0.75 GB OCC kernel.
+// vitest.config.ts then runs up to half the host's CPUs at once, lowered by the
+// machine budget: each shard holds its own ~0.75 GB OCC kernel.
 //
 // This module stays kernel-free so the partition and the shard-file roster are
 // checked on every checkout.

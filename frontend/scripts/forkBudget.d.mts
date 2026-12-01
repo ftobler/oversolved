@@ -1,7 +1,6 @@
 export interface ForkBudgetInput {
   env?: Record<string, string | undefined>
   cpus: number
-  totalMem: number
   dotenv?: Record<string, string>
 }
 

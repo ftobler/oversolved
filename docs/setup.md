@@ -66,9 +66,9 @@ derives its own limits from it (the vitest fork pool, cargo's build jobs and
 Rust test threads, the fuzz shard and worker counts), and the budget only ever
 lowers a width. A variable already in the environment wins over the file, and so
 does a tool's own knob, e.g. `VITEST_MAX_FORKS=2 npx vitest run`. Without the
-file every gate keeps its built-in defaults, and a value that is not a positive
-integer is ignored with one warning. Never commit the file; `*.env` is
-gitignored.
+file every gate keeps its built-in defaults: vitest uses half the host's CPU
+count, with no further cap. A value that is not a positive integer is ignored
+with one warning. Never commit the file; `*.env` is gitignored.
 
 ## Running
 
