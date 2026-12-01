@@ -3,59 +3,29 @@ import path from 'path'
 import { pathToFileURL } from 'node:url'
 import { defineConfig, type ViteUserConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { loadDotenv, maxForks } from './scripts/forkBudget.mjs'
 
 // CI runners can run into problems (slow tests, heavy load), so tests are far
-// slower than wall-clock under load. The self-hosted arm64 runner is a
-// Raspberry Pi 5: a single OCC solve there costs several times what it does on
-// a hosted x86 runner, and every fork is competing for four small cores, so an
-// individual test has to be allowed minutes rather than seconds. Bump timeouts
-// in CI only; local keeps the snappy vitest defaults for fast feedback.
+// slower than wall-clock under load. A self-hosted arm64 runner is the worst
+// case: a single OCC solve there costs several times what it does on a hosted
+// x86 runner, and every fork competes for the same few cores, so an individual
+// test has to be allowed minutes rather than seconds. Bump timeouts in CI only;
+// local keeps the snappy vitest defaults for fast feedback.
 const ci = !!process.env.CI
 
-// Vitest sizes the fork pool by core count. The `*Real.test.ts` files each
-// instantiate their own OCC WASM kernel, so peak memory tracks the fork count,
-// not the test count: measured across the full suite it is ~0.5 GB fixed plus
-// ~0.75 GB per fork (1 fork 1.2 GB, 2 forks 2.0 GB, 3 forks 2.6 GB, 6 forks
-// 5.0 GB). A core-count pool therefore reserves far more than a small-memory
-// runner has -- the 4 GB arm64 runner swaps itself to a standstill, and the run
-// dies with an unattributable "Channel closed" (ERR_IPC_CHANNEL_CLOSED)
-// rejection as a worker is OOM-killed rather than with a test failure. Raising
-// the timeouts does not fix that; it only lengthens the thrash.
-//
-// So the pool is bounded by CPU *and* by memory, whichever is lower. Neither
-// alone is enough: a 4-core/16 GB box would over-subscribe cores, and a
-// 16-core/4 GB box would OOM.
-//
-// The geometry robustness fuzz (testing/robustnessFuzz) forks its own watchdog
-// children on top of the pool: each child loads its own OCC kernel (~0.75 GB
-// measured), so one chain-sweep fork holds up to one + ROBUSTNESS_FUZZ_WORKERS
-// kernels (default 2). That is why the `just fuzz-geometry` recipe pins
-// VITEST_MAX_FORKS=1 and the child pool together: the two suites run in
-// sequence and the tree stays inside the budget this file computes.
-
-const GIB = 1024 ** 3
-
-// Cores. `os.availableParallelism()` follows the CPU affinity mask, so a
-// cpuset-limited container (`docker --cpuset-cpus`, an LXC pinned to cores,
-// `taskset`) is seen correctly. A CFS bandwidth quota (`docker --cpus`, a k8s
-// CPU limit) is deliberately *not* read out of the cgroup: it is invisible to
-// the affinity mask, so cap a runner with a cpuset rather than a quota, or set
-// VITEST_MAX_FORKS below.
-const cpuForks = os.availableParallelism()
-
-// Memory. The per-fork budget is deliberately above the measured figure, and a
-// fork's worth is held back for the OS and the runner agent, because
-// overshooting costs a swap death spiral while undershooting only costs
-// wall-clock (6 -> 2 forks is ~2x). `os.totalmem()` reads the cgroup limit
-// under lxcfs, so a memory-capped container sizes itself correctly.
-const FORK_BUDGET_GIB = 1.0
-const RESERVE_GIB = 1.5
-const memForks = Math.floor((os.totalmem() / GIB - RESERVE_GIB) / FORK_BUDGET_GIB)
-
-// Neither cap can see sibling runners on the same host: several of them each
-// read the same totals and each claim the maximum. Set VITEST_MAX_FORKS per
-// runner where that is the case.
-const maxForks = Number(process.env.VITEST_MAX_FORKS) || Math.max(1, Math.min(6, cpuForks, memForks))
+// The fork pool is bounded by CPU, by memory and by the machine budget, and
+// scripts/forkBudget.mjs holds that computation, its measurements and the .env
+// lookup so a test can state a machine exactly. The geometry robustness fuzz
+// (testing/robustnessFuzz) forks its own watchdog children on top of the pool:
+// each child loads its own OCC kernel, so the `just fuzz-geometry` recipe pins
+// VITEST_MAX_FORKS=1 and sizes the child pool instead, letting the two suites
+// run in sequence rather than two extra kernels deep.
+const forks = maxForks({
+  env: process.env,
+  cpus: os.availableParallelism(),
+  totalMem: os.totalmem(),
+  dotenv: loadDotenv(__dirname),
+})
 
 // Node 25 turned Web Storage on by default. Without --localstorage-file its
 // global `localStorage` is undefined, and that own global shadows the one the
@@ -101,7 +71,7 @@ export default defineConfig({
     // kernel down with its module registry. Running with `isolate: false` lets
     // those heaps accumulate per worker without limit until the host OOMs, so
     // the flag is not an option here however tempting the saved WASM compiles.
-    poolOptions: { forks: { maxForks, execArgv } },
+    poolOptions: { forks: { maxForks: forks, execArgv } },
     // Isolation also means every file re-imports its whole graph in a fresh
     // process. mathjs is ~1,260 ESM modules that evalExpr (and through it
     // docSchema, so nearly every file) loads at module scope: ~0.7 s per file

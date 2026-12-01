@@ -90,6 +90,30 @@ just action-matrix           # the matrix alone
 just fuzz-sketch 0 300       # harvest a sketch range (writes fixtures)
 ```
 
+## Machine budget
+
+One optional, gitignored `.env` at the repo root sets how many cores one gate
+run may use on that machine:
+
+```bash
+OVERSOLVED_CPUS=4
+```
+
+`just` loads it itself (`set dotenv-load`, so a worktree finds the main tree's
+file by walking up) and `frontend/scripts/forkBudget.mjs` walks up to it for a
+direct `npx vitest` call, so both read the same file. It is a per-run budget,
+not the machine total: an orchestrator that runs N implementers at once picks N
+so that N x `OVERSOLVED_CPUS` stays within the machine's cores.
+
+Precedence, most specific first: a tool's own variable (`VITEST_MAX_FORKS`,
+`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`, `ROBUSTNESS_FUZZ_WORKERS`), then
+`OVERSOLVED_CPUS` from the environment, then from `.env`, then the gate's own
+default. A recipe's width argument asks for a width; the budget lowers it when
+it is smaller, so the budget is a ceiling and never raises a width. Unset means
+today's defaults, and a value that is not a positive integer is ignored with one
+warning line, never a failed gate. The file is gitignored (`*.env`) and is never
+committed.
+
 ## OCCT build repo
 OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
 release (`frontend/occ.pin.json`). Its one checkout is `external/oversolved-occt`

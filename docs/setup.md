@@ -49,6 +49,27 @@ cd frontend && npm install
 The package declares no runtime dependencies. Everything Python needs lives in
 the `[dev]` extra, so `pip install -e .` on its own installs nothing.
 
+## Machine budget
+
+One optional, gitignored `.env` at the repo root tells every gate how many cores
+one run may use on this machine:
+
+```bash
+OVERSOLVED_CPUS=4
+```
+
+`just` loads the file itself, and a direct `npx vitest` run finds it by walking
+up to the repo root, so both agree. The value is a per-run budget, not the
+machine total: when several gate runs share one machine, each gets its own (for
+example `OVERSOLVED_CPUS=4` with two runs at a time on eight cores). Every gate
+derives its own limits from it (the vitest fork pool, cargo's build jobs and
+Rust test threads, the fuzz shard and worker counts), and the budget only ever
+lowers a width. A variable already in the environment wins over the file, and so
+does a tool's own knob, e.g. `VITEST_MAX_FORKS=2 npx vitest run`. Without the
+file every gate keeps its built-in defaults, and a value that is not a positive
+integer is ignored with one warning. Never commit the file; `*.env` is
+gitignored.
+
 ## Running
 
 ```bash
