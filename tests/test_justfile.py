@@ -125,6 +125,68 @@ def test_fuzz_recipe_is_the_full_main_gate_suite() -> None:
         assert command in text, f"`just fuzz` no longer runs `{command}`"
 
 
+DURATION = re.compile(
+    r"\b\d+\s*(?:minutes?|min|hours?|seconds?|s)\b|\b(?:an|half an) hour\b",
+    re.IGNORECASE,
+)
+
+
+def test_justfile_states_no_durations() -> None:
+    """Durations drift: the fuzz block claimed "roughly an hour" for a run that
+    takes minutes.
+
+    AGENTS.md (Fuzz Suite) owns the figure and the CI wiring; the justfile
+    points there instead of keeping a copy nothing checks. A timeout is not a
+    run time, so a line that also names the kill or the timeout keeps its
+    number.
+    """
+    offenders = []
+    for line in (ROOT / "justfile").read_text().splitlines():
+        if not line.lstrip().startswith("#") or DURATION.search(line) is None:
+            continue
+        if "kill" in line or "timeout" in line:
+            continue
+        offenders.append(line.strip())
+    assert not offenders, (
+        "durations live in AGENTS.md (Fuzz Suite); the justfile points there:\n"
+        + "\n".join(offenders)
+    )
+
+
+# The header index groups recipes by area; `just --list` is one flat alphabetical
+# list. Words below are the group headings and the prose around them, the rest
+# of a row is expected to name a recipe.
+INDEX_ROW = re.compile(r"^#\s{3,}")
+INDEX_PROSE = {
+    "everyday", "gates", "assets", "setup", "cleanup",
+    "the", "full", "main-gate", "suite", "repo", "recipes",
+}
+
+
+def test_header_index_names_real_recipes() -> None:
+    """A renamed recipe must fail here, not linger as a stale index entry.
+
+    The header index is the only grouped view of the recipes (`just --list`
+    cannot show the areas), so it stays; this pins it to the real names.
+    """
+    lines = (ROOT / "justfile").read_text().splitlines()
+    rows: list[str] = []
+    for line in lines:
+        if INDEX_ROW.match(line):
+            rows.append(line)
+        elif rows:
+            break
+    assert rows, "the justfile header no longer has the grouped recipe index"
+    words = {word for row in rows for word in re.findall(r"[a-z][a-z0-9-]*", row)}
+    recipes = recipe_docs().keys()
+    assert len(words & recipes) >= 12, "the header index names almost no recipes"
+    stale = sorted(word for word in words - recipes if word not in INDEX_PROSE)
+    assert not stale, (
+        "the header index names recipes that do not exist (a rename left it "
+        "stale, or the prose word belongs in INDEX_PROSE): " + ", ".join(stale)
+    )
+
+
 def test_occt_recipes_drive_the_one_gitignored_checkout() -> None:
     """The OCCT build repo has one home: external/oversolved-occt in the main tree.
 
