@@ -192,14 +192,37 @@ function faceIndexOfQuery(part: PartResult | undefined, query: string): number {
   return queries.findIndex((candidate) => candidate === query || candidate === bare)
 }
 
+/** The UUID a candidate index names. Candidate indices are the render arrays'
+ *  order (the tessellation's face sort and the edge sort), while the sheet
+ *  role tables are keyed by the solid's canonical UUIDs; the render results
+ *  carry their own UUID array for exactly this mapping. The canonical sheet
+ *  list is only a fallback for a result decoded before those arrays existed. */
+function candidateUuid(candidate: Candidate, sheet: SheetResult): string | null {
+  // A vertex has no sheet role; without this it would read the face UUID list
+  // at a vertex index and can accidentally match a panel or bend role.
+  if (candidate.kind === 'vertex') return null
+  const direct = candidate.kind === 'edge'
+    ? candidate.part.edge_uuids?.[candidate.index]
+    : candidate.part.mesh?.face_uuids?.[candidate.index]
+  if (direct !== undefined) return direct
+  const uuids = candidate.kind === 'edge' ? sheet.edge_uuids : sheet.face_uuids
+  return uuids[candidate.index] ?? null
+}
+
+/** The UUID a face-array index names, in the same render order. */
+function faceUuidAt(sheet: SheetResult, part: PartResult | undefined, index: number): string | null {
+  if (index < 0) return null
+  const direct = part?.mesh?.face_uuids?.[index]
+  return direct !== undefined ? direct : (sheet.face_uuids[index] ?? null)
+}
+
 /** The sheet role row for one candidate, from its UUID in the tracked body's
  *  role tables. */
 function sheetRoleOf(
   candidate: Candidate,
   sheet: SheetResult,
 ): { role: string; panel: number | null; bend: number | null } | null {
-  const uuids = candidate.kind === 'edge' ? sheet.edge_uuids : sheet.face_uuids
-  const uuid = uuids[candidate.index] ?? null
+  const uuid = candidateUuid(candidate, sheet)
   if (uuid === null) return null
   if (candidate.kind === 'edge') {
     const row = sheet.roles.edge_roles.find((entry) => entry.edge === uuid)
@@ -215,7 +238,7 @@ function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | unde
   if (value === 'fixed') return sheet.model.fixed_panel
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
-  const uuid = sheet.face_uuids[at] ?? null
+  const uuid = faceUuidAt(sheet, part, at)
   if (uuid === null) return null
   const index = sheet.model.panels.findIndex((panel) => panel.a_faces.includes(uuid))
   return index < 0 ? null : index
@@ -226,7 +249,7 @@ function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | unde
 function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
-  const uuid = sheet.face_uuids[at] ?? null
+  const uuid = faceUuidAt(sheet, part, at)
   if (uuid === null) return null
   const index = sheet.model.bends.findIndex(
     (bend) => bend.inner_faces.includes(uuid) || bend.outer_faces.includes(uuid),

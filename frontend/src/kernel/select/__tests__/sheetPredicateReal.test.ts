@@ -57,6 +57,19 @@ function run(selector: unknown, built: Built) {
   return selectByPredicate(validateSelector(selector), built.parts, built.sheets)
 }
 
+/** The role row a returned item really names, read through the render-order
+ *  UUIDs rather than the sheet's canonical lists. */
+function roleOf(built: Built, item: { kind: string; index: number }) {
+  const part = built.parts.body_ex1 as unknown as {
+    edge_uuids?: (string | null)[]
+    mesh?: { face_uuids?: (string | null)[] }
+  }
+  const uuid = item.kind === 'edge'
+    ? part.edge_uuids?.[item.index] ?? null
+    : part.mesh?.face_uuids?.[item.index] ?? null
+  return built.sheets.body_ex1.roles.edge_roles.find((entry) => entry.edge === uuid)
+}
+
 describe.skipIf(!ready)('the select sheet predicate', () => {
   it('returns the fixed panel outline edges only', () => {
     const { built } = buildU()
@@ -67,13 +80,27 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
     }, built)
     expect(result.queries.length).toBeGreaterThan(0)
     const fixed = built.sheets.body_ex1.model.fixed_panel
+    // The renderer's own order is what a candidate index names: the mesh/edge
+    // arrays carry the render-order UUIDs, and the sheet role tables are keyed
+    // by UUID. Reading the canonical sheet list by a render index would pair an
+    // edge with a different edge's role.
+    const runtime = built.parts.body_ex1 as unknown as { edge_uuids?: (string | null)[] }
     // Every returned edge is a real outline_a row of that panel.
     for (const item of result.items) {
-      const uuid = built.sheets.body_ex1.edge_uuids[item.index]
+      const uuid = runtime.edge_uuids?.[item.index] ?? null
       const row = built.sheets.body_ex1.roles.edge_roles.find((entry) => entry.edge === uuid)
       expect(row?.role).toBe('outline_a')
       expect(row?.panel).toBe(fixed)
     }
+  }, 240_000)
+
+  it('accepts the fixed panel by a face query as well as by name', () => {
+    const { built } = buildU()
+    const skin = run({ kind: 'face', where: { sheet: { role: 'a_skin', panel: 'fixed' } } }, built)
+    expect(skin.queries.length).toBeGreaterThan(0)
+    const byName = run({ kind: 'edge', where: { sheet: { role: 'outline_a', panel: 'fixed' } } }, built)
+    const byQuery = run({ kind: 'edge', where: { sheet: { role: 'outline_a', panel: skin.queries[0] } } }, built)
+    expect(byQuery.queries).toEqual(byName.queries)
   }, 240_000)
 
   it('returns the bend lines as tangent edges', () => {
@@ -81,6 +108,7 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
     expect(built.sheets.body_ex1.model.bends).toHaveLength(1)
     const result = run({ kind: 'edge', where: { sheet: { role: 'tangent' } } }, built)
     expect(result.queries.length).toBeGreaterThan(0)
+    for (const item of result.items) expect(roleOf(built, item)?.role).toBe('tangent')
   }, 240_000)
 
   it('composes an and with a geometry clause', () => {
@@ -118,6 +146,13 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
     expect(built.sheets.body_ex1.flat.holes.length).toBeGreaterThan(0)
     const result = run({ kind: 'edge', where: { sheet: { role: 'hole_a' } } }, built)
     expect(result.queries.length).toBeGreaterThan(0)
+    for (const item of result.items) expect(roleOf(built, item)?.role).toBe('hole_a')
+  }, 240_000)
+
+  it('matches no vertex under a sheet role', () => {
+    const { built } = buildU()
+    expect(() => run({ kind: 'vertex', where: { sheet: { role: 'a_skin' } } }, built))
+      .toThrow(/matched no vertices/)
   }, 240_000)
 
   it('refuses an unknown role by name', () => {

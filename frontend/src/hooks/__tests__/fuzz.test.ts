@@ -146,9 +146,10 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // set_constraint_driven re-rolled it again: seed 6 now stops at 47, so the cap
 // seed was re-measured to 21, the first one that still reaches 50 with no drop.
 // trim_entity re-rolled it once more: seed 21 stops at 49, and seed 2 was then
-// the first to reach 50 with no drop. extend_entity re-rolled it again: seed 2
-// stops at 48, and seed 44 is now the first to reach 50 with no drop. Seed 15
-// is still the first to draw set_rollback, so that pin did not move.
+// the first to reach 50 with no drop. extend_entity and the sheet metal
+// mutations re-rolled it again, and seed 43 is now the first to reach 50 with
+// no drop. Seed 15 is still the first to draw set_rollback, so that pin did not
+// move.
 const CAP_SEED = 43
 const CAP_STEPS = 100
 

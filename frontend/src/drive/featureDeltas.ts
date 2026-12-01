@@ -96,7 +96,8 @@ export function isSolidProducingKind(kind: string): boolean {
   return !NON_SOLID_KINDS.has(kind)
 }
 
-function subtractBbox(after: number[] | null, before: number[] | null): number[] | null {  if (after === null) return null
+function subtractBbox(after: number[] | null, before: number[] | null): number[] | null {
+  if (after === null) return null
   const from = before ?? ZERO_BBOX
   return after.map((value, index) => value - from[index])
 }
@@ -144,14 +145,14 @@ function sheetSummary(
   partId: string | undefined,
 ): { body: string; sheet: NonNullable<FeatureMeasurePart['sheet']> } | null {
   const parts = measure.parts
-  if (parts === undefined) return null
-  if (partId !== undefined && parts[partId]?.sheet !== undefined) {
-    return { body: partId, sheet: parts[partId].sheet as NonNullable<FeatureMeasurePart['sheet']> }
-  }
-  const tracked = Object.entries(parts).filter(([, part]) => part.sheet !== undefined)
-  if (tracked.length !== 1) return null
-  const [body, part] = tracked[0]
-  return { body, sheet: part.sheet as NonNullable<FeatureMeasurePart['sheet']> }
+  // The row's own body is the only one it may claim: falling back to the sole
+  // tracked body would put a sheet delta on a feature that edited a different,
+  // untracked body.
+  if (parts === undefined || partId === undefined) return null
+  const part = parts[partId]
+  return part?.sheet === undefined
+    ? null
+    : { body: partId, sheet: part.sheet as NonNullable<FeatureMeasurePart['sheet']> }
 }
 
 function partFields(

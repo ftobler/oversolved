@@ -109,6 +109,16 @@ function res(response: AnyResponse, id: string): Record<string, unknown> {
   return (response as unknown as { result: Record<string, Record<string, unknown>> }).result[id] ?? {}
 }
 
+// Every `PartSolid` field the transaction's record copy restores (the
+// builderSnapshot list), minus the shape handle, which differs between two
+// independent builds and is compared by liveness instead.
+const RESTORED_FIELDS = [
+  'id', 'created_by', 'modified_by', 'sketch_id', 'brep_diff', 'profile_queries',
+  'split_from', 'face_uuids', 'edge_uuids', 'face_ancestry', 'edge_ancestry',
+  'face_cap_ancestry', 'face_owner', 'edge_owner', 'imported', 'import_color',
+  'precision', 'sheet',
+] as const
+
 /** The store and the live handle count a restored build must match a clean one
  *  on. The query build runs on its own harness, so the caller's table holds
  *  exactly the builds it compares. */
@@ -118,10 +128,9 @@ function assertRestored(h: SharedHarness, response: AnyResponse, cleanHarness: S
   expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
   for (const [id, record] of Object.entries(after)) {
     const cleanRecord = before[id]
-    expect(record.modified_by, `${id} modified_by`).toEqual(cleanRecord.modified_by)
-    expect(record.face_uuids, `${id} face_uuids`).toEqual(cleanRecord.face_uuids)
-    expect(record.edge_uuids, `${id} edge_uuids`).toEqual(cleanRecord.edge_uuids)
-    expect(record.sheet?.model, `${id} sheet`).toEqual(cleanRecord.sheet?.model)
+    for (const field of RESTORED_FIELDS) {
+      expect(record[field], `${id} ${field}`).toEqual(cleanRecord[field])
+    }
     if (record.shape !== null) expect(h.table.has(record.shape), `${id} stale shape`).toBe(true)
   }
   expect(h.table.liveCount()).toBe(cleanHarness.table.liveCount())
@@ -135,6 +144,60 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     const sheet = response.sheets?.body_ex1 as { model: { panels: unknown[] }; flat: { holes: unknown[] } }
     expect(sheet.model.panels).toHaveLength(1)
     expect(sheet.flat.holes.length).toBeGreaterThanOrEqual(1)
+  }, 240_000)
+
+  it('accepts a countersunk hole and carries its recognition note', () => {
+    const countersunk: Dict = {
+      ...HOLE,
+      hole: { ...(HOLE.hole as Dict), style: 'countersink', cb_diameter: 8, cs_angle: 90 },
+    }
+    const h = new SharedHarness(oc!)
+    const response = h.run(tracked([OUTSIDE, HOLE_SKETCH, countersunk])) as unknown as AnyResponse
+    const row = res(response, 'h1')
+    expect(row, JSON.stringify(row)).toMatchObject({ status: 'ok' })
+    expect(String(row.solver_note)).toContain('countersink')
+    // The tree mark reads the sheet's own copy of the same note.
+    expect(String(row.sheet_note)).toContain('countersink')
+    const sheet = response.sheets?.body_ex1 as { notes: { code: string }[] } | undefined
+    expect(sheet?.notes.some((note) => note.code === 'countersink')).toBe(true)
+  }, 240_000)
+
+  it('refuses a cut that breaks the sheet into two bodies', () => {
+    // A slot across the whole width: the cut leaves two disconnected halves,
+    // which the leaf re-seats as a sibling body before the transaction can
+    // recognize either one.
+    const SLOT_SKETCH: Dict = {
+      id: 'sks', kind: 'sketch', label: 'Slot', plane: '@plc',
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [25, -10, 30, -10], r: [30, -10, 30, 50],
+        t: [30, 50, 25, 50], l: [25, 50, 25, -10],
+      },
+      constraints: [
+        { id: 'q1', kind: 'fixed', target: { entity: 'b' } },
+        { id: 'q2', kind: 'coincident', a: { entity: 'b', point: 'end' }, b: { entity: 'r', point: 'start' } },
+        { id: 'q3', kind: 'coincident', a: { entity: 'r', point: 'end' }, b: { entity: 't', point: 'start' } },
+        { id: 'q4', kind: 'coincident', a: { entity: 't', point: 'end' }, b: { entity: 'l', point: 'start' } },
+        { id: 'q5', kind: 'coincident', a: { entity: 'l', point: 'end' }, b: { entity: 'b', point: 'start' } },
+      ],
+    }
+    const SLOT: Dict = {
+      id: 'cut2', kind: 'extrude', label: 'Slot',
+      extrude: { sketch: '@sks', distance: 25, direction: 'normal', operation: 'cut' },
+    }
+    const h = new SharedHarness(oc!)
+    const response = h.run(tracked([OUTSIDE, SLOT_SKETCH, SLOT])) as unknown as AnyResponse
+    const row = res(response, 'cut2')
+    expect(row.status).toBe('exception')
+    expect(String(row.exception)).toContain('splits the sheet into 2 bodies')
+    // The sibling the leaf minted before the refusal is rolled back with it.
+    const clean = new SharedHarness(oc!)
+    const cleanResponse = clean.run(tracked()) as unknown as AnyResponse
+    assertRestored(h, response, clean, cleanResponse)
+    expect(response.sheets?.body_ex1).toBeDefined()
   }, 240_000)
 
   it('accepts a hole and refuses an add before any geometry read', () => {

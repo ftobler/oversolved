@@ -125,7 +125,21 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
     for (const id of Object.keys(store)) {
       if (!(id in before)) delete store[id]
     }
-    for (const [id, record] of Object.entries(before)) store[id] = record
+    // A leaf that re-seated a body released the producing feature's claim on the
+    // superseded handle. Restore that claim when the leaf dropped it, or the
+    // restored record points at a handle only the transaction keeps alive, and
+    // releasing the transaction's claim would finalize it.
+    const owners = new Map(table.liveHandles().map((entry) => [entry.handle, new Set(entry.owners)]))
+    for (const [id, record] of Object.entries(before)) {
+      store[id] = record
+      const shape = record.shape
+      if (shape === null) continue
+      const producer = record.modified_by[record.modified_by.length - 1] ?? record.created_by
+      const live = owners.get(shape)
+      if (live === undefined || live.has(producer)) continue
+      table.retain(shape, producer)
+      live.add(producer)
+    }
     table.releaseOwner(SHEET_TX_OWNER)
   }
 
@@ -141,7 +155,9 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
   // own feature ref names it, or that vanished, plus the start's target.
   const touched: { id: string; role: SheetRole }[] = []
   for (const [id, record] of Object.entries(before)) {
-    if (record.sheet === undefined) continue
+    // Only a tracked sheet is re-checked. An ended sheet (phase 5) is a finished
+    // body: a later feature may edit it without converting it back to tracked.
+    if (record.sheet?.status !== 'tracked') continue
     const now = store[id]
     const role = roles.get(id)
     if (now === undefined) {
@@ -175,9 +191,16 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       if (record.shape === null) continue
       const shape = table.get<OccShape>(record.shape)
       const solids = splitSolids(ctx.oc, ctx.scope, shape)
-      if (solids.length > 1) {
+      // A leaf that went through `resplitPart` has already broken the split
+      // result into sibling bodies, so the parent's own shape is one solid; the
+      // siblings are the new store records this feature minted from it.
+      const siblings = Object.keys(store).filter(
+        (sid) => !(sid in before) && store[sid].split_from?.body === id,
+      )
+      const pieceCount = solids.length + siblings.length
+      if (pieceCount > 1) {
         throw new Error(
-          `this feature splits the sheet into ${solids.length} bodies; a tracked body cannot be split`,
+          `this feature splits the sheet into ${pieceCount} bodies; a tracked body cannot be split`,
         )
       }
       const seed = nextSeed(record, result)
@@ -208,10 +231,15 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
   }
 
   if (notes.length > 0) {
+    const text = notes.join('; ')
     const existing = typeof result.solver_note === 'string' && result.solver_note !== ''
       ? [result.solver_note]
       : []
     result.solver_note = [...existing, ...notes].join('; ')
+    // The tree row reads its own field: a sheet note is a valid build with a
+    // named workaround, so it gets the yellow mark while remaining informational
+    // in the drive reply (which reads `solver_note`).
+    result.sheet_note = text
   }
   table.releaseOwner(SHEET_TX_OWNER)
   return result as R

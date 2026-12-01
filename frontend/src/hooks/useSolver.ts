@@ -137,6 +137,7 @@ export function useSolver(
       exception?: string
       solver_warning?: string
       solver_note?: string
+      sheet_note?: string
       mesh_warning?: string
       unresolved_edges?: string[]
       failed_edges?: string[]
@@ -294,6 +295,9 @@ export function useSolver(
           // it, because it is not a failure and `StatusLevel` has no
           // informational level yet.
           ...(feature.solver_note !== undefined && { solver_note: feature.solver_note }),
+          // A sheet recognition note marks the tree yellow: the build is valid,
+          // but the sheet took a named workaround the author must see.
+          ...(feature.sheet_note !== undefined && { sheet_note: feature.sheet_note }),
           ...(feature.mesh_warning !== undefined && { mesh_warning: feature.mesh_warning }),
           ...(feature.unresolved_edges !== undefined && { unresolved_edges: feature.unresolved_edges }),
           ...(feature.failed_edges !== undefined && { failed_edges: feature.failed_edges }),

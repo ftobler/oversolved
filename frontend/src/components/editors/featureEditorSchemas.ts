@@ -1154,7 +1154,8 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {  extrude: EXTRUDE_SCHEMA,
+export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
+  extrude: EXTRUDE_SCHEMA,
   revolve: REVOLVE_SCHEMA,
   sweep: SWEEP_SCHEMA,
   wrap: WRAP_SCHEMA,

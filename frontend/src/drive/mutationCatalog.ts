@@ -2433,7 +2433,8 @@ export const MUTATION_CATALOG = {
       + 'yet and asking for a build finds a clean prefix.',
     fields: { featureId: str(), view: str('folded | flat') },
   },
-  add_variable: {    summary: 'Add a variable feature, optionally with its expression in the same call.',
+  add_variable: {
+    summary: 'Add a variable feature, optionally with its expression in the same call.',
     note:
       'A variable must precede every feature that names it: an expression naming a variable defined later is refused with ' +
       '"<field>: variable \'<name>\' is defined after this feature (at index N); move it up with reorder_features". ' +

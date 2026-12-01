@@ -1189,7 +1189,6 @@ cuts it. Delete the body (or cut all of it away) to end tracking with it. The
 `measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
 predicate names its panels, bends and outline edges by role.
 
-
 ## Constraints
 
 Constraint operands are query strings: a local ref (`$line1`, or `$line1start`

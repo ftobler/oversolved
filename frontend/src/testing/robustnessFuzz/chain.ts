@@ -715,12 +715,22 @@ interface StepOutcome {
   violation?: string
 }
 
+// The record fields the transaction's copy restores. `shape` is a handle number
+// and stays stable across a rollback; a new handle would be a leak, not a
+// restore.
+const FINGERPRINT_FIELDS = [
+  'created_by', 'modified_by', 'shape', 'sketch_id', 'brep_diff', 'profile_queries',
+  'split_from', 'face_uuids', 'edge_uuids', 'face_ancestry', 'edge_ancestry',
+  'face_cap_ancestry', 'face_owner', 'edge_owner', 'imported', 'import_color',
+  'precision', 'sheet',
+] as const
+
 /** Store fingerprint across a refusal, so the tail can prove the transaction
  *  put every record back (the sheet is plain data and part of the compare). */
 function storeFingerprint(store: Record<string, PartSolid>): string {
   return JSON.stringify(Object.keys(store).sort().map((id) => {
     const part = store[id]
-    return [id, part.modified_by, part.face_uuids ?? null, part.edge_uuids ?? null, part.sheet?.model ?? null]
+    return [id, ...FINGERPRINT_FIELDS.map((field) => part[field])]
   }))
 }
 
@@ -784,7 +794,8 @@ function applySheetStep(
 }
 
 /** One step against the live store. Throws on any feature refusal. */
-function applyStep(  oc: OccModule,
+function applyStep(
+  oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
   partStore: Record<string, PartSolid>,

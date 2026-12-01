@@ -11,7 +11,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setOccLoader } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
-import { runHeadless, measureHeadless, seedBuiltins } from '../headlessOps'
+import { runHeadless, measureHeadless, selectHeadless, seedBuiltins } from '../headlessOps'
 import { createDriveJournal } from '../journal'
 import { MUTATION_EXAMPLES } from '../mutationExamples'
 
@@ -59,5 +59,22 @@ describe.skipIf(!installed)('the sheet metal example script', () => {
     expect(startRow!.sheet).toBeDefined()
     expect(startRow!.sheet!.bends).toBe(0)
     expect(startRow!.sheet!.area).toBeGreaterThan(0)
+    // A checked edit the transaction recognized carries the same delta.
+    const cutRow = result.featureDeltas?.find((entry) => entry.id === 'ex2')
+    expect(cutRow, JSON.stringify(result.featureDeltas)).toBeDefined()
+    expect(cutRow!.sheet).toBeDefined()
+    expect(cutRow!.sheet!.area).toBeGreaterThan(0)
+
+    // `measure flat` on a tracked body answers the tracked model (its own K)
+    // rather than a fresh recognition with the caller's default.
+    const skin = await selectHeadless(
+      result.doc!, { kind: 'face', where: { sheet: { role: 'a_skin' } } }, { docId: 'sheet-script-flat' },
+    )
+    expect(skin?.queries.length).toBeGreaterThan(0)
+    const tracked = await measureHeadless(result.doc!, {
+      docId: 'sheet-script-flat', flat: { face: skin!.queries[0] },
+    })
+    expect(tracked?.flat?.ok, JSON.stringify(tracked?.flat)).toBe(true)
+    if (tracked?.flat?.ok) expect(tracked.flat.k).toBeCloseTo(0.44, 9)
   }, 240_000)
 })

@@ -114,7 +114,8 @@ export function sheetMeasureRows(sheets: Record<string, SheetResult>): SheetMeas
 
 /** The previous model's id map, keyed by face UUID, so ids are inherited by
  *  construction (K5) across recognitions rather than by geometry. */
-export function previousIdMap(model: SheetModelByUuid): SheetSeed['previous'] {  return {
+export function previousIdMap(model: SheetModelByUuid): SheetSeed['previous'] {
+  return {
     panels: model.panels
       .filter((panel) => panel.id !== null)
       .map((panel) => ({

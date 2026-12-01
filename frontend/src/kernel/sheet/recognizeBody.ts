@@ -81,6 +81,10 @@ export function recognizeBody(
           expected: null,
           hints: [],
         },
+        // The index in the refusal is canonical; carry the matching lists so
+        // the MCP can turn it into a query string.
+        face_uuids: body.solid.face_uuids ?? [],
+        edge_uuids: body.solid.edge_uuids ?? [],
       }
     }
     throw e
@@ -92,7 +96,9 @@ export function mapReply(
   faceUuids: (string | null)[],
   edgeUuids: (string | null)[],
 ): SheetBodyResult {
-  if (!reply.ok) return { ok: false, refusal: reply.refusal }
+  if (!reply.ok) {
+    return { ok: false, refusal: reply.refusal, face_uuids: faceUuids, edge_uuids: edgeUuids }
+  }
   const map = (i: number): string | null => uuidOf(faceUuids, i)
   const edge = (i: number | null): string | null => (i === null ? null : uuidOf(edgeUuids, i))
   const mapCurve = (c: WireFlatCurve): FlatCurve => {

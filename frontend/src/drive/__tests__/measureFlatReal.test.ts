@@ -16,6 +16,7 @@ import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { setSheetRecognizeBytes, setSheetCodesBytes } from '@/kernel/sheet/sheetCore'
 import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
 import { measureHeadless, selectHeadless, seedBuiltins } from '@/drive/headlessOps'
+import { stripPartDoc } from '@/kernel/sheet/__fixtures__/partDocs'
 import type { PartDoc } from '@/types/cad'
 
 const oc = occInstalled()
@@ -108,6 +109,33 @@ describe.skipIf(!ready)('measure flat over a real document', () => {
       expect(known.has(line.source!)).toBe(true)
     }
     expect(flat.holes).toEqual([])
+  }, 240_000)
+
+  it('names an L panel and its bend by a query, not by a canonical index', async () => {
+    // Canonical indices and the renderer's face/edge order differ on an L. The
+    // reply pairs each panel and bend with a query that must resolve to the
+    // role row of that same element.
+    const doc = stripPartDoc([[0, 0], [49, 0], [49, 29]], [0, 3, 0], 2, 40)
+    const faces = await selectHeadless(doc, { kind: 'face' }, { docId: 'flat-l-select' })
+    expect(faces?.items.length).toBeGreaterThan(0)
+    // The largest flat face is a leg's skin; an end cap is the L-shaped
+    // cross-section and is smaller.
+    const largest = [...faces!.items]
+      .filter((item) => item.kind === 'face')
+      .sort((a, b) => ((a.geometry as { area?: number }).area ?? 0) - ((b.geometry as { area?: number }).area ?? 0))
+      .pop()!
+    const measured = await measureHeadless(doc, {
+      docId: 'flat-l', flat: { face: largest.query },
+    })
+    const flat = measured!.flat!
+    if (!flat.ok) throw new Error(flat.refusal.text)
+    expect(flat.panels).toHaveLength(2)
+    expect(flat.bend_table).toHaveLength(1)
+    const roleOf = (query: string) => flat.roles.face_roles.find((row) => row.face === query)
+    for (const panel of flat.panels) expect(roleOf(panel)?.role).toBe('a_skin')
+    const bend = roleOf(flat.bend_table[0].bend)
+    expect(bend?.role).toBe('a_skin')
+    expect(bend?.bend).not.toBeNull()
   }, 240_000)
 
   it('a disagreeing entered thickness refuses with the face named and no UUID', async () => {
