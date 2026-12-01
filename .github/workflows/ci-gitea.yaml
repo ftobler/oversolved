@@ -120,7 +120,7 @@ jobs:
       # pkg-node builds. Without
       # both, the whole B-rep layer silently passes as skipped. Install the OCC
       # release
-      # and build BOTH crates here so `vitest run` actually exercises them
+      # and build every wasm crate here so `vitest run` actually exercises them
       # (matches the local `just wasm` + `just frontend` flow): sketch-solver
       # backs the sketch/topology tests, mate-solver backs solveAssemblyReal.
       # fullDocRegression.test.ts (the frozen full-document replay) and the
@@ -135,10 +135,11 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
-      - name: Build WASM solvers (nodejs for vitest)
+      - name: Build WASM packages (nodejs for vitest)
         run: |
           wasm-pack build --target nodejs --out-dir pkg-node --release -- --features fuzz
           cd ../mate-solver && wasm-pack build --target nodejs --out-dir pkg-node --release
+          cd ../doc-wasm && wasm-pack build --target nodejs --out-dir pkg-node --release
         working-directory: sketch-solver
 
       # The notice bundles are generated artifacts, and serving the app
@@ -207,7 +208,7 @@ jobs:
         with:
           tool: wasm-pack
 
-      - name: "Test (workspace: solver-core + sketch-solver + mate-solver)"
+      - name: "Test (workspace: solvers and document core)"
         run: just rust-test
 
       - name: Format check
@@ -216,12 +217,15 @@ jobs:
       - name: Lint (clippy + comment lint)
         run: just rust-lint
 
-      - name: Build WASM (web + nodejs, both solver crates)
+      - name: Build WASM (web + nodejs, every wasm crate)
         run: |
           cd sketch-solver
           wasm-pack build --target web --out-dir pkg --release
           wasm-pack build --target nodejs --out-dir pkg-node --release
           cd ../mate-solver
+          wasm-pack build --target web --out-dir pkg --release
+          wasm-pack build --target nodejs --out-dir pkg-node --release
+          cd ../doc-wasm
           wasm-pack build --target web --out-dir pkg --release
           wasm-pack build --target nodejs --out-dir pkg-node --release
 
@@ -272,10 +276,11 @@ jobs:
       # sketch-solver's nodejs build carries `--features fuzz` for the
       # sketchRepros oracle export (`just wasm` matches); the web build stays
       # feature-free.
-      - name: Build WASM solvers (nodejs for vitest)
+      - name: Build WASM packages (nodejs for vitest)
         run: |
           wasm-pack build --target nodejs --out-dir pkg-node --release -- --features fuzz
           cd ../mate-solver && wasm-pack build --target nodejs --out-dir pkg-node --release
+          cd ../doc-wasm && wasm-pack build --target nodejs --out-dir pkg-node --release
         working-directory: sketch-solver
 
       - name: Install OCC (the pinned oversolved-occt release, not a package.json dep)

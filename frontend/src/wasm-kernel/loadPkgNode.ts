@@ -3,11 +3,11 @@
  * headless (Node/vitest) use. That target loads its wasm synchronously via
  * `fs.readFileSync`, so no async init is needed.
  *
- * There are two packages, one per solver crate (see `solverWasm.ts` for why
- * they are split), so the caller names which one it wants. Both are gitignored
- * build artifacts: run `just wasm` first. When the package is absent this
- * returns null so the gated kernel tests skip instead of breaking `just frontend` on
- * a fresh checkout.
+ * There are three packages, one per wasm crate (see `solverWasm.ts` for why the
+ * solvers are split and `docWasm.ts` for the document one), so the caller names
+ * which one it wants. All are gitignored build artifacts: run `just wasm`
+ * first. When the package is absent this returns null so the gated kernel tests
+ * skip instead of breaking `just frontend` on a fresh checkout.
  */
 
 import { createRequire } from 'node:module'
@@ -19,8 +19,9 @@ import type { SketchPkgNodeModule } from './wasmTypes'
 /** The wasm-pack packages, by crate directory and JS entry stem. */
 export const PKG_SKETCH = { dir: 'sketch-solver', stem: 'sketch_solver' } as const
 export const PKG_MATE = { dir: 'mate-solver', stem: 'mate_solver' } as const
+export const PKG_DOC = { dir: 'doc-wasm', stem: 'doc_wasm' } as const
 
-export type PkgNodeTarget = typeof PKG_SKETCH | typeof PKG_MATE
+export type PkgNodeTarget = typeof PKG_SKETCH | typeof PKG_MATE | typeof PKG_DOC
 
 function pkgNodePath(pkg: PkgNodeTarget): string {
   const here = path.dirname(fileURLToPath(import.meta.url))

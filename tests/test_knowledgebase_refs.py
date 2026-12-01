@@ -29,6 +29,8 @@ SOURCE_TREES = (
     "sketch-solver",
     "mate-solver",
     "solver-core",
+    "doc-core",
+    "doc-wasm",
     "oversolved",
     "tests",
 )

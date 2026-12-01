@@ -1,0 +1,496 @@
+//! Session behaviour tests, kept beside the module so `session.rs` stays under
+//! the project's file-size guideline.
+
+use super::*;
+use crate::document::{Diagnostic, Rung};
+use crate::hash::doc_hash_of;
+use crate::test_kind::{TestDoc, TestFeature, TestMutation};
+use serde::{Deserialize, Serialize};
+
+type TestSession = Session<TestDoc, TestMutation>;
+
+fn session() -> TestSession {
+    Session::new(TestDoc::new(), (), 7)
+}
+
+fn add(id: &str) -> TestMutation {
+    TestMutation::Add {
+        id: id.to_string(),
+        label: "feature".to_string(),
+    }
+}
+
+fn doc_with(id: &str) -> TestDoc {
+    let mut doc = TestDoc::new();
+    doc.features.push(TestFeature {
+        id: id.to_string(),
+        label: "feature".to_string(),
+        note: None,
+        value: 0,
+    });
+    doc
+}
+
+#[test]
+fn an_idempotent_no_op_records_nothing() {
+    let mut session = session();
+    let before = doc_hash_of(session.doc());
+    session.execute(&TestMutation::Noop).unwrap();
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    assert_eq!(session.version(), 0);
+    assert_eq!(doc_hash_of(session.doc()), before);
+}
+
+#[test]
+fn a_non_idempotent_equal_result_still_records() {
+    // The classification is a decision, not a diff: bump by zero changes no
+    // content but its kind is effectful, so the entry lands.
+    let mut session = session();
+    let before = doc_hash_of(session.doc());
+    session.execute(&TestMutation::Bump { by: 0 }).unwrap();
+    assert_eq!(session.undo_labels(), ["bump counter"]);
+    assert_eq!(session.version(), 1);
+    assert_eq!(doc_hash_of(session.doc()), before);
+}
+
+#[test]
+fn a_refusal_leaves_doc_version_and_stacks_untouched() {
+    let mut session = Session::new(doc_with("f1"), (), 7);
+    let before = doc_hash_of(session.doc());
+    let error = session.execute(&add("f1")).unwrap_err();
+    assert_eq!(error.code, RefusalCode::Refused);
+    assert_eq!(doc_hash_of(session.doc()), before);
+    assert_eq!(session.version(), 0);
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    assert_eq!(session.redo_labels(), Vec::<String>::new());
+}
+
+#[test]
+fn no_op_slice_mirror_of_doc_session_n01() {
+    // docSession.test.ts "N01: a same-value setter is a dead step".
+    let mut session = Session::new(doc_with("f1"), (), 7);
+    session
+        .execute(&TestMutation::Set {
+            id: "f1".to_string(),
+            value: 0,
+        })
+        .unwrap();
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    assert_eq!(session.version(), 0);
+}
+
+#[test]
+fn a_group_is_all_or_nothing() {
+    let mut session = session();
+    let before = doc_hash_of(session.doc());
+    let error = session.execute_group(&[add("a"), add("a")]).unwrap_err();
+    assert_eq!(error.code, RefusalCode::Refused);
+    assert_eq!(doc_hash_of(session.doc()), before);
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    assert_eq!(session.version(), 0);
+}
+
+#[test]
+fn a_group_is_one_entry() {
+    let mut session = session();
+    let before = doc_hash_of(session.doc());
+    session
+        .execute_group(&[
+            add("a"),
+            TestMutation::Set {
+                id: "a".to_string(),
+                value: 4,
+            },
+        ])
+        .unwrap();
+    assert_eq!(session.undo_labels(), ["add feature"]);
+    assert!(session.undo());
+    assert_eq!(doc_hash_of(session.doc()), before);
+}
+
+#[test]
+fn an_empty_group_is_an_ok_with_no_entry() {
+    let mut session = session();
+    let applied = session.execute_group(&[]).unwrap();
+    assert_eq!(applied, Applied::empty());
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+}
+
+#[test]
+fn a_preview_records_many_applies_as_one_labelled_entry() {
+    // docSession.test.ts preview path and undoEngine "a pending placement is
+    // cancelled by the in-session undo" share this transaction shape.
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let txn = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    session
+        .apply_preview(&TestMutation::Set {
+            id: "a".to_string(),
+            value: 3,
+        })
+        .unwrap();
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    session.commit(&txn, Some("drag view")).unwrap();
+    assert_eq!(session.undo_labels(), ["drag view"]);
+    assert!(session.transactions().is_empty());
+    assert!(session.undo());
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+}
+
+#[test]
+fn a_preview_cancel_restores_the_exact_hash() {
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let txn = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    session.cancel(&txn).unwrap();
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    assert!(session.transactions().is_empty());
+}
+
+#[test]
+fn undo_with_an_open_preview_cancels_it() {
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let _txn = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    assert!(session.undo());
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+    assert!(session.transactions().is_empty());
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+}
+
+#[test]
+fn a_refused_execute_leaves_an_open_preview_open() {
+    let mut session = Session::new(doc_with("f1"), (), 7);
+    let baseline = doc_hash_of(session.doc());
+    let txn = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    let before = doc_hash_of(session.doc());
+    let version = session.version();
+    let labels = session.undo_labels();
+
+    assert!(session.execute(&add("a")).is_err());
+
+    assert_eq!(doc_hash_of(session.doc()), before);
+    assert_eq!(session.version(), version);
+    assert_eq!(session.undo_labels(), labels);
+    assert_eq!(session.transactions().len(), 1);
+    session.cancel(&txn).unwrap();
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+}
+
+#[test]
+fn an_execute_with_an_open_preview_commits_it_first() {
+    let mut session = session();
+    let _txn = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    session
+        .execute(&TestMutation::Rename {
+            id: "a".to_string(),
+            label: "outline".to_string(),
+        })
+        .unwrap();
+    assert_eq!(session.undo_labels(), ["rename feature", "rename feature"]);
+    assert_eq!(session.doc().features[0].label, "outline");
+}
+
+#[test]
+fn an_in_session_undo_keeps_the_edit_transaction() {
+    // undoEngine.test.ts "an unsuppressed session keeps its transaction and
+    // floor across an undo".
+    let mut session = session();
+    let txn = session.begin(TransactionKind::Edit).unwrap();
+    session.execute(&add("a")).unwrap();
+    session.execute(&add("b")).unwrap();
+    assert!(session.undo());
+    assert_eq!(
+        session.transactions(),
+        vec![TransactionSummary {
+            id: txn,
+            kind: TransactionKind::Edit,
+        }]
+    );
+    assert_eq!(session.doc().features.len(), 1);
+    assert_eq!(session.doc().features[0].id, "a");
+}
+
+#[test]
+fn a_move_at_the_session_floor_is_a_dead_keystroke() {
+    // undoEngine.test.ts "undo stops at the session floor, leaving the
+    // pre-session entries alone".
+    let mut session = session();
+    session.execute(&TestMutation::Bump { by: 1 }).unwrap();
+    session.begin(TransactionKind::Edit).unwrap();
+    session.execute(&add("a")).unwrap();
+    assert!(session.undo());
+    let at_floor = doc_hash_of(session.doc());
+    let version = session.version();
+    let labels = session.undo_labels();
+    assert!(!session.undo());
+    assert_eq!(doc_hash_of(session.doc()), at_floor);
+    assert_eq!(session.version(), version);
+    assert_eq!(session.undo_labels(), labels);
+    assert_eq!(session.transactions().len(), 1);
+}
+
+#[test]
+fn cancel_after_an_in_session_undo_rewinds_to_the_baseline() {
+    // undoEngine.test.ts "a cancel after an in-session undo rewinds to the
+    // baseline and restores the snapshot".
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let pre_labels = session.undo_labels();
+    let txn = session.begin(TransactionKind::Edit).unwrap();
+    session.execute(&add("a")).unwrap();
+    assert!(session.undo());
+    session.cancel(&txn).unwrap();
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+    assert_eq!(session.undo_labels(), pre_labels);
+    assert_eq!(session.redo_labels(), Vec::<String>::new());
+    assert!(session.transactions().is_empty());
+}
+
+#[test]
+fn a_suppressed_edit_folds_into_one_entry_on_commit() {
+    // The edit-card form: field edits fold into one entry on OK.
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let txn = session
+        .begin_with(
+            TransactionKind::Edit,
+            BeginOptions {
+                suppressed: true,
+                baseline: None,
+            },
+        )
+        .unwrap();
+    session.execute(&add("a")).unwrap();
+    session
+        .execute(&TestMutation::Set {
+            id: "a".to_string(),
+            value: 2,
+        })
+        .unwrap();
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    session.commit(&txn, Some("edit card")).unwrap();
+    assert_eq!(session.undo_labels(), ["edit card"]);
+    assert!(session.undo());
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+}
+
+#[test]
+fn a_suppressed_edit_cancel_rewinds() {
+    let mut session = session();
+    let baseline = doc_hash_of(session.doc());
+    let txn = session
+        .begin_with(
+            TransactionKind::Edit,
+            BeginOptions {
+                suppressed: true,
+                baseline: None,
+            },
+        )
+        .unwrap();
+    session.execute(&add("a")).unwrap();
+    session.cancel(&txn).unwrap();
+    assert_eq!(doc_hash_of(session.doc()), baseline);
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+}
+
+#[test]
+fn transaction_refusals_use_the_session_codes() {
+    let mut session = session();
+    let _preview = session.begin(TransactionKind::Preview).unwrap();
+    assert_eq!(
+        session.begin(TransactionKind::Preview).unwrap_err().code,
+        RefusalCode::PreviewAlreadyOpen
+    );
+    // An edit begun over a preview resolves it first, so this succeeds.
+    let edit = session.begin(TransactionKind::Edit).unwrap();
+    assert_eq!(
+        session.begin(TransactionKind::Edit).unwrap_err().code,
+        RefusalCode::EditAlreadyOpen
+    );
+    assert_eq!(
+        session.begin(TransactionKind::Preview).unwrap_err().code,
+        RefusalCode::PreviewOverSession
+    );
+    session.cancel(&edit).unwrap();
+
+    assert_eq!(
+        session.commit("nope", None).unwrap_err().code,
+        RefusalCode::UnknownTransaction
+    );
+    assert_eq!(
+        session.cancel("nope").unwrap_err().code,
+        RefusalCode::UnknownTransaction
+    );
+    assert_eq!(
+        session.begin(TransactionKind::Placement).unwrap_err().code,
+        RefusalCode::Refused
+    );
+}
+
+#[test]
+fn begin_edit_resolves_an_open_preview_first() {
+    let mut session = session();
+    let preview = session.begin(TransactionKind::Preview).unwrap();
+    session.apply_preview(&add("a")).unwrap();
+    let edit = session.begin(TransactionKind::Edit).unwrap();
+    assert_eq!(session.undo_labels(), ["commit preview"]);
+    assert!(session.transactions().iter().any(|txn| txn.id == edit));
+    assert!(!session.transactions().iter().any(|txn| txn.id == preview));
+    session.cancel(&edit).unwrap();
+    assert_eq!(session.doc().features.len(), 1);
+}
+
+#[test]
+fn an_unchanged_suppressed_edit_survives_a_dead_undo() {
+    let mut session = session();
+    let txn = session
+        .begin_with(
+            TransactionKind::Edit,
+            BeginOptions {
+                suppressed: true,
+                baseline: None,
+            },
+        )
+        .unwrap();
+    assert!(!session.undo());
+    assert_eq!(session.transactions().len(), 1);
+    session.cancel(&txn).unwrap();
+    assert!(session.transactions().is_empty());
+}
+
+#[test]
+fn undo_commits_a_changed_suppressed_edit_before_moving() {
+    let mut session = session();
+    let _txn = session
+        .begin_with(
+            TransactionKind::Edit,
+            BeginOptions {
+                suppressed: true,
+                baseline: None,
+            },
+        )
+        .unwrap();
+    session.execute(&add("a")).unwrap();
+    assert!(session.undo());
+    assert!(session.transactions().is_empty());
+    assert_eq!(session.doc().features.len(), 0);
+    assert_eq!(session.redo_labels(), ["edit"]);
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct CtxDoc {
+    value: u32,
+}
+
+impl Document for CtxDoc {
+    const KIND: &'static str = "ctx-test";
+    const FORMAT: u32 = 1;
+    type Context = u32;
+
+    fn rungs() -> &'static [Rung] {
+        &[]
+    }
+
+    fn validate(&self, _ctx: &Self::Context) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReadContext;
+
+impl Mutation<CtxDoc> for ReadContext {
+    fn label(&self) -> String {
+        "read context".to_string()
+    }
+
+    fn idempotent(&self) -> bool {
+        true
+    }
+
+    fn apply(&self, doc: &mut CtxDoc, ctx: &u32, _ids: &mut IdSource) -> Result<Applied, Refusal> {
+        doc.value = *ctx;
+        Ok(Applied::empty())
+    }
+}
+
+#[test]
+fn a_reducer_sees_the_context_current_at_its_execute() {
+    let mut session = Session::<CtxDoc, ReadContext>::new(CtxDoc { value: 0 }, 1, 0);
+    session.set_context(7);
+    session.execute(&ReadContext).unwrap();
+    assert_eq!(session.doc().value, 7);
+    session.set_context(9);
+    session.execute(&ReadContext).unwrap();
+    assert_eq!(session.doc().value, 9);
+}
+
+#[test]
+fn reseed_restarts_the_id_sequence() {
+    let mut session = session();
+    session.reseed(42);
+    assert_eq!(session.id_index(), 0);
+    session.reseed(42);
+    assert_eq!(session.id_index(), 0);
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct MintDoc {
+    id: String,
+}
+
+impl Document for MintDoc {
+    const KIND: &'static str = "mint-test";
+    const FORMAT: u32 = 1;
+    type Context = ();
+
+    fn rungs() -> &'static [Rung] {
+        &[]
+    }
+
+    fn validate(&self, _ctx: &Self::Context) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Mint;
+
+impl Mutation<MintDoc> for Mint {
+    fn label(&self) -> String {
+        "mint id".to_string()
+    }
+
+    fn idempotent(&self) -> bool {
+        false
+    }
+
+    fn apply(&self, doc: &mut MintDoc, _ctx: &(), ids: &mut IdSource) -> Result<Applied, Refusal> {
+        doc.id = ids.mint(12);
+        Ok(Applied::created([doc.id.clone()]))
+    }
+}
+
+#[test]
+fn reseed_reproduces_a_drive_steps_ids() {
+    let doc_hash = "a".repeat(64);
+    let step = serde_json::json!({
+        "mutation": { "type": "add_rect" },
+        "continueOnError": true
+    });
+    let seed = crate::ids::step_seed_for(&doc_hash, &step);
+    let mut session = Session::<MintDoc, Mint>::new(MintDoc { id: String::new() }, (), 0);
+    session.reseed(seed);
+    session.execute(&Mint).unwrap();
+
+    let mut expected = IdSource::new(seed);
+    assert_eq!(session.doc().id, expected.mint(12));
+    assert_eq!(session.id_index(), expected.index());
+}

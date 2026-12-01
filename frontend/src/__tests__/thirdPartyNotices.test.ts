@@ -152,12 +152,24 @@ describe('third-party notices', () => {
 
     it('do not list the workspace\'s own crates as third-party', () => {
       const bundle = readNotices('cargo', 'LICENSES.txt')
-      for (const own of ['solver-core@', 'geom-core@', 'sketch-solver@', 'mate-solver@']) {
+      for (const own of [
+        'solver-core@', 'geom-core@', 'sheet-core@', 'sketch-solver@', 'mate-solver@',
+        'doc-core@', 'doc-wasm@',
+      ]) {
         expect(bundle, `${own} is Oversolved's own code`).not.toContain(`\n${own}`)
       }
     })
 
-    it.skipIf(!hasCargo)('are current with the solver dependency graph', () => {
+    // ts-rs and schemars are doc-core dev-dependencies: they generate types at
+    // build time and never enter a shipped binary.
+    it('do not list build-time-only generators', () => {
+      const bundle = readNotices('cargo', 'LICENSES.txt')
+      for (const crate of ['ts-rs@', 'schemars@']) {
+        expect(bundle, `${crate} never enters the wasm`).not.toContain(`\n${crate}`)
+      }
+    })
+
+    it.skipIf(!hasCargo)('are current with the wasm dependency graph', () => {
       expect(() => {
         execFileSync('node', ['scripts/generateRustNotices.mjs', '--check'], {
           cwd: frontendDir,

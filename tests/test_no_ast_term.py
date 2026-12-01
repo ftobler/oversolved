@@ -31,6 +31,8 @@ TREES = (
     "sketch-solver",
     "mate-solver",
     "solver-core",
+    "doc-core",
+    "doc-wasm",
 )
 FLAT_FILES = ("README.md", "code_guideline.md", "AGENTS.md")
 

@@ -8,7 +8,7 @@
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
-#   assets     wasm, icons
+#   assets     wasm, doc-types, icons
 #   setup      install (install-npm, install-wasm-pack, install-occ), worktree
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
@@ -291,16 +291,16 @@ rust:
     mkdir -p tmp
     { just rust-fmt && just rust-lint && just rust-test; } 2>&1 | tee tmp/just_rust.log
 
-# Test the Rust solver workspace (solver-core + geom-core + sketch-solver + mate-solver).
+# Test the Rust workspace (the solvers, the document engine and its wasm package).
 rust-test:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS RUST_TEST_THREADS && cargo test --workspace 2>&1 | tee tmp/cargo_test.log
 
-# Lint the Rust solver workspace (clippy incl. tests, deny warnings, comment lint).
+# Lint the Rust workspace (clippy incl. tests, deny warnings, comment lint).
 rust-lint:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && cargo clippy --workspace --tests -- -D warnings 2>&1 | tee tmp/cargo_clippy.log
-    .venv/bin/python lint.py solver-core geom-core sheet-core sketch-solver mate-solver --language rust 2>&1 | tee tmp/lint_rust.log
+    .venv/bin/python lint.py solver-core geom-core sheet-core sketch-solver mate-solver doc-core doc-wasm --language rust 2>&1 | tee tmp/lint_rust.log
 
 # Check Rust formatting without rewriting files; CI runs the same command.
 rust-fmt:
@@ -310,19 +310,20 @@ rust-fmt:
 
 # ─── assets ───
 
-# Build both Rust solvers to WASM (web target for frontend + nodejs target for
-# tests). Two crates, two binaries: the sketch/OCC worker and the anchor solver
-# worker each load only their own. `geom-core` has no package of its own: it is
-# an rlib compiled into the sketch binary (the only Worker that needs 2D
-# geometry), so the anchor solver never pays for it and no extra download is
-# added.
+# Build the Rust packages to WASM (web target for frontend + nodejs target for
+# tests). Three crates, three binaries: the sketch/OCC worker and the anchor
+# solver worker each load only their own, and the document package is loaded on
+# the main thread by the drawing editor. `geom-core` and `sheet-core` have no
+# package of their own: they are rlibs compiled into the sketch binary (the only
+# Worker that needs that code), so the anchor solver never pays for them and no
+# extra download is added.
 
 # The sketch-solver nodejs target carries `--features fuzz`: sketchReprosReal.test.ts
 # drives the fuzz-gated oracle export and must not skip in a provisioned tree.
-# The web target and the other three builds stay feature-free (the production
+# The web target and the other five builds stay feature-free (the production
 # WASM binary never pays for the oracle).
 
-# Build both Rust solvers to WASM and copy them into the frontend.
+# Build every Rust package to WASM and copy them into the frontend.
 wasm:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && { \
@@ -330,8 +331,18 @@ wasm:
         (cd sketch-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release -- --features fuzz) && \
         (cd mate-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
         (cd mate-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
+        (cd doc-wasm && {{wasm_pack}} build --target web --out-dir pkg --release) && \
+        (cd doc-wasm && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
         (cd frontend && node scripts/copyWasm.mjs); \
     } 2>&1 | tee tmp/wasm.log
+
+# Step 2 has only the cfg(test) test kind; the drawing kind points the same
+# recipe at frontend/src/types/generated via TS_RS_EXPORT_DIR.
+
+# Regenerate the generated document types and JSON Schema.
+doc-types:
+    mkdir -p tmp
+    . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core --lib types::tests::generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
 
 # Regenerate the icon set from oversolved/icons.py.
 icons:
@@ -416,7 +427,7 @@ worktree topic:
         fi
         ln -sfn "$root/$dep" "$wt/$dep"
     done
-    for out in sketch-solver/pkg sketch-solver/pkg-node mate-solver/pkg mate-solver/pkg-node frontend/public/wasm; do
+    for out in sketch-solver/pkg sketch-solver/pkg-node mate-solver/pkg mate-solver/pkg-node doc-wasm/pkg doc-wasm/pkg-node frontend/public/wasm; do
         if [ ! -d "$root/$out" ]; then
             echo "missing $root/$out: run \`just wasm\` in the main tree first" >&2
             exit 1
@@ -494,6 +505,7 @@ clean:
     rm -rf *.egg-info dist build
     rm -rf sketch-solver/pkg sketch-solver/pkg-node
     rm -rf mate-solver/pkg mate-solver/pkg-node
+    rm -rf doc-wasm/pkg doc-wasm/pkg-node
     rm -rf frontend/dist frontend/public/wasm
 
 # deepclean also removes the downloaded and shared inputs. Deleting the main

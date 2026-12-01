@@ -1,6 +1,6 @@
-# Rust workspace for the CAD solver kernels.
+# Rust workspace for the CAD solvers and the document core.
 #
-# Five crates, two WASM binaries. `solver-core` holds what both solvers
+# Seven crates, three WASM binaries. `solver-core` holds what both solvers
 # genuinely share (the Levenberg-Marquardt driver, the sparse row type, the
 # little-endian byte cursor); `geom-core` holds the pure 2D geometry (curves,
 # profiles, fits) that never touches OCC and compiles INTO the sketch-solver
@@ -8,11 +8,21 @@
 # `mate-solver` each compile to their own wasm-pack package so the two Workers
 # that load them (the OCC/sketch builder Worker and the anchor solver Worker)
 # stop paying for each other's code, and so their wire formats can be versioned
-# independently.
+# independently. `doc-core` is the generic document engine (no OCC, no
+# wasm-bindgen) and `doc-wasm` is its main-thread wasm-pack package, a third
+# binary of its own because neither Worker ever fetches a document.
 
 [workspace]
 resolver = "2"
-members = ["solver-core", "geom-core", "sketch-solver", "mate-solver", "sheet-core"]
+members = [
+    "solver-core",
+    "geom-core",
+    "sketch-solver",
+    "mate-solver",
+    "sheet-core",
+    "doc-core",
+    "doc-wasm",
+]
 
 [workspace.package]
 version = "0.0.0"
@@ -31,11 +41,20 @@ publish = false
 # pull in `argmin`.
 nalgebra = { version = "0.33", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip makes a decimal double parse to the same IEEE value JavaScript
+# gets; the document hash needs it and the solvers then parse alike natively and
+# in wasm.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 wasm-bindgen = "0.2"
+# Document types and their JSON Schema are generated from one Rust source.
+# doc-core takes them as dev-dependencies only, so neither crate reaches the
+# wasm binary or its licence notices.
+ts-rs = "12"
+schemars = { version = "1", features = ["derive"] }
 solver-core = { path = "solver-core" }
 geom-core = { path = "geom-core" }
 sheet-core = { path = "sheet-core" }
+doc-core = { path = "doc-core" }
 
 # Release profile is workspace-wide: both wasm binaries want the same
 # size/speed treatment.

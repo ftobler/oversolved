@@ -1,11 +1,11 @@
-// Collects the license text of every Rust crate compiled into the solver
-// WebAssembly that ships with the app.
+// Collects the license text of every Rust crate compiled into the WebAssembly
+// that ships with the app.
 //
-// The npm generator cannot see these: the sketch and mate solvers are built by
-// wasm-pack from the Cargo workspace, and their dependencies are linked into
-// public/wasm/*.wasm rather than resolved at runtime. That binary is served to
-// every visitor, so nalgebra, serde and the rest are distributed exactly like
-// React is, and owe the same notices.
+// The npm generator cannot see these: the solvers and the document package are
+// built by wasm-pack from the Cargo workspace, and their dependencies are linked
+// into public/wasm/*.wasm rather than resolved at runtime. Those binaries are
+// served to every visitor, so nalgebra, serde and the rest are distributed
+// exactly like React is, and owe the same notices.
 //
 // This one needs cargo and a populated registry, so it is run by hand or in CI
 // rather than from a test. The test instead checks the committed bundle against
@@ -25,15 +25,18 @@ const frontendDir = path.resolve(scriptDir, '..')
 const repoDir = path.resolve(frontendDir, '..')
 const outputPath = path.join(frontendDir, 'public', 'third_party', 'cargo', 'LICENSES.txt')
 
-// The two crates that become WebAssembly. solver-core and geom-core reach the
-// bundle only through them, and each arrives on its own as a workspace member
-// either way.
-const SOLVER_MANIFESTS = ['sketch-solver/Cargo.toml', 'mate-solver/Cargo.toml']
+// The crates that become WebAssembly. Every other crate reaches the bundle
+// through one of them; the resolve graph is walked from these roots.
+const WASM_MANIFESTS = ['sketch-solver/Cargo.toml', 'mate-solver/Cargo.toml', 'doc-wasm/Cargo.toml']
+const WASM_CRATES = new Set(['sketch-solver', 'mate-solver', 'doc-wasm'])
 
 // The workspace's own crates are Oversolved, not third-party software. They are
 // covered by the repository's LICENSE.md and must not be listed as dependencies
 // with someone else's terms.
-const OWN_CRATES = new Set(['solver-core', 'geom-core', 'sketch-solver', 'mate-solver'])
+const OWN_CRATES = new Set([
+  'solver-core', 'geom-core', 'sheet-core', 'sketch-solver', 'mate-solver',
+  'doc-core', 'doc-wasm',
+])
 
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-.].*)?$/i
 
@@ -47,22 +50,24 @@ const SPDX_FALLBACKS = new Set(
     : [],
 )
 
-// The solvers' dependency graphs, resolved for the wasm target.
+// The workspace's resolve graph for the wasm target. Any workspace manifest
+// selects the same whole-workspace graph, so one call serves every root.
 //
 // --filter-platform drops what does not apply to wasm32, but it does not drop
 // build-dependencies or proc macros: syn, quote and friends come back even
 // though they only ever run on the machine doing the compiling. That is left
-// alone deliberately. Separating them means reading cargo's resolve graph by
-// dependency kind, and the failure mode of getting that wrong is a crate that
-// ships with no notice. Listing a crate that owes nothing costs a paragraph.
-function cargoPackages(manifest) {
+// alone deliberately. Dev-dependencies are a different case: they never enter
+// the shipped binary, and listing them would claim the wasm distributes ts-rs or
+// schemars. The walk therefore follows normal and build edges only, not dev
+// edges.
+function cargoMetadata(manifest) {
   const raw = execFileSync('cargo', [
     'metadata',
     '--format-version', '1',
     '--manifest-path', manifest,
     '--filter-platform', 'wasm32-unknown-unknown',
   ], { cwd: repoDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  return JSON.parse(raw).packages
+  return JSON.parse(raw)
 }
 
 // Crates vendor their license as one or more files beside Cargo.toml, and the
@@ -77,21 +82,46 @@ function licenseTexts(crateDir) {
 }
 
 function collect() {
-  const found = new Map()
+  const metadata = cargoMetadata(WASM_MANIFESTS[0])
+  const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]))
+  const nodes = new Map(metadata.resolve.nodes.map(node => [node.id, node]))
 
-  for (const manifest of SOLVER_MANIFESTS) {
-    for (const pkg of cargoPackages(manifest)) {
-      if (OWN_CRATES.has(pkg.name)) continue
-      const key = `${pkg.name}@${pkg.version}`
-      if (found.has(key)) continue
-      found.set(key, {
-        name: pkg.name,
-        version: pkg.version,
-        license: pkg.license ?? null,
-        repository: pkg.repository ?? null,
-        texts: licenseTexts(path.dirname(pkg.manifest_path)),
-      })
+  // Walk from each wasm crate over normal and build edges. A dependency is
+  // reachable only through the graph that compiles into a shipped binary; a dev
+  // edge is followed by `cargo test`, never by wasm-pack.
+  const reachable = new Set()
+  const queue = metadata.packages
+    .filter(pkg => WASM_CRATES.has(pkg.name))
+    .map(pkg => pkg.id)
+  while (queue.length > 0) {
+    const id = queue.pop()
+    if (reachable.has(id)) continue
+    reachable.add(id)
+    const node = nodes.get(id)
+    if (!node) continue
+    for (const dependency of node.deps) {
+      // An empty/missing dep_kinds is over-listed rather than dropped: a crate
+      // that ships without a notice is worse than a paragraph too many.
+      if (dependency.dep_kinds.length === 0
+        || dependency.dep_kinds.some(kind => kind.kind !== 'dev')) {
+        queue.push(dependency.pkg)
+      }
     }
+  }
+
+  const found = new Map()
+  for (const id of reachable) {
+    const pkg = packages.get(id)
+    if (!pkg || OWN_CRATES.has(pkg.name)) continue
+    const key = `${pkg.name}@${pkg.version}`
+    if (found.has(key)) continue
+    found.set(key, {
+      name: pkg.name,
+      version: pkg.version,
+      license: pkg.license ?? null,
+      repository: pkg.repository ?? null,
+      texts: licenseTexts(path.dirname(pkg.manifest_path)),
+    })
   }
 
   return [...found.values()].sort((a, b) =>
@@ -105,9 +135,9 @@ function render(packages) {
   lines.push('Third-party licenses: Rust crates in the solver WebAssembly')
   lines.push('')
   lines.push('This file is generated by scripts/generateRustNotices.mjs from the cargo')
-  lines.push('dependency graphs of the sketch and mate solvers, which are compiled to')
-  lines.push('WebAssembly and served from /wasm/. Each entry reproduces the license text')
-  lines.push('the crate itself ships.')
+  lines.push('runtime dependency graphs of the sketch solver, the mate solver and the')
+  lines.push('document package, which are compiled to WebAssembly and served from /wasm/.')
+  lines.push('Each entry reproduces the license text the crate itself ships.')
   lines.push('')
   lines.push('It errs towards listing too much: the graph includes build-time crates such')
   lines.push('as syn and proc-macro2, which run on the machine doing the compiling and are')
@@ -115,9 +145,10 @@ function render(packages) {
   lines.push('because listing a crate that owes nothing is harmless and the reverse is not.')
   lines.push('')
   lines.push('Two things are NOT here. Oversolved\'s own crates (solver-core, geom-core,')
-  lines.push('sketch-solver, mate-solver) are covered by the repository\'s LICENSE.md. The Rust')
-  lines.push('standard library is linked into the WebAssembly but is not a package in any')
-  lines.push('dependency graph, so cargo cannot report it; it is credited in ../toolchain/.')
+  lines.push('sheet-core, sketch-solver, mate-solver, doc-core, doc-wasm) are covered by the')
+  lines.push('repository\'s LICENSE.md. The Rust standard library is linked into the')
+  lines.push('WebAssembly but is not a package in any dependency graph, so cargo cannot')
+  lines.push('report it; it is credited in ../toolchain/.')
   lines.push('')
   lines.push('Where a crate offers a choice of licenses, every text it ships is reproduced.')
   lines.push('Oversolved takes them under the permissive option, and the crate\'s own terms')

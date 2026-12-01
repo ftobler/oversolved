@@ -1,0 +1,229 @@
+{
+ "values": [
+  {
+   "json": "0",
+   "stable": "0",
+   "hash": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "json": "-0",
+   "stable": "0",
+   "hash": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "json": "-0.0",
+   "stable": "0",
+   "hash": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+  },
+  {
+   "json": "1",
+   "stable": "1",
+   "hash": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+  },
+  {
+   "json": "5",
+   "stable": "5",
+   "hash": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+  },
+  {
+   "json": "-5",
+   "stable": "-5",
+   "hash": "37aa1ccf80e481832b2db282d4d4f895ee1e31219b7d0f6aee8dc8968828341b"
+  },
+  {
+   "json": "0.1",
+   "stable": "0.1",
+   "hash": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+  },
+  {
+   "json": "0.30000000000000004",
+   "stable": "0.30000000000000004",
+   "hash": "06bad31060c1212ae832de4c031f7b31e3b48aed57858294478cb19450cf34ca"
+  },
+  {
+   "json": "1e-7",
+   "stable": "1e-7",
+   "hash": "5b33e02f2c5103a05d32f6ba9cb058294452bfbf393967f68bb30c1bdcbbab22"
+  },
+  {
+   "json": "1e-6",
+   "stable": "0.000001",
+   "hash": "159fb29a827ad04b260aa6c8ab6d8637f8f2b38af5c4f3cb49d6a21205e040f8"
+  },
+  {
+   "json": "1e-5",
+   "stable": "0.00001",
+   "hash": "661710915adfa7c40b5dbd6b2122dfa65b1accb57a8b7cdee05423ecfe14b0c7"
+  },
+  {
+   "json": "1e20",
+   "stable": "100000000000000000000",
+   "hash": "c344e9487bfbd5c4e03c9fb90d62a5dde5e00b54d55c46e9f4a803aea162b80c"
+  },
+  {
+   "json": "1e21",
+   "stable": "1e+21",
+   "hash": "241c4643fa70b1dcde1205b71be4e3bebb17e9f880c8e1a33d0ead6c27271d3c"
+  },
+  {
+   "json": "1.5e21",
+   "stable": "1.5e+21",
+   "hash": "2ce57edafd4986d7ab7ed401a2f64d50eb4482ba01766409ffb78316323910b8"
+  },
+  {
+   "json": "123456789012345680000",
+   "stable": "123456789012345680000",
+   "hash": "725abf175290195635e55a971cf88e02a46d6d56e964ec2d8bc47614b9559062"
+  },
+  {
+   "json": "1.7976931348623157e308",
+   "stable": "1.7976931348623157e+308",
+   "hash": "c2784e1abd6317452708f3fbf9641c16b959561bc621a1d408c23a20aa2cb585"
+  },
+  {
+   "json": "5e-324",
+   "stable": "5e-324",
+   "hash": "c46e7ca1be4c8734f373a56530787288fa2058d73d07855e9247e949f811a42a"
+  },
+  {
+   "json": "3.141592653589793",
+   "stable": "3.141592653589793",
+   "hash": "f0a1b7875844c3ae0d28f3cc44e9a6241da33e2623a69f0a71263158dffb4e87"
+  },
+  {
+   "json": "100",
+   "stable": "100",
+   "hash": "ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306"
+  },
+  {
+   "json": "1.2345678901234567",
+   "stable": "1.2345678901234567",
+   "hash": "05c9e796f4a020a2e0cb1008d3a7432483f1b77b0dea768399adcee66d90ac8e"
+  },
+  {
+   "json": "9007199254740992",
+   "stable": "9007199254740992",
+   "hash": "c681da39d7273a6a24c15c9cac3a75526ff2ecf8ba4ee60346a0c70c8163bdb2"
+  },
+  {
+   "json": "9007199254740993",
+   "stable": "9007199254740992",
+   "hash": "c681da39d7273a6a24c15c9cac3a75526ff2ecf8ba4ee60346a0c70c8163bdb2"
+  },
+  {
+   "json": "18446744073709551615",
+   "stable": "18446744073709552000",
+   "hash": "edacbbb2252b28815fa8983aad4682ab7718badd58a7e92c6b65b4292f308225"
+  },
+  {
+   "json": "\"\"",
+   "stable": "\"\"",
+   "hash": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126"
+  },
+  {
+   "json": "\"plain\"",
+   "stable": "\"plain\"",
+   "hash": "945603a8f587786b463c3f94fce115c0fae88fac2728cc96ddf5981cf7f61741"
+  },
+  {
+   "json": "\"quote\\\"here\"",
+   "stable": "\"quote\\\"here\"",
+   "hash": "fc5298a0bdb46659713c3291c1a89fc2c22ca4f17487e4f4db350a3a4b0252b5"
+  },
+  {
+   "json": "\"back\\\\slash\"",
+   "stable": "\"back\\\\slash\"",
+   "hash": "a089aafdc3951fa2ceb7a2ec3e391a1d638de7abfd30464d5e7e5c65fcc1bf15"
+  },
+  {
+   "json": "\"ctrl\\u0000\\u0001\\b\\t\\n\\f\\r\"",
+   "stable": "\"ctrl\\u0000\\u0001\\b\\t\\n\\f\\r\"",
+   "hash": "666d001d2769e2cedd75af07726ebfae00c2c8a54fa8228d9a9f679ffafd4a64"
+  },
+  {
+   "json": "\"unicode é\"",
+   "stable": "\"unicode é\"",
+   "hash": "1916ceb5c47efa2cb79df16a65422687afe5fa6e9ea96be55c854cfe4b7232e0"
+  },
+  {
+   "json": "\"non-BMP 😀\"",
+   "stable": "\"non-BMP 😀\"",
+   "hash": "ba7bed888d5d77d5acbff3e9c96fda2e3984373409a19b5357f77aad1319323d"
+  },
+  {
+   "json": "[]",
+   "stable": "[]",
+   "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "json": "[1,2,3]",
+   "stable": "[1,2,3]",
+   "hash": "a615eeaee21de5179de080de8c3052c8da901138406ba71c38c032845f7d54f4"
+  },
+  {
+   "json": "[null,true,false]",
+   "stable": "[null,true,false]",
+   "hash": "37257214f22b92121c5ff4d7e29ed2d31b3f1129ee698e96e581ec05cb2e3cf7"
+  },
+  {
+   "json": "[[1],[2,[3]]]",
+   "stable": "[[1],[2,[3]]]",
+   "hash": "b463871b36b0851f40bc7df94ab4cea5ce754b998ff6d7c462b45982ef9d447b"
+  },
+  {
+   "json": "{}",
+   "stable": "{}",
+   "hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+   "json": "{\"b\":1,\"a\":2}",
+   "stable": "{\"a\":2,\"b\":1}",
+   "hash": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772"
+  },
+  {
+   "json": "{\"a\":{\"z\":1,\"y\":[2,3]},\"b\":null}",
+   "stable": "{\"a\":{\"y\":[2,3],\"z\":1},\"b\":null}",
+   "hash": "a56749cd47dd6ca7ab8310930c29f522f0a79f95ef05d4882127b20b36100ced"
+  },
+  {
+   "json": "{\"\\uE000\":1,\"\\uD800\\uDC00\":2}",
+   "stable": "{\"𐀀\":2,\"\":1}",
+   "hash": "9d4cdc71dda603c42f9b21d88d0c2ffc31a76cd1bd461d7359406cf169845f1e"
+  },
+  {
+   "json": "{\"\\uD800\\uDC00\":2,\"\\uE000\":1}",
+   "stable": "{\"𐀀\":2,\"\":1}",
+   "hash": "9d4cdc71dda603c42f9b21d88d0c2ffc31a76cd1bd461d7359406cf169845f1e"
+  },
+  {
+   "json": "{\"a\\\"b\":1,\"c\\\\d\":2}",
+   "stable": "{\"a\\\"b\":1,\"c\\\\d\":2}",
+   "hash": "a6dde0a5b55ff4183586ec81451d8dda7ff4967b751b123ffa182b50b893106f"
+  },
+  {
+   "json": "{\"tab\\t\":1}",
+   "stable": "{\"tab\\t\":1}",
+   "hash": "d4de5abedcd6b89ab3480f3c425cd400ec264451b99c1b72e890d8e840833ed7"
+  },
+  {
+   "json": "{\"a\":1,\"A\":2,\"aa\":3,\"aA\":4}",
+   "stable": "{\"A\":2,\"a\":1,\"aA\":4,\"aa\":3}",
+   "hash": "1686920e5a22be23bd80bdabacb234ebb8286b45ba8e31b73a859b6fd10b7f31"
+  },
+  {
+   "json": "{\"10\":1,\"9\":2,\"a\":3,\"-1\":4,\"01\":5,\"4294967294\":6,\"4294967295\":7}",
+   "stable": "{\"9\":2,\"10\":1,\"4294967294\":6,\"-1\":4,\"01\":5,\"4294967295\":7,\"a\":3}",
+   "hash": "3a9152529ab0d9eaff9e3157ee884989d39eab83c96fc51b845176b628ab9e50"
+  },
+  {
+   "json": "[{\"b\":2,\"a\":1},{\"d\":4,\"c\":3}]",
+   "stable": "[{\"a\":1,\"b\":2},{\"c\":3,\"d\":4}]",
+   "hash": "701f938d3d4d92413dab87b2cf2ca30bc0468f5bc12db3ab2c5c8df258e8c80c"
+  },
+  {
+   "json": "\"\\u2028\\u2029\"",
+   "stable": "\"  \"",
+   "hash": "e3a0e2262ac7790f4df36b522a8fbdd4ee3370d568eb15dc25c5f1775f14ed6c"
+  }
+ ]
+}
