@@ -13,6 +13,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { solveSheetMetalStart } from '@/kernel/features/sheetMetalStart'
+import { flattenPart } from '@/kernel/sheet/flatReply'
 import {
   PLATE_DOC, L_DOC, flatFaceQuery, fixedFaceQuery, lastStore, type Dict,
 } from '@/kernel/sheet/__fixtures__/trackedParts'
@@ -134,6 +135,19 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     expect((second.bodies.body_ex1 as { mesh?: unknown }).mesh).toBe(mesh44)
     expect(second.sheets!.body_ex1.model.k_factor).toBeCloseTo(0.5, 9)
     expect(h.lastSolved).toEqual(['sm1'])
+  }, 240_000)
+
+  it('returns the tracked model for measure flat, not a second recognition', () => {
+    const h = new SharedHarness(oc!)
+    const face = fixedFaceQuery(oc!, L_DOC())
+    const response = h.run(withStart(L_DOC(), startFeature(face, 'sm1', { k_factor: 0.5 })))
+    const scope = new DisposeScope()
+    const flat = flattenPart(oc!, scope, h.table, lastStore(response), null, { face, k: 0.44 })
+    scope.dispose()
+    expect(flat).not.toBeNull()
+    expect(flat!.ok).toBe(true)
+    if (!flat!.ok) throw new Error('unreachable')
+    expect(flat!.k).toBeCloseTo(0.5, 9)
   }, 240_000)
 
   it('treats a view toggle as volatile: no feature re-solves', () => {

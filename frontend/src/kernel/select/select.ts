@@ -417,6 +417,7 @@ function hasSheetPredicate(p: Predicate): boolean {
   if ('and' in p) return p.and.some(hasSheetPredicate)
   if ('or' in p) return p.or.some(hasSheetPredicate)
   if ('not' in p) return hasSheetPredicate(p.not)
+  if ('on_face' in p) return p.on_face.where !== undefined && hasSheetPredicate(p.on_face.where)
   return false
 }
 

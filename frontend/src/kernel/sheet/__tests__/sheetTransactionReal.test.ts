@@ -331,6 +331,25 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     expect(res(response, 'add1')).toMatchObject({ status: 'ok' })
   }, 240_000)
 
+  it('refuses a split after an untracked part was cut first, restoring both', () => {
+    const SPLIT_PLANE: Dict = {
+      id: 'plsp', kind: 'plane', label: 'Middle',
+      definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 1 },
+    }
+    const split: Dict = {
+      id: 'sp1', kind: 'split', label: 'Split',
+      split: { bodies: ['@body_ex2', '@body_ex1'], plane: '@plsp', keep: 'both' },
+    }
+    const h = new SharedHarness(oc!)
+    const response = h.run(tracked([...CROSS_BOX, SPLIT_PLANE, split])) as unknown as AnyResponse
+    expect(String(res(response, 'sp1').exception)).toContain('is not a sheet operation')
+    // The untracked part was re-seated before the refusal; the rollback restores
+    // the whole key set, not only the tracked body.
+    const clean = new SharedHarness(oc!)
+    const cleanResponse = clean.run(tracked([...CROSS_BOX, SPLIT_PLANE])) as unknown as AnyResponse
+    assertRestored(h, response, clean, cleanResponse)
+  }, 240_000)
+
   it('leaves the L sheet intact through an accepted transform', () => {
     const h = new SharedHarness(oc!)
     const face = fixedFaceQuery(oc!, L_DOC())

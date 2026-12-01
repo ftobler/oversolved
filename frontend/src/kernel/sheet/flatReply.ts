@@ -281,6 +281,26 @@ export function flattenPart(
     }
   }
   const seed = flatSeed(found.faceUuid, args.k ?? 0.44, args.thickness)
+  // A tracked body already holds the model Convert derived (its own K, rips and
+  // per-bend overrides); re-recognizing with a default seed would answer a
+  // different flat. The one reply contract is unchanged.
+  const tracked = found.part.sheet
+  if (tracked !== undefined) {
+    return flatReply(
+      {
+        ok: true,
+        model: tracked.model,
+        flat: tracked.flat,
+        notes: tracked.notes,
+        roles: tracked.roles,
+        face_uuids: tracked.face_uuids,
+        edge_uuids: tracked.edge_uuids,
+      },
+      found.partId,
+      partResults?.[found.partId],
+      args.outline === true,
+    )
+  }
   const result = recognizeBody(oc, scope, { solid: found.part, shape: found.shape }, seed)
   const partResult = partResults?.[found.partId]
   if (result.ok) return flatReply(result, found.partId, partResult, args.outline === true)
