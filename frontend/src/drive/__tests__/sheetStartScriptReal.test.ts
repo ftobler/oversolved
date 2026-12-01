@@ -106,5 +106,11 @@ describe.skipIf(!installed)('the sheet metal example script', () => {
       expect(query.startsWith('?'), query).toBe(true)
       expect(query).toContain('@u|')
     }
+    // The query is selector-ready: it resolves to the same panel when used as
+    // the fixed face of an on-request flatten.
+    const tracked = await measureHeadless(result.doc!, {
+      docId: 'sheet-refusal-hint', flat: { face: problem!.hint!.faces[0] },
+    })
+    expect(tracked?.flat?.ok, JSON.stringify(tracked?.flat)).toBe(true)
   }, 240_000)
 })
