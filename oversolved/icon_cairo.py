@@ -38,12 +38,8 @@ def source_default(ctx):
     ctx.set_source_rgb(0, 0, 0)
 
 
-def _draw_one(path, fn, angle, offset_x=0, offset_y=0):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing = path.read_text() if path.exists() else None
-
+def render(fn, angle, offset_x=0, offset_y=0) -> str:
+    """Render one icon into SVG text without touching the filesystem."""
     buffer = BytesIO()
     surface = cairo.SVGSurface(buffer, SIZE, SIZE)
     ctx = cairo.Context(surface)
@@ -67,10 +63,24 @@ def _draw_one(path, fn, angle, offset_x=0, offset_y=0):
 
     surface.finish()
 
-    written = buffer.getvalue().decode("utf-8")
+    return buffer.getvalue().decode("utf-8")
 
-    if existing is not None and existing.strip() == written.strip():
+
+def _committed_text(path) -> str | None:
+    path = Path(path)
+    return path.read_text().strip() if path.exists() else None
+
+
+def _draw_one(path, fn, angle, offset_x=0, offset_y=0):
+    path = Path(path)
+
+    existing = _committed_text(path)
+    written = render(fn, angle, offset_x, offset_y)
+
+    if existing == written.strip():
         return
+
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     if existing is None:
         logger.info("creating: %s", path)
@@ -85,3 +95,12 @@ def draw_all():
         path, fn, angle, offset_x, offset_y = entry
         _draw_one(path, fn, angle, offset_x, offset_y)
     logger.info("\u2192 icons up to date")
+
+
+def check_all() -> list[str]:
+    """List the committed SVGs that a fresh render would change, writing none."""
+    stale: list[str] = []
+    for path, fn, angle, offset_x, offset_y in _registry:
+        if _committed_text(path) != render(fn, angle, offset_x, offset_y).strip():
+            stale.append(str(path))
+    return stale

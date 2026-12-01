@@ -10,6 +10,8 @@ oversolved/ on sys.path: the icons package imports icon_cairo as a top-level mod
 """
 
 import pathlib
+import subprocess
+import sys
 from collections import Counter
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,6 +23,16 @@ def _load(monkeypatch):
     import icons
 
     return icons, icon_cairo
+
+
+def _only_entry(monkeypatch, icon_cairo, target, draw):
+    """Point the registry at a single icon so the check runs on one file."""
+    monkeypatch.setattr(icon_cairo, "_registry", [(str(target), draw, 0, 0, 0)])
+
+
+def _draw_square(ctx):
+    ctx.rectangle(0.2, 0.2, 0.6, 0.6)
+    ctx.fill()
 
 
 def test_icon_registry_output_paths_are_unique(monkeypatch):
@@ -62,24 +74,80 @@ def test_context_menu_svgs_render_distinct_pictures(monkeypatch):
         seen[text] = path.name
 
 
-def test_committed_svgs_match_a_fresh_render(tmp_path, monkeypatch):
+def test_check_all_flags_a_stale_svg(tmp_path, monkeypatch):
+    _icons, icon_cairo = _load(monkeypatch)
+    target = tmp_path / "icons" / "stale.svg"
+    target.parent.mkdir(parents=True)
+    target.write_text("<svg>stale</svg>")
+    _only_entry(monkeypatch, icon_cairo, target, _draw_square)
+
+    assert icon_cairo.check_all() == [str(target)]
+    assert target.read_text() == "<svg>stale</svg>", "the check wrote the file"
+
+
+def test_check_all_flags_a_missing_svg(tmp_path, monkeypatch):
+    _icons, icon_cairo = _load(monkeypatch)
+    target = tmp_path / "missing" / "gone.svg"
+    _only_entry(monkeypatch, icon_cairo, target, _draw_square)
+
+    assert icon_cairo.check_all() == [str(target)]
+    assert not target.exists(), "the check created the SVG"
+    assert not target.parent.exists(), "the check created the icon directory"
+
+
+def test_check_all_passes_a_fresh_svg(tmp_path, monkeypatch):
+    _icons, icon_cairo = _load(monkeypatch)
+    target = tmp_path / "fresh.svg"
+    _only_entry(monkeypatch, icon_cairo, target, _draw_square)
+
+    icon_cairo._draw_one(target, _draw_square, 0)
+
+    assert icon_cairo.check_all() == []
+
+
+def test_render_matches_the_writer(tmp_path, monkeypatch):
+    """`render` and the writer share one pass, so a check cannot drift from it."""
+    _icons, icon_cairo = _load(monkeypatch)
+    target = tmp_path / "sample.svg"
+
+    icon_cairo._draw_one(target, _draw_square, 30, 0.1, -0.2)
+
+    rendered = icon_cairo.render(_draw_square, 30, 0.1, -0.2)
+    assert target.read_text().strip() == rendered.strip()
+
+
+def test_committed_svgs_match_a_fresh_render(monkeypatch):
     """The checked-in SVG is the generator's output, not an older drawing.
 
-    `just icons` rewrites only the files whose bytes changed, and `just
-    frontend` regenerates before anyone can see a diff, so a stale committed
-    file would otherwise ride along silently. Rendering every registry entry
-    into tmp_path is the same pass `just icons` makes, compared byte for byte
-    against what is checked in.
+    No gate regenerates the SVGs: `just icons-check` and this test both call
+    check_all, which renders every registry entry in memory and compares it
+    with the committed file, so a stale file fails by name without being
+    repaired silently.
     """
     _icons, icon_cairo = _load(monkeypatch)
-    stale = []
-    for path, draw, angle, offset_x, offset_y in icon_cairo._registry:
-        target = tmp_path / pathlib.Path(path).name
-        icon_cairo._draw_one(target, draw, angle, offset_x, offset_y)
-        if (ROOT / path).read_text().strip() != target.read_text().strip():
-            stale.append(pathlib.Path(path).name)
+
+    stale = icon_cairo.check_all()
 
     assert not stale, f"SVGs that do not match their generator: {sorted(stale)}"
+
+
+def test_icons_check_exits_nonzero_on_drift(tmp_path):
+    """The CLI must fail, not repair, when the committed SVGs are not there.
+
+    Running from an empty directory makes every registry path missing, which is
+    the drift case without touching the checked-in files.
+    """
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "oversolved/icons.py"), "--check"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "frontend/src/assets/icons/" in result.stdout
+    assert "run `just icons` and commit the result" in result.stdout
+    assert list(tmp_path.iterdir()) == [], "the check wrote into the tree"
 
 
 def test_draw_all_renders_each_registry_entry(tmp_path, monkeypatch):

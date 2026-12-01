@@ -37,9 +37,10 @@ jobs:
         run: pip install -e ".[dev]"
 
       # The package declares no runtime dependencies, so this proves the icon
-      # generator still runs off the dev extra alone (pycairo).
-      - name: Smoke test (icon generation)
-        run: python oversolved/icons.py
+      # generator still runs off the dev extra alone (pycairo), and that the
+      # committed SVGs are what it produces.
+      - name: Smoke test (icon check)
+        run: python oversolved/icons.py --check
 
       # flake8 stays the CI lint (the local gate is `just ruff`); it is the
       # stable safety net for the same E/F/W rule set. Targets mirror the
@@ -83,9 +84,6 @@ jobs:
 
       - name: Install Python dependencies
         run: pip install -e ".[dev]"
-
-      - name: Generate constraint icons
-        run: python oversolved/icons.py
 
       - name: Setup Node v${{ matrix.node-version }}
         uses: actions/setup-node@v4

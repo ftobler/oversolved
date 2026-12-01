@@ -155,10 +155,11 @@ back up server-side.
 
 ```bash
 just python     # mypy + ruff + lint.py + pytest over the Python tooling (CI still runs flake8)
-just frontend   # icons + lint + test + licenses + build
+just frontend   # icons check + lint + test + licenses + build
 just wasm       # rebuild both Rust solvers (web + nodejs targets)
 just rust-test  # cargo test over the solver workspace
 just icons      # regenerate frontend/src/assets/icons from oversolved/icons.py
+just icons-check # fail if a committed SVG differs from its generator (writes nothing)
 ```
 
 ## Testing
