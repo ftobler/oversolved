@@ -61,7 +61,7 @@ There is no second process to start. Nothing proxies anywhere.
 
 ```bash
 just build      # static deploy build into frontend/dist
-just static     # serve frontend/dist with an SPA-fallback static server
+just serve      # serve frontend/dist with an SPA-fallback static server
 ```
 
 `just build` is the app build step that `just frontend` also runs: one build,
@@ -182,7 +182,7 @@ layer rather than a suite that passes as skipped.
 **Kernel tests all skip** - OCC.js is not provisioned or the Rust solvers are
 not built: run `just install-occ` and `just wasm`.
 
-**Frontend not serving** - Build it: `just build`, then `just static`. For dev,
+**Frontend not serving** - Build it: `just build`, then `just serve`. For dev,
 use `just dev` (Vite HMR) instead.
 
 **Documents vanished** - IndexedDB is per-origin and per-browser-profile.

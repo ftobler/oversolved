@@ -23,7 +23,7 @@ steps use `!cancelled()` so a failure in one still lets the others report.
 
 The other fuzzes are not in the long job: the document loader fuzz
 (`frontend/src/persistence/__tests__/docSchema.fuzz.test.ts`) and the volume
-oracle run in the regular `just frontend-test`; the sketch area-builder fuzz
+oracle run in the regular `just vitest`; the sketch area-builder fuzz
 runs in `just rust-test` (seeds 0..300) and `just fuzz-sketch <from> <to>`
 harvests wider ranges.
 

@@ -37,7 +37,7 @@ from the justfile: `just frontend`
 
 `just frontend` chains five recipes: `icons` (regenerate the SVGs from
 `oversolved/icons.py`), `frontend-lint` (`npm run lint` plus `lint.py src
-scripts`), `frontend-test` (`npx vitest run`), `licenses` (verify the
+scripts`), `vitest` (`npx vitest run`), `licenses` (verify the
 checked-in notice bundles are current), and `build` (`npm run build`). Run from
 the project root; the aggregate tees to `tmp/just_frontend.log` and each gate
 to its own `tmp/` log.
@@ -45,7 +45,7 @@ to its own `tmp/` log.
 ```bash
 just icons          # regenerate frontend/src/assets/icons from oversolved/icons.py
 just frontend-lint  # npm run lint + .venv/bin/python lint.py src scripts
-just frontend-test  # npx vitest run
+just vitest         # npx vitest run
 just licenses       # npm run licenses:check
 just build          # npm run build
 ```
@@ -78,7 +78,7 @@ its own log.
 A fuzz is a seeded generator plus invariant checks. A ratchet is a committed
 baseline that fails when it moves: the action matrix, the volume oracle, and the
 pinned seeds of every fuzz. The other fuzzes are outside the long suite: the
-document loader fuzz and the volume oracle run in `just frontend-test`, and the
+document loader fuzz and the volume oracle run in `just vitest`, and the
 sketch area-builder fuzz runs in `just rust-test` (`just fuzz-sketch <from> <to>`
 harvests wider ranges).
 
@@ -95,7 +95,7 @@ OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
 release (`frontend/occ.pin.json`). Its one checkout is `external/oversolved-occt`
 in the main tree (gitignored, its own git and its own `AGENTS.md`); worktrees
 share it, branched there per change. Each release ships `bound.json` (what it
-binds), and `frontend/src/__tests__/occUsage.test.ts` (in `just frontend-test`)
+binds), and `frontend/src/__tests__/occUsage.test.ts` (in `just vitest`)
 fails by name when the kernel uses a class the pinned release does not bind.
 
 ```bash
