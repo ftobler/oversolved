@@ -4,7 +4,7 @@
 // one spelling.
 
 import { parseQuery } from '@/utils/query'
-import { isFaceRestriction } from '@/kernel/occ/primitives'
+import { isEdgeRestriction, isFaceRestriction } from '@/kernel/occ/primitives'
 import { parseTopoFallbackQuery, stripSelectionWrapper } from './selectionId'
 
 /**
@@ -27,5 +27,22 @@ export function faceSelectionQuery(id: string): string | null {
   }
   if (id.startsWith('face:')) return stripSelectionWrapper(id)
   if (parseTopoFallbackQuery(id)?.kind === 'face') return stripSelectionWrapper(id)
+  return null
+}
+
+/** The stored edge query a selection id names, or null when it names something
+ *  else. The edge-flange command arms from an edge selection; the leaf repeats
+ *  the outline test because a hand-written document skips the pick gate. */
+export function edgeSelectionQuery(id: string): string | null {
+  if (id.startsWith('?')) {
+    try {
+      const q = parseQuery(id)
+      return q.kind === 'ancestry' && isEdgeRestriction(q.typeRestriction) ? stripSelectionWrapper(id) : null
+    } catch {
+      return null
+    }
+  }
+  if (id.startsWith('edge:')) return stripSelectionWrapper(id)
+  if (parseTopoFallbackQuery(id)?.kind === 'edge') return stripSelectionWrapper(id)
   return null
 }

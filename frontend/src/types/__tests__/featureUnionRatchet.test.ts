@@ -100,8 +100,11 @@ const RATCHETS: Ratchet[] = [
     // each for the sub-definition and leaf-result bags they read (the same
     // allowance every other leaf spends), and the schema/select additions add
     // their own row. The sheet's model, flat and role tables are typed.
+    // 369: the edge flange's leaf keeps one `Dict` alias for the raw feature
+    // record the dispatcher hands every leaf, the same allowance its sibling
+    // sheet leaves spend. The flange's own parameters and result are typed.
     token: 'Record<string, unknown>',
-    baseline: 372,
+    baseline: 373,
   },
 ]
 

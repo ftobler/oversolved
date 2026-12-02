@@ -244,6 +244,17 @@ export interface RecipeSheetStart {
   face: number
 }
 
+/** A flange on a random outline edge of the tracked body. The chain resolves
+ *  the edge from the recognized sheet, so the generator needs no face index.
+ *  A body the recognizer cannot flange records a refusal, which is expected. */
+export interface RecipeSheetFlange {
+  kind: 'sheet-flange'
+  id: string
+  target: string
+  // Index into the recognized outline edges, taken modulo the count at run time.
+  edge: number
+}
+
 /** A through cut after Convert: the checked follow-up. */
 export interface RecipeSheetCut {
   kind: 'sheet-cut'
@@ -283,6 +294,7 @@ export type RecipeStep =
   | RecipeSplit
   | RecipeMoveFace
   | RecipeSheetStart
+  | RecipeSheetFlange
   | RecipeSheetCut
   | RecipeSheetAdd
 
@@ -647,8 +659,10 @@ export const SHEET_SALT = 0x4d21f8a7
 function drawSheetTail(seed: number): RecipeStep[] {
   const rnd = makePrng((seed ^ SHEET_SALT) >>> 0)
   const face = drawInt(rnd, 0, 3)
+  const edge = drawInt(rnd, 0, 5)
   return [
     { kind: 'sheet-start', id: 'sheet_start_tail', target: PRIMARY_PART, face },
+    { kind: 'sheet-flange', id: 'sheet_flange_tail', target: PRIMARY_PART, edge },
     { kind: 'sheet-cut', id: 'sheet_cut_tail', target: PRIMARY_PART, face },
     { kind: 'sheet-add', id: 'sheet_add_tail', target: PRIMARY_PART, face },
   ]

@@ -551,7 +551,10 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
             }
             parts = responseBox.current?.bodies as Record<string, PartResult> | undefined
           }
-          const aided = resolveSelectionAids(step.mutation, parts ?? null)
+          const aided = resolveSelectionAids(
+            step.mutation, parts ?? null,
+            responseBox.current?.sheets as Record<string, import('@/kernel/sheet/sheetState').SheetResult> | undefined,
+          )
           if (!aided.ok) return { ok: false, code: aided.code, message: aided.message }
           // The trim `at` and extend `end` sugars run their queries on the
           // settled sketch and store the explicit geometry, so the journal

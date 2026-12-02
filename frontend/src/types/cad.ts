@@ -1002,6 +1002,39 @@ export type SheetMetalStartFeature = FeatureBase & {
   sheet_metal_start: SheetMetalStartFeatureDef
 }
 
+/** How a flange length is measured: the outer or inner mold line up to 90
+ *  degrees, or the tangent point at any angle. Above 90 degrees the virtual
+ *  sharp lies behind the bend, so the mold-line refs measure to the tangent
+ *  of the outer or inner skin instead (`length - (R + t)` and `length - R`). */
+export type SheetLengthRef = 'outer' | 'inner' | 'tangent'
+
+/** Where the bend sits relative to the picked edge. `bend_outside` keeps the
+ *  panel outline and grows the bend beyond it; the material refs are reserved
+ *  enum values that refuse until they land. */
+export type SheetFlangePosition = 'bend_outside' | 'material_inside' | 'material_outside'
+
+export type SheetEdgeFlangeFeatureDef = {
+  // Straight outline edges of panels, A or B skin. An edge on a bend line or
+  // any other non-outline edge is refused by name.
+  edges: string[]
+  length: NumberOrExpr
+  length_ref?: SheetLengthRef
+  // Deflection angle in degrees, never the included angle. Defaults to 90.
+  angle?: NumberOrExpr
+  // Relative to the A skin: up makes A the bend's inner surface.
+  direction?: 'up' | 'down'
+  // Defaults to the seed's default radius, else the recognized model's.
+  radius?: NumberOrExpr
+  // Per-bend K override, stored in the seed patch under the minted bend id.
+  k?: NumberOrExpr
+  position?: SheetFlangePosition
+}
+
+export type SheetEdgeFlangeFeature = FeatureBase & {
+  kind: 'sheet_edge_flange'
+  sheet_edge_flange: SheetEdgeFlangeFeatureDef
+}
+
 /** Ends tracking. `frozen` keeps the model and flat as of End (they may then
  *  name folded faces later features removed); `final` drops them and the
  *  recognizer runs on the final body when a flat is first requested. */
@@ -1045,6 +1078,7 @@ export type PartFeature =
   | HelixFeature
   | ImportStepFeature
   | SheetMetalStartFeature
+  | SheetEdgeFlangeFeature
   | SheetMetalEndFeature
 
 export type FeatureKind = PartFeature['kind']
@@ -1913,6 +1947,16 @@ export type Mutation =
   // is re-recognized on the final body when requested.
   | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; flat?: SheetMetalEndFlat } & FeatureInsertion)
   | { type: 'set_sheet_metal_end_field'; featureId: string; field: string; value: unknown }
+  // Edge flange: the picked outline edges carry selector aids too; the rest is
+  // the flange spec. A later length or angle edit goes through the nested
+  // setter, and the chip list has its own add/remove pair like fillet's.
+  | ({
+      type: 'add_sheet_edge_flange'; featureId: string; label?: string
+      edges?: (string | SelectorRef)[]
+    } & Omit<Partial<SheetEdgeFlangeFeatureDef>, 'edges'> & FeatureInsertion)
+  | { type: 'set_sheet_edge_flange_field'; featureId: string; field: string; value: unknown }
+  | { type: 'add_sheet_edge_flange_edge'; featureId: string; edgeQuery: string | SelectorRef }
+  | { type: 'remove_sheet_edge_flange_edge'; featureId: string; index: number }
   // The view toggle is a top-level document field (never the kernel's), so it
   // has its own mutation rather than the nested setter.
   | { type: 'set_sheet_view'; featureId: string; view: SheetView }

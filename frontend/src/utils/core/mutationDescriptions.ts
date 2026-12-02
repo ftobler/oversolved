@@ -246,6 +246,14 @@ export function describeMutation(m: Mutation): string {
       return `add sheet metal start ${m.label ?? m.featureId}`
     case 'set_sheet_metal_start_field':
       return `set sheet metal start ${m.field} to ${m.value}`
+    case 'add_sheet_edge_flange':
+      return `add edge flange ${m.label ?? m.featureId}`
+    case 'set_sheet_edge_flange_field':
+      return `set edge flange ${m.field} to ${m.value}`
+    case 'add_sheet_edge_flange_edge':
+      return `add edge flange edge ${m.edgeQuery}`
+    case 'remove_sheet_edge_flange_edge':
+      return `remove edge flange edge at index ${m.index}`
     case 'set_sheet_view':
       return `set sheet view to ${m.view}`
     case 'add_sheet_metal_end':

@@ -37,11 +37,12 @@ import { solveMoveFace } from '@/kernel/features/moveFace'
 import { solveHelix } from '@/kernel/features/helix'
 import { solveSplit } from '@/kernel/features/splitByPlane'
 import { solveSheetMetalStart } from '@/kernel/features/sheetMetalStart'
+import { solveSheetEdgeFlange } from '@/kernel/features/sheetEdgeFlange'
 import { solveLeafWithSheets } from '@/kernel/sheet/sheetTransaction'
 import { extractOccErrorMessage } from '@/kernel/errors'
 import { noProgress } from '@/kernel/occ/defaultArgs'
 import { threadEntry } from '@/kernel/threadTable'
-import type { Repository } from '@/kernel/query'
+import { constructionUuidToken, makeAncestryQuery, type Repository } from '@/kernel/query'
 import type { PartSolid } from '@/kernel/types3d'
 import type { LoopEdge } from '@/kernel/profileLoops'
 import type { PlaneLike } from '@/kernel/features/shared/planes'
@@ -749,14 +750,12 @@ function applySheetStep(
   table: HandleTable,
   partStore: Record<string, PartSolid>,
   repo: ChainRepo,
-  step: Extract<RecipeStep, { kind: 'sheet-start' | 'sheet-cut' | 'sheet-add' }>,
+  step: Extract<RecipeStep, { kind: 'sheet-start' | 'sheet-flange' | 'sheet-cut' | 'sheet-add' }>,
   stepIndex: number,
   picks: PickRecord[],
 ): StepOutcome {
   const part = requirePart(partStore, step.target)
   const shape = table.get<OccShape>(part.shape as OccHandle)
-  const face = pickFace(facesOf(oc, scope, shape, part), step.face)
-  if (face.query) picks.push({ step: stepIndex, kind: 'face', body: step.target, query: face.query, elementKind: face.surfaceType })
   const tx = <R extends Dict>(feature: Dict, leaf: () => R): R => solveLeafWithSheets({
     oc, scope, table, store: partStore,
     featureId: String(feature.id),
@@ -765,10 +764,43 @@ function applySheetStep(
     featuresById: {},
   }, leaf)
 
+  if (step.kind === 'sheet-flange') {
+    const sheet = part.sheet
+    const outline = (sheet?.roles.edge_roles ?? []).filter(
+      (row) => row.edge !== null && (row.role === 'outline_a' || row.role === 'outline_b'),
+    )
+    const edge = outline.length === 0 ? undefined : outline[step.edge % outline.length]
+    if (sheet === undefined || edge?.edge === null || edge?.edge === undefined) {
+      throw new SkipStepError('no tracked sheet outline edge to flange; skipped')
+    }
+    const feature: Dict = {
+      id: step.id, kind: 'sheet_edge_flange',
+      sheet_edge_flange: {
+        edges: [makeAncestryQuery([constructionUuidToken(edge.edge)], 'straightedge')],
+        length: FUZZ_GRID_MM * 2,
+        length_ref: 'outer',
+        angle: 90,
+        direction: 'up',
+        position: 'bend_outside',
+      },
+    }
+    const result = tx(feature, () => solveSheetEdgeFlange(
+      oc, scope, table, feature, repo as unknown as Repository, partStore, {},
+    ))
+    return { editedIds: result.body_ids as string[] | undefined }
+  }
+
+  const face = pickFace(facesOf(oc, scope, shape, part), step.face)
+  if (face.query) picks.push({ step: stepIndex, kind: 'face', body: step.target, query: face.query, elementKind: face.surfaceType })
+
   if (step.kind === 'sheet-start') {
     const feature: Dict = {
       id: step.id, kind: 'sheet_metal_start',
-      sheet_metal_start: { fixed_face: face.query, k_factor: 0.44 },
+      // A flange needs a radius; the seed's default is what the form would
+      // show when the user leaves Convert's radius empty.
+      sheet_metal_start: {
+        fixed_face: face.query, k_factor: 0.44, default_radius: FUZZ_GRID_MM,
+      },
     }
     const result = tx(feature, () => solveSheetMetalStart(
       oc, scope, table, feature, repo as unknown as Repository, partStore, {},
@@ -817,7 +849,8 @@ function applyStep(
     applyStart(oc, scope, table, partStore, step)
     return {}
   }
-  if (step.kind === 'sheet-start' || step.kind === 'sheet-cut' || step.kind === 'sheet-add') {
+  if (step.kind === 'sheet-start' || step.kind === 'sheet-flange'
+    || step.kind === 'sheet-cut' || step.kind === 'sheet-add') {
     return applySheetStep(oc, scope, table, partStore, repo, step, stepIndex, picks)
   }
   if (step.kind === 'boolean') {
@@ -1139,7 +1172,9 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
       const step = recipe.steps[i]
       options.onStep?.(i, step.kind)
       const before = withTransientScope((s) => readVolumes(oc, s, table, partStore))
-      const sheetBefore = step.kind === 'sheet-add' ? storeFingerprint(partStore) : null
+      const sheetBefore = step.kind === 'sheet-add' || step.kind === 'sheet-flange'
+        ? storeFingerprint(partStore)
+        : null
       const scope = new CountingScope()
       let report: StepReport
       try {
@@ -1178,11 +1213,12 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
             step: i, kind: step.kind, status: 'skipped', error: message,
             trackCount: scope.trackCount, releaseCount: scope.releaseCount, peakLive: scope.peakLive,
           }
-        } else if (step.kind === 'sheet-add') {
-          // The sheet policy refused the add: an expected outcome, and the
+        } else if (step.kind === 'sheet-add' || step.kind === 'sheet-flange') {
+          // The sheet policy refused the add, or the recognizer refused a
+          // flange on a body it cannot classify: both expected, and the
           // transaction owes the pre-step store back exactly.
           if (sheetBefore !== null && storeFingerprint(partStore) !== sheetBefore) {
-            run.violations.push({ step: i, message: 'a refused sheet add left the store modified' })
+            run.violations.push({ step: i, message: `a refused ${step.kind} left the store modified` })
           }
           report = {
             step: i, kind: step.kind, status: 'refused', error: message,

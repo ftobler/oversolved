@@ -31,6 +31,33 @@ def feature_sheet_metal(ctx):
     stroke(ctx, 1.0)
 
 
+@icon("frontend/src/assets/icons/feature-edge-flange.svg")
+def feature_edge_flange(ctx):
+    """Icon for Edge flange: a flat plate with a flange turned up on one edge,
+    the picked outline edge marked so the command reads as adding to an edge."""
+    # The panel, lighter than Convert's: the flange is the new material.
+    ctx.move_to(0.10, 0.66)
+    ctx.line_to(0.52, 0.48)
+    ctx.line_to(0.90, 0.62)
+    ctx.line_to(0.48, 0.80)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    # The flange: a short wall rising from the plate's far edge.
+    ctx.move_to(0.52, 0.48)
+    ctx.line_to(0.52, 0.22)
+    ctx.move_to(0.90, 0.62)
+    ctx.line_to(0.90, 0.36)
+    ctx.move_to(0.52, 0.22)
+    ctx.line_to(0.90, 0.36)
+    stroke(ctx, 1.5)
+
+    # The picked outline edge, double-marked: where the bend starts.
+    ctx.move_to(0.51, 0.50)
+    ctx.line_to(0.91, 0.64)
+    stroke(ctx, 2.5)
+
+
 @icon("frontend/src/assets/icons/feature-sheet-metal-end.svg")
 def feature_sheet_metal_end(ctx):
     """Icon for End sheet metal: the same bent plate, with a stop bar across its

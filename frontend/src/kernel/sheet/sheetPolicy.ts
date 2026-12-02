@@ -107,6 +107,10 @@ export const SHEET_POLICY: Record<FeatureKind, SheetPolicy> = {
   // refuses a body that already has a sheet, naming the start that made it;
   // the transaction's own policy has nothing left to add.
   sheet_metal_start: 'checked',
+  // A native sheet feature is checked by the recognizer after it fuses its
+  // delta. Its own leaf refuses an untracked body (requireTracked), so the
+  // transaction has nothing left to decide here.
+  sheet_edge_flange: 'checked',
   // End changes status only; it never edits geometry, so there is nothing the
   // recognizer could re-check.
   sheet_metal_end: 'checked',

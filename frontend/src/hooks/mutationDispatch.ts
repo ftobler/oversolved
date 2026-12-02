@@ -1,4 +1,4 @@
-import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput, SheetMetalStartFeatureDef, SheetMetalEndFeatureDef } from '@/types/cad'
+import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput, SheetMetalStartFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef } from '@/types/cad'
 import { isFaceProjectionSource } from '@/kernel/features/projectionMembers'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
 import {
@@ -130,6 +130,10 @@ import {
   applySetHelixField,
   applyAddSheetMetalStart,
   applySetSheetMetalStartField,
+  applyAddSheetEdgeFlange,
+  applySetSheetEdgeFlangeField,
+  applyAddSheetEdgeFlangeEdge,
+  applyRemoveSheetEdgeFlangeEdge,
   applySetSheetView,
   applyAddSheetMetalEnd,
   applySetSheetMetalEndField,
@@ -641,6 +645,19 @@ export const mutationHandlers: MutationHandlers = {
   },
   set_sheet_metal_start_field: (next, m) =>
     applySetSheetMetalStartField(next, m.featureId, m.field as keyof SheetMetalStartFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
+  add_sheet_edge_flange: (next, m) => {
+    const { type: _type, featureId, label, insertAt: _insertAt, edges, ...inline } = m
+    applyAddSheetEdgeFlange(next, featureId, label, {
+      ...inline,
+      ...(edges !== undefined && { edges: resolvedQueries(edges) }),
+    })
+  },
+  set_sheet_edge_flange_field: (next, m) =>
+    applySetSheetEdgeFlangeField(next, m.featureId, m.field as keyof SheetEdgeFlangeFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
+  add_sheet_edge_flange_edge: (next, m) =>
+    applyAddSheetEdgeFlangeEdge(next, m.featureId, resolvedPick(m.edgeQuery)),
+  remove_sheet_edge_flange_edge: (next, m) =>
+    applyRemoveSheetEdgeFlangeEdge(next, m.featureId, m.index),
   set_sheet_view: (next, m) => applySetSheetView(next, m.featureId, m.view),
   add_sheet_metal_end: (next, m) => {
     const { type: _type, featureId, label, insertAt: _insertAt, start, flat } = m

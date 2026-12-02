@@ -60,6 +60,7 @@ function referencedParts(step: RecipeStep): string[] {
     case 'split': return [step.target]
     case 'move-face': return [step.target]
     case 'sheet-start': return [step.target]
+    case 'sheet-flange': return [step.target]
     case 'sheet-cut': return [step.target]
     case 'sheet-add': return [step.target]
   }
@@ -139,6 +140,7 @@ describe('the geometry-fuzz recipe generator', () => {
       case 'split': return []
       case 'move-face': return [step.distance]
       case 'sheet-start': return []
+      case 'sheet-flange': return []
       case 'sheet-cut': return []
       case 'sheet-add': return []
     }
@@ -162,6 +164,7 @@ describe('the geometry-fuzz recipe generator', () => {
       case 'split': return [step.fraction * 10]
       case 'move-face': return [step.face]
       case 'sheet-start': return [step.face]
+      case 'sheet-flange': return [step.edge]
       case 'sheet-cut': return [step.face]
       case 'sheet-add': return [step.face]
     }
@@ -197,8 +200,10 @@ describe('the geometry-fuzz recipe generator', () => {
       const plain = generateRecipe(seed)
       const tailed = generateRecipe(seed, { sheetTail: true })
       expect(tailed.steps.slice(0, plain.steps.length)).toEqual(plain.steps)
-      expect(tailed.steps).toHaveLength(plain.steps.length + 3)
-      expect(tailed.steps.slice(-3).map((step) => step.kind)).toEqual(['sheet-start', 'sheet-cut', 'sheet-add'])
+      expect(tailed.steps).toHaveLength(plain.steps.length + 4)
+      expect(tailed.steps.slice(-4).map((step) => step.kind)).toEqual([
+        'sheet-start', 'sheet-flange', 'sheet-cut', 'sheet-add',
+      ])
     }
   })
 

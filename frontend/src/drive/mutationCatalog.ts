@@ -341,6 +341,7 @@ export const FIELD_SETTER_KIND = {
   set_variable_field: 'variable',
   set_helix_field: 'helix',
   set_sheet_metal_start_field: 'sheet_metal_start',
+  set_sheet_edge_flange_field: 'sheet_edge_flange',
   set_sheet_metal_end_field: 'sheet_metal_end',
 } as const satisfies Record<FieldSetterType, FeatureKind>
 
@@ -2399,6 +2400,41 @@ export const MUTATION_CATALOG = {
     summary: 'Remove a split part by index.',
     fields: { featureId: str(), index: num() },
   },
+  add_sheet_edge_flange: {
+    summary: 'Add an edge flange to a tracked sheet: outline edges, length, angle and direction.',
+    note: 'The picked edges must be straight outline edges of a panel on either skin. A bend line, a thickness edge or a hole edge is '
+      + 'refused with the nearest outline edge offered in `hint.queries`. Length is measured from the chosen reference: outer or inner '
+      + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
+      + 'measures from the tangent. Angle is the deflection between the panel normals (90 is a right-angle bend); direction is relative '
+      + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; k overrides the '
+      + 'bend\'s K in the seed, keyed by the minted bend id. `bend_outside` keeps the panel outline and grows the bend beyond the picked '
+      + 'edge, so two adjacent flanges leave the corner open; material_inside and material_outside are reserved and refuse for now. '
+      + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
+    fields: {
+      ...featureAddFields(),
+      edges: optArr('Outline edge queries, or {selector} edge aids, of the tracked sheet body.'),
+      length: optScalar('Flange length measured from the length_ref; defaults to 10.'),
+      length_ref: optStr('outer | inner | tangent; absent means outer.'),
+      angle: optScalar('Deflection angle in degrees, between 0 and 180; absent means 90.'),
+      direction: optStr('up | down relative to the A skin; absent means up.'),
+      radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
+      k: optScalar('Per-bend K-factor override, 0..1, stored in the seed under the minted bend id.'),
+      position: optStr('bend_outside (v1) | material_inside | material_outside; the last two refuse until they land.'),
+    },
+  },
+  set_sheet_edge_flange_field: {
+    summary: 'Set one edge-flange field, e.g. length, angle or direction.',
+    note: 'A null value clears an optional field. ' + selectorSetterNote('set_sheet_edge_flange_field'),
+    fields: { featureId: str(), field: fieldOf('sheet edge flange', 'set_sheet_edge_flange_field'), value: setterValue('sheet_edge_flange') },
+  },
+  add_sheet_edge_flange_edge: {
+    summary: 'Add an outline edge to an edge flange (toggles an already-listed edge out).',
+    fields: { featureId: str(), edgeQuery: queryOrSelector('The edge query or {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE) },
+  },
+  remove_sheet_edge_flange_edge: {
+    summary: 'Remove an edge-flange edge by index.',
+    fields: { featureId: str(), index: num() },
+  },
   add_sheet_metal_start: {
     summary: 'Convert a body to sheet metal from a fixed face.',
     note: 'The fixed face names the body too; it needs a stable construction UUID, and a topo-only pick is refused '
@@ -2724,6 +2760,10 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   remove_dangling_content: 'document',
   add_sheet_metal_start: 'sheet_metal',
   set_sheet_metal_start_field: 'sheet_metal',
+  add_sheet_edge_flange: 'sheet_metal',
+  set_sheet_edge_flange_field: 'sheet_metal',
+  add_sheet_edge_flange_edge: 'sheet_metal',
+  remove_sheet_edge_flange_edge: 'sheet_metal',
   set_sheet_view: 'sheet_metal',
   add_sheet_metal_end: 'sheet_metal',
   set_sheet_metal_end_field: 'sheet_metal',

@@ -64,24 +64,21 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
     let mut bend_from: Vec<Option<Node>> = vec![None; c.bends.len()];
     let mut bend_to: Vec<Option<Node>> = vec![None; c.bends.len()];
 
-    // Adjacency: panel, bend, and the pair of faces that share the tangent edge.
+    // Adjacency: panel, bend, and every pair of faces that share a tangent
+    // edge. Recording only the first pair per panel/bend was a skin-order trap:
+    // the first face in each group is explorer order, not the A side, so a
+    // top-fixed sheet found the B-side edge first and the walk skipped the pair
+    // as not on the fixed panel's A skin, leaving the bend unreachable. The
+    // walk below filters by the A face, so every pair is a candidate.
     let mut panel_bend: Vec<(usize, usize, u32, u32)> = Vec::new();
     for (pi, panel) in c.panels.iter().enumerate() {
         for (bi, bend) in c.bends.iter().enumerate() {
-            let mut hit = None;
             for face in panel.sides[0].iter().chain(panel.sides[1].iter()) {
                 for bf in bend.inner.iter().chain(bend.outer.iter()) {
-                    if let Some(line) = shared_edge_line(facts, *face, *bf) {
-                        hit = Some((*face, *bf, line));
-                        break;
+                    if shared_edge_line(facts, *face, *bf).is_some() {
+                        panel_bend.push((pi, bi, *face, *bf));
                     }
                 }
-                if hit.is_some() {
-                    break;
-                }
-            }
-            if let Some((pf, bf, _)) = hit {
-                panel_bend.push((pi, bi, pf, bf));
             }
         }
     }
@@ -91,20 +88,12 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
             if i == j {
                 continue;
             }
-            let mut hit = None;
             for fi in c.bends[i].inner.iter().chain(c.bends[i].outer.iter()) {
                 for fj in c.bends[j].inner.iter().chain(c.bends[j].outer.iter()) {
-                    if let Some(_line) = shared_edge_line(facts, *fi, *fj) {
-                        hit = Some((*fi, *fj));
-                        break;
+                    if shared_edge_line(facts, *fi, *fj).is_some() {
+                        bend_bend.push((i, j, *fi, *fj));
                     }
                 }
-                if hit.is_some() {
-                    break;
-                }
-            }
-            if let Some((fi, fj)) = hit {
-                bend_bend.push((i, j, fi, fj));
             }
         }
     }

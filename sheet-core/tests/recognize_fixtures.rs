@@ -213,6 +213,26 @@ fn the_thickness_refusal_reports_measured_and_expected() {
 }
 
 #[test]
+fn a_bend_is_reached_from_either_fixed_skin() {
+    // The panel/bend adjacency must not depend on which skin the fixed face is
+    // on. Explorer order puts one side first, and recording only that pair made
+    // a top-fixed body skip the A-side edge and leave the bend unreachable.
+    let f = load("l90");
+    let (original, _) = sheet_core::recognize(&f.facts).expect("the l90 baseline");
+    let fixed_panel = original.model.fixed_panel as usize;
+    let other_skin = original.model.panels[fixed_panel].b_faces[0] as usize;
+    let other_uuid = f.facts.uuids[other_skin]
+        .clone()
+        .expect("the opposite skin has a UUID");
+    let mut facts = f.facts.clone();
+    facts.seed.fixed_face = Some(other_uuid);
+    let (flipped, _) = sheet_core::recognize(&facts).expect("the other fixed skin");
+    assert_eq!(flipped.model.panels.len(), original.model.panels.len());
+    assert_eq!(flipped.model.bends.len(), original.model.bends.len());
+    assert!((flipped.flat.area - original.flat.area).abs() < 1e-6);
+}
+
+#[test]
 fn plate_volume_is_area_times_thickness() {
     let f = load("plate");
     assert!((f.volume.unwrap() - 12000.0).abs() < 1e-6);

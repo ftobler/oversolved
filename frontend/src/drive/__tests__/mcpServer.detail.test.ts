@@ -337,8 +337,7 @@ describe('mutations type and detail filters', () => {
     expect(Object.keys(result.payload.families!).sort()).toEqual(['features', 'sketch'])
     expect(result.payload.families!.sketch!.map(row => row.type)).toEqual(['add_rect'])
     expect(result.payload.families!.features!.map(row => row.type)).toEqual(['add_hole'])
-    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-frozen', 'sheet-metal-end-final', 'sheet-metal-start'])
-  })
+    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-frozen', 'sheet-metal-end-final', 'sheet-metal-start', 'sheet-edge-flange'])  })
 
   it('an unknown type names the closest known type and its family', () => {
     const result = filterMutationCatalog(full, { type: 'add_shel' })

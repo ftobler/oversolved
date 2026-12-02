@@ -11,6 +11,7 @@
 // answer is the query `select` would have returned.
 
 import type { PartResult } from '@/types/cad'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import {
   PREDICATE_KEYS, selectByPredicate, SelectorError, validateSelector, type SelectItem, type SelectKind, type Selector,
 } from '@/kernel/select'
@@ -183,6 +184,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_mirror: [pick('plane', 'single', PLANE_PICK)],
   add_split: [pick('plane', 'single', PLANE_PICK)],
   add_sheet_metal_start: [pick('fixed_face', 'single', FACE_PICK)],
+  add_sheet_edge_flange: [pick('edges', 'list', EDGE_LIST)],
   add_plane: [
     pick(['definition', 'face'], 'single', FACE_PICK),
     ...PLANE_EDGE_FIELDS.map(field => pick(['definition', field], 'single', EDGE_PICK)),
@@ -204,6 +206,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_shell_face: [pick('faceQuery', 'single', FACE_PICK)],
   add_fillet_edge: [pick('edgeQuery', 'single', EDGE_PICK)],
   add_chamfer_edge: [pick('edgeQuery', 'single', EDGE_PICK)],
+  add_sheet_edge_flange_edge: [pick('edgeQuery', 'single', EDGE_PICK)],
   add_delete_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_move_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_instance_pattern_target: [pick('targetQuery', 'single', ANY_PICK)],
@@ -214,6 +217,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   set_mirror_field: [setter('plane', 'single', PLANE_PICK)],
   set_split_field: [setter('plane', 'single', PLANE_PICK)],
   set_sheet_metal_start_field: [setter('fixed_face', 'single', FACE_PICK)],
+  set_sheet_edge_flange_field: [setter('edges', 'list', EDGE_LIST)],
   set_plane_definition_field: [
     setter('face', 'single', FACE_PICK),
     ...PLANE_EDGE_FIELDS.map(field => setter(field, 'single', EDGE_PICK)),
@@ -304,6 +308,7 @@ function resolvePick(
   parts: Record<string, PartResult> | null,
   label: string,
   rule: PickRule,
+  sheets?: Record<string, SheetResult>,
 ): PickQueries | PickRefusal {
   let selector: Selector | null
   try {
@@ -338,7 +343,7 @@ function resolvePick(
   }
   let items
   try {
-    items = selectByPredicate(selector, parts).items
+    items = selectByPredicate(selector, parts, sheets).items
   } catch (e) {
     // The select engine owns the nearest-miss wording, and it throws on both a
     // missing `from` body and an empty match: those are unresolved picks, not
@@ -408,10 +413,11 @@ function singleStep(
   raw: RawStep,
   aid: SelectionAid,
   parts: Record<string, PartResult> | null,
+  sheets?: Record<string, SheetResult>,
 ): SelectionAidResolution {
   const value = selectionAidValue(raw, aid)
   if (!pickOf(value)) return { ok: true, mutation: raw }
-  const pickResult = resolvePick(value, parts, selectionAidLabel(raw.type as string, aid), aid.rule)
+  const pickResult = resolvePick(value, parts, selectionAidLabel(raw.type as string, aid), aid.rule, sheets)
   if (!pickResult.ok) return pickResult
   return { ok: true, mutation: withValueAt(raw, aid.path, pickResult.queries[0]) }
 }
@@ -422,10 +428,11 @@ function sourceStep(
   raw: RawStep,
   aid: SelectionAid,
   parts: Record<string, PartResult> | null,
+  sheets?: Record<string, SheetResult>,
 ): SelectionAidResolution {
   const value = selectionAidValue(raw, aid)
   if (!pickOf(value)) return { ok: true, mutation: raw }
-  const pickResult = resolvePick(value, parts, selectionAidLabel(raw.type as string, aid), aid.rule)
+  const pickResult = resolvePick(value, parts, selectionAidLabel(raw.type as string, aid), aid.rule, sheets)
   if (!pickResult.ok) return pickResult
   // Fill only a missing kind. A present but wrong one (kind: 5) is left for the
   // value rules to refuse rather than silently corrected here, the same refusal
@@ -442,6 +449,7 @@ function pickListStep(
   raw: RawStep,
   aid: SelectionAid,
   parts: Record<string, PartResult> | null,
+  sheets?: Record<string, SheetResult>,
 ): SelectionAidResolution {
   const entries = selectionAidValue(raw, aid)
   if (!Array.isArray(entries)) return { ok: true, mutation: raw }
@@ -455,7 +463,7 @@ function pickListStep(
       queries.push(entry)
       continue
     }
-    const pickResult = resolvePick(entry, parts, `${label}[${i}]`, aid.rule)
+    const pickResult = resolvePick(entry, parts, `${label}[${i}]`, aid.rule, sheets)
     if (!pickResult.ok) return pickResult
     for (const query of pickResult.queries) {
       if (!queries.includes(query)) queries.push(query)
@@ -483,6 +491,7 @@ export function selectorSetterNote(type: string): string {
 export function resolveSelectionAids(
   raw: unknown,
   parts: Record<string, PartResult> | null,
+  sheets?: Record<string, SheetResult>,
 ): SelectionAidResolution {
   if (!isRecord(raw) || typeof raw.type !== 'string') return { ok: true, mutation: raw }
   let current = raw
@@ -491,10 +500,10 @@ export function resolveSelectionAids(
     // The handler owns one concern: an expandable list, a projection source
     // whose omitted kind is inferred, or a single pick under one rule.
     const resolved = aid.mode === 'list'
-      ? pickListStep(current, aid, parts)
+      ? pickListStep(current, aid, parts, sheets)
       : aid.inferKind === true
-        ? sourceStep(current, aid, parts)
-        : singleStep(current, aid, parts)
+        ? sourceStep(current, aid, parts, sheets)
+        : singleStep(current, aid, parts, sheets)
     if (!resolved.ok) return resolved
     current = resolved.mutation as RawStep
   }

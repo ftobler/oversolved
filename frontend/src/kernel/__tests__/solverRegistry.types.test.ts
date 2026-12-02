@@ -34,6 +34,7 @@ import type {
   InstancePatternFeature,
   SplitFeature,
   SheetMetalStartFeature,
+  SheetEdgeFlangeFeature,
   SheetMetalEndFeature,
   SweepFeature,
   TransformFeature,
@@ -74,6 +75,7 @@ describe('the part feature union is closed', () => {
       | 'helix'
       | 'import_step'
       | 'sheet_metal_start'
+      | 'sheet_edge_flange'
       | 'sheet_metal_end'
     >()
   })
@@ -104,6 +106,7 @@ describe('solver dispatch maps each kind to its variant', () => {
     expectTypeOf<FeatureParam<'variable'>>().toEqualTypeOf<VariableFeature>()
     expectTypeOf<FeatureParam<'helix'>>().toEqualTypeOf<HelixFeature>()
     expectTypeOf<FeatureParam<'sheet_metal_start'>>().toEqualTypeOf<SheetMetalStartFeature>()
+    expectTypeOf<FeatureParam<'sheet_edge_flange'>>().toEqualTypeOf<SheetEdgeFlangeFeature>()
     expectTypeOf<FeatureParam<'sheet_metal_end'>>().toEqualTypeOf<SheetMetalEndFeature>()
   })
 

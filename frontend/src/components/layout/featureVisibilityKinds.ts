@@ -62,6 +62,7 @@ export const FEATURE_VISIBILITY_BY_KIND = {
     toggle: false,
     reason: 'Convert only tracks the body it names; the body keeps its own visibility and the row has no geometry to hide',
   },
+  sheet_edge_flange: { toggle: true },
   // End changes the sheet's status, not a body's visibility: the body it ends
   // keeps the visibility it had, so a row eye would toggle nothing.
   sheet_metal_end: {

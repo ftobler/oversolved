@@ -111,6 +111,7 @@ export const IDEMPOTENT_MUTATION = {
   remove_instance_pattern_target: true,
   remove_fillet_edge: true,
   remove_chamfer_edge: true,
+  remove_sheet_edge_flange_edge: true,
   remove_shell_face: true,
   remove_move_face_ref: true,
   remove_delete_face_ref: true,
@@ -205,6 +206,7 @@ export const IDEMPOTENT_MUTATION = {
   add_split: false,
   add_variable: false,
   add_helix: false,
+  add_sheet_edge_flange: false,
 
   // The add_* toggle family (add_*_profile, add_sweep_path, add_*_edge,
   // add_boolean_tool, add_delete_body_ref, add_transform_body,
@@ -220,6 +222,7 @@ export const IDEMPOTENT_MUTATION = {
   add_instance_pattern_target: false,
   add_fillet_edge: false,
   add_chamfer_edge: false,
+  add_sheet_edge_flange_edge: false,
   add_shell_face: false,
   add_move_face_ref: false,
   add_delete_face_ref: false,
@@ -251,6 +254,7 @@ export const IDEMPOTENT_MUTATION = {
   // holds.
   add_sheet_metal_start: false,
   set_sheet_metal_start_field: true,
+  set_sheet_edge_flange_field: true,
   set_sheet_view: true,
   add_sheet_metal_end: false,
   set_sheet_metal_end_field: true,

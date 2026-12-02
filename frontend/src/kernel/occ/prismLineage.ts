@@ -997,7 +997,7 @@ export function sweepLoopsWithLineage(
 
 // ─── revolve (the revolve leaf's brep producer) ───
 
-function makeAxis(oc: OccModule, scope: DisposeScope, origin: Vec3, direction: Vec3): OccShape {
+export function makeAxis(oc: OccModule, scope: DisposeScope, origin: Vec3, direction: Vec3): OccShape {
   return scope.track(
     new oc.gp_Ax1_2(
       scope.track(new oc.gp_Pnt_3(origin[0], origin[1], origin[2])),

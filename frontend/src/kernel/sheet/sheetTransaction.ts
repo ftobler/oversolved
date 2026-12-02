@@ -18,6 +18,7 @@ import { snapshotParts } from '../builderSnapshot'
 import { splitSolids } from '../features/partSplit'
 import { resolvePart } from '../features/shared/partResolution'
 import { recognizeBody } from './recognizeBody'
+import { applySeedPatch, type SeedPatch } from './sheetFeature'
 import { SHEET_POLICY, sheetPolicyRefusal, type SheetRole } from './sheetPolicy'
 import { previousIdMap, type RipFaces, type SheetState } from './sheetState'
 import { noteText, refusalText } from './sheetMessages'
@@ -74,8 +75,12 @@ export interface SheetTxContext {
   featuresById: Record<string, Dict>
 }
 
-/** Kinds that arm the transaction on their own, before any part is tracked. */
-const SHEET_KINDS: ReadonlySet<string> = new Set(['sheet_metal_start', 'sheet_metal_end'])
+/** Kinds that arm the transaction on their own, before any part is tracked. A
+ *  sheet feature joins this set so its own refusal runs under the transaction's
+ *  rollback even when its body is not tracked. */
+const SHEET_KINDS: ReadonlySet<string> = new Set([
+  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange',
+])
 
 function trackedParts(store: Record<string, PartSolid>): boolean {
   return Object.values(store).some((part) => part.sheet?.status === 'tracked')
@@ -319,7 +324,7 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
  *  (phase 6) or the start's initial seed. */
 function nextSeed(record: PartSolid, result: LeafResult): SheetSeed {
   const current = record.sheet?.seed
-  const patch = isDict(result.seedPatch) ? result.seedPatch : undefined
+  const patch = isDict(result.seedPatch) ? result.seedPatch as SeedPatch : undefined
   const initial = isSheetSeed(result.initialSeed) ? result.initialSeed : undefined
   const base: SheetSeed = current ?? initial ?? {
     fixed_face: null,
@@ -330,12 +335,14 @@ function nextSeed(record: PartSolid, result: LeafResult): SheetSeed {
     bend_k: [],
     previous: { panels: [], bends: [] },
   }
+  const label = typeof result.label === 'string' ? result.label : 'sheet feature'
+  const patched = patch === undefined ? base : applySeedPatch(base, patch, label)
   // The start's own fixed face and K always win their first recognition: the
   // tracked body has no sheet yet, so there is nothing to carry forward.
   if (current === undefined && initial !== undefined) {
-    return { ...initial, ...(patch ?? {}), previous: { panels: [], bends: [] } }
+    return { ...patched, previous: { panels: [], bends: [] } }
   }
-  return patch === undefined ? { ...base } : { ...base, ...patch }
+  return patched
 }
 
 function isDict(value: unknown): value is Dict {

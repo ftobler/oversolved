@@ -19,6 +19,7 @@ import { ENTITY_BY_KIND, ENTITY_PARAM_LAYOUT } from '@/registry/entityRegistry'
 import type { EntityKind, FeatureKind, Mutation } from '@/types/cad'
 import { MUTATION_FAMILIES, mutationCatalogPayload } from '../mutationCatalogPayload'
 import { MUTATION_EXAMPLES } from '../mutationExamples'
+import { usesSelectionAid } from '../selectionAids'
 
 
 
@@ -70,6 +71,10 @@ describe('mutation catalog', () => {
     for (const example of MUTATION_EXAMPLES) {
       for (const step of example.steps) {
         if (!('mutation' in step)) continue
+        // A step naming a {selector} is validated after the drive resolves it
+        // against the settled solve; the raw example carries the selector, so
+        // the static mutation schema has no query string to read yet.
+        if (usesSelectionAid(step.mutation)) continue
         expect(validateMutation(step.mutation)).toMatchObject({ ok: true })
       }
     }
@@ -83,9 +88,11 @@ describe('mutation catalog', () => {
     for (const example of MUTATION_EXAMPLES) {
       for (const step of example.steps) {
         if (!('mutation' in step)) continue
-        const mutation = step.mutation as { edgeQuery?: string; edges?: string[] }
+        const mutation = step.mutation as { edgeQuery?: string; edges?: (string | object)[] }
         for (const query of [mutation.edgeQuery, ...(mutation.edges ?? [])]) {
-          if (query !== undefined) expect(query).not.toMatch(positional)
+          // A {selector} is resolved to the ancestry query it matches, so only
+          // stored strings can carry a positional alias here.
+          if (typeof query === 'string') expect(query).not.toMatch(positional)
         }
       }
     }
