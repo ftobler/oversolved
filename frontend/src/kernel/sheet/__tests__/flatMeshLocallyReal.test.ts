@@ -67,8 +67,9 @@ describe.skipIf(!oc || !solveBytes)('flatMeshLocally (real kernel through solveL
       // A repeat request is the cache's own object.
       expect(await flatMeshLocally(partId)).toBe(mesh)
 
-      // A K change re-recognizes without re-seating: the mesh revision may not
-      // move, so the seed/model key is what makes this a miss.
+      // A K change re-recognizes without re-seating the body; the solve drops
+      // the worker's flat cache, so the next request builds again (the key's
+      // seed/model parts are the unit test's subject).
       const changed = await solveLocally(trackedDoc(face, 0.5), {
         prevState: solved!._build_state,
       })

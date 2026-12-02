@@ -25,6 +25,9 @@ import { recognizeBody } from '@/kernel/sheet/recognizeBody'
 import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
 import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
 import type { SheetState } from '@/kernel/sheet/sheetState'
+import type { Rigid3, Vec3 } from '@/kernel/sheet/sheetTypes'
+import { canonicalFaces } from '@/kernel/occ/partNames'
+import { faceCentroid } from '@/kernel/occ/primitives'
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
 import { bodyOf, buildFixture } from '@/kernel/sheet/__fixtures__/harness'
 import { L_DOC, fixedFaceQuery, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
@@ -71,6 +74,17 @@ function trackedState(fixtureName: string): {
   }
 }
 
+/** Map a body point through a world-to-flat rigid (`P.to_flat`, `fixed_frame`). */
+function toFlat(rigid: Rigid3, p: Vec3): Vec3 {
+  const r = rigid.rot
+  const t = rigid.trans
+  return [
+    r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + t[0],
+    r[3] * p[0] + r[4] * p[1] + r[5] * p[2] + t[1],
+    r[6] * p[0] + r[7] * p[1] + r[8] * p[2] + t[2],
+  ]
+}
+
 describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (real OCC)', () => {
   it('resolves a flat triangle to the folded face query, in the folded render order', () => {
     const scope = new DisposeScope()
@@ -105,15 +119,32 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
       const foldedIndex = (foldedMesh.face_uuids ?? []).indexOf(candidate!)
       expect(foldedIndex).toBeGreaterThanOrEqual(0)
 
-      // The flat triangle that stands for that folded face.
+      // The flat face standing for that panel must sit at the panel's unfolded
+      // place. This is the non-tautological half: it proves the flat face named
+      // by `faceSource` is that panel's body, not just some face whose UUID is
+      // in the render list.
+      const panelIndex = state.model.panels.findIndex(panel => panel.a_faces.includes(candidate!))
+      expect(panelIndex).toBeGreaterThanOrEqual(0)
+      const foldedCentroid = faceCentroid(
+        oc!, scope, canonicalFaces(oc!, scope, shape)[faceUuids.indexOf(candidate!)],
+      )
+      const flatAt = solid.faceSource.indexOf(candidate!)
+      expect(flatAt).toBeGreaterThanOrEqual(0)
+      const flatCentroid = faceCentroid(oc!, scope, canonicalFaces(oc!, scope, solid.shape)[flatAt])
+      const unfolded = toFlat(state.model.panels[panelIndex].to_flat, foldedCentroid)
+      const inFlat = toFlat(state.flat.fixed_frame, flatCentroid)
+      expect(inFlat[0]).toBeCloseTo(unfolded[0], 6)
+      expect(inFlat[1]).toBeCloseTo(unfolded[1], 6)
+
+      // The flat triangle that stands for that folded face, and the folded click
+      // on the same face resolving through the same folded query list.
       const flatTriangle = flat.triangle_to_face.findIndex(index => index === foldedIndex)
       expect(flatTriangle).toBeGreaterThanOrEqual(0)
-      expect(flat.triangle_to_face[flatTriangle]).toBe(foldedIndex)
-      // The folded click on the same face resolves the same query.
       const foldedTriangle = foldedMesh.triangle_to_face.findIndex(index => index === foldedIndex)
+      expect(foldedTriangle).toBeGreaterThanOrEqual(0)
+      expect(foldedMesh.face_queries?.[foldedIndex]).not.toBe('')
       const foldedQuery = foldedMesh.face_queries?.[foldedMesh.triangle_to_face[foldedTriangle]] ?? ''
       const flatQuery = foldedMesh.face_queries?.[flat.triangle_to_face[flatTriangle]] ?? ''
-      expect(foldedQuery).not.toBe('')
       expect(flatQuery).toBe(foldedQuery)
     } finally {
       table.disposeAll()
