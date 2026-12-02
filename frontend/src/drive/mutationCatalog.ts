@@ -2432,8 +2432,8 @@ export const MUTATION_CATALOG = {
   },
   set_sheet_view: {
     summary: 'Set the Convert view (folded or flat).',
-    note: 'A document field the kernel never reads: the flat view is a later phase, so the stored value has no effect '
-      + 'yet and asking for a build finds a clean prefix.',
+    note: 'A document field the kernel never reads: the flat view asks the worker for a lazy flat body, so the stored '
+      + 'value has no effect on the build and asking for one finds a clean prefix.',
     fields: { featureId: str(), view: str('folded | flat') },
   },
   add_variable: {

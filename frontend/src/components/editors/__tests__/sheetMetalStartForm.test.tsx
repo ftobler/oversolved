@@ -1,7 +1,7 @@
 // The Convert form without the viewport: the schema renders the fields, the
 // deduced placeholders come from the last solve (the transaction writes
-// thickness and bend_radius onto the start's result), and the view toggle is
-// present but disabled until the flat-view phase.
+// thickness and bend_radius onto the start's result), the view toggle writes
+// the top-level `sheet_view`, and the rip section offers a refusal's chips.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
