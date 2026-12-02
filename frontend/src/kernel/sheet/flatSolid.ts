@@ -408,7 +408,7 @@ function capFaces(
     if (shapeAt === undefined) return null
     const exp = scope.track(new oc.TopExp_Explorer_2(shapeAt, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
     if (!exp.More()) return null
-    return scope.track(oc.TopoDS.Face_1(exp.Current()))
+    return scope.track(oc.TopoDS.Face_1(scope.track(exp.Current())))
   }
   const top = asFace(first)
   const bottom = asFace(last)
@@ -474,7 +474,7 @@ function buildPiece(
       for (const generatedShape of generated) {
         const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
         for (; exp.More(); exp.Next()) {
-          uuidOf.set(scope.track(oc.TopoDS.Face_1(exp.Current())) as OccSubShape, sideUuid)
+          uuidOf.set(scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape, sideUuid)
         }
       }
     }
