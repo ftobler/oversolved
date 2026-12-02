@@ -348,9 +348,10 @@ doc-types:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core -p drawing-core --lib generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
 
-# Regenerate the DVP1 projection golden fixtures from real OCC. Each fixture is
-# a part in four named views, written as a .dvp buffer and a .json twin; the
-# checked-in pair is what drawing-core's decoder tests read.
+# Each fixture is a part in four named views, written as a .dvp buffer and a
+# .json twin; the checked-in pair is what drawing-core's decoder tests read.
+
+# Regenerate the DVP1 projection fixtures from real OCC.
 [working-directory: "frontend"]
 drawing-fixtures:
     mkdir -p ../tmp
