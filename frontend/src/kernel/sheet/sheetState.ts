@@ -27,6 +27,15 @@ export interface SheetRoleTables {
 }
 
 /** One body's sheet state, as `PartSolid.sheet` holds it. */
+/** The cut faces of one rip, by construction UUID: the walls the cut left and
+ *  the relief faces it made (empty for a bend-face rip, whose pie clears the
+ *  corner). The flat view and the DXF mark a rip from these without re-deriving
+ *  its construction paths. */
+export interface RipFaces {
+  wall: string[]
+  relief: string[]
+}
+
 export interface SheetState {
   // The `sheet_metal_start` feature that turned tracking on.
   start: string
@@ -41,6 +50,9 @@ export interface SheetState {
   // Canonical index -> UUID, so `select` can name a candidate by its index.
   face_uuids: (string | null)[]
   edge_uuids: (string | null)[]
+  // The start feature's cut faces; carried across later recognitions because
+  // the model keeps the rip's walls but not its relief faces.
+  rip_faces?: RipFaces[]
 }
 
 /** One tracked body's public sheet result, as the build response's `sheets`
@@ -57,6 +69,7 @@ export interface SheetResult {
   // the UUID its role row is keyed by.
   face_uuids: (string | null)[]
   edge_uuids: (string | null)[]
+  rip_faces?: RipFaces[]
 }
 
 /** The `sheets` map for a final body store, built on every build. A body with
@@ -77,6 +90,7 @@ export function sheetsOfStore(store: Record<string, PartSolid>): Record<string, 
       notes: sheet.notes,
       face_uuids: sheet.face_uuids,
       edge_uuids: sheet.edge_uuids,
+      ...(sheet.rip_faces !== undefined && { rip_faces: sheet.rip_faces }),
     }
   }
   return out

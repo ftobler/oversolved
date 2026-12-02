@@ -19,7 +19,7 @@ import { splitSolids } from '../features/partSplit'
 import { resolvePart } from '../features/shared/partResolution'
 import { recognizeBody } from './recognizeBody'
 import { SHEET_POLICY, sheetPolicyRefusal, type SheetRole } from './sheetPolicy'
-import { previousIdMap, type SheetState } from './sheetState'
+import { previousIdMap, type RipFaces, type SheetState } from './sheetState'
 import { noteText, refusalText } from './sheetMessages'
 import type { SheetRefusal, SheetSeed } from './sheetTypes'
 
@@ -243,6 +243,9 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
           refusalHint(recognition.refusal, recognition.face_uuids, recognition.edge_uuids),
         )
       }
+      // The start leaf reports the cut faces; a later recognition keeps the
+      // model's rip walls but not the relief faces, so carry them forward.
+      const ripFaces = (result.rip_faces as RipFaces[] | undefined) ?? record.sheet?.rip_faces
       const state: SheetState = {
         start: record.sheet?.start ?? ctx.featureId,
         status: 'tracked',
@@ -253,6 +256,7 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
         roles: recognition.roles,
         face_uuids: recognition.face_uuids,
         edge_uuids: recognition.edge_uuids,
+        ...(ripFaces !== undefined && { rip_faces: ripFaces }),
       }
       nextStates.push([id, state])
       for (const note of recognition.notes) notes.push(noteText(note))

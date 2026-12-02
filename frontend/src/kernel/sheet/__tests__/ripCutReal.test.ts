@@ -213,6 +213,10 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       expect(model.panels).toHaveLength(5)
       expect(model.bends).toHaveLength(4)
       expect(model.rips).toHaveLength(4)
+      // The start's cut faces ride the sheet state, so the flat view and the
+      // DXF can mark each rip without re-deriving the construction paths.
+      expect(sheet.rip_faces).toHaveLength(4)
+      expect(sheet.rip_faces?.[0].wall.length ?? 0).toBeGreaterThan(0)
       // A rip is found by its wall face UUIDs: the target edge/face is gone, so
       // those are the only names left.
       for (const rip of model.rips) {
@@ -316,6 +320,10 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       expect(ripFaces?.[0].wall.length ?? 0).toBeGreaterThan(0)
       const present = new Set(r.part.face_uuids ?? [])
       for (const uuid of ripFaces![0].wall) expect(present.has(uuid), uuid).toBe(true)
+      // The pie clears the corner, so a bend-face rip has no separate relief
+      // face to name; the square choice is recorded on the rip, not cut.
+      expect(ripFaces?.[0].relief).toEqual([])
+      expect(sheet.rip_faces?.[0].wall).toEqual(ripFaces?.[0].wall)
     } finally {
       r.scope.dispose()
     }
