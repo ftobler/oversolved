@@ -5,7 +5,7 @@
 // finished body is asked for a flat and is no longer a clean sheet. An End with
 // no tracked body, a second End and an End before its start all refuse.
 
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, it, expect } from 'vitest'
 import { DisposeScope } from '@/kernel/occ/disposeScope'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { SharedHarness } from '@/kernel/occ/sharedHarness'
@@ -13,6 +13,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { flattenPart } from '@/kernel/sheet/flatReply'
+import { clearFinalFlatNotesForTest } from '@/kernel/sheet/finalFlatNotes'
 import {
   PLATE_DOC, flatFaceQuery, lastStore, rectSketch, type Dict,
 } from '@/kernel/sheet/__fixtures__/trackedParts'
@@ -72,6 +73,8 @@ function flatten(h: SharedHarness, response: Parameters<typeof lastStore>[0], fa
 }
 
 describe.skipIf(!ready)('End sheet metal', () => {
+  beforeEach(() => clearFinalFlatNotesForTest())
+
   it('frozen keeps the flat it had while a later add still builds', () => {
     const face = flatFaceQuery(oc!, PLATE_DOC())
     const h = new SharedHarness(oc!)
@@ -109,6 +112,13 @@ describe.skipIf(!ready)('End sheet metal', () => {
     // sheet from the tracked span.
     expect(reply.refusal.text.length).toBeGreaterThan(0)
     expect(reply.refusal.text).not.toMatch(/not a sheet operation/i)
+
+    // The next build shows the refusal on the End row as the yellow note; the
+    // request itself is where it first surfaced.
+    const rebuilt = h.run(docWith([startFeature(face), endFeature('final'), ...ADD_BLOCK]))
+    const noted = h.res(rebuilt, 'end1') as { sheet_note?: unknown }
+    expect(typeof noted.sheet_note).toBe('string')
+    expect(String(noted.sheet_note).length).toBeGreaterThan(0)
   }, 240_000)
 
   it('final on a body that still is a sheet shows a cut made after End', () => {

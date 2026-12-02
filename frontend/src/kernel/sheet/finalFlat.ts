@@ -13,6 +13,8 @@ import type { OccModule, OccShape } from '../occ/occTypes'
 import type { PartSolid } from '../types3d'
 import { recognizeBody, type SheetBodyResult } from './recognizeBody'
 import { previousIdMap, type RecognizedSheetState, type SheetState } from './sheetState'
+import { clearFinalFlatRefusal, rememberFinalFlatRefusal } from './finalFlatNotes'
+import { refusalText } from './sheetMessages'
 import type { SheetRecognitionRefusal } from './sheetTypes'
 
 export type FinalFlatReply =
@@ -59,7 +61,11 @@ export function resolveFlatOnRequest(
     throw new Error('the sheet has no recognized flat')
   }
   const result = recognizeBody(oc, scope, { solid: part, shape }, sheet.seed)
-  if (!result.ok) return { ok: false, refusal: result }
+  if (!result.ok) {
+    rememberFinalFlatRefusal(part.id, sheet.seed, refusalText(result.refusal))
+    return { ok: false, refusal: result }
+  }
+  clearFinalFlatRefusal(part.id)
   const next = recognized(sheet, result)
   // Runtime cache only: a later build re-derives the state from the document.
   part.sheet = next

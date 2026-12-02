@@ -14,6 +14,7 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
 import type { OccModule } from '../occ/occTypes'
 import { featureKindWord } from '@/utils/core/displayNames'
+import { finalFlatRefusalNote } from '../sheet/finalFlatNotes'
 
 type Dict = Record<string, unknown>
 
@@ -61,13 +62,20 @@ export function solveSheetMetalEnd(
       throw new Error(`no sheet from ${startLabel(featuresById, start)} is tracked here`)
     }
   }
+  const flat = flatOf(params)
+  const note = flat === 'final'
+    ? finalFlatRefusalNote(found.id, partStore[found.id]?.sheet?.seed)
+    : undefined
   return {
     status: 'ok',
     body_id: found.id,
     body_ids: [found.id],
     // The transaction reads this: status and the start the feature closes. A
     // second End for the same start finds no tracked body and never reaches it.
-    endSheet: { body: found.id, start: found.start, flat: flatOf(params) },
+    endSheet: { body: found.id, start: found.start, flat },
+    // A final flat refusal surfaces where it was requested; the End row shows
+    // it on the next build as the yellow sheet note.
+    ...(note !== undefined && { sheet_note: note }),
   }
 }
 
