@@ -46,6 +46,7 @@ import {
 } from '../features/shared/faceResolution'
 import { makeEdgeIndexCache, resolveEdgesByQuery } from '../features/filletChamfer'
 import { TOL_SHEET_LINEAR_FACTOR, TOL_TOPOLOGY_MERGE } from '../solverConstants'
+import { isBendSurfaceType } from '../faceTypes'
 
 type Vec3 = [number, number, number]
 
@@ -233,8 +234,7 @@ function isPlanar(oc: OccModule, scope: DisposeScope, face: OccShape): boolean {
 }
 
 function isBendSurface(oc: OccModule, scope: DisposeScope, face: OccShape): boolean {
-  const type = faceSurfaceType(oc, scope, face)
-  return type === 'cylinderface' || type === 'sphereface' || type === 'torusface'
+  return isBendSurfaceType(faceSurfaceType(oc, scope, face))
 }
 
 /** A tool's planar faces whose normal lies in its cross-section: the faces a
@@ -280,13 +280,13 @@ function endVertex(
   const point: Vec3 = [p.X(), p.Y(), p.Z()]
   let best: OccShape | null = null
   let bestDistance = Number.POSITIVE_INFINITY
-  for (const vertex of inc.verticesOfEdge.get(edge as never) ?? []) {
-    const gp = scope.track(oc.BRep_Tool.Pnt(vertex as unknown as OccShape))
+  for (const vertex of inc.verticesOfEdge.get(edge as OccSubShape) ?? []) {
+    const gp = scope.track(oc.BRep_Tool.Pnt(vertex))
     const v: Vec3 = [gp.X(), gp.Y(), gp.Z()]
     const distance = length(sub(v, point))
     if (distance < bestDistance) {
       bestDistance = distance
-      best = vertex as unknown as OccShape
+      best = vertex
     }
   }
   return best
@@ -298,11 +298,11 @@ function edgeEndMeetsZone(
   oc: OccModule,
   scope: DisposeScope,
   inc: Incidence,
-  ownFaces: OccShape[],
+  ownFaces: OccSubShape[],
   vertex: OccShape,
 ): boolean {
-  for (const other of inc.facesOfVertex.get(vertex as never) ?? []) {
-    if (ownFaces.some((face) => (face as unknown as OccSubShape).IsSame(other))) continue
+  for (const other of inc.facesOfVertex.get(vertex as OccSubShape) ?? []) {
+    if (ownFaces.some((face) => face.IsSame(other))) continue
     if (isBendSurface(oc, scope, other)) return true
   }
   return false
@@ -441,7 +441,7 @@ function edgeTools(
   scope: DisposeScope,
   inc: Incidence,
   edge: OccShape,
-  ownFaces: OccShape[],
+  ownFaces: OccSubShape[],
   hops: number[],
   indexOfFace: (face: OccShape) => number,
   gap: number,
@@ -498,8 +498,8 @@ function edgeTools(
   // The relief radius follows the bend zone the end runs into when one is
   // visible; a patch-only end still gets a relief the thickness across.
   const meeting = [
-    ...(inc.facesOfVertex.get(endVertex(oc, scope, inc, edge, true) as never) ?? []),
-  ].filter((face) => ownFaces.every((own) => !(own as unknown as OccSubShape).IsSame(face)))
+    ...(inc.facesOfVertex.get(endVertex(oc, scope, inc, edge, true) as OccSubShape) ?? []),
+  ].filter((face) => ownFaces.every((own) => !own.IsSame(face)))
   let bendRadius: number | null = null
   for (const face of meeting) {
     if (faceSurfaceType(oc, scope, face) !== 'cylinderface') continue
@@ -595,8 +595,8 @@ export function cutRips(
   const edgeIndexFor = makeEdgeIndexCache(oc, scope, table)
   const inc = buildIncidence(oc, scope, shape)
   const facePos = new SubShapeIndexMap()
-  inc.faces.forEach((face, i) => facePos.set(face as never, i))
-  const indexOfFace = (face: OccShape): number => facePos.get(face as never)
+  inc.faces.forEach((face, i) => facePos.set(face, i))
+  const indexOfFace = (face: OccShape): number => facePos.get(face as OccSubShape)
 
   // Face adjacency hops from the fixed face: the owner rule's distance.
   const hops = new Array<number>(inc.faces.length).fill(Number.POSITIVE_INFINITY)
@@ -607,9 +607,9 @@ export function cutRips(
     const queue = [startIndex]
     while (queue.length > 0) {
       const at = queue.shift() as number
-      for (const edge of inc.edgesOfFace.get(inc.faces[at] as never) ?? []) {
-        for (const other of inc.facesOfEdge.get(edge as never) ?? []) {
-          const oi = indexOfFace(other as OccShape)
+      for (const edge of inc.edgesOfFace.get(inc.faces[at]) ?? []) {
+        for (const other of inc.facesOfEdge.get(edge) ?? []) {
+          const oi = indexOfFace(other)
           if (oi < 0 || hops[oi] !== Number.POSITIVE_INFINITY) continue
           hops[oi] = hops[at] + 1
           queue.push(oi)
@@ -624,7 +624,7 @@ export function cutRips(
   }
   const edgeUuidOf = (edge: OccShape): string | null => {
     const edges = canonicalEdges(oc, scope, shape)
-    const at = edges.findIndex((e) => (e as unknown as OccSubShape).IsSame(edge))
+    const at = edges.findIndex((e) => e.IsSame(edge))
     return at < 0 ? null : part.edge_uuids?.[at] ?? null
   }
 
@@ -656,7 +656,7 @@ export function cutRips(
       throw new Error(`rip target ${slot + 1} names no edge or bend face`)
     }
     const edge = edges[0]
-    const ownFaces = (inc.facesOfEdge.get(edge as never) ?? []) as OccShape[]
+    const ownFaces = inc.facesOfEdge.get(edge as OccSubShape) ?? []
     // An edge along a bend is the panel-bend seam of a closed loop. Ripping it
     // leaves the bend attached to one panel only, a bend with a free far end
     // that the walk has no tree node for yet; the bend face itself is the

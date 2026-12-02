@@ -233,7 +233,7 @@ function refuseSplitSiblings(oc: OccModule, scope: DisposeScope, inc: Incidence,
     for (const edge of inc.edgesOfFace.get(pick.face as OccSubShape) ?? []) {
       for (const face of inc.facesOfEdge.get(edge as OccSubShape) ?? []) addTouched(face)
     }
-    for (const vertex of inc.verticesOfFace(pick.face)) {
+    for (const vertex of inc.verticesOfFace(pick.face as OccSubShape)) {
       for (const face of inc.facesOfVertex.get(vertex as OccSubShape) ?? []) addTouched(face)
     }
   }
@@ -443,10 +443,10 @@ function tweakOutward(
     // neighbour's apex is the same collapse but the direct shell cannot build
     // the resulting singularity, so it stays the named refusal below.
     const own = new Set<OccShape>()
-    for (const v of inc.verticesOfFace(pick.face)) own.add(v)
+    for (const v of inc.verticesOfFace(pick.face as OccSubShape)) own.add(v)
     for (const neighbour of neighbours) {
       if (coneApexOf(oc, scope, neighbour) !== null) continue
-      for (const vertex of inc.verticesOfFace(neighbour)) {
+      for (const vertex of inc.verticesOfFace(neighbour as OccSubShape)) {
         if ([...own].some((o) => (o as OccSubShape).IsSame(vertex as OccSubShape))) continue
         const s = dot(sub(vertexPoint(oc, vertex), surface.plane.point), surface.plane.normal)
         if (s > 1e-9 && s < limit) limit = s
