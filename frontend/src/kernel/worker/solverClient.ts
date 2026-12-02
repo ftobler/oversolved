@@ -54,6 +54,7 @@ import type {
   SplitStepOkResponse,
   FlatMeshOkResponse,
   FlatDxfOkResponse,
+  ProjectViewsOkResponse,
   SolverWorkerMessage,
   OccProgressMessage,
   FeatureProgressMessage,
@@ -85,7 +86,7 @@ export const EMPTY_BUILD_STATE: Readonly<BuildState> = Object.freeze({
 }) as Readonly<BuildState>
 
 /** Successful response carrying the value to extract for an in-flight request. */
-type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse | FlatDxfOkResponse
+type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse | FlatDxfOkResponse | ProjectViewsOkResponse
 
 // One in-flight request. `resolve` already closes over the per-request extractor
 // (solve fills `_build_state`, export pulls bytes), so the shared dispatcher in
@@ -413,6 +414,47 @@ export function buildBundleViaWorker(
   return sendRequest(
     (id) => ({ id, kind: 'buildBundle', spec, doc_id, content_hash, files: fileDelta(files) }),
     (res) => (res as BundleOkResponse).payload,
+  )
+}
+
+/** One projection job's answer: the DVP buffers and the anchor resolutions. */
+export interface ProjectViewsReply {
+  generation: string
+  projections: Uint8Array[]
+  resolutions: import('../drawing/types').AnchorResolution[]
+  notes: import('../drawing/types').ProjectionNote[]
+  ms: number
+}
+
+/**
+ * Ask the OCC Worker to build a part once and project it into drawing views.
+ * The job rides its own Worker lane, so it neither supersedes nor is superseded
+ * by a solve. `frames: []` is a resolve-only job. Resolves `null` only when no
+ * Worker can be created; a refusal rejects with the Worker's sentence.
+ */
+export function projectViewsViaWorker(
+  spec: Record<string, unknown>,
+  generation: string,
+  frames: import('../drawing/types').ViewFrame[],
+  anchors: string[],
+  unitScale: number,
+  files?: FileBytes,
+): Promise<ProjectViewsReply | null> {
+  return sendRequest(
+    (id) => ({ id, kind: 'projectViews', spec, generation, frames, anchors, unitScale, files: fileDelta(files) }),
+    (res) => {
+      const reply = res as ProjectViewsOkResponse
+      return {
+        generation: reply.generation,
+        projections: reply.projections,
+        resolutions: reply.resolutions,
+        notes: reply.notes ?? [],
+        ms: reply.ms,
+      }
+    },
+    // A drawing projection is a deliberate request, not a drag burst: respawn
+    // at once rather than suppress it behind a crash cooldown.
+    true,
   )
 }
 

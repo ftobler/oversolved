@@ -22,9 +22,9 @@ vi.mock('../../solveLocally', () => ({
 }))
 
 import { handleWorkerMessage, WorkerActor } from '../solverWorker'
-import type { BundleResponse, ExportResponse, MeasureResponse, SolveResponse, SplitStepResponse, FlatMeshResponse } from '../solverProtocol'
+import type { BundleResponse, SolverReply, SplitStepResponse } from '../solverProtocol'
 
-type Posted = { res: SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse; transfer: Transferable[] }
+type Posted = { res: SolverReply; transfer: Transferable[] }
 
 function postInto(): { posted: Posted[]; post: (res: Posted['res'], transfer: Transferable[]) => void } {
   const posted: Posted[] = []

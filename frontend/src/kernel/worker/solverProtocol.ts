@@ -125,8 +125,47 @@ export interface MeasureAssemblyRequest {
   files?: FileBytes
 }
 
+/**
+ * Project a part into drawing views (step 3 of the drawings series). The part
+ * is built once in the Worker, every frame runs HLR against it, and the reply
+ * carries one `DVP1` buffer per frame plus the built part's anchor resolutions.
+ * `frames: []` is the resolve-only job: one part build, no projection. The
+ * request is deliberately one job per source, so the part never builds twice
+ * for the views of one drawing.
+ */
+export interface ProjectViewsRequest {
+  id: number
+  kind: 'projectViews'
+  spec: Record<string, unknown>
+  // The source's content-hash closure, folded into `generation` by the host.
+  generation: string
+  frames: import('../drawing/types').ViewFrame[]
+  anchors: string[]
+  unitScale: number
+  files?: FileBytes
+}
+
+export interface ProjectViewsOkResponse {
+  id: number
+  ok: true
+  // Echoed so the host can never stamp a reply against a newer source build.
+  generation: string
+  // One DVP1 buffer per requested frame, in request order (transferred).
+  projections: Uint8Array[]
+  resolutions: import('../drawing/types').AnchorResolution[]
+  // Per-view findings: a polygonal fallback, or a seam-only silhouette.
+  notes?: import('../drawing/types').ProjectionNote[]
+  // HLR time spent, summed over the frames.
+  ms: number
+}
+
+export type ProjectViewsResponse = ProjectViewsOkResponse | WorkerErrResponse
+
+/** A projection a newer projection (or a dropped Worker) will never answer. */
+export const PROJECTION_SUPERSEDED = 'projection superseded'
+
 /** Either request the Worker can receive; discriminated by `kind`. */
-export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest
+export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest | ProjectViewsRequest
 
 // ─── sheet flat view (the lazy flat 3D body) ───
 // The flat body is never a build product (spine, K7): the main thread asks for
@@ -368,9 +407,14 @@ export interface KernelReadyMessage {
   kind: 'kernelReady'
 }
 
+/** Every id-keyed reply the solver Worker sends to the main thread. */
+export type SolverReply =
+  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse
+  | ProjectViewsResponse
+
 /** Every message the solver Worker sends to the main thread. */
 export type SolverWorkerMessage =
-  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse
+  | SolverReply
   | OccProgressMessage | FeatureProgressMessage | KernelReadyMessage
 
 // ─── assembly protocol ───

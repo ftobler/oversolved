@@ -14,6 +14,7 @@
 pub mod context;
 pub mod doc;
 pub mod mutations;
+pub mod projection;
 
 #[cfg(test)]
 mod testing;

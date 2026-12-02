@@ -1,0 +1,33 @@
+/**
+ * The projection build fingerprint, folded into every projection generation
+ * (architecture R10, "Generations: never mix builds").
+ *
+ * The host keys a projection by the source's content-hash closure and this
+ * fingerprint. The fingerprint changes whenever naming, minting, the source
+ * mapping or the DVP encoder changes MEANING, so a cached projection built by
+ * older code never serves minted strings to a newer kernel. It follows the
+ * `BUNDLE_BUILD_FINGERPRINT` precedent in `kernel/partBundle.ts`: derived from
+ * the wire schema and a hand-bumped build id, so it cannot drift from the DVP
+ * version it wraps.
+ */
+
+import { DVP_VERSION } from './types'
+
+/**
+ * Bump when the projection's meaning changes without the DVP layout moving:
+ * the source-table mapping, the R7 hidden-edge rule, the HLR flags, or which
+ * segments a view emits. A change to the byte layout itself moves
+ * `DVP_VERSION` and therefore this hash too.
+ *
+ * 1: the first projection wire and mapping.
+ */
+export const PROJECTION_BUILD_ID = 1
+
+/** Deterministic short hash of the wire version and build id (djb2, base36). */
+export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {
+  let hash = 5381
+  for (const n of [dvpVersion, buildId]) hash = ((hash << 5) + hash + n) | 0
+  return `projection-${(hash >>> 0).toString(36)}`
+}
+
+export const PROJECTION_BUILD_FINGERPRINT = projectionBuildFingerprint(DVP_VERSION, PROJECTION_BUILD_ID)

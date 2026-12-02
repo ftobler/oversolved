@@ -1,0 +1,199 @@
+//! The decoded `DVP1` projection: plain data only.
+//!
+//! Every 3D value is in the frame the HLR ran in (part coordinates for a part
+//! source, placed world coordinates for an assembly source), so the derive step
+//! projects all of it through one [`Frame`] with no per-body transform. Queries
+//! are opaque strings compared only by equality; a segment's `source` indexes
+//! the edge table or the face table, never an HLR iteration position.
+
+pub type Vec3 = [f64; 3];
+
+/// The wire's version. Any layout or meaning change bumps it (architecture R12).
+pub const DVP_VERSION: u8 = 1;
+
+/// Magic bytes at offset 0.
+pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
+
+/// The frame the HLR ran in: model units, world coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub origin: Vec3,
+    /// The viewing direction (rays travel along `dir`).
+    pub dir: Vec3,
+    /// The view's horizontal axis; `-dir x x_dir` is the vertical axis.
+    pub x_dir: Vec3,
+}
+
+/// One body row. `instance_path` is a string-table index for an assembly
+/// source, absent for a part source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    pub id: u32,
+    pub instance_path: Option<u32>,
+}
+
+/// One edge row's 3D geometry, mirroring `EdgeData` (`types/cad.ts`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum EdgeGeom {
+    Line {
+        start: Vec3,
+        end: Vec3,
+    },
+    Circle {
+        center: Vec3,
+        radius: f64,
+        axis: Vec3,
+        x_axis: Vec3,
+        angle_start: f64,
+        angle_end: f64,
+    },
+    Ellipse {
+        center: Vec3,
+        a: f64,
+        b: f64,
+        axis: Vec3,
+        x_axis: Vec3,
+        angle_start: f64,
+        angle_end: f64,
+    },
+    Spline {
+        points: Vec<Vec3>,
+    },
+}
+
+/// One edge of one body that a view may name or dimension.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeRow {
+    pub body: u32,
+    pub query: u32,
+    pub geom: EdgeGeom,
+}
+
+/// One non-hidden body vertex.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VertexRow {
+    pub body: u32,
+    pub query: u32,
+    pub point: Vec3,
+}
+
+/// A face's analytic facts. `Flat` and `Freeform` carry centroid and normal;
+/// the curved kinds carry the surface frame `readFaceFacts` reads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SurfaceFacts {
+    Flat {
+        centroid: Vec3,
+        normal: Vec3,
+    },
+    Cylinder {
+        origin: Vec3,
+        axis: Vec3,
+        radius: f64,
+    },
+    Cone {
+        origin: Vec3,
+        axis: Vec3,
+        radius: f64,
+        semi_angle: f64,
+    },
+    Sphere {
+        origin: Vec3,
+        axis: Vec3,
+        radius: f64,
+    },
+    Torus {
+        origin: Vec3,
+        axis: Vec3,
+        radius: f64,
+        minor_radius: f64,
+    },
+    Freeform {
+        centroid: Vec3,
+        normal: Vec3,
+    },
+}
+
+/// One face row: every analytic face plus any face with an outline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceRow {
+    pub body: u32,
+    pub query: u32,
+    pub facts: SurfaceFacts,
+}
+
+/// A projected curve, in view-2D coordinates (millimetres after the frame's
+/// unit scale is applied by the derive).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Curve2d {
+    Line {
+        p0: [f64; 2],
+        p1: [f64; 2],
+    },
+    Arc {
+        center: [f64; 2],
+        radius: f64,
+        angle_start: f64,
+        angle_end: f64,
+    },
+    Ellipse {
+        center: [f64; 2],
+        a: f64,
+        b: f64,
+        rotation: f64,
+        t0: f64,
+        t1: f64,
+    },
+    Polyline {
+        points: Vec<[f64; 2]>,
+    },
+}
+
+/// One output segment of one view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    /// Bits: visible / sharp / smooth / sewn / outline.
+    pub class: u8,
+    /// 0 = an edge row, 1 = a face row.
+    pub source_kind: u8,
+    /// Row index in `edges` or `faces`.
+    pub source: u32,
+    pub curve: Curve2d,
+}
+
+/// One decoded `DVP1` buffer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Projection {
+    pub version: u8,
+    /// Model units to paper millimetres: 25.4 for an inch source, 1 otherwise.
+    pub unit_to_mm: f64,
+    pub frame: Frame,
+    pub strings: Vec<String>,
+    pub bodies: Vec<Body>,
+    pub edges: Vec<EdgeRow>,
+    pub vertices: Vec<VertexRow>,
+    pub faces: Vec<FaceRow>,
+    pub segments: Vec<Segment>,
+    pub hlr_ms: f64,
+}
+
+impl Projection {
+    /// Resolve a body row's string-table id.
+    pub fn body_id(&self, body: &Body) -> Option<&str> {
+        self.strings.get(body.id as usize).map(String::as_str)
+    }
+
+    /// Resolve an edge row's minted query.
+    pub fn edge_query(&self, edge: &EdgeRow) -> Option<&str> {
+        self.strings.get(edge.query as usize).map(String::as_str)
+    }
+
+    /// Resolve a vertex row's minted query.
+    pub fn vertex_query(&self, vertex: &VertexRow) -> Option<&str> {
+        self.strings.get(vertex.query as usize).map(String::as_str)
+    }
+
+    /// Resolve a face row's minted query.
+    pub fn face_query(&self, face: &FaceRow) -> Option<&str> {
+        self.strings.get(face.query as usize).map(String::as_str)
+    }
+}

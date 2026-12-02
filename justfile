@@ -348,6 +348,14 @@ doc-types:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core -p drawing-core --lib generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
 
+# Regenerate the DVP1 projection golden fixtures from real OCC. Each fixture is
+# a part in four named views, written as a .dvp buffer and a .json twin; the
+# checked-in pair is what drawing-core's decoder tests read.
+[working-directory: "frontend"]
+drawing-fixtures:
+    mkdir -p ../tmp
+    DVP_UPDATE=1 npx vitest run src/kernel/drawing/__tests__/dvpFixturesReal.test.ts 2>&1 | tee ../tmp/drawing_fixtures.log
+
 # Regenerate the icon set from oversolved/icons.py.
 icons:
     mkdir -p tmp

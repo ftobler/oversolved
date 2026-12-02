@@ -1,0 +1,79 @@
+// Shared plain-data types between the OCC Worker's drawing projection lane and
+// the main thread, plus the host of `kernel/drawing/`. Nothing here imports OCC
+// or the solver engine: the job's request, its reply and the DVP1 rows are all
+// structured-cloneable or byte buffers.
+
+export type Vec3 = [number, number, number]
+
+/**
+ * One projected view's frame. `dir` is the viewing direction (the direction the
+ * projection rays travel, so the viewer stands at `-dir`), and `x_dir` is the
+ * view's horizontal axis in model space. `x_dir` must be perpendicular to
+ * `dir`; the view y axis is `-dir x x_dir` (the helper's `toViewer x xDir`).
+ *
+ * `algo` asks for a non-default path: exact is the default, `poly` is for a
+ * source whose exact HLR is measured too slow. A view whose exact run throws a
+ * non-trap error falls back to poly and carries a note either way; a trap is
+ * never a fallback (the module is dead).
+ */
+export interface ViewFrame {
+  origin: Vec3
+  dir: Vec3
+  x_dir: Vec3
+  algo?: 'exact' | 'poly'
+}
+
+/** Three-valued anchor resolution (architecture R5). */
+export type AnchorStatus = 'resolved' | 'ambiguous' | 'unresolved'
+
+/**
+ * One stored anchor query answered against the built part. `minted` is the
+ * resolved element's current query string in the projection's source table, so
+ * Rust can match it by string equality alone (R5: Rust never parses a query).
+ * Present only on `resolved`.
+ */
+export interface AnchorResolution {
+  query: string
+  status: AnchorStatus
+  minted?: string
+}
+
+/**
+ * A per-view finding the host shows beside the projection. A note is not a
+ * failure: an approximated history still draws correctly to the mesh tolerance,
+ * and a seam-only silhouette is named so the view is never silently empty.
+ */
+export interface ProjectionNote {
+  frame: number
+  code: 'hidden-approximated' | 'seam-silhouette'
+  message: string
+}
+
+export interface ProjectViewsResult {
+  // One DVP1 byte buffer per requested frame, in request order.
+  projections: Uint8Array[]
+  resolutions: AnchorResolution[]
+  notes: ProjectionNote[]
+  // HLR time spent, summed over the view runs (not the part build).
+  ms: number
+}
+
+// ─── HLR segment classes (the helper's `segClass` byte) ───
+// A segment may be several of these; a sharp edge has SHARP set and none of the
+// display classes, and VISIBLE is clear exactly for a hidden line.
+export const HLR_VISIBLE = 1
+export const HLR_SHARP = 2
+export const HLR_SMOOTH = 4
+export const HLR_SEWN = 8
+export const HLR_OUTLINE = 16
+
+/** A page is hidden when the helper cleared the visible bit. */
+export function isHiddenSegment(cls: number): boolean {
+  return (cls & HLR_VISIBLE) === 0
+}
+
+// ─── DVP1 ───
+
+/** The projection wire's magic, version and byte order bump (R12). */
+export const DVP_MAGIC = 'DVP1'
+export const DVP_VERSION = 1

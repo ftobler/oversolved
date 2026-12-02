@@ -16,6 +16,7 @@
  */
 
 import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally } from '../solveLocally'
+import { projectViews } from '../drawing/projectViews'
 import type { WarmUpState } from '../occ/warmUp'
 import { loadSolverWasm } from '../../wasm-kernel/solverWasm'
 import { isDevBuild } from '../isDevBuild'
@@ -36,12 +37,13 @@ import type {
   SplitStepRequest, SplitStepResponse,
   FlatMeshRequest, FlatMeshResponse,
   FlatDxfRequest, FlatDxfResponse,
+  ProjectViewsRequest, ProjectViewsResponse, SolverReply,
   OccProgressMessage,
   FeatureProgressMessage,
   SolverWorkerMessage,
 } from './solverProtocol'
 import { onFeatureStart } from '../featureProgress'
-import { MEASURE_SUPERSEDED, SUPERSEDED_ERROR } from './solverProtocol'
+import { MEASURE_SUPERSEDED, PROJECTION_SUPERSEDED, SUPERSEDED_ERROR } from './solverProtocol'
 import { scaleBundleToMillimetres, toPartBundle } from '../partBundle'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
 import type { PartResult, PartStyleEntry } from '../../types/cad'
@@ -339,6 +341,44 @@ export async function handleBundleRequest(
   }
 }
 
+/** The engine signature [[handleProjectViewsRequest]] depends on. */
+type ProjectViewsEngine = typeof projectViews
+
+/**
+ * Build one part and answer its drawing projection and anchor resolutions. The
+ * engine owns the build's scope; only DVP bytes and plain resolution rows cross
+ * back. `null` means OCC is unavailable, which the caller surfaces as a kernel
+ * refusal rather than a stale empty projection.
+ */
+export async function handleProjectViewsRequest(
+  req: ProjectViewsRequest,
+  project: ProjectViewsEngine,
+  files?: ReadonlyMap<string, Uint8Array>,
+): Promise<ProjectViewsResponse> {
+  try {
+    const result = await project(req.spec, files, req.frames, req.anchors, req.unitScale)
+    if (result === null) {
+      return { id: req.id, ok: false, error: 'OCC.js unavailable' }
+    }
+    return {
+      id: req.id,
+      ok: true,
+      generation: req.generation,
+      projections: result.projections,
+      resolutions: result.resolutions,
+      ...(result.notes.length > 0 && { notes: result.notes }),
+      ms: result.ms,
+    }
+  } catch (e) {
+    return { id: req.id, ok: false, error: extractErrorMessage(e) }
+  }
+}
+
+/** The transferable DVP buffers in a projection response. */
+export function projectViewsTransferables(res: ProjectViewsResponse): Transferable[] {
+  return res.ok ? res.projections.map((bytes) => bytes.buffer) : []
+}
+
 /** The transferable ArrayBuffers in a bundle response (for postMessage's transfer arg). */
 export function bundleTransferables(res: BundleResponse): Transferable[] {
   if (!res.ok) return []
@@ -478,7 +518,9 @@ export function collectTransferables(res: SolveResponse): Transferable[] {
 //
 // A measure NEVER drops a solve: the measurement is view state and the solve is
 // the document. Exports are distinct one-shot actions and are never dropped by
-// anything, and they never drop anything either.
+// anything, and they never drop anything either. A projection is its own lane:
+// it builds an ephemeral part, so it neither obsoletes nor is obsoleted by the
+// live solve, and only a newer projection replaces a queued one.
 //
 // The job already running cannot be dropped, but a running solve can be asked
 // to stop: a newer solve marks its context superseded, and the build checks the
@@ -489,8 +531,11 @@ export function collectTransferables(res: SolveResponse): Transferable[] {
 // the checkpoint cache. Exports and bundle builds are never asked to stop.
 
 /** The lanes a queued job can wait in, or null for a one-shot job. `warmup`
- *  only fills idle time: every other submit drops it, and it drops nothing. */
-export type ActorLane = 'solve' | 'measure' | 'warmup'
+ *  only fills idle time: every other submit drops it, and it drops nothing.
+ *  `projection` is its own lane: a projection builds an ephemeral part and
+ *  never moves the live solve generation, so neither kind may supersede the
+ *  other; a newer projection replaces an older queued one. */
+export type ActorLane = 'solve' | 'measure' | 'projection' | 'warmup'
 
 /** What the Actor tells a running job. `superseded` turns true once a newer job
  *  of the same lane was submitted; a solve reads it at each feature boundary. */
@@ -635,7 +680,7 @@ interface WorkerCtx {
  */
 export function handleWorkerMessage(
   msg: WorkerRequest,
-  post: (message: SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse, transfer: Transferable[]) => void,
+  post: (message: SolverReply, transfer: Transferable[]) => void,
   actor: WorkerActor,
 ): void {
   // Most request shapes may carry file bytes; absorb them first so every
@@ -665,6 +710,22 @@ export function handleWorkerMessage(
       () => handleBundleRequest(msg, solveLocally, fileCache),
       (res) => { post(res, bundleTransferables(res)) },
     ))
+  } else if (msg.kind === 'projectViews') {
+    // Its own lane: the projection is a derivable artifact of the part, not the
+    // live solve. A solve landing behind it does not obsolete it, and it does
+    // not obsolete a queued solve or measure.
+    actor.submit({
+      lane: 'projection',
+      run: async () => {
+        // A copy, for the same reason a solve takes one: the build yields, and
+        // an import's bytes may be replaced under the same id mid-build.
+        const res = await handleProjectViewsRequest(msg, projectViews, new Map(fileCache))
+        post(res, projectViewsTransferables(res))
+      },
+      onSuperseded: () => {
+        post({ id: msg.id, ok: false, error: PROJECTION_SUPERSEDED }, [])
+      },
+    })
   } else if (msg.kind === 'solve') {
     actor.submit({
       lane: 'solve',

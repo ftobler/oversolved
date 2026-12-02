@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "unit_to_mm": 1,
+  "frame": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "dir": [
+      -0.5773502691896258,
+      -0.5773502691896258,
+      -0.5773502691896258
+    ],
+    "x_dir": [
+      0.7071067811865475,
+      -0.7071067811865475,
+      0
+    ]
+  },
+  "strings": [
+    "body_ex1",
+    "?15,4,9,7,7;@u|e_faddc4ff311dce67@ex1@body_ex1@sk1/c1@cls_yn:edge",
+    "?15,4,9,7,7;@u|e_959c21fffd25fd02@ex1@body_ex1@sk1/c1@cls_yp:edge",
+    "?15,4,9,7,7;@u|u_94bbae6178a718aa@ex1@body_ex1@sk1/c1@cls_yn:flatface",
+    "?15,4,9,7,7;@u|u_21ffd7c43cbddf16@ex1@body_ex1@sk1/c1@cls_yp:flatface",
+    "?15,4,9,7;@u|u_b0a566fe2b7de773@ex1@body_ex1@sk1/c1:cylinderface"
+  ],
+  "bodies": [
+    {
+      "id": "body_ex1",
+      "instance_path": null
+    }
+  ],
+  "edges": [
+    {
+      "body": 0,
+      "query": "?15,4,9,7,7;@u|e_faddc4ff311dce67@ex1@body_ex1@sk1/c1@cls_yn:edge",
+      "geom": {
+        "kind": "circle",
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "radius": 5,
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ],
+        "angle_start": 0,
+        "angle_end": 6.283185307179586
+      }
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,7,7;@u|e_959c21fffd25fd02@ex1@body_ex1@sk1/c1@cls_yp:edge",
+      "geom": {
+        "kind": "circle",
+        "center": [
+          0,
+          20,
+          0
+        ],
+        "radius": 5,
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ],
+        "angle_start": 0,
+        "angle_end": 6.283185307179586
+      }
+    }
+  ],
+  "vertices": [],
+  "faces": [
+    {
+      "body": 0,
+      "query": "?15,4,9,7,7;@u|u_94bbae6178a718aa@ex1@body_ex1@sk1/c1@cls_yn:flatface",
+      "surface": "flatface",
+      "centroid": [
+        0,
+        0,
+        7.105427357601001e-17
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,7,7;@u|u_21ffd7c43cbddf16@ex1@body_ex1@sk1/c1@cls_yp:flatface",
+      "surface": "flatface",
+      "centroid": [
+        0,
+        20,
+        7.105427357601001e-17
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,7;@u|u_b0a566fe2b7de773@ex1@body_ex1@sk1/c1:cylinderface",
+      "surface": "cylinderface",
+      "centroid": [
+        0,
+        0,
+        0
+      ],
+      "normal": null,
+      "frame": {
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "radius": 5
+      }
+    }
+  ],
+  "segments": [
+    {
+      "class": 3,
+      "source_kind": 0,
+      "source": 0,
+      "curve": 2,
+      "params": [
+        0,
+        0,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        -0.7853981633974484,
+        -1.1102230246251565e-16
+      ]
+    },
+    {
+      "class": 2,
+      "source_kind": 0,
+      "source": 0,
+      "curve": 2,
+      "params": [
+        0,
+        0,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        -3.076740298213702e-16,
+        3.1415926535897927
+      ]
+    },
+    {
+      "class": 3,
+      "source_kind": 0,
+      "source": 0,
+      "curve": 2,
+      "params": [
+        0,
+        0,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        3.141592653589793,
+        5.497787143782138
+      ]
+    },
+    {
+      "class": 3,
+      "source_kind": 0,
+      "source": 1,
+      "curve": 2,
+      "params": [
+        -14.142135623730951,
+        8.16496580927726,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        -0.7853981633974484,
+        -1.1102230246251565e-16
+      ]
+    },
+    {
+      "class": 3,
+      "source_kind": 0,
+      "source": 1,
+      "curve": 2,
+      "params": [
+        -14.142135623730951,
+        8.16496580927726,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        0,
+        3.141592653589793
+      ]
+    },
+    {
+      "class": 3,
+      "source_kind": 0,
+      "source": 1,
+      "curve": 2,
+      "params": [
+        -14.142135623730951,
+        8.16496580927726,
+        5,
+        2.886751345948129,
+        1.0471975511965979,
+        3.141592653589793,
+        5.497787143782138
+      ]
+    },
+    {
+      "class": 17,
+      "source_kind": 1,
+      "source": 2,
+      "curve": 0,
+      "params": [
+        -16.64213562373095,
+        3.8348387903550663,
+        -2.5000000000000004,
+        -4.3301270189221945
+      ]
+    },
+    {
+      "class": 17,
+      "source_kind": 1,
+      "source": 2,
+      "curve": 0,
+      "params": [
+        -11.642135623730951,
+        12.495092828199455,
+        2.5000000000000004,
+        4.3301270189221945
+      ]
+    }
+  ],
+  "hlr_ms": 0
+}

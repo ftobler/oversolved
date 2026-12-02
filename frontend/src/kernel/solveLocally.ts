@@ -1097,6 +1097,60 @@ export async function warmUpLocally(index: number, state: WarmUpState): Promise<
   }
 }
 
+// ─── ephemeral build for derivable artifacts ───
+
+/** What an ephemeral build leaves live for its callback. */
+export interface EphemeralBuild {
+  oc: OccModule
+  scope: DisposeScope
+  table: HandleTable
+  response: BuildResponse
+  // The final checkpoint's body store: the set an export writes.
+  store: Record<string, PartSolid>
+}
+
+/**
+ * Build a document once on a throwaway handle table and hand the live shapes to
+ * `fn`, then discard the whole generation. This is the export and measure
+ * pattern (`exportLocallyInspect` / `buildAndMeasureLocally`) named once, so a
+ * derivable artifact (the drawing projection) can read shapes inside the build
+ * without disturbing the cross-solve cache.
+ *
+ * `fn` runs synchronously while the handles are alive and must return plain
+ * data. A kernel trap recovers the module exactly as the export paths do, and
+ * the trapped generation is never disposed on the corrupt heap.
+ */
+export async function runEphemeralBuild<T>(
+  spec: Record<string, unknown>,
+  files: ReadonlyMap<string, Uint8Array> | undefined,
+  fn: (built: EphemeralBuild) => T,
+): Promise<T | null> {
+  const oc = await loadKernelForBuild()
+  if (!oc) return null
+
+  const scope = new DisposeScope()
+  const table = new HandleTable()
+  let faulted = false
+  try {
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const store = finalPartStoreOf(response._build_state) ?? {}
+    return fn({ oc, scope, table, response, store })
+  } catch (e) {
+    if (isKernelTrap(e)) {
+      faulted = true
+      recoverTrap(e)
+    }
+    throw e
+  } finally {
+    if (!faulted) {
+      cleanupKernel(() => {
+        scope.dispose()
+        table.disposeAll()
+      })
+    }
+  }
+}
+
 // ─── local measure ───
 
 export interface LocalBuildAndMeasure {
