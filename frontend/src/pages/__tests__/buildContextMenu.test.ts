@@ -113,7 +113,8 @@ const planeAndSketch = [
   makeFeature({ id: 'sketch1', kind: 'sketch' }),
 ]
 
-describe('buildContextMenu board selection', () => {  it('keeps the full viewport-board order for an empty viewport, with only Rebuild live', () => {
+describe('buildContextMenu board selection', () => {
+  it('keeps the full viewport-board order for an empty viewport, with only Rebuild live', () => {
     const result = buildContextMenu(defaultInput(), defaultCallbacks())
     expect(result.items.map(i => i.label)).toEqual(VIEWPORT_BOARD)
     expect(enabledLabels(result.items)).toEqual(['Rebuild'])
