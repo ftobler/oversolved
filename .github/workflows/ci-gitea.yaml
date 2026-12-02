@@ -106,6 +106,10 @@ jobs:
       - name: npm build
         run: npm run build
         working-directory: frontend
+        env:
+          # The 4 GB arm runner OOMs in the cold tsc -b at Node's ~2 GB default;
+          # only that leg gets a raised V8 cap, x86 keeps Node's default.
+          NODE_OPTIONS: ${{ matrix.light && '--max-old-space-size=3072' || '' }}
 
       - name: npm lint
         run: npm run lint

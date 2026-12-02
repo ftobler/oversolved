@@ -197,6 +197,16 @@ def test_ci_fuzz_job_requires_a_real_kernel() -> None:
     assert 'FUZZ_REQUIRE_REAL: "1"' in body
 
 
+def test_ci_arm_build_raises_the_node_heap() -> None:
+    """The 4 GB arm runner needs a V8 cap above Node's ~2 GB default for a cold
+    tsc -b; the x86 legs keep the default."""
+    ci = _read(".github/workflows/ci-gitea.yaml")
+    start = ci.index("      - name: npm build\n")
+    step = ci[start:].split("\n      - ", 1)[0]
+    assert "matrix.light" in step, "the raised heap is no longer limited to the arm leg"
+    assert "--max-old-space-size=3072" in step, "the arm leg lost its V8 heap cap"
+
+
 def test_ci_never_regenerates_icons_in_place() -> None:
     """CI compares the committed SVGs; regenerating them first compares them to
     themselves. `just icons` stays the one deliberate writer."""
