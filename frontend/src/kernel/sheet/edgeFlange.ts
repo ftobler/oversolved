@@ -273,9 +273,14 @@ export function buildFlangePiece(
   // Positive rotation about this axis moves the side rectangle outward, so the
   // bend starts at the picked edge and grows beyond the panel.
   const axisDir = up ? scale(u, -1) : u
+  // The axis sits R outside the skin that becomes the bend's inner side: A for
+  // an up bend, B for a down one. The picked edge may be on either skin, so the
+  // thickness is added when it is not the inner one.
+  const pickedOnB = spec.role === 'outline_b'
+  const axisOffset = params.radius + (pickedOnB === up ? t : 0)
   const center = up
-    ? add(edgeMid, scale(nA, params.radius))
-    : sub(edgeMid, scale(nA, t + params.radius))
+    ? add(edgeMid, scale(nA, axisOffset))
+    : sub(edgeMid, scale(nA, axisOffset))
   const aPoint = spec.role === 'outline_b' ? add(ends.start, scale(nA, t)) : ends.start
   const bPoint = spec.role === 'outline_b' ? ends.start : sub(ends.start, scale(nA, t))
   const aEnd = spec.role === 'outline_b' ? add(ends.end, scale(nA, t)) : ends.end

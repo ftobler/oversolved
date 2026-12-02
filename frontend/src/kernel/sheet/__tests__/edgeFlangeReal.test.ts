@@ -194,6 +194,28 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
+  it('builds a flange from an outline edge on the B skin, in either direction', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(
+      convert, { extreme: { axis: [1, 0, 0], side: 'max' } }, 'outline_b',
+    )
+    for (const direction of ['up', 'down'] as const) {
+      const h = new SharedHarness(oc!)
+      try {
+        const response = h.run({
+          features: [...(convert.features as Dict[]), flange('fl1', [edge], { direction })],
+        })
+        expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+        const sheet = sheetOf(response)
+        expect(sheet.model.panels).toHaveLength(2)
+        expect(sheet.model.bends).toHaveLength(1)
+        expect(sheet.model.bends[0].direction).toBe(direction)
+      } finally {
+        h.table.disposeAll()
+      }
+    }
+  }, 240_000)
+
   it('builds a flange when the fixed skin is the top face', () => {
     const base = plateDoc(46)
     const probe = new SharedHarness(oc!)
