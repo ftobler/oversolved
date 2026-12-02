@@ -41,6 +41,7 @@ function bundle(code: number): SketchSolverBundle {
     profileLoops: null,
     sheetRecognize: () => refusal(code),
     sheetCodes: null,
+    sheetFlatDxf: null,
   }
 }
 

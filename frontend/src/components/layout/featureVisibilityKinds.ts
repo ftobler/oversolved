@@ -62,6 +62,12 @@ export const FEATURE_VISIBILITY_BY_KIND = {
     toggle: false,
     reason: 'Convert only tracks the body it names; the body keeps its own visibility and the row has no geometry to hide',
   },
+  // End changes the sheet's status, not a body's visibility: the body it ends
+  // keeps the visibility it had, so a row eye would toggle nothing.
+  sheet_metal_end: {
+    toggle: false,
+    reason: 'End changes tracking status only; the body keeps its own visibility and the row has no geometry to hide',
+  },
 } as const satisfies Record<FeatureKind, FeatureVisibilityRule>
 
 /** Whether a tree row of `kind` offers the visibility toggle. Own-property

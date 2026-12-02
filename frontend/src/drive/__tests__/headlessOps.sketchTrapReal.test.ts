@@ -38,6 +38,7 @@ function trappingBundle(): SketchSolverBundle | null {
     profileLoops: real.profileLoops,
     sheetRecognize: real.sheetRecognize,
     sheetCodes: real.sheetCodes,
+    sheetFlatDxf: real.sheetFlatDxf,
   }
 }
 
@@ -74,6 +75,7 @@ describe.skipIf(!oc || !firstLoad)('a headless sketch trap (real OCC + pkg-node 
         profileLoops: fresh.profileLoops,
         sheetRecognize: fresh.sheetRecognize,
         sheetCodes: fresh.sheetCodes,
+        sheetFlatDxf: fresh.sheetFlatDxf,
       }
     })
     // featureDeltas 'all' skips the baseline measurement, so every solve in

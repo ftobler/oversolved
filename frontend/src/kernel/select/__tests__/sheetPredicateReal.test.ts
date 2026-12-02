@@ -79,7 +79,7 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
       where: { sheet: { role: 'outline_a', panel: 'fixed' } },
     }, built)
     expect(result.queries.length).toBeGreaterThan(0)
-    const fixed = built.sheets.body_ex1.model.fixed_panel
+    const fixed = built.sheets.body_ex1.model!.fixed_panel
     // The renderer's own order is what a candidate index names: the mesh/edge
     // arrays carry the render-order UUIDs, and the sheet role tables are keyed
     // by UUID. Reading the canonical sheet list by a render index would pair an
@@ -105,7 +105,7 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
 
   it('returns the bend lines as tangent edges', () => {
     const { built } = buildU()
-    expect(built.sheets.body_ex1.model.bends).toHaveLength(1)
+    expect(built.sheets.body_ex1.model!.bends).toHaveLength(1)
     const result = run({ kind: 'edge', where: { sheet: { role: 'tangent' } } }, built)
     expect(result.queries.length).toBeGreaterThan(0)
     for (const item of result.items) expect(roleOf(built, item)?.role).toBe('tangent')
@@ -143,7 +143,7 @@ describe.skipIf(!ready)('the select sheet predicate', () => {
     const face = flatFaceQuery(oc!, PLATE_DOC())
     const response = h.run(tracked(base, face))
     const built = { parts: response.bodies as Record<string, PartResult>, sheets: response.sheets! }
-    expect(built.sheets.body_ex1.flat.holes.length).toBeGreaterThan(0)
+    expect(built.sheets.body_ex1.flat!.holes.length).toBeGreaterThan(0)
     const result = run({ kind: 'edge', where: { sheet: { role: 'hole_a' } } }, built)
     expect(result.queries.length).toBeGreaterThan(0)
     for (const item of result.items) expect(roleOf(built, item)?.role).toBe('hole_a')

@@ -6,6 +6,7 @@
 //! binary as the sketch solver, and the TS facade decodes the reply.
 
 pub mod codec;
+pub mod flat_export;
 pub mod math;
 pub mod model;
 pub mod recognize;

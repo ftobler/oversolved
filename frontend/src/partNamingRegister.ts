@@ -176,6 +176,17 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
     reason: 'mutation and worker field: the drive/MCP mutation catalog names a stored part with bodyId, and the kernel host reports it',
   },
   {
+    name: 'body_name',
+    kinds: ['property'],
+    files: ['wasm-kernel/sheetCodec.ts', 'kernel/sheet/flatDxf.ts'],
+    reason: 'SHD1 wire and request field: the flat DXF names the body whose blank it writes',
+  },
+  {
+    name: 'bodyName',
+    kinds: ['property'],
+    reason: 'wire and file field: the flat DXF request names the body whose blank the file writes, and the file name uses it',
+  },
+  {
     name: 'bodyIds',
     kinds: ['property'],
     files: ['kernel/worker/solverProtocol.ts', 'utils/partExport.ts', 'kernel/solveLocally.ts'],

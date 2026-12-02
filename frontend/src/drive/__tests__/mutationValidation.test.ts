@@ -252,6 +252,7 @@ describe('set_*_field field names', () => {
     set_variable_field: 'expression',
     set_helix_field: 'pitch',
     set_sheet_metal_start_field: 'k_factor',
+    set_sheet_metal_end_field: 'flat',
   }
 
   it('maps every catalog setter to its schema sub-definition', () => {

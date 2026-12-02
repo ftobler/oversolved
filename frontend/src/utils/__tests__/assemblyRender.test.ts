@@ -15,6 +15,7 @@ import {
 } from '@/utils/assemblyRender'
 import type { ManipulationSession } from '@/utils/partManipulation'
 import { IDENTITY_TRANSFORM, quatFromAxisAngle, makeTransform } from '@/utils/transform3d'
+import type { BundleSheet } from '@/kernel/partBundle'
 
 function instance(handle: string, extra: Partial<PartInstance> = {}): PartInstance {
   return { handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, ...extra }
@@ -37,6 +38,31 @@ function partDict(...handles: string[]): Record<string, PartResult> {
 
 function session(handle: string, seed: Transform3D, current: Transform3D): ManipulationSession {
   return { handle, seed, current }
+}
+
+/** One rectangle flat at the origin, in the part's own frame. */
+function bundleSheet(): BundleSheet {
+  return {
+    thickness: 2,
+    k: 0.44,
+    bend_table: [],
+    flat: {
+      outer: [
+        { kind: 'line', a: [0, 0], b: [10, 0], source_edge: 'e1' },
+        { kind: 'line', a: [10, 0], b: [10, 20], source_edge: 'e2' },
+        { kind: 'line', a: [10, 20], b: [0, 20], source_edge: 'e3' },
+        { kind: 'line', a: [0, 20], b: [0, 0], source_edge: 'e4' },
+      ],
+      holes: [],
+      bend_lines: [],
+      forms: [],
+      bend_table: [],
+      fixed_frame: { rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], trans: [0, 0, 0] },
+      area: 200,
+      bbox: [[0, 0], [10, 20]],
+      min_web: 0,
+    },
+  }
 }
 
 // The defaults carry no `visible`: the planes are hidden, but the origin is the
@@ -157,6 +183,46 @@ describe('getAssemblyPartGroups', () => {
   it('marks the selected instance', () => {
     const groups = getAssemblyPartGroups(partDict('p1', 'p2'), [instance('p1'), instance('p2')], null, new Set(['p2']))
     expect(groups.map(g => g.selected)).toEqual([false, true])
+  })
+
+  it('swaps only the sheet body and places the flat at the solved instance pose', () => {
+    const parts: Record<string, PartResult> = {
+      'p1:body_0': part('p1', 0),
+      'p1:body_1': part('p1', 1),
+    }
+    const folded = parts['p1:body_1'].mesh
+    const groups = getAssemblyPartGroups(parts, [instance('p1')], null, new Set(), {}, {
+      flatInstances: new Set(['p1']),
+      // The first body has no flat: the array keeps body order.
+      sheets: { p1: [undefined, bundleSheet()] },
+      solvedTransforms: { p1: { ...IDENTITY_TRANSFORM, tx: 100 } },
+    })
+    const items = groups[0].items
+    // The non-sheet body keeps its folded mesh; the sheet body draws the blank.
+    expect(items[0].mesh).toEqual(parts['p1:body_0'].mesh)
+    expect(items[1].mesh).not.toBe(folded)
+    const xs = (items[1].mesh!.vertices as [number, number, number][]).map(v => v[0])
+    expect(Math.min(...xs)).toBeCloseTo(100, 9)
+    expect(Math.max(...xs)).toBeCloseTo(110, 9)
+    // The blank's own edges travel with it.
+    const edgeXs = items[1].edges.map(edge => edge.kind === 'line' ? edge.start[0] : Number.NaN)
+    expect(Math.min(...edgeXs)).toBeCloseTo(100, 9)
+  })
+
+  it('still swaps the sheet body when a child leaf filter drops an earlier body', () => {
+    const parts: Record<string, PartResult> = {
+      'sub:body_0': { ...part('sub', 0), leaf_path: 'left' },
+      'sub:body_1': { ...part('sub', 1), leaf_path: 'right' },
+    }
+    const groups = getAssemblyPartGroups(parts, [instance('sub')], null, new Set(), {}, {
+      hiddenLeafPaths: new Set(['sub/left']),
+      flatInstances: new Set(['sub']),
+      sheets: { sub: [undefined, bundleSheet()] },
+      solvedTransforms: { sub: IDENTITY_TRANSFORM },
+    })
+    expect(groups[0].items.map(item => item.leafPath)).toEqual(['right'])
+    // The remaining item is body_1, so it draws the flat, not body_0's folded mesh.
+    expect(groups[0].items[0].mesh).not.toEqual(parts['sub:body_1'].mesh)
   })
 
   it('filters one child leaf by the view-only eye and highlights the selected one', () => {

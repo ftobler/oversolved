@@ -16,7 +16,7 @@ import { Repository } from '../query'
 // ─── Ported-kind set completeness ───
 
 describe('PORTED_FEATURE_KINDS', () => {
-  it('contains all 24 ported feature kinds', () => {
+  it('contains all 25 ported feature kinds', () => {
     const expected = [
       'sketch',
       'plane',
@@ -30,6 +30,7 @@ describe('PORTED_FEATURE_KINDS', () => {
       'shell', 'helix',
       'move_face', 'delete_face',
       'sheet_metal_start',
+      'sheet_metal_end',
     ]
     expect(PORTED_FEATURE_KINDS.size).toBe(expected.length)
     for (const kind of expected) {

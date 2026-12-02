@@ -15,7 +15,7 @@
  * here persists state the host cannot rebuild from it.
  */
 
-import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally } from '../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally } from '../solveLocally'
 import type { WarmUpState } from '../occ/warmUp'
 import { loadSolverWasm } from '../../wasm-kernel/solverWasm'
 import { isDevBuild } from '../isDevBuild'
@@ -35,6 +35,7 @@ import type {
   MeasureAssemblyRequest,
   SplitStepRequest, SplitStepResponse,
   FlatMeshRequest, FlatMeshResponse,
+  FlatDxfRequest, FlatDxfResponse,
   OccProgressMessage,
   FeatureProgressMessage,
   SolverWorkerMessage,
@@ -229,6 +230,33 @@ export async function handleFlatMeshRequest(
   }
 }
 
+/** The engine signature [[handleFlatDxfRequest]] depends on (production:
+ *  solveLocally.flatDxfLocally). */
+type FlatDxfEngine = typeof flatDxfLocally
+
+/**
+ * Answer one flat DXF request from the solve the Worker still holds. An
+ * ended-final body is recognized on this request before the writer runs; a
+ * refusal is the ordinary error arm, so the dialog shows the recognizer's
+ * sentence and keeps the document untouched.
+ */
+export async function handleFlatDxfRequest(
+  req: FlatDxfRequest,
+  write: FlatDxfEngine,
+): Promise<FlatDxfResponse> {
+  try {
+    const bytes = await write(req.bodyId, {
+      partName: req.partName,
+      bodyName: req.bodyName,
+      unit: req.unit,
+      ...(req.includeBendTable !== undefined && { includeBendTable: req.includeBendTable }),
+    })
+    return { id: req.id, ok: true, bytes }
+  } catch (e) {
+    return { id: req.id, ok: false, error: extractErrorMessage(e) }
+  }
+}
+
 /** The engine signature [[handleSplitStepRequest]] depends on (production:
  *  solveLocally.splitStepLocally). */
 type SplitStepEngine = typeof splitStepLocally
@@ -301,6 +329,7 @@ export async function handleBundleRequest(
         response.bodies as Record<string, PartResult>,
         // The spec is the whole part document, so its body colours ride along.
         (req.spec as { part_style?: Record<string, PartStyleEntry> }).part_style,
+        response.sheets,
       ),
       partToAssemblyScale(req.spec),
     )
@@ -671,6 +700,13 @@ export function handleWorkerMessage(
         post({ id: msg.id, ok: false, error: MEASURE_SUPERSEDED }, [])
       },
     })
+  } else if (msg.kind === 'flat_dxf') {
+    // A deliberate single click, like an export: it bypasses the crash cooldown
+    // and is never replaced by a solve queued behind it.
+    actor.submit(oneShot(
+      () => handleFlatDxfRequest(msg, flatDxfLocally),
+      (res) => { post(res, []) },
+    ))
   } else if (msg.kind === 'flat_mesh') {
     // A view request, not document work: one-shot, so it neither replaces a
     // solve nor is replaced by one, and the cache makes a repeat free. The

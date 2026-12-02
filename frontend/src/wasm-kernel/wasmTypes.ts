@@ -27,6 +27,9 @@ export type SheetRecognizeBytes = (input: Uint8Array) => Uint8Array
 /** The K6 code list (`sheet_codes_bytes`): little-endian u32 code lists. */
 export type SheetCodesBytes = (input: Uint8Array) => Uint8Array
 
+/** The sheet flat DXF (`sheet_flat_dxf_bytes`): SHD1 bytes in, DXF text out. */
+export type SheetFlatDxfBytes = (input: Uint8Array) => Uint8Array
+
 /**
  * The sketch solver and the area builder that shares its wasm instance, as one
  * load hands them back. They must come from the SAME instance: `solve_sketch_bytes`
@@ -40,6 +43,7 @@ export interface SketchSolverBundle {
   profileLoops: ProfileLoopsBytes | null
   sheetRecognize: SheetRecognizeBytes | null
   sheetCodes: SheetCodesBytes | null
+  sheetFlatDxf: SheetFlatDxfBytes | null
 }
 
 /**
@@ -54,4 +58,5 @@ export interface SketchPkgNodeModule {
   sketch_cuts_bytes?: SketchCutsBytes
   sheet_recognize_bytes?: SheetRecognizeBytes
   sheet_codes_bytes?: SheetCodesBytes
+  sheet_flat_dxf_bytes?: SheetFlatDxfBytes
 }

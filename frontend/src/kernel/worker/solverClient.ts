@@ -53,6 +53,7 @@ import type {
   MeasureAssemblyPick, MeasureAssemblyPart,
   SplitStepOkResponse,
   FlatMeshOkResponse,
+  FlatDxfOkResponse,
   SolverWorkerMessage,
   OccProgressMessage,
   FeatureProgressMessage,
@@ -84,7 +85,7 @@ export const EMPTY_BUILD_STATE: Readonly<BuildState> = Object.freeze({
 }) as Readonly<BuildState>
 
 /** Successful response carrying the value to extract for an in-flight request. */
-type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse
+type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse | FlatDxfOkResponse
 
 // One in-flight request. `resolve` already closes over the per-request extractor
 // (solve fills `_build_state`, export pulls bytes), so the shared dispatcher in
@@ -449,6 +450,22 @@ export function flatMeshViaWorker(partId: string): Promise<import('../sheet/flat
   return sendRequest(
     (id) => ({ id, kind: 'flat_mesh', bodyId: partId }),
     (res) => (res as FlatMeshOkResponse).mesh,
+  )
+}
+
+/**
+ * Ask the Worker for one body's flat pattern as DXF bytes (phase 5). The Worker
+ * owns the solve, so it resolves an ended-final body on this request and writes
+ * the file with the Rust writer; the caller downloads the bytes and picks the
+ * name.
+ */
+export function flatDxfViaWorker(
+  partId: string,
+  opts: { partName: string; bodyName: string; unit: 'mm' | 'inch'; includeBendTable?: boolean },
+): Promise<Uint8Array | null> {
+  return sendRequest(
+    (id) => ({ id, kind: 'flat_dxf', bodyId: partId, ...opts }),
+    (res) => (res as FlatDxfOkResponse).bytes,
   )
 }
 

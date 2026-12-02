@@ -13,6 +13,10 @@ use solver_core::bytes::{Eof, Reader, Writer};
 pub mod reply;
 pub use reply::{decode_reply, Reply};
 
+/// The SHD1 flat-DXF wire: the flat pattern plus the unit and the UUID lists
+/// its pick ids come from.
+pub mod flat;
+
 pub const MAGIC: &[u8; 4] = b"SHT1";
 pub const VERSION: u8 = 1;
 

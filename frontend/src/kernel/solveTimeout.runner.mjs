@@ -13,10 +13,10 @@ import { loadOcc } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { loadProfileLoops } from '@/wasm-kernel/loadProfileLoops'
-import { loadSheetRecognize, loadSheetCodes } from '@/wasm-kernel/loadSheet'
+import { loadSheetRecognize, loadSheetCodes, loadSheetFlatDxf } from '@/wasm-kernel/loadSheet'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { setProfileLoopsBytes } from '@/wasm-kernel/profileLoops'
-import { setSheetRecognizeBytes, setSheetCodesBytes } from '@/kernel/sheet/sheetCore'
+import { setSheetRecognizeBytes, setSheetCodesBytes, setSheetFlatDxfBytes } from '@/kernel/sheet/sheetCore'
 import { extractErrorMessage } from '@/kernel/errors'
 
 setOccLoader(loadOcc)
@@ -27,6 +27,7 @@ setSketchTopology(loadTopology())
 setProfileLoopsBytes(loadProfileLoops())
 setSheetRecognizeBytes(loadSheetRecognize())
 setSheetCodesBytes(loadSheetCodes())
+setSheetFlatDxfBytes(loadSheetFlatDxf())
 
 process.on('message', async ({ id, spec, options }) => {
   try {

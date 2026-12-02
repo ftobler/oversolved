@@ -3,7 +3,7 @@ import { mergeSnapshot, pickOwnedFields } from '@/stores/storeSnapshot'
 import { assemblyHistory, setAssemblyHistoryMirror } from '@/stores/assemblyHistory'
 import type { HistoryEntry } from '@/session/History'
 import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef, MateRef, MateRefField, MateAnchorDescriptor, Transform3D, PartResult } from '@/types/cad'
-import type { EdgeCurve } from '@/kernel/partBundle'
+import type { BundleSheet, EdgeCurve } from '@/kernel/partBundle'
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { AssemblyEntityFacts } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
@@ -92,6 +92,10 @@ export interface AssemblyEditorData {
   // sub-assembly contributes every underlying part, which is what export names
   // instead of the assembly document.
   leaves?: Record<string, AssemblyLeaf[]>
+  // Part handle -> each body's flat payload, aligned with the handle's body
+  // order (an entry is absent for a body with no flat). Solve data, not view
+  // state: it is what `Show flat` and the flat measure read.
+  sheets?: Record<string, (BundleSheet | undefined)[]>
   // The measurement facts (raw edges + face facts) of the solved bodies, keyed
   // by the same body id. Optional only so older test payloads and a legacy
   // solve reply still type; the current solve always sets it.
@@ -149,6 +153,10 @@ export interface AssemblyEditorData {
    * child document, and this eye must never write there. Not an undo step.
    */
   hiddenLeafPaths: Set<string>
+  // Handles whose instance draws its flat pattern instead of the folded body.
+  // View state only: never a document field, never an undo entry, and mates
+  // keep solving on the folded body.
+  flatInstances: ReadonlySet<string>
   /**
    * B-rep entities selected for measurement, keyed by `assemblyEntityKey`. Named
    * `entitySelection` so "which selection" has one answer: this is the entity
@@ -202,6 +210,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     parts: {},
     edgeCurves: {},
     leaves: {},
+    sheets: {},
     shapeFacts: {},
     entityMateRefs: {},
     anchors: {},
@@ -218,6 +227,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     pickScopeEntity: null,
     hoverHits: [],
     hiddenLeafPaths: new Set(),
+    flatInstances: new Set(),
     entitySelection: new Set(),
     hoveredEntity: null,
     manipulation: null,
@@ -239,7 +249,7 @@ export const DEFAULT_ASSEMBLY_EDITOR_DATA: AssemblyEditorData =
  *  pick geometry) cannot be added to the solve and forgotten at the store. */
 export type AssemblySolveResult = Pick<
   AssemblyEditorData,
-  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'shapeFacts' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
+  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
 >
 
 /**
@@ -296,6 +306,7 @@ const STORE_OWNED_FIELDS = [
   'editingSubject',
   'pickCandidates', 'pickIndex', 'pickScopeEntity', 'hoverHits',
   'hiddenLeafPaths',
+  'flatInstances',
   'entitySelection', 'hoveredEntity',
   'solveStatus', 'movedParts',
   'undoStack', 'redoStack',
@@ -362,6 +373,9 @@ interface AssemblyEditorState extends AssemblyEditorData {
   closeContextMenu: () => void
   // Toggle one child leaf row's view-only eye; the key is the full handle path.
   setLeafVisible: (key: string, visible: boolean) => void
+  // Show or hide one instance's flat pattern. Display state only: the document,
+  // the history and the mate solve are untouched.
+  toggleInstanceFlat: (handle: string) => void
   // Set the tree subject to one mate id, or clear it. Closing or deleting a mate
   // still disarms the armed field via the setActiveMateField side effect.
   selectMate: (id: string | null) => void
@@ -559,6 +573,13 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     return { hiddenLeafPaths: next }
   }),
 
+  toggleInstanceFlat: (handle) => set(prev => {
+    const next = new Set(prev.flatInstances)
+    if (next.has(handle)) next.delete(handle)
+    else next.add(handle)
+    return { flatInstances: next }
+  }),
+
   openInstanceEditor: (handle) => set(prev => ({
     editingSubject: reduceEditingSubject(prev.editingSubject, { type: 'open_instance', handle }),
   })),
@@ -619,6 +640,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   setSolveResult: (result) => set((prev) => ({
     ...result,
+    sheets: result.sheets ?? prev.sheets ?? {},
     // A solve that omits the descriptor table (a legacy/test payload) keeps the
     // one already on screen rather than blanking the descriptor fallback.
     anchorDescriptors: result.anchorDescriptors ?? prev.anchorDescriptors,

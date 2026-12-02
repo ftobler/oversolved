@@ -341,6 +341,7 @@ export const FIELD_SETTER_KIND = {
   set_variable_field: 'variable',
   set_helix_field: 'helix',
   set_sheet_metal_start_field: 'sheet_metal_start',
+  set_sheet_metal_end_field: 'sheet_metal_end',
 } as const satisfies Record<FieldSetterType, FeatureKind>
 
 /** The setter mutation that names one kind's fields, read back out of
@@ -2436,6 +2437,25 @@ export const MUTATION_CATALOG = {
       + 'value has no effect on the build and asking for one finds a clean prefix.',
     fields: { featureId: str(), view: str('folded | flat') },
   },
+  add_sheet_metal_end: {
+    summary: 'End a tracked sheet, frozen at End or recognized on the final body.',
+    note: '`start` names the Convert row; leave it empty when exactly one sheet is tracked. `frozen` (the default) '
+      + 'keeps the model and flat as of End: a later feature may still edit the body and its flat can name folded '
+      + 'faces that no longer exist. `final` drops them and the recognizer runs on the finished body the first time '
+      + 'a flat is requested (the flat view, `export dxf_flat`, or `measure`); if the body is no longer a clean sheet '
+      + 'that request names the refusal. A second End for one start, or an End before its start, is refused because '
+      + 'no tracked body is left to end.',
+    fields: {
+      ...featureAddFields(),
+      start: optStr('The Convert feature id this End closes; the only tracked sheet when omitted.'),
+      flat: optScalar('"frozen" keeps the flat at End; "final" re-recognizes the finished body on request.'),
+    },
+  },
+  set_sheet_metal_end_field: {
+    summary: 'Set one End field, e.g. flat.',
+    note: 'A null value clears an optional field. ' + selectorSetterNote('set_sheet_metal_end_field'),
+    fields: { featureId: str(), field: fieldOf('sheet metal end', 'set_sheet_metal_end_field'), value: setterValue('sheet_metal_end') },
+  },
   add_variable: {
     summary: 'Add a variable feature, optionally with its expression in the same call.',
     note:
@@ -2705,6 +2725,8 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   add_sheet_metal_start: 'sheet_metal',
   set_sheet_metal_start_field: 'sheet_metal',
   set_sheet_view: 'sheet_metal',
+  add_sheet_metal_end: 'sheet_metal',
+  set_sheet_metal_end_field: 'sheet_metal',
 }
 
 export type MutationValidationErrorCode = 'unknown-mutation' | 'invalid-mutation' | 'internal-mutation' | 'unknown-target'

@@ -38,9 +38,14 @@ import { canonicalFaces, pickableEdgeCount } from './occ/partNames'
 import { shapesIntersect } from './occ/booleans'
 import { edgeLength, minDistance } from './occ/measureExtrema'
 import { resolveMeasurePick } from './measurePick'
-import { flattenPart } from './sheet/flatReply'
-import { sheetsOfStore } from './sheet/sheetState'
+import { flattenPart, resolveSheetFixedFace } from './sheet/flatReply'
+import { previousIdMap, sheetsOfStore, type RecognizedSheetState } from './sheet/sheetState'
 import { buildFlatSolid } from './sheet/flatSolid'
+import { resolveFlatOnRequest } from './sheet/finalFlat'
+import { refusalText } from './sheet/sheetMessages'
+import { flatDxfBytes } from './sheet/flatDxf'
+import { flatSeed, recognizeBody } from './sheet/recognizeBody'
+import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
@@ -853,6 +858,174 @@ export async function exportLocallyInspect(
   }
 }
 
+/** A flat export request: the sheet body, or a fixed face on an untracked one. */
+export interface LocalFlatExportOptions {
+  bodyId?: string | null
+  face?: string
+  k?: number
+  thickness?: number
+  partName?: string
+  bodyName?: string
+  includeBendTable?: boolean
+}
+
+interface FlatExportBuild {
+  oc: OccModule
+  scope: DisposeScope
+  table: HandleTable
+  response: BuildResponse
+  partId: string
+  shape: OccShape
+  sheet: RecognizedSheetState
+}
+
+function recognizedSheetState(
+  start: string,
+  seed: SheetSeed,
+  result: SheetRecognition,
+): RecognizedSheetState {
+  return {
+    start,
+    status: 'tracked',
+    seed: { ...seed, previous: previousIdMap(result.model) },
+    model: result.model,
+    flat: result.flat,
+    notes: result.notes,
+    roles: result.roles,
+    face_uuids: result.face_uuids,
+    edge_uuids: result.edge_uuids,
+  }
+}
+
+/** The one sheet a flat export resolves: the tracked or ended body the id names,
+ *  or the body a fixed face names, recognized on request with a default seed. A
+ *  final body is recognized as the flat view does, in place, so a second export
+ *  reuses it. */
+function flatExportBuild(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  response: BuildResponse,
+  opts: LocalFlatExportOptions,
+): FlatExportBuild {
+  const store = finalPartStoreOf(response._build_state) ?? {}
+  if (opts.face !== undefined) {
+    const found = resolveSheetFixedFace(oc, scope, table, store, opts.face)
+    if (found === null) throw new Error('the flat face no longer exists')
+    if (found.faceUuid === null) throw new Error('this face has no stable name; pick another')
+    const tracked = found.part.sheet
+    if (tracked !== undefined) {
+      const resolved = resolveFlatOnRequest(oc, scope, found.part, found.shape, tracked)
+      if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
+      return {
+        oc, scope, table, response,
+        partId: found.partId, shape: found.shape, sheet: resolved.sheet,
+      }
+    }
+    const seed = flatSeed(found.faceUuid, opts.k ?? 0.44, opts.thickness)
+    const result = recognizeBody(oc, scope, { solid: found.part, shape: found.shape }, seed)
+    if (!result.ok) throw new Error(refusalText(result.refusal))
+    return {
+      oc, scope, table, response,
+      partId: found.partId, shape: found.shape,
+      sheet: recognizedSheetState('', seed, result),
+    }
+  }
+  const ids = Object.keys(store).filter((id) => store[id].shape !== null)
+  const partId = opts.bodyId ?? (ids.length === 1 ? ids[0] : undefined)
+  if (partId === undefined || store[partId] === undefined) {
+    throw new Error(opts.bodyId === undefined || opts.bodyId === null
+      ? 'the document has several bodies; name the sheet body to export'
+      : `no body "${opts.bodyId}" in the solved document`)
+  }
+  const part = store[partId]
+  if (part.shape === null) throw new Error(`body "${partId}" has no solid`)
+  const initial = part.sheet
+  if (initial === undefined) throw new Error('the body is not a sheet; convert it or pass `face`')
+  const shape = table.get<OccShape>(part.shape)
+  const resolved = resolveFlatOnRequest(oc, scope, part, shape, initial)
+  if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
+  return { oc, scope, table, response, partId, shape, sheet: resolved.sheet }
+}
+
+/** One flat pattern as DXF bytes, from a fresh build of a document. The same
+ *  path MCP `export dxf_flat` runs; the caller owns the written file. */
+export async function exportFlatDxfLocally(
+  spec: ExportSpec,
+  opts: LocalFlatExportOptions,
+  files?: ReadonlyMap<string, Uint8Array>,
+): Promise<LocalExportOutcome | null> {
+  const oc = await loadKernelForBuild()
+  if (!oc) return null
+  const scope = new DisposeScope()
+  const table = new HandleTable()
+  let faulted = false
+  try {
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const built = flatExportBuild(oc, scope, table, response, opts)
+    const bytes = flatDxfBytes({
+      sheet: built.sheet,
+      partName: opts.partName ?? 'part',
+      bodyName: opts.bodyName ?? built.partId,
+      unit: lengthUnitOf(spec.length_unit),
+      ...(opts.includeBendTable !== undefined && { includeBendTable: opts.includeBendTable }),
+    })
+    return { bytes, response }
+  } catch (e) {
+    if (isKernelTrap(e)) {
+      faulted = true
+      recoverTrap(e)
+    }
+    throw e
+  } finally {
+    if (!faulted) {
+      cleanupKernel(() => {
+        scope.dispose()
+        table.disposeAll()
+      })
+    }
+  }
+}
+
+/** The flat solid as STEP bytes, from a fresh build. Laser shops take a STEP
+ *  flat as readily as a DXF; the solid is the same pattern, extruded by t. */
+export async function exportFlatStepLocally(
+  spec: ExportSpec,
+  opts: LocalFlatExportOptions & Pick<LocalExportOptions, 'tessellation'>,
+  files?: ReadonlyMap<string, Uint8Array>,
+): Promise<LocalExportOutcome | null> {
+  const oc = await loadKernelForBuild()
+  if (!oc) return null
+  const scope = new DisposeScope()
+  const table = new HandleTable()
+  let faulted = false
+  try {
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const built = flatExportBuild(oc, scope, table, response, opts)
+    const solid = buildFlatSolid(oc, scope, { sheet: built.sheet, foldedShape: built.shape })
+    const unitScale = MM_PER_LENGTH_UNIT[lengthUnitOf(spec.length_unit)]
+    const bytes = serialiseShape(
+      oc, scope, solid.shape,
+      { format: 'step', tessellation: opts.tessellation },
+      unitScale,
+    )
+    return { bytes, response }
+  } catch (e) {
+    if (isKernelTrap(e)) {
+      faulted = true
+      recoverTrap(e)
+    }
+    throw e
+  } finally {
+    if (!faulted) {
+      cleanupKernel(() => {
+        scope.dispose()
+        table.disposeAll()
+      })
+    }
+  }
+}
+
 /** The bytes only, for callers that do not report the build. */
 export async function exportLocally(
   spec: ExportSpec,
@@ -969,9 +1142,10 @@ function finalPartResultsOf(state: BuildState): Record<string, Partial<PartResul
 /**
  * Build (or reuse) one body's flat mesh from the solve the worker still holds
  * (spine, K7). This is the only producer of a flat 3D body: no build calls it,
- * and it never enters the body store. A body with no recognized sheet (an
- * ended-final body, or no tracking at all) refuses by sentence; the caller
- * keeps the folded body.
+ * and it never enters the body store. An ended-final body is recognized here on
+ * request, from the seed the End kept, and the result is cached on the runtime
+ * sheet state; a refusal is the Worker's sentence and the caller keeps the
+ * folded body.
  */
 export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> {
   const state = lastBuildState
@@ -981,14 +1155,21 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
   const store = finalPartStoreOf(state) ?? {}
   const part = store[partId]
   if (part === undefined || part.shape === null) throw new Error('the flat view names no body of the last solve')
-  const sheet = part.sheet
-  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
-  if (sheet.model === null || sheet.flat === null) {
-    throw new Error('the sheet has no recognized flat yet; recognize it first')
-  }
+  const initial = part.sheet
+  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
   const folded = finalPartResultsOf(state)[partId] ?? {}
   const oc = await ensureOcc()
   if (oc === null) throw new Error('the flat view needs the OCC kernel')
+  const shape = table.get<OccShape>(part.shape as OccHandle)
+  const resolveScope = new DisposeScope()
+  let sheet: RecognizedSheetState
+  try {
+    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
+    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
+    sheet = resolved.sheet
+  } finally {
+    resolveScope.dispose()
+  }
   const key = flatMeshKey({
     meshRev: String(folded.mesh_rev ?? ''),
     seed: stableJson(sheet.seed),
@@ -997,7 +1178,6 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
   return flatMeshCache.resolve(partId, key, () => {
     const scope = new DisposeScope()
     try {
-      const shape = table.get<OccShape>(part.shape as OccHandle)
       const solid = buildFlatSolid(oc, scope, { sheet, foldedShape: shape })
       // The folded render order lives inside the mesh (the pick path's order):
       // the flat triangles index it by UUID through `face_uuids`.
@@ -1008,6 +1188,46 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
     } finally {
       scope.dispose()
     }
+  })
+}
+
+/**
+ * One flat pattern as DXF bytes from the solve the Worker still holds. The same
+ * on-request pass as the flat mesh resolves an ended-final body first; a
+ * refusal is the Worker's error sentence. The file is pure data, so no OCC
+ * handle outlives this call.
+ */
+export async function flatDxfLocally(
+  partId: string,
+  opts: { partName: string; bodyName: string; unit: LengthUnit; includeBendTable?: boolean },
+): Promise<Uint8Array> {
+  const state = lastBuildState
+  if (state === null) throw new Error('the flat export needs a solved document')
+  const table = persistentTable
+  if (table === null) throw new Error('the flat export needs the solved geometry')
+  const store = finalPartStoreOf(state) ?? {}
+  const part = store[partId]
+  if (part === undefined || part.shape === null) throw new Error('the flat export names no body of the last solve')
+  const initial = part.sheet
+  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
+  const oc = await ensureOcc()
+  if (oc === null) throw new Error('the flat export needs the OCC kernel')
+  const shape = table.get<OccShape>(part.shape as OccHandle)
+  const resolveScope = new DisposeScope()
+  let sheet: RecognizedSheetState
+  try {
+    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
+    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
+    sheet = resolved.sheet
+  } finally {
+    resolveScope.dispose()
+  }
+  return flatDxfBytes({
+    sheet,
+    partName: opts.partName,
+    bodyName: opts.bodyName,
+    unit: opts.unit,
+    ...(opts.includeBendTable !== undefined && { includeBendTable: opts.includeBendTable }),
   })
 }
 
@@ -1387,17 +1607,21 @@ function measureFeatureCheckpoints(
         }
         volume += measured.volume
         bbox = unionBbox(bbox, measured.bbox)
+        const sheet = body.sheet
+        const sheetDetail = sheet?.model != null && sheet.flat != null
+          ? {
+              sheet: {
+                bends: sheet.model.bends.length,
+                flat_bbox: sheet.flat.bbox,
+                area: sheet.flat.area,
+              },
+            }
+          : {}
         parts[bodyId] = {
           volume: measured.volume,
           faces: measured.faces,
           edges: measured.edges,
-          ...(body.sheet !== undefined && {
-            sheet: {
-              bends: body.sheet.model.bends.length,
-              flat_bbox: body.sheet.flat.bbox,
-              area: body.sheet.flat.area,
-            },
-          }),
+          ...sheetDetail,
         }
       }
       out.push({ id, volume, bbox, parts })

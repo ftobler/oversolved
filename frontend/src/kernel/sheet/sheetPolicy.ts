@@ -107,6 +107,9 @@ export const SHEET_POLICY: Record<FeatureKind, SheetPolicy> = {
   // refuses a body that already has a sheet, naming the start that made it;
   // the transaction's own policy has nothing left to add.
   sheet_metal_start: 'checked',
+  // End changes status only; it never edits geometry, so there is nothing the
+  // recognizer could re-check.
+  sheet_metal_end: 'checked',
 }
 
 /** What the feature is trying to do, in the refusal sentence: the operation for

@@ -8,7 +8,7 @@
 
 import { bundleCacheGet, bundleCachePut } from './bundleCache'
 import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
-import type { PartBundle, PartMesh, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
+import type { PartBundle, PartMesh, BundleSheet, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
 import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor } from '../types/cad'
 import type { RelayService } from './worker/solverProtocol'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '../utils/assemblyBuiltins'
@@ -184,6 +184,11 @@ export interface AssemblyBuildResponse {
   leaves?: Record<string, AssemblyLeaf[]>
   // The solve verdict plus its per-mate and per-part marks.
   status: AssemblySolveStatus
+  // Part handle -> each body's flat payload, aligned with the handle's body
+  // order (an entry is absent for a body with no flat). The anchor worker stays
+  // OCC-free: this is the 2D flat a flatten request or a display swap needs,
+  // already in the assembly's millimetre frame.
+  sheets?: Record<string, (BundleSheet | undefined)[]>
 }
 
 export interface MeshPayload {
@@ -196,6 +201,10 @@ export interface MeshPayload {
   // part editor classifies `face_data`. Optional for a bundle cached before
   // BUNDLE_SCHEMA 6 (its faces simply read no analytic number).
   faces?: BundleFaceFact[]
+  // A sheet body's flat pattern, already in the assembly's millimetre frame.
+  // Carried on the solved body so a sub-assembly composite and an instance's
+  // flatten request read one payload; the anchor worker never loads OCC.
+  sheet?: BundleSheet
   // The body's sparse display-only seam indices (BodyMesh.hiddenEdges /
   // hiddenVertices), carried through the solve untransformed: they index the
   // curve and anchor-slot arrays, not positions.
@@ -596,6 +605,7 @@ export async function solveAssembly(
   const partLeaves = new Map<string, AssemblyLeaf[]>()
   const partResults: Record<string, PartSolveResult> = {}
   const partTimings: Record<string, number> = {}
+  const partSheets: Record<string, (BundleSheet | undefined)[]> = {}
   const cachedParts: string[] = []
   let handleIndex = 0
   const handleToIndex = new Map<string, number>()
@@ -1137,9 +1147,15 @@ export async function solveAssembly(
       hiddenVertices: m.hiddenVertices,
       leafPath: m.leafPath,
       ...(m.color !== undefined && { color: m.color }),
+      ...(m.sheet !== undefined && { sheet: m.sheet }),
       entityAnchors: m.entityAnchors,
     }))
     transformedParts[part.handle] = transformed
+    // The array stays aligned with the handle's body order: a part's second
+    // body may be the sheet, and the display layer indexes it by that body.
+    if (meshes.some((m) => m.sheet !== undefined)) {
+      partSheets[part.handle] = meshes.map((m) => m.sheet)
+    }
   }
 
   // The flat leaves behind each top-level handle, at the same world pose the
@@ -1156,5 +1172,9 @@ export async function solveAssembly(
     }))
   }
 
-  return { transforms, movedParts, bodies: transformedParts, anchors: posedAnchors, anchorDescriptors, leaves, status }
+  return {
+    transforms, movedParts, bodies: transformedParts, anchors: posedAnchors,
+    anchorDescriptors, leaves, status,
+    ...(Object.keys(partSheets).length > 0 && { sheets: partSheets }),
+  }
 }

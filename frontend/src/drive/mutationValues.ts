@@ -2505,6 +2505,21 @@ function addSheetMetalStart(raw: RawStep, ctx: ValueContext): ValueViolation | n
   )
 }
 
+function addSheetMetalEnd(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const start = raw.start
+  if (start !== undefined && start !== null) {
+    const problem = typeof start !== 'string'
+      ? `start must be a feature reference, got ${json(start)}`
+      : refValueProblem(start, 'start')
+    if (problem !== null) return invalid(problem)
+  }
+  const flat = raw.flat
+  if (flat !== undefined && flat !== 'frozen' && flat !== 'final') {
+    return invalid(`flat must be "frozen" or "final", got ${json(flat)}`)
+  }
+  return inlineFeatureFieldsProblem(raw, ctx, 'sheet_metal_end', 'set_sheet_metal_end_field')
+}
+
 function setSheetView(raw: RawStep): ValueViolation | null {
   const view = raw.view
   return view === 'folded' || view === 'flat'
@@ -3088,6 +3103,8 @@ export const MUTATION_VALUE_RULES = {
   add_sheet_metal_start: addSheetMetalStart,
   set_sheet_metal_start_field: fieldValue,
   set_sheet_view: setSheetView,
+  add_sheet_metal_end: addSheetMetalEnd,
+  set_sheet_metal_end_field: fieldValue,
   add_helix: addHelix,
   set_helix_field: fieldValue,
   reorder_features: reorderFeatures,

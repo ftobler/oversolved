@@ -84,9 +84,14 @@ export function fixedFaceQuery(
 /** The query of the body's largest flat face, from a throwaway build's render
  *  mesh: the plate picks its skin this way (the L's largest flat face is an end
  *  cap, a side face, so the L uses `fixedFaceQuery`). */
-export function flatFaceQuery(oc: OccModule, doc: Dict, partId = 'body_ex1'): string {
+export function flatFaceQuery(
+  oc: OccModule,
+  doc: Dict,
+  partId = 'body_ex1',
+  files?: ReadonlyMap<string, Uint8Array>,
+): string {
   const h = new SharedHarness(oc)
-  const response = h.run(doc)
+  const response = h.run(doc, files === undefined ? undefined : { files })
   const mesh = (response.bodies[partId] as {
     mesh?: { face_data?: { surface_type?: string; area?: number }[]; face_queries?: string[] }
   }).mesh

@@ -24,4 +24,5 @@ export const CREATING_MUTATION_TYPES = new Set<Mutation['type']>([
   'add_delete_body', 'add_hole',
   'add_transform', 'add_mirror', 'add_split', 'add_variable', 'add_helix',
   'add_sheet_metal_start',
+  'add_sheet_metal_end',
 ])

@@ -31,7 +31,8 @@ const PROGRAMMATIC_ONLY = new Set([
   'add_circular_pattern',  // toolbar-only (no keyboard shortcut)
   'add_curve_pattern',  // toolbar-only (no keyboard shortcut)
   'add_instance_pattern',
-  'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)  // toolbar-only (no keyboard shortcut)
+  'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)
+  'add_sheet_metal_end',  // toolbar-only (no keyboard shortcut)
   'toggle_sheet_view',  // context menu and command palette only (unassigned by default)
   'add_wrap',  // toolbar-only (no keyboard shortcut)
   ...TOOLBAR_ONLY_CONSTRAINT_COMMANDS,

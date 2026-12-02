@@ -11,7 +11,7 @@
  */
 
 import type { RebuildValidation } from '../builder'
-import type { PartBundle } from '../partBundle'
+import type { BundleSheet, PartBundle } from '../partBundle'
 import type { TessellationPreset } from '../tessellationPresets'
 import type { PartResult, Transform3D, MateAnchorDescriptor } from '../../types/cad'
 import type { Vec3 } from '../../utils/vec3'
@@ -126,7 +126,7 @@ export interface MeasureAssemblyRequest {
 }
 
 /** Either request the Worker can receive; discriminated by `kind`. */
-export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest
+export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest
 
 // ─── sheet flat view (the lazy flat 3D body) ───
 // The flat body is never a build product (spine, K7): the main thread asks for
@@ -153,6 +153,27 @@ export interface FlatMeshOkResponse {
  * a kernel failure. The body stays folded.
  */
 export type FlatMeshResponse = FlatMeshOkResponse | WorkerErrResponse
+
+/** One flat pattern as a DXF file (phase 5). The worker holds the solved
+ *  document, so the request names the body and the words the file prints; the
+ *  unit is the document's, already in `$INSUNITS` terms. */
+export interface FlatDxfRequest {
+  id: number
+  kind: 'flat_dxf'
+  bodyId: string
+  partName: string
+  bodyName: string
+  unit: 'mm' | 'inch'
+  includeBendTable?: boolean
+}
+
+export interface FlatDxfOkResponse {
+  id: number
+  ok: true
+  bytes: Uint8Array
+}
+
+export type FlatDxfResponse = FlatDxfOkResponse | WorkerErrResponse
 
 // ─── STEP split (the B2 import's kernel half) ───
 // One STEP file in, one STEP file per solid out. The import asks before it
@@ -411,6 +432,11 @@ export interface AssemblySolveOkResponse {
      *  contributes one leaf; a sub-assembly contributes every leaf its own solve
      *  flattened, so export can name each underlying document and pose. */
     leaves?: Record<string, AssemblyLeaf[]>
+    /** Part handle -> each body's flat payload, aligned with the handle's body
+     *  order (an entry is absent for a body with no flat), in the assembly's
+     *  millimetre frame. Optional so test doubles and older replies still type;
+     *  the current solve sets it when a sheet body is present. */
+    sheets?: Record<string, (BundleSheet | undefined)[]>
     /** Authoring-only: part handle -> anchor id -> the raw descriptor that id
      *  was minted from, so a pick can stamp a durable MateRef.anchor_descriptor.
      *  Optional only so test doubles and older reply shapes can omit it. */

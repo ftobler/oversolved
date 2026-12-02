@@ -1189,6 +1189,29 @@ cuts it. Delete the body (or cut all of it away) to end tracking with it. The
 `measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
 predicate names its panels, bends and outline edges by role.
 
+### sheet_metal_end
+
+End the tracked sheet a Convert started. The `start` reference names the
+Convert row; an empty value means "the one tracked sheet", and a part with
+several refuses until one is named. `flat: frozen` (the default) keeps the
+model and flat as of End, so later features may edit the body while the flat
+can still name folded faces they removed; `flat: final` drops both and runs the
+recognizer on the finished body the first time a flat is requested (the flat
+view, `export dxf_flat`, or `measure`). The assembly bundle carries a flat only
+for a tracked or frozen body; an ended-final body is recognized through those
+part-level requests. A final body that is no
+longer a clean sheet reports the recognizer's refusal at that request and stays
+folded. A second End for one start, or an End placed before its start, is
+refused because no tracked body is left to end.
+
+```yaml
+- id: end1
+  kind: sheet_metal_end
+  sheet_metal_end:
+    start: '@sm1'
+    flat: frozen            # frozen | final
+```
+
 ## Constraints
 
 Constraint operands are query strings: a local ref (`$line1`, or `$line1start`

@@ -24,6 +24,7 @@ export interface BendTableRowView {
 }
 
 export function bendTableRows(sheet: SheetResult): BendTableRowView[] {
+  if (sheet.flat === null) return []
   const rows: BendTableRowView[] = sheet.flat.bend_table.map((row: BendTableRow, index) => ({
     type: 'bend',
     label: `Bend ${index + 1}`,
@@ -36,7 +37,7 @@ export function bendTableRows(sheet: SheetResult): BendTableRowView[] {
     ossb: bendNumber(row.outer_setback),
   }))
   sheet.flat.forms.forEach((form, index) => {
-    const kind = sheet.model.forms[form.form]?.kind
+    const kind = sheet.model?.forms[form.form]?.kind
     rows.push({
       type: 'form',
       label: `Form ${index + 1}`,
@@ -53,6 +54,7 @@ export function bendTableRows(sheet: SheetResult): BendTableRowView[] {
 }
 
 export function flatSize(sheet: SheetResult, lengthUnit: LengthUnit): string {
+  if (sheet.flat === null) return 'not recognized yet'
   const unit = LENGTH_UNIT_LABEL[lengthUnit]
   const width = sheet.flat.bbox[1][0] - sheet.flat.bbox[0][0]
   const height = sheet.flat.bbox[1][1] - sheet.flat.bbox[0][1]
@@ -60,6 +62,7 @@ export function flatSize(sheet: SheetResult, lengthUnit: LengthUnit): string {
 }
 
 export function flatArea(sheet: SheetResult, lengthUnit: LengthUnit): string {
+  if (sheet.flat === null) return '-'
   return `${sheet.flat.area.toFixed(2)} ${LENGTH_UNIT_LABEL[lengthUnit]}²`
 }
 
