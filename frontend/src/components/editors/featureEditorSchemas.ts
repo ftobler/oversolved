@@ -1150,8 +1150,9 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
       valueFromFeature: (feature) => (feature.kind === 'sheet_metal_start' ? feature.sheet_view : undefined),
       options: [{ value: 'folded', label: 'Folded' }, { value: 'flat', label: 'Flat' }],
       mutation: (fid, option) => ({ type: 'set_sheet_view', featureId: fid, view: option as SheetView }) },
-    // Rips are phase 4's; the field is not rendered until a version can cut
-    // them, so a user cannot author a rip this build silently ignores.
+    // A rip opens a closed loop Convert cannot otherwise unfold; the section
+    // also offers the last refusal's suggested targets as chips.
+    { type: 'rips', key: 'rips', label: 'Rips' },
   ],
 }
 

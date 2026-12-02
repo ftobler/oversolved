@@ -89,13 +89,14 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     expect(String(row.exception)).toContain('already a sheet since Convert')
   }, 240_000)
 
-  it('refuses a rip target until the rips phase cuts it', () => {
+  it('refuses a rip target that names no edge or bend face', () => {
     const h = new SharedHarness(oc!)
     const face = flatFaceQuery(oc!, PLATE_DOC())
     const response = h.run(withStart(PLATE_DOC(), startFeature(face, 'sm1', {
       rips: { targets: ['@body_ex1/edge/0'], gap: 0.2, relief: 'round' },
     })))
-    expect(String(h.res(response, 'sm1').exception)).toContain('rips arrive in a later version')
+    expect(String(h.res(response, 'sm1').exception)).toContain('names no edge or bend face')
+    expect(lastStore(response).body_ex1.sheet).toBeUndefined()
   }, 240_000)
 
   it('refuses a fixed face with no stable name', () => {

@@ -50,7 +50,7 @@ const REFUSAL_TEXT: Record<RefusalCode, (r: SheetRefusal, labels: SheetLabels) =
   unsupported_corner_patch: (r, l) =>
     `a doubly curved corner patch joins three bends${elements(r.faces, r.edges, l)}; add a corner relief`,
   flat_overlap: (r, l) =>
-    `two parts of the flat touch or cross${elements(r.faces, r.edges, l)}; the folded part overlaps itself`,
+    `two parts of the flat touch or cross${elements(r.faces, r.edges, l)}${numbers(r)}; the folded part overlaps itself`,
   unsupported_surface: (r, l) =>
     `a surface has no flattening rule${elements(r.faces, r.edges, l)}`,
   kinked_bend: (r, l) =>

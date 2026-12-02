@@ -49,6 +49,7 @@ pub fn classify(rec: &Recognition<'_>, fixed_face: u32) -> SheetResult<Classifie
         side: vec![false; n],
         hole: vec![false; n],
         form: vec![false; n],
+        patch: vec![false; n],
         panel_of_face: vec![None; n],
         bend_of_face: vec![None; n],
         notes: Vec::new(),
@@ -94,7 +95,30 @@ fn pair_planes(rec: &Recognition<'_>, c: &mut Classified, fixed_face: u32) -> Sh
         c.pair[fixed_face as usize] = Some(partner);
         c.pair[partner as usize] = Some(fixed_face);
     } else {
-        return Err(SheetRefusal::new(RefusalCode::NotConstantThickness).face(fixed_face));
+        // A fixed skin whose rim is a bend all the way round (a tray's base)
+        // shares no side face with its opposite skin; the nearest opposite
+        // plane one thickness away is still its mate. `deduce_thickness` reads
+        // the same face, so the two cannot disagree.
+        let mut fallback: Option<(f64, u32)> = None;
+        for q in &planes {
+            if *q == fixed_face {
+                continue;
+            }
+            let (oq, nq) = plane_of(&facts.faces[*q as usize]).unwrap();
+            if !rec.tol.parallel(fixed_normal, nq, -1.0) {
+                continue;
+            }
+            let (of, _) = plane_of(&facts.faces[fixed_face as usize]).unwrap();
+            let s = plane_gap(of, oq, fixed_normal);
+            if s < 0.0 && rec.tol.length_eq(-s, t) && fallback.is_none_or(|(bd, _)| -s < bd) {
+                fallback = Some((-s, *q));
+            }
+        }
+        let Some((_, partner)) = fallback else {
+            return Err(SheetRefusal::new(RefusalCode::NotConstantThickness).face(fixed_face));
+        };
+        c.pair[fixed_face as usize] = Some(partner);
+        c.pair[partner as usize] = Some(fixed_face);
     }
     for p in &planes {
         if c.pair[*p as usize].is_some() {

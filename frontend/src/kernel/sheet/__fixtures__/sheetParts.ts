@@ -30,7 +30,7 @@ function roundedRing(side: number, rc: number): Piece[] {
   ]
 }
 
-function ringSolid(oc: OccModule, scope: DisposeScope, side: number, rc: number, t: number, width: number): OccShape {
+export function ringSolid(oc: OccModule, scope: DisposeScope, side: number, rc: number, t: number, width: number): OccShape {
   const outer = roundedRing(side, rc)
   const inner = offsetSide(outer, t)
   return extrude(oc, scope, ringFaceFromBoundaries(oc, scope, outer, inner), width)
