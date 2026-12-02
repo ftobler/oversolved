@@ -226,6 +226,18 @@ const sheetStartDoc = (): PartDoc => {
   return doc
 }
 
+const sheetEndDoc = (): PartDoc => {
+  const doc = sheetStartDoc()
+  doc.features = [
+    ...(doc.features ?? []),
+    {
+      id: 'end1', kind: 'sheet_metal_end', label: 'End',
+      sheet_metal_end: { start: '@sm1', flat: 'frozen' },
+    },
+  ]
+  return doc
+}
+
 const treeDoc = (): PartDoc => makeDoc(
   { id: 'Origin', kind: 'origin' },
   { id: 'Top', kind: 'plane' },
@@ -911,5 +923,13 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   set_sheet_view: {
     makeDoc: sheetStartDoc,
     mutation: { type: 'set_sheet_view', featureId: 'sm1', view: 'flat' },
+  },
+  add_sheet_metal_end: {
+    makeDoc: sheetStartDoc,
+    mutation: { type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'frozen' },
+  },
+  set_sheet_metal_end_field: {
+    makeDoc: sheetEndDoc,
+    mutation: { type: 'set_sheet_metal_end_field', featureId: 'end1', field: 'flat', value: 'final' },
   },
 }

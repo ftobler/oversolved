@@ -251,6 +251,51 @@ const SHEET_METAL_START_STEPS: ScriptStep[] = [
   },
 ]
 
+// End freezes the sheet at that point: a later add builds because tracking is
+// gone, and the flat the End kept stays readable.
+const SHEET_METAL_END_FROZEN_STEPS: ScriptStep[] = [
+  ...BOX_STEPS,
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert', fixed_face: TOP_FACE,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'frozen',
+    },
+  },
+]
+
+// End final drops the model and flat; a later cut still builds, and the flat is
+// recognized from the finished body when a flat is requested.
+const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
+  ...BOX_STEPS,
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert', fixed_face: TOP_FACE,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'final',
+    },
+  },
+  { mutation: { type: 'add_sketch', featureId: 'skend', label: 'Corner cut', plane: '@builtin_plane_top' } },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'skend', p0: [0, 0], p1: [8, 8],
+      p0Ref: '@builtin_origin', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'exend', label: 'Corner cut',
+      sketchQuery: '$skend', distance: 20, direction: 'normal', operation: 'cut',
+    },
+  },
+]
+
 export const MUTATION_EXAMPLES: readonly MutationExample[] = [
   {
     name: 'box',
@@ -291,6 +336,16 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'wrap-on-cylinder',
     summary: 'The same footprint wrapped onto the 20 mm cylinder wall and raised 0.5: 37800.362 mm3, lengths kept on the wall.',
     steps: WRAP_ON_CYLINDER_STEPS,
+  },
+  {
+    name: 'sheet-metal-end-frozen',
+    summary: 'The plate converted and ended frozen: tracking stops and the flat at End stays readable.',
+    steps: SHEET_METAL_END_FROZEN_STEPS,
+  },
+  {
+    name: 'sheet-metal-end-final',
+    summary: 'The plate ended final, then a corner cut: the flat is re-recognized from the finished body on request.',
+    steps: SHEET_METAL_END_FINAL_STEPS,
   },
   {
     name: 'sheet-metal-start',

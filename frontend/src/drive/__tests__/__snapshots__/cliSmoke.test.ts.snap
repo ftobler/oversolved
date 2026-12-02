@@ -62,6 +62,13 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "add_sheet_metal_end",
+      "label": "End sheet metal",
+      "params": [],
+      "undoable": true,
+    },
+    {
+      "enabled": true,
       "id": "add_sheet_metal_start",
       "label": "Convert to sheet metal",
       "params": [],

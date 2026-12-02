@@ -43,8 +43,11 @@ export interface SheetState {
   // User intent, carried forward: the start's fields plus whatever a sheet
   // feature patches in. `previous` is rewritten by every recognition.
   seed: SheetSeed
-  model: SheetModelByUuid
-  flat: FlatPattern
+  // Null for an ended-final body until its flat is requested: the final body is
+  // not re-recognized by a build, so the model and flat are derived on demand
+  // and cached here.
+  model: SheetModelByUuid | null
+  flat: FlatPattern | null
   notes: SheetNote[]
   roles: SheetRoleTables
   // Canonical index -> UUID, so `select` can name a candidate by its index.
@@ -55,14 +58,23 @@ export interface SheetState {
   rip_faces?: RipFaces[]
 }
 
+/** A sheet whose flat is in hand: the ordinary tracked/frozen body, or an
+ *  ended-final one after its on-request recognition. The flat builders take
+ *  this, never a state whose model may be null. */
+export type RecognizedSheetState = SheetState & {
+  model: SheetModelByUuid
+  flat: FlatPattern
+}
+
 /** One tracked body's public sheet result, as the build response's `sheets`
  *  map carries it (K7: model with UUIDs, flat, role maps, notes). */
 export interface SheetResult {
   body: string
   start: string
   status: SheetStatus
-  model: SheetModelByUuid
-  flat: FlatPattern
+  seed: SheetSeed
+  model: SheetModelByUuid | null
+  flat: FlatPattern | null
   roles: SheetRoleTables
   notes: SheetNote[]
   // Canonical index -> UUID, so a predicate can turn a candidate's index into
@@ -84,6 +96,7 @@ export function sheetsOfStore(store: Record<string, PartSolid>): Record<string, 
       body: bodyId,
       start: sheet.start,
       status: sheet.status,
+      seed: sheet.seed,
       model: sheet.model,
       flat: sheet.flat,
       roles: sheet.roles,
@@ -102,12 +115,13 @@ export interface SheetMeasureRow {
   body: string
   start: string
   status: SheetStatus
-  thickness: number
+  thickness: number | null
   k: number
   panels: number
   bends: number
-  flat_bbox: [Vec2, Vec2]
-  area: number
+  // Null for an ended-final body whose flat has not been requested yet.
+  flat_bbox: [Vec2, Vec2] | null
+  area: number | null
   notes: string[]
 }
 
@@ -116,12 +130,12 @@ export function sheetMeasureRows(sheets: Record<string, SheetResult>): SheetMeas
     body: sheet.body,
     start: sheet.start,
     status: sheet.status,
-    thickness: sheet.model.thickness,
-    k: sheet.model.k_factor,
-    panels: sheet.model.panels.length,
-    bends: sheet.model.bends.length,
-    flat_bbox: sheet.flat.bbox,
-    area: sheet.flat.area,
+    thickness: sheet.model?.thickness ?? sheet.seed.thickness ?? null,
+    k: sheet.model?.k_factor ?? sheet.seed.k,
+    panels: sheet.model?.panels.length ?? 0,
+    bends: sheet.model?.bends.length ?? 0,
+    flat_bbox: sheet.flat?.bbox ?? null,
+    area: sheet.flat?.area ?? null,
     notes: sheet.notes.map((note) => noteText(note)),
   }))
 }

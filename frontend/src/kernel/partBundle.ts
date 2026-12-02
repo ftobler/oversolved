@@ -5,6 +5,8 @@
 // in IndexedDb keyed by (doc_id, content_hash); a miss triggers a cold rebuild.
 
 import type { EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor, Mesh3D } from '../types/cad'
+import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
+import type { SheetResult } from './sheet/sheetState'
 import { sha256Hex } from './sha256'
 import { constructionUuidToken, parseAncestry, partitionAncestryIds } from './queryWire'
 import { BUILTIN_PLANES, resolveBarePlaneId } from './solverConstants'
@@ -101,6 +103,17 @@ export interface BundleFaceFact {
   axial_length?: number
 }
 
+/** The flat pattern a sheet body carries into the assembly: the 2D pattern in
+ *  the assembly's millimetre frame, the bend table, thickness and K. The bundle
+ *  stays OCC-free; a flat 3D mesh, when an instance asks for one, is a worker
+ *  request against this pattern. */
+export interface BundleSheet {
+  flat: FlatPattern
+  bend_table: BendTableRow[]
+  thickness: number
+  k: number
+}
+
 export interface PartMesh {
   mesh: {
     vertices: Float32Array
@@ -132,6 +145,10 @@ export interface PartMesh {
   // colour, else the colour its STEP file gave it. Absent leaves the assembly
   // default; the selection colour always wins over it.
   color?: string
+  // A tracked or ended-frozen body's flat pattern (phase 5). An ended-final
+  // body has no flat at build time and carries none; the assembly flatten asks
+  // the OCC worker for one explicitly.
+  sheet?: BundleSheet
 }
 
 export interface PartBundle {
@@ -164,7 +181,7 @@ export interface PartBundle {
  * cached schema-6 bundle would keep every instance in the default grey. See
  * `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 7
+export const BUNDLE_SCHEMA = 8
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -563,6 +580,7 @@ export function toPartBundle(
   content_hash: string,
   partResults: Record<string, PartResult>,
   partStyle?: Readonly<Record<string, PartStyleEntry>>,
+  sheets?: Readonly<Record<string, SheetResult>>,
 ): PartBundle {
   const parts: PartMesh[] = []
   // Anchor ids are deterministic from the element's stable geom_hash + kind, so
@@ -582,7 +600,13 @@ export function toPartBundle(
   for (const [partId, part] of Object.entries(partResults)) {
     const { anchors, entityAnchors } = extractPartAnchors(part, mintAnchorId)
     const color = bundlePartColor(partId, part, partStyle)
-    parts.push({ ...toPartMesh(part), entityAnchors, ...(color !== undefined && { color }) })
+    const sheet = bundleSheetOf(sheets?.[partId])
+    parts.push({
+      ...toPartMesh(part),
+      entityAnchors,
+      ...(color !== undefined && { color }),
+      ...(sheet !== undefined && { sheet }),
+    })
     Object.assign(allAnchors, anchors)
   }
   // The part frame is intrinsic to the document, so every bundle carries it,
@@ -598,6 +622,20 @@ export function toPartBundle(
     }
   }
   return { doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: parts, anchors: allAnchors }
+}
+
+/** The flat a sheet body contributes: only a tracked or frozen body has one at
+ *  build time. The arrays and curves are copied so the bundle owns them: it is
+ *  transferred to the anchor worker. */
+function bundleSheetOf(sheet: SheetResult | undefined): BundleSheet | undefined {
+  if (sheet === undefined || sheet.status === 'ended_final') return undefined
+  if (sheet.model === null || sheet.flat === null) return undefined
+  return {
+    flat: sheet.flat,
+    bend_table: sheet.flat.bend_table.map((row) => ({ ...row })),
+    thickness: sheet.model.thickness,
+    k: sheet.model.k_factor,
+  }
 }
 
 function scaleVec(v: Vec3, factor: number): Vec3 {
@@ -639,10 +677,77 @@ export function scaleBundleToMillimetres(bundle: PartBundle, factor: number): Pa
       if (face.axial_length !== undefined) face.axial_length *= factor
     }
   }
+  for (const part of bundle.bodies) {
+    if (part.sheet !== undefined) part.sheet = scaleBundleSheet(part.sheet, factor)
+  }
   for (const anchor of Object.values(bundle.anchors)) {
     anchor.point = scaleVec(anchor.point, factor)
   }
   return bundle
+}
+
+function scaleCurve(curve: FlatCurve, factor: number): FlatCurve {
+  if (curve.kind === 'line') {
+    return { ...curve, a: [curve.a[0] * factor, curve.a[1] * factor], b: [curve.b[0] * factor, curve.b[1] * factor] }
+  }
+  if (curve.kind === 'arc') {
+    return {
+      ...curve,
+      centre: [curve.centre[0] * factor, curve.centre[1] * factor],
+      radius: curve.radius * factor,
+    }
+  }
+  return { ...curve, poles: curve.poles.map(p => [p[0] * factor, p[1] * factor] as [number, number]) }
+}
+
+function scaleLoop(loop: FlatLoop, factor: number): FlatLoop {
+  return loop.map(curve => scaleCurve(curve, factor))
+}
+
+/** Scale a flat pattern's lengths. K, angles and the bend table's angles do not
+ *  scale; every length that reaches the shop does. */
+export function scaleBundleSheet(sheet: BundleSheet, factor: number): BundleSheet {
+  const flat = sheet.flat
+  return {
+    thickness: sheet.thickness * factor,
+    k: sheet.k,
+    bend_table: sheet.bend_table.map(row => ({
+      ...row,
+      inner_radius: row.inner_radius * factor,
+      ba: row.ba * factor,
+      bend_deduction: row.bend_deduction === null ? null : row.bend_deduction * factor,
+      outer_setback: row.outer_setback === null ? null : row.outer_setback * factor,
+    })),
+    flat: {
+      ...flat,
+      outer: scaleLoop(flat.outer, factor),
+      holes: flat.holes.map(loop => scaleLoop(loop, factor)),
+      forms: flat.forms.map(form => ({
+        ...form,
+        footprint: scaleLoop(form.footprint, factor),
+        centre: [form.centre[0] * factor, form.centre[1] * factor],
+      })),
+      bend_lines: flat.bend_lines.map(line => ({
+        ...line,
+        a: [line.a[0] * factor, line.a[1] * factor],
+        b: [line.b[0] * factor, line.b[1] * factor],
+      })),
+      fixed_frame: {
+        rot: flat.fixed_frame.rot,
+        trans: [
+          flat.fixed_frame.trans[0] * factor,
+          flat.fixed_frame.trans[1] * factor,
+          flat.fixed_frame.trans[2] * factor,
+        ],
+      },
+      area: flat.area * factor * factor,
+      bbox: [
+        [flat.bbox[0][0] * factor, flat.bbox[0][1] * factor],
+        [flat.bbox[1][0] * factor, flat.bbox[1][1] * factor],
+      ],
+      min_web: flat.min_web * factor,
+    },
+  }
 }
 
 // ─── Anchor extraction ───

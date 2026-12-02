@@ -11,6 +11,8 @@
 import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types/cad'
 import type { PartRenderItem } from '@/utils/partRender'
 import { getPartsToRender } from '@/utils/partRender'
+import type { BundleSheet } from '@/kernel/partBundle'
+import { flatDisplayMesh } from '@/utils/flatDisplayMesh'
 import { poseOffsetFor, drawnPose, type ManipulationSession } from '@/utils/partManipulation'
 import {
   composeTransforms,
@@ -127,6 +129,11 @@ export interface AssemblyPartGroup {
 export interface AssemblyGroupView {
   hiddenLeafPaths?: ReadonlySet<string>
   selectedLeafPath?: string | null
+  // Display-only flat swap: these handles draw their flat blank, and `sheets`
+  // holds each handle's per-body patterns in bundle order. The pick layers and
+  // the mate solve keep reading the folded bodies.
+  flatInstances?: ReadonlySet<string>
+  sheets?: Record<string, BundleSheet[]>
 }
 
 /**
@@ -176,6 +183,15 @@ export function getAssemblyPartGroups(
     // are measured against the same baked mesh. The one helper keeps the render
     // and the ID pick buffer describing the same drawn pose.
     const offset: Transform3D = poseOffsetFor(inst.handle, manipulation, settlingOffsets)
+    const sheetPatterns = view.sheets?.[inst.handle]
+    const drawn = view.flatInstances?.has(inst.handle) === true && sheetPatterns !== undefined
+      ? items.map((item, index) => {
+          const sheet = sheetPatterns[index]
+          if (sheet === undefined) return item
+          const display = flatDisplayMesh(sheet)
+          return { ...item, mesh: display.mesh, edges: display.edges }
+        })
+      : items
 
     groups.push({
       handle: inst.handle,
@@ -184,7 +200,7 @@ export function getAssemblyPartGroups(
       selected: selectedParts.has(inst.handle),
       ...(view.selectedLeafPath != null && { selectedLeaf: view.selectedLeafPath }),
       manipulating,
-      items,
+      items: drawn,
     })
   }
   return groups

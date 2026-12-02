@@ -472,6 +472,7 @@ export function useAssemblySolve(
         parts: toPartResults(res.payload.bodies),
         edgeCurves: toEdgeCurves(res.payload.bodies),
         leaves: res.payload.leaves ?? {},
+        sheets: res.payload.sheets ?? {},
         shapeFacts: toEntityFacts(res.payload.bodies),
         entityMateRefs: buildEntityMateRefs(res.payload.bodies, res.payload.anchorDescriptors),
         anchors,

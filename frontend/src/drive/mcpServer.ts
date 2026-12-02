@@ -88,15 +88,21 @@ export interface McpMeasureRequest extends McpDocArguments {
   /** Answer one pick or pick pair instead of the whole document: one selection
    *  query for a single-pick readout, two for a pair. */
   between?: string[]
-  // Flatten any body on request: sheet tracking is not required.
-  flat?: { face: string; k?: number; thickness?: number; outline?: boolean }
+  // Flatten any body on request: sheet tracking is not required. A part names
+  // the body by `face`; an assembly instance names it by `instance` and passes
+  // `face` for an untracked imported body.
+  flat?: { face?: string; instance?: string; k?: number; thickness?: number; outline?: boolean }
 }
 
 export interface McpExportRequest extends McpDocArguments {
-  format: 'step' | 'stl'
+  format: 'step' | 'stl' | 'dxf_flat'
   // Where the bytes are written, resolved against the repo root.
   out: string
   body?: string
+  // The fixed face of an untracked body, for a flat export.
+  face?: string
+  // `step` only: write the flat solid instead of the folded body.
+  flat?: boolean
   docId?: string
   files: McpFileRef[]
   // Assembly exports only; undefined means the default (full).
@@ -589,18 +595,19 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         flat: {
           type: 'object',
-          description: 'Flatten any body, sheet tracking not required. `face` is the fixed face query; '
+          description: 'Flatten any body, sheet tracking not required. A part body names its fixed face with '
+            + '`face`; an assembly instance names `instance` and passes `face` for an untracked imported body. '
             + '`k` defaults to 0.44, `thickness` is checked against the solid. The reply is '
             + '`flat: { ok, thickness, k, area, bbox, min_web, panels, bend_table, forms, notes }` or '
             + '`flat: { ok: false, refusal: { text, faces, edges } }`; every panel and bend row is a query string. '
             + '`outline: true` adds the outline, holes and bend lines as curves with their source edge queries.',
           properties: {
-            face: { type: 'string', description: 'The fixed face query.' },
+            face: { type: 'string', description: 'The fixed face query (a part body, or an untracked assembly body).' },
+            instance: { type: 'string', description: 'An assembly instance handle to flatten.' },
             k: { type: 'number', description: 'The K factor, 0..1 of the thickness.' },
             thickness: { type: 'number', description: 'An entered thickness; a disagreeing solid refuses.' },
             outline: { type: 'boolean', description: 'Add the outline, holes and bend lines as curves.' },
           },
-          required: ['face'],
           additionalProperties: false,
         },
       },
@@ -664,9 +671,11 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         doc: DOC_SCHEMA,
         docHash: DOC_HASH_SCHEMA,
         parts: PARTS_SCHEMA,
-        format: { type: 'string', enum: ['step', 'stl'] },
+        format: { type: 'string', enum: ['step', 'stl', 'dxf_flat'] },
         out: { type: 'string', description: 'The file to write; the path must resolve inside tmp/ or bugreports/ (relative paths resolve against the repo root). A missing parent directory is created.' },
         body: { type: 'string', description: 'Export this single part id (stored as `body`); parts only. An assembly export takes no part and refuses one.' },
+        face: { type: 'string', description: 'dxf_flat only: the fixed face of an untracked body, which is recognized on request.' },
+        flat: { type: 'boolean', description: 'step only: write the flat solid (laser shops take a STEP blank).' },
         detail: EXPORT_DETAIL_SCHEMA,
         docId: { type: 'string' },
         files: FILE_LIST_SCHEMA,
@@ -983,25 +992,30 @@ export function parseMeasureArgs(raw: unknown): McpMeasureRequest {
   }
 }
 
-/** The `flat` argument: one face query, an optional K and thickness, and the
- *  optional outline. It cannot be combined with `between`. */
+/** The `flat` argument: a part body by `face`, or an assembly instance by
+ *  `instance` (its `face` names an untracked imported body), plus optional K,
+ *  thickness and outline. It cannot be combined with `between`. */
 function readFlat(
   raw: unknown,
   hasBetween: boolean,
-): { face: string; k?: number; thickness?: number; outline?: boolean } | undefined {
+): { face?: string; instance?: string; k?: number; thickness?: number; outline?: boolean } | undefined {
   if (raw === undefined) return undefined
   if (hasBetween) throw new McpInvalidParams('field "flat" cannot be combined with "between"')
   const obj = requiredObject(raw, 'flat')
-  rejectUnknown(obj, ['face', 'k', 'thickness', 'outline'])
+  rejectUnknown(obj, ['face', 'instance', 'k', 'thickness', 'outline'])
   const face = optionalString(obj.face, 'flat.face')
-  if (face === undefined) throw new McpInvalidParams('field "flat.face" is required')
+  const instance = optionalString(obj.instance, 'flat.instance')
+  if (face === undefined && instance === undefined) {
+    throw new McpInvalidParams('field "flat.face" (a part) or "flat.instance" (an assembly) is required')
+  }
   const k = optionalPositive(obj.k, 'flat.k')
   const thickness = optionalPositive(obj.thickness, 'flat.thickness')
   if (obj.outline !== undefined && typeof obj.outline !== 'boolean') {
     throw new McpInvalidParams('field "flat.outline" must be a boolean')
   }
   return {
-    face,
+    ...(face !== undefined && { face }),
+    ...(instance !== undefined && { instance }),
     ...(k !== undefined && { k }),
     ...(thickness !== undefined && { thickness }),
     ...(obj.outline === true && { outline: true }),
@@ -1059,13 +1073,28 @@ function parseCompareArgs(raw: unknown): McpCompareRequest {
 
 function parseExportArgs(raw: unknown): McpExportRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'parts', 'format', 'out', 'body', 'docId', 'files', 'detail'])
+  rejectUnknown(record, ['doc', 'docHash', 'parts', 'format', 'out', 'body', 'face', 'flat', 'docId', 'files', 'detail'])
   const docArguments = readDocArguments(record, 'exactly-one')
   const format = record.format
-  if (format !== 'step' && format !== 'stl') throw new McpInvalidParams('field "format" must be "step" or "stl"')
+  if (format !== 'step' && format !== 'stl' && format !== 'dxf_flat') {
+    throw new McpInvalidParams('field "format" must be "step", "stl" or "dxf_flat"')
+  }
   const out = record.out
   if (typeof out !== 'string' || out.length === 0) throw new McpInvalidParams('field "out" must be a non-empty string')
   const part = optionalString(record.body, 'body')
+  const face = optionalString(record.face, 'face')
+  if (record.flat !== undefined && typeof record.flat !== 'boolean') {
+    throw new McpInvalidParams('field "flat" must be a boolean')
+  }
+  if (record.flat === true && format !== 'step') {
+    throw new McpInvalidParams('field "flat" applies to format "step" only')
+  }
+  if (face !== undefined && format !== 'dxf_flat') {
+    throw new McpInvalidParams('field "face" applies to format "dxf_flat" only')
+  }
+  if (format === 'dxf_flat' && face !== undefined && part !== undefined) {
+    throw new McpInvalidParams('pass "body" or "face" for a flat export, not both')
+  }
   const parts = readParts(record.parts)
   const detail = readDetail(record.detail)
   return {
@@ -1074,6 +1103,8 @@ function parseExportArgs(raw: unknown): McpExportRequest {
     format,
     out,
     ...(part !== undefined && { body: part }),
+    ...(face !== undefined && { face }),
+    ...(record.flat === true && { flat: true }),
     ...(detail !== undefined && { detail }),
     ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
     files: readFiles(record.files),

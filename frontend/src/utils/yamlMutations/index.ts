@@ -127,6 +127,8 @@ export {
   applyAddSheetMetalStart,
   applySetSheetMetalStartField,
   applySetSheetView,
+  applyAddSheetMetalEnd,
+  applySetSheetMetalEndField,
   DEFAULT_EXTRUDE_DISTANCE,
   DEFAULT_WRAP_HEIGHT,
 } from './featureDefs'

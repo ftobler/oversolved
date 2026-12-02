@@ -45,6 +45,7 @@ import { solvePlane } from './features/plane'
 import { solveHelix } from './features/helix'
 import { solveVariable } from './features/variable'
 import { solveSheetMetalStart } from './features/sheetMetalStart'
+import { solveSheetMetalEnd } from './features/sheetMetalEnd'
 import { nestedFeatureParams } from './features/shared/featureParams'
 import { FEATURE_DEF_SUBKEY, type SubDefKind } from './features/shared/featureParams'
 import { runSheetTransaction } from './sheet/sheetTransaction'
@@ -129,6 +130,7 @@ const KIND_SOLVER: SolverTable = {
   // the ``getSolver`` fallback and resolves against an empty context.
   variable: (_oc, _scope, _table, feature) => solveVariable(feature, {}),
   sheet_metal_start: solveSheetMetalStart,
+  sheet_metal_end: solveSheetMetalEnd,
 }
 
 type AnyLeafSolver = SolverTable[DispatchedKind]

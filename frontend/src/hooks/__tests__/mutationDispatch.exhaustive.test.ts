@@ -126,6 +126,8 @@ const ALL_MUTATION_TYPES = [
   'add_helix',
   'set_helix_field',
   'add_sheet_metal_start',
+  'add_sheet_metal_end',
+  'set_sheet_metal_end_field',
   'set_sheet_metal_start_field',
   'set_sheet_view',
   'reorder_features',

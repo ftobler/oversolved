@@ -23,8 +23,8 @@
 import { loadPkgNodeExport, loadPkgNodeModuleFresh } from './loadPkgNode'
 import { setProfileLoopsBytes } from './profileLoops'
 import { setSketchCutsBytes } from './sketchCuts'
-import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
-import type { ProfileLoopsBytes, SheetCodesBytes, SheetRecognizeBytes, SketchCutsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
+import { setSheetCodesBytes, setSheetFlatDxfBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
+import type { ProfileLoopsBytes, SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes, SketchCutsBytes, SketchSolverBundle, SolveBytes } from './wasmTypes'
 
 /** Adopt the facade from one module evaluation. A build without the export
  *  clears it, which is the loud "run `just wasm`" error rather than a stale
@@ -44,9 +44,11 @@ function adoptSketchCuts(cuts: SketchCutsBytes | null | undefined): void {
 function adoptSheet(
   recognize: SheetRecognizeBytes | null | undefined,
   codes: SheetCodesBytes | null | undefined,
+  flatDxf: SheetFlatDxfBytes | null | undefined,
 ): void {
   setSheetRecognizeBytes(typeof recognize === 'function' ? recognize : null)
   setSheetCodesBytes(typeof codes === 'function' ? codes : null)
+  setSheetFlatDxfBytes(typeof flatDxf === 'function' ? flatDxf : null)
 }
 
 export function loadSolver(): SolveBytes | null {
@@ -59,6 +61,7 @@ export function loadSolver(): SolveBytes | null {
   adoptSheet(
     loadPkgNodeExport<SheetRecognizeBytes>('sheet_recognize_bytes'),
     loadPkgNodeExport<SheetCodesBytes>('sheet_codes_bytes'),
+    loadPkgNodeExport<SheetFlatDxfBytes>('sheet_flat_dxf_bytes'),
   )
   return solve
 }
@@ -81,12 +84,13 @@ export function loadSolverFresh(): SketchSolverBundle | null {
   const profileLoops = mod.profile_loops_bytes
   adoptProfileLoops(typeof profileLoops === 'function' ? profileLoops : null)
   adoptSketchCuts(mod.sketch_cuts_bytes)
-  adoptSheet(mod.sheet_recognize_bytes, mod.sheet_codes_bytes)
+  adoptSheet(mod.sheet_recognize_bytes, mod.sheet_codes_bytes, mod.sheet_flat_dxf_bytes)
   return {
     solve,
     topology: typeof topology === 'function' ? topology : null,
     profileLoops: typeof profileLoops === 'function' ? profileLoops : null,
     sheetRecognize: typeof mod.sheet_recognize_bytes === 'function' ? mod.sheet_recognize_bytes : null,
     sheetCodes: typeof mod.sheet_codes_bytes === 'function' ? mod.sheet_codes_bytes : null,
+    sheetFlatDxf: typeof mod.sheet_flat_dxf_bytes === 'function' ? mod.sheet_flat_dxf_bytes : null,
   }
 }

@@ -42,6 +42,9 @@ export async function downloadDocumentEntry(
   if (!entryExportFormats(entry)?.includes(format)) {
     throw new Error(`${entry.name} cannot be exported as ${format.toUpperCase()}`)
   }
+  if (format === 'dxf_flat') {
+    throw new Error(`${entry.name} cannot be exported as a flat DXF`)
+  }
   if (format === 'yaml') {
     downloadBlob(new Blob([text], { type: 'application/yaml' }), fileName)
     return

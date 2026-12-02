@@ -1002,6 +1002,22 @@ export type SheetMetalStartFeature = FeatureBase & {
   sheet_metal_start: SheetMetalStartFeatureDef
 }
 
+/** Ends tracking. `frozen` keeps the model and flat as of End (they may then
+ *  name folded faces later features removed); `final` drops them and the
+ *  recognizer runs on the final body when a flat is first requested. */
+export type SheetMetalEndFlat = 'frozen' | 'final'
+
+export type SheetMetalEndFeatureDef = {
+  // The start feature whose tracked body this ends.
+  start: string
+  flat: SheetMetalEndFlat
+}
+
+export type SheetMetalEndFeature = FeatureBase & {
+  kind: 'sheet_metal_end'
+  sheet_metal_end: SheetMetalEndFeatureDef
+}
+
 export type PartFeature =
   | OriginFeature
   | SketchFeature
@@ -1029,6 +1045,7 @@ export type PartFeature =
   | HelixFeature
   | ImportStepFeature
   | SheetMetalStartFeature
+  | SheetMetalEndFeature
 
 export type FeatureKind = PartFeature['kind']
 
@@ -1892,6 +1909,10 @@ export type Mutation =
       fixed_face?: PickInput
     } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
   | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
+  // End sheet metal: the start it ends and whether the flat freezes at End or
+  // is re-recognized on the final body when requested.
+  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; flat?: SheetMetalEndFlat } & FeatureInsertion)
+  | { type: 'set_sheet_metal_end_field'; featureId: string; field: string; value: unknown }
   // The view toggle is a top-level document field (never the kernel's), so it
   // has its own mutation rather than the nested setter.
   | { type: 'set_sheet_view'; featureId: string; view: SheetView }

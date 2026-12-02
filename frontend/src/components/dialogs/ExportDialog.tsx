@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import Dialog from '@/components/dialogs/Dialog'
 import { Spinner } from '@/components/shared/Spinner'
-import { defaultExportFileName, ensureExtension, swapExtension } from '@/utils/core/exportFileName'
+import { defaultExportFileName, ensureExtension, sanitizeBaseName, swapExtension } from '@/utils/core/exportFileName'
 import { LENGTH_UNIT_LABEL, lengthUnitOf } from '@/utils/lengthUnit'
 import type { LengthUnit } from '@/types/cad'
 import { isDevBuild } from '@/kernel/isDevBuild'
@@ -21,7 +21,7 @@ import {
 } from '@/utils/exportSelection'
 import '@/components/dialogs/ExportDialog.css'
 
-export type ExportFormat = 'step' | 'stl' | 'yaml'
+export type ExportFormat = 'step' | 'stl' | 'yaml' | 'dxf_flat'
 
 /** Everything the user chose, handed to the caller in one object. */
 export interface ExportRequest {
@@ -35,6 +35,9 @@ export interface ExportRequest {
   // control. The caller applies it after a successful download; absent means
   // the caller has no live document to write (an assembly, a workspace row).
   documentUnit?: LengthUnit
+  // The body a flat DXF names. Only a sheet part offers the format; the dialog
+  // shows a picker when the part has several bodies.
+  sheetPartId?: string
 }
 
 export interface ExportDialogProps {
@@ -77,10 +80,23 @@ export interface ExportDialogProps {
    * row).
    */
   documentUnit?: LengthUnit
+  /**
+   * The sheet bodies a "Flat pattern (DXF)" can name. Empty/absent hides the
+   * format; one body needs no picker and several do. A body still tracked or
+   * ended (frozen or final) is listed; an untracked body has no flat.
+   */
+  sheetParts?: readonly ExportSheetPart[]
+}
+
+export interface ExportSheetPart {
+  id: string
+  name: string
+  status: 'tracked' | 'ended_frozen' | 'ended_final'
 }
 
 const ALL_FORMATS: readonly ExportFormat[] = ['step', 'stl', 'yaml']
-const FORMAT_LABEL: Record<ExportFormat, string> = { step: 'STEP', stl: 'STL', yaml: 'YAML' }
+const FORMAT_LABEL: Record<ExportFormat, string> = { step: 'STEP', stl: 'STL', yaml: 'YAML', dxf_flat: 'DXF flat' }
+const FORMAT_EXTENSION: Record<ExportFormat, string> = { step: 'step', stl: 'stl', yaml: 'yaml', dxf_flat: 'dxf' }
 const PRESET_LABEL: Record<TessellationPreset, string> = { fine: 'Fine', normal: 'Normal', coarse: 'Coarse' }
 const BUNDLE_LABEL: Record<ExportBundle, string> = { consolidated: 'One file', zip: 'ZIP archive' }
 
@@ -94,6 +110,7 @@ export default function ExportDialog({
   defaultScope = 'all',
   formats = ALL_FORMATS,
   documentUnit,
+  sheetParts = [],
 }: ExportDialogProps) {
   const [picked, setFormat] = useState<ExportFormat>(formats[0])
   // Derived rather than reset in an effect: one mounted dialog serves callers
@@ -103,7 +120,8 @@ export default function ExportDialog({
   const [tessellation, setTessellation] = useState<TessellationPreset>(DEFAULT_TESSELLATION_PRESET)
   const [selection, setSelection] = useState<ExportSelection>(DEFAULT_EXPORT_SELECTION)
   const [unit, setUnit] = useState<LengthUnit>(lengthUnitOf(documentUnit))
-  const [fileName, setFileName] = useState(() => defaultExportFileName(defaultName, format))
+  const [fileName, setFileName] = useState(() => defaultExportFileName(defaultName, FORMAT_EXTENSION[format]))
+  const [sheetPartId, setSheetPartId] = useState<string>(() => sheetParts[0]?.id ?? '')
   const [isExporting, setIsExporting] = useState(false)
   // Starts false, not `isOpen`: a caller that mounts the dialog already open
   // must still take the opening snapshot once, like one that opens it later.
@@ -119,16 +137,21 @@ export default function ExportDialog({
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
       const ids = [...selectedPartIds]
-      setFileName(defaultExportFileName(defaultName, format))
+      setFileName(defaultExportFileName(defaultName, FORMAT_EXTENSION[format]))
       setSelection({
         ...DEFAULT_EXPORT_SELECTION,
         scope: defaultScope === 'selected' && ids.length > 0 ? 'selected' : 'all',
         selectedIds: ids,
       })
       setUnit(lengthUnitOf(documentUnit))
+      // A body context-menu export aimed at a sheet keeps that body; otherwise
+      // the first sheet the solve reported is the safe default.
+      setSheetPartId(
+        sheetParts.find(part => ids.includes(part.id))?.id ?? sheetParts[0]?.id ?? '',
+      )
     }
     wasOpen.current = isOpen
-  }, [isOpen, defaultName, format, defaultScope, selectedPartIds, documentUnit])
+  }, [isOpen, defaultName, format, defaultScope, selectedPartIds, documentUnit, sheetParts])
 
   // Read the captured ids, never the live prop: once the modal is up, the
   // document selection behind it is no longer the user's answer to this
@@ -138,8 +161,9 @@ export default function ExportDialog({
   const validSelectedIds = parts
     ? parts.filter(part => selectedIdSet.has(part.id)).map(part => part.id)
     : []
-  const showScope = format !== 'yaml' && !!parts && parts.length > 1
-  const showBundle = format !== 'yaml' && !!parts && parts.length > 1
+  const isFlat = format === 'dxf_flat'
+  const showScope = !isFlat && format !== 'yaml' && !!parts && parts.length > 1
+  const showBundle = !isFlat && format !== 'yaml' && !!parts && parts.length > 1
   const selectedCount = validSelectedIds.length
   // Even when the caller offers only one part (so the scope controls are
   // hidden), a body context-menu export still starts on its explicit target.
@@ -148,6 +172,13 @@ export default function ExportDialog({
     ? 'selected'
     : 'all'
   const bundle: ExportBundle = showBundle ? selection.bundle : 'consolidated'
+
+  const sheetPart = sheetParts.find(part => part.id === sheetPartId) ?? sheetParts[0]
+  // The flat file names its body: `<part>-<body>-flat.dxf`. Recomputing it on a
+  // format or body change keeps the download from claiming the wrong part, while
+  // the user's own edit survives until the next change.
+  const flatName = (part: ExportSheetPart | undefined): string =>
+    `${sanitizeBaseName(defaultName)}-${sanitizeBaseName(part?.name ?? 'part')}-flat.dxf`
 
   const handleFormatChange = (newFormat: ExportFormat) => {
     // A click on the active tab (or Home/End landing on it) is not a format
@@ -159,7 +190,14 @@ export default function ExportDialog({
       return
     }
     setFormat(newFormat)
-    setFileName(prev => swapExtension(prev, newFormat))
+    setFileName(prev => newFormat === 'dxf_flat' ? flatName(sheetPart) : swapExtension(prev, FORMAT_EXTENSION[newFormat]))
+  }
+
+  const handleSheetPartChange = (id: string) => {
+    setSheetPartId(id)
+    if (format === 'dxf_flat') {
+      setFileName(flatName(sheetParts.find(part => part.id === id)))
+    }
   }
 
   // A tablist is expected to move with the arrow keys, not only Tab and click.
@@ -177,7 +215,7 @@ export default function ExportDialog({
     tabRefs.current[next]?.focus()
   }
 
-  const requestSelection: ExportSelection = format === 'yaml'
+  const requestSelection: ExportSelection = format === 'yaml' || isFlat
     ? { ...DEFAULT_EXPORT_SELECTION }
     : {
         scope,
@@ -193,7 +231,7 @@ export default function ExportDialog({
   // abort an in-flight worker export, so a cancel would only desync the UI.
   const handleDownload = async () => {
     if (isExporting) return
-    const name = ensureExtension(fileName, format)  // the user may have deleted the extension
+    const name = ensureExtension(fileName, FORMAT_EXTENSION[format])  // the user may have deleted the extension
     setFileName(name)
     setIsExporting(true)
     try {
@@ -205,6 +243,7 @@ export default function ExportDialog({
         // Only the callers that showed the control have a unit to apply; an
         // absent property is not the same as one picked as millimetres.
         ...(requestUnit !== undefined ? { documentUnit: requestUnit } : {}),
+        ...(isFlat && sheetPart !== undefined ? { sheetPartId: sheetPart.id } : {}),
       }
       await onDownload(request)
     } catch (e) {
@@ -225,7 +264,9 @@ export default function ExportDialog({
   // the button is held down rather than letting an empty export through. The
   // scope falls back to All Parts when no captured id resolves, so this is a
   // last guard rather than a normal path.
-  const nothingToExport = showScope && !exportHasOutput(parts!, requestSelection)
+  const nothingToExport = isFlat
+    ? sheetParts.length === 0
+    : showScope && !exportHasOutput(parts!, requestSelection)
 
   return (
     <Dialog
@@ -272,7 +313,35 @@ export default function ExportDialog({
         id={tabPanelId}
         aria-labelledby={`${tabPanelId}-tab-${format}`}
       >
-        {format === 'yaml' ? (
+        {isFlat ? (
+          <div className="export-dialog-section">
+            <span className="export-dialog-label">Sheet body</span>
+            {sheetParts.length > 1 ? (
+              <div className="export-dialog-choices">
+                {sheetParts.map(part => (
+                  <label className="export-dialog-choice" key={part.id}>
+                    <input
+                      type="radio"
+                      name="export-sheet-body"
+                      value={part.id}
+                      checked={sheetPart?.id === part.id}
+                      disabled={isExporting}
+                      onChange={() => handleSheetPartChange(part.id)}
+                    />
+                    <span>{part.name}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="export-dialog-note">{sheetPart?.name ?? 'no sheet body'}</p>
+            )}
+            <p className="export-dialog-hint">
+              A DXF of the flat pattern on OUTLINE, HOLES, BEND_UP, BEND_DOWN, BEND_CENTRE,
+              FORMS and RIPS layers. An End set to final is recognized on the finished body
+              when this file is written.
+            </p>
+          </div>
+        ) : format === 'yaml' ? (
           <p className="export-dialog-note">
             {documentUnit === undefined
               // An assembly has no length unit, so the note must not promise one

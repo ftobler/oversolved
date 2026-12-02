@@ -61,6 +61,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "export-2d"
+version = "0.0.0"
+dependencies = [
+ "geom-core",
+]
+
+[[package]]
 name = "geom-core"
 version = "0.0.0"
 dependencies = [
@@ -316,6 +323,7 @@ dependencies = [
 name = "sheet-core"
 version = "0.0.0"
 dependencies = [
+ "export-2d",
  "geom-core",
  "serde",
  "serde_json",
@@ -339,6 +347,7 @@ dependencies = [
 name = "sketch-solver"
 version = "0.0.0"
 dependencies = [
+ "export-2d",
  "geom-core",
  "nalgebra",
  "serde",

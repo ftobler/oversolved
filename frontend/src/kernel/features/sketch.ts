@@ -47,10 +47,10 @@ import { solveTopology, reconcileMaterializedContacts, stampAreaBuildability, ty
 import { declaredContacts } from './shared/declaredContacts'
 import { frameToPlaneTransform, projectWorldToFrame, type Frame3D } from '../types3d'
 import { resolveSketchPlane, enrichSketchEntity } from './postRegister'
-import { loadProfileLoopsWasm, loadSheetCodesWasm, loadSheetRecognizeWasm, loadSketchCutsWasm, loadSolverWasm, loadTopologyWasm, resetSolverWasm } from '@/wasm-kernel/solverWasm'
+import { loadProfileLoopsWasm, loadSheetCodesWasm, loadSheetFlatDxfWasm, loadSheetRecognizeWasm, loadSketchCutsWasm, loadSolverWasm, loadTopologyWasm, resetSolverWasm } from '@/wasm-kernel/solverWasm'
 import { setProfileLoopsBytes } from '@/wasm-kernel/profileLoops'
 import { setSketchCutsBytes } from '@/wasm-kernel/sketchCuts'
-import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
+import { setSheetCodesBytes, setSheetFlatDxfBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
 import { isKernelTrap, swallowUnlessTrap } from '../errors'
 import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
@@ -59,7 +59,7 @@ import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
 import type { SolveBytes } from '@/wasm-kernel/codec'
-import type { ProfileLoopsBytes, SheetCodesBytes, SheetRecognizeBytes, SketchCutsBytes, SketchSolverBundle } from '@/wasm-kernel/wasmTypes'
+import type { ProfileLoopsBytes, SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes, SketchCutsBytes, SketchSolverBundle } from '@/wasm-kernel/wasmTypes'
 
 type Dict = Record<string, unknown>
 
@@ -190,13 +190,23 @@ const solverCell = memoizedLoad(async (): Promise<SolveBytes | null> => {
     swallowUnlessTrap(e)
     codesLoad = Promise.resolve(null)
   }
-  const [bytes, topo, loops, cuts, sheet, codes] = await Promise.all([
+  // The flat DXF writer is the same package: the worker that owns the flat
+  // pattern writes the file with it.
+  let dxfLoad: Promise<SheetFlatDxfBytes | null>
+  try {
+    dxfLoad = loadSheetFlatDxfWasm?.() ?? Promise.resolve(null)
+  } catch (e) {
+    swallowUnlessTrap(e)
+    dxfLoad = Promise.resolve(null)
+  }
+  const [bytes, topo, loops, cuts, sheet, codes, dxf] = await Promise.all([
     loadSolverWasm(),
     topoLoad.catch(() => null),
     loopsLoad.catch(() => null),
     cutsLoad.catch(() => null),
     sheetLoad.catch(() => null),
     codesLoad.catch(() => null),
+    dxfLoad.catch(() => null),
   ])
   if (topo) topologyBytes = topo
   // Only install a facade the loader actually produced: a test mock (or a
@@ -206,6 +216,7 @@ const solverCell = memoizedLoad(async (): Promise<SolveBytes | null> => {
   if (cuts) setSketchCutsBytes(cuts)
   if (sheet) setSheetRecognizeBytes(sheet)
   if (codes) setSheetCodesBytes(codes)
+  if (dxf) setSheetFlatDxfBytes(dxf)
   solverBytes = bytes
   return bytes
 })
@@ -227,6 +238,7 @@ function adoptSketchBundle(bundle: SketchSolverBundle | null): SolveBytes | null
   setProfileLoopsBytes(bundle.profileLoops)
   setSheetRecognizeBytes(bundle.sheetRecognize)
   setSheetCodesBytes(bundle.sheetCodes)
+  setSheetFlatDxfBytes(bundle.sheetFlatDxf)
   return bundle.solve
 }
 
@@ -347,6 +359,7 @@ export function resetSketchSolverAfterTrap(): boolean {
   // installs its exports again.
   setSheetRecognizeBytes(null)
   setSheetCodesBytes(null)
+  setSheetFlatDxfBytes(null)
   // The cut query shares the trapped heap; a loader below (or the next browser
   // load) installs the fresh instance's export.
   setSketchCutsBytes(null)

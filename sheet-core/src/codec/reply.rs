@@ -301,7 +301,7 @@ fn r_note_code(v: u32) -> CodecResult<NoteCode> {
         .ok_or(CodecError::BadTag("note code"))
 }
 
-fn r_model(r: &mut Reader<'_>) -> CodecResult<SheetModel> {
+pub(super) fn r_model(r: &mut Reader<'_>) -> CodecResult<SheetModel> {
     let thickness = r.f64()?;
     let k_factor = r.f64()?;
     let default_radius = r.f64()?;
@@ -434,7 +434,7 @@ fn r_model(r: &mut Reader<'_>) -> CodecResult<SheetModel> {
     })
 }
 
-fn r_flat(r: &mut Reader<'_>) -> CodecResult<FlatPattern> {
+pub(super) fn r_flat(r: &mut Reader<'_>) -> CodecResult<FlatPattern> {
     let outer = r_loop(r)?;
     let nh = r.u32()? as usize;
     let mut holes = Vec::with_capacity(r.capacity_for(nh, 4));

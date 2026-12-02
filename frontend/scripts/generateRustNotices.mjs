@@ -34,7 +34,7 @@ const WASM_CRATES = new Set(['sketch-solver', 'mate-solver', 'doc-wasm'])
 // covered by the repository's LICENSE.md and must not be listed as dependencies
 // with someone else's terms.
 const OWN_CRATES = new Set([
-  'solver-core', 'geom-core', 'sheet-core', 'sketch-solver', 'mate-solver',
+  'solver-core', 'geom-core', 'sheet-core', 'export-2d', 'sketch-solver', 'mate-solver',
   'doc-core', 'doc-wasm',
 ])
 

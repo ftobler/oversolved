@@ -1,7 +1,7 @@
 import { forwardRef, useState, useImperativeHandle } from 'react'
 import { stringify as stringifyYaml } from 'yaml'
 import ExportDialog from '@/components/dialogs/ExportDialog'
-import type { ExportRequest } from '@/components/dialogs/ExportDialog'
+import type { ExportFormat, ExportRequest, ExportSheetPart } from '@/components/dialogs/ExportDialog'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useNotify } from '@/contexts/ToastContext'
@@ -13,6 +13,7 @@ import { EmptyExportError, exportMime, exportPartBytes, partExportSpec, type Par
 import { planExport, zipExportFiles, type ExportPart, type ExportScope } from '@/utils/exportSelection'
 import { isWholePartSelectionId } from '@/utils/query/selectionId'
 import { partDisplayName } from '@/utils/core/partDisplayName'
+import { flatDxfViaWorker } from '@/kernel/worker/solverClient'
 import { useEditorState } from '@/hooks/useEditorState'
 import { applySetLengthUnit } from '@/utils/yamlMutations'
 import type { LengthUnit, PartDoc } from '@/types/cad'
@@ -42,6 +43,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
     const [exportParts, setExportParts] = useState<readonly ExportPart[]>([])
     const [exportSelectedIds, setExportSelectedIds] = useState<readonly string[]>([])
     const [exportDefaultScope, setExportDefaultScope] = useState<ExportScope>('all')
+    const [exportSheetParts, setExportSheetParts] = useState<readonly ExportSheetPart[]>([])
 
     useImperativeHandle(ref, () => ({
       openExport: (partId, defaultName) => {
@@ -71,11 +73,22 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         setExportSelectedIds(partId ? [partId] : selectedPartIds(useSketchEditorStore.getState().normalSelection, parts))
         setExportDefaultScope(partId ? 'selected' : 'all')
         setExportDefaultName(name)
+        // The sheets map is the solve's live sheet bodies; a body carries its
+        // status, so an ended one is still exportable.
+        setExportSheetParts(
+          Object.entries(usePartEditorStore.getState().sheets).map(([id, sheet]) => ({
+            id,
+            name: partDisplayName(id, labels, Object.keys(solveParts)),
+            status: sheet.status,
+          })),
+        )
         setExportDialogOpen(true)
       },
     }))
 
-    const handleExportDownload = async ({ format, tessellation, fileName, selection, documentUnit: requestedUnit }: ExportRequest) => {
+    const handleExportDownload = async ({
+      format, tessellation, fileName, selection, documentUnit: requestedUnit, sheetPartId,
+    }: ExportRequest) => {
       if (!doc?.features) return
       // The dialog's pick wins; a caller that does not offer the control passes
       // nothing and the document's own unit is used.
@@ -95,6 +108,40 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         }
         onSetLengthUnit(unit)
         notify(`Document unit set to ${LENGTH_UNIT_NAME[unit]}`, 'success')
+      }
+      // A flat DXF is one body's pattern, written by the Rust export in the
+      // Worker. There is no document change and no unit reinterpretation: the
+      // file states the unit the stored numbers are in.
+      if (format === 'dxf_flat') {
+        const partId = sheetPartId ?? exportSheetParts[0]?.id
+        if (partId === undefined) {
+          notify('Export failed: the part has no sheet body', 'error')
+          setExportDialogOpen(false)
+          return
+        }
+        const partFileName = exportSheetParts.find(part => part.id === partId)?.name ?? partId
+        try {
+          const bytes = await flatDxfViaWorker(partId, {
+            partName: exportDefaultName,
+            bodyName: partFileName,
+            unit,
+            includeBendTable: true,
+          })
+          if (bytes === null) {
+            notify('Export failed: the solver worker is not available', 'error')
+            return
+          }
+          downloadBlob(
+            new Blob([bytes as BlobPart], { type: 'application/dxf' }),
+            fileName.endsWith('.dxf') ? fileName : swapExtension(fileName, 'dxf'),
+          )
+          recordUnit()
+        } catch (e) {
+          notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+        } finally {
+          setExportDialogOpen(false)
+        }
+        return
       }
       // The YAML source is the document itself, so it needs no kernel round-trip
       // and no geometry: serialise the in-memory doc exactly as `saveDoc` stores
@@ -169,12 +216,22 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         selectedPartIds={exportSelectedIds}
         defaultScope={exportDefaultScope}
         documentUnit={lengthUnit}
+        formats={exportFormats(exportSheetParts)}
+        sheetParts={exportSheetParts}
         onDownload={handleExportDownload}
         onCancel={() => setExportDialogOpen(false)}
       />
     )
   }
 )
+
+/** The formats a solve can actually produce: a flat DXF joins STEP/STL/YAML
+ *  only when the part has a sheet body. */
+function exportFormats(sheets: readonly ExportSheetPart[]): readonly ExportFormat[] {
+  return sheets.length > 0
+    ? ['step', 'stl', 'yaml', 'dxf_flat']
+    : ['step', 'stl', 'yaml']
+}
 
 /** The body ids the document had selected, in the parts list's order. Face and
  *  edge picks name geometry inside a body, not the body itself, so only a plain

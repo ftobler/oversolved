@@ -15,6 +15,7 @@ import { canonicalFaces } from '../occ/partNames'
 import { buildFaceIndex, resolveFacesByQuery } from '../features/shared/faceResolution'
 import type { PartSolid } from '../types3d'
 import { flatSeed, recognizeBody } from './recognizeBody'
+import { resolveFlatOnRequest } from './finalFlat'
 import { noteText, refusalText, type SheetLabels } from './sheetMessages'
 import type {
   BendTableRow,
@@ -325,18 +326,25 @@ export function flattenPart(
   const seed = flatSeed(found.faceUuid, args.k ?? 0.44, args.thickness)
   // A tracked body already holds the model Convert derived (its own K, rips and
   // per-bend overrides); re-recognizing with a default seed would answer a
-  // different flat. The one reply contract is unchanged.
+  // different flat. An ended-final body has no model until this request, so the
+  // one producer recognizes the finished body with the seed End kept. The one
+  // reply contract is unchanged.
   const tracked = found.part.sheet
   if (tracked !== undefined) {
+    const resolved = resolveFlatOnRequest(oc, scope, found.part, found.shape, tracked)
+    if (!resolved.ok) {
+      return flatRefusal(resolved.refusal, found.partId, partResults?.[found.partId])
+    }
+    const sheet = resolved.sheet
     return flatReply(
       {
         ok: true,
-        model: tracked.model,
-        flat: tracked.flat,
-        notes: tracked.notes,
-        roles: tracked.roles,
-        face_uuids: tracked.face_uuids,
-        edge_uuids: tracked.edge_uuids,
+        model: sheet.model,
+        flat: sheet.flat,
+        notes: sheet.notes,
+        roles: sheet.roles,
+        face_uuids: sheet.face_uuids,
+        edge_uuids: sheet.edge_uuids,
       },
       found.partId,
       partResults?.[found.partId],

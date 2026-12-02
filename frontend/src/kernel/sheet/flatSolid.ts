@@ -31,11 +31,11 @@ import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
-import type { SheetState } from './sheetState'
+import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
 export interface FlatSolidInput {
-  sheet: SheetState
+  sheet: RecognizedSheetState
   // The folded body. Read only for edge-to-side-face incidence, never for a
   // geometric match against the flat pieces.
   foldedShape: OccShape
@@ -192,7 +192,7 @@ function loopSourceEdges(loop: FlatLoop): string[] | null {
 /** Which face UUID each panel and bend piece stands for, read from the role
  *  tables (K5): the first A-skin row of the element is its top face, the first
  *  B-skin row its bottom. */
-function elementSkins(sheet: SheetState): {
+function elementSkins(sheet: RecognizedSheetState): {
   panel: { a: string; b: string }[]
   bend: { a: string; b: string }[]
 } {
@@ -221,7 +221,7 @@ function elementSkins(sheet: SheetState): {
 function sideFaceByEdge(
   oc: OccModule,
   scope: DisposeScope,
-  sheet: SheetState,
+  sheet: RecognizedSheetState,
   foldedShape: OccShape,
 ): Map<string, string> {
   const out = new Map<string, string>()
@@ -264,7 +264,7 @@ function sideFaceByEdge(
 /** The world point of a flat coordinate on the fixed panel's plane. */
 type ToWorld = (u: number, v: number) => Vec3
 
-function fixedFrameMapper(sheet: SheetState): { toWorld: ToWorld; normal: Vec3; xAxis: Vec3 } {
+function fixedFrameMapper(sheet: RecognizedSheetState): { toWorld: ToWorld; normal: Vec3; xAxis: Vec3 } {
   const frame = sheet.flat.fixed_frame
   const r = frame.rot
   const t = frame.trans
@@ -529,7 +529,7 @@ function imprintForms(
   scope: DisposeScope,
   shape: OccShape,
   faceSource: string[],
-  sheet: SheetState,
+  sheet: RecognizedSheetState,
   toWorld: ToWorld,
   normal: Vec3,
   xAxis: Vec3,
@@ -570,11 +570,8 @@ function imprintForms(
  */
 export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
   const { sheet, foldedShape } = input
-  const model = sheet.model as SheetState['model'] | null
-  const flat = sheet.flat as SheetState['flat'] | null
-  if (model === null || model === undefined || flat === null || flat === undefined) {
-    throw new Error('the flat view needs a recognized sheet; recognize it first')
-  }
+  const model = sheet.model
+  const flat = sheet.flat
   const { toWorld, normal, xAxis } = fixedFrameMapper(sheet)
   const skins = elementSkins(sheet)
   const sideOfEdge = sideFaceByEdge(oc, scope, sheet, foldedShape)

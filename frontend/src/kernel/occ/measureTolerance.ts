@@ -43,11 +43,15 @@ export function vectorWithinTolerance(
 
 export type MeasureName = 'bodies' | 'volume' | 'area' | 'centroid' | 'bbox' | 'faces' | 'edges'
 
+/** The flat-pattern measures a reference may state (phase 5). They are not part
+ *  of a solid's `MeasureRecord`: a sheet has 2D numbers of its own. */
+export type FlatMeasureName = 'flat_bbox' | 'flat_area' | 'bend_count' | 'bend_angles' | 'thickness'
+
 /** How structural counts are judged: reported always, enforced only in strict. */
 export type TopologyMode = 'report' | 'strict'
 
 export interface MeasureRow {
-  measure: MeasureName
+  measure: MeasureName | FlatMeasureName
   ours: number | number[] | null
   theirs: number | number[]
   // ours - theirs, per component, or null when ours has no value to subtract.
@@ -86,7 +90,7 @@ export interface MeasureExpectation {
 }
 
 function scalarRow(
-  measure: MeasureName,
+  measure: MeasureName | FlatMeasureName,
   ours: number,
   theirs: number,
   tolerance: MeasureTolerance,
@@ -102,12 +106,12 @@ function scalarRow(
   }
 }
 
-function exactRow(measure: MeasureName, ours: number, theirs: number, enforced = true): MeasureRow {
+function exactRow(measure: MeasureName | FlatMeasureName, ours: number, theirs: number, enforced = true): MeasureRow {
   return { measure, ours, theirs, delta: ours - theirs, within: ours === theirs, enforced }
 }
 
 function vectorRow(
-  measure: MeasureName,
+  measure: MeasureName | FlatMeasureName,
   ours: number[] | null,
   theirs: number[],
   tolerance: MeasureTolerance,
@@ -124,6 +128,76 @@ function vectorRow(
     within: vectorWithinTolerance(ours, theirs, tolerance),
     enforced: true,
   }
+}
+
+/** The flat reply the comparison reads, structurally so this leaf does not
+ *  import the sheet kernel. */
+export interface FlatCompareValue {
+  ok: boolean
+  area?: number
+  bbox?: [readonly number[], readonly number[]]
+  thickness?: number
+  bend_table?: readonly { angle_deg: number }[]
+  refusal?: { text: string }
+}
+
+/** The flat measures a reference states, as rows. A missing flat makes every
+ *  stated row fail with `ours: null`; the caller names the body in its error. */
+export function compareFlatMeasures(
+  flat: FlatCompareValue | null,
+  reference: {
+    flat_bbox?: readonly [readonly number[], readonly number[]]
+    flat_area?: number
+    bend_count?: number
+    bend_angles?: readonly number[]
+    thickness?: number
+  },
+  tolerance: MeasureTolerance = DEFAULT_MEASURE_TOLERANCE,
+): MeasureRow[] {
+  const rows: MeasureRow[] = []
+  const oursArea = flat?.ok === true ? flat.area : undefined
+  const oursBbox = flat?.ok === true ? flat.bbox : undefined
+  const oursThickness = flat?.ok === true ? flat.thickness : undefined
+  const oursAngles = flat?.ok === true
+    ? (flat.bend_table ?? []).map(row => row.angle_deg).sort((a, b) => a - b)
+    : undefined
+  if (reference.flat_area !== undefined) {
+    rows.push(scalarRow('flat_area', oursArea ?? Number.NaN, reference.flat_area, tolerance))
+  }
+  if (reference.flat_bbox !== undefined) {
+    const theirs = [reference.flat_bbox[0][0], reference.flat_bbox[0][1], reference.flat_bbox[1][0], reference.flat_bbox[1][1]]
+    const ours = oursBbox === undefined
+      ? null
+      : [oursBbox[0][0], oursBbox[0][1], oursBbox[1][0], oursBbox[1][1]]
+    rows.push({ ...vectorRow('flat_bbox', ours, theirs, tolerance), measure: 'flat_bbox' })
+  }
+  if (reference.bend_count !== undefined) {
+    rows.push({
+      measure: 'bend_count',
+      ours: oursAngles === undefined ? Number.NaN : oursAngles.length,
+      theirs: reference.bend_count,
+      delta: oursAngles === undefined ? null : oursAngles.length - reference.bend_count,
+      within: oursAngles !== undefined && oursAngles.length === reference.bend_count,
+      enforced: true,
+    })
+  }
+  if (reference.bend_angles !== undefined) {
+    const theirs = [...reference.bend_angles].sort((a, b) => a - b)
+    rows.push({
+      measure: 'bend_angles',
+      ours: oursAngles ?? null,
+      theirs,
+      delta: oursAngles === undefined ? null : theirs.map((value, i) => (oursAngles[i] ?? Number.NaN) - value),
+      within: oursAngles !== undefined
+        && oursAngles.length === theirs.length
+        && oursAngles.every((value, i) => valueWithinTolerance(value, theirs[i], tolerance)),
+      enforced: true,
+    })
+  }
+  if (reference.thickness !== undefined) {
+    rows.push(scalarRow('thickness', oursThickness ?? Number.NaN, reference.thickness, tolerance))
+  }
+  return rows
 }
 
 /**

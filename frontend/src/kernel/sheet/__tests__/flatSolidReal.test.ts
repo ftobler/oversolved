@@ -16,7 +16,7 @@ import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheet
 import { recognizeBody } from '@/kernel/sheet/recognizeBody'
 import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
 import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
-import type { SheetState } from '@/kernel/sheet/sheetState'
+import type { RecognizedSheetState } from '@/kernel/sheet/sheetState'
 import type { FlatPattern, SheetModelByUuid, Vec3 } from '@/kernel/sheet/sheetTypes'
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
 import { bodyOf, buildFixture, type BuiltFixture } from '@/kernel/sheet/__fixtures__/harness'
@@ -34,7 +34,7 @@ if (oc) {
 interface Recognized {
   built: BuiltFixture
   shape: OccShape
-  state: SheetState
+  state: RecognizedSheetState
 }
 
 function recognized(fixtureName: string): Recognized {
@@ -45,7 +45,7 @@ function recognized(fixtureName: string): Recognized {
   const built = buildFixture(oc!, scope, fixture)
   const result = recognizeBody(oc!, scope, bodyOf(built), built.seed)
   if (!result.ok) throw new Error(`${fixtureName} refused: ${JSON.stringify(result.refusal)}`)
-  const state: SheetState = {
+  const state: RecognizedSheetState = {
     start: 'sm1',
     status: 'tracked',
     seed: { ...built.seed, previous: { panels: [], bends: [] } },
@@ -67,12 +67,12 @@ function topFaces(scope: DisposeScope, shape: OccShape, normal: Vec3): number {
   }).length
 }
 
-function planeNormal(state: SheetState): Vec3 {
+function planeNormal(state: RecognizedSheetState): Vec3 {
   const r = state.flat.fixed_frame.rot
   return [r[6], r[7], r[8]]
 }
 
-function flatOrigin(state: SheetState): Vec3 {
+function flatOrigin(state: RecognizedSheetState): Vec3 {
   const r = state.flat.fixed_frame.rot
   const t = state.flat.fixed_frame.trans
   return [
@@ -82,7 +82,7 @@ function flatOrigin(state: SheetState): Vec3 {
   ]
 }
 
-function planeOffset(state: SheetState, p: Vec3): number {
+function planeOffset(state: RecognizedSheetState, p: Vec3): number {
   const n = planeNormal(state)
   return p[0] * n[0] + p[1] * n[1] + p[2] * n[2]
 }

@@ -75,7 +75,7 @@ export interface SheetTxContext {
 }
 
 /** Kinds that arm the transaction on their own, before any part is tracked. */
-const SHEET_KINDS: ReadonlySet<string> = new Set(['sheet_metal_start'])
+const SHEET_KINDS: ReadonlySet<string> = new Set(['sheet_metal_start', 'sheet_metal_end'])
 
 function trackedParts(store: Record<string, PartSolid>): boolean {
   return Object.values(store).some((part) => part.sheet?.status === 'tracked')
@@ -209,7 +209,32 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
 
   const notes: string[] = []
   const nextStates: [string, SheetState][] = []
+  // End commits a status, not a geometry change: the leaf named the tracked
+  // body and the mode, and no recognition runs (K4). A frozen sheet keeps the
+  // model and flat as of End; a final one drops them and the stored seed keeps
+  // enough to recognize the finished body on request.
+  const endSheet = isDict(result.endSheet) ? result.endSheet : undefined
   try {
+    if (endSheet !== undefined) {
+      const partId = typeof endSheet.body === 'string' ? endSheet.body : ''
+      const record = store[partId]
+      const state = record?.sheet
+      if (record === undefined || state === undefined) {
+        throw new Error('the sheet this End names is no longer in the document')
+      }
+      const decision = SHEET_POLICY[ctx.kind as keyof typeof SHEET_POLICY]
+      if (decision === 'refused') throw new Error(sheetPolicyRefusal(ctx.kind, ctx.params))
+      const final = endSheet.flat === 'final'
+      nextStates.push([
+        partId,
+        {
+          ...state,
+          status: final ? 'ended_final' : 'ended_frozen',
+          model: final ? null : state.model,
+          flat: final ? null : state.flat,
+        },
+      ])
+    }
     for (const { id, role } of touched) {
       const record = store[id]
       const policy = SHEET_POLICY[ctx.kind as keyof typeof SHEET_POLICY]

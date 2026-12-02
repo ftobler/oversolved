@@ -441,7 +441,33 @@ const ops: McpCadOps = {
       }
     }
     if (req.flat !== undefined) {
-      return { ok: false, error: 'flat applies to a part document in this phase; an assembly flatten is a later phase' }
+      if (req.flat.instance === undefined) {
+        return { ok: false, error: 'field "flat.instance" is required for an assembly' }
+      }
+      const flatAnswer = await callKernel<{
+        ok: boolean
+        instance: string
+        part: string
+        flat: unknown
+      } | null>('assemblyMeasureFlat', {
+        doc: resolved.doc,
+        parts: resolved.parts,
+        flat: req.flat,
+        files,
+      })
+      if (!flatAnswer.ok) return flatAnswer
+      const flatMeasure = flatAnswer.value
+      if (!flatMeasure) {
+        return { ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' }
+      }
+      return {
+        ok: flatMeasure.ok,
+        kind: 'assembly',
+        docHash: resolved.docHash,
+        instance: flatMeasure.instance,
+        part: flatMeasure.part,
+        flat: flatMeasure.flat,
+      }
     }
     const answer = await callKernel<HeadlessAssemblyMeasure | null>('assemblyMeasure', {
       doc: resolved.doc,
@@ -468,6 +494,7 @@ const ops: McpCadOps = {
       solve: state.solve,
       mates: state.mates,
       parts: state.parts,
+      ...(measured.state.sheets !== undefined && { sheets: measured.state.sheets }),
     }
   },
 
@@ -556,25 +583,70 @@ const ops: McpCadOps = {
       if (req.detail !== undefined) {
         return { ok: false, error: 'detail applies only to assembly documents' }
       }
-      const answer = await callKernel<HeadlessExport | null>('export', {
-        doc: resolved.doc,
-        format: req.format,
-        bodyId: req.body ?? null,
-        docId: req.docId ?? 'mcp',
-        files,
-      })
-      if (!answer.ok) return answer
-      exported = answer.value
-      // The document's numbers keep their unit; the bytes are millimetres.
-      verdict = {
-        ...replyUnits(resolved.doc),
-        file_unit: 'mm',
-        ...(exported === null ? {} : {
-          features: exported.features,
-          ...(exported.notes.length > 0 && { notes: exported.notes }),
-        }),
+      if (req.format === 'dxf_flat') {
+        const answer = await callKernel<HeadlessExport | null>('exportFlatDxf', {
+          doc: resolved.doc,
+          bodyId: req.body ?? null,
+          ...(req.face !== undefined && { face: req.face }),
+          partName: req.body ?? 'part',
+          includeBendTable: true,
+          docId: req.docId ?? 'mcp',
+          files,
+        })
+        if (!answer.ok) return answer
+        exported = answer.value
+        verdict = {
+          ...replyUnits(resolved.doc),
+          // A DXF is written in the document's own unit, unlike STEP/STL.
+          file_unit: replyUnits(resolved.doc).length_unit,
+          ...(exported === null ? {} : {
+            features: exported.features,
+            ...(exported.notes.length > 0 && { notes: exported.notes }),
+          }),
+        }
+      } else if (req.format === 'step' && req.flat === true) {
+        const answer = await callKernel<HeadlessExport | null>('exportFlatStep', {
+          doc: resolved.doc,
+          bodyId: req.body ?? null,
+          ...(req.face !== undefined && { face: req.face }),
+          partName: req.body ?? 'part',
+          docId: req.docId ?? 'mcp',
+          files,
+        })
+        if (!answer.ok) return answer
+        exported = answer.value
+        verdict = {
+          ...replyUnits(resolved.doc),
+          file_unit: 'mm',
+          ...(exported === null ? {} : {
+            features: exported.features,
+            ...(exported.notes.length > 0 && { notes: exported.notes }),
+          }),
+        }
+      } else {
+        const answer = await callKernel<HeadlessExport | null>('export', {
+          doc: resolved.doc,
+          format: req.format,
+          bodyId: req.body ?? null,
+          docId: req.docId ?? 'mcp',
+          files,
+        })
+        if (!answer.ok) return answer
+        exported = answer.value
+        // The document's numbers keep their unit; the bytes are millimetres.
+        verdict = {
+          ...replyUnits(resolved.doc),
+          file_unit: 'mm',
+          ...(exported === null ? {} : {
+            features: exported.features,
+            ...(exported.notes.length > 0 && { notes: exported.notes }),
+          }),
+        }
       }
     } else {
+      if (req.format === 'dxf_flat') {
+        return { ok: false, error: 'a flat DXF is one part body; export it from the part document' }
+      }
       if (req.body !== undefined) {
         return { ok: false, error: 'per-instance export is not supported for an assembly; omit body' }
       }

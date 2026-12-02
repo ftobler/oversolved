@@ -102,6 +102,10 @@ export interface AssemblyTreeProps {
   onDeleteInstance: (handle: string) => void
   onToggleVisible: (handle: string, visible: boolean) => void
   onToggleFixed: (handle: string, fixed: boolean) => void
+  onToggleFlat?: (handle: string) => void
+  // Handles whose bundle carries a flat, and the per-view flat toggle set.
+  flatAvailable?: ReadonlySet<string>
+  flatInstances?: ReadonlySet<string>
   onToggleBuiltinVisible: (id: string, visible: boolean) => void
   onEditInstance: (handle: string) => void
   // The failed row's repair goes straight to the picker instead of opening the
@@ -154,6 +158,9 @@ export function AssemblyTree({
   onDeleteInstance,
   onToggleVisible,
   onToggleFixed,
+  onToggleFlat = () => {},
+  flatAvailable,
+  flatInstances,
   onToggleBuiltinVisible,
   onEditInstance,
   onRebindInstance,
@@ -260,13 +267,16 @@ export function AssemblyTree({
     onDuplicateInstance,
     onToggleVisible,
     onToggleFixed,
+    onToggleFlat,
     onDeleteInstance,
     onRequestRenameMate,
     onDeleteMate,
   }
   // A null list means the subject vanished behind the open menu (an undo, a
   // delete from another surface); nothing is drawn then.
-  const menuItems = menu ? assemblyMenuItems(menu.subject, { instances, mates, status }, menuCallbacks) : null
+  const menuItems = menu
+    ? assemblyMenuItems(menu.subject, { instances, mates, status, flatAvailable, flatInstances }, menuCallbacks)
+    : null
 
   // Enter/Space on a focused row selects it, mirroring the row's click. Only the
   // row itself reacts: a key event bubbling from a row action must not re-select

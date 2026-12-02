@@ -26,6 +26,7 @@ export const COMMAND_NAMES = [
   'add_instance_pattern',
   'add_wrap',
   'add_sheet_metal_start',
+  'add_sheet_metal_end',
   'toggle_sheet_view',
   'apply_offset',
   'mirror_entities',

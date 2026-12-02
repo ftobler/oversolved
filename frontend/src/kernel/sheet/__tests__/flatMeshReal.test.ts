@@ -24,7 +24,7 @@ import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheet
 import { recognizeBody } from '@/kernel/sheet/recognizeBody'
 import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
 import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
-import type { SheetState } from '@/kernel/sheet/sheetState'
+import type { RecognizedSheetState } from '@/kernel/sheet/sheetState'
 import type { Rigid3, Vec3 } from '@/kernel/sheet/sheetTypes'
 import { canonicalFaces } from '@/kernel/occ/partNames'
 import { faceCentroid } from '@/kernel/occ/primitives'
@@ -42,7 +42,7 @@ if (oc && solveBytes) {
 }
 
 function trackedState(fixtureName: string): {
-  state: SheetState
+  state: RecognizedSheetState
   shape: OccShape
   faceUuids: (string | null)[]
   edgeUuids: (string | null)[]
@@ -66,7 +66,7 @@ function trackedState(fixtureName: string): {
       roles: result.roles,
       face_uuids: result.face_uuids,
       edge_uuids: result.edge_uuids,
-    } as unknown as SheetState,
+    } as unknown as RecognizedSheetState,
     shape: built.shape,
     faceUuids: built.faceUuids,
     edgeUuids: built.edgeUuids,

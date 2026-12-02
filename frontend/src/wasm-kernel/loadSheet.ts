@@ -7,7 +7,7 @@
  */
 
 import { loadPkgNodeExport } from './loadPkgNode'
-import type { SheetCodesBytes, SheetRecognizeBytes } from './wasmTypes'
+import type { SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes } from './wasmTypes'
 
 export function loadSheetRecognize(): SheetRecognizeBytes | null {
   return loadPkgNodeExport<SheetRecognizeBytes>('sheet_recognize_bytes')
@@ -15,4 +15,8 @@ export function loadSheetRecognize(): SheetRecognizeBytes | null {
 
 export function loadSheetCodes(): SheetCodesBytes | null {
   return loadPkgNodeExport<SheetCodesBytes>('sheet_codes_bytes')
+}
+
+export function loadSheetFlatDxf(): SheetFlatDxfBytes | null {
+  return loadPkgNodeExport<SheetFlatDxfBytes>('sheet_flat_dxf_bytes')
 }

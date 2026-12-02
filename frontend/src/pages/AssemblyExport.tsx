@@ -89,6 +89,13 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
         setIsOpen(false)
         return
       }
+      if (format === 'dxf_flat') {
+        // The assembly dialog never offers a flat DXF: a flat is one part body,
+        // exported from its own editor.
+        notify('Export failed: a flat DXF is a part export', 'error')
+        setIsOpen(false)
+        return
+      }
       const plan = planExport(exportParts, selection, format, fileName)
       if (plan.length === 0) {
         notify('Export failed: no parts selected', 'error')

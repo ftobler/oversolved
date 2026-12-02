@@ -149,6 +149,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const editingSubject = useAssemblyStore(s => s.editingSubject)
   const parts = useAssemblyStore(s => s.parts)
   const edgeCurves = useAssemblyStore(s => s.edgeCurves)
+  const flatInstances = useAssemblyStore(s => s.flatInstances)
+  const flatSheets = useAssemblyStore(s => s.sheets ?? {})
   const instances = useAssemblyStore(s => s.instances)
   const transforms = useAssemblyStore(s => s.transforms)
   const manipulation = useAssemblyStore(s => s.manipulation)
@@ -286,8 +288,10 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     () => getAssemblyPartGroups(parts, instances, manipulation, selectedParts, settlingOffsets, {
       hiddenLeafPaths,
       selectedLeafPath: selection.leafPath,
+      flatInstances,
+      sheets: flatSheets,
     }),
-    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath],
+    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets],
   )
   // The drawn pose of every handle, the same offset the render groups carry.
   const drawnPoses = useMemo(

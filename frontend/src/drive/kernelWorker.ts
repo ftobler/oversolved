@@ -22,7 +22,7 @@ import type { Selector } from '@/kernel/select'
 import type { TranslationReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
 import { createDriveJournal } from '@/drive/journal'
-import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, compareAssemblyHeadless, exportAssemblyHeadless } from '@/drive/headlessOps'
+import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless } from '@/drive/headlessOps'
 import type { AssemblyScriptStep } from '@/drive/headlessAssembly'
 import type { KernelErrorShape, KernelFaultState, KernelHostMessage, KernelRequest } from '@/drive/kernelHost'
 
@@ -71,6 +71,16 @@ export interface KernelExportArgs extends DocArgs {
   format: 'step' | 'stl'
   bodyId: string | null
 }
+export interface KernelFlatExportArgs extends DocArgs {
+  bodyId: string | null
+  face?: string
+  k?: number
+  thickness?: number
+  partName?: string
+  bodyName?: string
+  includeBendTable?: boolean
+}
+
 export interface KernelSelectArgs extends DocArgs {
   selector: Selector
 }
@@ -129,6 +139,36 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       const a = req.args as KernelExportArgs
       return exportHeadless(a.doc, { format: a.format, bodyId: a.bodyId, docId: a.docId, files: a.files })
     }
+    case 'exportFlatDxf': {
+      const a = req.args as KernelFlatExportArgs
+      return exportFlatDxfHeadless(a.doc, {
+        bodyId: a.bodyId,
+        ...(a.face !== undefined && { face: a.face }),
+        ...(a.k !== undefined && { k: a.k }),
+        ...(a.thickness !== undefined && { thickness: a.thickness }),
+        ...(a.partName !== undefined && { partName: a.partName }),
+        ...(a.bodyName !== undefined && { bodyName: a.bodyName }),
+        ...(a.includeBendTable !== undefined && { includeBendTable: a.includeBendTable }),
+        docId: a.docId,
+        files: a.files,
+      })
+    }
+    case 'exportFlatStep': {
+      const a = req.args as KernelFlatExportArgs
+      return exportFlatStepHeadless(a.doc, {
+        bodyId: a.bodyId,
+        format: 'step',
+        tessellation: undefined,
+        ...(a.face !== undefined && { face: a.face }),
+        ...(a.k !== undefined && { k: a.k }),
+        ...(a.thickness !== undefined && { thickness: a.thickness }),
+        ...(a.partName !== undefined && { partName: a.partName }),
+        ...(a.bodyName !== undefined && { bodyName: a.bodyName }),
+        ...(a.includeBendTable !== undefined && { includeBendTable: a.includeBendTable }),
+        docId: a.docId,
+        files: a.files,
+      })
+    }
     case 'select': {
       const a = req.args as KernelSelectArgs
       return selectHeadless(a.doc, a.selector, { docId: a.docId, files: a.files })
@@ -145,6 +185,10 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         ...(a.files && { files: a.files }),
       })
       return result
+    }
+    case 'assemblyMeasureFlat': {
+      const a = req.args as { doc: AssemblyDoc; parts: Record<string, PartDoc>; flat: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean }; files?: ReadonlyMap<string, Uint8Array> }
+      return measureAssemblyFlatHeadless(a.doc, new Map(Object.entries(a.parts)), a.flat, { files: a.files })
     }
     case 'assemblyMeasure': {
       const a = req.args as AssemblyDocArgs

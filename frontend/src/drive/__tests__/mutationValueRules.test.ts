@@ -252,6 +252,8 @@ describe('value rules cover the catalog', () => {
     ['add_sheet_metal_start', { type: 'add_sheet_metal_start', featureId: 'sm1', fixed_face: 5 }],
     ['set_sheet_metal_start_field', { type: 'set_sheet_metal_start_field', featureId: 'sm1', field: 'thickness', value: { a: 1 } }],
     ['set_sheet_view', { type: 'set_sheet_view', featureId: 'sm1', view: 'sideways' }],
+    ['add_sheet_metal_end', { type: 'add_sheet_metal_end', featureId: 'end1', flat: 'sideways' }],
+    ['set_sheet_metal_end_field', { type: 'set_sheet_metal_end_field', featureId: 'end1', field: 'flat', value: 'sideways' }],
     ['reorder_features', { type: 'reorder_features', featureId: 'ex1', toIndex: -1 }],
     ['reorder_pick_field', { type: 'reorder_pick_field', featureId: 'ex1', field: 'sketch', fromIndex: -1, toIndex: 0 }],
     ['clear_pick_field', { type: 'clear_pick_field', featureId: 'ex1', field: '' }],

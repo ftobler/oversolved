@@ -209,7 +209,7 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       const { result, error } = convert(r, params(r, cornerIndices.map(r.queryAt)))
       expect(error).toBeNull()
       const sheet = sheetOf(r)
-      const model = sheet.model
+      const model = sheet.model!
       expect(model.panels).toHaveLength(5)
       expect(model.bends).toHaveLength(4)
       expect(model.rips).toHaveLength(4)
@@ -245,16 +245,16 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
         expect(again.model.rips.every((rip) => rip.wall_faces.length > 0)).toBe(true)
       }
       // The flat is a cross: the base plus a wall strip in each direction.
-      const [lo, hi] = sheet.flat.bbox
+      const [lo, hi] = sheet.flat!.bbox
       expect(hi[0] - lo[0]).toBeGreaterThan(80)
       expect(hi[1] - lo[1]).toBeGreaterThan(80)
-      expect(sheet.flat.area).toBeGreaterThan(40 * 40)
-      expect(sheet.flat.min_web).toBeGreaterThan(0)
+      expect(sheet.flat!.area).toBeGreaterThan(40 * 40)
+      expect(sheet.flat!.min_web).toBeGreaterThan(0)
       // The K = 0.5 oracle: the flat of the ripped body weighs what the body
       // does, measured straight from the cut solid.
       const shape = r.table.get<OccShape>(r.part.shape!)
       const volume = Math.abs(volumeOf(oc!, r.scope, shape))
-      expect(sheet.flat.area * model.thickness).toBeCloseTo(volume, 6)
+      expect(sheet.flat!.area * model.thickness).toBeCloseTo(volume, 6)
       expect(result.status).toBe('ok')
     } finally {
       r.scope.dispose()
@@ -285,13 +285,13 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       const { error } = convert(r, params(r, [query]))
       expect(error).toBeNull()
       const sheet = sheetOf(r)
-      expect(sheet.model.panels).toHaveLength(4)
+      expect(sheet.model!.panels).toHaveLength(4)
       // Ripping one corner bend removes it; the ring is now a chain.
-      expect(sheet.model.bends).toHaveLength(3)
-      expect(sheet.model.rips).toHaveLength(1)
-      expect(sheet.flat.min_web).toBeGreaterThan(0)
+      expect(sheet.model!.bends).toHaveLength(3)
+      expect(sheet.model!.rips).toHaveLength(1)
+      expect(sheet.flat!.min_web).toBeGreaterThan(0)
       const shape = r.table.get<OccShape>(r.part.shape!)
-      expect(sheet.flat.area * sheet.model.thickness).toBeCloseTo(
+      expect(sheet.flat!.area * sheet.model!.thickness).toBeCloseTo(
         Math.abs(volumeOf(oc!, r.scope, shape)), 6,
       )
     } finally {
@@ -309,10 +309,10 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       const { error, result } = convert(r, params(r, targets, 0.2, 'square'))
       expect(error).toBeNull()
       const sheet = sheetOf(r)
-      expect(sheet.model.panels).toHaveLength(5)
-      expect(sheet.flat.min_web).toBeGreaterThan(0)
-      expect(sheet.model.rips).toHaveLength(4)
-      expect(sheet.model.rips[0].corner).toMatchObject({ kind: 'square', w: 5 })
+      expect(sheet.model!.panels).toHaveLength(5)
+      expect(sheet.flat!.min_web).toBeGreaterThan(0)
+      expect(sheet.model!.rips).toHaveLength(4)
+      expect(sheet.model!.rips[0].corner).toMatchObject({ kind: 'square', w: 5 })
       expect(sheet.seed.rips[0].relief.kind).toBe('square')
       // The wall faces are named and survive the cut, so the rip is findable
       // afterwards by its own construction names.
@@ -339,7 +339,7 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       const { error } = convert(r, params(r, cornerIndices.map(r.queryAt)))
       expect(error).toBeNull()
       const sheet = sheetOf(r)
-      const uuids = sheet.model.rips.flatMap((rip) => rip.wall_faces.filter((u): u is string => u !== null))
+      const uuids = sheet.model!.rips.flatMap((rip) => rip.wall_faces.filter((u): u is string => u !== null))
       expect(uuids.length).toBeGreaterThan(0)
       // The identity is the construction path, never the geometry: each wall is
       // mintFaceUuid(sheetFacePath(start, 'rip_wall', '<target uuid>|a|b')).

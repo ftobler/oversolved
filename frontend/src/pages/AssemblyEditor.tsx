@@ -143,6 +143,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const anchors = useAssemblyStore(s => s.anchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
+  const flatInstances = useAssemblyStore(s => s.flatInstances)
+  const sheetParts = useAssemblyStore(s => s.sheets)
   // The assembly solve mirrors its running flag into the solver store for the
   // shared LoadingOverlay; the Parts header's rebuild button reads the same flag,
   // so a running solve spins it and refuses a second request.
@@ -940,6 +942,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   )
 
   const builtins = useMemo(() => getAssemblyBuiltins(doc), [doc])
+  const flatAvailable = useMemo(() => new Set(Object.keys(sheetParts ?? {})), [sheetParts])
 
   // The viewport's right-click menu is the tree's part menu: one subject,
   // resolved through the same builders against the live doc, so the two
@@ -949,14 +952,18 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // The builders store these callbacks; they run from the menu's own click
     // handlers, never during this render. The doc refs they read are read on
     // that event path, which is what the rule cannot see through a value.
-    // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
-    ? assemblyMenuItems(contextMenu.subject, { instances, mates, status: solveStatus }, {
+    ? assemblyMenuItems(contextMenu.subject, {
+        instances, mates, status: solveStatus, flatAvailable, flatInstances,
+      },
+      // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
+      {
         onRebindInstance: handleRebindInstance,
         onEditInstance: handleEditInstance,
         onOpenPartNewTab: handleOpenPartNewTab,
         onDuplicateInstance: handle => runCommand('duplicate_part', handle),
         onToggleVisible: (handle, visible) => runCommand('set_part_visible', { handle, visible }),
         onToggleFixed: (handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed }),
+        onToggleFlat: handle => useAssemblyStore.getState().toggleInstanceFlat(handle),
         onDeleteInstance: handle => runCommand('delete_part', handle),
         // The viewport has no mate glyph, so these cannot be reached from it
         // today; the subject union keeps the one builder honest for both.
@@ -964,7 +971,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onDeleteMate: id => runCommand('delete_mate', id),
       })
     : null), [
-    contextMenu, instances, mates, solveStatus,
+    contextMenu, instances, mates, solveStatus, flatAvailable, flatInstances,
     handleRebindInstance, handleEditInstance, handleOpenPartNewTab, requestRenameMate, runCommand,
   ])
 
@@ -1157,6 +1164,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 onDeleteInstance={(handle) => runCommand('delete_part', handle)}
                 onToggleVisible={(handle, visible) => runCommand('set_part_visible', { handle, visible })}
                 onToggleFixed={(handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed })}
+                onToggleFlat={(handle) => useAssemblyStore.getState().toggleInstanceFlat(handle)}
+                flatAvailable={flatAvailable}
+                flatInstances={flatInstances}
                 onToggleBuiltinVisible={(id, visible) => runCommand('set_builtin_visible', { id, visible })}
                 onEditInstance={handleEditInstance}
                 onRebindInstance={handleRebindInstance}

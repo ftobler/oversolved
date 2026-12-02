@@ -1,10 +1,12 @@
 # Rust workspace for the CAD solvers and the document core.
 #
-# Seven crates, three WASM binaries. `solver-core` holds what both solvers
+# Eight crates, three WASM binaries. `solver-core` holds what both solvers
 # genuinely share (the Levenberg-Marquardt driver, the sparse row type, the
 # little-endian byte cursor); `geom-core` holds the pure 2D geometry (curves,
 # profiles, fits) that never touches OCC and compiles INTO the sketch-solver
-# binary rather than shipping as a package of its own; `sketch-solver` and
+# binary rather than shipping as a package of its own; `export-2d` holds the
+# neutral 2D primitive list and the DXF writer, compiled into the same binary
+# for the sheet metal flat export; `sketch-solver` and
 # `mate-solver` each compile to their own wasm-pack package so the two Workers
 # that load them (the OCC/sketch builder Worker and the anchor solver Worker)
 # stop paying for each other's code, and so their wire formats can be versioned
@@ -20,6 +22,7 @@ members = [
     "sketch-solver",
     "mate-solver",
     "sheet-core",
+    "export-2d",
     "doc-core",
     "doc-wasm",
 ]
@@ -54,6 +57,7 @@ schemars = { version = "1", features = ["derive"] }
 solver-core = { path = "solver-core" }
 geom-core = { path = "geom-core" }
 sheet-core = { path = "sheet-core" }
+export-2d = { path = "export-2d" }
 doc-core = { path = "doc-core" }
 
 # Release profile is workspace-wide: both wasm binaries want the same

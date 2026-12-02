@@ -12,10 +12,10 @@
 
 import type { PartDoc, PartResult, AssemblyDoc, Transform3D } from '@/types/cad'
 import type { SolveSchedulerState } from '@/session/SolveScheduler'
-import { exportLocallyInspect, solveLocally, buildAndMeasureLocally, measurePicksLocally, measureSolveFeatures, measureAssemblyLocally, measureAssemblyPicksLocally, exportAssemblyLocally, type FeatureMeasure, type LocalExportOptions, type LocalPickMeasure } from '@/kernel/solveLocally'
+import { exportLocallyInspect, exportFlatDxfLocally, exportFlatStepLocally, solveLocally, buildAndMeasureLocally, measurePicksLocally, measureSolveFeatures, measureAssemblyLocally, measureAssemblyPicksLocally, exportAssemblyLocally, type FeatureMeasure, type LocalExportOptions, type LocalFlatExportOptions, type LocalPickMeasure } from '@/kernel/solveLocally'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf } from '@/utils/lengthUnit'
 import { KernelFault } from '@/kernel/errors'
-import { compareMeasures, scaledMeasures, type MeasureRow } from '@/kernel/occ/measureTolerance'
+import { compareFlatMeasures, compareMeasures, scaledMeasures, type FlatCompareValue, type MeasureRow } from '@/kernel/occ/measureTolerance'
 import type { MeasureRecord } from '@/kernel/occ/measure'
 import type { TranslationReference } from '@/translations/corpus'
 import { selectByPredicate, validateSelector, type SelectResult } from '@/kernel/select'
@@ -450,7 +450,53 @@ export async function compareHeadless(
     tolerance: reference.tolerance,
     topology: reference.topology,
   })
-  return { ok: true, pass, rows, measures, compared_in: 'mm' }
+  const flatStated = reference.flat_area !== undefined
+    || reference.flat_bbox !== undefined
+    || reference.bend_count !== undefined
+    || reference.bend_angles !== undefined
+    || reference.thickness !== undefined
+  if (!flatStated) return { ok: true, pass, rows, measures, compared_in: 'mm' }
+
+  // A flat reference names no body, so a document with several sheets cannot be
+  // guessed at. One sheet is the ordinary case; a final body is recognized on
+  // this request by `flattenPart`, which is the same on-request path the flat
+  // view and the DXF use.
+  let flat: FlatCompareValue | null = measured.flat === undefined ? null : measured.flat
+  const sheets = measured.sheets ?? []
+  let error: string | undefined
+  if (flat === null && sheets.length === 1) {
+    const sheet = sheets[0]
+    const start = (doc.features ?? []).find(feature => feature.id === sheet.start)
+    const face = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
+    if (face !== '') {
+      const withFlat = await measureHeadless(doc, { ...opts, flat: { face } })
+      flat = withFlat?.flat ?? null
+    }
+    if (flat === null) error = `no flat for body ${sheet.body}: the sheet has no recognized flat`
+  } else if (flat === null && sheets.length === 0) {
+    error = 'the document has no sheet body to compare a flat against'
+  } else if (flat === null) {
+    error = `the document has ${sheets.length} sheet bodies; compare a flat needs one`
+  }
+  const flatRows = compareFlatMeasures(flat, reference, reference.tolerance)
+  if (flat !== null && !flat.ok) {
+    return {
+      ok: true,
+      pass: false,
+      rows: [...rows, ...flatRows],
+      measures,
+      compared_in: 'mm',
+      error: `flat: ${flat.refusal?.text ?? 'not recognized'}`,
+    }
+  }
+  return {
+    ok: true,
+    pass: pass && flatRows.every(row => !row.enforced || row.within) && error === undefined,
+    rows: [...rows, ...flatRows],
+    measures,
+    compared_in: 'mm',
+    ...(error !== undefined && { error }),
+  }
 }
 
 export interface HeadlessExportOptions extends LocalExportOptions {
@@ -474,6 +520,55 @@ export interface HeadlessExport {
   // carve-out: the file is sound. It stays separate from the file itself: the
   // caller still gets the bytes, and the reply says they are not the whole story.
   ok: boolean
+}
+
+/** Export a flat pattern as DXF through the local kernel; null when the kernel
+ *  is unavailable. The body may be a tracked/frozen sheet or an untracked one
+ *  named by `face`, which is recognized on request. */
+export async function exportFlatDxfHeadless(
+  doc: PartDoc,
+  opts: LocalFlatExportOptions & { docId?: string; files?: ReadonlyMap<string, Uint8Array> },
+): Promise<HeadlessExport | null> {
+  const { docId, files, ...flatOpts } = opts
+  const outcome = await exportFlatDxfLocally(
+    partSolvePayload(doc, docId ?? 'headless'),
+    { ...flatOpts, partName: flatOpts.partName ?? 'part' },
+    files,
+  )
+  if (outcome === null) return null
+  const outcomes = readSolveOutcomes(outcome.response.result)
+  const features = featureProblems(doc, outcomes)
+  const frames = featureFrames(doc, outcome.response.result)
+  return {
+    bytes: outcome.bytes,
+    features,
+    notes: featureNotes(doc, outcomes, frameConflicts(doc, frames)),
+    ok: outcome.bytes !== null && !features.some(blocksExport),
+  }
+}
+
+/** Export the flat solid as STEP (blanks, laser shops). Same verdict contract
+ *  as every export. */
+export async function exportFlatStepHeadless(
+  doc: PartDoc,
+  opts: LocalFlatExportOptions & LocalExportOptions & { docId?: string; files?: ReadonlyMap<string, Uint8Array> },
+): Promise<HeadlessExport | null> {
+  const { docId, files, ...flatOpts } = opts
+  const outcome = await exportFlatStepLocally(
+    partSolvePayload(doc, docId ?? 'headless'),
+    flatOpts,
+    files,
+  )
+  if (outcome === null) return null
+  const outcomes = readSolveOutcomes(outcome.response.result)
+  const features = featureProblems(doc, outcomes)
+  const frames = featureFrames(doc, outcome.response.result)
+  return {
+    bytes: outcome.bytes,
+    features,
+    notes: featureNotes(doc, outcomes, frameConflicts(doc, frames)),
+    ok: outcome.bytes !== null && !features.some(blocksExport),
+  }
 }
 
 /** Export a document through the local kernel; null when the kernel is unavailable. */
@@ -527,6 +622,17 @@ export async function selectHeadless(
 
 /** The state every assembly reply shares: the solve, its problem lists and the
  *  solved poses. */
+/** One flattenable instance row: the flat size of every sheet body behind it. */
+export interface AssemblySheetRow {
+  instance: string
+  body: number
+  thickness: number
+  k: number
+  area: number
+  bbox: [[number, number], [number, number]]
+  bends: number
+}
+
 export interface AssemblyState {
   solve: AssemblySolveStatus
   mates: MateProblem[]
@@ -534,6 +640,9 @@ export interface AssemblyState {
   instances: InstancePose[]
   mateFrames: Record<string, MateFrame>
   summary: string
+  // Instances whose bundle carries a flat. A tracked or frozen part body is
+  // flattenable without asking; an ended-final or untracked one is not.
+  sheets?: AssemblySheetRow[]
 }
 
 function assemblyState(
@@ -544,6 +653,20 @@ function assemblyState(
 ): AssemblyState {
   const mates = mateProblems(doc, response.status)
   const parts = partProblems(doc, outcomes, docHashes)
+  const sheets: AssemblySheetRow[] = []
+  for (const [instance, bodies] of Object.entries(response.sheets ?? {})) {
+    bodies.forEach((sheet, part) => {
+      sheets.push({
+        instance,
+        body: part,
+        thickness: sheet.thickness,
+        k: sheet.k,
+        area: sheet.flat.area,
+        bbox: sheet.flat.bbox,
+        bends: sheet.bend_table.length,
+      })
+    })
+  }
   return {
     solve: response.status,
     mates,
@@ -551,6 +674,7 @@ function assemblyState(
     instances: instancePoses(doc, response.transforms),
     mateFrames: mateFrames(doc, response),
     summary: summarizeAssembly(doc, response.status, mates, parts),
+    ...(sheets.length > 0 && { sheets }),
   }
 }
 
@@ -673,6 +797,67 @@ export async function measureAssemblyHeadless(
     ok: !solveFailed(response.status),
     measures,
     state: assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts)),
+  }
+}
+
+export interface AssemblyFlatMeasure {
+  ok: boolean
+  // The instance the request named.
+  instance: string
+  // The part document behind it (a bound part, or the synthesized one an
+  // add_step_part made).
+  part: string
+  flat: import('@/kernel/sheet/flatReply').FlatReply
+}
+
+/**
+ * Flatten one assembly instance on request. A tracked sheet uses its own fixed
+ * face; an untracked imported body passes `face` and is recognized with a
+ * default seed, exactly as the part-level `measure flat` does. The result is
+ * display/measure data only: nothing is written to the assembly or the part.
+ */
+export async function measureAssemblyFlatHeadless(
+  doc: AssemblyDoc,
+  parts: ReadonlyMap<string, PartDoc>,
+  request: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean },
+  opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
+): Promise<AssemblyFlatMeasure | null> {
+  const instance = (doc.features ?? [])
+    .flatMap(feature => (feature.kind === 'part_instance' && feature.instance ? [feature.instance] : []))
+    .find(candidate => candidate.handle === request.instance)
+  if (instance === undefined) {
+    throw new Error(`no instance "${request.instance}"; instances: ${
+      (doc.features ?? [])
+        .flatMap(feature => (feature.kind === 'part_instance' && feature.instance ? [feature.instance.handle] : []))
+        .join(', ') || 'none'}`)
+  }
+  const partDoc = parts.get(instance.doc_id)
+  if (partDoc === undefined) throw new Error(`instance "${request.instance}" names no bound part document`)
+  const start = (partDoc.features ?? []).find(feature => feature.kind === 'sheet_metal_start')
+  const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
+  const face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
+  if (face === undefined) {
+    throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+  }
+  const measured = await measureHeadless(partDoc, {
+    docId: instance.doc_id,
+    ...(opts.files !== undefined && { files: opts.files }),
+    flat: {
+      face,
+      ...(request.k !== undefined && { k: request.k }),
+      ...(request.thickness !== undefined && { thickness: request.thickness }),
+      ...(request.outline === true && { outline: true }),
+    },
+  })
+  if (measured === null) return null
+  if (measured.flat === undefined) {
+    throw new Error(`instance "${request.instance}" produced no flat`)
+  }
+  return {
+    ok: measured.flat.ok,
+    instance: request.instance,
+    part: instance.doc_id,
+    flat: measured.flat,
   }
 }
 
