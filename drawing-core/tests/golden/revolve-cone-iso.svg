@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<g transform="matrix(1 0 0 -1 0 297)">
+<path d="M 210.707107 146.536109 A 1 0.57735 0 0 1 211 146.944357" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 211 146.944357 A 1 0.57735 0 0 1 209 146.944357" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 209 146.944357 A 1 0.57735 0 0 1 210.707107 146.536109" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 212.12132 145.719612 A 3 1.732051 0 0 1 212.806243 147.55673" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 212.806243 147.55673 A 3 1.732051 0 0 1 207.193757 147.55673" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 207.193757 147.55673 A 3 1.732051 0 0 1 212.12132 145.719612" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 210.707107 149.802095 A 1 0.57735 0 0 1 211 150.210343" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 211 150.210343 A 1 0.57735 0 0 1 210.935414 150.414468" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 210.935414 150.414468 A 1 0.57735 0 0 1 209.064586 150.414468" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 209.064586 150.414468 A 1 0.57735 0 0 1 209 150.210343" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 209 150.210343 A 1 0.57735 0 0 1 210.707107 149.802095" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="210.935414" y1="150.414468" x2="212.806243" y2="147.55673" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="209.064586" y1="150.414468" x2="207.193757" y2="147.55673" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="209" y1="150.210343" x2="209" y2="146.944357" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="211" y1="150.210343" x2="211" y2="146.944357" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+</g>
+</svg>

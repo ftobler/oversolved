@@ -1,0 +1,876 @@
+//! SVG goldens and render-model checks over the real `DVP1` fixtures.
+//!
+//! Every fixture view is one A3 page without the sheet frame; the two sheet
+//! twins are full A3 drawings with the frame and title block. Regenerate
+//! deliberately with `UPDATE_GOLDEN=1 cargo test -p drawing-core --test
+//! svg_golden`, then read the diff. The visual check against ISO 5457 and ASME
+//! Y14.1 is a user step; the structural numbers are asserted below.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use drawing_core::doc::features::{
+    BaseViewDef, DrawingFeature, NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef,
+    ProjectionAngle, Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock,
+    ViewOrientation,
+};
+use drawing_core::doc::refs::Ref;
+use drawing_core::doc::DrawingDoc;
+use drawing_core::render::{projection_requests, Deriver, ProjectionStore};
+use drawing_core::resolutions::ResolutionStore;
+use drawing_core::sheet::{self, Margins, Rect};
+use drawing_core::style;
+use export_2d::svg::{self, Group, Mode};
+use export_2d::Primitive;
+
+const PARTS: &[&str] = &[
+    "box",
+    "box-hole",
+    "cylinder",
+    "fillet-block",
+    "inch-plate",
+    "two-bodies",
+    "spline-block",
+    "revolve-cone",
+    "revolve-sphere",
+    "revolve-torus",
+];
+const VIEWS: &[(&str, NamedView)] = &[
+    ("front", NamedView::Front),
+    ("top", NamedView::Top),
+    ("right", NamedView::Right),
+    ("iso", NamedView::Iso),
+];
+
+fn fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+}
+
+fn golden_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("golden")
+}
+
+fn fixture_bytes(stem: &str) -> Vec<u8> {
+    let path = fixture_dir().join(format!("{stem}.dvp"));
+    std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
+    DrawingFeature::BaseView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        base_view: BaseViewDef {
+            sheet: Ref::new("s1"),
+            source: SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: SourceKind::Part,
+            },
+            orientation: ViewOrientation::Named { named },
+            scale: None,
+            at,
+            hidden_lines: None,
+            tangent_edges: None,
+            algo: None,
+            bodies: None,
+        },
+    }
+}
+
+fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature {
+    DrawingFeature::ProjectedView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        projected_view: ProjectedViewDef {
+            parent: Ref::new(parent),
+            from,
+            offset,
+            hidden_lines: None,
+            tangent_edges: None,
+        },
+    }
+}
+
+fn note(id: &str, attach: NoteAttach, at: [f64; 2], text: &str) -> DrawingFeature {
+    DrawingFeature::Note {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        note: NoteDef {
+            attach,
+            at,
+            text: text.to_string(),
+            height: None,
+        },
+    }
+}
+
+fn title(text: &str) -> TitleBlock {
+    TitleBlock {
+        title: text.to_string(),
+        number: "DWG-001".to_string(),
+        revision: "A".to_string(),
+        material: "Steel".to_string(),
+        drawn_by: "AB".to_string(),
+        checked_by: "CD".to_string(),
+        date: "2026-12-02".to_string(),
+        company: Some("Oversolved".to_string()),
+    }
+}
+
+fn set_sheet(doc: &mut DrawingDoc, size: SheetSize, scale: Ratio) {
+    if let Some(DrawingFeature::Sheet { sheet, .. }) = doc.features.first_mut() {
+        *sheet = SheetDef {
+            size,
+            orientation: Orientation::Landscape,
+            scale,
+            title_block: title("A&B Bracket"),
+        };
+    }
+}
+
+/// Build a drawing, install one projection per view and derive it.
+fn derived(doc: &DrawingDoc, fixtures: &[(&str, &str)]) -> (Deriver, ProjectionStore) {
+    let requests = projection_requests(doc);
+    let mut store = ProjectionStore::default();
+    store.note_requests(&requests);
+    let wanted: HashMap<&str, &str> = fixtures.iter().copied().collect();
+    for request in &requests {
+        let Some(stem) = wanted.get(request.view.as_str()) else {
+            continue;
+        };
+        store
+            .insert(&request.key, "generation-1", &fixture_bytes(stem))
+            .unwrap_or_else(|error| panic!("{}: {error}", request.view));
+    }
+    let mut deriver = Deriver::new();
+    deriver.update(doc, &mut store, &ResolutionStore::default());
+    (deriver, store)
+}
+
+fn normalise(text: &str) -> String {
+    let mut out: String = text
+        .replace("\r\n", "\n")
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    out.push('\n');
+    out
+}
+
+fn compare(name: &str, text: &str) {
+    let path = golden_dir().join(name);
+    let text = normalise(text);
+    if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
+        std::fs::create_dir_all(golden_dir()).expect("create the golden directory");
+        std::fs::write(&path, &text).expect("write the golden");
+        return;
+    }
+    let golden = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "missing golden {}; regenerate with UPDATE_GOLDEN=1 cargo test -p drawing-core --test svg_golden",
+            path.display()
+        )
+    });
+    assert_eq!(normalise(&golden), text, "{name} drifted");
+}
+
+fn fixture_svg(doc: &DrawingDoc, fixture: &str) -> String {
+    let (deriver, _store) = derived(doc, &[("v1", fixture)]);
+    let view = deriver.model().views.first().expect("one view");
+    let styles = style::table(Standard::Iso);
+    svg::write_svg(
+        [420.0, 297.0],
+        &[Group {
+            key: "view",
+            primitives: &view.geometry.primitives,
+        }],
+        &styles,
+        Mode::Export,
+    )
+}
+
+#[test]
+fn every_fixture_view_has_a_golden_svg() {
+    for part in PARTS {
+        for (view, named) in VIEWS {
+            let mut doc = DrawingDoc::new_default(Standard::Iso);
+            doc.features.push(base_view("v1", [210.0, 148.0], *named));
+            let stem = format!("{part}-{view}");
+            let text = fixture_svg(&doc, &stem);
+            compare(&format!("{stem}.svg"), &text);
+        }
+    }
+}
+
+fn sheet_twin(standard: Standard) -> (DrawingDoc, String) {
+    let mut doc = DrawingDoc::new_default(standard);
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [160.0, 180.0], NamedView::Front));
+    doc.features
+        .push(projected_view("v2", "v1", Side::Above, 90.0));
+    doc.features
+        .push(projected_view("v3", "v1", Side::Right, 100.0));
+    doc.features
+        .push(base_view("v4", [330.0, 180.0], NamedView::Iso));
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [-40.0, -30.0],
+        "DEBURR ALL EDGES",
+    ));
+    let (deriver, _store) = derived(
+        &doc,
+        &[
+            ("v1", "box-hole-front"),
+            ("v2", "box-hole-top"),
+            ("v3", "box-hole-right"),
+            ("v4", "box-hole-iso"),
+        ],
+    );
+    let svg = deriver.export_sheet("s1").expect("the sheet exports");
+    (doc, svg)
+}
+
+#[test]
+fn the_iso_and_ansi_sheet_twins_have_their_goldens() {
+    let (_, iso) = sheet_twin(Standard::Iso);
+    compare("a3-iso.svg", &iso);
+    let (_, ansi) = sheet_twin(Standard::Ansi);
+    compare("a3-ansi.svg", &ansi);
+}
+
+#[test]
+fn the_sheet_twins_carry_the_standard_geometry() {
+    let (iso_doc, iso_svg) = sheet_twin(Standard::Iso);
+    let (ansi_doc, ansi_svg) = sheet_twin(Standard::Ansi);
+    let (iso, _) = derived(
+        &iso_doc,
+        &[
+            ("v1", "box-hole-front"),
+            ("v2", "box-hole-top"),
+            ("v3", "box-hole-right"),
+            ("v4", "box-hole-iso"),
+        ],
+    );
+    let (ansi, _) = derived(
+        &ansi_doc,
+        &[
+            ("v1", "box-hole-front"),
+            ("v2", "box-hole-top"),
+            ("v3", "box-hole-right"),
+            ("v4", "box-hole-iso"),
+        ],
+    );
+    let iso_layout = &iso.model().sheets[0].layout;
+    assert_eq!(
+        iso_layout.margins,
+        Margins {
+            left: 20.0,
+            right: 10.0,
+            top: 10.0,
+            bottom: 10.0
+        }
+    );
+    assert_eq!(
+        iso_layout.frame,
+        Rect {
+            x0: 20.0,
+            y0: 10.0,
+            x1: 410.0,
+            y1: 287.0
+        }
+    );
+    assert_eq!(
+        iso_layout.title_block,
+        Rect {
+            x0: 230.0,
+            y0: 10.0,
+            x1: 410.0,
+            y1: 60.0
+        }
+    );
+    assert_eq!(iso_layout.cells.len(), 10);
+    assert_eq!(iso_layout.centring.len(), 4);
+    assert!(sheet::symbol_circle_side(&iso_layout.symbol) > 0.0);
+
+    let ansi_layout = &ansi.model().sheets[0].layout;
+    assert_eq!(ansi_layout.margins.left, 12.7);
+    assert_eq!(ansi_layout.margins.right, 6.35);
+    assert_eq!(
+        ansi_layout.frame,
+        Rect {
+            x0: 12.7,
+            y0: 6.35,
+            x1: 413.65,
+            y1: 290.65
+        }
+    );
+    assert_eq!(ansi_layout.cells.len(), 10);
+    assert!(sheet::symbol_circle_side(&ansi_layout.symbol) < 0.0);
+
+    // First angle puts the top view below and the right view left of the
+    // front; third angle puts them above and right. The images do not move.
+    let at = |model: &drawing_core::render::DrawingModel, id: &str| {
+        model
+            .views
+            .iter()
+            .find(|view| view.id == id)
+            .expect(id)
+            .placement
+            .at
+    };
+    assert!(at(iso.model(), "v2")[1] < at(iso.model(), "v1")[1]);
+    assert!(at(iso.model(), "v3")[0] < at(iso.model(), "v1")[0]);
+    assert!(at(ansi.model(), "v2")[1] > at(ansi.model(), "v1")[1]);
+    assert!(at(ansi.model(), "v3")[0] > at(ansi.model(), "v1")[0]);
+
+    assert!(iso_svg.contains("1:1"), "the scale field is derived");
+    assert!(iso_svg.contains("A&amp;B"), "the title is XML-escaped");
+    assert!(ansi_svg.contains("A&amp;B"));
+    assert!(iso_svg.contains("1 OF 1"), "the sheet number is derived");
+}
+
+#[test]
+fn the_box_front_view_has_no_hidden_primitives_after_precedence() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
+    assert_eq!(
+        count_style(&deriver, style::HIDDEN),
+        0,
+        "the four back edges are covered by the front edges"
+    );
+    assert!(count_style(&deriver, style::VISIBLE) >= 4);
+}
+
+#[test]
+fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
+    // Truth, not the ideal: the fixture keeps the face-outline silhouette at
+    // x=16 but the seam-coincident one at x=24 is dropped by R7, because OCCT
+    // reports it as the periodic face's display-only seam edge. Re-labelling it
+    // as the owning face's outline is backlog work (see the drawing-derive
+    // report); until then this test pins the current picture deliberately.
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Top));
+    let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
+    let hidden: Vec<&Primitive> = deriver
+        .model()
+        .views
+        .iter()
+        .flat_map(|view| view.geometry.primitives.iter())
+        .filter(|primitive| primitive.style().id == style::HIDDEN)
+        .collect();
+    assert_eq!(hidden.len(), 1, "only the x=16 face outline survives");
+    match hidden[0] {
+        Primitive::Line { a, b, .. } => {
+            assert!(
+                (a[0] - b[0]).abs() <= 1e-9,
+                "the surviving hidden piece is the hole's generator line"
+            );
+            let expected = deriver.model().views[0]
+                .placement
+                .model_to_sheet([16.0, 0.0])[0];
+            assert!(
+                (a[0] - expected).abs() <= 1e-6,
+                "at the silhouette ({expected}), got {a:?}"
+            );
+        }
+        other => panic!("expected the silhouette line, got {other:?}"),
+    }
+    assert!(
+        count_style(&deriver, style::VISIBLE) >= 3,
+        "the visible outer rectangle is still there"
+    );
+}
+
+#[test]
+fn the_cylinder_front_view_drops_the_seam_coincident_silhouette() {
+    // The same R7 limit in the other fixture: the +x lateral generator is the
+    // periodic face's seam, so the view keeps the left generator and the two
+    // caps but not the right one. This is asserted so a future fix has to
+    // replace the test rather than silently change a golden.
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (deriver, _) = derived(&doc, &[("v1", "cylinder-front")]);
+    let visible: Vec<&Primitive> = deriver
+        .model()
+        .views
+        .iter()
+        .flat_map(|view| view.geometry.primitives.iter())
+        .filter(|primitive| primitive.style().id == style::VISIBLE)
+        .collect();
+    assert_eq!(
+        visible.len(),
+        3,
+        "left and both caps, not the seam generator"
+    );
+}
+
+fn count_style(deriver: &Deriver, id: u32) -> usize {
+    deriver
+        .model()
+        .views
+        .iter()
+        .flat_map(|view| view.geometry.primitives.iter())
+        .filter(|primitive| primitive.style().id == id)
+        .count()
+}
+
+#[test]
+fn a_pending_view_renders_its_placeholder_and_status() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let mut store = ProjectionStore::default();
+    let mut deriver = Deriver::new();
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    assert!(deriver.status_json().contains("\"pending\""));
+    let view = &deriver.model().views[0];
+    assert!(view
+        .geometry
+        .primitives
+        .iter()
+        .any(|primitive| matches!(primitive, Primitive::Text { text, .. } if text == "PENDING")));
+    assert!(view.geometry.picks.iter().any(|(pick, _)| pick == "v:v1"));
+}
+
+#[test]
+fn a_refused_projection_leaves_the_previous_one_in_place() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let requests = projection_requests(&doc);
+    let mut store = ProjectionStore::default();
+    store.note_requests(&requests);
+    let bytes = fixture_bytes("box-front");
+    store
+        .insert(&requests[0].key, "g1", &bytes)
+        .expect("the fixture decodes");
+    let mut deriver = Deriver::new();
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let before = deriver.export_sheet("s1").expect("exports");
+    assert!(!before.contains("PENDING"));
+
+    let refused = store.insert(&requests[0].key, "g2", &bytes[..bytes.len() / 2]);
+    assert!(refused.is_err());
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let after = deriver.export_sheet("s1").expect("exports");
+    assert_eq!(before, after, "the previous projection still renders");
+}
+
+#[test]
+fn a_new_request_key_keeps_the_last_projection_and_reads_pending() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let requests = projection_requests(&doc);
+    let mut store = ProjectionStore::default();
+    store.note_requests(&requests);
+    store
+        .insert(&requests[0].key, "g1", &fixture_bytes("box-front"))
+        .expect("the fixture decodes");
+    let mut deriver = Deriver::new();
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let old_key = requests[0].key.clone();
+
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
+        base_view.orientation = ViewOrientation::Named {
+            named: NamedView::Back,
+        };
+    }
+    let new_requests = projection_requests(&doc);
+    store.note_requests(&new_requests);
+    assert_ne!(new_requests[0].key, old_key);
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let status = deriver.status_json();
+    assert!(status.contains("pending"));
+    assert!(status.contains("showing the last projection"));
+    assert_eq!(
+        count_style(&deriver, style::VISIBLE),
+        4,
+        "the stale image is still drawn"
+    );
+}
+
+#[test]
+fn a_note_is_xml_escaped_and_moves_with_its_view() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [5.0, 5.0],
+        "<script>&\"'",
+    ));
+    let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
+    let svg = deriver.export_sheet("s1").expect("exports");
+    assert!(svg.contains("&lt;script&gt;&amp;&quot;&apos;"));
+    assert!(!svg.contains("<script>"));
+}
+
+#[test]
+fn render_groups_carry_decimal_revisions_and_picks() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (mut deriver, _) = derived(&doc, &[("v1", "box-front")]);
+    let groups = deriver.render(Mode::Interactive);
+    assert!(groups.len() >= 3, "sheet, view and annotations groups");
+    for group in &groups {
+        assert!(
+            !group.rev.is_empty() && group.rev.chars().all(|c| c.is_ascii_digit()),
+            "{} has a decimal u64 rev",
+            group.key
+        );
+    }
+    let view = groups
+        .iter()
+        .find(|group| group.key == "view:v1")
+        .expect("the view group");
+    assert!(view.svg.contains("data-group=\"view:v1\""));
+    assert!(view.svg.contains("data-pick=\"e:v1:"));
+    assert!(view.svg.contains("class=\"visible\""));
+}
+
+#[test]
+fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [5.0, 5.0],
+        "first",
+    ));
+    let (mut deriver, mut store) = derived(&doc, &[("v1", "box-front")]);
+    let first = deriver.render(Mode::Interactive);
+    let view_rev = first
+        .iter()
+        .find(|group| group.key == "view:v1")
+        .expect("view")
+        .rev
+        .clone();
+    let note_rev = first
+        .iter()
+        .find(|group| group.key == "annotations:v1")
+        .expect("notes")
+        .rev
+        .clone();
+
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let second = deriver.render(Mode::Interactive);
+    let view_second = second
+        .iter()
+        .find(|group| group.key == "view:v1")
+        .expect("view")
+        .rev
+        .clone();
+    assert_eq!(view_second, view_rev);
+
+    if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut("n1") {
+        note.text = "second".to_string();
+    }
+    deriver.update(&doc, &mut store, &ResolutionStore::default());
+    let third = deriver.render(Mode::Interactive);
+    let view_after = third
+        .iter()
+        .find(|group| group.key == "view:v1")
+        .expect("view")
+        .rev
+        .clone();
+    let note_after = third
+        .iter()
+        .find(|group| group.key == "annotations:v1")
+        .expect("notes")
+        .rev
+        .clone();
+    assert_eq!(
+        view_after, view_rev,
+        "a note drag re-derives only its group"
+    );
+    assert_ne!(note_after, note_rev);
+}
+
+#[test]
+fn an_outline_pick_reports_its_face_and_an_extreme() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Top));
+    let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
+    let outline = deriver
+        .model()
+        .picks
+        .iter()
+        .find(|(pick, _)| pick.starts_with("o:v1:"))
+        .expect("an outline pick");
+    let info = deriver
+        .model()
+        .pick_info(outline.0)
+        .expect("the pick is known");
+    assert_eq!(info["kind"], "outline");
+    assert_eq!(info["view"], "v1");
+    assert!(
+        info["face"]
+            .as_str()
+            .is_some_and(|face| face.contains(":cylinderface")),
+        "the hole's silhouette names its cylinder face: {info}"
+    );
+    assert!(info["extreme"].as_str().is_some());
+    assert_eq!(info["minted"], info["face"]);
+}
+
+#[test]
+fn pick_info_answers_each_scheme() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [5.0, 5.0],
+        "note",
+    ));
+    let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
+    let model = deriver.model();
+    let edge = model
+        .picks
+        .keys()
+        .find(|pick| pick.starts_with("e:v1:"))
+        .expect("an edge pick");
+    let info = model.pick_info(edge).expect("edge info");
+    assert_eq!(info["kind"], "edge");
+    assert_eq!(info["view"], "v1");
+    assert!(info["minted"].as_str().is_some());
+    let view = model.pick_info("v:v1").expect("view info");
+    assert_eq!(view["kind"], "view");
+    let note = model.pick_info("n:n1").expect("note info");
+    assert_eq!(note["kind"], "note");
+    assert_eq!(note["feature"], "n1");
+    let title = model.pick_info("t:s1:scale").expect("title info");
+    assert_eq!(title["kind"], "title");
+    assert_eq!(title["field"], "scale");
+}
+
+#[test]
+fn a_fixture_view_is_placed_on_the_projection_box_centre() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
+    let view = &deriver.model().views[0];
+
+    // The fixture's own 2D box, computed from its segments rather than read
+    // back from the placement.
+    let projection =
+        drawing_core::projection::decode(&fixture_bytes("box-front")).expect("the fixture decodes");
+    let mut min = [f64::INFINITY, f64::INFINITY];
+    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for segment in &projection.segments {
+        for point in curve_points(&segment.curve) {
+            min[0] = min[0].min(point[0]);
+            min[1] = min[1].min(point[1]);
+            max[0] = max[0].max(point[0]);
+            max[1] = max[1].max(point[1]);
+        }
+    }
+    let fixture_centre = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    assert!((view.placement.box_centre[0] - fixture_centre[0]).abs() <= 1e-12);
+    assert!((view.placement.box_centre[1] - fixture_centre[1]).abs() <= 1e-12);
+
+    // The drawn primitives must be centred on the authored `at`.
+    let (drawn_min, drawn_max) = view
+        .geometry
+        .primitives
+        .iter()
+        .filter_map(primitive_bounds)
+        .fold(
+            (
+                [f64::INFINITY, f64::INFINITY],
+                [f64::NEG_INFINITY, f64::NEG_INFINITY],
+            ),
+            |(mut min, mut max), (low, high)| {
+                min[0] = min[0].min(low[0]);
+                min[1] = min[1].min(low[1]);
+                max[0] = max[0].max(high[0]);
+                max[1] = max[1].max(high[1]);
+                (min, max)
+            },
+        );
+    let drawn_centre = [
+        (drawn_min[0] + drawn_max[0]) * 0.5,
+        (drawn_min[1] + drawn_max[1]) * 0.5,
+    ];
+    assert!((drawn_centre[0] - 210.0).abs() <= 1e-9, "{drawn_centre:?}");
+    assert!((drawn_centre[1] - 148.0).abs() <= 1e-9, "{drawn_centre:?}");
+    assert!((drawn_max[0] - drawn_min[0] - 10.0).abs() <= 1e-9);
+    assert!((drawn_max[1] - drawn_min[1] - 20.0).abs() <= 1e-9);
+}
+
+fn full_sweep(delta: f64) -> f64 {
+    let sweep = delta.rem_euclid(std::f64::consts::TAU);
+    if sweep <= 1e-12 {
+        std::f64::consts::TAU
+    } else {
+        sweep
+    }
+}
+
+fn curve_points(curve: &drawing_core::projection::Curve2d) -> Vec<[f64; 2]> {
+    use drawing_core::projection::Curve2d;
+    match curve {
+        Curve2d::Line { p0, p1 } => vec![*p0, *p1],
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            let sweep = full_sweep(angle_end - angle_start);
+            (0..=64)
+                .map(|step| {
+                    let angle = angle_start + sweep * step as f64 / 64.0;
+                    [
+                        center[0] + radius * angle.cos(),
+                        center[1] + radius * angle.sin(),
+                    ]
+                })
+                .collect()
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            let sweep = full_sweep(t1 - t0);
+            (0..=64)
+                .map(|step| {
+                    let t = t0 + sweep * step as f64 / 64.0;
+                    let (sin_r, cos_r) = rotation.sin_cos();
+                    let (sin_t, cos_t) = t.sin_cos();
+                    [
+                        center[0] + a * cos_t * cos_r - b * sin_t * sin_r,
+                        center[1] + a * cos_t * sin_r + b * sin_t * cos_r,
+                    ]
+                })
+                .collect()
+        }
+        Curve2d::Polyline { points } => points.clone(),
+    }
+}
+
+fn primitive_bounds(primitive: &Primitive) -> Option<([f64; 2], [f64; 2])> {
+    let mut min = [f64::INFINITY, f64::INFINITY];
+    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut include = |point: [f64; 2]| {
+        min[0] = min[0].min(point[0]);
+        min[1] = min[1].min(point[1]);
+        max[0] = max[0].max(point[0]);
+        max[1] = max[1].max(point[1]);
+    };
+    match primitive {
+        Primitive::Line { a, b, .. } => {
+            include(*a);
+            include(*b);
+        }
+        Primitive::Arc {
+            centre,
+            radius,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            let sweep = full_sweep(end_angle - start_angle);
+            for step in 0..=64 {
+                let angle = start_angle + sweep * step as f64 / 64.0;
+                include([
+                    centre[0] + radius * angle.cos(),
+                    centre[1] + radius * angle.sin(),
+                ]);
+            }
+        }
+        Primitive::Circle { centre, radius, .. } => {
+            include([centre[0] - radius, centre[1] - radius]);
+            include([centre[0] + radius, centre[1] + radius]);
+        }
+        Primitive::EllipseArc {
+            centre,
+            a,
+            b,
+            rotation,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            let sweep = full_sweep(end_angle - start_angle);
+            for step in 0..=64 {
+                let t = start_angle + sweep * step as f64 / 64.0;
+                let (sin_r, cos_r) = rotation.sin_cos();
+                let (sin_t, cos_t) = t.sin_cos();
+                include([
+                    centre[0] + a * cos_t * cos_r - b * sin_t * sin_r,
+                    centre[1] + a * cos_t * sin_r + b * sin_t * cos_r,
+                ]);
+            }
+        }
+        Primitive::LwPolyline { points, .. } => {
+            for point in points {
+                include(*point);
+            }
+        }
+        Primitive::Spline { poles, .. } => {
+            for point in poles {
+                include(*point);
+            }
+        }
+        Primitive::Text { .. } => return None,
+    }
+    Some((min, max))
+}
+
+#[test]
+fn every_fixture_frame_is_the_named_view_request_frame() {
+    for part in PARTS {
+        for (view, named) in VIEWS {
+            let stem = format!("{part}-{view}");
+            let projection =
+                drawing_core::projection::decode(&fixture_bytes(&stem)).expect("decodes");
+            let expected = drawing_core::frames::ViewFrame::named(*named).request_frame();
+            assert_eq!(projection.frame, expected, "{stem}: stored frame differs");
+        }
+    }
+}
+
+#[test]
+fn the_fixture_set_is_complete() {
+    for part in PARTS {
+        for (view, _) in VIEWS {
+            let stem = format!("{part}-{view}");
+            assert!(
+                fixture_dir().join(format!("{stem}.dvp")).is_file(),
+                "missing fixture {stem}.dvp"
+            );
+        }
+    }
+    // `ProjectionAngle` is named so the import documents that the twins use the
+    // standard's default angle rather than an authored one.
+    assert_eq!(
+        DrawingDoc::new_default(Standard::Iso).effective_projection(),
+        ProjectionAngle::FirstAngle
+    );
+}

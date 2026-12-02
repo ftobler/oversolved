@@ -18,11 +18,17 @@ use drawing_core::context::DrawingContext;
 use drawing_core::doc::features::Standard;
 use drawing_core::doc::DrawingDoc;
 use drawing_core::mutations::DrawingMutation;
+use drawing_core::render::{Deriver, ProjectionStore, SvgMode};
+use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
 
 pub struct DrawingEngine {
     session: DrawingSession,
+    /// Decoded projections, keyed by the host's request key.
+    projections: ProjectionStore,
+    resolutions: ResolutionStore,
+    deriver: Deriver,
 }
 
 /// The thrown open report. A caller can show `message` and inspect `diagnostics`
@@ -61,6 +67,12 @@ struct HistoryOut {
     redo: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct MergedOut {
+    ok: bool,
+    merged: usize,
+}
+
 impl DrawingEngine {
     /// Open a drawing from its JSON text. A parse, ladder or validation problem
     /// is an error carrying the `LoadReport` JSON the host shows.
@@ -93,6 +105,9 @@ impl DrawingEngine {
         }
         Ok(Self {
             session: Session::new(loaded.doc, context, seed),
+            projections: ProjectionStore::default(),
+            resolutions: ResolutionStore::default(),
+            deriver: Deriver::new(),
         })
     }
 
@@ -115,6 +130,9 @@ impl DrawingEngine {
                 DrawingContext::standard(),
                 seed,
             ),
+            projections: ProjectionStore::default(),
+            resolutions: ResolutionStore::default(),
+            deriver: Deriver::new(),
         })
     }
 
@@ -244,6 +262,108 @@ impl DrawingEngine {
         self.session.reseed(seed);
     }
 
+    /// Every visible view's projection request, in document order. The engine
+    /// learns each key's view here, so `set_projection` can name it.
+    pub fn projection_requests(&mut self) -> String {
+        let requests = drawing_core::render::projection_requests(self.session.doc());
+        self.projections.note_requests(&requests);
+        serde_json::to_string(&requests).expect("the requests serialise")
+    }
+
+    /// Decode and store one projection. A decode error stores nothing; the
+    /// previous projection under that key stays in place.
+    pub fn set_projection(&mut self, key: &str, generation: &str, bytes: &[u8]) -> String {
+        if generation.is_empty() {
+            return failure(
+                RefusalCode::Refused,
+                "the projection needs a generation".to_string(),
+            );
+        }
+        match self.projections.insert(key, generation, bytes) {
+            Ok(()) => ack_json(),
+            Err(error) => failure(
+                RefusalCode::Refused,
+                format!("the projection cannot be read: {error}"),
+            ),
+        }
+    }
+
+    /// Merge a source build's anchor answers into its generation's table.
+    pub fn set_resolutions(
+        &mut self,
+        source_doc_id: &str,
+        generation: &str,
+        table_json: &str,
+    ) -> String {
+        if source_doc_id.is_empty() || generation.is_empty() {
+            return failure(
+                RefusalCode::Refused,
+                "the resolution table needs a source and a generation".to_string(),
+            );
+        }
+        let rows: Vec<ResolutionRow> = match serde_json::from_str(table_json) {
+            Ok(rows) => rows,
+            Err(error) => {
+                return failure(
+                    RefusalCode::Refused,
+                    format!("the resolution table cannot be read: {error}"),
+                );
+            }
+        };
+        for row in &rows {
+            if row.status == ResolutionStatus::Resolved && row.minted.is_none() {
+                return failure(
+                    RefusalCode::Refused,
+                    "a resolved row needs its minted query".to_string(),
+                );
+            }
+        }
+        let merged = self.resolutions.merge(source_doc_id, generation, rows);
+        serde_json::to_string(&MergedOut { ok: true, merged }).expect("the merge result serialises")
+    }
+
+    pub fn forget_projection(&mut self, key: &str) -> String {
+        self.projections.forget(key);
+        ack_json()
+    }
+
+    /// Re-derive the status rows, reusing every view whose inputs did not move.
+    pub fn derive(&mut self) -> String {
+        self.update_deriver();
+        self.deriver.status_json()
+    }
+
+    /// The render groups for the current document. `mode` is `export` or
+    /// `interactive`; an unknown mode is an error, never a silent fallback.
+    pub fn render(&mut self, mode: &str) -> Result<String, String> {
+        let mode = parse_mode(mode)?;
+        self.update_deriver();
+        let groups = self.deriver.render(mode);
+        serde_json::to_string(&groups).map_err(|error| error.to_string())
+    }
+
+    /// One sheet as a complete standalone SVG.
+    pub fn export_svg(&mut self, sheet: &str) -> Result<String, String> {
+        self.update_deriver();
+        self.deriver
+            .export_sheet(sheet)
+            .ok_or_else(|| format!("unknown sheet \"{sheet}\""))
+    }
+
+    /// The engine's answer for one opaque pick id. An unknown id is JSON null.
+    pub fn pick_info(&mut self, pick: &str) -> String {
+        self.update_deriver();
+        match self.deriver.model().pick_info(pick) {
+            Some(info) => info.to_string(),
+            None => "null".to_string(),
+        }
+    }
+
+    fn update_deriver(&mut self) {
+        self.deriver
+            .update(self.session.doc(), &mut self.projections, &self.resolutions);
+    }
+
     pub fn doc(&self) -> &DrawingDoc {
         self.session.doc()
     }
@@ -304,6 +424,14 @@ fn failure(code: RefusalCode, message: String) -> String {
 
 fn ack_json() -> String {
     serde_json::to_string(&AckOut { ok: true }).expect("an acknowledgement serialises")
+}
+
+fn parse_mode(mode: &str) -> Result<SvgMode, String> {
+    match mode {
+        "export" => Ok(SvgMode::Export),
+        "interactive" => Ok(SvgMode::Interactive),
+        other => Err(format!("unknown render mode \"{other}\"")),
+    }
 }
 
 #[cfg(test)]
@@ -548,6 +676,281 @@ mod tests {
         assert_eq!(
             seed_from_bytes(&[0x01, 0x02, 0x03, 0x04, 0x05]),
             0x0403_0201
+        );
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../drawing-core/tests/fixtures")
+            .join(format!("{name}.dvp"));
+        std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+    }
+
+    fn requests(engine: &mut DrawingEngine) -> Value {
+        serde_json::from_str(&engine.projection_requests()).expect("the requests are JSON")
+    }
+
+    fn set_fixture(engine: &mut DrawingEngine, view: &str, name: &str, generation: &str) -> String {
+        let requests = requests(engine);
+        let key = requests
+            .as_array()
+            .expect("an array of requests")
+            .iter()
+            .find(|request| request["view"] == view)
+            .map(|request| request["key"].as_str().expect("a key").to_string())
+            .unwrap_or_else(|| panic!("no request for {view}"));
+        let result: Value =
+            serde_json::from_str(&engine.set_projection(&key, generation, &fixture(name)))
+                .expect("the set result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        key
+    }
+
+    #[test]
+    fn projection_requests_are_stable_and_carry_the_worker_frame() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let first = engine.projection_requests();
+        let second = engine.projection_requests();
+        assert_eq!(first, second, "the key is stable across calls");
+        let requests: Value = serde_json::from_str(&first).expect("JSON");
+        let request = &requests[0];
+        assert_eq!(request["view"], "v1");
+        assert_eq!(
+            request["frame"]["origin"],
+            serde_json::json!([0.0, 0.0, 0.0])
+        );
+        assert_eq!(request["frame"]["dir"], serde_json::json!([0.0, 0.0, -1.0]));
+        assert_eq!(
+            request["frame"]["x_dir"],
+            serde_json::json!([1.0, 0.0, 0.0])
+        );
+        assert_eq!(request["options"]["hidden"], true);
+        assert_eq!(request["options"]["algo"], "exact");
+        assert_eq!(request["anchors"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_fixture_projection_derives_renders_and_exports() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        set_fixture(&mut engine, "v1", "box-front", "g1");
+        let status: Value = serde_json::from_str(&engine.derive()).expect("status JSON");
+        let view = status
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == "v1")
+            .expect("the view row");
+        assert_eq!(view["status"], "ok");
+
+        let groups: Value =
+            serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+        let groups = groups.as_array().expect("groups");
+        assert!(groups.len() >= 3);
+        for group in groups {
+            let rev = group["rev"].as_str().expect("a rev");
+            assert!(!rev.is_empty() && rev.chars().all(|c| c.is_ascii_digit()));
+            assert!(group["svg"].as_str().is_some_and(|svg| !svg.is_empty()));
+        }
+        let svg = engine.export_svg("s1").expect("the sheet exports");
+        assert!(svg.starts_with("<svg"));
+        assert!(svg.contains("stroke-width=\"0.5\""));
+        assert!(!svg.contains("data-pick"), "export mode carries no picks");
+    }
+
+    #[test]
+    fn an_unknown_sheet_is_an_error_not_empty_svg() {
+        let mut engine = engine();
+        let error = engine.export_svg("nope").expect_err("the sheet is unknown");
+        assert!(error.contains("unknown sheet"));
+        assert!(engine.render("glow").is_err());
+    }
+
+    #[test]
+    fn a_truncated_projection_is_refused_and_leaves_the_previous_one() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let key = set_fixture(&mut engine, "v1", "box-front", "g1");
+        let before = engine.export_svg("s1").expect("exports");
+        let bytes = fixture("box-front");
+        let refused: Value = serde_json::from_str(&engine.set_projection(&key, "g2", &bytes[..20]))
+            .expect("refusal JSON");
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["code"], "refused");
+        let after = engine.export_svg("s1").expect("exports");
+        assert_eq!(before, after, "the previous projection is still drawn");
+    }
+
+    #[test]
+    fn a_pending_view_renders_the_placeholder_and_reads_pending() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let status: Value = serde_json::from_str(&engine.derive()).expect("status JSON");
+        let view = status
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == "v1")
+            .expect("the view row");
+        assert_eq!(view["status"], "pending");
+        let groups: Value =
+            serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+        let group = groups
+            .as_array()
+            .expect("groups")
+            .iter()
+            .find(|group| group["key"] == "view:v1")
+            .expect("the view group");
+        assert!(group["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("PENDING")));
+        assert!(group["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("data-pick=\"v:v1\"")));
+    }
+
+    #[test]
+    fn forgetting_a_projection_returns_the_view_to_pending() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let key = set_fixture(&mut engine, "v1", "box-front", "g1");
+        assert!(engine
+            .export_svg("s1")
+            .expect("exports")
+            .contains("x1=\"95\""));
+        engine.forget_projection(&key);
+        let status: Value = serde_json::from_str(&engine.derive()).expect("status JSON");
+        let view = status
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == "v1")
+            .expect("the view row");
+        assert_eq!(view["status"], "pending");
+    }
+
+    #[test]
+    fn resolution_tables_merge_per_source_and_generation() {
+        let mut engine = engine();
+        let first: Value = serde_json::from_str(
+            &engine.set_resolutions(
+                "part-1",
+                "g1",
+                &serde_json::json!([
+                    {"query": "a", "status": "resolved", "minted": "m-a"}
+                ])
+                .to_string(),
+            ),
+        )
+        .expect("JSON");
+        assert_eq!(first["merged"], 1);
+        let second: Value = serde_json::from_str(
+            &engine.set_resolutions(
+                "part-1",
+                "g1",
+                &serde_json::json!([
+                    {"query": "a", "status": "resolved", "minted": "m-a2"},
+                    {"query": "b", "status": "ambiguous"}
+                ])
+                .to_string(),
+            ),
+        )
+        .expect("JSON");
+        assert_eq!(second["merged"], 2);
+        let invalid: Value = serde_json::from_str(&engine.set_resolutions(
+            "part-1",
+            "g1",
+            &serde_json::json!([{"query": "c", "status": "resolved"}]).to_string(),
+        ))
+        .expect("JSON");
+        assert_eq!(invalid["ok"], false);
+    }
+
+    #[test]
+    fn pick_info_answers_view_and_title_picks() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        set_fixture(&mut engine, "v1", "box-front", "g1");
+        let view: Value = serde_json::from_str(&engine.pick_info("v:v1")).expect("JSON");
+        assert_eq!(view["kind"], "view");
+        assert_eq!(view["view"], "v1");
+        let title: Value = serde_json::from_str(&engine.pick_info("t:s1:scale")).expect("JSON");
+        assert_eq!(title["kind"], "title");
+        assert_eq!(title["field"], "scale");
+        let unknown: Value = serde_json::from_str(&engine.pick_info("e:no:such")).expect("JSON");
+        assert_eq!(unknown, Value::Null);
+    }
+
+    fn render_groups(engine: &mut DrawingEngine) -> Vec<Value> {
+        let groups: Value =
+            serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+        groups.as_array().expect("groups").clone()
+    }
+
+    fn group<'a>(groups: &'a [Value], key: &str) -> &'a Value {
+        groups
+            .iter()
+            .find(|group| group["key"] == key)
+            .unwrap_or_else(|| panic!("no group {key}"))
+    }
+
+    #[test]
+    fn a_title_block_edit_moves_the_sheet_rev_and_svg() {
+        let mut engine = engine();
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_title_block_field", "target": "@s1", "field": "title", "value": "First"
+            }),
+        );
+        let before = render_groups(&mut engine);
+        let before_sheet = group(&before, "sheet:s1").clone();
+        assert!(before_sheet["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("First")));
+
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_title_block_field", "target": "@s1", "field": "title", "value": "Second"
+            }),
+        );
+        let after = render_groups(&mut engine);
+        let after_sheet = group(&after, "sheet:s1");
+        assert_ne!(
+            after_sheet["rev"], before_sheet["rev"],
+            "the sheet rev follows the title block"
+        );
+        assert!(after_sheet["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("Second")));
+    }
+
+    #[test]
+    fn a_paper_height_change_moves_the_view_and_annotation_revs() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let before = render_groups(&mut engine);
+        let view_before = group(&before, "view:v1")["rev"].clone();
+        let notes_before = group(&before, "annotations:v1")["rev"].clone();
+
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_sheet_field", "target": "@s1", "field": "orientation", "value": "portrait"
+            }),
+        );
+        let after = render_groups(&mut engine);
+        assert_ne!(
+            group(&after, "view:v1")["rev"].clone(),
+            view_before,
+            "the view group's y-flip moved"
+        );
+        assert_ne!(
+            group(&after, "annotations:v1")["rev"].clone(),
+            notes_before,
+            "the annotation group's y-flip moved"
         );
     }
 }

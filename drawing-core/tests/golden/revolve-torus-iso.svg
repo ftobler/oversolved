@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<g transform="matrix(1 0 0 -1 0 297)">
+<polyline points="217,148.000044 216.8007,149.197538 216.237787,150.279868 215.384776,151.185118 214.091595,152.008577 212.503488,152.581429 210.756616,152.859855 209.191787,152.856045 207.81447,152.656251 205.497571,151.792308 204.151031,150.749815 203.29581,149.452364 203,148.000044" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<polyline points="217,148.000044 216.819579,146.859617 216.307497,145.819707 215.526359,144.9368 214.535534,144.226751" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<polyline points="203,148.000044 203.285172,146.574118 204.072731,145.335231 205.33871,144.301335 207.163023,143.509991 209.243333,143.140145 211.19555,143.180916 212.964413,143.548521 214.535534,144.226751" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="212.535534" y1="147.690853" x2="213.015503" y2="148.094887" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="213.015503" y1="148.094887" x2="213.015503" y2="147.9052" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<polyline points="212.943909,148.00005 211.857141,148.606133 210.226747,148.882933 208.432031,148.691822 207.056073,148.000034" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="213.015503" y1="147.9052" x2="212.943909" y2="148.00005" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="207.056073" y1="148.000034" x2="206.984497" y2="147.9052" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="206.984497" y1="147.9052" x2="206.984497" y2="148.094887" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<polyline points="206.984497,148.094887 207.293479,147.799034 208.426937,147.309627 210.66648,147.146854 212.535534,147.690853" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+</svg>

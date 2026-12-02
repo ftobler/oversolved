@@ -64,6 +64,9 @@ fn entity(out: &mut String, primitive: &Primitive) {
             ccw,
             ..
         } => {
+            if !radius.is_finite() || *radius <= 0.0 {
+                return;
+            }
             out.push_str("0\nARC\n");
             pair(out, 8, &style.layer);
             point(out, 10, *centre);
@@ -83,6 +86,46 @@ fn entity(out: &mut String, primitive: &Primitive) {
             pair(out, 8, &style.layer);
             point(out, 10, *centre);
             pair(out, 40, &number(*radius));
+        }
+        Primitive::EllipseArc {
+            centre,
+            a,
+            b,
+            rotation,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            if !a.is_finite() || !b.is_finite() || *a <= 0.0 || *b <= 0.0 {
+                return;
+            }
+            out.push_str("0\nELLIPSE\n");
+            pair(out, 8, &style.layer);
+            point(out, 10, *centre);
+            // ELLIPSE names its major axis vector and the minor/major ratio.
+            // When `b` is the longer semi-axis the major vector turns with it
+            // and the parameter runs the other way, so the arc is re-based.
+            let (major, ratio, start, end) = if a >= b {
+                (
+                    [a * rotation.cos(), a * rotation.sin()],
+                    b / a,
+                    *start_angle,
+                    *end_angle,
+                )
+            } else {
+                (
+                    [-b * rotation.sin(), b * rotation.cos()],
+                    a / b,
+                    std::f64::consts::FRAC_PI_2 - end_angle,
+                    std::f64::consts::FRAC_PI_2 - start_angle,
+                )
+            };
+            pair(out, 11, &number(major[0]));
+            pair(out, 21, &number(major[1]));
+            pair(out, 31, "0");
+            pair(out, 40, &number(ratio));
+            pair(out, 41, &number(start));
+            pair(out, 42, &number(end));
         }
         Primitive::LwPolyline { points, closed, .. } => {
             out.push_str("0\nLWPOLYLINE\n");
