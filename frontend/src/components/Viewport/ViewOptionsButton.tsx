@@ -111,6 +111,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const ambientOcclusion = useViewOptionsStore(s => s.ambient_occlusion)
   const collisionDebug = useViewOptionsStore(s => s.collisionDebug)
   const shaderProbe = useViewOptionsStore(s => s.shaderProbe)
+  const docBench = useViewOptionsStore(s => s.docBench)
   const orbitAroundCursor = useViewOptionsStore(s => s.orbit_around_cursor)
   const sectionEnabled = useSectionStore(s => s.enabled)
   const sectionReason = useSectionStore(s => s.disabledReason)
@@ -128,6 +129,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const setCurvatureRange = useViewOptionsStore(s => s.setCurvatureRange)
   const setAmbientOcclusion = useViewOptionsStore(s => s.setAmbientOcclusion)
   const setCollisionDebug = useViewOptionsStore(s => s.setCollisionDebug)
+  const setDocBench = useViewOptionsStore(s => s.setDocBench)
   const setShaderProbe = useViewOptionsStore(s => s.setShaderProbe)
   const setOrbitAroundCursor = useViewOptionsStore(s => s.setOrbitAroundCursor)
   const setSectionEnabled = useSectionStore(s => s.setEnabled)
@@ -478,6 +480,12 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
             checked={shaderProbe}
             title="Log each WebGL program that compiles on first use"
             onToggle={() => setShaderProbe(!shaderProbe)}
+          />
+          <CheckRow
+            label="Doc crossing bench"
+            checked={docBench}
+            title="Measure the document JSON crossing and clone costs in the console"
+            onToggle={() => setDocBench(!docBench)}
           />
         </div>
       )}

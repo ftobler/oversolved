@@ -96,10 +96,52 @@ impl DrawingEngine {
     }
 }
 
+/// A parsed JSON document held across calls by the phase-0 crossing bench.
+/// `clone_value` is the Rust counterpart of `structuredClone(doc)`; no product
+/// path uses this class.
+#[wasm_bindgen]
+pub struct JsonSnapshot {
+    inner: crate::JsonSnapshot,
+}
+
+#[wasm_bindgen]
+impl JsonSnapshot {
+    #[wasm_bindgen(js_name = from_json)]
+    pub fn from_json(json: &str) -> Result<JsonSnapshot, JsValue> {
+        crate::JsonSnapshot::from_json(json)
+            .map(|inner| Self { inner })
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    #[wasm_bindgen(js_name = clone_value)]
+    pub fn clone_value(&mut self) {
+        self.inner.clone_value();
+    }
+
+    #[wasm_bindgen(js_name = has_snapshot)]
+    pub fn has_snapshot(&self) -> bool {
+        self.inner.has_snapshot()
+    }
+
+    #[wasm_bindgen(js_name = snapshot_json)]
+    pub fn snapshot_json(&self) -> Result<String, JsValue> {
+        self.inner
+            .snapshot_json()
+            .map_err(|error| JsValue::from_str(&error))
+    }
+}
+
 /// The document package's version.
 #[wasm_bindgen]
 pub fn doc_wasm_version() -> String {
     crate::version()
+}
+
+/// Parse and re-serialise JSON text. The phase-0 crossing bench's Rust side,
+/// exported so the measurement crosses the same wasm boundary the product will.
+#[wasm_bindgen]
+pub fn json_roundtrip(json: &str) -> Result<String, JsValue> {
+    crate::json_roundtrip(json).map_err(|error| JsValue::from_str(&error))
 }
 
 /// The canonical document hash of a JSON text. A parse failure is a thrown JS

@@ -23,6 +23,7 @@ import SceneController from '@/components/Viewport/SceneController'
 import { RenderOnChange, RenderOnce } from '@/components/Viewport/RenderOnChange'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
+import { useDocCrossingProbe } from '@/components/Viewport/useDocCrossingProbe'
 import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
@@ -247,6 +248,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // The renderer only exists after onCreated; sceneTick is the readiness signal
   // the probe hook waits for. The label ties each console line to this pane.
   useShaderProbe(glRef, sceneTick, 'part')
+  useDocCrossingProbe()
 
   const captureScreenshotForSaving = useCallback(
     (): Promise<string | null> => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),

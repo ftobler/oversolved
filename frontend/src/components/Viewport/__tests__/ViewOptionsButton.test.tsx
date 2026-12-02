@@ -26,6 +26,7 @@ function reset(): void {
     ...DEFAULT_VIEW_PREFERENCES,
     collisionDebug: false,
     shaderProbe: false,
+    docBench: false,
     curvatureAutoRange: null,
   })
   useSectionStore.setState({ ...DEFAULT_SECTION_STATE })
@@ -216,6 +217,19 @@ describe('ViewOptionsButton viewer rows', () => {
     fireEvent.click(probe)
     expect(useViewOptionsStore.getState().shaderProbe).toBe(true)
     expect(probe).toHaveAttribute('aria-checked', 'true')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('toggles the document crossing bench debug row without persisting it', () => {
+    const save = vi.spyOn(backendBundle.preferences, 'save').mockResolvedValue(undefined)
+    render(<ViewOptionsButton />)
+    open()
+
+    const bench = row('Doc crossing bench')
+    expect(bench).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(bench)
+    expect(useViewOptionsStore.getState().docBench).toBe(true)
+    expect(bench).toHaveAttribute('aria-checked', 'true')
     expect(save).not.toHaveBeenCalled()
   })
 
