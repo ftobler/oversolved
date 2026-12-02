@@ -399,6 +399,26 @@ export interface HeadlessCompareResult {
  * 25.4^3), so an inch document compares correctly instead of failing every row
  * by the unit factor. Nothing stored is converted.
  */
+/**
+ * A flat reply in the comparison frame. A reference states millimetres; an inch
+ * document's flat numbers are its own, so the linear lengths scale once and the
+ * area twice, exactly like the solid measures. Angles and counts never scale.
+ */
+function scaledFlat(flat: FlatCompareValue | null, factor: number): FlatCompareValue | null {
+  if (flat === null || factor === 1 || flat.ok !== true) return flat
+  return {
+    ...flat,
+    ...(flat.area !== undefined && { area: flat.area * factor * factor }),
+    ...(flat.bbox !== undefined && {
+      bbox: [
+        [flat.bbox[0][0] * factor, flat.bbox[0][1] * factor],
+        [flat.bbox[1][0] * factor, flat.bbox[1][1] * factor],
+      ],
+    }),
+    ...(flat.thickness !== undefined && { thickness: flat.thickness * factor }),
+  }
+}
+
 export async function compareHeadless(
   doc: PartDoc,
   reference: TranslationReference,
@@ -478,7 +498,7 @@ export async function compareHeadless(
   } else if (flat === null) {
     error = `the document has ${sheets.length} sheet bodies; compare a flat needs one`
   }
-  const flatRows = compareFlatMeasures(flat, reference, reference.tolerance)
+  const flatRows = compareFlatMeasures(scaledFlat(flat, MM_PER_LENGTH_UNIT[unit]), reference, reference.tolerance)
   if (flat !== null && !flat.ok) {
     return {
       ok: true,
@@ -656,6 +676,7 @@ function assemblyState(
   const sheets: AssemblySheetRow[] = []
   for (const [instance, bodies] of Object.entries(response.sheets ?? {})) {
     bodies.forEach((sheet, part) => {
+      if (sheet === undefined) return
       sheets.push({
         instance,
         body: part,

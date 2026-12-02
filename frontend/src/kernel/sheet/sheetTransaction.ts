@@ -304,8 +304,12 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
     result.solver_note = [...existing, ...notes].join('; ')
     // The tree row reads its own field: a sheet note is a valid build with a
     // named workaround, so it gets the yellow mark while remaining informational
-    // in the drive reply (which reads `solver_note`).
-    result.sheet_note = text
+    // in the drive reply (which reads `solver_note`). A leaf's own `sheet_note`
+    // (the End row's final-flat refusal) is kept beside the recognition notes.
+    const leafNote = typeof result.sheet_note === 'string' && result.sheet_note !== ''
+      ? [result.sheet_note]
+      : []
+    result.sheet_note = [...leafNote, text].join('; ')
   }
   table.releaseOwner(SHEET_TX_OWNER)
   return result as R

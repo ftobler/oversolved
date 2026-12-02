@@ -12,7 +12,7 @@ import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types
 import type { PartRenderItem } from '@/utils/partRender'
 import { getPartsToRender } from '@/utils/partRender'
 import type { BundleSheet } from '@/kernel/partBundle'
-import { flatDisplayMesh } from '@/utils/flatDisplayMesh'
+import { flatDisplayMesh, poseFlatDisplay } from '@/utils/flatDisplayMesh'
 import { poseOffsetFor, drawnPose, type ManipulationSession } from '@/utils/partManipulation'
 import {
   composeTransforms,
@@ -130,10 +130,14 @@ export interface AssemblyGroupView {
   hiddenLeafPaths?: ReadonlySet<string>
   selectedLeafPath?: string | null
   // Display-only flat swap: these handles draw their flat blank, and `sheets`
-  // holds each handle's per-body patterns in bundle order. The pick layers and
-  // the mate solve keep reading the folded bodies.
+  // holds each handle's per-body patterns in bundle body order (absent for a
+  // body with no flat). The pick layers and the mate solve keep reading the
+  // folded bodies.
   flatInstances?: ReadonlySet<string>
-  sheets?: Record<string, BundleSheet[]>
+  sheets?: Record<string, (BundleSheet | undefined)[]>
+  // The solved pose baked into the folded meshes, used to place a flat display
+  // in the same spot. A handle with none falls back to no pose.
+  solvedTransforms?: Readonly<Record<string, Transform3D>>
 }
 
 /**
@@ -184,12 +188,17 @@ export function getAssemblyPartGroups(
     // and the ID pick buffer describing the same drawn pose.
     const offset: Transform3D = poseOffsetFor(inst.handle, manipulation, settlingOffsets)
     const sheetPatterns = view.sheets?.[inst.handle]
+    // `items` may be filtered by a child leaf eye, so index by the unfiltered
+    // body list (`all` is in bundle body order, like `sheetPatterns`).
+    const foldedItems = all ?? []
     const drawn = view.flatInstances?.has(inst.handle) === true && sheetPatterns !== undefined
-      ? items.map((item, index) => {
-          const sheet = sheetPatterns[index]
+      ? items.map((item) => {
+          const sheet = sheetPatterns[foldedItems.indexOf(item)]
           if (sheet === undefined) return item
           const display = flatDisplayMesh(sheet)
-          return { ...item, mesh: display.mesh, edges: display.edges }
+          const pose = view.solvedTransforms?.[inst.handle]
+          const posed = pose === undefined ? display : poseFlatDisplay(display, pose)
+          return { ...item, mesh: posed.mesh, edges: posed.edges }
         })
       : items
 

@@ -90,7 +90,9 @@ fn entity(out: &mut String, primitive: &Primitive) {
             pair(out, 90, &points.len().to_string());
             pair(out, 70, if *closed { "1" } else { "0" });
             for p in points {
-                point(out, 10, *p);
+                // An LWPOLYLINE vertex is 2D: it has 10/20, not the 30 elevation
+                // a LINE or a SPLINE pole carries.
+                point_2d(out, 10, *p);
             }
         }
         Primitive::Spline { poles, knots, .. } => {
@@ -125,8 +127,9 @@ fn entity(out: &mut String, primitive: &Primitive) {
 
 /// The clamped cubic knot vector of a Bezier-chain spline: multiplicity 4 at
 /// both ends and 3 at every interior chord knot, which is exactly the shape
-/// `FitSpline::poles()` expects. A caller that already expanded its knots (an
-/// input longer than the pole count allows) is passed through unchanged.
+/// `FitSpline::poles()` expects. Callers pass the chord parameters (one per fit
+/// point) here; a curve with fewer than two knots is passed through, because it
+/// has no interior to expand.
 fn clamped_knots(chord: &[f64]) -> Vec<f64> {
     if chord.len() < 2 {
         return chord.to_vec();
@@ -162,4 +165,11 @@ fn point(out: &mut String, code: u16, p: P2) {
     pair(out, code, &number(p[0]));
     pair(out, code + 10, &number(p[1]));
     pair(out, code + 20, "0");
+}
+
+/// A 2D point: only the two in-plane codes. An LWPOLYLINE vertex takes no
+/// elevation, unlike a LINE endpoint or a SPLINE pole.
+fn point_2d(out: &mut String, code: u16, p: P2) {
+    pair(out, code, &number(p[0]));
+    pair(out, code + 10, &number(p[1]));
 }

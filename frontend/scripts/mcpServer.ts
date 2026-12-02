@@ -460,6 +460,7 @@ const ops: McpCadOps = {
       if (!flatMeasure) {
         return { ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' }
       }
+      const partDoc = resolved.parts[flatMeasure.part]
       return {
         ok: flatMeasure.ok,
         kind: 'assembly',
@@ -467,6 +468,7 @@ const ops: McpCadOps = {
         instance: flatMeasure.instance,
         part: flatMeasure.part,
         flat: flatMeasure.flat,
+        ...(partDoc !== undefined && replyUnits(partDoc)),
       }
     }
     const answer = await callKernel<HeadlessAssemblyMeasure | null>('assemblyMeasure', {

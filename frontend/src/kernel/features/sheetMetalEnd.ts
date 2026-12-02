@@ -13,7 +13,6 @@ import type { Repository } from '../query'
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
 import type { OccModule } from '../occ/occTypes'
-import { featureKindWord } from '@/utils/core/displayNames'
 import { finalFlatRefusalNote } from '../sheet/finalFlatNotes'
 
 type Dict = Record<string, unknown>
@@ -78,7 +77,3 @@ export function solveSheetMetalEnd(
     ...(note !== undefined && { sheet_note: note }),
   }
 }
-
-/** The tree row's word for the kind, exported so a form or reply can name it
- *  without importing the display helper. */
-export const SHEET_METAL_END_WORD = featureKindWord('sheet_metal_end')

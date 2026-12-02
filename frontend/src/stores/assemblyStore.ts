@@ -92,9 +92,10 @@ export interface AssemblyEditorData {
   // sub-assembly contributes every underlying part, which is what export names
   // instead of the assembly document.
   leaves?: Record<string, AssemblyLeaf[]>
-  // Part handle -> the flat pattern of each body that carries one. Solve data,
-  // not view state: it is what `Show flat` and the flat measure read.
-  sheets?: Record<string, BundleSheet[]>
+  // Part handle -> each body's flat payload, aligned with the handle's body
+  // order (an entry is absent for a body with no flat). Solve data, not view
+  // state: it is what `Show flat` and the flat measure read.
+  sheets?: Record<string, (BundleSheet | undefined)[]>
   // The measurement facts (raw edges + face facts) of the solved bodies, keyed
   // by the same body id. Optional only so older test payloads and a legacy
   // solve reply still type; the current solve always sets it.

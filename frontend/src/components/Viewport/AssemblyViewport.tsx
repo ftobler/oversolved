@@ -290,8 +290,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       selectedLeafPath: selection.leafPath,
       flatInstances,
       sheets: flatSheets,
+      solvedTransforms: transforms,
     }),
-    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets],
+    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets, transforms],
   )
   // The drawn pose of every handle, the same offset the render groups carry.
   const drawnPoses = useMemo(

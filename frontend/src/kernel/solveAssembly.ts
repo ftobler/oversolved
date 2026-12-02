@@ -184,10 +184,11 @@ export interface AssemblyBuildResponse {
   leaves?: Record<string, AssemblyLeaf[]>
   // The solve verdict plus its per-mate and per-part marks.
   status: AssemblySolveStatus
-  // Part handle -> the flat payload of each body that carries one. The anchor
-  // worker stays OCC-free: this is the 2D flat a flatten request or a display
-  // swap needs, already in the assembly's millimetre frame.
-  sheets?: Record<string, BundleSheet[]>
+  // Part handle -> each body's flat payload, aligned with the handle's body
+  // order (an entry is absent for a body with no flat). The anchor worker stays
+  // OCC-free: this is the 2D flat a flatten request or a display swap needs,
+  // already in the assembly's millimetre frame.
+  sheets?: Record<string, (BundleSheet | undefined)[]>
 }
 
 export interface MeshPayload {
@@ -604,7 +605,7 @@ export async function solveAssembly(
   const partLeaves = new Map<string, AssemblyLeaf[]>()
   const partResults: Record<string, PartSolveResult> = {}
   const partTimings: Record<string, number> = {}
-  const partSheets: Record<string, BundleSheet[]> = {}
+  const partSheets: Record<string, (BundleSheet | undefined)[]> = {}
   const cachedParts: string[] = []
   let handleIndex = 0
   const handleToIndex = new Map<string, number>()
@@ -1150,8 +1151,11 @@ export async function solveAssembly(
       entityAnchors: m.entityAnchors,
     }))
     transformedParts[part.handle] = transformed
-    const sheets = meshes.flatMap((m) => (m.sheet === undefined ? [] : [m.sheet]))
-    if (sheets.length > 0) partSheets[part.handle] = sheets
+    // The array stays aligned with the handle's body order: a part's second
+    // body may be the sheet, and the display layer indexes it by that body.
+    if (meshes.some((m) => m.sheet !== undefined)) {
+      partSheets[part.handle] = meshes.map((m) => m.sheet)
+    }
   }
 
   // The flat leaves behind each top-level handle, at the same world pose the

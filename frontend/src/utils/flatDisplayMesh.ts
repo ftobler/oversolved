@@ -8,9 +8,10 @@
 // mesh (they would need a bridged triangulation), so a flat with holes draws as
 // its outer blank. The DXF and the flat solid are the exact geometry.
 
-import type { Mesh3D, EdgeData } from '@/types/cad'
+import type { Mesh3D, EdgeData, Transform3D } from '@/types/cad'
 import type { BundleSheet } from '@/kernel/partBundle'
 import type { FlatCurve, Vec2, Vec3 } from '@/kernel/sheet/sheetTypes'
+import { rotateVector, transformQuat } from '@/utils/transform3d'
 
 function loopPoints(loop: FlatCurve[]): Vec2[] {
   const points: Vec2[] = []
@@ -168,5 +169,40 @@ export function flatDisplayMesh(sheet: BundleSheet): FlatDisplay {
   return {
     mesh: { vertices, faces, triangle_to_face: faces.map(() => 0) },
     edges,
+  }
+}
+
+/** The display mesh in world space: a flat is carried in the part's own frame
+ *  (the bundle is built per part), while the solved instance pose is already
+ *  baked into every folded body. The flat display has to take the same pose, or
+ *  it would draw at the part origin. */
+export function poseFlatDisplay(display: FlatDisplay, pose: Transform3D): FlatDisplay {
+  const q = transformQuat(pose)
+  const map = (p: Vec3): Vec3 => {
+    const r = rotateVector(q, p)
+    return [r[0] + pose.tx, r[1] + pose.ty, r[2] + pose.tz]
+  }
+  const mapEdge = (edge: EdgeData): EdgeData => {
+    switch (edge.kind) {
+      case 'line':
+        return { ...edge, start: map(edge.start), end: map(edge.end) }
+      case 'circle':
+      case 'arc':
+        return { ...edge, center: map(edge.center), axis: rotateVector(q, edge.axis), x_axis: rotateVector(q, edge.x_axis) }
+      case 'ellipse':
+        return { ...edge, center: map(edge.center), axis: rotateVector(q, edge.axis), x_axis: rotateVector(q, edge.x_axis) }
+      case 'spline':
+        return { ...edge, points: edge.points.map(map) }
+    }
+  }
+  const mesh = display.mesh
+  return {
+    mesh: {
+      ...mesh,
+      vertices: (mesh.vertices as Vec3[]).map(map),
+      faces: mesh.faces,
+      triangle_to_face: mesh.triangle_to_face,
+    },
+    edges: display.edges.map(mapEdge),
   }
 }

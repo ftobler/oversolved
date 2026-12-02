@@ -432,10 +432,11 @@ export interface AssemblySolveOkResponse {
      *  contributes one leaf; a sub-assembly contributes every leaf its own solve
      *  flattened, so export can name each underlying document and pose. */
     leaves?: Record<string, AssemblyLeaf[]>
-    /** Part handle -> the flat pattern of each body that carries one, in the
-     *  assembly's millimetre frame. Optional so test doubles and older replies
-     *  still type; the current solve sets it when a sheet body is present. */
-    sheets?: Record<string, BundleSheet[]>
+    /** Part handle -> each body's flat payload, aligned with the handle's body
+     *  order (an entry is absent for a body with no flat), in the assembly's
+     *  millimetre frame. Optional so test doubles and older replies still type;
+     *  the current solve sets it when a sheet body is present. */
+    sheets?: Record<string, (BundleSheet | undefined)[]>
     /** Authoring-only: part handle -> anchor id -> the raw descriptor that id
      *  was minted from, so a pick can stamp a durable MateRef.anchor_descriptor.
      *  Optional only so test doubles and older reply shapes can omit it. */

@@ -235,11 +235,6 @@ fn the_drawing_keeps_the_document_unit_and_the_layer_table_holds_every_flat_laye
     let input = input();
     assert_eq!(drawing(&input).unit, Unit::Millimetre);
     let text = String::from_utf8(sheet_core::flat_export::flat_dxf(&input)).unwrap();
-    for layer in sheet_core::flat_export::FLAT_LAYERS {
-        // A layer is declared in the table even when no primitive uses it, so a
-        // shop template finds the same layers on every flat.
-        let _ = layer;
-    }
     for layer in [
         "OUTLINE",
         "HOLES",

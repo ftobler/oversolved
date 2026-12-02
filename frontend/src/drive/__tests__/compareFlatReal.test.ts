@@ -92,6 +92,33 @@ describe.skipIf(!ready)('compare flat measures (real OCC)', () => {
     expect(row?.within).toBe(false)
   }, 240_000)
 
+  it('scales an inch document\'s flat measures into the reference frame', async () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
+    const mmReference = await referenceFor(trackedL(face), face)
+    const f = 25.4
+    const scale = (p: readonly number[], power: number): number[] => p.map(v => v * f ** power)
+    // The inch document carries the same authored numbers as the millimetre
+    // one; its physical part is 25.4 times larger, so the reference states the
+    // millimetre size for that physical part.
+    const reference: TranslationReference = {
+      ...mmReference,
+      volume: mmReference.volume * f ** 3,
+      area: mmReference.area * f ** 2,
+      centroid: scale(mmReference.centroid, 1) as [number, number, number],
+      bbox: scale(mmReference.bbox, 1) as [number, number, number, number, number, number],
+      flat_area: mmReference.flat_area! * f ** 2,
+      flat_bbox: [
+        [mmReference.flat_bbox![0][0] * f, mmReference.flat_bbox![0][1] * f],
+        [mmReference.flat_bbox![1][0] * f, mmReference.flat_bbox![1][1] * f],
+      ],
+      thickness: mmReference.thickness! * f,
+    }
+    const inchDoc = { ...trackedL(face), length_unit: 'inch' as const }
+    const result = await compareHeadless(inchDoc, reference)
+    expect(result.ok).toBe(true)
+    expect(result.pass).toBe(true)
+  }, 240_000)
+
   it('reports a document with no sheet as a failed flat measure, not a crash', async () => {
     const reference: TranslationReference = {
       bodies: 1,

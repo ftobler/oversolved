@@ -1,9 +1,10 @@
 // The ended-final sheet's flat, computed on request (phase 5): a `final` End
 // drops the model and flat at commit, and the recognizer runs on the finished
-// body the first time a flat is asked for (the flat view, the DXF, the bundle,
-// MCP `measure`). The result is cached on the body's runtime `sheet` state,
-// exactly like the flat mesh, and never persisted: a new build starts from the
-// authored document again.
+// body the first time a flat is asked for (the flat view, the DXF, MCP
+// `measure`). The result is cached on the body's runtime `sheet` state, exactly
+// like the flat mesh, and never persisted: a new build starts from the authored
+// document again. The assembly bundle carries a flat only for a tracked or
+// frozen body, so a final body is flattened through these part-level requests.
 //
 // A refusal is data, not a crash: the caller surfaces the K6 sentence where the
 // request came from and keeps the folded body.

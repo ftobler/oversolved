@@ -1197,7 +1197,9 @@ several refuses until one is named. `flat: frozen` (the default) keeps the
 model and flat as of End, so later features may edit the body while the flat
 can still name folded faces they removed; `flat: final` drops both and runs the
 recognizer on the finished body the first time a flat is requested (the flat
-view, `export dxf_flat`, the bundle, or `measure`). A final body that is no
+view, `export dxf_flat`, or `measure`). The assembly bundle carries a flat only
+for a tracked or frozen body; an ended-final body is recognized through those
+part-level requests. A final body that is no
 longer a clean sheet reports the recognizer's refusal at that request and stays
 folded. A second End for one start, or an End placed before its start, is
 refused because no tracked body is left to end.

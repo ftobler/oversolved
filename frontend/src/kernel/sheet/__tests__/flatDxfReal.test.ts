@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// The flat DXF end to end: the L's recognized sheet goes through the RHD1 ->
+// The flat DXF end to end: the L's recognized sheet goes through the SHD1 ->
 // DXF path in real WASM, and the project's own DXF importer reads the outline
 // back. This closes the loop the shop cares about: what the writer emits is a
 // file the same app can import as a profile.
