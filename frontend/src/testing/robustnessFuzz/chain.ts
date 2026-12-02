@@ -736,7 +736,13 @@ function storeFingerprint(store: Record<string, PartSolid>): string {
 
 /** The sheet tail: Convert, a through cut the recognizer must accept, then an
  *  add the policy must refuse. Each leaf runs through `solveLeafWithSheets`,
- *  the same gate production uses. */
+ *  the same gate production uses.
+ *
+ *  A rip after a `closed_loop` refusal is not a chain step: the generator's
+ *  bodies are open extrusions, never a closed bend loop, so there is nothing to
+ *  refuse. The tray and tube rip paths run in `ripCutReal` instead; a chain step
+ *  belongs with the recipe kind that authors a bent body (a future edge flange
+ *  or an imported box). */
 function applySheetStep(
   oc: OccModule,
   scope: DisposeScope,

@@ -1,0 +1,141 @@
+/**
+ * The Convert form's Rips section: the rip targets, their gap and the corner
+ * relief. A rip target is an edge or a bend face a closed loop needs opened;
+ * the section also offers the last refusal's suggested targets as chips, so a
+ * `ClosedLoop` error is one click from its fix.
+ *
+ * The whole rips object is written as one field: the nested `rips` container is
+ * the document's spelling, and one write keeps targets, gap and relief together.
+ */
+
+import { useMemo } from 'react'
+import cancelIcon from '@/assets/icons/dialog-cancel.svg'
+import type { Mutation, SheetMetalRipDef } from '@/types/cad'
+import { PickChip } from '@/components/sketch/PickChip'
+import { usePickField } from '@/hooks/usePickField'
+import { usePartEditorStore } from '@/stores/partEditorStore'
+import { refusalHintOf } from '@/kernel/errors'
+import { StatusMessage } from '@/components/shared/StatusMessage'
+import type { NumberFieldDef, RipsFieldDef, SchemaData, SelectFieldDef } from './fieldTypes'
+import { NumberFieldWidget } from './NumberField'
+import { SelectFieldWidget } from './SelectField'
+
+type Dict = Record<string, unknown>
+
+export function RipsFieldWidget({
+  field, data, fid, onMutation, mutationPrefix, features, mutationType,
+}: {
+  field: RipsFieldDef
+  data: SchemaData
+  fid: string
+  onMutation: (mutation: Mutation) => void
+  mutationPrefix: string
+  features?: import('@/types/cad').PartFeature[]
+  mutationType: string
+}) {
+  const rips = (data[field.key] ?? {}) as SheetMetalRipDef
+  const targets = Array.isArray(rips.targets) ? rips.targets : []
+  const write = (value: SheetMetalRipDef): void => {
+    onMutation({ type: `${mutationPrefix}_field`, featureId: fid, field: field.key, value } as Mutation)
+  }
+  const batch = (add: readonly string[], remove: readonly number[]): void => {
+    const next = [...targets]
+    for (const index of [...remove].sort((a, b) => b - a)) next.splice(index, 1)
+    for (const query of add) if (!next.includes(query)) next.push(query)
+    write({ ...rips, targets: next })
+  }
+
+  const pickState = usePickField(fid, `${field.key}.targets`, () => {}, {
+    multi: true,
+    held: targets,
+    onPickBatch: (intake) => batch(intake.add, intake.remove),
+    features,
+    data,
+  })
+
+  // The last solve's refusal carries selector-ready rip targets. Offering them
+  // here is what makes a closed-loop refusal actionable without retyping a
+  // query or re-picking the geometry.
+  const solved = usePartEditorStore(s => s.solveResults?.[fid])
+  const suggestions = useMemo(() => {
+    if (typeof solved !== 'object' || solved === null) return []
+    return refusalHintOf((solved as { hint?: unknown }).hint)?.queries ?? []
+  }, [solved])
+  const suggested = suggestions.filter((query) => !targets.includes(query))
+
+  const gapField: NumberFieldDef = {
+    type: 'number',
+    key: 'gap',
+    label: 'Rip gap',
+    default: 0.2,
+    quantity: 'length',
+    validate: (value) => (value > 0 ? null : 'the gap must be greater than 0'),
+  }
+  const reliefField: SelectFieldDef = {
+    type: 'select',
+    key: 'relief',
+    label: 'Corner relief',
+    default: 'round',
+    options: [{ value: 'round', label: 'Round' }, { value: 'square', label: 'Square' }],
+  }
+
+  return (
+    <div className="feature-field-row feature-field-row--stacked">
+      <div className="feature-field-label-row">
+        <span className="feature-field-label">{field.label}</span>
+        {targets.length >= 2 && (
+          <button className="feature-pick-clear" onClick={() => batch([], targets.map((_, i) => i))} title="Clear all">
+            <img src={cancelIcon} alt="" />
+          </button>
+        )}
+      </div>
+      <PickChip
+        values={targets}
+        isPicking={pickState.isPicking}
+        onActivate={pickState.toggle}
+        onRemove={(index) => {
+          batch([], [index])
+          pickState.activate()
+        }}
+        emptyText="(pick the edge or bend face to rip)"
+        features={features}
+      />
+      {suggested.length > 0 && (
+        <div className="feature-field-hint">
+          Suggested by the closed loop:{' '}
+          {suggested.map((query, i) => (
+            <button
+              key={query}
+              className="feature-pick-clear"
+              title={query}
+              onClick={() => batch([query], [])}
+            >
+              Rip target {i + 1}
+            </button>
+          ))}
+        </div>
+      )}
+      <StatusMessage mark={pickState.refusal} />
+      <NumberFieldWidget
+        field={gapField}
+        value={rips.gap as string | number | undefined}
+        data={rips as Dict}
+        fid={fid}
+        onMutation={(mutation) =>
+          write({ ...rips, gap: (mutation as { value?: string | number }).value })}
+        mutationType={mutationType}
+      />
+      <SelectFieldWidget
+        field={reliefField}
+        value={rips.relief as string | undefined}
+        data={rips as Dict}
+        fid={fid}
+        onMutation={(mutation) => {
+          const value = (mutation as { value?: string }).value
+          write({ ...rips, relief: value === 'square' ? 'square' : 'round' })
+        }}
+        mutationType={mutationType}
+      />
+    </div>
+  )
+}

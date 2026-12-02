@@ -340,6 +340,47 @@ export function ringFace(oc: OccModule, scope: DisposeScope, pieces: Piece[], t:
   return makeFaceFromWire(oc, scope, outerWire, [innerWire])
 }
 
+/** A box bent up on four sides: a tray with a base bend on each of the four
+ *  bottom edges and a vertical bend at each corner, so the four corner patches
+ *  are real doubly curved blends and the bend graph closes four loops. The
+ *  outer corners are filleted at `r + t` and the inner ones at `r`, the exact
+ *  sheet metal corner. */
+export function traySolid(
+  oc: OccModule,
+  scope: DisposeScope,
+  side = 40,
+  height = 30,
+  t = 2,
+  r = 3,
+): OccShape {
+  const outer = makeBoxAt(oc, scope, [0, 0, 0], side, side, height)
+  // The cavity starts one thickness up and is open at the top, so the walls
+  // run the full height and the base is one thickness.
+  const inner = makeBoxAt(oc, scope, [t, t, t], side - 2 * t, side - 2 * t, height - t)
+  const shape = cut(oc, scope, outer, [inner])
+  const maker = scope.track(
+    new oc.BRepFilletAPI_MakeFillet(shape, oc.ChFi3d_FilletShape.ChFi3d_Rational),
+  )
+  for (const edge of canonicalEdges(oc, scope, shape)) {
+    const adaptor = scope.track(new oc.BRepAdaptor_Curve_2(edge))
+    const a = scope.track(adaptor.Value(adaptor.FirstParameter()))
+    const b = scope.track(adaptor.Value(adaptor.LastParameter()))
+    const pa: P3 = [a.X(), a.Y(), a.Z()]
+    const pb: P3 = [b.X(), b.Y(), b.Z()]
+    const vertical = Math.abs(pa[0] - pb[0]) < 1e-6 && Math.abs(pa[1] - pb[1]) < 1e-6
+    const outerBottom = Math.abs(pa[2]) < 1e-6 && Math.abs(pb[2]) < 1e-6
+    const innerBottom = Math.abs(pa[2] - t) < 1e-6 && Math.abs(pb[2] - t) < 1e-6
+    if (!vertical && !outerBottom && !innerBottom) continue
+    const outerSide = vertical
+      ? Math.abs(pa[0]) < 1e-6 || Math.abs(pa[0] - side) < 1e-6
+      : outerBottom
+    maker.Add_2(outerSide ? r + t : r, edge)
+  }
+  maker.Build(noProgress(oc))
+  if (!maker.IsDone()) throw new Error('sheet fixture: the tray fillet did not complete')
+  return maker.Shape()
+}
+
 /** Fillet one edge with the bound BRepFilletAPI_MakeFillet. */
 export function filletEdge(
   oc: OccModule,

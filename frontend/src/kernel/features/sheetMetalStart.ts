@@ -3,7 +3,9 @@
 // The leaf never recognizes and never writes `sheet` (K4); the fixed face by
 // UUID is the whole of its intent.
 //
-// Phase 4 adds the rip cut before the return; nothing else here changes.
+// A rip list is the one exception to "the leaf makes no geometry": a closed
+// bend loop cannot unfold, so this leaf cuts the gaps and reliefs before the
+// transaction recognizes the result with the seed it returns.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
@@ -11,7 +13,9 @@ import type { OccModule } from '../occ/occTypes'
 import type { Repository } from '../query'
 import type { PartSolid } from '../types3d'
 import { resolveSheetFixedFace } from '../sheet/flatReply'
-import type { SheetSeed } from '../sheet/sheetTypes'
+import { cutRips, measuredThickness, type RipField } from '../sheet/ripCut'
+import type { RipSeed, SheetSeed } from '../sheet/sheetTypes'
+import { resplitPart } from './partSplit'
 
 type Dict = Record<string, unknown>
 
@@ -30,6 +34,28 @@ function startLabel(featuresById: Record<string, Dict>, startId: string): string
   const start = featuresById[startId]
   const label = typeof start?.label === 'string' ? start.label.trim() : ''
   return label !== '' ? label : 'Convert to sheet metal'
+}
+
+function ripField(params: Dict): RipField | null {
+  const rips = params.rips
+  if (typeof rips !== 'object' || rips === null || Array.isArray(rips)) return null
+  const bag = rips as Dict
+  const rawTargets = bag.targets
+  if (rawTargets !== undefined && rawTargets !== null && !Array.isArray(rawTargets)) {
+    throw new Error('rip targets must be a list of edge or bend face picks')
+  }
+  const targets = Array.isArray(rawTargets)
+    ? rawTargets.filter((target): target is string => typeof target === 'string' && target !== '')
+    : []
+  if (targets.length === 0) return null
+  const rawGap = bag.gap
+  if (rawGap !== undefined && rawGap !== null && rawGap !== ''
+    && (typeof rawGap !== 'number' || !Number.isFinite(rawGap))) {
+    throw new Error('rip gap must be a number')
+  }
+  const gap = typeof rawGap === 'number' ? rawGap : 0.2
+  const relief = bag.relief === 'square' ? 'square' : 'round'
+  return { targets, gap, relief }
 }
 
 export function solveSheetMetalStart(
@@ -55,13 +81,7 @@ export function solveSheetMetalStart(
   if (existing !== undefined) {
     throw new Error(`already a sheet since ${startLabel(featuresById, existing.start)}`)
   }
-  const rips = params.rips
-  const ripTargets = typeof rips === 'object' && rips !== null && !Array.isArray(rips)
-    ? (rips as Dict).targets
-    : undefined
-  if (Array.isArray(ripTargets) && ripTargets.length > 0) {
-    throw new Error('rips arrive in a later version')
-  }
+  const rips = ripField(params)
   const thickness = numberField(params, 'thickness')
   if (thickness !== null && thickness <= 0) throw new Error('thickness must be greater than 0')
   const defaultRadius = numberField(params, 'default_radius')
@@ -75,12 +95,52 @@ export function solveSheetMetalStart(
     k,
     thickness,
     default_radius: defaultRadius,
-    // Rips are refused above until phase 4; an empty list keeps the wire seed
-    // complete for every later recognition.
+    // The rip cuts below replace this with the wall faces they leave behind; an
+    // empty list is the seed every recognition after the cut expects.
     rips: [],
     bend_k: [],
     previous: { panels: [], bends: [] },
   }
+
+  if (rips !== null) {
+    // The tools are sized from the measured sheet, not the entered field: a
+    // disagreement is the recognizer's ThicknessMismatch to report.
+    const measured = measuredThickness(oc, scope, found.shape, found.face)
+    const cut = cutRips(
+      oc, scope, table, found.part, found.shape,
+      found.faceUuid, feature.id as string, rips, measured,
+    )
+    if (cut.shape === null) throw new Error('the rip targets cut nothing')
+    const ids = resplitPart(
+      oc, scope, table, partStore, found.part, cut.shape, feature.id as string, cut.produced,
+    )
+    if (ids.length !== 1) {
+      throw new Error(`the rip cut split the sheet into ${ids.length} bodies`)
+    }
+    const present = new Set(found.part.face_uuids ?? [])
+    const ripFaces: { wall: string[]; relief: string[] }[] = []
+    initialSeed.rips = cut.targets
+      .map((target): RipSeed => {
+        const walls = target.wallUuids.filter((uuid) => present.has(uuid))
+        const reliefs = target.reliefUuids.filter((uuid) => present.has(uuid))
+        ripFaces.push({ wall: walls, relief: reliefs })
+        // A wall that did not survive leaves the relief as the rip's only
+        // surviving name; the recognizer still reports the entry.
+        const faces = walls.length > 0 ? walls : reliefs
+        return { wall_faces: faces, gap: rips.gap, relief: target.corner }
+      })
+      .filter((rip) => rip.wall_faces.length > 0)
+    return {
+      status: 'ok',
+      body_id: found.partId,
+      body_ids: [found.partId],
+      initialSeed,
+      // The named cut faces, for a later flat view or DXF to mark a rip without
+      // re-deriving its construction paths.
+      rip_faces: ripFaces,
+    }
+  }
+
   return {
     status: 'ok',
     body_id: found.partId,

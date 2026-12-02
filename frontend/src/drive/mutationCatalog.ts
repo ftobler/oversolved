@@ -2406,7 +2406,9 @@ export const MUTATION_CATALOG = {
       + 'After Convert the body is tracked: a cut, hole, fillet, chamfer, feature pattern, feature mirror or rigid '
       + 'replace transform is checked by the same recognizer, while an add, a body pattern, a body mirror, a split, '
       + 'a shell, a boolean that uses the sheet as a tool, a union or an intersect is refused with "end the sheet '
-      + 'first". A non-empty `rips` target list is refused until the rips phase cuts it.',
+      + 'first". A closed bend loop refuses `closed_loop` and carries its suggested rip targets as queries in '
+      + '`hint.queries`; paste them into `rips.targets` and Convert cuts the gaps and corner reliefs before it '
+      + 'recognizes. The gap must be greater than the sheet tolerance and narrower than the flange it runs down.',
     fields: {
       ...featureAddFields(),
       fixed_face: optQueryOrSelector(
@@ -2417,7 +2419,7 @@ export const MUTATION_CATALOG = {
       default_radius: optScalar('Default bend radius; deduced from the solid when absent.'),
       rips: shapedObj(
         (featureParamsSchema('sheet_metal_start')?.properties as Record<string, JsonSchema>).rips,
-        'The rip targets and their gap and relief; stored now and refused until the rips phase cuts them.',
+        'The rip targets (edge or bend-face queries, e.g. the ones a closed-loop refusal hints), the gap and the corner relief.',
       ),
     },
   },

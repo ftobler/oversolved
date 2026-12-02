@@ -1149,8 +1149,9 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
     { type: 'select', key: 'sheet_view', label: 'View', default: 'folded',
       disabled: true, hint: 'Flat view arrives in a later version.',
       options: [{ value: 'folded', label: 'Folded' }, { value: 'flat', label: 'Flat' }] },
-    // Rips are phase 4's; the field is not rendered until a version can cut
-    // them, so a user cannot author a rip this build silently ignores.
+    // A rip opens a closed loop Convert cannot otherwise unfold; the section
+    // also offers the last refusal's suggested targets as chips.
+    { type: 'rips', key: 'rips', label: 'Rips' },
   ],
 }
 

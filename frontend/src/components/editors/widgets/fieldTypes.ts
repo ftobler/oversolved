@@ -144,12 +144,19 @@ export interface HintContext {
   features?: readonly import('@/types/cad').PartFeature[]
 }
 
+/** The Convert form's rips bag: a target list, the gap and the relief, written
+ *  as one nested `rips` field (the document's own spelling). */
+export interface RipsFieldDef extends BaseFieldDef {
+  type: 'rips'
+}
+
 export type EditorFieldDef =
   | NumberFieldDef
   | SelectFieldDef
   | CheckboxFieldDef
   | PickFieldDef
   | TextFieldDef
+  | RipsFieldDef
   | ReadonlyFieldDef
 
 /** A value the solve computed, shown but not edited (the linear pattern's

@@ -97,6 +97,9 @@ interface Found {
   partId: string
   part: PartSolid
   shape: OccShape
+  // The resolved face itself, for a caller that needs its geometry (the rip
+  // cut measures the sheet from it).
+  face: OccShape
   // Null when the resolved face carries no construction UUID; a caller that
   // needs an identity (the start) refuses by name, the on-request flatten reads
   // it through `flatSeed`.
@@ -122,7 +125,7 @@ export function resolveSheetFixedFace(
     const faces = canonicalFaces(oc, scope, shape)
     const at = faces.findIndex((f) => f.IsSame(face))
     const uuid = at >= 0 ? part.face_uuids?.[at] ?? null : null
-    return { partId, part, shape, faceUuid: uuid }
+    return { partId, part, shape, face, faceUuid: uuid }
   }
   return null
 }
