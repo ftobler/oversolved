@@ -351,7 +351,8 @@ function renameItem(rename: RenameTarget | null, callbacks: BuildContextMenuCall
   }
 }
 
-function deleteFeatureItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {  return {
+function deleteFeatureItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+  return {
     label: 'Delete',
     icon: contextDeleteIcon,
     className: 'right-click-menu-item--delete',
