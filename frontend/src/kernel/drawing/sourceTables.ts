@@ -57,6 +57,29 @@ export interface BodySourcePayload {
 }
 
 /**
+ * Refuse a row that would be published with no minted query. An empty query is
+ * what the body store pads in for a body with no `created_by`; such a row has
+ * no identity, and drawing it would either be anonymous or tempt a geometry
+ * fallback (R4). Hidden rows are not published, so they may stay unnamed.
+ */
+export function assertSourceRowsNamed(bodyId: string, part: BodySourcePayload): void {
+  const hiddenEdges = new Set(part.hidden_edges ?? [])
+  ;(part.edge_queries ?? []).forEach((query, index) => {
+    if (hiddenEdges.has(index) || query !== '') return
+    throw new Error(`projection: body ${bodyId} edge ${index} has no minted query; it cannot be projected with identity`)
+  })
+  const hiddenVertices = new Set(part.hidden_vertices ?? [])
+  ;(part.vertex_queries ?? []).forEach((query, index) => {
+    if (hiddenVertices.has(index) || query !== '') return
+    throw new Error(`projection: body ${bodyId} vertex ${index} has no minted query; it cannot be projected with identity`)
+  })
+  ;(part.mesh?.face_queries ?? []).forEach((query, index) => {
+    if (query !== '') return
+    throw new Error(`projection: body ${bodyId} face ${index} has no minted query; it cannot be projected with identity`)
+  })
+}
+
+/**
  * Build the maps for one body. Throws when a body's render payload is missing:
  * a body with no minted queries cannot be projected with identity, and
  * guessing a query from geometry is forbidden (R4).
@@ -68,6 +91,7 @@ export function sourceTableForBody(
   part: BodySourcePayload,
   bodyIndex: number,
 ): BodySourceTable {
+  assertSourceRowsNamed(part.id, part)
   const edges = part.edges ?? []
   const edgeQueries = part.edge_queries ?? []
   if (edges.length !== edgeQueries.length) {
@@ -125,14 +149,3 @@ export function sourceTableForBody(
   }
 }
 
-/** The body's render edge index for one canonical index, or -1. */
-export function edgeIndexForCanon(table: BodySourceTable, canon: number): number {
-  if (canon < 0 || canon >= table.edgeByCanon.length) return -1
-  return table.edgeByCanon[canon]
-}
-
-/** The body's render face index for one canonical index, or -1. */
-export function faceIndexForCanon(table: BodySourceTable, canon: number): number {
-  if (canon < 0 || canon >= table.faceByCanon.length) return -1
-  return table.faceByCanon[canon]
-}

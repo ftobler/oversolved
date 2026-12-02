@@ -1,6 +1,8 @@
 /**
- * The projection build fingerprint, folded into every projection generation
- * (architecture R10, "Generations: never mix builds").
+ * The projection build fingerprint for the drawing host to fold into every
+ * projection generation (architecture R10, "Generations: never mix builds").
+ * The fingerprint itself is defined and tested here; the host wires it into the
+ * generation and cache key when that lands (step 6).
  *
  * The host keys a projection by the source's content-hash closure and this
  * fingerprint. The fingerprint changes whenever naming, minting, the source

@@ -1,20 +1,24 @@
-//! Golden-fixture tests for the `DVP1` decoder.
+//! Golden-fixture and hand-built-byte tests for the `DVP1` decoder.
 //!
 //! The fixtures under `tests/fixtures/` are written by the real-OCC vitest
 //! suite (`frontend/src/kernel/drawing/__tests__/dvpFixturesReal.test.ts`,
-//! `just drawing-fixtures`): every one of six parts in four named views, each
-//! as a `.dvp` buffer and a `.json` twin read by the TS decoder. These tests
-//! prove every checked-in buffer decodes, its row counts equal the twin's, an
-//! unknown version and a truncation refuse by name, and no prefix length can
-//! panic the decoder.
+//! `just drawing-fixtures`): every fixture part in four named views, each as a
+//! `.dvp` buffer and a `.json` twin read by the TS decoder. These tests prove
+//! every checked-in buffer decodes, every decoded value equals the twin's,
+//! every named refusal fires, and no prefix length can panic the decoder.
+//!
+//! A hand-built wire (`TestProjection`) covers the cases no fixture has: a
+//! polyline segment (curve 3), and one malformed value per refusal.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::decode::decode;
 use super::decode::DecodeError;
+use super::types::{Curve2d, EdgeGeom, FaceRow, Projection, SurfaceFacts};
 
 const PARTS: &[&str] = &[
     "box",
@@ -23,6 +27,10 @@ const PARTS: &[&str] = &[
     "fillet-block",
     "inch-plate",
     "two-bodies",
+    "spline-block",
+    "revolve-cone",
+    "revolve-sphere",
+    "revolve-torus",
 ];
 const VIEWS: &[&str] = &["front", "top", "right", "iso"];
 
@@ -57,6 +65,502 @@ fn json_len(twin: &Value, key: &str) -> usize {
         .len()
 }
 
+// ─── The JSON twin, mirrored ───
+// The twin is the TS decoder's reading of the same bytes, written in the wire's
+// snake_case names. These structs mirror it exactly, so equality here is a
+// field-by-field proof that both decoders agree, not just that sizes match.
+
+#[derive(Debug, Deserialize)]
+struct Twin {
+    version: u8,
+    unit_to_mm: f64,
+    frame: TwinFrame,
+    strings: Vec<String>,
+    bodies: Vec<TwinBody>,
+    edges: Vec<TwinEdge>,
+    vertices: Vec<TwinVertex>,
+    faces: Vec<TwinFace>,
+    segments: Vec<TwinSegment>,
+    hlr_ms: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinFrame {
+    origin: [f64; 3],
+    dir: [f64; 3],
+    x_dir: [f64; 3],
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinBody {
+    id: String,
+    instance_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinEdge {
+    body: u32,
+    query: String,
+    geom: TwinGeom,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind")]
+enum TwinGeom {
+    #[serde(rename = "line")]
+    Line { start: [f64; 3], end: [f64; 3] },
+    #[serde(rename = "circle")]
+    Circle {
+        center: [f64; 3],
+        radius: f64,
+        axis: [f64; 3],
+        x_axis: [f64; 3],
+        angle_start: f64,
+        angle_end: f64,
+    },
+    #[serde(rename = "arc")]
+    Arc {
+        center: [f64; 3],
+        radius: f64,
+        axis: [f64; 3],
+        x_axis: [f64; 3],
+        angle_start: f64,
+        angle_end: f64,
+    },
+    #[serde(rename = "ellipse")]
+    Ellipse {
+        center: [f64; 3],
+        a: f64,
+        b: f64,
+        axis: [f64; 3],
+        x_axis: [f64; 3],
+        angle_start: f64,
+        angle_end: f64,
+    },
+    #[serde(rename = "spline")]
+    Spline { points: Vec<[f64; 3]> },
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinVertex {
+    body: u32,
+    query: String,
+    point: [f64; 3],
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinFace {
+    body: u32,
+    query: String,
+    surface: String,
+    centroid: [f64; 3],
+    normal: Option<[f64; 3]>,
+    frame: Option<TwinSurfaceFrame>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinSurfaceFrame {
+    axis: [f64; 3],
+    origin: [f64; 3],
+    radius: Option<f64>,
+    semi_angle: Option<f64>,
+    minor_radius: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinSegment {
+    class: u8,
+    source_kind: u8,
+    source: u32,
+    curve: u8,
+    params: Vec<f64>,
+}
+
+fn expected_geom(geom: &TwinGeom) -> EdgeGeom {
+    match geom {
+        TwinGeom::Line { start, end } => EdgeGeom::Line {
+            start: *start,
+            end: *end,
+        },
+        TwinGeom::Circle {
+            center,
+            radius,
+            axis,
+            x_axis,
+            angle_start,
+            angle_end,
+        }
+        | TwinGeom::Arc {
+            center,
+            radius,
+            axis,
+            x_axis,
+            angle_start,
+            angle_end,
+        } => EdgeGeom::Circle {
+            center: *center,
+            radius: *radius,
+            axis: *axis,
+            x_axis: *x_axis,
+            angle_start: *angle_start,
+            angle_end: *angle_end,
+        },
+        TwinGeom::Ellipse {
+            center,
+            a,
+            b,
+            axis,
+            x_axis,
+            angle_start,
+            angle_end,
+        } => EdgeGeom::Ellipse {
+            center: *center,
+            a: *a,
+            b: *b,
+            axis: *axis,
+            x_axis: *x_axis,
+            angle_start: *angle_start,
+            angle_end: *angle_end,
+        },
+        TwinGeom::Spline { points } => EdgeGeom::Spline {
+            points: points.clone(),
+        },
+    }
+}
+
+fn expected_facts(face: &TwinFace) -> SurfaceFacts {
+    let frame = face.frame.as_ref();
+    match face.surface.as_str() {
+        "cylinderface" => SurfaceFacts::Cylinder {
+            origin: frame.expect("cylinder frame").origin,
+            axis: frame.expect("cylinder frame").axis,
+            radius: frame
+                .expect("cylinder frame")
+                .radius
+                .expect("cylinder radius"),
+        },
+        "coneface" => SurfaceFacts::Cone {
+            origin: frame.expect("cone frame").origin,
+            axis: frame.expect("cone frame").axis,
+            radius: frame.expect("cone frame").radius.expect("cone radius"),
+            semi_angle: frame
+                .expect("cone frame")
+                .semi_angle
+                .expect("cone semi_angle"),
+        },
+        "sphereface" => SurfaceFacts::Sphere {
+            origin: frame.expect("sphere frame").origin,
+            axis: frame.expect("sphere frame").axis,
+            radius: frame.expect("sphere frame").radius.expect("sphere radius"),
+        },
+        "torusface" => SurfaceFacts::Torus {
+            origin: frame.expect("torus frame").origin,
+            axis: frame.expect("torus frame").axis,
+            radius: frame.expect("torus frame").radius.expect("torus radius"),
+            minor_radius: frame
+                .expect("torus frame")
+                .minor_radius
+                .expect("torus minor_radius"),
+        },
+        "flatface" => SurfaceFacts::Flat {
+            centroid: face.centroid,
+            normal: face.normal.expect("plane normal"),
+        },
+        "face" => SurfaceFacts::Freeform {
+            centroid: face.centroid,
+            normal: face.normal.expect("freeform normal"),
+        },
+        other => panic!("twin has unknown surface {other}"),
+    }
+}
+
+/// The wire parameters a decoded curve came from, for a byte-for-byte compare
+/// against the twin's raw `params`.
+fn curve_params(curve: &Curve2d) -> Vec<f64> {
+    match curve {
+        Curve2d::Line { p0, p1 } => vec![p0[0], p0[1], p1[0], p1[1]],
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            vec![center[0], center[1], *radius, *angle_start, *angle_end]
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            vec![center[0], center[1], *a, *b, *rotation, *t0, *t1]
+        }
+        Curve2d::Polyline { points } => {
+            let mut out = vec![points.len() as f64];
+            for point in points {
+                out.push(point[0]);
+                out.push(point[1]);
+            }
+            out
+        }
+    }
+}
+
+fn curve_kind(curve: &Curve2d) -> u8 {
+    match curve {
+        Curve2d::Line { .. } => 0,
+        Curve2d::Arc { .. } => 1,
+        Curve2d::Ellipse { .. } => 2,
+        Curve2d::Polyline { .. } => 3,
+    }
+}
+
+fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
+    assert_eq!(decoded.version, twin.version, "{stem}: version");
+    assert_eq!(decoded.unit_to_mm, twin.unit_to_mm, "{stem}: unit_to_mm");
+    assert_eq!(
+        decoded.frame.origin, twin.frame.origin,
+        "{stem}: frame origin"
+    );
+    assert_eq!(decoded.frame.dir, twin.frame.dir, "{stem}: frame dir");
+    assert_eq!(decoded.frame.x_dir, twin.frame.x_dir, "{stem}: frame x_dir");
+    assert_eq!(decoded.strings, twin.strings, "{stem}: string table");
+    assert_eq!(decoded.hlr_ms, twin.hlr_ms, "{stem}: hlr_ms");
+
+    assert_eq!(decoded.bodies.len(), twin.bodies.len(), "{stem}: bodies");
+    for (row, (got, want)) in decoded.bodies.iter().zip(&twin.bodies).enumerate() {
+        assert_eq!(
+            Some(want.id.as_str()),
+            decoded.strings.get(got.id as usize).map(String::as_str),
+            "{stem}: body {row} id"
+        );
+        let instance = got
+            .instance_path
+            .and_then(|index| decoded.strings.get(index as usize).map(String::as_str));
+        assert_eq!(
+            want.instance_path.as_deref(),
+            instance,
+            "{stem}: body {row} instance path"
+        );
+    }
+
+    assert_eq!(decoded.edges.len(), twin.edges.len(), "{stem}: edges");
+    for (row, (got, want)) in decoded.edges.iter().zip(&twin.edges).enumerate() {
+        assert_eq!(got.body, want.body, "{stem}: edge {row} body");
+        assert_eq!(
+            Some(want.query.as_str()),
+            decoded.strings.get(got.query as usize).map(String::as_str),
+            "{stem}: edge {row} query"
+        );
+        assert_eq!(
+            got.geom,
+            expected_geom(&want.geom),
+            "{stem}: edge {row} geometry"
+        );
+    }
+
+    assert_eq!(
+        decoded.vertices.len(),
+        twin.vertices.len(),
+        "{stem}: vertices"
+    );
+    for (row, (got, want)) in decoded.vertices.iter().zip(&twin.vertices).enumerate() {
+        assert_eq!(got.body, want.body, "{stem}: vertex {row} body");
+        assert_eq!(
+            Some(want.query.as_str()),
+            decoded.strings.get(got.query as usize).map(String::as_str),
+            "{stem}: vertex {row} query"
+        );
+        assert_eq!(got.point, want.point, "{stem}: vertex {row} point");
+    }
+
+    assert_eq!(decoded.faces.len(), twin.faces.len(), "{stem}: faces");
+    for (row, (got, want)) in decoded.faces.iter().zip(&twin.faces).enumerate() {
+        assert_eq!(got.body, want.body, "{stem}: face {row} body");
+        assert_eq!(
+            Some(want.query.as_str()),
+            decoded.strings.get(got.query as usize).map(String::as_str),
+            "{stem}: face {row} query"
+        );
+        assert_eq!(got.facts, expected_facts(want), "{stem}: face {row} facts");
+    }
+
+    assert_eq!(
+        decoded.segments.len(),
+        twin.segments.len(),
+        "{stem}: segments"
+    );
+    for (row, (got, want)) in decoded.segments.iter().zip(&twin.segments).enumerate() {
+        assert_eq!(got.class, want.class, "{stem}: segment {row} class");
+        assert_eq!(
+            got.source_kind, want.source_kind,
+            "{stem}: segment {row} source kind"
+        );
+        assert_eq!(got.source, want.source, "{stem}: segment {row} source");
+        assert_eq!(
+            curve_kind(&got.curve),
+            want.curve,
+            "{stem}: segment {row} curve kind"
+        );
+        assert_eq!(
+            curve_params(&got.curve),
+            want.params,
+            "{stem}: segment {row} params"
+        );
+    }
+}
+
+// ─── A hand-built wire ───
+// The default is a valid one-edge, one-segment projection; every refusal test
+// mutates exactly one value, so the named error can only come from that value.
+
+#[derive(Clone)]
+struct TestEdge {
+    body: u32,
+    query: u32,
+    kind: u8,
+    params: Vec<f64>,
+}
+
+impl Default for TestEdge {
+    fn default() -> Self {
+        TestEdge {
+            body: 0,
+            query: 0,
+            kind: 0,
+            params: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TestFace {
+    body: u32,
+    query: u32,
+    surface: u8,
+    params: Vec<f64>,
+}
+
+#[derive(Clone)]
+struct TestSegment {
+    class: u8,
+    source_kind: u8,
+    source: u32,
+    curve: u8,
+    params: Vec<f64>,
+}
+
+impl Default for TestSegment {
+    fn default() -> Self {
+        TestSegment {
+            class: 3,
+            source_kind: 0,
+            source: 0,
+            curve: 0,
+            params: vec![0.0, 0.0, 1.0, 0.0],
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TestProjection {
+    unit_to_mm: f64,
+    strings: Vec<Vec<u8>>,
+    bodies: Vec<(u32, u32)>,
+    edges: Vec<TestEdge>,
+    vertices: Vec<(u32, u32, [f64; 3])>,
+    faces: Vec<TestFace>,
+    segments: Vec<TestSegment>,
+}
+
+impl Default for TestProjection {
+    fn default() -> Self {
+        TestProjection {
+            unit_to_mm: 1.0,
+            strings: vec![b"q".to_vec()],
+            bodies: vec![(0, u32::MAX)],
+            edges: vec![TestEdge::default()],
+            vertices: Vec::new(),
+            faces: Vec::new(),
+            segments: vec![TestSegment::default()],
+        }
+    }
+}
+
+impl TestProjection {
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"DVP1");
+        out.push(super::types::DVP_VERSION);
+        out.extend_from_slice(&[0, 0, 0]);
+        out.extend_from_slice(&self.unit_to_mm.to_le_bytes());
+        let frame: [f64; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0];
+        for value in frame {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&(self.strings.len() as u32).to_le_bytes());
+        for string in &self.strings {
+            out.extend_from_slice(&(string.len() as u32).to_le_bytes());
+            out.extend_from_slice(string);
+        }
+        out.extend_from_slice(&(self.bodies.len() as u32).to_le_bytes());
+        for (id, instance) in &self.bodies {
+            out.extend_from_slice(&id.to_le_bytes());
+            out.extend_from_slice(&instance.to_le_bytes());
+        }
+        out.extend_from_slice(&(self.edges.len() as u32).to_le_bytes());
+        for edge in &self.edges {
+            out.extend_from_slice(&edge.body.to_le_bytes());
+            out.extend_from_slice(&edge.query.to_le_bytes());
+            out.push(edge.kind);
+            for value in &edge.params {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&(self.vertices.len() as u32).to_le_bytes());
+        for (body, query, point) in &self.vertices {
+            out.extend_from_slice(&body.to_le_bytes());
+            out.extend_from_slice(&query.to_le_bytes());
+            for value in point {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&(self.faces.len() as u32).to_le_bytes());
+        for face in &self.faces {
+            out.extend_from_slice(&face.body.to_le_bytes());
+            out.extend_from_slice(&face.query.to_le_bytes());
+            out.push(face.surface);
+            for value in &face.params {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&(self.segments.len() as u32).to_le_bytes());
+        for segment in &self.segments {
+            out.push(segment.class);
+            out.push(segment.source_kind);
+            out.extend_from_slice(&segment.source.to_le_bytes());
+            out.push(segment.curve);
+            out.extend_from_slice(&(segment.params.len() as u32).to_le_bytes());
+            for value in &segment.params {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&0.0f64.to_le_bytes());
+        out
+    }
+}
+
+fn expect_error(wire: &TestProjection, matches: impl Fn(&DecodeError) -> bool, what: &str) {
+    match decode(&wire.encode()) {
+        Err(error) if matches(&error) => {}
+        other => panic!("{what}: expected its named refusal, got {other:?}"),
+    }
+}
+
+// ─── Fixtures ───
+
 #[test]
 fn every_part_and_view_fixture_exists() {
     let stems = fixture_stems();
@@ -78,51 +582,82 @@ fn every_fixture_decodes() {
         let projection =
             decode(&fixture_bytes(&stem)).unwrap_or_else(|e| panic!("{stem}.dvp refused: {e}"));
         assert!(!projection.bodies.is_empty(), "{stem}: no body rows");
-        assert!(!projection.edges.is_empty(), "{stem}: no edge rows");
+        // A sphere has no non-hidden edge at all: its seam is display-only, so
+        // the edge table may be empty while the faces and silhouettes are not.
+        assert!(!projection.faces.is_empty(), "{stem}: no face rows");
         assert!(!projection.segments.is_empty(), "{stem}: no segments");
     }
 }
 
 #[test]
-fn counts_equal_the_json_twin() {
+fn every_value_equals_the_json_twin() {
     for stem in fixture_stems() {
-        let projection = decode(&fixture_bytes(&stem)).expect("fixture decodes");
+        let decoded = decode(&fixture_bytes(&stem)).expect("fixture decodes");
         let raw = fs::read_to_string(fixture_dir().join(format!("{stem}.json"))).expect("twin");
-        let twin: Value = serde_json::from_str(&raw).expect("twin JSON");
+        let twin: Twin = serde_json::from_str(&raw).expect("twin JSON");
+        assert_matches_twin(&stem, &decoded, &twin);
+
+        // Row counts are a separate, cheaper contract even when a value compare
+        // above already walked the same arrays.
+        let value: Value = serde_json::from_str(&raw).expect("twin JSON value");
         assert_eq!(
-            projection.strings.len(),
-            json_len(&twin, "strings"),
+            decoded.strings.len(),
+            json_len(&value, "strings"),
             "{stem}: strings"
         );
         assert_eq!(
-            projection.bodies.len(),
-            json_len(&twin, "bodies"),
+            decoded.bodies.len(),
+            json_len(&value, "bodies"),
             "{stem}: bodies"
         );
         assert_eq!(
-            projection.edges.len(),
-            json_len(&twin, "edges"),
+            decoded.edges.len(),
+            json_len(&value, "edges"),
             "{stem}: edges"
         );
         assert_eq!(
-            projection.vertices.len(),
-            json_len(&twin, "vertices"),
+            decoded.vertices.len(),
+            json_len(&value, "vertices"),
             "{stem}: vertices"
         );
         assert_eq!(
-            projection.faces.len(),
-            json_len(&twin, "faces"),
+            decoded.faces.len(),
+            json_len(&value, "faces"),
             "{stem}: faces"
         );
         assert_eq!(
-            projection.segments.len(),
-            json_len(&twin, "segments"),
+            decoded.segments.len(),
+            json_len(&value, "segments"),
             "{stem}: segments"
         );
-        let unit = twin["unit_to_mm"].as_f64().expect("unit_to_mm");
-        assert_eq!(projection.unit_to_mm, unit, "{stem}: unit_to_mm");
     }
 }
+
+#[test]
+fn fixtures_cover_the_curves_and_surfaces() {
+    let mut curves = std::collections::BTreeSet::new();
+    let mut surfaces = std::collections::BTreeSet::new();
+    for stem in fixture_stems() {
+        let projection = decode(&fixture_bytes(&stem)).expect("fixture decodes");
+        for segment in &projection.segments {
+            curves.insert(curve_kind(&segment.curve));
+        }
+        for face in &projection.faces {
+            surfaces.insert(surface_code(face));
+        }
+    }
+    // 3 = polyline (the spline fixture), 1 = arc/circle, 2 = ellipse.
+    assert!(curves.contains(&3), "no fixture carries a polyline segment");
+    // 1 cylinder, 2 cone, 3 sphere, 4 torus.
+    for code in [1, 2, 3, 4] {
+        assert!(
+            surfaces.contains(&code),
+            "no fixture carries surface {code}"
+        );
+    }
+}
+
+// ─── Decoder refusals ───
 
 #[test]
 fn unknown_version_refuses_by_name() {
@@ -156,13 +691,279 @@ fn truncated_buffers_refuse_by_name() {
 }
 
 #[test]
+fn bad_unit_refuses_by_name() {
+    for unit in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let wire = TestProjection {
+            unit_to_mm: unit,
+            ..Default::default()
+        };
+        expect_error(&wire, |e| *e == DecodeError::BadUnit, "BadUnit");
+    }
+}
+
+#[test]
+fn bad_utf8_refuses_by_name() {
+    let wire = TestProjection {
+        strings: vec![vec![0xff]],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::BadUtf8 { .. }),
+        "BadUtf8",
+    );
+}
+
+#[test]
+fn bad_edge_kind_refuses_by_name() {
+    let wire = TestProjection {
+        edges: vec![TestEdge {
+            kind: 9,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(&wire, |e| *e == DecodeError::BadEdgeKind(9), "BadEdgeKind");
+}
+
+#[test]
+fn bad_surface_code_refuses_by_name() {
+    let mut wire = TestProjection::default();
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 9,
+        params: Vec::new(),
+    });
+    expect_error(
+        &wire,
+        |e| *e == DecodeError::BadSurfaceCode(9),
+        "BadSurfaceCode",
+    );
+}
+
+#[test]
+fn bad_segment_class_refuses_by_name() {
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            class: 0x20,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| *e == DecodeError::BadSegmentClass(0x20),
+        "BadSegmentClass",
+    );
+}
+
+#[test]
+fn bad_curve_kind_refuses_by_name() {
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            curve: 9,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| *e == DecodeError::BadCurveKind(9),
+        "BadCurveKind",
+    );
+}
+
+#[test]
+fn bad_source_kind_refuses_by_name() {
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            source_kind: 2,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| *e == DecodeError::BadSourceKind(2),
+        "BadSourceKind",
+    );
+}
+
+#[test]
+fn bad_body_ref_refuses_by_name() {
+    let wire = TestProjection {
+        edges: vec![TestEdge {
+            body: 5,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::BadBodyRef { row: 0, body: 5 }),
+        "BadBodyRef",
+    );
+}
+
+#[test]
+fn bad_string_ref_refuses_by_name() {
+    let wire = TestProjection {
+        edges: vec![TestEdge {
+            query: 5,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::BadStringRef { row: 0, index: 5 }),
+        "BadStringRef",
+    );
+}
+
+#[test]
+fn bad_row_ref_refuses_by_name() {
+    let wire = TestProjection {
+        segments: vec![TestSegment {
+            source: 5,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::BadRowRef { row: 0, index: 5 }),
+        "BadRowRef",
+    );
+}
+
+#[test]
+fn trailing_bytes_refuse_by_name() {
+    let mut bytes = TestProjection::default().encode();
+    bytes.push(0);
+    match decode(&bytes) {
+        Err(DecodeError::Trailing { bytes: 1 }) => {}
+        other => panic!("expected Trailing {{ bytes: 1 }}, got {other:?}"),
+    }
+}
+
+// ─── Curve 3 (polyline) ───
+
+fn polyline_wire(params: Vec<f64>) -> TestProjection {
+    TestProjection {
+        segments: vec![TestSegment {
+            curve: 3,
+            params,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn polyline_decodes_n_points_in_2n_plus_1_slots() {
+    let projection =
+        decode(&polyline_wire(vec![2.0, 0.0, 0.0, 1.0, 0.0]).encode()).expect("valid polyline");
+    match &projection.segments[0].curve {
+        Curve2d::Polyline { points } => assert_eq!(points, &vec![[0.0, 0.0], [1.0, 0.0]]),
+        other => panic!("expected a polyline, got {other:?}"),
+    }
+}
+
+#[test]
+fn polyline_short_block_refuses() {
+    expect_error(
+        &polyline_wire(vec![2.0, 0.0, 0.0]),
+        |e| {
+            matches!(
+                e,
+                DecodeError::BadCurveLength {
+                    segment: 0,
+                    curve: 3,
+                    params: 3
+                }
+            )
+        },
+        "short polyline",
+    );
+}
+
+#[test]
+fn polyline_huge_count_refuses_without_panicking() {
+    expect_error(
+        &polyline_wire(vec![1e300, 0.0, 0.0]),
+        |e| {
+            matches!(
+                e,
+                DecodeError::BadCurveLength {
+                    segment: 0,
+                    curve: 3,
+                    ..
+                }
+            )
+        },
+        "huge polyline count",
+    );
+}
+
+#[test]
+fn polyline_non_integer_count_refuses() {
+    expect_error(
+        &polyline_wire(vec![1.5, 0.0, 0.0, 0.0]),
+        |e| {
+            matches!(
+                e,
+                DecodeError::BadCurveLength {
+                    segment: 0,
+                    curve: 3,
+                    ..
+                }
+            )
+        },
+        "non-integer polyline count",
+    );
+}
+
+#[test]
+fn polyline_overflowing_count_refuses() {
+    expect_error(
+        &polyline_wire(vec![1e18, 0.0, 0.0]),
+        |e| {
+            matches!(
+                e,
+                DecodeError::BadCurveLength {
+                    segment: 0,
+                    curve: 3,
+                    ..
+                }
+            )
+        },
+        "overflowing polyline count",
+    );
+}
+
+#[test]
 fn no_prefix_length_panics() {
     for stem in fixture_stems() {
         let bytes = fixture_bytes(&stem);
         for len in 0..bytes.len() {
-            // The assertion is the absence of a panic; the result is either a
-            // named refusal or (for a hypothetical complete prefix) a decode.
             let _ = decode(&bytes[..len]);
         }
+    }
+    let wire = polyline_wire(vec![2.0, 0.0, 0.0, 1.0, 0.0]).encode();
+    for len in 0..wire.len() {
+        let _ = decode(&wire[..len]);
+    }
+}
+
+fn surface_code(face: &FaceRow) -> u8 {
+    match &face.facts {
+        SurfaceFacts::Flat { .. } => 0,
+        SurfaceFacts::Cylinder { .. } => 1,
+        SurfaceFacts::Cone { .. } => 2,
+        SurfaceFacts::Sphere { .. } => 3,
+        SurfaceFacts::Torus { .. } => 4,
+        SurfaceFacts::Freeform { .. } => 5,
     }
 }

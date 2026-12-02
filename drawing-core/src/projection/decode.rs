@@ -238,11 +238,19 @@ fn read_curve(r: &mut Reader<'_>, segment: usize, kind: u8) -> Result<Curve2d, D
             })
         }
         3 => {
-            // (n, x0, y0, ..., xn, yn): `n` points in `n + 1` slots.
-            if params.is_empty() || params[0] < 0.0 || params.len() != params[0] as usize + 1 {
+            // (n, x0, y0, ..., x(n-1), y(n-1)): one count plus two coordinates
+            // per point, so the block is `2n + 1` slots. The count arrives as an
+            // f64 and must be a finite non-negative integer before it is cast;
+            // checked arithmetic keeps a huge count an ordinary refusal.
+            let count = params.first().copied().unwrap_or(f64::NAN);
+            if !count.is_finite() || count < 0.0 || count.fract() != 0.0 {
                 return Err(bad);
             }
-            let n = params[0] as usize;
+            let n = count as usize;
+            let expected = n.checked_mul(2).and_then(|v| v.checked_add(1));
+            if expected != Some(params.len()) {
+                return Err(bad);
+            }
             let mut points = Vec::with_capacity(n);
             for i in 0..n {
                 points.push([params[1 + i * 2], params[2 + i * 2]]);

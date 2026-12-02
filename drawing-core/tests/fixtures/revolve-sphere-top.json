@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "unit_to_mm": 1,
+  "frame": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "dir": [
+      0,
+      -1,
+      0
+    ],
+    "x_dir": [
+      1,
+      0,
+      0
+    ]
+  },
+  "strings": [
+    "body_rv1",
+    "?15,4,9,8,7;@u|u_cf4c8a664e3e934d@rv1@body_rv1@skp/arc@cls_xp:sphereface"
+  ],
+  "bodies": [
+    {
+      "id": "body_rv1",
+      "instance_path": null
+    }
+  ],
+  "edges": [],
+  "vertices": [],
+  "faces": [
+    {
+      "body": 0,
+      "query": "?15,4,9,8,7;@u|u_cf4c8a664e3e934d@rv1@body_rv1@skp/arc@cls_xp:sphereface",
+      "surface": "sphereface",
+      "centroid": [
+        0,
+        0,
+        0
+      ],
+      "normal": null,
+      "frame": {
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "origin": [
+          -1.524469119431999e-16,
+          2.3092638912203256e-14,
+          0
+        ],
+        "radius": 4.999999999988941
+      }
+    }
+  ],
+  "segments": [
+    {
+      "class": 17,
+      "source_kind": 1,
+      "source": 0,
+      "curve": 1,
+      "params": [
+        -1.524469119431999e-16,
+        0,
+        4.999999999988941,
+        3.141592653589793,
+        9.42477796076938
+      ]
+    }
+  ],
+  "hlr_ms": 0
+}

@@ -13,7 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { DisposeScope, withTransientScope } from '../disposeScope'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { SharedHarness } from '../sharedHarness'
-import { projectShapes, segmentLength, type HlrRaw } from '../hlr'
+import { projectShapes, type HlrRaw } from '../hlr'
 import { sourceTableForBody } from '../../drawing/sourceTables'
 import type { OccModule, OccShape } from '../occTypes'
 import type { PartResult } from '../../../types/cad'
@@ -21,6 +21,60 @@ import { HLR_VISIBLE } from '../../drawing/types'
 import { FRAMES, installProjectionKernel, oc, plateWithHole, solveBytes } from '../../drawing/__tests__/projectTestUtils'
 
 const V = HLR_VISIBLE
+
+/** The 2D parameter block one segment reads, by curve kind. */
+function segmentParams(raw: HlrRaw, index: number): Float64Array {
+  const start = raw.segParamStart[index]
+  const end = raw.segParamStart[index + 1]
+  if (start === undefined || end === undefined || end < start || end > raw.params.length) {
+    throw new Error(`HLR: segment ${index} has a malformed parameter range`)
+  }
+  return raw.params.subarray(start, end)
+}
+
+/** The projected length of one segment, for the reference-parity assertion. */
+function segmentLength(raw: HlrRaw, index: number): number {
+  const p = segmentParams(raw, index)
+  switch (raw.segCurve[index]) {
+    case 0:
+      // line (x0, y0, x1, y1)
+      return Math.hypot(p[2] - p[0], p[3] - p[1])
+    case 1:
+      // circle arc (cx, cy, r, a0, a1)
+      return Math.abs(p[4] - p[3]) * p[2]
+    case 2: {
+      // ellipse arc (cx, cy, a, b, rot, t0, t1), sampled.
+      const [cx, cy, a, b, rot, t0, t1] = p
+      const n = 64
+      let length = 0
+      let prev: [number, number] | null = null
+      for (let k = 0; k <= n; k++) {
+        const t = t0 + ((t1 - t0) * k) / n
+        const x = a * Math.cos(t)
+        const y = b * Math.sin(t)
+        const at: [number, number] = [cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot)]
+        if (prev !== null) length += Math.hypot(at[0] - prev[0], at[1] - prev[1])
+        prev = at
+      }
+      return length
+    }
+    case 3: {
+      // polyline (n, x0, y0, ...)
+      const n = Math.floor(p[0])
+      let length = 0
+      for (let k = 1; k < n; k++) {
+        const x0 = p[1 + (k - 1) * 2]
+        const y0 = p[2 + (k - 1) * 2]
+        const x1 = p[1 + k * 2]
+        const y1 = p[2 + k * 2]
+        length += Math.hypot(x1 - x0, y1 - y0)
+      }
+      return length
+    }
+    default:
+      throw new Error(`HLR: segment ${index} has unknown curve kind ${raw.segCurve[index]}`)
+  }
+}
 
 /** One raw projection on a scope that dies with the call (the arrays are copies). */
 function rawProject(shapes: OccShape[], frame: typeof FRAMES.front, opts: Parameters<typeof projectShapes>[4]): HlrRaw {

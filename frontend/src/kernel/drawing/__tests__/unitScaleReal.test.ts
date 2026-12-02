@@ -39,7 +39,23 @@ describe.skipIf(!oc || !solveBytes)('unit scale at the projection boundary (real
     }
     expect(maxAbs).toBeGreaterThan(0)
     expect(maxAbs).toBeLessThan(10)
-    expect(dvp.frame.origin).toEqual([0, 0, 0])
+    // The frame is the model frame (inch units), not a scaled one.
+    expect(dvp.frame).toEqual({ origin: [0, 0, 0], dir: [0, 0, -1], x_dir: [1, 0, 0] })
+
+    // Segment 2D params are model units too. Coordinates stay within the 4 x 3
+    // inch face; angles (arc/ellipse params) are the only large values.
+    for (const segment of dvp.segments) {
+      const values = segment.curve === 0
+        ? segment.params
+        : segment.curve === 1 || segment.curve === 2
+          ? segment.params.slice(0, 3)
+          : segment.params.slice(1).filter((_, index) => index % 2 === 0)
+      for (const value of values) expect(Math.abs(value), `segment ${segment.curve} param ${value}`).toBeLessThan(10)
+    }
+    const xs = dvp.segments
+      .filter((segment) => segment.curve === 0)
+      .flatMap((segment) => [segment.params[0], segment.params[2]])
+    expect(Math.max(...xs) - Math.min(...xs), 'the 4 inch width is not scaled').toBeCloseTo(4, 9)
   })
 
   it('a millimetre part carries 1', async () => {

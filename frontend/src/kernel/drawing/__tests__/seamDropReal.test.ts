@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { DisposeScope } from '../../occ/disposeScope'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { SharedHarness } from '../../occ/sharedHarness'
-import { projectShapes, segmentParams } from '../../occ/hlr'
+import { projectShapes } from '../../occ/hlr'
 import type { OccShape } from '../../occ/occTypes'
 import type { PartResult } from '../../../types/cad'
 import { HLR_SEWN } from '../types'
@@ -78,7 +78,6 @@ describe.skipIf(!oc || !solveBytes)('display-only seam drop (real OCC)', () => {
         const edge = table.edgeByCanon[raw.segSource[i]]
         const query = edge >= 0 ? table.edgeQueries[edge] : undefined
         if (query !== undefined && hidden.has(query)) seamPieces++
-        segmentParams(raw, i)  // a malformed piece still refuses here
       }
       expect(seamPieces, 'the raw projection carries the seam').toBeGreaterThan(0)
     } finally {

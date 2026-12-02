@@ -16,11 +16,12 @@
  * is the Worker's crash path. A fallback is never silent, and needs no DVP flag:
  * the note rides beside the cached projection.
  *
- * Measured 2026-12-02 on the 30 corpus documents that build a solid (215 faces),
- * front/top/right/iso: exact median 0.78 / 0.79 / 0.90 / 0.38 ms, p95 8.3 /
- * 2.4 / 3.8 / 1.8; poly median 0.17 / 0.15 / 0.15 / 0.16 ms, p95 1.2 / 1.0 /
- * 1.2 / 1.4. Exact refused one document (circular_array_3copies, all four
- * views: "edge 24 of shape 1 maps to no input edge or face"); poly drew it.
+ * Measured on occt-8.0.1-r5 (2026-12-02) on the 30 corpus documents that build
+ * a solid (215 faces), front/top/right/iso: exact median 0.79 / 0.77 / 0.90 /
+ * 0.39 ms, p95 7.96 / 2.93 / 3.88 / 1.69; poly median 0.17 / 0.15 / 0.15 /
+ * 0.17 ms, p95 1.17 / 0.94 / 1.14 / 1.25. Exact refused one document
+ * (circular_array_3copies, all four views: "edge 24 of shape 1 maps to no input
+ * edge or face"); poly drew it.
  */
 
 import { extractOccErrorMessage, isKernelTrap } from '../errors'
@@ -39,6 +40,7 @@ import { encodeDvp, type DvpBody, type DvpEdge, type DvpFace, type DvpProjection
 import {
   HLR_OUTLINE,
   HLR_SEWN,
+  HLR_VISIBLE,
   type ProjectionNote,
   type ProjectViewsResult,
   type ViewFrame,
@@ -54,9 +56,43 @@ function finalRepoSnapshot(state: BuildState): Record<string, unknown> {
   return {}
 }
 
-interface RawFrame {
-  raw: HlrRaw
-  approx: boolean
+/** One silhouette-class piece the R7 seam drop considered. */
+export interface SilhouettePiece {
+  cls: number
+  dropped: boolean
+}
+
+/**
+ * The seam-silhouette finding: OCCT reports a silhouette that a periodic face's
+ * seam falls on as the seam edge (sewn class, edge source), so R7 drops it. If
+ * no VISIBLE outline or sewn piece survives AND the view has no other visible
+ * geometry, the view lost its whole picture without saying so. A hidden kept
+ * piece cannot vouch for the silhouette; a dropped hidden piece is not a lost
+ * visible silhouette; visible sharp edges (a cap circle seen face on) mean the
+ * view was never empty.
+ */
+export function seamSilhouetteNote(
+  frame: number,
+  pieces: readonly SilhouettePiece[],
+  otherVisible: number,
+): ProjectionNote | null {
+  let droppedVisible = 0
+  let keptVisible = 0
+  for (const piece of pieces) {
+    if ((piece.cls & (HLR_SEWN | HLR_OUTLINE)) === 0) continue
+    const visible = (piece.cls & HLR_VISIBLE) !== 0
+    if (piece.dropped) {
+      if (visible) droppedVisible++
+    } else if (visible) {
+      keptVisible++
+    }
+  }
+  if (droppedVisible === 0 || keptVisible > 0 || otherVisible > 0) return null
+  return {
+    frame,
+    code: 'seam-silhouette',
+    message: `view ${frame}: the only silhouette is a display-only seam; pick another view frame or name the source face's seam`,
+  }
 }
 
 /** Run one frame, falling back to poly only on an ordinary error. */
@@ -66,13 +102,13 @@ function runFrame(
   frame: ViewFrame,
   notes: ProjectionNote[],
   index: number,
-): RawFrame {
+): HlrRaw {
   const opts = { hidden: true, smooth: true, sewn: true, outline: true }
   if (frame.algo === 'poly') {
-    return { raw: projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' }), approx: false }
+    return projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' })
   }
   try {
-    return { raw: projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'exact' }), approx: false }
+    return projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'exact' })
   } catch (e) {
     // A trap poisons the module; only an ordinary HLR refusal may fall back.
     if (isKernelTrap(e)) throw e
@@ -82,7 +118,7 @@ function runFrame(
       code: 'hidden-approximated',
       message: `view ${index}: exact hidden-line removal failed (${message}); the view is polygonal`,
     })
-    return { raw: projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' }), approx: true }
+    return projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' })
   }
 }
 
@@ -108,18 +144,18 @@ function projectFrame(
   unitScale: number,
   notes: ProjectionNote[],
 ): { projections: Uint8Array[]; ms: number } {
-  const raws: RawFrame[] = []
+  const raws: HlrRaw[] = []
   let ms = 0
   frames.forEach((frame, index) => {
-    const { raw, approx } = runFrame(built, solids, frame, notes, index)
-    raws.push({ raw, approx })
+    const raw = runFrame(built, solids, frame, notes, index)
+    raws.push(raw)
     ms += raw.ms
   })
 
   // Which faces own an outline in any view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
   const outlineFaces = tables.map(() => new Set<number>())
-  for (const { raw } of raws) {
+  for (const raw of raws) {
     for (let i = 0; i < raw.segClass.length; i++) {
       if (raw.segSourceKind[i] !== 1) continue
       const table = tables[raw.segShape[i]]
@@ -182,25 +218,25 @@ function projectFrame(
     faceRowByBodyFace.push(faceRows)
   })
 
-  const projections = raws.map(({ raw }, frameIndex) => {
+  const projections = raws.map((raw, frameIndex) => {
     const segments: DvpSegment[] = []
-    let droppedSilhouette = 0
-    let keptSilhouette = 0
+    const silhouette: SilhouettePiece[] = []
+    let otherVisible = 0
     for (let i = 0; i < raw.segClass.length; i++) {
       const table = tables[raw.segShape[i]]
       if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
       const cls = raw.segClass[i]
       const srcKind = raw.segSourceKind[i]
       const source = raw.segSource[i]
+      const isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
       let row: number
       if (srcKind === 0) {
         const edge = table.edgeByCanon[source]
         if (edge === undefined || edge < 0) continue  // a degenerated edge is counted, never emitted
         if (table.hiddenEdges.has(edge)) {
           // R7: a periodic face's seam is display-only in the viewport, and the
-          // view must drop it by the same rule. Count a silhouette-class drop:
-          // if that was the body's only outline, the view would read empty.
-          if ((cls & (HLR_SEWN | HLR_OUTLINE)) !== 0) droppedSilhouette++
+          // view must drop it by the same rule.
+          if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
           continue
         }
         row = edgeRowByBodyEdge[table.bodyIndex][edge]
@@ -215,7 +251,8 @@ function projectFrame(
       } else {
         throw new Error(`HLR: segment ${i} has unknown source kind ${srcKind}`)
       }
-      if ((cls & (HLR_SEWN | HLR_OUTLINE)) !== 0) keptSilhouette++
+      if (isSilhouetteClass) silhouette.push({ cls, dropped: false })
+      else if ((cls & HLR_VISIBLE) !== 0) otherVisible++
       const start = raw.segParamStart[i]
       const end = raw.segParamStart[i + 1]
       segments.push({
@@ -226,17 +263,8 @@ function projectFrame(
         params: Array.from(raw.params.subarray(start, end)),
       })
     }
-    // A seam that lands on a silhouette is reported by OCCT as that silhouette,
-    // carrying the seam edge's source; R7 then drops it. If no silhouette piece
-    // survives, the view lost its outline without saying so: name it rather
-    // than draw a picture that is quietly wrong.
-    if (droppedSilhouette > 0 && keptSilhouette === 0) {
-      notes.push({
-        frame: frameIndex,
-        code: 'seam-silhouette',
-        message: `view ${frameIndex}: the only silhouette is a display-only seam; pick another view frame or name the source face's seam`,
-      })
-    }
+    const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
+    if (seamNote !== null) notes.push(seamNote)
 
     const projection: DvpProjection = {
       unitToMm: unitScale,
@@ -248,11 +276,49 @@ function projectFrame(
       segments,
       hlrMs: raw.ms,
     }
-    void raws[frameIndex].approx
     return encodeDvp(projection)
   })
 
   return { projections, ms }
+}
+
+function dot(a: readonly number[], b: readonly number[]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+function length(a: readonly number[]): number {
+  return Math.hypot(a[0], a[1], a[2])
+}
+
+/**
+ * Refuse a frame the helper cannot project meaningfully, before any build runs.
+ * The helper forms `gp_Ax2(origin, toViewer, xDir)`: a non-unit direction or a
+ * tilted x axis would silently rotate or scale the view, and a non-finite value
+ * would surface as an OCC exception much later.
+ */
+export function validateProjectionRequest(frames: readonly ViewFrame[], unitScale: number): void {
+  if (!Number.isFinite(unitScale) || unitScale <= 0) {
+    throw new Error(`projection: unitScale must be a positive finite number (got ${unitScale})`)
+  }
+  frames.forEach((frame, index) => {
+    for (const [name, vector] of [['origin', frame.origin], ['dir', frame.dir], ['x_dir', frame.x_dir]] as const) {
+      if (!vector.every(Number.isFinite)) {
+        throw new Error(`projection: frame ${index} ${name} is not a finite vector`)
+      }
+    }
+    const dirLength = length(frame.dir)
+    if (Math.abs(dirLength - 1) > 1e-9) {
+      throw new Error(`projection: frame ${index} dir is not unit length (${dirLength})`)
+    }
+    const xLength = length(frame.x_dir)
+    if (Math.abs(xLength - 1) > 1e-9) {
+      throw new Error(`projection: frame ${index} x_dir is not unit length (${xLength})`)
+    }
+    const tilt = dot(frame.dir, frame.x_dir)
+    if (Math.abs(tilt) > 1e-9) {
+      throw new Error(`projection: frame ${index} x_dir is not perpendicular to dir (dot ${tilt})`)
+    }
+  })
 }
 
 /**
@@ -267,6 +333,7 @@ export async function projectViews(
   anchors: readonly string[],
   unitScale: number,
 ): Promise<ProjectViewsResult | null> {
+  validateProjectionRequest(frames, unitScale)
   return runEphemeralBuild(spec, files, (built) => {
     const bodyResult = built.response.bodies as Record<string, BodySourcePayload | undefined>
     const tables: BodySourceTable[] = []

@@ -105,6 +105,69 @@ export function extrude(sketch: string, id: string, distance: number, operation 
   }
 }
 
+export function revolve(sketch: string, axis: string, id: string): Record<string, unknown> {
+  return {
+    id, kind: 'revolve',
+    revolve: { sketch: `$${sketch}`, angle: 360, axis: `@${axis}/ax`, operation: 'new' },
+  }
+}
+
+/** A construction line on the Y axis, the revolve's required pick. */
+export function axisSketch(id: string): Record<string, unknown> {
+  return {
+    id, kind: 'sketch', label: 'Axis', plane: '@builtin_plane_front',
+    entities: [{ id: 'ax', kind: 'line', construction: true }],
+    initial: { ax: [0, -10, 0, 10] },
+    constraints: [{ id: 'fix', kind: 'fixed', target: { entity: 'ax' } }],
+  }
+}
+
+/** A closed triangle profile, its own coordinates pinned for the revolve. */
+export function triangleProfile(id: string): Record<string, unknown> {
+  return {
+    id, kind: 'sketch', label: 'Triangle', plane: '@builtin_plane_front',
+    entities: [
+      { id: 'ab', kind: 'line' }, { id: 'bc', kind: 'line' }, { id: 'ca', kind: 'line' },
+    ],
+    initial: { ab: [1, 0, 3, 0], bc: [3, 0, 1, 4], ca: [1, 4, 1, 0] },
+    constraints: [
+      { id: 'f1', kind: 'fixed', target: { entity: 'ab' } },
+      { id: 'f2', kind: 'fixed', target: { entity: 'bc' } },
+      { id: 'f3', kind: 'fixed', target: { entity: 'ca' } },
+    ],
+  }
+}
+
+/** A half-circle bounded by its diameter, revolved into a sphere. */
+export function halfCircleProfile(id: string, radius = 5): Record<string, unknown> {
+  return {
+    id, kind: 'sketch', label: 'Half circle', plane: '@builtin_plane_front',
+    entities: [{ id: 'arc', kind: 'arc' }, { id: 'chord', kind: 'line' }],
+    initial: {
+      arc: [0, 0, radius, 90, 270],
+      chord: [0, -radius, 0, radius],
+    },
+    constraints: [
+      { id: 'd1', kind: 'diameter', target: { entity: 'arc' }, value: radius * 2 },
+      { id: 'c1', kind: 'coincident', a: { entity: 'arc', point: 'start' }, b: { entity: 'chord', point: 'start' } },
+      { id: 'c2', kind: 'coincident', a: { entity: 'arc', point: 'end' }, b: { entity: 'chord', point: 'end' } },
+    ],
+  }
+}
+
+/** A closed spline plus its chord, extruded so the body carries spline edges. */
+export function splineProfile(id: string): Record<string, unknown> {
+  return {
+    id, kind: 'sketch', label: 'Spline', plane: '@builtin_plane_front',
+    entities: [{ id: 'spline', kind: 'spline' }, { id: 'chord', kind: 'line' }],
+    initial: {
+      spline: [0, 0, 2, 6, 8, 6, 10, 0],
+      chord: [10, 0, 0, 0],
+    },
+    constraints: [],
+  }
+}
+
 /** The plate with a through hole every anchor test starts from. */
 export function plateWithHole(distance = 10): Record<string, unknown> {
   return {
@@ -179,6 +242,28 @@ export async function fixtureSpecs(): Promise<Record<string, { spec: Record<stri
           extrude('sk1', 'ex1', 10),
           rectSketch('sk2', 10, 10, '@builtin_plane_top', { offsetX: 20 }),
           extrude('sk2', 'ex2', 10),
+        ],
+      },
+      unitToMm: 1,
+    },
+    'spline-block': {
+      spec: { features: [splineProfile('sk1'), extrude('sk1', 'ex1', 5)] },
+      unitToMm: 1,
+    },
+    'revolve-cone': {
+      spec: { features: [triangleProfile('skp'), axisSketch('skax'), revolve('skp', 'skax', 'rv1')] },
+      unitToMm: 1,
+    },
+    'revolve-sphere': {
+      spec: { features: [halfCircleProfile('skp'), axisSketch('skax'), revolve('skp', 'skax', 'rv1')] },
+      unitToMm: 1,
+    },
+    'revolve-torus': {
+      spec: {
+        features: [
+          circleSketch('skp', 5, 0, 4, '@builtin_plane_front'),
+          axisSketch('skax'),
+          revolve('skp', 'skax', 'rv1'),
         ],
       },
       unitToMm: 1,

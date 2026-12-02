@@ -116,11 +116,9 @@ function edgeParams(geom: EdgeData): number[] {
       return [...geom.center, geom.radius, ...geom.axis, ...geom.x_axis, geom.angle_start, geom.angle_end]
     case 'ellipse':
       return [...geom.center, geom.a, geom.b, ...geom.axis, ...geom.x_axis, geom.angle_start, geom.angle_end]
-    case 'spline': {
-      const out = [geom.points.length]
-      for (const p of geom.points) out.push(p[0], p[1], p[2])
-      return out
-    }
+    case 'spline':
+      // The count is a u32 before the points; `write` handles that prefix.
+      return geom.points.flat()
   }
 }
 
@@ -219,6 +217,7 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     w.u32(edge.body)
     w.u32(intern(edge.query))
     w.u8(edgeKindCode(edge.geom))
+    if (edge.geom.kind === 'spline') w.u32(edge.geom.points.length)
     for (const v of edgeParams(edge.geom)) w.f64(v)
   }
 

@@ -59,18 +59,11 @@ export interface ProjectViewsResult {
 }
 
 // ─── HLR segment classes (the helper's `segClass` byte) ───
-// A segment may be several of these; a sharp edge has SHARP set and none of the
-// display classes, and VISIBLE is clear exactly for a hidden line.
+// A segment may be several of these; a sharp edge has none of the display
+// classes, and VISIBLE is clear exactly for a hidden line.
 export const HLR_VISIBLE = 1
-export const HLR_SHARP = 2
-export const HLR_SMOOTH = 4
 export const HLR_SEWN = 8
 export const HLR_OUTLINE = 16
-
-/** A page is hidden when the helper cleared the visible bit. */
-export function isHiddenSegment(cls: number): boolean {
-  return (cls & HLR_VISIBLE) === 0
-}
 
 // ─── DVP1 ───
 

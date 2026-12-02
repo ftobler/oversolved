@@ -74,8 +74,13 @@ describe.skipIf(!oc || !solveBytes)('DVP1 golden fixtures (real OCC)', () => {
       expect(result!.notes, `${name}: fixtures must not hide a view finding`).toEqual([])
 
       for (let frame = 0; frame < projections.length; frame++) {
-        const decoded = normalise(decodeDvp(projections[frame]))
         const view = VIEW_NAMES[frame]
+        let decoded: DvpProjection
+        try {
+          decoded = normalise(decodeDvp(projections[frame]))
+        } catch (e) {
+          throw new Error(`${name}-${view}: ${e instanceof Error ? e.message : String(e)}`)
+        }
         const dvpPath = `${FIXTURE_DIR}${name}-${view}.dvp`
         const jsonPath = `${FIXTURE_DIR}${name}-${view}.json`
         const dvpBytes = encodeDvp(decoded)

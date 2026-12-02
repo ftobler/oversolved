@@ -74,6 +74,33 @@ describe('projection lane', () => {
     await flush()
   })
 
+  it('a resolve-only job shares the lane and supersedes a queued full projection', async () => {
+    // Pinned today's behaviour: both are `projectViews`, so the newer one drops
+    // the queued full job. The step-6 host must not queue a resolve-only job
+    // behind a full projection (documented in solverClient.projectViewsViaWorker).
+    const actor = new WorkerActor()
+    const gate = deferred()
+    actor.submit({ lane: 'projection', run: () => gate.promise })
+    await flush()
+
+    const fullSuperseded = vi.fn()
+    const runOrder: string[] = []
+    actor.submit({
+      lane: 'projection',
+      run: async () => { runOrder.push('full') },
+      onSuperseded: fullSuperseded,
+    })
+    actor.submit({
+      lane: 'projection',
+      run: async () => { runOrder.push('resolve-only') },
+      onSuperseded: vi.fn(),
+    })
+    expect(fullSuperseded).toHaveBeenCalledTimes(1)
+    gate.resolve()
+    await flush()
+    expect(runOrder).toEqual(['resolve-only'])
+  })
+
   it('a newer projection replaces the queued one, and a solve does not', async () => {
     const actor = new WorkerActor()
     const gate = deferred()

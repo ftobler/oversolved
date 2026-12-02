@@ -137,7 +137,9 @@ export interface ProjectViewsRequest {
   id: number
   kind: 'projectViews'
   spec: Record<string, unknown>
-  // The source's content-hash closure, folded into `generation` by the host.
+  // The source generation the host stamps this reply with: its content-hash
+  // closure plus `PROJECTION_BUILD_FINGERPRINT`. The host folds the fingerprint
+  // in when the projection cache lands (step 6).
   generation: string
   frames: import('../drawing/types').ViewFrame[]
   anchors: string[]

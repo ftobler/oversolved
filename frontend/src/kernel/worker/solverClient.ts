@@ -429,8 +429,12 @@ export interface ProjectViewsReply {
 /**
  * Ask the OCC Worker to build a part once and project it into drawing views.
  * The job rides its own Worker lane, so it neither supersedes nor is superseded
- * by a solve. `frames: []` is a resolve-only job. Resolves `null` only when no
- * Worker can be created; a refusal rejects with the Worker's sentence.
+ * by a solve. `frames: []` is a resolve-only job, and it shares that lane: a
+ * resolve-only job submitted while a full projection is still queued supersedes
+ * it. The step-6 host must therefore not queue a resolve-only job behind a
+ * queued full projection; send the resolution with the projection, or wait for
+ * it to settle. Resolves `null` only when no Worker can be created; a refusal
+ * rejects with the Worker's sentence.
  */
 export function projectViewsViaWorker(
   spec: Record<string, unknown>,

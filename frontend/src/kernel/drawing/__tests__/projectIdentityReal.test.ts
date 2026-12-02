@@ -89,6 +89,28 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
     expect(hole).toBeDefined()
     hole!.suppressed = true
 
+    // Re-project the suppressed build: it must lose exactly the hole's pieces.
+    const suppressedProjection = await projectViews(suppressed, undefined, [FRAMES.front], [], 1)
+    expect(suppressedProjection).not.toBeNull()
+    const afterSuppression = decodeDvp(suppressedProjection!.projections[0])
+    const queryOf = (projection: DvpProjection, segment: DvpProjection['segments'][number]): string =>
+      segment.sourceKind === 0 ? projection.edges[segment.source].query : projection.faces[segment.source].query
+    const signature = (projection: DvpProjection, segment: DvpProjection['segments'][number]): string =>
+      `${queryOf(projection, segment)}|${segment.curve}|${JSON.stringify(segment.params)}`
+
+    const beforeNonRim = before.segments
+      .filter((segment) => !(segment.sourceKind === 0 && isRim(before.edges[segment.source])))
+      .map((segment) => signature(before, segment))
+      .sort()
+    const afterSignatures = afterSuppression.segments
+      .map((segment) => signature(afterSuppression, segment))
+      .sort()
+    expect(afterSignatures, 'suppression removes every non-hole piece unchanged').toEqual(beforeNonRim)
+    for (const segment of afterSuppression.segments) {
+      if (segment.sourceKind !== 0) continue
+      expect(rimQueries, 'no surviving segment names the hole rim').not.toContain(afterSuppression.edges[segment.source].query)
+    }
+
     const allQueries = [...beforeRows.keys()]
     const resolveOnly = await projectViews(suppressed, undefined, [], allQueries, 1)
     expect(resolveOnly).not.toBeNull()
