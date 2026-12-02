@@ -1,0 +1,454 @@
+//! The SVG writer: one render model, export and interactive modes.
+//!
+//! Sheet coordinates are y-up millimetres. The writer flips once per group with
+//! `matrix(1 0 0 -1 0 H)` and un-flips each text element locally, so glyphs stay
+//! upright while every stroke keeps its sheet coordinate. Export mode is a plain
+//! drawing; interactive mode adds the opaque `data-pick` id and a style class so
+//! the canvas can hover and select without a re-render.
+
+use crate::style::{StyleDef, StyleTable};
+use crate::text;
+use crate::{Primitive, P2};
+use std::f64::consts::{PI, TAU};
+
+/// Which of the two documents the writer produces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Export,
+    Interactive,
+}
+
+/// One render group: the unit the canvas replaces when its revision moves.
+#[derive(Clone, Copy, Debug)]
+pub struct Group<'a> {
+    pub key: &'a str,
+    pub primitives: &'a [Primitive],
+}
+
+/// A complete standalone SVG for one sheet, with a white page and every group.
+pub fn write_svg(
+    sheet_mm: [f64; 2],
+    groups: &[Group<'_>],
+    styles: &StyleTable,
+    mode: Mode,
+) -> String {
+    let [width, height] = sheet_mm;
+    let mut out = String::new();
+    out.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">\n",
+        number(width),
+        number(height),
+        number(width),
+        number(height)
+    ));
+    out.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        number(width),
+        number(height)
+    ));
+    for group in groups {
+        out.push_str(&write_group(
+            group.key,
+            height,
+            group.primitives,
+            styles,
+            mode,
+        ));
+        out.push('\n');
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
+/// One group's body, already flipped into the page. Interactive mode wraps it in
+/// `<g data-group="key">`; export mode returns the primitives alone.
+pub fn write_group(
+    key: &str,
+    sheet_height_mm: f64,
+    primitives: &[Primitive],
+    styles: &StyleTable,
+    mode: Mode,
+) -> String {
+    let mut body = String::new();
+    body.push_str(&format!(
+        "<g transform=\"matrix(1 0 0 -1 0 {})\">\n",
+        number(sheet_height_mm)
+    ));
+    for primitive in primitives {
+        write_primitive(&mut body, primitive, styles, mode);
+    }
+    body.push_str("</g>");
+    match mode {
+        Mode::Interactive => format!("<g data-group=\"{}\">\n{}\n</g>", escape(key), body),
+        Mode::Export => body,
+    }
+}
+
+fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable, mode: Mode) {
+    let style = primitive.style();
+    let def = styles.resolve(style.id, &style.layer);
+    match primitive {
+        Primitive::Line { a, b, .. } => {
+            out.push_str("<line");
+            point_attrs(out, "x1", "y1", *a);
+            point_attrs(out, "x2", "y2", *b);
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::Arc {
+            centre,
+            radius,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            if !radius.is_finite() || *radius <= 0.0 {
+                return;
+            }
+            // DVP arcs always run counter-clockwise; a negative difference is a
+            // wrap through 0, not a reversal.
+            let sweep = positive_sweep(*start_angle, *end_angle);
+            let start = polar(*centre, *radius, *start_angle);
+            let end = if sweep >= TAU - 1e-12 {
+                start
+            } else {
+                polar(*centre, *radius, *start_angle + sweep)
+            };
+            out.push_str("<path d=\"");
+            out.push_str(&format!(
+                "M {} {} A {} {} 0 {} 1 {} {}",
+                number(start[0]),
+                number(start[1]),
+                number(*radius),
+                number(*radius),
+                if sweep > PI { 1 } else { 0 },
+                number(end[0]),
+                number(end[1])
+            ));
+            out.push('"');
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::Circle { centre, radius, .. } => {
+            out.push_str("<circle");
+            point_attrs(out, "cx", "cy", *centre);
+            out.push_str(&format!(" r=\"{}\"", number(*radius)));
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::EllipseArc {
+            centre,
+            a,
+            b,
+            rotation,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            if !a.is_finite() || !b.is_finite() || *a <= 0.0 || *b <= 0.0 {
+                return;
+            }
+            let sweep = positive_sweep(*start_angle, *end_angle);
+            let start = ellipse_point(*centre, *a, *b, *rotation, *start_angle);
+            let end = if sweep >= TAU - 1e-12 {
+                start
+            } else {
+                ellipse_point(*centre, *a, *b, *rotation, *start_angle + sweep)
+            };
+            out.push_str("<path d=\"");
+            out.push_str(&format!(
+                "M {} {} A {} {} {} {} 1 {} {}",
+                number(start[0]),
+                number(start[1]),
+                number(*a),
+                number(*b),
+                number(rotation.to_degrees()),
+                if sweep > PI { 1 } else { 0 },
+                number(end[0]),
+                number(end[1])
+            ));
+            out.push('"');
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::LwPolyline { points, closed, .. } => {
+            if points.is_empty() {
+                return;
+            }
+            out.push_str(if *closed {
+                "<polygon points=\""
+            } else {
+                "<polyline points=\""
+            });
+            for (index, point) in points.iter().enumerate() {
+                if index > 0 {
+                    out.push(' ');
+                }
+                out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
+            }
+            out.push('"');
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::Spline { poles, .. } => {
+            // No drawing view emits a Spline: the sheet flat's sampled contour
+            // goes to DXF. The SVG fallback is the control polygon, which keeps
+            // a hand-built test visible instead of silently dropping it.
+            if poles.is_empty() {
+                return;
+            }
+            out.push_str("<polyline points=\"");
+            for (index, point) in poles.iter().enumerate() {
+                if index > 0 {
+                    out.push(' ');
+                }
+                out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
+            }
+            out.push('"');
+            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            out.push_str("/>\n");
+        }
+        Primitive::Text {
+            at,
+            height,
+            text: content,
+            ..
+        } => {
+            // Sheet space is y-up and the group is flipped, so each line is
+            // un-flipped locally and then placed on its baseline.
+            for (line, body) in content.split('\n').enumerate() {
+                let baseline = at[1] - line as f64 * height * 1.3;
+                out.push_str(&format!(
+                    "<text x=\"0\" y=\"0\" transform=\"translate({} {}) scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"{}\"",
+                    number(at[0]),
+                    number(baseline),
+                    number(text::font_size(*height))
+                ));
+                pick_attrs(out, style.pick.as_deref(), &style.layer, mode);
+                out.push_str(" fill=\"#000000\">");
+                out.push_str(&escape(body));
+                out.push_str("</text>\n");
+            }
+        }
+    }
+}
+
+fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode) {
+    out.push_str(&format!(
+        " fill=\"{}\" stroke=\"#000000\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"",
+        def.fill.as_deref().unwrap_or("none"),
+        number(def.width_mm)
+    ));
+    if let Some(dash) = &def.dash {
+        out.push_str(" stroke-dasharray=\"");
+        for (index, value) in dash.iter().enumerate() {
+            if index > 0 {
+                out.push(' ');
+            }
+            out.push_str(&number(*value));
+        }
+        out.push('"');
+    }
+    pick_attrs(out, pick, &def.layer, mode);
+}
+
+fn pick_attrs(out: &mut String, pick: Option<&str>, layer: &str, mode: Mode) {
+    if mode != Mode::Interactive {
+        return;
+    }
+    out.push_str(&format!(" class=\"{}\"", class_of(layer)));
+    if let Some(pick) = pick {
+        out.push_str(&format!(" data-pick=\"{}\"", escape(pick)));
+    }
+}
+
+fn class_of(layer: &str) -> String {
+    let mut class = String::with_capacity(layer.len());
+    for character in layer.chars() {
+        if character.is_ascii_alphanumeric() {
+            class.push(character.to_ascii_lowercase());
+        } else if !class.ends_with('-') {
+            class.push('-');
+        }
+    }
+    class.trim_matches('-').to_string()
+}
+
+fn point_attrs(out: &mut String, x_name: &str, y_name: &str, point: P2) {
+    out.push_str(&format!(
+        " {}=\"{}\" {}=\"{}\"",
+        x_name,
+        number(point[0]),
+        y_name,
+        number(point[1])
+    ));
+}
+
+/// A sweep in `(0, 2*pi]`, so an arc whose end precedes its start still draws
+/// counter-clockwise through the wrap and a full circle draws once.
+fn positive_sweep(start: f64, end: f64) -> f64 {
+    let sweep = (end - start).rem_euclid(TAU);
+    if sweep <= 1e-12 {
+        TAU
+    } else {
+        sweep
+    }
+}
+
+fn polar(centre: P2, radius: f64, angle: f64) -> P2 {
+    [
+        centre[0] + radius * angle.cos(),
+        centre[1] + radius * angle.sin(),
+    ]
+}
+
+fn ellipse_point(centre: P2, a: f64, b: f64, rotation: f64, angle: f64) -> P2 {
+    let (sin_r, cos_r) = rotation.sin_cos();
+    let (sin_t, cos_t) = angle.sin_cos();
+    let ax = a * cos_t;
+    let by = b * sin_t;
+    [
+        centre[0] + ax * cos_r - by * sin_r,
+        centre[1] + ax * sin_r + by * cos_r,
+    ]
+}
+
+/// Rust's shortest round-trip number rounded to a nanometre, with negative zero
+/// collapsed. Sheet values come from decimal paper arithmetic (12.7 mm margins),
+/// so the round keeps `233.64999999999998` out of a golden. A non-finite value
+/// would make an SVG the browser refuses, so it writes 0.
+fn number(value: f64) -> String {
+    if value == 0.0 || !value.is_finite() {
+        return "0".to_string();
+    }
+    let rounded = (value * 1e6).round() / 1e6;
+    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    format!("{rounded}")
+}
+
+/// XML-escape text content and attribute values. Both quotes are escaped so one
+/// function serves either context.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Style, Unit};
+
+    fn styles() -> StyleTable {
+        StyleTable::new([
+            StyleDef::new(1, 0.5, "VISIBLE"),
+            StyleDef::new(2, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
+        ])
+    }
+
+    fn line(pick: Option<&str>) -> Primitive {
+        Primitive::Line {
+            a: [0.0, 0.0],
+            b: [10.0, 5.0],
+            style: Style::new(1, "VISIBLE").with_pick(pick.map(str::to_string)),
+        }
+    }
+
+    #[test]
+    fn export_mode_writes_millimetres_and_the_y_flip() {
+        let svg = write_svg(
+            [420.0, 297.0],
+            &[Group {
+                key: "view:v1",
+                primitives: &[line(None)],
+            }],
+            &styles(),
+            Mode::Export,
+        );
+        assert!(svg.starts_with(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"420mm\" height=\"297mm\" viewBox=\"0 0 420 297\">"
+        ));
+        assert!(svg.contains("<g transform=\"matrix(1 0 0 -1 0 297)\">"));
+        assert!(svg.contains("<line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"5\""));
+        assert!(!svg.contains("data-pick"));
+        assert!(!svg.contains("data-group"));
+    }
+
+    #[test]
+    fn interactive_mode_adds_the_group_and_the_pick() {
+        let group = write_group(
+            "view:v1",
+            297.0,
+            &[line(Some("e:v1:q"))],
+            &styles(),
+            Mode::Interactive,
+        );
+        assert!(group.starts_with("<g data-group=\"view:v1\">"));
+        assert!(group.contains("class=\"visible\""));
+        assert!(group.contains("data-pick=\"e:v1:q\""));
+    }
+
+    #[test]
+    fn a_hidden_style_carries_its_dash_array() {
+        let hidden = Primitive::Line {
+            a: [0.0, 0.0],
+            b: [1.0, 0.0],
+            style: Style::new(2, "HIDDEN"),
+        };
+        let group = write_group("view:v1", 10.0, &[hidden], &styles(), Mode::Export);
+        assert!(group.contains("stroke-width=\"0.25\""));
+        assert!(group.contains("stroke-dasharray=\"3 0.75\""));
+    }
+
+    #[test]
+    fn text_is_xml_escaped_and_unflipped_locally() {
+        let note = Primitive::Text {
+            at: [5.0, 5.0],
+            height: 3.5,
+            text: "<script>&\"'".to_string(),
+            style: Style::new(1, "TEXT"),
+        };
+        let group = write_group("annotations:v1", 10.0, &[note], &styles(), Mode::Export);
+        assert!(group.contains("&lt;script&gt;&amp;&quot;&apos;"));
+        assert!(!group.contains("<script>"));
+        assert!(group.contains("transform=\"translate(5 5) scale(1 -1)\""));
+        assert!(group.contains(&format!("font-size=\"{}\"", number(text::font_size(3.5)))));
+    }
+
+    #[test]
+    fn a_full_circle_arc_draws_once() {
+        let arc = Primitive::Arc {
+            centre: [1.0, 2.0],
+            radius: 3.0,
+            start_angle: 0.0,
+            end_angle: TAU,
+            ccw: true,
+            style: Style::new(1, "VISIBLE"),
+        };
+        let group = write_group("view:v1", 10.0, &[arc], &styles(), Mode::Export);
+        assert_eq!(group.matches("A ").count(), 1, "one arc, not two halves");
+        assert!(
+            group.contains("M 4 2 A 3 3 0 1 1 4 2"),
+            "the full circle starts and ends at the same point"
+        );
+    }
+
+    #[test]
+    fn the_drawing_unit_does_not_scale_svg_coordinates() {
+        // Sheet coordinates reach the writer already in millimetres; `Unit`
+        // belongs to the DXF header, not to this writer.
+        let drawing = crate::Drawing::new(Unit::Inch, vec![line(None)]);
+        assert_eq!(drawing.unit, Unit::Inch);
+        let svg = write_svg([10.0, 10.0], &[], &styles(), Mode::Export);
+        assert!(svg.contains("viewBox=\"0 0 10 10\""));
+    }
+}

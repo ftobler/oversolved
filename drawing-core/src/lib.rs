@@ -13,8 +13,15 @@
 
 pub mod context;
 pub mod doc;
+pub mod frames;
+pub mod layout;
 pub mod mutations;
+mod precedence;
 pub mod projection;
+pub mod render;
+pub mod resolutions;
+pub mod sheet;
+pub mod style;
 
 #[cfg(test)]
 mod testing;

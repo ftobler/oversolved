@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<g transform="matrix(1 0 0 -1 0 297)">
+<path d="M 220.606602 145.958759 A 5 2.886751 60 0 1 219.571068 148.247644" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 219.571068 148.247644 A 5 2.886751 60 0 1 214.571068 139.58739" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 214.571068 139.58739 A 5 2.886751 60 0 1 220.606602 145.958759" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 206.464466 154.123724 A 5 2.886751 60 0 1 205.428932 156.41261" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 205.428932 156.41261 A 5 2.886751 60 0 1 200.428932 147.752356" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 200.428932 147.752356 A 5 2.886751 60 0 1 206.464466 154.123724" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="200.428932" y1="147.752356" x2="214.571068" y2="139.58739" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="205.428932" y1="156.41261" x2="219.571068" y2="148.247644" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+</svg>

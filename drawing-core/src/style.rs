@@ -1,0 +1,202 @@
+//! Line classes, the ISO and ANSI stroke tables, and the DXF layer names.
+//!
+//! A projection segment carries HLR class bits; this module turns them into the
+//! style id the writers resolve. The table is the planning source: the same ids
+//! reach SVG, PDF and DXF, so the DXF layer list is this table's layer names in
+//! order.
+
+use export_2d::style::{StyleDef, StyleTable};
+
+use crate::doc::features::{Standard, TangentEdges};
+
+pub const VISIBLE: u32 = 0;
+pub const HIDDEN: u32 = 1;
+pub const THIN: u32 = 2;
+pub const CENTER: u32 = 3;
+pub const DIM: u32 = 4;
+pub const TEXT: u32 = 5;
+pub const HATCH: u32 = 6;
+pub const FRAME: u32 = 7;
+pub const TITLE: u32 = 8;
+
+/// The drawing-layer names, in table order. The sheet metal flat export names
+/// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
+pub const LAYERS: [&str; 9] = [
+    "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
+];
+
+/// The two view options that change a segment's line class: hidden lines on or
+/// off, and what to do with tangent (smooth, Rg1) edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineOptions {
+    pub hidden_lines: bool,
+    pub tangent_edges: TangentEdges,
+}
+
+impl Default for LineOptions {
+    fn default() -> Self {
+        Self {
+            hidden_lines: true,
+            tangent_edges: TangentEdges::Hidden,
+        }
+    }
+}
+
+/// The style a segment class resolves to, or `None` when the class is dropped.
+///
+/// Class bits: 1 visible, 2 sharp, 4 smooth (Rg1), 8 sewn (RgN), 16 outline.
+/// A smooth edge's treatment is the view's tangent-edge option, since a tangent
+/// is not a silhouette. A hidden sharp, sewn or outline piece is a hidden line
+/// when hidden lines are on; a hidden smooth edge is always dropped.
+pub fn segment_style(class: u8, options: LineOptions) -> Option<u32> {
+    let visible = class & 0x01 != 0;
+    if class & 0x04 != 0 {
+        if !visible {
+            return None;
+        }
+        return match options.tangent_edges {
+            TangentEdges::Hidden => None,
+            TangentEdges::Thin => Some(THIN),
+            TangentEdges::Visible => Some(VISIBLE),
+        };
+    }
+    if visible {
+        return Some(VISIBLE);
+    }
+    let hidden_kind = class & (0x02 | 0x08 | 0x10) != 0;
+    if hidden_kind && options.hidden_lines {
+        Some(HIDDEN)
+    } else {
+        None
+    }
+}
+
+/// The line table for a standard.
+pub fn table(standard: Standard) -> StyleTable {
+    match standard {
+        Standard::Iso => iso_table(),
+        Standard::Ansi => ansi_table(),
+    }
+}
+
+/// ISO 128-2 group 0.5: visible 0.5, hidden 0.25 dashed 3/0.75, tangent,
+/// centre, dimension and hatch 0.25. The frame is the ISO 5457 0.7 border; the
+/// title block rules are 0.35.
+fn iso_table() -> StyleTable {
+    StyleTable::new([
+        StyleDef::new(VISIBLE, 0.5, "VISIBLE"),
+        StyleDef::new(HIDDEN, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
+        StyleDef::new(THIN, 0.25, "THIN"),
+        StyleDef::new(CENTER, 0.25, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
+        StyleDef::new(DIM, 0.25, "DIM"),
+        StyleDef::new(TEXT, 0.25, "TEXT"),
+        StyleDef::new(HATCH, 0.25, "HATCH"),
+        StyleDef::new(FRAME, 0.7, "FRAME"),
+        StyleDef::new(TITLE, 0.35, "TITLE"),
+    ])
+}
+
+/// The ANSI pair is 0.6 / 0.3. A dashed 3/1 hidden line and a 19/3/3/3 centre
+/// line are the common ASME Y14.2 patterns.
+fn ansi_table() -> StyleTable {
+    StyleTable::new([
+        StyleDef::new(VISIBLE, 0.6, "VISIBLE"),
+        StyleDef::new(HIDDEN, 0.3, "HIDDEN").with_dash([3.0, 1.0]),
+        StyleDef::new(THIN, 0.3, "THIN"),
+        StyleDef::new(CENTER, 0.3, "CENTER").with_dash([19.0, 3.0, 3.0, 3.0]),
+        StyleDef::new(DIM, 0.3, "DIM"),
+        StyleDef::new(TEXT, 0.3, "TEXT"),
+        StyleDef::new(HATCH, 0.3, "HATCH"),
+        StyleDef::new(FRAME, 0.6, "FRAME"),
+        StyleDef::new(TITLE, 0.3, "TITLE"),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(hidden_lines: bool, tangent_edges: TangentEdges) -> LineOptions {
+        LineOptions {
+            hidden_lines,
+            tangent_edges,
+        }
+    }
+
+    #[test]
+    fn every_class_and_option_combination_maps_as_tabled() {
+        let show = options(true, TangentEdges::Hidden);
+        let hide = options(false, TangentEdges::Hidden);
+        let thin = options(true, TangentEdges::Thin);
+        let tangent = options(true, TangentEdges::Visible);
+        let cases = [
+            (0, show, None),
+            (1, show, Some(VISIBLE)),
+            (2, show, Some(HIDDEN)),
+            (3, show, Some(VISIBLE)),
+            (4, show, None),
+            (4, tangent, None),
+            (5, tangent, Some(VISIBLE)),
+            (5, thin, Some(THIN)),
+            (6, show, None),
+            (8, show, Some(HIDDEN)),
+            (9, show, Some(VISIBLE)),
+            (10, show, Some(HIDDEN)),
+            (11, show, Some(VISIBLE)),
+            (16, show, Some(HIDDEN)),
+            (17, show, Some(VISIBLE)),
+            (2, hide, None),
+            (10, hide, None),
+            (16, hide, None),
+            (18, hide, None),
+        ];
+        for (class, option, expected) in cases {
+            assert_eq!(
+                segment_style(class, option),
+                expected,
+                "class {class:#x} under {option:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn iso_and_ansi_use_their_own_weight_pairs() {
+        let iso = table(Standard::Iso);
+        assert_eq!(iso.get(VISIBLE).expect("visible").width_mm, 0.5);
+        assert_eq!(iso.get(HIDDEN).expect("hidden").width_mm, 0.25);
+        assert_eq!(iso.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 0.75]));
+        let ansi = table(Standard::Ansi);
+        assert_eq!(ansi.get(VISIBLE).expect("visible").width_mm, 0.6);
+        assert_eq!(ansi.get(HIDDEN).expect("hidden").width_mm, 0.3);
+        assert_eq!(ansi.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 1.0]));
+    }
+
+    #[test]
+    fn the_table_is_the_dxf_layer_list() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = table(standard);
+            let names = table.layers();
+            assert_eq!(names, LAYERS, "{standard:?}");
+            for (index, name) in LAYERS.iter().enumerate() {
+                assert_eq!(table.get(index as u32).expect(name).layer, *name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_tangent_options_level_is_what_changes_a_smooth_edge() {
+        assert_eq!(
+            segment_style(5, options(true, TangentEdges::Hidden)),
+            None,
+            "a hidden tangent edge is dropped"
+        );
+        assert_eq!(
+            segment_style(5, options(true, TangentEdges::Thin)),
+            Some(THIN)
+        );
+        assert_eq!(
+            segment_style(5, options(true, TangentEdges::Visible)),
+            Some(VISIBLE)
+        );
+    }
+}

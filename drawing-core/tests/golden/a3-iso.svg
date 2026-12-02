@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<g transform="matrix(1 0 0 -1 0 297)">
+<polygon points="20,10 410,10 410,287 20,287" fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="10" y1="148.5" x2="20" y2="148.5" fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="410" y1="148.5" x2="420" y2="148.5" fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="210" y1="0" x2="210" y2="10" fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="210" y1="287" x2="210" y2="297" fill="none" stroke="#000000" stroke-width="0.7" stroke-linecap="butt" stroke-linejoin="miter"/>
+<polygon points="230,42 380,42 380,60 230,60" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(231.5 44) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">TITLE</text>
+<text x="0" y="0" transform="translate(231.5 54) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A&amp;B Bracket</text>
+<polygon points="230,32 300,32 300,42 230,42" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(231.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">DRAWING No.</text>
+<text x="0" y="0" transform="translate(231.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">DWG-001</text>
+<polygon points="300,32 325,32 325,42 300,42" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(301.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">REV</text>
+<text x="0" y="0" transform="translate(301.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">A</text>
+<polygon points="325,32 410,32 410,42 325,42" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(326.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">MATERIAL</text>
+<text x="0" y="0" transform="translate(326.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Steel</text>
+<polygon points="230,21 260,21 260,32 230,32" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(231.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">SCALE</text>
+<text x="0" y="0" transform="translate(231.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">1:1</text>
+<polygon points="260,21 290,21 290,32 260,32" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(261.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">SHEET</text>
+<text x="0" y="0" transform="translate(261.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">1 OF 1</text>
+<polygon points="290,21 335,21 335,32 290,32" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(291.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">DATE</text>
+<text x="0" y="0" transform="translate(291.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">2026-12-02</text>
+<polygon points="335,21 375,21 375,32 335,32" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(336.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">DRAWN</text>
+<text x="0" y="0" transform="translate(336.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">AB</text>
+<polygon points="375,21 410,21 410,32 375,32" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(376.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">CHECKED</text>
+<text x="0" y="0" transform="translate(376.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">CD</text>
+<polygon points="230,10 410,10 410,21 230,21" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<text x="0" y="0" transform="translate(231.5 12) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">COMPANY</text>
+<text x="0" y="0" transform="translate(231.5 16.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Oversolved</text>
+<line x1="382" y1="45" x2="392" y2="48.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="392" y1="48.5" x2="392" y2="53.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="392" y1="53.5" x2="382" y2="57" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="382" y1="57" x2="382" y2="45" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<circle cx="400" cy="51" r="2.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<circle cx="400" cy="51" r="5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="380" y1="51" x2="407" y2="51" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="140" y1="165" x2="180" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="140" y1="195" x2="140" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="180" y1="165" x2="180" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="180" y1="195" x2="140" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<circle cx="160" cy="180" r="4" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<text x="0" y="0" transform="translate(100 135) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">DEBURR ALL EDGES</text>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="140" y1="95" x2="140" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="180" y1="95" x2="180" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="180" y1="95" x2="140" y2="95" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="180" y1="85" x2="140" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="156" y1="95" x2="156" y2="85" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="65" y1="165" x2="55" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="65" y1="195" x2="55" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="65" y1="165" x2="65" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="55" y1="165" x2="55" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="65" y1="184" x2="55" y2="184" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="65" y1="176" x2="55" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="326.464466" y1="169.793793" x2="326.464466" y2="161.628827" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="354.748737" y1="186.123724" x2="354.748737" y2="177.958759" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="326.464466" y1="169.793793" x2="354.748737" y2="186.123724" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="326.464466" y1="161.628827" x2="354.748737" y2="177.958759" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="305.251263" y1="182.041241" x2="305.251263" y2="173.876276" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="305.251263" y1="182.041241" x2="326.464466" y2="169.793793" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="305.251263" y1="173.876276" x2="326.464466" y2="161.628827" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="333.535534" y1="198.371173" x2="333.535534" y2="190.206207" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="354.748737" y1="186.123724" x2="333.535534" y2="198.371173" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="354.748737" y1="177.958759" x2="333.535534" y2="190.206207" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="333.535534" y1="198.371173" x2="305.251263" y2="182.041241" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 332.828427 185.715476 A 4 2.309401 -180 0 1 326 184.082483" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 326 184.082483 A 4 2.309401 -180 0 1 334 184.082483" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 334 184.082483 A 4 2.309401 -180 0 1 332.828427 185.715476" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="333.535534" y1="190.206207" x2="305.251263" y2="173.876276" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 332.828427 177.55051 A 4 2.309401 -180 0 1 326 175.917517" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 326 175.917517 A 4 2.309401 -180 0 1 334 175.917517" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 334 175.917517 A 4 2.309401 -180 0 1 332.828427 177.55051" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="326" y1="184.082483" x2="326" y2="175.917517" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="334" y1="184.082483" x2="334" y2="175.917517" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+</g>
+</svg>

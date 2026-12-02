@@ -94,6 +94,48 @@ impl DrawingEngine {
     pub fn reseed(&mut self, seed: u32) {
         self.inner.reseed(seed);
     }
+
+    pub fn projection_requests(&mut self) -> String {
+        self.inner.projection_requests()
+    }
+
+    pub fn set_projection(&mut self, key: &str, generation: &str, bytes: &[u8]) -> String {
+        self.inner.set_projection(key, generation, bytes)
+    }
+
+    pub fn set_resolutions(
+        &mut self,
+        source_doc_id: &str,
+        generation: &str,
+        table_json: &str,
+    ) -> String {
+        self.inner
+            .set_resolutions(source_doc_id, generation, table_json)
+    }
+
+    pub fn forget_projection(&mut self, key: &str) -> String {
+        self.inner.forget_projection(key)
+    }
+
+    pub fn derive(&mut self) -> String {
+        self.inner.derive()
+    }
+
+    pub fn render(&mut self, mode: &str) -> Result<String, JsValue> {
+        self.inner
+            .render(mode)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    pub fn export_svg(&mut self, sheet: &str) -> Result<String, JsValue> {
+        self.inner
+            .export_svg(sheet)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    pub fn pick_info(&mut self, pick: &str) -> String {
+        self.inner.pick_info(pick)
+    }
 }
 
 /// A parsed JSON document held across calls by the phase-0 crossing bench.

@@ -2,14 +2,16 @@
 //!
 //! The list knows nothing of drawings or sheet metal: a primitive carries its
 //! geometry, a style id, the layer it belongs on and an optional opaque pick id
-//! (the sheet series uses folded-edge UUIDs). The DXF writer is the first
-//! writer; the drawings series adds SVG and PDF beside it without changing a
-//! primitive.
+//! (the sheet series uses folded-edge UUIDs). The DXF and SVG writers live here;
+//! PDF joins them in the drawings series without changing a primitive.
 //!
 //! Layers are named by the caller. The sheet flat export uses `OUTLINE`,
 //! `HOLES`, `BEND_UP`, `BEND_DOWN`, `BEND_CENTRE`, `FORMS`, `RIPS` and `NOTES`.
 
 pub mod dxf;
+pub mod style;
+pub mod svg;
+pub mod text;
 
 pub type P2 = [f64; 2];
 
@@ -80,6 +82,18 @@ pub enum Primitive {
         radius: f64,
         style: Style,
     },
+    /// One elliptical arc: `a` along the axis turned `rotation` radians
+    /// counter-clockwise from +x, `b` across it, drawn from `start_angle` to
+    /// `end_angle` in the same counter-clockwise parametric direction.
+    EllipseArc {
+        centre: P2,
+        a: f64,
+        b: f64,
+        rotation: f64,
+        start_angle: f64,
+        end_angle: f64,
+        style: Style,
+    },
     LwPolyline {
         points: Vec<P2>,
         closed: bool,
@@ -105,6 +119,7 @@ impl Primitive {
             Primitive::Line { style, .. }
             | Primitive::Arc { style, .. }
             | Primitive::Circle { style, .. }
+            | Primitive::EllipseArc { style, .. }
             | Primitive::LwPolyline { style, .. }
             | Primitive::Spline { style, .. }
             | Primitive::Text { style, .. } => style,

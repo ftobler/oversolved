@@ -61,6 +61,7 @@ name = "drawing-core"
 version = "0.0.0"
 dependencies = [
  "doc-core",
+ "export-2d",
  "schemars",
  "serde",
  "serde_json",

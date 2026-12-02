@@ -1,0 +1,285 @@
+//! View frames: the orthonormal basis a view looks through.
+//!
+//! A frame is `(n, x, y)`: `n` points toward the viewer (`-dir` of the HLR
+//! run), `x` is sheet right and `y` is sheet up, with `y = n x x`. A projected
+//! view's frame follows from where its viewer stands relative to the parent, so
+//! the same image appears in first and third angle; only its placement differs.
+
+use crate::doc::features::{NamedView, Side};
+use crate::projection::Frame as RequestFrame;
+
+pub type Vec3 = [f64; 3];
+
+/// The orthonormal basis of one view, in model space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewFrame {
+    /// Toward the viewer.
+    pub n: Vec3,
+    /// Sheet right.
+    pub x: Vec3,
+    /// Sheet up.
+    pub y: Vec3,
+}
+
+impl ViewFrame {
+    /// A frame with the named orientation. These are the sketch plane frames the
+    /// MCP instructions state for Front, Top and Right; the opposites keep the
+    /// same up direction, which is what makes a pair differ only in `n`.
+    pub fn named(named: NamedView) -> ViewFrame {
+        match named {
+            NamedView::Front => from_axes([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+            NamedView::Back => from_axes([0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]),
+            NamedView::Top => from_axes([0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+            NamedView::Bottom => from_axes([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]),
+            NamedView::Right => from_axes([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+            NamedView::Left => from_axes([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            NamedView::Iso => iso(),
+        }
+    }
+
+    /// An explicit direction and up vector in model space. The mutation already
+    /// refused a zero or parallel pair; a caller that skipped that refusal gets
+    /// `None` rather than a NaN basis.
+    pub fn custom(dir: Vec3, up: Vec3) -> Option<ViewFrame> {
+        let n = scale(normalized(dir)?, -1.0);
+        let y = orthogonal(normalized(up)?, n)?;
+        Some(from_axes(n, cross(y, n)))
+    }
+
+    /// The frame of a view whose viewer stands on `from` relative to `parent`.
+    /// The image is the parent's turned toward that side, so the pair shares one
+    /// axis exactly.
+    pub fn projected(parent: ViewFrame, from: Side) -> ViewFrame {
+        match from {
+            Side::Above => ViewFrame {
+                n: parent.y,
+                x: parent.x,
+                y: scale(parent.n, -1.0),
+            },
+            Side::Below => ViewFrame {
+                n: scale(parent.y, -1.0),
+                x: parent.x,
+                y: parent.n,
+            },
+            Side::Right => ViewFrame {
+                n: parent.x,
+                x: scale(parent.n, -1.0),
+                y: parent.y,
+            },
+            Side::Left => ViewFrame {
+                n: scale(parent.x, -1.0),
+                x: parent.n,
+                y: parent.y,
+            },
+        }
+    }
+
+    /// The frame the OCC Worker runs HLR in: the origin is the world origin and
+    /// the rays travel along `-n`.
+    pub fn request_frame(self) -> RequestFrame {
+        RequestFrame {
+            origin: [0.0, 0.0, 0.0],
+            dir: scale(self.n, -1.0),
+            x_dir: self.x,
+        }
+    }
+
+    /// Whether the basis is right handed and orthonormal within `tolerance`.
+    pub fn is_orthonormal(self, tolerance: f64) -> bool {
+        let unit = |v: Vec3| (dot(v, v) - 1.0).abs() <= tolerance;
+        unit(self.n)
+            && unit(self.x)
+            && unit(self.y)
+            && dot(self.n, self.x).abs() <= tolerance
+            && dot(self.n, self.y).abs() <= tolerance
+            && dot(self.x, self.y).abs() <= tolerance
+            && distance(cross(self.n, self.x), self.y) <= tolerance
+    }
+}
+
+/// Build a frame from `n` and `x`, deriving `y = n x x`.
+fn from_axes(n: Vec3, x: Vec3) -> ViewFrame {
+    ViewFrame {
+        n,
+        x,
+        y: cross(n, x),
+    }
+}
+
+/// A standard isometric view: the world up direction kept as sheet up.
+fn iso() -> ViewFrame {
+    let n = scale([1.0, 1.0, 1.0], 1.0 / 3.0_f64.sqrt());
+    let y = orthogonal([0.0, 1.0, 0.0], n).unwrap_or([0.0, 1.0, 0.0]);
+    from_axes(n, cross(y, n))
+}
+
+/// Make `vector` orthogonal to `axis` and unit length, or `None` when it is
+/// already parallel to the axis and would leave no up direction.
+fn orthogonal(vector: Vec3, axis: Vec3) -> Option<Vec3> {
+    let projection = scale(axis, dot(vector, axis));
+    normalized(subtract(vector, projection))
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn subtract(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: Vec3, factor: f64) -> Vec3 {
+    [a[0] * factor, a[1] * factor, a[2] * factor]
+}
+
+fn normalized(vector: Vec3) -> Option<Vec3> {
+    let length = dot(vector, vector).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        None
+    } else {
+        Some(scale(vector, 1.0 / length))
+    }
+}
+
+fn distance(a: Vec3, b: Vec3) -> f64 {
+    dot(subtract(a, b), subtract(a, b)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [NamedView; 7] = [
+        NamedView::Front,
+        NamedView::Back,
+        NamedView::Top,
+        NamedView::Bottom,
+        NamedView::Left,
+        NamedView::Right,
+        NamedView::Iso,
+    ];
+
+    fn assert_close(a: Vec3, b: Vec3, tolerance: f64) {
+        assert!(
+            distance(a, b) <= tolerance,
+            "expected {b:?}, got {a:?} (tolerance {tolerance})"
+        );
+    }
+
+    #[test]
+    fn the_six_named_frames_are_the_mcp_sketch_frames() {
+        // Front x +X y +Y, Top x +X y -Z, Right x -Z y +Y, as the drive's
+        // world-frame sentence states; the opposites keep the same up.
+        let cases = [
+            (
+                NamedView::Front,
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ),
+            (
+                NamedView::Top,
+                [0.0, 1.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0],
+            ),
+            (
+                NamedView::Right,
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0],
+                [0.0, 1.0, 0.0],
+            ),
+            (
+                NamedView::Back,
+                [0.0, 0.0, -1.0],
+                [-1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ),
+            (
+                NamedView::Bottom,
+                [0.0, -1.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ),
+            (
+                NamedView::Left,
+                [-1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0],
+            ),
+        ];
+        for (named, n, x, y) in cases {
+            let frame = ViewFrame::named(named);
+            assert_eq!(frame.n, n, "{named:?}: n");
+            assert_eq!(frame.x, x, "{named:?}: x");
+            assert_eq!(frame.y, y, "{named:?}: y");
+        }
+    }
+
+    #[test]
+    fn every_frame_is_right_handed_and_orthonormal() {
+        for named in ALL {
+            assert!(ViewFrame::named(named).is_orthonormal(1e-12), "{named:?}");
+        }
+        let custom = ViewFrame::custom([0.0, 0.0, 1.0], [0.0, 2.0, 0.0]).expect("usable");
+        assert!(custom.is_orthonormal(1e-12));
+        for from in [Side::Above, Side::Below, Side::Left, Side::Right] {
+            let projected = ViewFrame::projected(ViewFrame::named(NamedView::Front), from);
+            assert!(projected.is_orthonormal(1e-12), "{from:?}");
+        }
+    }
+
+    #[test]
+    fn named_top_and_right_equal_the_parent_projected_views() {
+        let front = ViewFrame::named(NamedView::Front);
+        assert_eq!(
+            ViewFrame::projected(front, Side::Above),
+            ViewFrame::named(NamedView::Top)
+        );
+        assert_eq!(
+            ViewFrame::projected(front, Side::Below),
+            ViewFrame::named(NamedView::Bottom)
+        );
+        assert_eq!(
+            ViewFrame::projected(front, Side::Right),
+            ViewFrame::named(NamedView::Right)
+        );
+        assert_eq!(
+            ViewFrame::projected(front, Side::Left),
+            ViewFrame::named(NamedView::Left)
+        );
+    }
+
+    #[test]
+    fn the_request_frame_looks_along_minus_n() {
+        for named in ALL {
+            let frame = ViewFrame::named(named);
+            let request = frame.request_frame();
+            assert_eq!(request.origin, [0.0, 0.0, 0.0]);
+            assert_close(request.dir, scale(frame.n, -1.0), 1e-12);
+            assert_eq!(request.x_dir, frame.x);
+        }
+    }
+
+    #[test]
+    fn a_custom_frame_uses_up_off_the_direction() {
+        let frame = ViewFrame::custom([0.0, 0.0, 1.0], [1.0, 1.0, 0.0]).expect("usable");
+        assert_close(frame.n, [0.0, 0.0, -1.0], 1e-12);
+        assert_close(frame.y, [1.0, 1.0, 0.0].map(|v| v / 2.0_f64.sqrt()), 1e-12);
+        assert!(frame.is_orthonormal(1e-12));
+    }
+
+    #[test]
+    fn a_zero_or_parallel_custom_pair_is_refused() {
+        assert!(ViewFrame::custom([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).is_none());
+        assert!(ViewFrame::custom([0.0, 0.0, 1.0], [0.0, 0.0, 2.0]).is_none());
+    }
+}

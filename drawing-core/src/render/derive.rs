@@ -1,0 +1,477 @@
+//! Turning one placement and its projection into styled sheet primitives.
+
+use std::collections::HashMap;
+
+use export_2d::{Primitive, Style};
+
+use crate::doc::features::{NoteDef, ProjectionAngle, SheetDef, Standard};
+use crate::layout::{sweep_of, Bbox, Placement};
+use crate::precedence::{self, Shape, StyledShape};
+use crate::projection::{Curve2d, Projection, Segment};
+use crate::sheet;
+use crate::style;
+
+pub(super) fn geometry(
+    placement: &Placement,
+    projection: Option<&Projection>,
+    used_fallback: bool,
+) -> super::DerivedGeometry {
+    let Some(projection) = projection else {
+        return placeholder(placement);
+    };
+    let mut shapes: Vec<StyledShape> = Vec::new();
+    let mut outline_index: HashMap<String, u32> = HashMap::new();
+    for (order, segment) in projection.segments.iter().enumerate() {
+        let Some(style_id) = style::segment_style(segment.class, placement.options) else {
+            continue;
+        };
+        if !body_allowed(projection, segment, placement.bodies.as_deref()) {
+            continue;
+        }
+        let Some((pick, _)) = segment_pick(placement, projection, segment, &mut outline_index)
+        else {
+            continue;
+        };
+        let shape = transform_curve(&segment.curve, placement);
+        shapes.push(StyledShape {
+            shape,
+            style: style_id,
+            layer: style::LAYERS[style_id as usize].to_string(),
+            pick: Some(pick),
+            order,
+            visible: segment.class & 0x01 != 0,
+        });
+    }
+
+    let (visible, hidden): (Vec<_>, Vec<_>) = shapes.into_iter().partition(|shape| shape.visible);
+    let mut trimmed = precedence::trim_hidden(hidden, &visible);
+    let mut all = visible;
+    all.append(&mut trimmed);
+    all.sort_by_key(|shape| shape.order);
+
+    let mut primitives = Vec::new();
+    let mut picks: HashMap<String, super::PickTarget> = HashMap::new();
+    for item in all {
+        if let Some(primitive) = primitive_for(&item) {
+            primitives.push(primitive);
+        }
+        if let Some(pick) = &item.pick {
+            let target = pick_target(pick, bbox_of(&item.shape));
+            if let Some(target) = target {
+                merge(&mut picks, pick.clone(), target);
+            }
+        }
+    }
+    picks.insert(
+        format!("v:{}", placement.id),
+        super::PickTarget::View {
+            view: placement.id.clone(),
+        },
+    );
+    let status = if used_fallback {
+        super::ViewStatus::Pending { stale: true }
+    } else {
+        super::ViewStatus::Ok
+    };
+    super::DerivedGeometry {
+        primitives,
+        status,
+        picks: picks.into_iter().collect(),
+    }
+}
+
+/// A view with no projection at all: a small frame and a pending marker, never
+/// guessed geometry.
+fn placeholder(placement: &Placement) -> super::DerivedGeometry {
+    const WIDTH: f64 = 40.0;
+    const HEIGHT: f64 = 25.0;
+    let at = placement.at;
+    let pick = format!("v:{}", placement.id);
+    let half = [WIDTH * 0.5, HEIGHT * 0.5];
+    let corners = [
+        [at[0] - half[0], at[1] - half[1]],
+        [at[0] + half[0], at[1] - half[1]],
+        [at[0] + half[0], at[1] + half[1]],
+        [at[0] - half[0], at[1] + half[1]],
+    ];
+    let style_of =
+        |id: u32| Style::new(id, style::LAYERS[id as usize]).with_pick(Some(pick.clone()));
+    let primitives = vec![
+        Primitive::LwPolyline {
+            points: corners.to_vec(),
+            closed: true,
+            style: style_of(style::THIN),
+        },
+        Primitive::Line {
+            a: corners[0],
+            b: corners[2],
+            style: style_of(style::THIN),
+        },
+        Primitive::Line {
+            a: corners[1],
+            b: corners[3],
+            style: style_of(style::THIN),
+        },
+        Primitive::Text {
+            at: [at[0] - 14.0, at[1] - 1.75],
+            height: 3.5,
+            text: "PENDING".to_string(),
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
+                .with_pick(Some(pick.clone())),
+        },
+    ];
+    super::DerivedGeometry {
+        primitives,
+        status: super::ViewStatus::Pending { stale: false },
+        picks: vec![(
+            pick,
+            super::PickTarget::View {
+                view: placement.id.clone(),
+            },
+        )],
+    }
+}
+
+fn body_allowed(projection: &Projection, segment: &Segment, bodies: Option<&[String]>) -> bool {
+    let Some(bodies) = bodies else {
+        return true;
+    };
+    let body = if segment.source_kind == 0 {
+        projection
+            .edges
+            .get(segment.source as usize)
+            .map(|edge| edge.body)
+    } else {
+        projection
+            .faces
+            .get(segment.source as usize)
+            .map(|face| face.body)
+    };
+    let Some(body) = body.and_then(|index| projection.bodies.get(index as usize)) else {
+        return false;
+    };
+    projection
+        .body_id(body)
+        .map(|id| bodies.iter().any(|wanted| wanted == id))
+        .unwrap_or(false)
+}
+
+/// The pick id for one source segment: every piece of an edge shares its edge
+/// pick; a face's outline pieces are numbered in segment order.
+fn segment_pick(
+    placement: &Placement,
+    projection: &Projection,
+    segment: &Segment,
+    outline_index: &mut HashMap<String, u32>,
+) -> Option<(String, Option<String>)> {
+    if segment.source_kind == 0 {
+        let edge = projection.edges.get(segment.source as usize)?;
+        let minted = projection.edge_query(edge)?;
+        Some((
+            format!("e:{}:{}", placement.id, minted),
+            Some(minted.to_string()),
+        ))
+    } else {
+        let face = projection.faces.get(segment.source as usize)?;
+        let query = projection.face_query(face)?;
+        let index = outline_index.entry(query.to_string()).or_insert(0);
+        let pick = format!("o:{}:{}:{}", placement.id, query, *index);
+        *index += 1;
+        Some((pick, Some(query.to_string())))
+    }
+}
+
+/// Carry one sheet curve into sheet millimetres.
+fn transform_curve(curve: &Curve2d, placement: &Placement) -> Shape {
+    match curve {
+        Curve2d::Line { p0, p1 } => Shape::Line {
+            a: placement.model_to_sheet(*p0),
+            b: placement.model_to_sheet(*p1),
+        },
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => Shape::Arc {
+            centre: placement.model_to_sheet(*center),
+            radius: radius * placement.scale,
+            start: *angle_start,
+            end: *angle_end,
+        },
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => Shape::Ellipse {
+            centre: placement.model_to_sheet(*center),
+            a: a * placement.scale,
+            b: b * placement.scale,
+            rotation: *rotation,
+            t0: *t0,
+            t1: *t1,
+        },
+        Curve2d::Polyline { points } => Shape::Polyline {
+            points: points
+                .iter()
+                .map(|p| placement.model_to_sheet(*p))
+                .collect(),
+        },
+    }
+}
+
+fn primitive_for(item: &StyledShape) -> Option<Primitive> {
+    let style = Style::new(item.style, item.layer.clone()).with_pick(item.pick.clone());
+    Some(match &item.shape {
+        Shape::Line { a, b } => Primitive::Line {
+            a: *a,
+            b: *b,
+            style,
+        },
+        Shape::Arc {
+            centre,
+            radius,
+            start,
+            end,
+        } => {
+            let sweep = sweep_of(*start, *end);
+            if sweep >= std::f64::consts::TAU - 1e-9 {
+                Primitive::Circle {
+                    centre: *centre,
+                    radius: *radius,
+                    style,
+                }
+            } else {
+                Primitive::Arc {
+                    centre: *centre,
+                    radius: *radius,
+                    start_angle: *start,
+                    end_angle: *start + sweep,
+                    ccw: true,
+                    style,
+                }
+            }
+        }
+        Shape::Ellipse {
+            centre,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => Primitive::EllipseArc {
+            centre: *centre,
+            a: *a,
+            b: *b,
+            rotation: *rotation,
+            start_angle: *t0,
+            end_angle: *t1,
+            style,
+        },
+        Shape::Polyline { points } => {
+            if points.len() < 2 {
+                return None;
+            }
+            Primitive::LwPolyline {
+                points: points.clone(),
+                closed: false,
+                style,
+            }
+        }
+    })
+}
+
+/// The sheet bbox of a shape, for an outline piece's extreme ordering.
+fn bbox_of(shape: &Shape) -> Bbox {
+    let mut bbox = Bbox {
+        min: [f64::INFINITY, f64::INFINITY],
+        max: [f64::NEG_INFINITY, f64::NEG_INFINITY],
+    };
+    match shape {
+        Shape::Line { a, b } => {
+            bbox.include(*a);
+            bbox.include(*b);
+        }
+        Shape::Arc {
+            centre,
+            radius,
+            start,
+            end,
+        } => {
+            let sweep = sweep_of(*start, *end);
+            for step in 0..=32 {
+                let angle = *start + sweep * step as f64 / 32.0;
+                bbox.include([
+                    centre[0] + radius * angle.cos(),
+                    centre[1] + radius * angle.sin(),
+                ]);
+            }
+        }
+        Shape::Ellipse {
+            centre,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            let sweep = sweep_of(*t0, *t1);
+            for step in 0..=32 {
+                let t = *t0 + sweep * step as f64 / 32.0;
+                bbox.include(crate::layout::ellipse_point(*centre, *a, *b, *rotation, t));
+            }
+        }
+        Shape::Polyline { points } => {
+            for point in points {
+                bbox.include(*point);
+            }
+        }
+    }
+    bbox
+}
+
+/// Build a pick target from the id the derive minted. The id scheme is ours;
+/// the 3D query inside it is never parsed here, only carried.
+fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
+    if let Some(rest) = pick.strip_prefix("e:") {
+        let (view, minted) = rest.split_once(':')?;
+        return Some(super::PickTarget::Edge {
+            view: view.to_string(),
+            minted: minted.to_string(),
+        });
+    }
+    if let Some(rest) = pick.strip_prefix("o:") {
+        let (view, rest) = rest.split_once(':')?;
+        let (face, index) = rest.rsplit_once(':')?;
+        return Some(super::PickTarget::Outline {
+            view: view.to_string(),
+            face: face.to_string(),
+            index: index.parse().ok()?,
+            bbox,
+        });
+    }
+    if let Some(view) = pick.strip_prefix("v:") {
+        return Some(super::PickTarget::View {
+            view: view.to_string(),
+        });
+    }
+    if let Some(feature) = pick.strip_prefix("n:") {
+        return Some(super::PickTarget::Note {
+            feature: feature.to_string(),
+        });
+    }
+    if let Some(rest) = pick.strip_prefix("t:") {
+        let (sheet, field) = rest.split_once(':')?;
+        return Some(super::PickTarget::Title {
+            sheet: sheet.to_string(),
+            field: field.to_string(),
+        });
+    }
+    None
+}
+
+fn merge(picks: &mut HashMap<String, super::PickTarget>, key: String, target: super::PickTarget) {
+    match (picks.get_mut(&key), target) {
+        (
+            Some(super::PickTarget::Outline { bbox, .. }),
+            super::PickTarget::Outline { bbox: extra, .. },
+        ) => {
+            bbox.include(extra.min);
+            bbox.include(extra.max);
+        }
+        (_, target) => {
+            picks.insert(key, target);
+        }
+    }
+}
+
+/// The view-local notes attached to a view, in document order.
+pub(super) fn view_notes(placement: &Placement, notes: &[(&str, &NoteDef)]) -> super::DerivedNotes {
+    let mut primitives = Vec::new();
+    let mut picks = Vec::new();
+    for (id, note) in notes {
+        let at = placement.to_sheet(note.at);
+        let height = note_height(note);
+        primitives.push(Primitive::Text {
+            at,
+            height,
+            text: note.text.clone(),
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
+                .with_pick(Some(format!("n:{id}"))),
+        });
+        picks.push((
+            format!("n:{id}"),
+            super::PickTarget::Note {
+                feature: (*id).to_string(),
+            },
+        ));
+    }
+    super::DerivedNotes { primitives, picks }
+}
+
+pub(super) struct SheetContext<'a> {
+    pub id: &'a str,
+    pub sheet: &'a SheetDef,
+    pub standard: Standard,
+    pub angle: ProjectionAngle,
+    pub paper: [f64; 2],
+    pub number: usize,
+    pub count: usize,
+    pub notes: &'a [(&'a str, &'a NoteDef)],
+}
+
+pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
+    let id = context.id;
+    let sheet_def = context.sheet;
+    let standard = context.standard;
+    let angle = context.angle;
+    let paper = context.paper;
+    let number = context.number;
+    let count = context.count;
+    let notes = context.notes;
+    let layout = sheet::layout(paper, standard, &sheet_def.size, angle);
+    let mut primitives = sheet::primitives(&layout, id, sheet_def, number, count);
+    let mut picks = Vec::new();
+    for cell in &layout.cells {
+        picks.push((
+            format!("t:{}:{}", id, cell.field),
+            super::PickTarget::Title {
+                sheet: id.to_string(),
+                field: cell.field.to_string(),
+            },
+        ));
+    }
+    for (note_id, note) in notes {
+        primitives.push(Primitive::Text {
+            at: note.at,
+            height: note_height(note),
+            text: note.text.clone(),
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
+                .with_pick(Some(format!("n:{note_id}"))),
+        });
+        picks.push((
+            format!("n:{note_id}"),
+            super::PickTarget::Note {
+                feature: (*note_id).to_string(),
+            },
+        ));
+    }
+    super::SheetModel {
+        id: id.to_string(),
+        layout,
+        paper,
+        primitives,
+        picks,
+        rev: 0,
+    }
+}
+
+fn note_height(note: &NoteDef) -> f64 {
+    match note.height {
+        Some(height) if height > 0.0 => height,
+        _ => 3.5,
+    }
+}
