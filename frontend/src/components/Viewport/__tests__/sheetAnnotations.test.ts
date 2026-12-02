@@ -48,4 +48,13 @@ describe('crossSegments', () => {
     expect(segments[0]).toEqual([[0.5, 2, 3], [1.5, 2, 3]])
     expect(segments[1]).toEqual([[1, 1.5, 3], [1, 2.5, 3]])
   })
+
+  it('lies in the flat plane it is given, not on the world axes', () => {
+    // A fixed panel whose flat plane is YZ: the arms follow the payload axes.
+    const segments = crossSegments([0, 0, 0], 2, [0, 1, 0], [0, 0, 1])
+    expect(segments).toEqual([
+      [[0, -2, 0], [0, 2, 0]],
+      [[0, 0, -2], [0, 0, 2]],
+    ])
+  })
 })

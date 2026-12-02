@@ -31,6 +31,11 @@ export interface FlatMeshFormMarker {
   // A closed polyline on the top face, in body coordinates.
   outline: Vec3[]
   centre: Vec3
+  // The flat plane's in-plane unit axes at the marker. The sheet's fixed frame
+  // is not necessarily XY, so the cross is placed on its own plane rather than
+  // on the world axes.
+  xAxis: Vec3
+  yAxis: Vec3
 }
 
 /** Everything the flat body needs to draw and be picked, in body coordinates.
@@ -238,6 +243,13 @@ export function buildFlatMesh(
     form: form.form,
     outline: loopPolyline(form.footprint, mapper),
     centre: mapper.toWorld(form.centre[0], form.centre[1]),
+    xAxis: mapper.xAxis,
+    // y = n x x completes the in-plane frame (x, y, n right-handed).
+    yAxis: [
+      mapper.normal[1] * mapper.xAxis[2] - mapper.normal[2] * mapper.xAxis[1],
+      mapper.normal[2] * mapper.xAxis[0] - mapper.normal[0] * mapper.xAxis[2],
+      mapper.normal[0] * mapper.xAxis[1] - mapper.normal[1] * mapper.xAxis[0],
+    ],
   }))
 
   return {

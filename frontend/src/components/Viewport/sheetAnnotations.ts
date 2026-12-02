@@ -46,10 +46,16 @@ export function dashDotPattern(dash: number, gap: number, dot: number): number[]
   return [dash, gap, dot, gap]
 }
 
-/** The two arms of the centre cross on a form marker, sized from its outline. */
-export function crossSegments(centre: Vec3, half: number): Segment[] {
+/** The two arms of the centre cross on a form marker, sized from its outline
+ *  and laid on the flat plane's own axes (the fixed frame need not be XY). */
+export function crossSegments(
+  centre: Vec3,
+  half: number,
+  xAxis: Vec3 = [1, 0, 0],
+  yAxis: Vec3 = [0, 1, 0],
+): Segment[] {
   return [
-    [[centre[0] - half, centre[1], centre[2]], [centre[0] + half, centre[1], centre[2]]],
-    [[centre[0], centre[1] - half, centre[2]], [centre[0], centre[1] + half, centre[2]]],
+    [add(centre, scale(xAxis, -half)), add(centre, scale(xAxis, half))],
+    [add(centre, scale(yAxis, -half)), add(centre, scale(yAxis, half))],
   ]
 }

@@ -94,7 +94,7 @@ export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem
         const half = outlineHalf(outline)
         groups.push({
           key: `${item.key}:form:${index}:cross`,
-          points: linePoints(crossSegments(marker.centre, half)),
+          points: linePoints(crossSegments(marker.centre, half, marker.xAxis, marker.yAxis)),
           color: COLOR_PROJECTED,
           width: 1,
         })

@@ -15,6 +15,7 @@ import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
 import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
 import { recognizeBody } from '@/kernel/sheet/recognizeBody'
 import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
+import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
 import type { SheetState } from '@/kernel/sheet/sheetState'
 import type { FlatPattern, SheetModelByUuid, Vec3 } from '@/kernel/sheet/sheetTypes'
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
@@ -100,6 +101,24 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
           state.model.panels.length + state.model.bends.length,
         )
 
+        // Caps are oriented: each panel's A skin is the top of its piece and its
+        // B skin the bottom, not the two swapped. A swap would still tile the
+        // volume and pass the UUID-membership check below.
+        const plane = planeOffset(state, flatOrigin(state))
+        for (const panel of state.model.panels) {
+          const caps: [string | null, number][] = [
+            [panel.a_faces.find(uuid => uuid !== null) ?? null, 0],
+            [panel.b_faces.find(uuid => uuid !== null) ?? null, -state.model.thickness],
+          ]
+          for (const [uuid, depth] of caps) {
+            if (uuid === null) continue
+            const at = flat.faceSource.indexOf(uuid)
+            expect(at, `${uuid} is a cap of a flat piece`).toBeGreaterThanOrEqual(0)
+            const centroid = faceCentroid(oc!, scope, canonicalFaces(oc!, scope, flat.shape)[at])
+            expect(planeOffset(state, centroid) - plane).toBeCloseTo(depth, 6)
+          }
+        }
+
         const known = new Set(built.faceUuids.filter((uuid): uuid is string => uuid !== null))
         expect(flat.faceSource).toHaveLength(canonicalFaces(oc!, scope, flat.shape).length)
         for (const source of flat.faceSource) {
@@ -130,6 +149,24 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
           expect(box.min[i]).toBeCloseTo(Math.min(...mapped.map(p => p[i])), 5)
           expect(box.max[i]).toBeCloseTo(Math.max(...mapped.map(p => p[i])), 5)
         }
+      } finally {
+        scope.dispose()
+      }
+    }, 120_000)
+  }
+
+  // A holed panel and a panel split into two coplanar faces are the two loop
+  // groupings the region walk must get right: a hole must be cut, a tiling face
+  // must stay material. Both still tile the flat exactly.
+  for (const name of ['l90Hole', 'coplanarPanels']) {
+    it(`${name}: a hole or a coplanar split still tiles the flat pattern`, () => {
+      const scope = new DisposeScope()
+      try {
+        const { state, shape } = recognized(name)
+        const flat = buildFlatSolid(oc!, scope, { sheet: state, foldedShape: shape })
+        expect(volumeOfDefault(oc!, scope, flat.shape)).toBeCloseTo(
+          state.flat.area * state.model.thickness, 6,
+        )
       } finally {
         scope.dispose()
       }
@@ -175,6 +212,18 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
           return point !== null && Math.abs(planeOffset(state, point) - topPlane) < 1e-6
         })
       expect(topEdges.length).toBeGreaterThanOrEqual(form.footprint.length)
+
+      // The marker's cross rides the flat plane, whatever the fixed frame's
+      // orientation: x is in-plane and y completes (x, y, n).
+      const markers = buildFlatMesh(oc!, scope, flat, state, {}).formMarkers
+      expect(markers).toHaveLength(1)
+      const normal = planeNormal(state)
+      const marker = markers[0]
+      const dot = marker.xAxis[0] * normal[0] + marker.xAxis[1] * normal[1] + marker.xAxis[2] * normal[2]
+      expect(dot).toBeCloseTo(0, 9)
+      expect(marker.yAxis[0]).toBeCloseTo(normal[1] * marker.xAxis[2] - normal[2] * marker.xAxis[1], 9)
+      expect(marker.yAxis[1]).toBeCloseTo(normal[2] * marker.xAxis[0] - normal[0] * marker.xAxis[2], 9)
+      expect(marker.yAxis[2]).toBeCloseTo(normal[0] * marker.xAxis[1] - normal[1] * marker.xAxis[0], 9)
     } finally {
       scope.dispose()
     }
