@@ -5,7 +5,7 @@
 // (session/dirty.ts) stays the save-path hash over the YAML text, and this
 // stays the content hash over the document structure.
 
-import type { PartDoc } from '@/types/cad'
+import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { sha256Hex } from '@/kernel/sha256'
 import { stableJson } from '@/kernel/builderHash'
 
@@ -24,6 +24,10 @@ export function docHashOf(doc: unknown): string {
  * pick-time kind is a hint; the solve owns the resolved one). The projection is
  * shallow on purpose: `stableJson` only reads the features, and a deep clone
  * would cost the whole document on every step.
+ *
+ * `part-core::authored_hash` is the Rust twin, pinned equal to this function by
+ * `persistence/__tests__/partCoreParity.test.ts`. The mirror stays here until
+ * the part session lands: the part editor must not load the document package.
  */
 export function authoredHashOf(doc: PartDoc): string {
   const { part_style: _partStyle, ...authored } = doc
@@ -57,5 +61,15 @@ export function authoredHashOf(doc: PartDoc): string {
       } as typeof feature
     })
   }
+  return docHashOf(authored)
+}
+
+/**
+ * The assembly counterpart: an assembly feature is never a sketch, so the only
+ * derived table is `part_style`. `part-core::assembly_authored_hash` is the
+ * Rust twin, pinned by the same parity test.
+ */
+export function assemblyAuthoredHashOf(doc: AssemblyDoc): string {
+  const { part_style: _partStyle, ...authored } = doc
   return docHashOf(authored)
 }

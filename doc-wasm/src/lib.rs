@@ -1,12 +1,14 @@
 //! The wasm-bindgen boundary for Rust-owned documents.
 //!
 //! This package is loaded on the main thread by the drawing editor and by
-//! headless drawing runs. Neither solver Worker ever fetches it, and it never
-//! pulls in a solver crate. The wasm-facing exports live in `wasm`, compiled
-//! only on wasm32; the plain helpers below keep native `cargo test` on the same
-//! code the browser calls.
+//! headless drawing runs, and it carries the part and assembly schema parity
+//! helpers. Neither solver Worker ever fetches it, and it never pulls in a
+//! solver crate. The wasm-facing exports live in `wasm`, compiled only on
+//! wasm32; the plain helpers below keep native `cargo test` on the same code the
+//! browser calls.
 
 pub mod drawing;
+pub mod part;
 
 use serde_json::Value;
 

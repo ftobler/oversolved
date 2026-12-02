@@ -20,6 +20,8 @@ import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type Asse
 import { runAssemblyHeadless } from '../headlessOps'
 import { instancePoses } from '../assemblyOutcome'
 import { ASSEMBLY_MUTATION_EXAMPLES } from '../assemblyExamples'
+import { checkAssemblyDocParity, partParityOps } from '@/wasm-kernel/partParity'
+import type { AssemblyDoc } from '@/types/cad'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -414,6 +416,8 @@ describeReal('headless assembly with the real mate solver', () => {
     expect(result.ok).toBe(true)
     expect(result.mates).toEqual([])
     expect(result.solve.verdict).toBe('fully_constrained')
+    // The served example's output is a document the assembly mirror must read.
+    checkAssemblyDocParity(partParityOps(), 'pin_on_plate example', result.doc as AssemblyDoc)
     const frames = result.mateFrames.m1
     const [ax, ay, az] = frames.ref_a!.point
     const [bx, by, bz] = frames.ref_b!.point

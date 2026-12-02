@@ -1,6 +1,6 @@
 # Rust workspace for the CAD solvers and the document core.
 #
-# Nine crates, three WASM binaries. `solver-core` holds what both solvers
+# Ten crates, three WASM binaries. `solver-core` holds what both solvers
 # genuinely share (the Levenberg-Marquardt driver, the sparse row type, the
 # little-endian byte cursor); `geom-core` holds the pure 2D geometry (curves,
 # profiles, fits) that never touches OCC and compiles INTO the sketch-solver
@@ -11,9 +11,10 @@
 # that load them (the OCC/sketch builder Worker and the anchor solver Worker)
 # stop paying for each other's code, and so their wire formats can be versioned
 # independently. `doc-core` is the generic document engine (no OCC, no
-# wasm-bindgen), `drawing-core` is the drawing document kind built on it, and
-# `doc-wasm` is their main-thread wasm-pack package, a third binary of its own
-# because neither Worker ever fetches a document.
+# wasm-bindgen), `drawing-core` is the drawing document kind built on it,
+# `part-core` is the part and assembly schema mirror, and `doc-wasm` is their
+# main-thread wasm-pack package, a third binary of its own because neither
+# Worker ever fetches a document.
 
 [workspace]
 resolver = "2"
@@ -26,6 +27,7 @@ members = [
     "export-2d",
     "doc-core",
     "drawing-core",
+    "part-core",
     "doc-wasm",
 ]
 
@@ -62,6 +64,7 @@ sheet-core = { path = "sheet-core" }
 export-2d = { path = "export-2d" }
 doc-core = { path = "doc-core" }
 drawing-core = { path = "drawing-core" }
+part-core = { path = "part-core" }
 
 # Release profile is workspace-wide: both wasm binaries want the same
 # size/speed treatment.

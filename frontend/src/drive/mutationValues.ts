@@ -266,8 +266,8 @@ function schemaAccepts(schema: JsonSchema, value: unknown): boolean {
 function blankStringProblem(value: unknown, schema: JsonSchema, label: string): string | null {
   if (value !== '' || isRefSchema(schema)) return null
   const acceptsPlainString = (candidate: JsonSchema): boolean => {
-    if (candidate.type === 'string') return typeof candidate.pattern !== 'string'
     if (Array.isArray(candidate.enum) || 'const' in candidate) return false
+    if (candidate.type === 'string') return typeof candidate.pattern !== 'string'
     return Array.isArray(candidate.anyOf)
       && (candidate.anyOf as JsonSchema[]).some(acceptsPlainString)
   }

@@ -17,6 +17,8 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setOccLoader } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
+import { checkPartDocParity, partParityOps } from '@/wasm-kernel/partParity'
+import type { PartDoc } from '@/types/cad'
 
 const oc = occInstalled()
 if (oc) {
@@ -35,10 +37,18 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
     return runHeadless({ doc, steps, journal: createDriveJournal(doc) })
   }
 
+  // Every served example is a document the part mirror must read: the phase-1
+  // parity gate runs on the real output, not a hand-picked fixture.
+  async function exampleRunChecked(name: string, steps: readonly ScriptStep[]) {
+    const result = await exampleRun(steps)
+    if (result.ok && result.doc) checkPartDocParity(partParityOps(), name, result.doc as PartDoc)
+    return result
+  }
+
   it('builds the box example at volume 12000', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'box')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -50,7 +60,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the filleted-box example at the measured volume and area', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'filleted-box')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -62,7 +72,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the projection example fully constrained from a projected face edge', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'projection')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -74,7 +84,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the emboss-on-cylinder example the user\'s way', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'emboss-on-cylinder')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -87,7 +97,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the wrap-on-cylinder example with the exact wrapped sector', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'wrap-on-cylinder')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -100,7 +110,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the tapered-block example fully constrained', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'tapered-block')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -111,7 +121,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
   it('builds the twisted-bar example fully constrained', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'twisted-bar')
     expect(example).toBeDefined()
-    const result = await exampleRun(example!.steps)
+    const result = await exampleRunChecked(example!.name, example!.steps)
     expect(result.ok).toBe(true)
     expect(result.features).toEqual([])
     const measure = await measureHeadless(result.doc!)
@@ -122,7 +132,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
 
   it('keeps a fillet on the emboss edge across an up_to_offset edit', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'emboss-on-cylinder')!
-    const built = await exampleRun(example.steps)
+    const built = await exampleRunChecked(example.name, example.steps)
     expect(built.ok).toBe(true)
     // The emboss's outer wall meets the footprint end caps in two R20.5 arcs.
     const picked = await selectHeadless(built.doc!, { kind: 'edge', where: { radius: 20.5 } })
@@ -157,6 +167,16 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
     expect(measure!.measures.volume).toBeGreaterThan(37800)
   }, 180_000)
 
+  it('round-trips every served example document through the part mirror', async () => {
+    const wasm = partParityOps()
+    for (const example of MUTATION_EXAMPLES) {
+      const result = await exampleRun(example.steps)
+      expect(result.ok, example.name).toBe(true)
+      expect(result.doc, example.name).toBeDefined()
+      checkPartDocParity(wasm, `example ${example.name}`, result.doc as PartDoc)
+    }
+  }, 300_000)
+
   it('lists only live bodies in the run summary after a boolean consumes a tool', async () => {
     const steps: ScriptStep[] = [
       { mutation: { type: 'add_sketch', featureId: 'sk1', plane: '@builtin_plane_front' } },
@@ -190,7 +210,7 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
     // step, so this re-runs select on the same box doc and compares, pinning
     // that the carried strings really came from the engine.
     const box = MUTATION_EXAMPLES.find(entry => entry.name === 'box')!
-    const built = await exampleRun(box.steps)
+    const built = await exampleRunChecked(box.name, box.steps)
     expect(built.ok).toBe(true)
     const selected = await selectHeadless(built.doc!, { kind: 'edge', where: { parallel: [0, 1, 0] } })
     expect(selected).not.toBeNull()

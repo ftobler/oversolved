@@ -1,0 +1,508 @@
+{
+  "$defs": {
+    "AssemblyFeature": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "instance": {
+              "$ref": "#/$defs/PartInstance"
+            },
+            "kind": {
+              "const": "part_instance"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "instance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "mate"
+            },
+            "mate": {
+              "$ref": "#/$defs/MateFeatureDef"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "mate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "origin"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "definition": {
+              "$ref": "#/$defs/PlaneDef"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "plane"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AssemblyFeatureKind": {
+      "enum": [
+        "part_instance",
+        "mate",
+        "origin",
+        "plane"
+      ],
+      "type": "string"
+    },
+    "AssemblyKind": {
+      "const": "assembly",
+      "description": "The document's format discriminator for an assembly.",
+      "type": "string"
+    },
+    "MateAnchorDescriptor": {
+      "additionalProperties": false,
+      "description": "The geometric identity of a mate's element, captured when it is first\nauthored.",
+      "properties": {
+        "created_by": {
+          "description": "The body's creating feature, the tier-2 scope.",
+          "type": "string"
+        },
+        "geom_hash": {
+          "description": "The element's construction token, the strongest cross-edit key.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "point": {
+          "description": "The anchor point in the part's local frame at capture.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "geom_hash",
+        "kind",
+        "created_by",
+        "point"
+      ],
+      "type": "object"
+    },
+    "MateFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "flip": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/MateKind"
+        },
+        "label": {
+          "description": "The user-facing name minted when the mate is appended.",
+          "type": "string"
+        },
+        "limit_max": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_min": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "offset": {
+          "$ref": "#/$defs/MateOffset"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "ref_a": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "ref_b": {
+          "$ref": "#/$defs/MateRef"
+        }
+      },
+      "required": [
+        "kind",
+        "ref_a",
+        "ref_b"
+      ],
+      "type": "object"
+    },
+    "MateKind": {
+      "enum": [
+        "fixed",
+        "sliding",
+        "rotating",
+        "sliding_rotating",
+        "spherical",
+        "parallel",
+        "parallel_plane_distance",
+        "tangential",
+        "copy_rotation"
+      ],
+      "type": "string"
+    },
+    "MateOffset": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/MateOffsetVec"
+        }
+      ],
+      "description": "A mate offset in either authoring form: a bare number or a vector."
+    },
+    "MateOffsetVec": {
+      "additionalProperties": false,
+      "description": "A mate offset authored as a vector in body A's local frame.",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "y": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "z": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "type": "object"
+    },
+    "MateRef": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "anchor_descriptor": {
+          "$ref": "#/$defs/MateAnchorDescriptor"
+        },
+        "part": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "anchor"
+      ],
+      "type": "object"
+    },
+    "NumberOrExpr": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id."
+    },
+    "PartInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "doc_rev": {
+          "description": "The part's rev at placement, kept as provenance only.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform3D"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "handle",
+        "doc_id",
+        "doc_rev",
+        "transform"
+      ],
+      "type": "object"
+    },
+    "PartStyleEntry": {
+      "additionalProperties": false,
+      "description": "One body's appearance. Every field is optional because the entry is built up\nby separate style commands.",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "metalness": {
+          "description": "0 to 1, 0 non-metallic and 1 fully metallic.",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "roughness": {
+          "description": "0 to 1, 0 smooth and 1 rough.",
+          "type": "number"
+        },
+        "transmission": {
+          "description": "0 to 1, 0 opaque and 1 fully transmissive.",
+          "type": "number"
+        },
+        "transparency": {
+          "description": "0 to 1, 0 opaque and 1 fully transparent.",
+          "type": "number"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PlaneAxis": {
+      "description": "A world axis letter for an origin-rotation plane.",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
+    "PlaneDef": {
+      "additionalProperties": false,
+      "description": "How a plane feature is built. Every field is optional because the stored\ndocument keeps fields the active mode does not read.",
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "edge": {
+          "$ref": "#/$defs/Ref"
+        },
+        "face": {
+          "$ref": "#/$defs/Ref"
+        },
+        "line": {
+          "$ref": "#/$defs/Ref"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlaneMode"
+        },
+        "offset": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "origin": {
+          "$ref": "#/$defs/PlaneOrigin"
+        },
+        "p1": {
+          "$ref": "#/$defs/Ref"
+        },
+        "p2": {
+          "$ref": "#/$defs/Ref"
+        },
+        "p3": {
+          "$ref": "#/$defs/Ref"
+        },
+        "plane": {
+          "$ref": "#/$defs/Ref"
+        },
+        "point": {
+          "$ref": "#/$defs/Ref"
+        },
+        "rotation": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "rotation_angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "rotation_axis": {
+          "$ref": "#/$defs/PlaneRotationAxis"
+        }
+      },
+      "type": "object"
+    },
+    "PlaneMode": {
+      "description": "How a plane definition is built.",
+      "enum": [
+        "offset",
+        "three_point",
+        "plane_point",
+        "line_angle",
+        "edge_point",
+        "on_face",
+        "on_face_edge_angle",
+        "origin_rotation"
+      ],
+      "type": "string"
+    },
+    "PlaneOrigin": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ref"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "A point or vertex reference, or world coordinates."
+    },
+    "PlaneRotationAxis": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlaneAxis"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "The axis an origin-rotation plane swings about: a world axis letter or a\ndirection vector."
+    },
+    "Ref": {
+      "pattern": "^(?!\\$)",
+      "type": "string"
+    },
+    "Transform3D": {
+      "additionalProperties": false,
+      "description": "A part instance's rigid placement in the assembly frame.",
+      "properties": {
+        "qw": {
+          "type": "number"
+        },
+        "qx": {
+          "type": "number"
+        },
+        "qy": {
+          "type": "number"
+        },
+        "qz": {
+          "type": "number"
+        },
+        "tx": {
+          "type": "number"
+        },
+        "ty": {
+          "type": "number"
+        },
+        "tz": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "tx",
+        "ty",
+        "tz",
+        "qx",
+        "qy",
+        "qz",
+        "qw"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "features": {
+      "items": {
+        "$ref": "#/$defs/AssemblyFeature"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "$ref": "#/$defs/AssemblyKind"
+    },
+    "oversolved": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "part_style": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PartStyleEntry"
+      },
+      "type": "object"
+    },
+    "version": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "title": "AssemblyDoc",
+  "type": "object"
+}

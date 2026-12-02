@@ -42,6 +42,7 @@ export interface PartNamingKeep {
 // here is a storage or wire migration.
 const WIRE_FILES = [
   'types/cad.ts',
+  'types/generated/part.ts',
   'kernel/types3d.ts',
   'kernel/builderTypes.ts',
   'kernel/worker/solverProtocol.ts',

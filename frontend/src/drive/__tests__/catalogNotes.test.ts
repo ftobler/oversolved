@@ -55,7 +55,9 @@ describe('F3: variables are named by label', () => {
       expect(mutationInfoOf(type).note, type).toContain('by the variable feature\'s `label`')
     }
     const schema = featureParamsSchema('extrude') as { properties: Record<string, { description?: string }> }
-    expect(schema.properties.distance.description).toContain('`label`')
+    // `up_to_offset` is the extrude field whose schema description is the
+    // expression rule itself; `distance` adds its own blind-sweep sentence.
+    expect(schema.properties.up_to_offset.description).toContain('`label`')
   })
 })
 
