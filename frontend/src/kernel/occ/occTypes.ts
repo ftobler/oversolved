@@ -736,6 +736,78 @@ export interface OccFaceFactTable {
 /** Opaque embind enum value (e.g. `TopAbs_ShapeEnum.TopAbs_FACE`). */
 export type OccShapeEnumValue = object
 
+/** `OversolvedHlr.Project`'s result: one flat row per output segment. */
+export interface OccHlrResult {
+  segClass: Uint8Array
+  segShape: Int32Array
+  segSourceKind: Uint8Array
+  segSource: Int32Array
+  segCurve: Uint8Array
+  segParamStart: Int32Array
+  params: Float64Array
+  ms: number
+}
+
+/**
+ * The stock HLR path, bound as the reference the helper is pinned against
+ * (`hlrReal.test.ts`). The kernel never calls these in production; the helper
+ * is the one API a projection uses.
+ */
+export interface OccHlrAlgo extends OccDisposable {
+  // Add(shape, nbIso).
+  Add_2(shape: OccShape, nbIso: number): void
+  Projector_1(projector: OccDisposable): void
+  Update(): void
+  Hide_1(): void
+}
+
+/** `HLRAlgo_Projector`: the projector the stock reference path takes. */
+export interface OccHlrProjector extends OccDisposable {
+  Set(origin: OccPnt, toViewer: OccXYZ, xDir: OccXYZ): void
+  Transformation(): OccDisposable
+}
+
+/** `HLRBRep_HLRToShape`: stock exact compounds, one per result class. */
+export interface OccHlrToShape extends OccDisposable {
+  VCompound_1(): OccShape
+  HCompound_1(): OccShape
+  Rg1LineVCompound_1(): OccShape
+  Rg1LineHCompound_1(): OccShape
+  OutLineVCompound_1(): OccShape
+  OutLineHCompound_1(): OccShape
+  RgNLineVCompound_1(): OccShape
+  RgNLineHCompound_1(): OccShape
+}
+
+/** `HLRBRep_PolyAlgo`: the stock polygonal path. */
+export interface OccHlrPolyAlgo extends OccDisposable {
+  Load(shape: OccShape): void
+  Projector_2(projector: OccDisposable): void
+  Update(): void
+  InitHide(): void
+  MoreHide(): boolean
+  NextHide(): void
+}
+
+/** `HLRBRep_PolyHLRToShape`: stock polygonal compounds. */
+export interface OccHlrPolyToShape extends OccDisposable {
+  Update(algo: OccDisposable): void
+  Show(): void
+  Hide(): void
+  VCompound_1(): OccShape
+  HCompound_1(): OccShape
+}
+
+/** `Handle_HLRBRep_Algo`: the smart pointer `HLRBRep_HLRToShape` takes. */
+export interface OccHlrAlgoHandle extends OccDisposable {
+  IsNull(): boolean
+}
+
+/** `Handle_HLRBRep_PolyAlgo`: the smart pointer the poly translator takes. */
+export interface OccHlrPolyAlgoHandle extends OccDisposable {
+  IsNull(): boolean
+}
+
 /**
  * The base slice [[OccModule]] extends: the builders, explorers and
  * triangulation access the whole construction surface shares. Splitting it
@@ -936,6 +1008,42 @@ export interface OccModule extends OccBaseModule {
      *  normal, frame and cylinder dv, NaN where a slot does not apply
      *  (occ/faceFacts.ts reads it). */
     Read(shape: OccShape): OccFaceFactTable
+  }
+  /**
+   * The HLR helper (r5): exact or polygonal hidden-line removal over N shapes
+   * in one frame, with a source for every output piece. `algo` 0 exact / 1
+   * poly; `flags` bit 0 hidden, 1 smooth (Rg1), 2 sewn (RgN), 3 outline. The
+   * frame is `gp_Ax2(origin, toViewer, xDir)`, so `toViewer` is `-dir`.
+   * `occ/hlr.ts` is its only caller.
+   */
+  OversolvedHlr: {
+    Project(
+      shapes: OccListOfShape,
+      origin: OccPnt,
+      toViewer: OccXYZ,
+      xDir: OccXYZ,
+      algo: number,
+      flags: number,
+      chordTol: number,
+      angularDeflection: number,
+    ): OccHlrResult
+  }
+
+  // ─── HLR reference path (probed by hlrReal, never a projection caller) ───
+  HLRBRep_Algo_1: new () => OccHlrAlgo
+  HLRAlgo_Projector_2: new (frame: OccDisposable) => OccHlrProjector
+  HLRBRep_HLRToShape: new (algo: OccHlrAlgoHandle) => OccHlrToShape
+  HLRBRep_PolyAlgo_1: new () => OccHlrPolyAlgo
+  HLRBRep_PolyHLRToShape: new () => OccHlrPolyToShape
+  Handle_HLRBRep_Algo_2: new (algo: OccHlrAlgo) => OccHlrAlgoHandle
+  Handle_HLRBRep_PolyAlgo_2: new (algo: OccHlrPolyAlgo) => OccHlrPolyAlgoHandle
+  HLRBRep_TypeOfResultingEdge: {
+    HLRBRep_Undefined: OccEnumValue
+    HLRBRep_IsoLine: OccEnumValue
+    HLRBRep_OutLine: OccEnumValue
+    HLRBRep_Rg1Line: OccEnumValue
+    HLRBRep_RgNLine: OccEnumValue
+    HLRBRep_Sharp: OccEnumValue
   }
 
   // ─── geometry readers ───

@@ -48,10 +48,10 @@ export const SOURCES = [
     sha256: '6297cc55a1720523a437c54d07dc16b9da8c5f5ab5800da3c6ebded568d53c18',
   },
   {
-    name: 'oversolved-occt-61a3b26-src.tar.gz',
-    url: 'https://github.com/ftobler/oversolved-occt/archive/61a3b260f4c3ecc1166fbece1894125862a4613b.tar.gz',
-    what: 'The oversolved-occt build at 61a3b260f4c3ecc1166fbece1894125862a4613b: binding generator, manual bindings, build flags',
-    sha256: 'cb7d3a798c0df424e2998292b84931af846c12a89f0f5ca82430ba6aa20407ca',
+    name: 'oversolved-occt-44fccaa-src.tar.gz',
+    url: 'https://github.com/ftobler/oversolved-occt/archive/44fccaa8014594e68f57543bac78c44eeec22775.tar.gz',
+    what: 'The oversolved-occt build at 44fccaa8014594e68f57543bac78c44eeec22775: binding generator, manual bindings, build flags',
+    sha256: '338f7aaf0f709a93135c6c5f088fd30545dcc016d054f535fa195d0236af26b7',
   },
 ]
 

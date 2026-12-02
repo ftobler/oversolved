@@ -30,6 +30,9 @@ const WIRE_CODEC_FILES = [
   // The shared little-endian cursor: a 32-bit accessor here would let a future
   // codec quietly reintroduce the width both wires deliberately dropped.
   'solver-core/src/bytes.rs',
+  // The drawing projection wire (DVP1): 3D model coordinates cross at f64, like
+  // every other kernel wire, and the DataView writer has no 32-bit accessor.
+  'frontend/src/kernel/drawing/dvpCodec.ts',
 ]
 
 describe('rev 3 wire codecs carry no f32', () => {
