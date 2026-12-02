@@ -69,6 +69,21 @@ describe('sheet messages', () => {
     expect(text).toContain('2.0000')
   })
 
+  it('the flat overlap message names its two edges and the measured web', () => {
+    const text = refusalText({
+      code: 'flat_overlap',
+      faces: [],
+      edges: [1, 2],
+      measured: 0.01,
+      expected: 2,
+      hints: [],
+    })
+    expect(text).toContain('edge 1')
+    expect(text).toContain('edge 2')
+    expect(text).toContain('0.0100')
+    expect(text).toContain('2.0000')
+  })
+
   it('all codes are covered by a switch or record, not by an empty default', () => {
     // Compile-time exhaustiveness: the records in sheetMessages.ts are typed by
     // the code union, so a missing key is a type error. This test keeps the

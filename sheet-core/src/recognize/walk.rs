@@ -287,9 +287,10 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
                     };
                     if panel_seen[fp] || panel_a_side[fp].is_some_and(|s| s != side) {
                         cycle = true;
-                        // The tangent edge between the closing bend and this
-                        // already-reached panel is what a rip cuts to open it.
-                        suggest(c, facts, bf, of);
+                        // The closing bend's own face is what a rip removes to
+                        // open the loop; its far tangent is only the edge the
+                        // bend would have continued through.
+                        suggest(c, facts, of, bf);
                     }
                     if panel_a_side[fp].is_none() {
                         panel_a_side[fp] = Some(side);

@@ -1,8 +1,9 @@
 /**
  * The Convert form's Rips section: the rip targets, their gap and the corner
- * relief. A rip target is an edge or a bend face a closed loop needs opened;
- * the section also offers the last refusal's suggested targets as chips, so a
- * `ClosedLoop` error is one click from its fix.
+ * relief. A rip target is a bend face a closed loop needs opened; the section
+ * also offers the last closed-loop refusal's suggested targets as chips, so a
+ * `ClosedLoop` error is one click from its fix. An edge along a bend is refused
+ * by the leaf until edge rips land.
  *
  * The whole rips object is written as one field: the nested `rips` container is
  * the document's spelling, and one write keeps targets, gap and relief together.
@@ -53,13 +54,15 @@ export function RipsFieldWidget({
     data,
   })
 
-  // The last solve's refusal carries selector-ready rip targets. Offering them
-  // here is what makes a closed-loop refusal actionable without retyping a
-  // query or re-picking the geometry.
+  // A closed-loop refusal carries selector-ready rip targets. Offering them
+  // here is what makes that refusal actionable without retyping a query or
+  // re-picking the geometry; another refusal's hint names its own elements and
+  // must not be offered as rip targets.
   const solved = usePartEditorStore(s => s.solveResults?.[fid])
   const suggestions = useMemo(() => {
     if (typeof solved !== 'object' || solved === null) return []
-    return refusalHintOf((solved as { hint?: unknown }).hint)?.queries ?? []
+    const hint = refusalHintOf((solved as { hint?: unknown }).hint)
+    return hint?.code === 'closed_loop' ? hint.queries : []
   }, [solved])
   const suggested = suggestions.filter((query) => !targets.includes(query))
 
@@ -97,7 +100,7 @@ export function RipsFieldWidget({
           batch([], [index])
           pickState.activate()
         }}
-        emptyText="(pick the edge or bend face to rip)"
+        emptyText="(pick the bend face to rip)"
         features={features}
       />
       {suggested.length > 0 && (

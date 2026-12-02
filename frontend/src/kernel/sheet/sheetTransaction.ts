@@ -54,7 +54,7 @@ function refusalHint(
   const edges = refusal.edges.map((index) => query(edgeUuids?.[index]))
     .filter((entry): entry is string => entry !== null)
   if (faces.length === 0 && edges.length === 0) return undefined
-  return { queries: [...faces, ...edges], faces, edges }
+  return { code: refusal.code, queries: [...faces, ...edges], faces, edges }
 }
 
 type Dict = Record<string, unknown>

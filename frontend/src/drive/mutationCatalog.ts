@@ -2419,7 +2419,8 @@ export const MUTATION_CATALOG = {
       default_radius: optScalar('Default bend radius; deduced from the solid when absent.'),
       rips: shapedObj(
         (featureParamsSchema('sheet_metal_start')?.properties as Record<string, JsonSchema>).rips,
-        'The rip targets (edge or bend-face queries, e.g. the ones a closed-loop refusal hints), the gap and the corner relief.',
+        'The rip targets (bend-face queries, e.g. the ones a closed-loop refusal hints), the gap and the corner relief. '
+        + 'An edge query along a bend is refused until edge rips land.',
       ),
     },
   },

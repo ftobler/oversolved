@@ -973,8 +973,8 @@ export type ImportStepFeature = FeatureBase & {
   scale?: NumberOrExpr
 }
 
-/** The rip targets a Convert stores. Phase 4 cuts them; until then a non-empty
- *  list is refused by the leaf so the field cannot silently do nothing. */
+/** The rip targets a Convert stores. A bend-face target is cut as the bend zone
+ *  it names; an edge along a bend is refused until edge rips land. */
 export type SheetMetalRipDef = {
   targets?: string[]
   gap?: NumberOrExpr
@@ -1884,8 +1884,9 @@ export type Mutation =
   // `auto_hidden` is the sketch-class show stamp, a feature-level key rather
   // than a helix parameter, so it rides beside Partial<HelixFeatureDef>.
   | ({ type: 'add_helix'; featureId: string; label?: string } & Omit<Partial<HelixFeatureDef>, 'reference'> & { reference?: PickInput } & { auto_hidden?: boolean } & FeatureInsertion)
-  // Convert: the fixed face names the body; the rest is the seed. A rip target
-  // is accepted but refused until the rips phase cuts it.
+  // Convert: the fixed face names the body; the rest is the seed. A bend-face
+  // rip is cut by the start leaf; an edge along a bend is refused until edge
+  // rips land.
   | ({
       type: 'add_sheet_metal_start'; featureId: string; label?: string
       fixed_face?: PickInput

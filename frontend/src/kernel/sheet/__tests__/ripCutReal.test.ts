@@ -1,13 +1,14 @@
 // @vitest-environment node
 //
 // Rips (spine, "Rips and overlap"; plan sheet-metal-rips): a closed bend loop
-// cannot unfold, so Convert cuts a gap along a picked edge or bend face and a
-// corner relief where the rip ends in a bend zone. These tests drive the real
-// start leaf inside the real sheet transaction: the refusal a closed loop gets
-// without rips and the pickable targets it suggests, the box flattened after
-// ripping its four vertical bends, the square relief's named faces, the gap
-// field refusals, the tube opened by one rip, and the construction identity
-// that survives an upstream size change.
+// cannot unfold, so Convert removes the bend zone a picked bend face names,
+// leaving a gap between the freed walls. These tests drive the real start leaf
+// inside the real sheet transaction: the refusal a closed loop gets without
+// rips and the pickable targets it suggests, the box flattened after ripping
+// its four vertical bends, the square relief's recorded kind, the gap field
+// refusals, the tube opened by one rip, the partial rip's rollback and hint,
+// the edge refusal, and the construction-path naming that makes a rip's faces
+// stable.
 
 import { describe, it, expect } from 'vitest'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
@@ -19,7 +20,8 @@ import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
 import { Repository } from '@/kernel/query'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/query'
 import { refusalHintOf } from '@/kernel/errors'
-import { canonicalFaces } from '@/kernel/occ/partNames'
+import { canonicalEdges, canonicalFaces } from '@/kernel/occ/partNames'
+import { buildIncidence } from '@/kernel/occ/incidence'
 import { faceCentroid } from '@/kernel/occ/primitives'
 import { volumeOf } from '@/kernel/occ/booleans'
 import type { PartSolid } from '@/kernel/types3d'
@@ -52,6 +54,7 @@ interface Rig {
   feature: Dict
   scope: DisposeScope
   queryAt: (index: number) => string
+  edgeQueryAt: (index: number) => string
 }
 
 /** One body, its synthetic construction names and a Convert feature. */
@@ -86,7 +89,12 @@ function rig(build: (oc: OccModule, scope: DisposeScope) => OccShape): Rig {
     if (uuid === null || uuid === undefined) throw new Error('fixture face has no name')
     return makeAncestryQuery([constructionUuidToken(uuid)])
   }
-  return { table, store, part, shape, feature, scope, queryAt }
+  const edgeQueryAt = (index: number): string => {
+    const uuid = names.edge_uuids[index]
+    if (uuid === null || uuid === undefined) throw new Error('fixture edge has no name')
+    return makeAncestryQuery([constructionUuidToken(uuid)])
+  }
+  return { table, store, part, shape, feature, scope, queryAt, edgeQueryAt }
 }
 
 function params(rig: Rig, targets: string[] = [], gap = 0.2, relief: 'round' | 'square' = 'round'): Dict {
@@ -151,6 +159,18 @@ function trayCornerFaces(oc2: OccModule, scope: DisposeScope, shape: OccShape): 
 const tray = (side = 40) => (oc2: OccModule, scope: DisposeScope) =>
   traySolid(oc2, scope, side, 30, 2, 3)
 
+/** The first edge shared by a flat panel and a bend cylinder: the panel-bend
+ *  seam a closed loop's edge rip would cut. */
+function tangentEdgeIndex(oc2: OccModule, scope: DisposeScope, shape: OccShape): number {
+  const inc = buildIncidence(oc2, scope, shape)
+  for (const [i, edge] of canonicalEdges(oc2, scope, shape).entries()) {
+    const types = ((inc.facesOfEdge.get(edge as never) ?? []) as OccShape[])
+      .map((face) => faceSurfaceType(oc2, scope, face))
+    if (types.includes('flatface') && types.includes('cylinderface')) return i
+  }
+  throw new Error('the fixture has no panel-bend edge')
+}
+
 describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
   it('a closed box refuses ClosedLoop and suggests four rip faces that resolve', () => {
     const r = rig(tray())
@@ -202,7 +222,7 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       for (const rip of model.rips) {
         expect(rip.wall_faces.some((uuid) => uuid !== null && seedIds.has(uuid))).toBe(true)
         expect(rip.gap).toBeCloseTo(0.2, 9)
-        expect(rip.corner.kind).toBe('round')
+        expect(rip.corner).toMatchObject({ kind: 'round', d: 5 })
       }
       // A later re-recognition in the tracked span (a re-seat with the stored
       // seed) still reports every rip from the seed's wall faces.
@@ -288,7 +308,7 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       expect(sheet.model.panels).toHaveLength(5)
       expect(sheet.flat.min_web).toBeGreaterThan(0)
       expect(sheet.model.rips).toHaveLength(4)
-      expect(sheet.model.rips[0].corner.kind).toBe('square')
+      expect(sheet.model.rips[0].corner).toMatchObject({ kind: 'square', w: 5 })
       expect(sheet.seed.rips[0].relief.kind).toBe('square')
       // The wall faces are named and survive the cut, so the rip is findable
       // afterwards by its own construction names.
@@ -301,7 +321,7 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
     }
   }, 120_000)
 
-  it('names every rip wall and relief by its construction path', () => {
+  it('names every rip wall by its construction path', () => {
     const r = rig(tray())
     try {
       const fixed = faceNear(oc!, r.scope, r.shape, [20, 20, 0])
@@ -339,6 +359,47 @@ describe.skipIf(!oc)('sheet metal rips (real OCC + WASM)', () => {
       expect(String((tiny.error as Error).message)).toContain('tolerance')
       const wide = convert(r, params(r, [target], 50))
       expect(String((wide.error as Error).message)).toContain('wider than')
+      expect(r.store.body_sm1.sheet).toBeUndefined()
+    } finally {
+      r.scope.dispose()
+    }
+  }, 120_000)
+
+  it('a partial rip still closes the loop, rolls back and hints the rest', () => {
+    const r = rig(tray())
+    try {
+      const fixed = faceNear(oc!, r.scope, r.shape, [20, 20, 0])
+      ;(r.feature.sheet_metal_start as Dict).fixed_face = r.queryAt(fixed)
+      const before = {
+        shape: r.store.body_sm1.shape,
+        faces: [...(r.store.body_sm1.face_uuids ?? [])],
+      }
+      const cornerIndices = trayCornerFaces(oc!, r.scope, r.shape).map(Number)
+      const { error } = convert(r, params(r, cornerIndices.slice(0, 2).map(r.queryAt)))
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toContain('close a loop')
+      // The remaining bends are still suggested, so the next click opens the
+      // loop; the walk must name the bend on the far-panel path too.
+      const hint = refusalHintOf((error as { hint?: unknown }).hint)
+      expect(hint?.queries.length ?? 0).toBeGreaterThan(0)
+      // The cut is a store change; a refused recognition restores the body.
+      expect(r.store.body_sm1.sheet).toBeUndefined()
+      expect(r.store.body_sm1.shape).toBe(before.shape)
+      expect(r.store.body_sm1.face_uuids).toEqual(before.faces)
+    } finally {
+      r.scope.dispose()
+    }
+  }, 120_000)
+
+  it('refuses an edge rip along a bend by name', () => {
+    const r = rig(tray())
+    try {
+      const fixed = faceNear(oc!, r.scope, r.shape, [20, 20, 0])
+      ;(r.feature.sheet_metal_start as Dict).fixed_face = r.queryAt(fixed)
+      const edge = tangentEdgeIndex(oc!, r.scope, r.shape)
+      const { error } = convert(r, params(r, [r.edgeQueryAt(edge)]))
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toContain('edge rips arrive with edge flanges')
       expect(r.store.body_sm1.sheet).toBeUndefined()
     } finally {
       r.scope.dispose()

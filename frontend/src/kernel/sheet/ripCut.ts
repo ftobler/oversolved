@@ -1,16 +1,15 @@
 /**
  * The rip cut Convert makes before it recognizes (spine, "Rips and overlap"):
- * a closed bend loop cannot unfold, so the user picks a bend face (or an edge)
- * and this module removes the bend zone, or cuts a gap along the edge, plus a
- * corner relief where the rip ends inside a bend zone. It is the only geometry
- * the start feature ever makes.
+ * a closed bend loop cannot unfold, so the user picks a bend face and this
+ * module removes the bend zone plus a corner relief where the rip meets another
+ * bend zone. It is the only geometry the start feature ever makes.
  *
  * A ripped bend face loses its whole zone, so both walls become free flanges;
  * the cut leaves a gap of the bend's own width, which is why the closed-loop
- * refusal suggests bend faces and not the tangent edges. An edge rip cuts a gap
- * on one side of the edge: between a panel and a bend the panel takes it, so the
- * cut face borders the panel skin the recognizer reads; between two elements of
- * one kind the one nearer the fixed panel keeps its full outline.
+ * refusal suggests bend faces and not the tangent edges. An edge target along a
+ * bend is refused: it would leave a bend with a free far end, which the walk's
+ * tree has no node for. A fused-thickness edge, where both sides stay attached
+ * to their own bends, is the only edge rip this version cuts.
  *
  * One `BRepAlgoAPI_Cut` takes every tool of every target, so a rip's walls and
  * reliefs share one history. The cut's own wall and relief faces are named
@@ -376,9 +375,11 @@ function bendTools(
 ): ToolBuild[] {
   const rOuter = frame.convex ? frame.radius : frame.radius + thickness
   const margin = Math.max(thickness, gap) + gap
-  // The pie spans the bend's sector plus the gap's angle. The extra slice is
-  // inside the tangent slabs' notch, so its tilted radial face never survives;
-  // it does clear the inner skin where the slabs cannot reach.
+  // The pie spans the bend's own sector, tangent to tangent: the removed zone
+  // is the gap between the freed walls (wider than the authored gap for any
+  // real bend), and its radial faces are the tangent planes, exactly
+  // perpendicular to both wall skins, so they classify as sides. Extending the
+  // sector by the gap would tilt those faces off the walls and leave a bevel.
   const a0 = frame.u0
   const a1 = frame.u1
   const radial = rOuter + margin
@@ -503,7 +504,12 @@ function edgeTools(
   for (const face of meeting) {
     if (faceSurfaceType(oc, scope, face) !== 'cylinderface') continue
     const frame = cylinderFrame(oc, scope, face)
-    if (frame !== null) bendRadius = Math.min(bendRadius ?? frame.radius, frame.radius)
+    // The face may be the outer skin; the relief diameter is the inner radius
+    // plus the thickness (decision 15), so read the inner radius first.
+    if (frame !== null) {
+      const inner = frame.convex ? frame.radius - thickness : frame.radius
+      bendRadius = Math.min(bendRadius ?? inner, inner)
+    }
   }
   const radius = Math.max(((bendRadius ?? thickness) + thickness) / 2, thickness / 2)
   for (const [i, point] of [ends.start, ends.end].entries()) {
@@ -628,13 +634,16 @@ export function cutRips(
     if (face !== null) {
       const frame = cylinderFrame(oc, scope, face)
       if (frame === null) {
-        throw new Error(`rip target ${slot + 1} is not a bend face; pick a bend or an edge`)
+        throw new Error(`rip target ${slot + 1} is not a bend face; pick the bend face`)
       }
       const uuid = faceUuidOf(face)
       const flange = Math.abs(frame.v1 - frame.v0)
       checkGap(field.gap, tolerance, flange, slot)
       const tools = bendTools(oc, scope, frame, field.gap, thickness, uuid ?? `t${slot}`)
-      const size = frame.radius + thickness
+      // The target may be the outer skin, whose radius is already the inner
+      // radius plus the thickness; decision 15's relief diameter is R + t, so
+      // the convex case must not add the thickness a second time.
+      const size = frame.convex ? frame.radius : frame.radius + thickness
       const corner: Relief = field.relief === 'square'
         ? { kind: 'square', w: size }
         : { kind: 'round', d: size }
@@ -648,6 +657,16 @@ export function cutRips(
     }
     const edge = edges[0]
     const ownFaces = (inc.facesOfEdge.get(edge as never) ?? []) as OccShape[]
+    // An edge along a bend is the panel-bend seam of a closed loop. Ripping it
+    // leaves the bend attached to one panel only, a bend with a free far end
+    // that the walk has no tree node for yet; the bend face itself is the
+    // target that opens the same loop today.
+    if (ownFaces.some((face) => isBendSurface(oc, scope, face))) {
+      throw new Error(
+        `rip target ${slot + 1} runs along a bend; edge rips arrive with edge flanges, ` +
+        'so pick the bend face',
+      )
+    }
     const uuid = edgeUuidOf(edge)
     const flange = edgeLength(edgeEnds(oc, scope, edge))
     checkGap(field.gap, tolerance, flange, slot)

@@ -308,8 +308,8 @@ pub fn check_web(rec: &super::Recognition<'_>, flat: &FlatPattern) -> SheetResul
             }
             let distance = curve_distance(all[i], all[j]);
             if distance <= tol {
-                let mut refusal =
-                    SheetRefusal::new(RefusalCode::FlatOverlap).with_numbers(distance, 0.0);
+                let mut refusal = SheetRefusal::new(RefusalCode::FlatOverlap)
+                    .with_numbers(distance, rec.thickness);
                 for curve in [all[i], all[j]] {
                     if let Some(edge) = curve.source_edge() {
                         refusal = refusal.edge(edge);

@@ -516,9 +516,9 @@ export const FEATURE_SCHEMA_BY_KIND = {
       thickness: NUMBER_OR_EXPR,
       k_factor: NUMBER_OR_EXPR,
       default_radius: NUMBER_OR_EXPR,
-      // A rip opens a closed bend loop Convert cannot unfold. The targets are
-      // edge or bend-face queries; Convert cuts a gap of `gap` along each plus a
-      // corner relief where the rip ends inside a bend zone.
+      // A rip opens a closed bend loop Convert cannot unfold. A bend-face target
+      // removes the bend zone it names; an edge query along a bend is stored but
+      // refused until edge rips land.
       rips: {
         type: 'object',
         properties: {

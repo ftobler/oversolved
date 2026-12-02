@@ -75,7 +75,13 @@ describe('the Convert form', () => {
   it('offers the last refusal\'s suggested targets as chips', () => {
     const onMutation = vi.fn()
     usePartEditorStore.setState({
-      solveResults: { sm1: { hint: { queries: ['?f;@u|rip9'], faces: ['?f;@u|rip9'], edges: [] } } },
+      solveResults: {
+        sm1: {
+          hint: {
+            code: 'closed_loop', queries: ['?f;@u|rip9'], faces: ['?f;@u|rip9'], edges: [],
+          },
+        },
+      },
     })
     render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
     fireEvent.click(screen.getByRole('button', { name: 'Rip target 1' }))
@@ -85,6 +91,20 @@ describe('the Convert form', () => {
       field: 'rips',
       value: { targets: ['?f;@u|rip9'] },
     })
+  })
+
+  it('does not offer another refusal\'s hint as rip targets', () => {
+    usePartEditorStore.setState({
+      solveResults: {
+        sm1: {
+          hint: {
+            code: 'thickness_mismatch', queries: ['?f;@u|skin'], faces: ['?f;@u|skin'], edges: [],
+          },
+        },
+      },
+    })
+    render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
+    expect(screen.queryByText(/Suggested by the closed loop/)).toBeNull()
   })
 
   it('writes the gap and relief inside the rips bag', () => {
