@@ -38,10 +38,27 @@ export interface DrawingEngineClass {
   new_default(standard: string, idSeed: Uint8Array): DrawingWasmEngine
 }
 
+/** One parsed JSON value held in Rust by the phase-0 crossing bench. */
+export interface JsonSnapshotHandle {
+  clone_value(): void
+  has_snapshot(): boolean
+  snapshot_json(): string
+  free(): void
+}
+
+export interface JsonSnapshotClass {
+  from_json(json: string): JsonSnapshotHandle
+}
+
 export interface DocWasm {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  // Bench-only symmetric with `JSON.parse(JSON.stringify(doc))`; absent in a
+  // build that predates the phase-0 scaffold.
+  json_roundtrip?: (json: string) => string
+  // Bench-only Rust counterpart of `structuredClone(doc)`; same optionality.
+  JsonSnapshot?: JsonSnapshotClass
 }
 
 interface DocModule {
@@ -49,6 +66,8 @@ interface DocModule {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  json_roundtrip?: (json: string) => string
+  JsonSnapshot?: JsonSnapshotClass
 }
 
 let pending: Promise<DocWasm | null> | null = null
@@ -63,10 +82,13 @@ export function loadDocWasm(base = DEFAULT_WASM_BASE): Promise<DocWasm | null> {
       pending = null
       return null
     }
+    const roundtrip = module.json_roundtrip
     return {
       doc_wasm_version: () => module.doc_wasm_version(),
       doc_hash_json: json => module.doc_hash_json(json),
       DrawingEngine: module.DrawingEngine,
+      ...(roundtrip !== undefined && { json_roundtrip: (json: string) => roundtrip(json) }),
+      ...(module.JsonSnapshot !== undefined && { JsonSnapshot: module.JsonSnapshot }),
     }
   })
   return pending

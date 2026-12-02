@@ -33,6 +33,10 @@ export interface ViewOptionsState extends ViewPreferences {
   // buffer: a console logger coming back on every reload would be noise, so it
   // lives here in memory beside its sibling and not in the preferences port.
   shaderProbe: boolean
+  // The phase-0 document crossing bench. One-shot and console-only, the same
+  // transient debug shape as the probes above; it measures the corpus, not the
+  // open document, and is never persisted.
+  docBench: boolean
   // The auto range the live scene produced, published by the viewport that
   // computed it so the dropdown's legend can name the numbers the bodies are
   // actually painted with. Transient, never persisted.
@@ -52,6 +56,7 @@ export interface ViewOptionsState extends ViewPreferences {
   setAmbientOcclusion: (on: boolean) => void
   setCollisionDebug: (on: boolean) => void
   setShaderProbe: (on: boolean) => void
+  setDocBench: (on: boolean) => void
   setOrbitAroundCursor: (on: boolean) => void
 }
 
@@ -122,6 +127,7 @@ export const useViewOptionsStore = create<ViewOptionsState>((set, get) => {
     ...DEFAULT_VIEW_PREFERENCES,
     collisionDebug: false,
     shaderProbe: false,
+    docBench: false,
     curvatureAutoRange: null,
 
     setShading: (on) => {
@@ -208,6 +214,10 @@ export const useViewOptionsStore = create<ViewOptionsState>((set, get) => {
     // Same "options follow the layers" exception as collisionDebug: the probe
     // is a debug tool, so it stays armed regardless of what is drawn.
     setShaderProbe: (on) => set({ shaderProbe: on }),
+
+    // The phase-0 bench is not a layer either: it runs the corpus once and
+    // logs to the console, so it never touches the preferences port.
+    setDocBench: (on) => set({ docBench: on }),
   }
 })
 

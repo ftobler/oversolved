@@ -6,7 +6,7 @@
  */
 
 import { loadPkgNodeExport, PKG_DOC, pkgNodeExists } from './loadPkgNode'
-import type { DocWasm, DrawingEngineClass } from './docWasm'
+import type { DocWasm, DrawingEngineClass, JsonSnapshotClass } from './docWasm'
 
 export function loadDocWasmNode(): DocWasm | null {
   if (!pkgNodeExists(PKG_DOC)) return null
@@ -14,11 +14,17 @@ export function loadDocWasmNode(): DocWasm | null {
   const hash = loadPkgNodeExport<(json: string) => string>('doc_hash_json', PKG_DOC)
   const DrawingEngine = loadPkgNodeExport<DrawingEngineClass>('DrawingEngine', PKG_DOC)
   if (!version || !hash || !DrawingEngine) return null
+  // The phase-0 bench scaffold is optional so an older package still loads; the
+  // bench itself refuses a package that lacks it instead of silently skipping.
+  const roundtrip = loadPkgNodeExport<(json: string) => string>('json_roundtrip', PKG_DOC)
+  const JsonSnapshot = loadPkgNodeExport<JsonSnapshotClass>('JsonSnapshot', PKG_DOC)
   // Call the exports free, never as object methods: a WebIDL-backed export can
   // reject a bound receiver exactly as `structuredClone` does in History.
   return {
     doc_wasm_version: () => version(),
     doc_hash_json: json => hash(json),
     DrawingEngine,
+    ...(roundtrip !== null && { json_roundtrip: (json: string) => roundtrip(json) }),
+    ...(JsonSnapshot !== null && { JsonSnapshot }),
   }
 }

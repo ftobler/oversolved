@@ -16,7 +16,13 @@ import {
 } from '@/stores/viewOptionsStore'
 
 function reset(overrides: Partial<ReturnType<typeof useViewOptionsStore.getState>> = {}): void {
-  useViewOptionsStore.setState({ ...DEFAULT_VIEW_PREFERENCES, collisionDebug: false, shaderProbe: false, ...overrides })
+  useViewOptionsStore.setState({
+    ...DEFAULT_VIEW_PREFERENCES,
+    collisionDebug: false,
+    shaderProbe: false,
+    docBench: false,
+    ...overrides,
+  })
 }
 
 describe('view options store', () => {
@@ -36,6 +42,7 @@ describe('view options store', () => {
     expect(state.orbit_around_cursor).toBe(true)
     expect(state.collisionDebug).toBe(false)
     expect(state.shaderProbe).toBe(false)
+    expect(state.docBench).toBe(false)
   })
 
   it('persists the orbit-around-cursor choice through the port', () => {
@@ -94,6 +101,15 @@ describe('view options store', () => {
     expect(useViewOptionsStore.getState().shaderProbe).toBe(true)
     useViewOptionsStore.getState().setShaderProbe(false)
     expect(useViewOptionsStore.getState().shaderProbe).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('toggles the document crossing bench without writing it to preferences', () => {
+    const save = vi.spyOn(backendBundle.preferences, 'save').mockResolvedValue(undefined)
+    useViewOptionsStore.getState().setDocBench(true)
+    expect(useViewOptionsStore.getState().docBench).toBe(true)
+    useViewOptionsStore.getState().setDocBench(false)
+    expect(useViewOptionsStore.getState().docBench).toBe(false)
     expect(save).not.toHaveBeenCalled()
   })
 

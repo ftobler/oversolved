@@ -48,4 +48,26 @@ describeReal('the doc-wasm package', () => {
   it('throws on invalid JSON instead of hashing an empty document', () => {
     expect(() => docWasm!.doc_hash_json('{')).toThrow()
   })
+
+  it('round trips JSON text through the phase-0 bench scaffold', () => {
+    const text = JSON.stringify(FIXTURE)
+    expect(docWasm!.json_roundtrip, 'the package lacks json_roundtrip').toBeTruthy()
+    const round = docWasm!.json_roundtrip!(text)
+    expect(JSON.parse(round)).toEqual(FIXTURE)
+    expect(docWasm!.doc_hash_json(round)).toBe(docWasm!.doc_hash_json(text))
+  })
+
+  it('clones a parsed snapshot through the phase-0 bench scaffold', () => {
+    const text = JSON.stringify(FIXTURE)
+    expect(docWasm!.JsonSnapshot, 'the package lacks JsonSnapshot').toBeTruthy()
+    const snapshot = docWasm!.JsonSnapshot!.from_json(text)
+    try {
+      expect(snapshot.has_snapshot()).toBe(false)
+      snapshot.clone_value()
+      expect(snapshot.has_snapshot()).toBe(true)
+      expect(JSON.parse(snapshot.snapshot_json())).toEqual(FIXTURE)
+    } finally {
+      snapshot.free()
+    }
+  })
 })
