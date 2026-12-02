@@ -121,8 +121,8 @@ function trackedDoc(length: number, extras: readonly Dict[] = [], k = 0.44): Dic
   }
 }
 
-function sheetOf(response: { sheets?: Record<string, unknown> }): SheetResult {
-  const sheet = response.sheets?.body_ex1 as SheetResult | undefined
+function sheetOf(response: { sheets?: Record<string, SheetResult> }): SheetResult {
+  const sheet = response.sheets?.body_ex1
   if (sheet === undefined) throw new Error('the body was not recognized as a sheet')
   return sheet
 }
@@ -189,6 +189,58 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const expectedId = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', edgeUuid(edge)))
       expect(bend.id).toBe(expectedId)
       expect(sheet.face_uuids).toContain(expectedId)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('builds a flange when the fixed skin is the top face', () => {
+    const base = plateDoc(46)
+    const probe = new SharedHarness(oc!)
+    const response = probe.run(base)
+    const face = selectByPredicate(
+      { kind: 'face', where: { extreme: { axis: [0, 0, 1], side: 'max' } } },
+      response.bodies as unknown as Record<string, PartResult>,
+      response.sheets as unknown as Record<string, SheetResult>,
+    ).queries[0]
+    probe.table.disposeAll()
+    const convert = { features: [...(base.features as Dict[]), start(face, 'sm1', { default_radius: 2 })] }
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const out = h.run({ features: [...(convert.features as Dict[]), flange('fl1', [edge])] })
+      expect(row(h, out, 'fl1'), JSON.stringify(row(h, out, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(out)
+      expect(sheet.model.panels).toHaveLength(2)
+      expect(sheet.model.bends).toHaveLength(1)
+      expect(sheet.model.bends[0].direction).toBe('up')
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('builds a U on the first flange own outline edge, picked after re-recognition', () => {
+    const convert = trackedDoc(46)
+    const firstEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const firstDoc = { features: [...(convert.features as Dict[]), flange('fl1', [firstEdge])] }
+    const h = new SharedHarness(oc!)
+    try {
+      const first = h.run(firstDoc)
+      expect(row(h, first, 'fl1'), JSON.stringify(row(h, first, 'fl1'))).toMatchObject({ status: 'ok' })
+      const parts = first.bodies as unknown as Record<string, PartResult>
+      const sheets = first.sheets as unknown as Record<string, SheetResult>
+      const free = selectByPredicate(
+        { kind: 'edge', where: { and: [{ sheet: { role: 'outline_a' } }, { extreme: { axis: [0, 0, 1], side: 'min' } }] } },
+        parts, sheets,
+      ).queries[0]
+      expect(free).toBeDefined()
+      const second = h.run({
+        features: [...(firstDoc.features as Dict[]), flange('fl2', [free], { direction: 'down' })],
+      })
+      expect(row(h, second, 'fl2'), JSON.stringify(row(h, second, 'fl2'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(second)
+      expect(sheet.model.panels).toHaveLength(3)
+      expect(sheet.model.bends).toHaveLength(2)
     } finally {
       h.table.disposeAll()
     }

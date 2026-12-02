@@ -25,8 +25,9 @@ import {
 } from '../sheet/edgeFlange'
 import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
 import type { ProducedNames } from './partSplit'
+import type { LeafResult } from '../sheet/sheetTransaction'
 
-type Dict = Record<string, unknown>
+type Dict = LeafResult
 
 function requiredNumber(params: Dict, field: string): number {
   const value = params[field]
@@ -79,37 +80,37 @@ export function solveSheetEdgeFlange(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
-  feature: Record<string, unknown>,
+  feature: Dict,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   _featuresById: Record<string, Dict> = {},
-): Record<string, unknown> {
+): Dict {
   const params = (feature.sheet_edge_flange ?? {}) as Dict
   const featureId = String(feature.id ?? '')
   const queries = edgeQueries(params)
   if (queries.length === 0) throw new Error('Edge flange: pick at least one outline edge of a panel')
   const firstKeys = resolvePartRefKeys(queries[0], globalRepo, partStore, 'Edge flange')
-  const body = partStore[firstKeys[0]]
-  if (body === undefined) throw new Error('Edge flange: the picked edge names no body')
-  const sheet = requireTracked(body, 'Edge flange')
-  if (body.shape === null) throw new Error('Edge flange: the body has no shape')
-  const bodyShape = table.get<OccShape>(body.shape)
-  const canonical = canonicalEdges(oc, scope, bodyShape)
+  const part = partStore[firstKeys[0]]
+  if (part === undefined) throw new Error('Edge flange: the picked edge names no body')
+  const sheet = requireTracked(part, 'Edge flange')
+  if (part.shape === null) throw new Error('Edge flange: the body has no shape')
+  const partShape = table.get<OccShape>(part.shape)
+  const canonical = canonicalEdges(oc, scope, partShape)
   const indexFor = makeEdgeIndexCache(oc, scope, table)
   const picks: FlangeEdgeSpec[] = []
   const seen = new Set<string>()
   for (const query of queries) {
     const keys = resolvePartRefKeys(query, globalRepo, partStore, 'Edge flange')
-    if (keys[0] !== body.id) {
+    if (keys[0] !== part.id) {
       throw new Error('Edge flange: pick every edge on the same sheet body')
     }
-    const resolved = resolveEdgesWithIndex(oc, scope, table, body, indexFor(body), [query], partStore)
+    const resolved = resolveEdgesWithIndex(oc, scope, table, part, indexFor(part), [query], partStore)
     if (resolved.length === 0) {
       throw new Error('Edge flange: the picked edge no longer exists; pick it again')
     }
     for (const edge of resolved) {
       const index = canonical.findIndex((candidate) => (candidate as OccSubShape).IsSame(edge as OccSubShape))
-      const uuid = index >= 0 ? body.edge_uuids?.[index] ?? null : null
+      const uuid = index >= 0 ? part.edge_uuids?.[index] ?? null : null
       if (uuid === null) {
         throw new Error('Edge flange: this edge has no stable name; pick another')
       }
@@ -117,7 +118,7 @@ export function solveSheetEdgeFlange(
       const role = sheet.roles.edge_roles.find((row) => row.edge === uuid)
       if (role === undefined) throw new Error('Edge flange: pick an edge of the sheet body')
       if (role.role !== 'outline_a' && role.role !== 'outline_b') {
-        const hint = nearestOutlineHint(oc, scope, sheet, edge, body.edge_uuids ?? [], bodyShape)
+        const hint = nearestOutlineHint(oc, scope, sheet, edge, part.edge_uuids ?? [], partShape)
         throw flangeRefusal(
           `Edge flange: this is a ${roleWord(role.role)}; pick an outline edge of a panel`,
           hint,
@@ -167,7 +168,7 @@ export function solveSheetEdgeFlange(
   }
   const bendK: { bend_id: string; k: number }[] = []
   for (const pick of picks) {
-    const piece = buildFlangePiece(oc, scope, bodyShape, sheet, featureId, pick, flangeParams)
+    const piece = buildFlangePiece(oc, scope, partShape, sheet, featureId, pick, flangeParams)
     shapes.push(...piece.shapes)
     mergeNames(names, piece.names)
     if (authoredK !== undefined) bendK.push({ bend_id: piece.bendId, k: authoredK })
@@ -180,10 +181,10 @@ export function solveSheetEdgeFlange(
   applySeedPatch(sheet.seed, seedPatch, 'Edge flange')
 
   const ctx: SheetFuseContext = { oc, scope, table, store: partStore, featureId }
-  const ids = fuseSheetDelta(ctx, body, shapes, names)
+  const ids = fuseSheetDelta(ctx, part, shapes, names)
   return {
     status: 'ok',
-    body_id: body.id,
+    body_id: part.id,
     body_ids: ids,
     seedPatch,
     label: 'Edge flange',

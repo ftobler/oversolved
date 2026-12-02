@@ -337,7 +337,7 @@ describe('mutations type and detail filters', () => {
     expect(Object.keys(result.payload.families!).sort()).toEqual(['features', 'sketch'])
     expect(result.payload.families!.sketch!.map(row => row.type)).toEqual(['add_rect'])
     expect(result.payload.families!.features!.map(row => row.type)).toEqual(['add_hole'])
-    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-start'])
+    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-start', 'sheet-edge-flange'])
   })
 
   it('an unknown type names the closest known type and its family', () => {
@@ -400,7 +400,7 @@ describe('mutations type and detail filters', () => {
     expect(rows.length).toBeGreaterThan(100)
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['summary', 'type'])
     // A ratchet against notes or fields creeping back into the index.
-    expect(JSON.stringify(result.payload).length).toBeLessThan(15000)
+    expect(JSON.stringify(result.payload).length).toBeLessThan(16000)
   })
 
   it('detail index composes with a family', () => {

@@ -62,6 +62,13 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "add_sheet_edge_flange",
+      "label": "Edge flange",
+      "params": [],
+      "undoable": true,
+    },
+    {
+      "enabled": true,
       "id": "add_sheet_metal_start",
       "label": "Convert to sheet metal",
       "params": [],

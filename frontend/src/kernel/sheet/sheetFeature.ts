@@ -21,8 +21,6 @@ import { resplitPart } from '../features/partSplit'
 import type { BendKSeed, RipSeed, SheetSeed } from './sheetTypes'
 import type { SheetState } from './sheetState'
 
-type Dict = Record<string, unknown>
-
 /** The seed entries a sheet feature adds: per-bend K overrides keyed by the
  *  bend id it minted, and rip entries (reserved for the features that cut
  *  corners). Both are appended, never used to edit an existing entry. */
@@ -42,8 +40,8 @@ export interface SheetFuseContext {
 /** The tracked sheet a sheet feature reads its parameters from. A body with no
  *  sheet, or one whose tracking already ended, is refused by name: the feature
  *  cannot invent a thickness or a bend radius. */
-export function requireTracked(body: PartSolid, featureLabel: string): SheetState {
-  const sheet = body.sheet
+export function requireTracked(part: PartSolid, featureLabel: string): SheetState {
+  const sheet = part.sheet
   if (sheet === undefined) {
     throw new Error(`${featureLabel}: convert the body to sheet metal first`)
   }
@@ -121,14 +119,14 @@ export function applySeedPatch(seed: SheetSeed, patch: SeedPatch, featureLabel: 
  *  transaction recognizes the body afterwards; this helper never does. */
 export function fuseSheetDelta(
   ctx: SheetFuseContext,
-  body: PartSolid,
+  part: PartSolid,
   delta: OccShape | readonly OccShape[],
   names: ProducedNames,
 ): string[] {
-  if (body.shape === null) throw new Error('the sheet body has no shape to fuse into')
+  if (part.shape === null) throw new Error('the sheet body has no shape to fuse into')
   const { oc, scope, table, store, featureId } = ctx
-  const bodyShape = table.get<OccShape>(body.shape)
-  const target = readPartNames(oc, scope, bodyShape, body)
+  const partShape = table.get<OccShape>(part.shape)
+  const target = readPartNames(oc, scope, partShape, part)
   // Several pieces go in as several tools, never wrapped in a compound: OCC's
   // fuse treats a compound as one operand and leaves the pieces unwelded to each
   // other and to the body. The multi-tool form takes them all in one operation.
@@ -137,9 +135,9 @@ export function fuseSheetDelta(
   // an existing panel edge, and folding the two faces into one loses the seam
   // the recognizer needs to pair the next panel. The edge merge (always safe)
   // still runs, so the weld is clean.
-  const result = booleanWithDiffMany(oc, scope, bodyShape, tools, 'fuse', {
+  const result = booleanWithDiffMany(oc, scope, partShape, tools, 'fuse', {
     unifyFaces: false,
-    precision: body.precision,
+    precision: part.precision,
   })
   scope.track(result.shape)
   const transferred = transferBooleanNames(oc, scope, {
@@ -160,9 +158,9 @@ export function fuseSheetDelta(
   })
   // Match the boolean leaf's history order: the modifier is on the body before
   // resplitPart copies the history onto any split sibling.
-  body.modified_by.push(featureId)
-  body.brep_diff = result.diff
-  return resplitPart(oc, scope, table, store, body, result.shape, featureId, {
+  part.modified_by.push(featureId)
+  part.brep_diff = result.diff
+  return resplitPart(oc, scope, table, store, part, result.shape, featureId, {
     faceNames: transferred.faceNames,
     edgeNames: transferred.edgeNames,
     faceAncestry: transferred.faceAncestry,
@@ -170,12 +168,7 @@ export function fuseSheetDelta(
     capAncestry: transferred.capAncestry,
     faceOwner: transferred.faceOwner,
     edgeOwner: transferred.edgeOwner,
-  }, null, body.precision)
+  }, null, part.precision)
 }
 
-export type SheetFeatureResult = Dict & {
-  status: 'ok'
-  body_id: string
-  body_ids: string[]
-  seedPatch: SeedPatch
-}
+

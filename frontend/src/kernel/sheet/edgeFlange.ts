@@ -26,6 +26,7 @@ import {
   makeWire,
 } from '../occ/primitives'
 import { mintFaceUuid, sheetFacePath } from '../constructionName'
+import { makeAxis } from '../occ/prismLineage'
 import type { ProducedNames } from '../features/partSplit'
 import type { SheetState } from './sheetState'
 import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
@@ -65,13 +66,6 @@ function rectangle(oc: OccModule, scope: DisposeScope, corners: readonly Vec3[])
   const edges = corners.map((corner, i) => makeLineEdge(oc, scope, corner, corners[(i + 1) % corners.length]))
   const wire = makeWire(oc, scope, edges, { requireClosed: true })
   return makeFaceFromWire(oc, scope, wire)
-}
-
-function axisShape(oc: OccModule, scope: DisposeScope, origin: Vec3, direction: Vec3): OccShape {
-  return scope.track(new oc.gp_Ax1_2(
-    scope.track(new oc.gp_Pnt_3(origin[0], origin[1], origin[2])),
-    scope.track(new oc.gp_Dir_5(direction[0], direction[1], direction[2])),
-  )) as unknown as OccShape
 }
 
 function lineEnds(oc: OccModule, scope: DisposeScope, edge: OccShape): { start: Vec3; end: Vec3 } {
@@ -257,7 +251,7 @@ function sheetThicknessOf(params: EdgeFlangeParams): number {
 export function buildFlangePiece(
   oc: OccModule,
   scope: DisposeScope,
-  bodyShape: OccShape,
+  partShape: OccShape,
   sheet: SheetState,
   featureId: string,
   spec: FlangeEdgeSpec,
@@ -273,7 +267,7 @@ export function buildFlangePiece(
   const ends = lineEnds(oc, scope, spec.edge)
   const edgeDir = unit(sub(ends.end, ends.start))
   const edgeMid = mid(ends.start, ends.end)
-  const dOut = outwardOfEdge(oc, scope, bodyShape, spec.edge, nA)
+  const dOut = outwardOfEdge(oc, scope, partShape, spec.edge, nA)
   const u = unit(cross(nA, dOut))
   const up = params.direction === 'up'
   // Positive rotation about this axis moves the side rectangle outward, so the
@@ -297,7 +291,7 @@ export function buildFlangePiece(
     throw new Error('Edge flange: angle must be between 0 and 180 degrees')
   }
   const bendBuilder = scope.track(new oc.BRepPrimAPI_MakeRevol_1(
-    sideFace, axisShape(oc, scope, center, axisDir), angleRad, true,
+    sideFace, makeAxis(oc, scope, center, axisDir), angleRad, true,
   ))
   if (!bendBuilder.IsDone()) throw new Error('Edge flange: the bend revolve did not complete')
   const bend = bendBuilder.Shape()
@@ -341,10 +335,10 @@ export function nearestOutlineHint(
   sheet: SheetState,
   picked: OccShape,
   edgeUuids: (string | null)[],
-  bodyShape: OccShape,
+  partShape: OccShape,
 ): { queries: string[]; faces: string[]; edges: string[] } | undefined {
   const pickedMid = edgeMidpoint(oc, scope, picked)
-  const edges = canonicalEdges(oc, scope, bodyShape)
+  const edges = canonicalEdges(oc, scope, partShape)
   let best: { uuid: string; distance: number } | null = null
   for (const row of sheet.roles.edge_roles) {
     if (row.role !== 'outline_a' && row.role !== 'outline_b') continue
