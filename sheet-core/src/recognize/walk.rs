@@ -112,6 +112,20 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
     let mut queue: Vec<Node> = vec![Node::Panel(fixed_panel as u32)];
     panel_seen[fixed_panel] = true;
     let mut cycle = false;
+    // The bend faces whose removal would open a closed loop: one per cycle.
+    // They are suggested as the refusal's faces, and Convert rips them.
+    let mut suggested: Vec<u32> = Vec::new();
+    let mut suggested_bends: Vec<usize> = Vec::new();
+    let mut suggest = |c: &Classified, _facts: &SheetFacts, _a: u32, b: u32| {
+        // One suggestion per bend, though the same cycle can be reached from
+        // either skin and from both of its ends.
+        if let Some(bi) = c.bend_of_face.get(b as usize).copied().flatten() {
+            if !suggested_bends.contains(&bi) {
+                suggested_bends.push(bi);
+                suggested.push(b);
+            }
+        }
+    };
     while let Some(node) = queue.pop() {
         match node {
             Node::Panel(pi) => {
@@ -129,6 +143,7 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
                             continue;
                         }
                         cycle = true;
+                        suggest(c, facts, pf, bf);
                         continue;
                     }
                     let inner = c.bends[bi].inner.contains(&bf);
@@ -265,19 +280,20 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
                     return Err(SheetRefusal::new(RefusalCode::ClosedHem).face(bf));
                 }
                 if let Some(fp) = far_panel {
-                    if panel_seen[fp] {
-                        cycle = true;
-                    }
                     let side = if c.panels[fp].sides[0].contains(&of) {
                         0
                     } else {
                         1
                     };
+                    if panel_seen[fp] || panel_a_side[fp].is_some_and(|s| s != side) {
+                        cycle = true;
+                        // The tangent edge between the closing bend and this
+                        // already-reached panel is what a rip cuts to open it.
+                        suggest(c, facts, bf, of);
+                    }
                     if panel_a_side[fp].is_none() {
                         panel_a_side[fp] = Some(side);
                         c.panels[fp].a_side = side;
-                    } else if panel_a_side[fp] != Some(side) {
-                        cycle = true;
                     }
                     if !rec
                         .tol
@@ -316,7 +332,11 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
         }
     }
     if cycle {
-        return Err(SheetRefusal::new(RefusalCode::ClosedLoop));
+        let mut refusal = SheetRefusal::new(RefusalCode::ClosedLoop);
+        for face in &suggested {
+            refusal = refusal.face(*face);
+        }
+        return Err(refusal);
     }
     // Every sheet element must be reachable from the fixed panel; an island is
     // a second sheet region, not part of this one.

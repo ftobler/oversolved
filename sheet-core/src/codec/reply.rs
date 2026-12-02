@@ -384,6 +384,7 @@ fn r_model(r: &mut Reader<'_>) -> CodecResult<SheetModel> {
     for _ in 0..nr {
         rips.push(Rip {
             id: r_str(r)?,
+            wall_faces: r_u32_list(r)?,
             edges: r_u32_list(r)?,
             gap: r.f64()?,
             owner: r_node(r)?,

@@ -292,7 +292,9 @@ pub fn min_web(outer: &[FlatCurve], holes: &[FlatLoop], tol: f64) -> f64 {
     }
 }
 
-/// Refuse a flat whose non-adjacent curves touch or cross.
+/// Refuse a flat whose non-adjacent curves touch or cross. The refusal names
+/// the two source edges and the measured web, so the corner that overlaps is
+/// identifiable and the relief size has something to meet.
 pub fn check_web(rec: &super::Recognition<'_>, flat: &FlatPattern) -> SheetResult<()> {
     let mut all: Vec<&FlatCurve> = flat.outer.iter().collect();
     for lp in &flat.holes {
@@ -304,8 +306,16 @@ pub fn check_web(rec: &super::Recognition<'_>, flat: &FlatPattern) -> SheetResul
             if shares_endpoint(all[i], all[j], tol * 20.0) {
                 continue;
             }
-            if curve_distance(all[i], all[j]) <= tol {
-                return Err(SheetRefusal::new(RefusalCode::FlatOverlap));
+            let distance = curve_distance(all[i], all[j]);
+            if distance <= tol {
+                let mut refusal =
+                    SheetRefusal::new(RefusalCode::FlatOverlap).with_numbers(distance, 0.0);
+                for curve in [all[i], all[j]] {
+                    if let Some(edge) = curve.source_edge() {
+                        refusal = refusal.edge(edge);
+                    }
+                }
+                return Err(refusal);
             }
         }
     }

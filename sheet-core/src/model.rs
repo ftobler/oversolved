@@ -554,6 +554,9 @@ pub struct Bend {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rip {
     pub id: String,
+    /// The cut's surviving wall faces, the rip's identity after the target edge
+    /// is gone (the seed names it the same way).
+    pub wall_faces: Vec<u32>,
     pub edges: Vec<u32>,
     pub gap: f64,
     pub owner: Node,
