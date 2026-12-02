@@ -1205,7 +1205,7 @@ are reserved and refuse until they land.
   kind: sheet_edge_flange
   sheet_edge_flange:
     edges:
-      - ?15;@u|...:straightedge
+      - "?15;@u|...:straightedge"
     length: 30
     length_ref: outer          # outer | inner | tangent
     angle: 90                  # deflection, degrees
