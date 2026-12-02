@@ -362,4 +362,3 @@ export function flangeRefusal(message: string, hint: { queries: string[]; faces:
   if (hint !== undefined) (error as Error & { hint?: unknown }).hint = hint
   return error
 }
-

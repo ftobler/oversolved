@@ -170,5 +170,3 @@ export function fuseSheetDelta(
     edgeOwner: transferred.edgeOwner,
   }, null, part.precision)
 }
-
-
