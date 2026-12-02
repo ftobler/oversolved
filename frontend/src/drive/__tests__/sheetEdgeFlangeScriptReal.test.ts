@@ -1,8 +1,10 @@
 // @vitest-environment node
 //
 // The MCP edge-flange example through the real kernel: the plate converts, two
-// adjacent flanges land in one fuse, and the role maps still name an outline
-// edge after re-recognition so a later flange can be selected and built.
+// adjacent flanges land in one fuse, a hole in one flange keeps the sheet
+// tracked and reaches `measure flat` as a hole loop, and the role maps still
+// name an outline edge after re-recognition so a later flange can be selected
+// and built.
 
 import { describe, it, expect } from 'vitest'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
@@ -42,6 +44,28 @@ describe.skipIf(!installed)('the sheet edge-flange example script', () => {
     expect(flangeRow, JSON.stringify(result.featureDeltas)).toBeDefined()
     expect(flangeRow!.sheet).toBeDefined()
     expect(flangeRow!.sheet!.bends).toBe(2)
+
+    // The hole in the +x flange keeps the sheet tracked and reaches the flat
+    // pattern as one hole loop.
+    const holeRow = result.featureDeltas?.find((entry) => entry.id === 'ho1')
+    expect(holeRow, JSON.stringify(result.featureDeltas)).toBeDefined()
+    expect(holeRow!.sheet).toBeDefined()
+    expect(result.part.solveOutcomes().skh.status).toBe('fully_constrained')
+    const skin = await selectHeadless(
+      result.doc!, { kind: 'face', where: { sheet: { role: 'a_skin' } } },
+      { docId: 'sheet-edge-flange-flat' },
+    )
+    expect(skin?.queries.length ?? 0).toBeGreaterThan(0)
+    const flat = await measureHeadless(result.doc!, {
+      docId: 'sheet-edge-flange-flat', flat: { face: skin!.queries[0], outline: true },
+    })
+    expect(flat?.flat?.ok, JSON.stringify(flat?.flat)).toBe(true)
+    if (flat?.flat?.ok) {
+      expect(flat.flat.panels).toHaveLength(3)
+      expect(flat.flat.bend_table).toHaveLength(2)
+      expect(flat.flat.holes).toHaveLength(1)
+      expect(flat.flat.holes![0].length).toBeGreaterThan(0)
+    }
   }, 240_000)
 
   it('builds a U on the new flange own outline edge after re-recognition', async () => {

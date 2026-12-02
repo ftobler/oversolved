@@ -62,6 +62,12 @@ describe('TabsFieldWidget', () => {
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_test_field', featureId: 'f1', field: 'subject', value: 'body' })
   })
 
+  it('renders the field hint below the tabs', () => {
+    const hintField = { ...field, hint: 'Above 90 degrees measures to the skin tangent.' }
+    render(<TabsField {...baseProps} field={hintField} onMutation={vi.fn()} />)
+    expect(screen.getByText('Above 90 degrees measures to the skin tangent.')).toBeTruthy()
+  })
+
   it('stops click and key events from bubbling', () => {
     const onClick = vi.fn()
     const onKeyDown = vi.fn()

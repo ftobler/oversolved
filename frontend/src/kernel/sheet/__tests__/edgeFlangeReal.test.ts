@@ -408,6 +408,38 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
+  it('refuses the reserved material positions by name', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [edge], { position: 'material_inside' })],
+      })
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('arrive later')
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses a flange with no radius on either Convert or the spec', () => {
+    const base = plateDoc(46)
+    const face = fixedFace(base)
+    const convert = { features: [...(base.features as Dict[]), start(face, 'sm1')] }
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({ features: [...(convert.features as Dict[]), flange('fl1', [edge])] })
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('default bend radius')
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
   it('refuses a flange on an untracked body by name', () => {
     const base = plateDoc(46)
     const h = new SharedHarness(oc!)
@@ -531,6 +563,14 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
     expectVolumeOracle({
       features: [...(convert.features as Dict[]), flange('fl1', [edge], { angle: 135 })],
+    })
+  }, 240_000)
+
+  it('the flat volume oracle holds at K = 0.5 for a 30 degree flange', () => {
+    const convert = trackedDoc(46, [], 0.5)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    expectVolumeOracle({
+      features: [...(convert.features as Dict[]), flange('fl1', [edge], { angle: 30 })],
     })
   }, 240_000)
 })

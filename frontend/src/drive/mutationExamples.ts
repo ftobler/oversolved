@@ -251,10 +251,11 @@ const SHEET_METAL_START_STEPS: ScriptStep[] = [
   },
 ]
 
-// A 46 x 40 plate plus two adjacent 90 degree edge flanges. The selectors name
-// the top skin as the fixed face and, after Convert, the two outline edges on
-// that skin by role and extreme; the second flange proves the role maps survive
-// re-recognition on a flange's own outline edge.
+// A 46 x 40 plate plus two adjacent 90 degree edge flanges and a hole in one
+// flange. The selectors name the top skin as the fixed face and, after Convert,
+// the two outline edges on that skin by role and extreme. The hole face is the
+// +x flange's outer skin, chosen after re-recognition; a point at the face
+// centroid, pinned fixed, is the drill site.
 const SHEET_EDGE_FLANGE_STEPS: ScriptStep[] = [
   { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Plate', plane: '@builtin_plane_front' } },
   {
@@ -308,6 +309,43 @@ const SHEET_EDGE_FLANGE_STEPS: ScriptStep[] = [
       length: 20, length_ref: 'outer', angle: 90, direction: 'up',
     },
   },
+  {
+    mutation: {
+      type: 'add_sketch', featureId: 'skh', label: 'Flange hole',
+      // The +x flange's outer skin; the face frame's origin is its centroid,
+      // so a point at (0, 0) is the hole's centre.
+      plane: {
+        selector: {
+          kind: 'face',
+          where: {
+            and: [
+              { parallel: [1, 0, 0] },
+              { extreme: { axis: 'x', side: 'max' } },
+            ],
+          },
+        },
+      },
+    },
+  },
+  {
+    mutation: {
+      type: 'add_entity', featureId: 'skh', kind: 'point', params: [0, 0], entityId: 'hp1',
+    },
+  },
+  {
+    mutation: {
+      type: 'add_constraint', featureId: 'skh', kind: 'fixed',
+      targets: ['vertex:skh:hp1:xy'],
+    },
+  },
+  {
+    mutation: {
+      // The face sketch's normal points out of the flange, so the cut runs
+      // reverse into the 2 mm wall.
+      type: 'add_hole', featureId: 'ho1', label: 'Flange hole',
+      sketch: '@skh', diameter: 6, depth_mode: 'through_all', direction: 'reverse',
+    },
+  },
 ]
 
 export const MUTATION_EXAMPLES: readonly MutationExample[] = [
@@ -358,7 +396,7 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
   },
   {
     name: 'sheet-edge-flange',
-    summary: 'A 46 x 40 plate converted, then two 90 degree edge flanges on adjacent outline edges, selected by sheet role and extreme.',
+    summary: 'A 46 x 40 plate converted, two 90 degree edge flanges on adjacent outline edges selected by sheet role and extreme, then a hole in one flange.',
     steps: SHEET_EDGE_FLANGE_STEPS,
   },
 ]
