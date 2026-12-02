@@ -52,9 +52,9 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const sheet = response.sheets?.body_ex1
     expect(sheet).toBeDefined()
     expect(sheet!.status).toBe('tracked')
-    expect(sheet!.model.panels).toHaveLength(1)
-    expect(sheet!.model.bends).toHaveLength(0)
-    expect(sheet!.model.thickness).toBeCloseTo(2, 6)
+    expect(sheet!.model!.panels).toHaveLength(1)
+    expect(sheet!.model!.bends).toHaveLength(0)
+    expect(sheet!.model!.thickness).toBeCloseTo(2, 6)
     expect(h.res(response, 'sm1').status).toBe('ok')
   }, 240_000)
 
@@ -64,9 +64,9 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const response = h.run(withStart(L_DOC(), startFeature(face)))
     const sheet = response.sheets?.body_ex1
     expect(sheet, JSON.stringify(h.res(response, 'sm1'))).toBeDefined()
-    expect(sheet!.model.panels).toHaveLength(2)
-    expect(sheet!.model.bends).toHaveLength(1)
-    expect(sheet!.flat.bend_table).toHaveLength(1)
+    expect(sheet!.model!.panels).toHaveLength(2)
+    expect(sheet!.model!.bends).toHaveLength(1)
+    expect(sheet!.flat!.bend_table).toHaveLength(1)
   }, 240_000)
 
   it('refuses an entered thickness that disagrees with the solid', () => {
@@ -123,18 +123,18 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const h = new SharedHarness(oc!)
     const face = fixedFaceQuery(oc!, L_DOC())
     const first = h.run(withStart(L_DOC(), startFeature(face)))
-    const area44 = first.sheets!.body_ex1.flat.area
+    const area44 = first.sheets!.body_ex1.flat!.area
     const mesh44 = (first.bodies.body_ex1 as { mesh?: unknown }).mesh
 
     const second = h.run(withStart(L_DOC(), startFeature(face, 'sm1', { k_factor: 0.5 })), {
       prevState: first._build_state,
     })
-    const area50 = second.sheets!.body_ex1.flat.area
+    const area50 = second.sheets!.body_ex1.flat!.area
     expect(area50).not.toBeCloseTo(area44, 6)
     // The body was not re-seated: the render result is the reused mesh object,
     // and the sheet is this build's model rather than a stale one.
     expect((second.bodies.body_ex1 as { mesh?: unknown }).mesh).toBe(mesh44)
-    expect(second.sheets!.body_ex1.model.k_factor).toBeCloseTo(0.5, 9)
+    expect(second.sheets!.body_ex1.model!.k_factor).toBeCloseTo(0.5, 9)
     expect(h.lastSolved).toEqual(['sm1'])
   }, 240_000)
 
@@ -162,6 +162,6 @@ describe.skipIf(!ready)('Convert through the real build', () => {
       prevState: first._build_state,
     })
     expect(h.lastSolved).toEqual([])
-    expect(toggled.sheets?.body_ex1.model.panels).toHaveLength(1)
+    expect(toggled.sheets?.body_ex1.model!.panels).toHaveLength(1)
   }, 240_000)
 })

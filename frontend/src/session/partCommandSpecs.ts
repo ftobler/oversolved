@@ -133,6 +133,10 @@ export interface PartCommandContext {
   // single selected tracked body names. A context with no sheet returns the
   // failure the registry shows instead of an ok that changed nothing.
   toggleSheetView(): CommandResult | void
+  // Whether a tracked sheet body exists in the live solve, so "End sheet
+  // metal" is offered only when it can name one. A context that cannot answer
+  // (a headless run) leaves it armed; the leaf refuses by name.
+  hasTrackedSheet?(): boolean
   // The project tool's selection-first action lives in the UI (it reads the
   // sketch store); a context that cannot project returns false.
   projectSelection(): boolean
@@ -678,6 +682,16 @@ const addSheetEdgeFlangeSpec: PartCommandSpec = {
   },
 }
 
+// The end is offered only when a tracked body exists to end. The start id is
+// left empty: the leaf resolves the one tracked sheet, and a document with
+// several leaves the form to name one.
+const addSheetMetalEndSpec: PartCommandSpec = {
+  ...addFeatureSpec('add_sheet_metal_end', 'End sheet metal', 'sheet_metal_end'),
+  enabled: ctx => (ctx.hasTrackedSheet === undefined || ctx.hasTrackedSheet()
+    ? true
+    : 'no tracked sheet body'),
+}
+
 /**
  * The sketch/part editor's full command table. Static data: every body reads
  * its inputs from the context it is handed, so the list can be registered for
@@ -723,5 +737,6 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   addWrapSpec,
   addSheetMetalStartSpec,
   addSheetEdgeFlangeSpec,
+  addSheetMetalEndSpec,
   toggleSheetViewSpec,
 ]

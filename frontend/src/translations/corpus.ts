@@ -30,7 +30,18 @@ export interface ReferenceSource {
   file: string
 }
 
-export interface TranslationReference extends OracleMeasures {
+/** The flat-pattern measures a reference may state. A practice run against a
+ *  vendor drawing checks these beside the solid's own numbers. */
+export interface FlatReferenceMeasures {
+  flat_bbox?: readonly [readonly number[], readonly number[]]
+  flat_area?: number
+  bend_count?: number
+  // Sorted by the comparison, so a vendor listing in any order passes.
+  bend_angles?: readonly number[]
+  thickness?: number
+}
+
+export interface TranslationReference extends OracleMeasures, FlatReferenceMeasures {
   source: ReferenceSource
   tolerance: MeasureTolerance
   // Structural counts are report-only by default: another kernel may split
@@ -42,6 +53,44 @@ export interface TranslationCase {
   name: string
   recipe: string
   reference: TranslationReference
+}
+
+/** The optional flat fields, validated by name when present. */
+function flatMeasures(where: string, record: { [key: string]: unknown }): FlatReferenceMeasures {
+  const out: FlatReferenceMeasures = {}
+  if (record.flat_area !== undefined) {
+    out.flat_area = requireFiniteNumber(`${where}.flat_area`, record.flat_area)
+    if (out.flat_area <= 0) throw new Error(`${where}.flat_area: must be positive`)
+  }
+  if (record.thickness !== undefined) {
+    out.thickness = requireFiniteNumber(`${where}.thickness`, record.thickness)
+    if (out.thickness <= 0) throw new Error(`${where}.thickness: must be positive`)
+  }
+  if (record.bend_count !== undefined) {
+    const count = requireFiniteNumber(`${where}.bend_count`, record.bend_count)
+    if (!Number.isInteger(count) || count < 0) {
+      throw new Error(`${where}.bend_count: must be a non-negative integer`)
+    }
+    out.bend_count = count
+  }
+  if (record.bend_angles !== undefined) {
+    if (!Array.isArray(record.bend_angles)) throw new Error(`${where}.bend_angles: must be an array`)
+    out.bend_angles = record.bend_angles.map((value, index) =>
+      requireFiniteNumber(`${where}.bend_angles[${index}]`, value))
+  }
+  if (record.flat_bbox !== undefined) {
+    const box = record.flat_bbox
+    if (!Array.isArray(box) || box.length !== 2
+      || !Array.isArray(box[0]) || box[0].length !== 2
+      || !Array.isArray(box[1]) || box[1].length !== 2) {
+      throw new Error(`${where}.flat_bbox: must be [[xmin, ymin], [xmax, ymax]]`)
+    }
+    out.flat_bbox = [
+      [requireFiniteNumber(`${where}.flat_bbox[0][0]`, box[0][0]), requireFiniteNumber(`${where}.flat_bbox[0][1]`, box[0][1])],
+      [requireFiniteNumber(`${where}.flat_bbox[1][0]`, box[1][0]), requireFiniteNumber(`${where}.flat_bbox[1][1]`, box[1][1])],
+    ]
+  }
+  return out
 }
 
 function isDirectory(path: string): boolean {
@@ -118,6 +167,7 @@ export function parseReference(name: string, text: string): TranslationReference
 
   return {
     ...measures,
+    ...flatMeasures(where, record),
     source: { tool: source.tool as string, version: source.version as string, file: source.file as string },
     tolerance: { rel, abs },
     topology,

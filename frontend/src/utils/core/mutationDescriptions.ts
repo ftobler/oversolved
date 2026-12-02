@@ -256,6 +256,10 @@ export function describeMutation(m: Mutation): string {
       return `remove edge flange edge at index ${m.index}`
     case 'set_sheet_view':
       return `set sheet view to ${m.view}`
+    case 'add_sheet_metal_end':
+      return `add sheet metal end ${m.label ?? m.featureId}`
+    case 'set_sheet_metal_end_field':
+      return `set sheet metal end ${m.field} to ${m.value}`
     case 'set_variable_field':
       return `set variable ${m.field} to ${m.value}`
     case 'add_helix':

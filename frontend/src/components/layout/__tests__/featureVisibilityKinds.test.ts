@@ -41,12 +41,12 @@ describe('feature visibility table', () => {
     const excluded = Object.entries(TABLE)
       .filter(([, rule]) => !rule.toggle)
       .map(([kind]) => kind)
-    expect(excluded).toEqual(['origin', 'sheet_metal_start'])
+    expect(excluded).toEqual(['origin', 'sheet_metal_start', 'sheet_metal_end'])
   })
 
   it('answers the tree predicate from the table', () => {
     for (const kind of KINDS) {
-      expect(hasFeatureVisibilityToggle(kind)).toBe(kind !== 'origin' && kind !== 'sheet_metal_start')
+      expect(hasFeatureVisibilityToggle(kind)).toBe(kind !== 'origin' && kind !== 'sheet_metal_end' && kind !== 'sheet_metal_start')
     }
     expect(hasFeatureVisibilityToggle(undefined)).toBe(false)
     // Own-property lookup: a prototype member is not a decided kind.

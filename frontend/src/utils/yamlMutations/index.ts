@@ -131,6 +131,8 @@ export {
   applyAddSheetEdgeFlangeEdge,
   applyRemoveSheetEdgeFlangeEdge,
   applySetSheetView,
+  applyAddSheetMetalEnd,
+  applySetSheetMetalEndField,
   DEFAULT_EXTRUDE_DISTANCE,
   DEFAULT_WRAP_HEIGHT,
 } from './featureDefs'

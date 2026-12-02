@@ -21,6 +21,10 @@ import { resplitPart } from '../features/partSplit'
 import type { BendKSeed, RipSeed, SheetSeed } from './sheetTypes'
 import type { SheetState } from './sheetState'
 
+/** A tracked sheet always has its recognized model: only an ended-final body
+ *  carries a null one until the flat is requested. */
+export type TrackedSheet = SheetState & { model: NonNullable<SheetState['model']> }
+
 /** The seed entries a sheet feature adds: per-bend K overrides keyed by the
  *  bend id it minted, and rip entries (reserved for the features that cut
  *  corners). Both are appended, never used to edit an existing entry. */
@@ -40,15 +44,15 @@ export interface SheetFuseContext {
 /** The tracked sheet a sheet feature reads its parameters from. A body with no
  *  sheet, or one whose tracking already ended, is refused by name: the feature
  *  cannot invent a thickness or a bend radius. */
-export function requireTracked(part: PartSolid, featureLabel: string): SheetState {
+export function requireTracked(part: PartSolid, featureLabel: string): TrackedSheet {
   const sheet = part.sheet
   if (sheet === undefined) {
     throw new Error(`${featureLabel}: convert the body to sheet metal first`)
   }
-  if (sheet.status !== 'tracked') {
+  if (sheet.status !== 'tracked' || sheet.model === null) {
     throw new Error(`${featureLabel}: the sheet is no longer tracked; end it or convert the body again`)
   }
-  return sheet
+  return sheet as TrackedSheet
 }
 
 function optionalNumber(value: unknown, field: string): number | null {
@@ -68,7 +72,7 @@ export interface SheetFeatureSpec {
  *  then the start's seed, then the recognizer's deduced model. Thickness is
  *  always the recognized one; a disagreement is the recognizer's refusal to
  *  report, never a second measurement here. */
-export function sheetParams(sheet: SheetState, spec: SheetFeatureSpec): {
+export function sheetParams(sheet: TrackedSheet, spec: SheetFeatureSpec): {
   t: number
   radius: number
   k: number

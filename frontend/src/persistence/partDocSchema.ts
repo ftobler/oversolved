@@ -554,6 +554,16 @@ export const FEATURE_SCHEMA_BY_KIND = {
       },
     },
   }),
+  sheet_metal_end: feature('sheet_metal_end', {
+    key: 'sheet_metal_end',
+    // The start reference names the tracked body. The leaf refuses an empty
+    // string or a start with no tracked body by name.
+    required: ['start'],
+    properties: {
+      start: REF,
+      flat: { enum: ['frozen', 'final'] },
+    },
+  }),
 } as const satisfies Record<FeatureKind, JsonSchema>
 
 /** The key a feature kind nests its authored params under; null when the kind

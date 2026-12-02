@@ -28,7 +28,7 @@ import {
 import { mintFaceUuid, sheetFacePath } from '../constructionName'
 import { makeAxis } from '../occ/prismLineage'
 import type { ProducedNames } from '../features/partSplit'
-import type { SheetState } from './sheetState'
+import type { TrackedSheet } from './sheetFeature'
 import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
 import { constructionUuidToken, makeAncestryQuery } from '../query'
 
@@ -252,7 +252,7 @@ export function buildFlangePiece(
   oc: OccModule,
   scope: DisposeScope,
   partShape: OccShape,
-  sheet: SheetState,
+  sheet: TrackedSheet,
   featureId: string,
   spec: FlangeEdgeSpec,
   params: EdgeFlangeParams,
@@ -337,7 +337,7 @@ export function buildFlangePiece(
 export function nearestOutlineHint(
   oc: OccModule,
   scope: DisposeScope,
-  sheet: SheetState,
+  sheet: TrackedSheet,
   picked: OccShape,
   edgeUuids: (string | null)[],
   partShape: OccShape,

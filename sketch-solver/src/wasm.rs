@@ -84,3 +84,13 @@ pub fn sheet_recognize_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
 pub fn sheet_codes_bytes(_input: &[u8]) -> Vec<u8> {
     sheet_core::codec::encode_codes()
 }
+
+/// The flat pattern as DXF bytes (phase 5): the SHD1 wire in, an AC1015 DXF out.
+/// The request carries the unit, the part and body names and the canonical UUID
+/// lists; the reply is the file itself, so the caller downloads it unchanged.
+#[wasm_bindgen]
+pub fn sheet_flat_dxf_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
+    let input = sheet_core::codec::flat::decode_flat_input(input)
+        .map_err(|e| JsError::new(&format!("sheet flat dxf codec: {e}")))?;
+    Ok(sheet_core::flat_export::flat_dxf(&input))
+}

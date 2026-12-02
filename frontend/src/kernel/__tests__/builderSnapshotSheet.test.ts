@@ -46,10 +46,10 @@ describe('the builder snapshot of a sheet', () => {
     expect(snapshot.body_ex1.sheet).toBeDefined()
     expect(snapshot.body_ex1.sheet).not.toBe(store.body_ex1.sheet)
     expect(snapshot.body_ex1.sheet!.model).not.toBe(store.body_ex1.sheet!.model)
-    snapshot.body_ex1.sheet!.model.thickness = 9
-    snapshot.body_ex1.sheet!.flat.area = 1
-    expect(store.body_ex1.sheet!.model.thickness).toBe(2)
-    expect(store.body_ex1.sheet!.flat.area).toBe(120)
+    snapshot.body_ex1.sheet!.model!.thickness = 9
+    snapshot.body_ex1.sheet!.flat!.area = 1
+    expect(store.body_ex1.sheet!.model!.thickness).toBe(2)
+    expect(store.body_ex1.sheet!.flat!.area).toBe(120)
   })
 
   it('a body copied from before the start carries no sheet', () => {

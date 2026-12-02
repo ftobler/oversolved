@@ -1,0 +1,19 @@
+[package]
+name = "export-2d"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The neutral 2D primitive list and the DXF writer shared by the sheet metal flat export and, later, drawings."
+
+[lib]
+# rlib only. Compiled into `sketch-solver` (the sheet metal flat DXF) and, when
+# the drawings series lands, into `doc-wasm`. It never owns a wasm boundary.
+crate-type = ["rlib"]
+
+[dependencies]
+
+[dev-dependencies]
+# The spline golden builds a real fit spline, the same poles and knots the
+# sheet flat export writes.
+geom-core.workspace = true

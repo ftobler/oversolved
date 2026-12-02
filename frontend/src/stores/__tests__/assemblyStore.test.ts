@@ -390,4 +390,21 @@ describe('assemblyStore', () => {
       expect(getState().contextMenu).toBeNull()
     })
   })
+
+  it('Show flat is view state: no document change and no undo entry', () => {
+    const doc = { version: 1, kind: 'assembly', features: [] } as unknown as AssemblyDoc
+    useAssemblyStore.getState().setSnapshot({
+      ...createDefaultAssemblyEditorData(),
+      doc,
+      undoStack: [{ doc, label: 'before' }],
+    })
+    const before = useAssemblyStore.getState()
+    useAssemblyStore.getState().toggleInstanceFlat('inst_1')
+    const after = useAssemblyStore.getState()
+    expect(after.flatInstances.has('inst_1')).toBe(true)
+    expect(after.doc).toBe(before.doc)
+    expect(after.undoStack).toBe(before.undoStack)
+    useAssemblyStore.getState().toggleInstanceFlat('inst_1')
+    expect(useAssemblyStore.getState().flatInstances.has('inst_1')).toBe(false)
+  })
 })

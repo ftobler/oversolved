@@ -680,3 +680,137 @@ export function decodeSheetCodes(input: Uint8Array): { refusals: RefusalCode[]; 
 }
 
 export type { FaceFacts, EdgeFacts, LoopEdge }
+
+// ─── SHD1: the flat DXF input ───
+
+export const FLAT_DXF_MAGIC = 'SHD1'
+export const FLAT_DXF_VERSION = 1
+
+/** One flat export request, in canonical index space. The UUID-keyed state is
+ *  converted by `flatDxf.ts`; this module only writes the bytes, in the same
+ *  field order as `sheet-core/src/codec/flat.rs`. */
+export interface FlatDxfInput {
+  unit: number
+  part_name: string
+  body_name: string
+  include_bend_table: boolean
+  model: WireModel
+  flat: WireFlatPattern
+  face_uuids: (string | null)[]
+  edge_uuids: (string | null)[]
+}
+
+function wModel(w: Writer, m: WireModel): void {
+  w.f64(m.thickness)
+  w.f64(m.k_factor)
+  w.f64(m.default_radius)
+  w.u32(m.fixed_panel)
+  w.u32(m.panels.length)
+  for (const p of m.panels) {
+    w.optStr(p.id)
+    w.u32List(p.a_faces)
+    w.u32List(p.b_faces)
+    w.vec3(p.origin)
+    w.vec3(p.normal)
+    w.u32(p.loops.length)
+    for (const lp of p.loops) wLoop(w, lp)
+    wRigid(w, p.to_flat)
+  }
+  w.u32(m.bends.length)
+  for (const b of m.bends) {
+    w.optStr(b.id)
+    w.u8(b.kind === 'cylindrical' ? 0 : b.kind === 'conical' ? 1 : 2)
+    wNode(w, b.from)
+    wNode(w, b.to)
+    w.vec3(b.axis.origin)
+    w.vec3(b.axis.dir)
+    w.f64(b.inner_radius)
+    w.f64(b.bend_angle)
+    wDir(w, b.direction)
+    w.f64(b.k)
+    w.f64(b.allowance)
+    w.u32List(b.inner_faces)
+    w.u32List(b.outer_faces)
+    for (const line of b.zone) {
+      w.vec2(line.a)
+      w.vec2(line.b)
+    }
+    w.vec2(b.centre.a)
+    w.vec2(b.centre.b)
+    wRelief(w, b.reliefs[0])
+    wRelief(w, b.reliefs[1])
+  }
+  w.u32(m.rips.length)
+  for (const rip of m.rips) {
+    w.str(rip.id)
+    w.u32List(rip.wall_faces)
+    w.u32List(rip.edges)
+    w.f64(rip.gap)
+    wNode(w, rip.owner)
+    wRelief(w, rip.corner)
+  }
+  w.u32(m.forms.length)
+  for (const form of m.forms) {
+    w.optStr(form.id)
+    w.u8(form.kind === 'closed' ? 0 : 1)
+    w.u32(form.panel)
+    w.u32List(form.faces)
+    wLoop(w, form.footprint)
+    w.vec2(form.centre)
+  }
+  w.f64(m.tolerance)
+}
+
+function wFlat(w: Writer, f: WireFlatPattern): void {
+  wLoop(w, f.outer)
+  w.u32(f.holes.length)
+  for (const hole of f.holes) wLoop(w, hole)
+  w.u32(f.bend_lines.length)
+  for (const line of f.bend_lines) {
+    w.u32(line.bend)
+    w.u8(line.kind === 'zone_start' ? 0 : line.kind === 'zone_end' ? 1 : 2)
+    w.vec2(line.a)
+    w.vec2(line.b)
+  }
+  w.u32(f.forms.length)
+  for (const form of f.forms) {
+    w.u32(form.form)
+    wLoop(w, form.footprint)
+    w.vec2(form.centre)
+  }
+  w.u32(f.bend_table.length)
+  for (const row of f.bend_table) {
+    w.u32(row.bend)
+    w.f64(row.angle_deg)
+    w.f64(row.inner_radius)
+    wDir(w, row.direction)
+    w.f64(row.k)
+    w.f64(row.ba)
+    w.optF64(row.bend_deduction)
+    w.optF64(row.outer_setback)
+  }
+  wRigid(w, f.fixed_frame)
+  w.f64(f.area)
+  w.vec2(f.bbox[0])
+  w.vec2(f.bbox[1])
+  w.f64(f.min_web)
+}
+
+/** Encode one flat export request (SHD1). The reply is the DXF file itself, so
+ *  there is no decoder here: the Rust test is the golden side. */
+export function encodeFlatDxfInput(input: FlatDxfInput): Uint8Array {
+  const w = new Writer()
+  for (const ch of FLAT_DXF_MAGIC) w.u8(ch.charCodeAt(0))
+  w.u8(FLAT_DXF_VERSION)
+  w.u8(input.unit)
+  w.str(input.part_name)
+  w.str(input.body_name)
+  w.u8(input.include_bend_table ? 1 : 0)
+  wModel(w, input.model)
+  wFlat(w, input.flat)
+  w.u32(input.face_uuids.length)
+  for (const uuid of input.face_uuids) w.optStr(uuid)
+  w.u32(input.edge_uuids.length)
+  for (const uuid of input.edge_uuids) w.optStr(uuid)
+  return w.bytes()
+}

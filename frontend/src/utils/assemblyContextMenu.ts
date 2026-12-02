@@ -25,6 +25,10 @@ export interface PartMenuContext {
   visible: boolean
   // The last solve could not load the part's bundle: the row offers a repair.
   failed: boolean
+  // Whether the solved bundle carries a flat pattern, and whether this view
+  // currently shows it. A body with none never offers the toggle.
+  flatAvailable?: boolean
+  flat?: boolean
 }
 
 export interface PartMenuCallbacks {
@@ -36,6 +40,7 @@ export interface PartMenuCallbacks {
   onDuplicateInstance: (handle: string) => void
   onToggleVisible: (handle: string, visible: boolean) => void
   onToggleFixed: (handle: string, fixed: boolean) => void
+  onToggleFlat?: (handle: string) => void
   onDeleteInstance: (handle: string) => void
 }
 
@@ -96,6 +101,13 @@ export function partMenuItems(
       icon: contextHideIcon,
       onClick: () => callbacks.onToggleVisible(inst.handle, !ctx.visible),
     },
+    ...(ctx.flatAvailable
+      ? [{
+          label: ctx.flat ? 'Show folded' : 'Show flat',
+          icon: ctx.flat ? contextHideIcon : featurePartIcon,
+          onClick: () => callbacks.onToggleFlat?.(inst.handle),
+        }]
+      : []),
     {
       label: inst.fixed ? 'Unfix' : 'Fix',
       icon: constraintFixedIcon,
@@ -153,6 +165,9 @@ export interface AssemblyMenuData {
   instances: readonly PartInstance[]
   mates: readonly MateFeature[]
   status?: AssemblySolveStatus | null
+  // Handles whose bundle carries a flat, and the per-view flat toggle set.
+  flatAvailable?: ReadonlySet<string>
+  flatInstances?: ReadonlySet<string>
 }
 
 export interface AssemblyMenuCallbacks extends PartMenuCallbacks, MateMenuCallbacks, ChildMenuCallbacks {}
@@ -181,5 +196,7 @@ export function assemblyMenuItems(
   return partMenuItems(inst, {
     visible: inst.visible !== false,
     failed: partFailure(inst.handle, data.status ?? null).failed,
+    flatAvailable: data.flatAvailable?.has(inst.handle) === true,
+    flat: data.flatInstances?.has(inst.handle) === true,
   }, callbacks)
 }

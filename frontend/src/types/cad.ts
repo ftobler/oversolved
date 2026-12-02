@@ -1035,6 +1035,22 @@ export type SheetEdgeFlangeFeature = FeatureBase & {
   sheet_edge_flange: SheetEdgeFlangeFeatureDef
 }
 
+/** Ends tracking. `frozen` keeps the model and flat as of End (they may then
+ *  name folded faces later features removed); `final` drops them and the
+ *  recognizer runs on the final body when a flat is first requested. */
+export type SheetMetalEndFlat = 'frozen' | 'final'
+
+export type SheetMetalEndFeatureDef = {
+  // The start feature whose tracked body this ends.
+  start: string
+  flat: SheetMetalEndFlat
+}
+
+export type SheetMetalEndFeature = FeatureBase & {
+  kind: 'sheet_metal_end'
+  sheet_metal_end: SheetMetalEndFeatureDef
+}
+
 export type PartFeature =
   | OriginFeature
   | SketchFeature
@@ -1063,6 +1079,7 @@ export type PartFeature =
   | ImportStepFeature
   | SheetMetalStartFeature
   | SheetEdgeFlangeFeature
+  | SheetMetalEndFeature
 
 export type FeatureKind = PartFeature['kind']
 
@@ -1926,6 +1943,10 @@ export type Mutation =
       fixed_face?: PickInput
     } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
   | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
+  // End sheet metal: the start it ends and whether the flat freezes at End or
+  // is re-recognized on the final body when requested.
+  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; flat?: SheetMetalEndFlat } & FeatureInsertion)
+  | { type: 'set_sheet_metal_end_field'; featureId: string; field: string; value: unknown }
   // Edge flange: the picked outline edges carry selector aids too; the rest is
   // the flange spec. A later length or angle edit goes through the nested
   // setter, and the chip list has its own add/remove pair like fillet's.

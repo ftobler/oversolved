@@ -31,6 +31,9 @@ geom-core.workspace = true
 # The sheet metal recognizer is an rlib compiled in beside geom-core: the same
 # OCC/builder Worker is the only caller, so it needs no package of its own.
 sheet-core.workspace = true
+# The shared 2D DXF writer the sheet flat export maps onto (drawings add their
+# writers beside it without a second header).
+export-2d.workspace = true
 nalgebra.workspace = true
 
 # serde + serde_json back ONLY the topology boundary (`detect_topology_bytes`):

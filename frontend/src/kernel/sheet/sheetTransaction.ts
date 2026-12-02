@@ -78,7 +78,9 @@ export interface SheetTxContext {
 /** Kinds that arm the transaction on their own, before any part is tracked. A
  *  sheet feature joins this set so its own refusal runs under the transaction's
  *  rollback even when its body is not tracked. */
-const SHEET_KINDS: ReadonlySet<string> = new Set(['sheet_metal_start', 'sheet_edge_flange'])
+const SHEET_KINDS: ReadonlySet<string> = new Set([
+  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange',
+])
 
 function trackedParts(store: Record<string, PartSolid>): boolean {
   return Object.values(store).some((part) => part.sheet?.status === 'tracked')
@@ -212,7 +214,32 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
 
   const notes: string[] = []
   const nextStates: [string, SheetState][] = []
+  // End commits a status, not a geometry change: the leaf named the tracked
+  // body and the mode, and no recognition runs (K4). A frozen sheet keeps the
+  // model and flat as of End; a final one drops them and the stored seed keeps
+  // enough to recognize the finished body on request.
+  const endSheet = isDict(result.endSheet) ? result.endSheet : undefined
   try {
+    if (endSheet !== undefined) {
+      const partId = typeof endSheet.body === 'string' ? endSheet.body : ''
+      const record = store[partId]
+      const state = record?.sheet
+      if (record === undefined || state === undefined) {
+        throw new Error('the sheet this End names is no longer in the document')
+      }
+      const decision = SHEET_POLICY[ctx.kind as keyof typeof SHEET_POLICY]
+      if (decision === 'refused') throw new Error(sheetPolicyRefusal(ctx.kind, ctx.params))
+      const final = endSheet.flat === 'final'
+      nextStates.push([
+        partId,
+        {
+          ...state,
+          status: final ? 'ended_final' : 'ended_frozen',
+          model: final ? null : state.model,
+          flat: final ? null : state.flat,
+        },
+      ])
+    }
     for (const { id, role } of touched) {
       const record = store[id]
       const policy = SHEET_POLICY[ctx.kind as keyof typeof SHEET_POLICY]
@@ -282,8 +309,12 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
     result.solver_note = [...existing, ...notes].join('; ')
     // The tree row reads its own field: a sheet note is a valid build with a
     // named workaround, so it gets the yellow mark while remaining informational
-    // in the drive reply (which reads `solver_note`).
-    result.sheet_note = text
+    // in the drive reply (which reads `solver_note`). A leaf's own `sheet_note`
+    // (the End row's final-flat refusal) is kept beside the recognition notes.
+    const leafNote = typeof result.sheet_note === 'string' && result.sheet_note !== ''
+      ? [result.sheet_note]
+      : []
+    result.sheet_note = [...leafNote, text].join('; ')
   }
   table.releaseOwner(SHEET_TX_OWNER)
   return result as R

@@ -143,6 +143,7 @@ export function buildAssemblyBundle(
           // with this handle so the tree key is the full path from the parent.
           leafPath: mesh.leafPath === undefined ? handle : `${handle}/${mesh.leafPath}`,
           ...(mesh.color !== undefined && { color: mesh.color }),
+          ...(mesh.sheet !== undefined && { sheet: mesh.sheet }),
           entityAnchors: prefixEntityAnchors(handle, mesh.entityAnchors),
         })
       }

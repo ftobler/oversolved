@@ -1,4 +1,4 @@
-import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput, SheetMetalStartFeatureDef, SheetEdgeFlangeFeatureDef } from '@/types/cad'
+import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput, SheetMetalStartFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef } from '@/types/cad'
 import { isFaceProjectionSource } from '@/kernel/features/projectionMembers'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
 import {
@@ -135,6 +135,8 @@ import {
   applyAddSheetEdgeFlangeEdge,
   applyRemoveSheetEdgeFlangeEdge,
   applySetSheetView,
+  applyAddSheetMetalEnd,
+  applySetSheetMetalEndField,
   applySetPartVisibility,
   applySetFeatureSuppression,
   applySetLengthUnit,
@@ -657,6 +659,15 @@ export const mutationHandlers: MutationHandlers = {
   remove_sheet_edge_flange_edge: (next, m) =>
     applyRemoveSheetEdgeFlangeEdge(next, m.featureId, m.index),
   set_sheet_view: (next, m) => applySetSheetView(next, m.featureId, m.view),
+  add_sheet_metal_end: (next, m) => {
+    const { type: _type, featureId, label, insertAt: _insertAt, start, flat } = m
+    applyAddSheetMetalEnd(next, featureId, label, {
+      ...(start !== undefined && { start }),
+      ...(flat !== undefined && { flat }),
+    })
+  },
+  set_sheet_metal_end_field: (next, m) =>
+    applySetSheetMetalEndField(next, m.featureId, m.field as keyof SheetMetalEndFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
   reorder_features: (next, m) =>
   {
     const toIndex = m.toIndex ?? reorderAnchorIndex(next, m)

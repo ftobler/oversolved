@@ -30,6 +30,7 @@ export const EDIT_LABELS: Record<string, string> = {
   helix: 'helix',
   sheet_metal_start: 'convert to sheet metal',
   sheet_edge_flange: 'edge flange',
+  sheet_metal_end: 'end sheet metal',
 }
 
 /** Whether a feature kind opens in the feature editor (or sketch editor) rather

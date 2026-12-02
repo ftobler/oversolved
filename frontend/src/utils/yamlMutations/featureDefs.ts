@@ -1,4 +1,4 @@
-import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef, SheetMetalRipDef, SheetView, SheetEdgeFlangeFeatureDef } from '@/types/cad'
+import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef, SheetMetalRipDef, SheetMetalEndFeatureDef, SheetView, SheetEdgeFlangeFeatureDef } from '@/types/cad'
 import { isPatternKind, patternSubOf } from '@/types/cad'
 import { warn, findFeature, normalizeRefList, round, MutationRefusal } from './helpers'
 import { arrayCountProblem } from '@/persistence/docSchema'
@@ -1964,4 +1964,40 @@ export function applySetSheetView(doc: PartDoc, featureId: string, view: SheetVi
     return
   }
   feature.sheet_view = view
+}
+
+const SHEET_METAL_END_FIELDS: readonly string[] = ['start', 'flat']
+
+export function applyAddSheetMetalEnd(
+  doc: PartDoc,
+  featureId: string,
+  label?: string,
+  inline: Partial<SheetMetalEndFeatureDef> = {},
+): void {
+  const end: SheetMetalEndFeatureDef = {
+    // An empty start is the form's waiting state; the leaf refuses it by name.
+    start: '',
+    flat: 'frozen',
+  }
+  const accepted: Record<string, unknown> = Object.fromEntries(
+    Object.entries(inline).filter(([field]) => SHEET_METAL_END_FIELDS.includes(field)),
+  )
+  mergeInlineFields(end, accepted as Partial<SheetMetalEndFeatureDef>)
+  pushFeature(doc, {
+    id: featureId,
+    kind: 'sheet_metal_end',
+    label: label ?? 'End sheet metal',
+    sheet_metal_end: end,
+  })
+}
+
+export function applySetSheetMetalEndField(
+  doc: PartDoc, featureId: string, field: keyof SheetMetalEndFeatureDef, value: unknown,
+): void {
+  const feature = findFeature(doc, featureId)
+  const sub = feature?.kind === 'sheet_metal_end' ? feature.sheet_metal_end : undefined
+  setSubFeatureField(
+    featureId, 'sheet_metal_end', sub, field, value, 'applySetSheetMetalEndField',
+    SHEET_METAL_END_FIELDS,
+  )
 }

@@ -1267,6 +1267,8 @@ export default function Part() {
     toggleSketchPlaneVisibility: handleToggleSketchPlaneVisibility,
     togglePlaneVisibility: handleTogglePlaneVisibility,
     toggleSheetView: handleToggleSheetView,
+    hasTrackedSheet: () =>
+      Object.values(usePartEditorStore.getState().sheets).some(sheet => sheet.status === 'tracked'),
     projectSelection,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,
     showMessage,

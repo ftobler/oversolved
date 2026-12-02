@@ -56,3 +56,32 @@ def feature_edge_flange(ctx):
     ctx.move_to(0.51, 0.50)
     ctx.line_to(0.91, 0.64)
     stroke(ctx, 2.5)
+
+
+@icon("frontend/src/assets/icons/feature-sheet-metal-end.svg")
+def feature_sheet_metal_end(ctx):
+    """Icon for End sheet metal: the same bent plate, with a stop bar across its
+    free edge so the row reads as "the sheet finishes here"."""
+    # The flat plate and the turned-up flange, the Convert icon's shape.
+    ctx.move_to(0.10, 0.64)
+    ctx.line_to(0.52, 0.48)
+    ctx.line_to(0.78, 0.58)
+    ctx.line_to(0.36, 0.74)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+    ctx.move_to(0.52, 0.48)
+    ctx.line_to(0.52, 0.26)
+    ctx.move_to(0.78, 0.58)
+    ctx.line_to(0.78, 0.36)
+    ctx.move_to(0.52, 0.26)
+    ctx.line_to(0.78, 0.36)
+    stroke(ctx, 1.5)
+
+    # The end stop: a short bar just past the free edge, with a tick into the
+    # flange so it reads as a boundary rather than a second flange.
+    ctx.move_to(0.86, 0.28)
+    ctx.line_to(0.86, 0.62)
+    stroke(ctx, 1.5)
+    ctx.move_to(0.78, 0.36)
+    ctx.line_to(0.86, 0.32)
+    stroke(ctx, 1.0)

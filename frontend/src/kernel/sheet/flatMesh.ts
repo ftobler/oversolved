@@ -15,7 +15,7 @@ import type { OccModule } from '../occ/occTypes'
 import { assembleMesh, readShapeFaces, renderFaceRows } from '../occ/tessellation'
 import type { EdgeData } from '../../types/cad'
 import type { FlatSolid } from './flatSolid'
-import type { SheetState } from './sheetState'
+import type { RecognizedSheetState } from './sheetState'
 import type { BendDirection, FlatCurve, Vec3 } from './sheetTypes'
 
 export interface FlatMeshEdgeLine {
@@ -68,7 +68,7 @@ interface Mapper {
   xAxis: Vec3
 }
 
-function mapperOf(sheet: SheetState): Mapper {
+function mapperOf(sheet: RecognizedSheetState): Mapper {
   const r = sheet.flat.fixed_frame.rot
   const t = sheet.flat.fixed_frame.trans
   // `fixed_frame` is world-to-flat; its inverse places a flat point in the body
@@ -156,7 +156,7 @@ export function buildFlatMesh(
   oc: OccModule,
   scope: DisposeScope,
   solid: FlatSolid,
-  sheet: SheetState,
+  sheet: RecognizedSheetState,
   folded: FoldedMeshRef,
 ): FlatMeshPayload {
   const raw = readShapeFaces(oc, scope, solid.shape, 0.1, 0.1)

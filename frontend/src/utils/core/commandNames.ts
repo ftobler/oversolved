@@ -27,6 +27,7 @@ export const COMMAND_NAMES = [
   'add_wrap',
   'add_sheet_metal_start',
   'add_sheet_edge_flange',
+  'add_sheet_metal_end',
   'toggle_sheet_view',
   'apply_offset',
   'mirror_entities',

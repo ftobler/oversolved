@@ -235,23 +235,27 @@ function sheetRoleOf(
 /** The panel index a `panel` filter names: 'fixed', or a face query naming one
  *  of its A faces. Null when the filter matches no panel. */
 function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
-  if (value === 'fixed') return sheet.model.fixed_panel
+  const model = sheet.model
+  if (model === null) return null
+  if (value === 'fixed') return model.fixed_panel
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
   const uuid = faceUuidAt(sheet, part, at)
   if (uuid === null) return null
-  const index = sheet.model.panels.findIndex((panel) => panel.a_faces.includes(uuid))
+  const index = model.panels.findIndex((panel) => panel.a_faces.includes(uuid))
   return index < 0 ? null : index
 }
 
 /** The bend index a `bend` filter names: a face query naming one of its inner or
  *  outer faces. Null when the filter matches no bend. */
 function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
+  const model = sheet.model
+  if (model === null) return null
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
   const uuid = faceUuidAt(sheet, part, at)
   if (uuid === null) return null
-  const index = sheet.model.bends.findIndex(
+  const index = model.bends.findIndex(
     (bend) => bend.inner_faces.includes(uuid) || bend.outer_faces.includes(uuid),
   )
   return index < 0 ? null : index
@@ -260,8 +264,10 @@ function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undef
 function sheetMatches(predicate: SheetPredicate, candidate: Candidate, ctx: EvalContext): boolean {
   const sheet = ctx.sheets?.[candidate.partId]
   // An untracked body is refused by runSelector before any candidate is tested;
-  // one met here belongs to a mixed body set, where it simply has no role.
-  if (sheet === undefined) return false
+  // one met here belongs to a mixed body set, where it simply has no role. An
+  // ended-final body has no model until a flat is requested, so it has no role
+  // table to match either.
+  if (sheet === undefined || sheet.model === null) return false
   const row = sheetRoleOf(candidate, sheet)
   if (row === null || row.role !== predicate.role) return false
   if (predicate.panel !== undefined) {

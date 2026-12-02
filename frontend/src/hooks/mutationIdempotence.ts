@@ -256,6 +256,8 @@ export const IDEMPOTENT_MUTATION = {
   set_sheet_metal_start_field: true,
   set_sheet_edge_flange_field: true,
   set_sheet_view: true,
+  add_sheet_metal_end: false,
+  set_sheet_metal_end_field: true,
 } satisfies Record<Mutation['type'], boolean>
 
 // The payload shapes usePartDoc's noOpSliceFor can read a mutation's target

@@ -17,6 +17,8 @@ crate-type = ["rlib"]
 solver-core.workspace = true
 # Curve fitting and the 2D area / sampling helpers the flat pattern uses.
 geom-core.workspace = true
+# The neutral 2D primitive list and the DXF writer the flat export maps onto.
+export-2d.workspace = true
 # The fact fixtures are shared JSON between the TS harvester and the Rust
 # tests, so the fact types derive serde. It also lets a caller dump a model for
 # a bugreport, which is why this is not test-only.

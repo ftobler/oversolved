@@ -9,9 +9,9 @@
 
 import { loadOcc } from '@/kernel/occ/loadOcc'
 import { loadProfileLoops } from '@/wasm-kernel/loadProfileLoops'
-import { loadSheetRecognize, loadSheetCodes } from '@/wasm-kernel/loadSheet'
+import { loadSheetRecognize, loadSheetCodes, loadSheetFlatDxf } from '@/wasm-kernel/loadSheet'
 import { setProfileLoopsBytes } from '@/wasm-kernel/profileLoops'
-import { setSheetRecognizeBytes, setSheetCodesBytes } from '@/kernel/sheet/sheetCore'
+import { setSheetRecognizeBytes, setSheetCodesBytes, setSheetFlatDxfBytes } from '@/kernel/sheet/sheetCore'
 import { runChain, runPersistenceCheck } from '@/testing/robustnessFuzz/chain'
 
 // This child parses no vitest setup file: the profile-loop facade (the area
@@ -20,6 +20,7 @@ import { runChain, runPersistenceCheck } from '@/testing/robustnessFuzz/chain'
 setProfileLoopsBytes(loadProfileLoops())
 setSheetRecognizeBytes(loadSheetRecognize())
 setSheetCodesBytes(loadSheetCodes())
+setSheetFlatDxfBytes(loadSheetFlatDxf())
 
 /** Loaded once per child; the pool retires a child after one recipe. */
 let occPromise = null

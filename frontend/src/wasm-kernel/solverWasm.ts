@@ -22,7 +22,7 @@
  * URL is fetched at runtime instead.
  */
 
-import type { ProfileLoopsBytes, SheetCodesBytes, SheetRecognizeBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
+import type { ProfileLoopsBytes, SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
 
 /** wasm-bindgen's init signature since 0.2.93: one options object. The
  *  positional wasm path is still accepted but logs the deprecation warning on
@@ -39,6 +39,7 @@ interface SketchModule {
   // Optional: a build that predates the sheet recognizer lacks it.
   sheet_recognize_bytes?: SheetRecognizeBytes
   sheet_codes_bytes?: SheetCodesBytes
+  sheet_flat_dxf_bytes?: SheetFlatDxfBytes
 }
 
 interface MateModule {
@@ -127,6 +128,12 @@ export function loadSheetRecognizeWasm(base = DEFAULT_WASM_BASE): Promise<SheetR
 /** Browser loader for the K6 code list (`sheet_codes_bytes`), the same package. */
 export function loadSheetCodesWasm(base = DEFAULT_WASM_BASE): Promise<SheetCodesBytes | null> {
   return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_codes_bytes ?? null)
+}
+
+/** Browser loader for the flat DXF writer (`sheet_flat_dxf_bytes`), the same
+ *  sketch package: the worker that owns the flat pattern already has it. */
+export function loadSheetFlatDxfWasm(base = DEFAULT_WASM_BASE): Promise<SheetFlatDxfBytes | null> {
+  return loadWasmPackage<SketchModule>('sketch_solver', base).then((m) => m?.sheet_flat_dxf_bytes ?? null)
 }
 
 /** Browser loader for the Rust mate solver (`solve_mate_bytes`), a separate

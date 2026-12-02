@@ -97,8 +97,8 @@ describe('BendTableCard', () => {
 
   it('renders a hem row with no setback as a dash', () => {
     const hem = sheet()
-    hem.flat.bend_table[0].bend_deduction = null
-    hem.flat.bend_table[0].outer_setback = null
+    hem.flat!.bend_table[0].bend_deduction = null
+    hem.flat!.bend_table[0].outer_setback = null
     expect(bendTableTsv(hem).split('\n')[1]).toContain('\t-\t-')
   })
 })
