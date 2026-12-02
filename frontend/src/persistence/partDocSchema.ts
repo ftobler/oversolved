@@ -516,9 +516,9 @@ export const FEATURE_SCHEMA_BY_KIND = {
       thickness: NUMBER_OR_EXPR,
       k_factor: NUMBER_OR_EXPR,
       default_radius: NUMBER_OR_EXPR,
-      // Stored from this phase so no later phase changes the schema. Phase 4
-      // cuts these; until then the leaf refuses a non-empty target list with
-      // "rips arrive in a later version".
+      // A rip opens a closed bend loop Convert cannot unfold. A bend-face target
+      // removes the bend zone it names; an edge query along a bend is stored but
+      // refused until edge rips land.
       rips: {
         type: 'object',
         properties: {

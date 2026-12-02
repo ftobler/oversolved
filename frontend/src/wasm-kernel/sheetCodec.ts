@@ -583,7 +583,10 @@ function rModel(r: Reader): WireModel {
   const nr = r.u32()
   const rips = []
   for (let i = 0; i < nr; i++) {
-    rips.push({ id: r.str(), edges: r.u32List(), gap: r.f64(), owner: rNode(r), corner: rRelief(r) })
+    rips.push({
+      id: r.str(), wall_faces: r.u32List(), edges: r.u32List(),
+      gap: r.f64(), owner: rNode(r), corner: rRelief(r),
+    })
   }
   const nf = r.u32()
   const forms = []

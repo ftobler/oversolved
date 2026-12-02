@@ -4,7 +4,7 @@
 // present but disabled until the flat-view phase.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { SHEET_METAL_START_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import type { SheetMetalStartFeature } from '@/types/cad'
@@ -65,8 +65,57 @@ describe('the Convert form', () => {
     expect(view).toHaveAttribute('title', 'Flat view arrives in a later version.')
   })
 
-  it('does not offer a rips field before the rips phase', () => {
+  it('offers the rip targets, gap and relief', () => {
     render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
-    expect(screen.queryByText(/rips/i)).toBeNull()
+    expect(screen.getByText('Rips')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Rip gap/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Corner relief/)).toBeInTheDocument()
+  })
+
+  it('offers the last refusal\'s suggested targets as chips', () => {
+    const onMutation = vi.fn()
+    usePartEditorStore.setState({
+      solveResults: {
+        sm1: {
+          hint: {
+            code: 'closed_loop', queries: ['?f;@u|rip9'], faces: ['?f;@u|rip9'], edges: [],
+          },
+        },
+      },
+    })
+    render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Rip target 1' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_metal_start_field',
+      featureId: 'sm1',
+      field: 'rips',
+      value: { targets: ['?f;@u|rip9'] },
+    })
+  })
+
+  it('does not offer another refusal\'s hint as rip targets', () => {
+    usePartEditorStore.setState({
+      solveResults: {
+        sm1: {
+          hint: {
+            code: 'thickness_mismatch', queries: ['?f;@u|skin'], faces: ['?f;@u|skin'], edges: [],
+          },
+        },
+      },
+    })
+    render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
+    expect(screen.queryByText(/Suggested by the closed loop/)).toBeNull()
+  })
+
+  it('writes the gap and relief inside the rips bag', () => {
+    const onMutation = vi.fn()
+    render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
+    fireEvent.change(screen.getByLabelText(/^Corner relief/), { target: { value: 'square' } })
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_metal_start_field',
+      featureId: 'sm1',
+      field: 'rips',
+      value: { relief: 'square' },
+    })
   })
 })

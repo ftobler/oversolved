@@ -155,7 +155,14 @@ mod tests {
                     to_flat: Rigid3::IDENTITY,
                 }],
                 bends: Vec::new(),
-                rips: Vec::new(),
+                rips: vec![Rip {
+                    id: "r1".to_string(),
+                    wall_faces: vec![0, 1],
+                    edges: vec![2],
+                    gap: 0.2,
+                    owner: Node::Panel(0),
+                    corner: Relief::Round { d: 4.0 },
+                }],
                 forms: Vec::new(),
                 tolerance: 2e-5,
             },
@@ -384,6 +391,7 @@ fn r_model(r: &mut Reader<'_>) -> CodecResult<SheetModel> {
     for _ in 0..nr {
         rips.push(Rip {
             id: r_str(r)?,
+            wall_faces: r_u32_list(r)?,
             edges: r_u32_list(r)?,
             gap: r.f64()?,
             owner: r_node(r)?,

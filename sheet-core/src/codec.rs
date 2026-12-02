@@ -787,6 +787,7 @@ fn w_model(w: &mut Writer, m: &SheetModel) {
     w.u32(m.rips.len() as u32);
     for rip in &m.rips {
         w_str(w, &rip.id);
+        w_u32_list(w, &rip.wall_faces);
         w_u32_list(w, &rip.edges);
         w.f64(rip.gap);
         w_node(w, &rip.owner);

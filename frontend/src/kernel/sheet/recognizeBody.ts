@@ -122,6 +122,11 @@ export function mapReply(
         inner_faces: b.inner_faces.map(map),
         outer_faces: b.outer_faces.map(map),
       })),
+      rips: reply.model.rips.map((rip) => ({
+        ...rip,
+        wall_faces: rip.wall_faces.map(map),
+        edges: rip.edges.map((edge) => uuidOf(edgeUuids, edge)),
+      })),
       forms: reply.model.forms.map((f) => ({ ...f, faces: f.faces.map(map), footprint: mapLoop(f.footprint) })),
     },
     flat: {

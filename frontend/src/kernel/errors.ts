@@ -27,6 +27,9 @@ export const KERNEL_FAULT_PREFIX = 'kernel fault'
  * builder importing that leaf's module.
  */
 export interface RefusalHint {
+  // The refusal's code, when the throwing leaf knows it; a consumer that offers
+  // a fix (the Convert form's rip chips) reads it to show only its own refusal.
+  code?: string
   // Every named element, faces then edges, as selector-ready query strings.
   queries: string[]
   faces: string[]
@@ -43,12 +46,15 @@ function stringList(value: unknown): string[] | null {
  *  is absent or malformed. */
 export function refusalHintOf(value: unknown): RefusalHint | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const record = value as { queries?: unknown; faces?: unknown; edges?: unknown }
+  const record = value as { code?: unknown; queries?: unknown; faces?: unknown; edges?: unknown }
   const queries = stringList(record.queries)
   const faces = stringList(record.faces)
   const edges = stringList(record.edges)
   if (queries === null || faces === null || edges === null) return undefined
-  return { queries, faces, edges }
+  return {
+    ...(typeof record.code === 'string' && { code: record.code }),
+    queries, faces, edges,
+  }
 }
 
 /**

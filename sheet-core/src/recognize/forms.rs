@@ -129,7 +129,9 @@ pub fn classify_forms(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<
             }
         }
         // A corner patch where three bends meet is a doubly curved blend, not a
-        // form: it touches two or more bends.
+        // form: it touches two or more bends. It is set aside for the walk,
+        // which refuses the closed loop a missing rip causes before this refuses
+        // the patch by name; a rip's relief is what removes it.
         let mut bend_touches = 0;
         for f in &group {
             for nb in neighbours(facts, *f) {
@@ -139,7 +141,10 @@ pub fn classify_forms(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<
             }
         }
         if bend_touches >= 2 {
-            return Err(SheetRefusal::new(RefusalCode::UnsupportedCornerPatch).face(group[0]));
+            for f in &group {
+                c.patch[*f as usize] = true;
+            }
+            continue;
         }
         if bend_touches == 1 {
             return Err(SheetRefusal::new(RefusalCode::FormTouchesBend).face(group[0]));

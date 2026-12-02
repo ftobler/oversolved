@@ -170,6 +170,9 @@ export interface Bend {
 
 export interface Rip {
   id: string
+  // The cut's surviving wall faces: the rip's identity once its target edge is
+  // gone (the seed names the rip the same way).
+  wall_faces: number[]
   edges: number[]
   gap: number
   owner: Node
@@ -377,11 +380,15 @@ export type SheetWireReply = SheetWireResult | SheetWireRefusal
  * The UUID-keyed model the kernel and MCP read. Ids are optional because a
  * face set can be unnamed; indices are replaced by face and edge UUIDs.
  */
-export interface SheetModelByUuid extends Omit<SheetModel, 'panels' | 'bends' | 'forms'> {
+export interface SheetModelByUuid extends Omit<SheetModel, 'panels' | 'bends' | 'forms' | 'rips'> {
   panels: (Omit<Panel, 'a_faces' | 'b_faces'> & { a_faces: (string | null)[]; b_faces: (string | null)[] })[]
   bends: (Omit<Bend, 'inner_faces' | 'outer_faces'> & {
     inner_faces: (string | null)[]
     outer_faces: (string | null)[]
+  })[]
+  rips: (Omit<Rip, 'edges' | 'wall_faces'> & {
+    edges: (string | null)[]
+    wall_faces: (string | null)[]
   })[]
   forms: (Omit<Form, 'faces'> & { faces: (string | null)[] })[]
 }

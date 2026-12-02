@@ -81,6 +81,8 @@ pub struct Classified {
     pub side: Vec<bool>,
     pub hole: Vec<bool>,
     pub form: Vec<bool>,
+    /// Per face: a doubly curved corner patch (see `patch` in `classify`).
+    pub patch: Vec<bool>,
     /// The panel each skin face belongs to.
     pub panel_of_face: Vec<Option<usize>>,
     /// The bend each cylinder face belongs to.
@@ -108,6 +110,14 @@ pub fn recognize(facts: &SheetFacts) -> SheetResult<(SheetOutcome, RoleTables)> 
 
     let mut classified = classify::classify(&rec, fixed_face)?;
     let mut tree = walk::walk(&rec, &mut classified)?;
+    // A corner patch the walk could not route around is not a sheet element:
+    // without a rip's relief it cannot fold. A closed loop is reported first,
+    // because a rip is what opens it and its relief is what removes the patch.
+    if let Some(patch) =
+        (0..facts.faces.len()).find(|f| classified.patch[*f] && !classified.form[*f])
+    {
+        return Err(SheetRefusal::new(RefusalCode::UnsupportedCornerPatch).face(patch as u32));
+    }
     if walk::has_unnamed(&classified, &tree) {
         classified
             .notes
@@ -303,10 +313,113 @@ fn model_from(
         fixed_panel: tree.fixed_panel as u32,
         panels,
         bends,
-        rips: Vec::new(),
+        rips: rip_entries(rec, c, tree),
         forms,
         tolerance: rec.tol.linear,
     }
+}
+
+/// The seed's rips, reported as model entries. The target edge is gone after
+/// the cut, so a rip is named by the wall faces the cut left behind (the seed
+/// records exactly those UUIDs); its owner is the element nearer the fixed
+/// panel in the walk, which is the same rule the start leaf cuts by.
+fn rip_entries(rec: &Recognition<'_>, c: &Classified, tree: &walk::Tree) -> Vec<Rip> {
+    let facts = rec.facts;
+    facts
+        .seed
+        .rips
+        .iter()
+        .filter_map(|seed| {
+            let mut wall_faces: Vec<u32> = seed
+                .wall_faces
+                .iter()
+                .filter_map(|uuid| {
+                    facts
+                        .uuids
+                        .iter()
+                        .position(|u| u.as_deref() == Some(uuid.as_str()))
+                        .map(|i| i as u32)
+                })
+                .collect();
+            wall_faces.sort_unstable();
+            wall_faces.dedup();
+            let first = wall_faces.first().copied()?;
+            Some(Rip {
+                id: seed.wall_faces.first().cloned().unwrap_or_default(),
+                wall_faces,
+                edges: Vec::new(),
+                gap: seed.gap,
+                owner: rip_owner(facts, c, tree, first),
+                corner: seed.relief.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The depth of a tree node, counted from the fixed panel.
+fn node_depth(tree: &walk::Tree, node: Node) -> u32 {
+    fn go(tree: &walk::Tree, node: Node, fuel: usize) -> Option<u32> {
+        if fuel == 0 {
+            return None;
+        }
+        match node {
+            Node::Panel(p) => {
+                if p as usize == tree.fixed_panel {
+                    return Some(0);
+                }
+                let bend = tree.bend_to.iter().position(|to| *to == Node::Panel(p))?;
+                go(tree, *tree.bend_from.get(bend)?, fuel - 1).map(|d| d + 1)
+            }
+            Node::Bend(b) => go(tree, *tree.bend_from.get(b as usize)?, fuel - 1).map(|d| d + 1),
+        }
+    }
+    let fuel = tree.bend_from.len() + tree.panel_ids.len() + 2;
+    go(tree, node, fuel).unwrap_or(0)
+}
+
+/// The element a rip wall belongs to: the A skin that borders it.
+fn rip_owner(facts: &SheetFacts, c: &Classified, tree: &walk::Tree, wall: u32) -> Node {
+    let mut best: Option<(u32, u32, Node)> = None;
+    for edge in &facts.edges {
+        if !edge.faces.contains(&wall) {
+            continue;
+        }
+        for other in &edge.faces {
+            if *other == wall {
+                continue;
+            }
+            let node = if let Some(pi) = c.panel_of_face.get(*other as usize).copied().flatten() {
+                if !c.panels[pi].sides[c.panels[pi].a_side].contains(other) {
+                    continue;
+                }
+                Node::Panel(pi as u32)
+            } else if let Some(bi) = c.bend_of_face.get(*other as usize).copied().flatten() {
+                let b = &c.bends[bi];
+                let a = if b.a_is_inner {
+                    b.inner.contains(other)
+                } else {
+                    b.outer.contains(other)
+                };
+                if !a {
+                    continue;
+                }
+                Node::Bend(bi as u32)
+            } else {
+                continue;
+            };
+            let depth = node_depth(tree, node);
+            // Tie-break on the element index so two equally near elements still
+            // name one owner, deterministically.
+            let index = match node {
+                Node::Panel(i) | Node::Bend(i) => i,
+            };
+            if best.is_none_or(|(d, i, _)| (depth, index) < (d, i)) {
+                best = Some((depth, index, node));
+            }
+        }
+    }
+    best.map(|(_, _, node)| node)
+        .unwrap_or(Node::Panel(tree.fixed_panel as u32))
 }
 
 /// The relief a bend end takes from a seed rip whose wall faces belong to this
