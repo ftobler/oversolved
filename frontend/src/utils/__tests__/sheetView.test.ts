@@ -3,10 +3,35 @@
 // folded body instead of blanking it.
 
 import { describe, expect, it } from 'vitest'
-import { partsWithFlatSwap, sheetViewOf } from '@/utils/sheetView'
+import { partsWithFlatSwap, sheetTargetFor, sheetViewOf } from '@/utils/sheetView'
 import type { SheetViewEntry } from '@/utils/sheetView'
 import type { PartRenderItem } from '@/utils/partRender'
 import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
+
+describe('sheetTargetFor', () => {
+  const sheets = {
+    body_ex1: { start: 'sm1', status: 'tracked' as const },
+    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+  }
+
+  it('names the sheet the open feature backs', () => {
+    expect(sheetTargetFor(sheets, 'sm2', null)).toEqual({ partId: 'body_other', start: 'sm2' })
+  })
+
+  it('falls back to the one selected tracked body', () => {
+    expect(sheetTargetFor(sheets, null, 'body_ex1')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  })
+
+  it('prefers the open feature over the selection', () => {
+    expect(sheetTargetFor(sheets, 'sm1', 'body_other')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  })
+
+  it('is no target for an open non-sheet feature, an untracked body or no selection', () => {
+    expect(sheetTargetFor(sheets, 'ex1', null)).toBeUndefined()
+    expect(sheetTargetFor(sheets, null, 'body_plain')).toBeUndefined()
+    expect(sheetTargetFor(sheets, null, null)).toBeUndefined()
+  })
+})
 
 const FOLDED_START = { id: 'sm1', kind: 'sheet_metal_start' }
 
