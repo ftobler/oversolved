@@ -29,6 +29,10 @@ export interface PartEditorData {
   // Per tracked body: the build response's sheet model, flat, roles and notes
   // (spine K7). The viewport never draws it; the status card reads it.
   sheets: Record<string, SheetResult>
+  // Per body: why its lazy flat mesh could not be built (a flat-view request
+  // refusal). View state, written by the viewport's flat-mesh hook; a body with
+  // an entry here keeps rendering folded.
+  flatRefusals: Record<string, string>
   isRebuilding: boolean
   featureTimings: Record<string, number>
   validation: RebuildValidation | null
@@ -47,6 +51,7 @@ export const DEFAULT_PART_EDITOR_DATA: PartEditorData = {
   parts: {},
   pickParts: {},
   sheets: {},
+  flatRefusals: {},
   isRebuilding: false,
   featureTimings: {},
   validation: null,
@@ -67,6 +72,9 @@ interface PartEditorState extends PartEditorData {
   // (ghostMode, partColors, partStyle, activeSketchFeatureId) go to the L2
   // store instead.
   publishDerived: (data: Pick<PartEditorData, 'visibleFeatures' | 'visibleParts' | 'partLabels' | 'otherSketches' | 'isRebuilding'>) => void
+  // The flat view's per-body request refusals, published by the viewport's
+  // lazy-mesh hook so the status card can show one.
+  publishFlatRefusals: (refusals: Record<string, string>) => void
   // The canonical wipe for the whole publication store: the editor's unmount
   // calls this so a keyed remount cannot paint the previous document's facts
   // before the new session publishes its own. Delegated to by the call site,
@@ -79,6 +87,7 @@ export const usePartEditorStore = create<PartEditorState>((set) => ({
   publishSession: (data) => set(data),
   publishSolve: (data) => set(data),
   publishDerived: (data) => set(data),
+  publishFlatRefusals: (flatRefusals) => set({ flatRefusals }),
   resetPublishedState: () => set({ ...DEFAULT_PART_EDITOR_DATA }),
 }))
 

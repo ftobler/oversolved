@@ -32,6 +32,7 @@ const PROGRAMMATIC_ONLY = new Set([
   'add_curve_pattern',  // toolbar-only (no keyboard shortcut)
   'add_instance_pattern',
   'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)  // toolbar-only (no keyboard shortcut)
+  'toggle_sheet_view',  // context menu and command palette only (unassigned by default)
   'add_wrap',  // toolbar-only (no keyboard shortcut)
   ...TOOLBAR_ONLY_CONSTRAINT_COMMANDS,
 ])
@@ -72,5 +73,15 @@ describe('PART_COMMAND_SPECS', () => {
     expect(undo).toHaveBeenCalledOnce()
     expect(registry.execute('redo')).toEqual({ ok: true, createdIds: [] })
     expect(redo).toHaveBeenCalledOnce()
+  })
+
+  it('toggle_sheet_view calls the page callback and has no default key', () => {
+    const spec = PART_COMMAND_SPECS.find(s => s.id === 'toggle_sheet_view')
+    expect(spec).toBeDefined()
+    expect(spec?.shortcut).toBeUndefined()
+    const toggleSheetView = vi.fn()
+    const registry = partRegistry(partContext({ toggleSheetView }))
+    expect(registry.execute('toggle_sheet_view')).toEqual({ ok: true, createdIds: [] })
+    expect(toggleSheetView).toHaveBeenCalledOnce()
   })
 })

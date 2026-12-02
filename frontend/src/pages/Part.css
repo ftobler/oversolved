@@ -298,6 +298,72 @@
   text-align: right;
 }
 
+.feature-sheet-flat-refusal {
+  margin-top: 6px;
+  color: var(--color-warning, #ffb74d);
+}
+
+/* The bend table sits in its own glass card after the feature card, so it can
+   stay open beside an editor and scrolls with the column. */
+.feature-bend-table-panel {
+  padding: 6px 8px 8px;
+  text-align: left;
+  flex-shrink: 0;
+  max-height: 42vh;
+  overflow: auto;
+}
+
+.feature-bend-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.feature-bend-table-title {
+  font-weight: 600;
+}
+
+.feature-bend-table-copy {
+  font: inherit;
+  font-size: 0.85em;
+  color: inherit;
+  background: var(--glass-field-bg, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+  border-radius: 4px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.feature-bend-table-grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.feature-bend-table-grid th,
+.feature-bend-table-grid td {
+  padding: 2px 4px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.feature-bend-table-grid thead th {
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.feature-bend-table-grid tbody th {
+  text-align: left;
+  font-weight: 500;
+}
+
+.feature-bend-table-grid tr[data-row-kind="form"] {
+  font-style: italic;
+}
+
 /* Frost shows through the open editor's fields; they keep their own dark tint
    for contrast, just at alpha instead of opaque. */
 .feature-edit-panel .feature-field-select,

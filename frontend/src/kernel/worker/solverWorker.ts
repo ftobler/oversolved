@@ -15,7 +15,7 @@
  * here persists state the host cannot rebuild from it.
  */
 
-import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally } from '../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally } from '../solveLocally'
 import type { WarmUpState } from '../occ/warmUp'
 import { loadSolverWasm } from '../../wasm-kernel/solverWasm'
 import { isDevBuild } from '../isDevBuild'
@@ -34,6 +34,7 @@ import type {
   MeasureRequest, MeasureResponse,
   MeasureAssemblyRequest,
   SplitStepRequest, SplitStepResponse,
+  FlatMeshRequest, FlatMeshResponse,
   OccProgressMessage,
   FeatureProgressMessage,
   SolverWorkerMessage,
@@ -202,9 +203,30 @@ export async function handleMeasureAssemblyRequest(
   }
 }
 
-/** The transferable buffer in an export response (for postMessage's transfer arg). */
+/** The transferable buffers in an export response (for postMessage's transfer arg). */
 export function exportTransferables(res: ExportResponse): Transferable[] {
   return res.ok && res.bytes ? [res.bytes.buffer] : []
+}
+
+/** The engine signature [[handleFlatMeshRequest]] depends on (production:
+ *  solveLocally.flatMeshLocally). */
+type FlatMeshEngine = typeof flatMeshLocally
+
+/**
+ * Answer one flat-view request from the solve the Worker still holds. The flat
+ * body is built lazily here, never during the build (spine, K7); a refusal is
+ * the worker's ordinary error arm, so the main thread keeps the folded body and
+ * the status card can show why.
+ */
+export async function handleFlatMeshRequest(
+  req: FlatMeshRequest,
+  flat: FlatMeshEngine,
+): Promise<FlatMeshResponse> {
+  try {
+    return { id: req.id, ok: true, mesh: await flat(req.bodyId) }
+  } catch (e) {
+    return { id: req.id, ok: false, error: extractErrorMessage(e) }
+  }
 }
 
 /** The engine signature [[handleSplitStepRequest]] depends on (production:
@@ -584,7 +606,7 @@ interface WorkerCtx {
  */
 export function handleWorkerMessage(
   msg: WorkerRequest,
-  post: (message: SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse, transfer: Transferable[]) => void,
+  post: (message: SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse, transfer: Transferable[]) => void,
   actor: WorkerActor,
 ): void {
   // Most request shapes may carry file bytes; absorb them first so every
@@ -649,6 +671,15 @@ export function handleWorkerMessage(
         post({ id: msg.id, ok: false, error: MEASURE_SUPERSEDED }, [])
       },
     })
+  } else if (msg.kind === 'flat_mesh') {
+    // A view request, not document work: one-shot, so it neither replaces a
+    // solve nor is replaced by one, and the cache makes a repeat free. The
+    // reply is structured-cloned rather than transferred: the cache owns the
+    // same typed arrays, and a transfer would detach them under the next hit.
+    actor.submit(oneShot(
+      () => handleFlatMeshRequest(msg, flatMeshLocally),
+      (res) => { post(res, []) },
+    ))
   } else {
     // A message this dispatcher does not recognize can never be answered by a
     // handler, so reply with an error tied to its id: without a reply the

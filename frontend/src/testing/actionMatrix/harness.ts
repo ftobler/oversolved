@@ -218,6 +218,16 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
     deleteSelectedFeatures,
     toggleSketchPlaneVisibility: () => { session.execute({ type: 'toggle_sketch_plane_visibility' }) },
     togglePlaneVisibility: () => { session.execute({ type: 'toggle_plane_visibility' }) },
+    toggleSheetView: () => {
+      const starts = (features() ?? []).filter(f => f.kind === 'sheet_metal_start')
+      if (starts.length !== 1) {
+        return { ok: false, code: 'unsupported', message: 'no single sheet to toggle flat view' }
+      }
+      const start = starts[0] as { id: string; sheet_view?: string }
+      session.execute({
+        type: 'set_sheet_view', featureId: start.id, view: start.sheet_view === 'flat' ? 'folded' : 'flat',
+      })
+    },
     projectSelection: () => false,
     addFeature,
     showMessage: payload => { messages.push(payload) },

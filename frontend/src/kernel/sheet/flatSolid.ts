@@ -1,0 +1,654 @@
+/**
+ * The flat 3D body (spine, K7): the model's pieces as separate prisms, fused
+ * without a face merge so every flat face still stands for one folded face.
+ *
+ * Identity is by construction, never by geometry. A panel piece's top and bottom
+ * caps take the panel's A and B skin UUIDs from the role tables; a side face
+ * takes the folded side face adjacent to the outline curve that produced it
+ * (the folded body's edge incidence supplies that neighbour). A bend strip's
+ * short ends come from the flat pattern's own outline runs, so their side faces
+ * are named the same way. The fuse history maps every result face back to the
+ * input face it came from, which is what keeps the array aligned with the flat
+ * solid's canonical face order.
+ *
+ * This module is OCC-side only. It never reads `sheet_view` and never writes the
+ * body store.
+ */
+
+import type { DisposeScope } from '../occ/disposeScope'
+import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
+import type { OccPrismBuilder } from '../occ/occTypes'
+import {
+  makeArcEdge,
+  makeBSplineChainEdge,
+  makeFaceFromWire,
+  makeLineEdge,
+  makeWire,
+  faceNormal,
+} from '../occ/primitives'
+import { buildIncidence } from '../occ/incidence'
+import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
+import { canonicalFaces, canonicalEdges } from '../occ/partNames'
+import { SubShapeMap } from '../occ/subshapeIdentity'
+import { drainList } from '../occ/disposeScope'
+import type { SheetState } from './sheetState'
+import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
+
+export interface FlatSolidInput {
+  sheet: SheetState
+  // The folded body. Read only for edge-to-side-face incidence, never for a
+  // geometric match against the flat pieces.
+  foldedShape: OccShape
+}
+
+export interface FlatSolid {
+  shape: OccShape
+  // Canonical flat-face index -> the folded face UUID it stands for, '' when the
+  // construction named none (an internal side face a fuse removed, or a tangent
+  // edge shared by two A skins).
+  faceSource: string[]
+}
+
+/** A 2D curve in the flat frame, with the folded edge UUID behind it. */
+interface PieceCurve {
+  curve: FlatCurve
+  // The folded side face adjacent to this curve's source edge, or ''. A tangent
+  // edge (both neighbours are skins) and a zone line carry no side face.
+  sideUuid: string
+}
+
+interface PieceLoop {
+  curves: PieceCurve[]
+  hole: boolean
+}
+
+interface Piece {
+  shape: OccShape
+  // Faces of this piece and the folded UUID each stands for. SubShapeMap is
+  // keyed by topological identity, so the fuse history can read it.
+  uuidOf: SubShapeMap<string>
+}
+
+const TOL = 1e-6
+
+function near2(a: Vec2, b: Vec2): boolean {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]) <= TOL
+}
+
+function startOf(curve: FlatCurve): Vec2 {
+  if (curve.kind === 'line') return curve.a
+  if (curve.kind === 'arc') {
+    return [
+      curve.centre[0] + curve.radius * Math.cos(curve.start_angle),
+      curve.centre[1] + curve.radius * Math.sin(curve.start_angle),
+    ]
+  }
+  return curve.poles[0]
+}
+
+function endOf(curve: FlatCurve): Vec2 {
+  if (curve.kind === 'line') return curve.b
+  if (curve.kind === 'arc') {
+    return [
+      curve.centre[0] + curve.radius * Math.cos(curve.end_angle),
+      curve.centre[1] + curve.radius * Math.sin(curve.end_angle),
+    ]
+  }
+  return curve.poles[curve.poles.length - 1]
+}
+
+/** A loop flattened to a polygon for containment only. Identity never comes
+ *  from this: it decides which loops are holes of which outer loop. */
+function loopPolygon(loop: FlatLoop): Vec2[] {
+  const points: Vec2[] = []
+  for (const curve of loop) {
+    if (curve.kind === 'line') {
+      points.push(curve.a)
+    } else if (curve.kind === 'arc') {
+      const steps = Math.max(8, Math.ceil(Math.abs(curve.end_angle - curve.start_angle) / (Math.PI / 16)))
+      for (let i = 0; i < steps; i++) {
+        const angle = curve.start_angle + (curve.end_angle - curve.start_angle) * (i / steps)
+        points.push([curve.centre[0] + curve.radius * Math.cos(angle), curve.centre[1] + curve.radius * Math.sin(angle)])
+      }
+    } else {
+      for (const pole of curve.poles) points.push(pole)
+    }
+  }
+  return points
+}
+
+function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]
+    const b = polygon[j]
+    if ((a[1] > point[1]) !== (b[1] > point[1])
+      && point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0]) {
+      inside = !inside
+    }
+  }
+  return inside
+}
+
+/**
+ * Group a panel's flat loops into regions: an outermost loop plus the loops
+ * directly inside it. A panel whose A skin the recognizer merged from several
+ * coplanar faces carries one outer loop per face and they tile the panel, so
+ * each becomes its own piece rather than a hole of its neighbour. A form's
+ * boundary loop is filled, not carried: the flat pattern marks the form as
+ * absent, and `imprintForms` puts its footprint back as edges.
+ */
+function panelRegions(loops: readonly FlatLoop[], isFormLoop: (loop: FlatLoop) => boolean): PieceLoop[][] {
+  const usable = loops.filter((loop) => !isFormLoop(loop))
+  const polygons = usable.map(loopPolygon)
+  const depth = usable.map((_loop, i) => {
+    const probe = polygons[i][0]
+    if (probe === undefined) return 0
+    let count = 0
+    for (let j = 0; j < usable.length; j++) {
+      if (j !== i && pointInPolygon(probe, polygons[j])) count++
+    }
+    return count
+  })
+  const regions: PieceLoop[][] = []
+  const regionOf = new Map<number, number>()
+  usable.forEach((loop, i) => {
+    if (depth[i] % 2 !== 0) return
+    regionOf.set(i, regions.length)
+    regions.push([{ curves: loop.map((curve) => ({ curve, sideUuid: '' })), hole: false }])
+  })
+  usable.forEach((loop, i) => {
+    if (depth[i] % 2 === 0) return
+    // The smallest enclosing loop owns the hole.
+    let owner = -1
+    let ownerDepth = Infinity
+    for (let j = 0; j < usable.length; j++) {
+      if (j === i) continue
+      if (!pointInPolygon(polygons[i][0], polygons[j])) continue
+      if (depth[j] >= ownerDepth) continue
+      owner = j
+      ownerDepth = depth[j]
+    }
+    const region = regionOf.get(owner)
+    if (region !== undefined) {
+      regions[region].push({ curves: loop.map((curve) => ({ curve, sideUuid: '' })), hole: true })
+    }
+  })
+  return regions
+}
+
+/** The source edges of a loop, or null when any curve has no source. */
+function loopSourceEdges(loop: FlatLoop): string[] | null {
+  const out: string[] = []
+  for (const curve of loop) {
+    if (curve.source_edge === null) return null
+    out.push(curve.source_edge)
+  }
+  return out
+}
+
+/** Which face UUID each panel and bend piece stands for, read from the role
+ *  tables (K5): the first A-skin row of the element is its top face, the first
+ *  B-skin row its bottom. */
+function elementSkins(sheet: SheetState): {
+  panel: { a: string; b: string }[]
+  bend: { a: string; b: string }[]
+} {
+  const panel = sheet.model.panels.map(() => ({ a: '', b: '' }))
+  const bend = sheet.model.bends.map(() => ({ a: '', b: '' }))
+  for (const row of sheet.roles.face_roles) {
+    if (row.face === null) continue
+    if (row.panel !== null && row.panel >= 0 && row.panel < panel.length) {
+      if (row.role === 'a_skin' && panel[row.panel].a === '') panel[row.panel].a = row.face
+      if (row.role === 'b_skin' && panel[row.panel].b === '') panel[row.panel].b = row.face
+    }
+    if (row.bend !== null && row.bend >= 0 && row.bend < bend.length) {
+      if (row.role === 'a_skin' && bend[row.bend].a === '') bend[row.bend].a = row.face
+      if (row.role === 'b_skin' && bend[row.bend].b === '') bend[row.bend].b = row.face
+    }
+  }
+  return { panel, bend }
+}
+
+/**
+ * The folded side face adjacent to each outline edge. `outline_a` and `hole_a`
+ * edges sit between a skin and a wall; a tangent edge sits between two skins and
+ * therefore names no side. This is topological incidence on the folded body, not
+ * a geometric match: the flat side face is the prism of that very edge.
+ */
+function sideFaceByEdge(
+  oc: OccModule,
+  scope: DisposeScope,
+  sheet: SheetState,
+  foldedShape: OccShape,
+): Map<string, string> {
+  const out = new Map<string, string>()
+  const roleByFace = new Map<string, string>()
+  for (const row of sheet.roles.face_roles) {
+    if (row.face !== null) roleByFace.set(row.face, row.role)
+  }
+  const faceUuids = sheet.face_uuids
+  const edgeUuids = sheet.edge_uuids
+  if (faceUuids.length === 0 || edgeUuids.length === 0) return out
+  const incidence = buildIncidence(oc, scope, foldedShape)
+  const faces = canonicalFaces(oc, scope, foldedShape)
+  const edges = canonicalEdges(oc, scope, foldedShape)
+  const faceIndex = new SubShapeMap<number>()
+  faces.forEach((face, index) => faceIndex.set(face as OccSubShape, index))
+  edges.forEach((edge, index) => {
+    const uuid = edgeUuids[index] ?? null
+    if (uuid === null) return
+    const adjacent: number[] = []
+    for (const face of incidence.facesOfEdge.get(edge as OccSubShape) ?? []) {
+      const at = faceIndex.get(face as OccSubShape)
+      if (at !== undefined && !adjacent.includes(at)) adjacent.push(at)
+    }
+    if (adjacent.length < 1) return
+    const skins = adjacent.filter((at) => {
+      const role = roleByFace.get(faceUuids[at] ?? '')
+      return role === 'a_skin' || role === 'b_skin'
+    })
+    const walls = adjacent.filter((at) => !skins.includes(at))
+    // One wall and at least one skin is an outline edge. Two walls is a
+    // thickness edge; two skins is a tangent edge, and neither has a flat side
+    // face to name.
+    if (walls.length !== 1 || skins.length === 0) return
+    const uuidOfWall = faceUuids[walls[0]] ?? null
+    if (uuidOfWall !== null) out.set(uuid, uuidOfWall)
+  })
+  return out
+}
+
+/** The world point of a flat coordinate on the fixed panel's plane. */
+type ToWorld = (u: number, v: number) => Vec3
+
+function fixedFrameMapper(sheet: SheetState): { toWorld: ToWorld; normal: Vec3; xAxis: Vec3 } {
+  const frame = sheet.flat.fixed_frame
+  const r = frame.rot
+  const t = frame.trans
+  // `fixed_frame` is world-to-flat, so its inverse places a flat point in the
+  // body: the rotation's rows become the flat axes and the origin is the fixed
+  // panel's own plane origin.
+  const origin: Vec3 = [
+    -(r[0] * t[0] + r[3] * t[1] + r[6] * t[2]),
+    -(r[1] * t[0] + r[4] * t[1] + r[7] * t[2]),
+    -(r[2] * t[0] + r[5] * t[1] + r[8] * t[2]),
+  ]
+  const toWorld: ToWorld = (u, v) => [
+    r[0] * u + r[3] * v + origin[0],
+    r[1] * u + r[4] * v + origin[1],
+    r[2] * u + r[5] * v + origin[2],
+  ]
+  return {
+    toWorld,
+    normal: [r[6], r[7], r[8]],
+    xAxis: [r[0], r[1], r[2]],
+  }
+}
+
+function edgesOfCurve(
+  oc: OccModule,
+  scope: DisposeScope,
+  curve: FlatCurve,
+  toWorld: ToWorld,
+  normal: Vec3,
+  xAxis: Vec3,
+): OccShape[] {
+  if (curve.kind === 'line') {
+    return [makeLineEdge(oc, scope, toWorld(curve.a[0], curve.a[1]), toWorld(curve.b[0], curve.b[1]))]
+  }
+  if (curve.kind === 'arc') {
+    const center = toWorld(curve.centre[0], curve.centre[1])
+    // GC_MakeArcOfCircle walks counter-clockwise from start to end, so a
+    // clockwise flat arc swaps its ends; the same geometric arc results.
+    const [a0, a1] = curve.ccw
+      ? [curve.start_angle, curve.end_angle]
+      : [curve.end_angle, curve.start_angle]
+    return [makeArcEdge(oc, scope, center, normal, xAxis, curve.radius, a0, a1)]
+  }
+  const poles = curve.poles.map((p) => toWorld(p[0], p[1]))
+  try {
+    return [makeBSplineChainEdge(oc, scope, poles, curve.knots)]
+  } catch {
+    // A spline emitted with a multiplicity this helper does not carry still
+    // has to bound a face: the pole polyline is the same curve to the flat's
+    // tolerance and keeps the view drawable.
+    const edges: OccShape[] = []
+    for (let i = 1; i < poles.length; i++) edges.push(makeLineEdge(oc, scope, poles[i - 1], poles[i]))
+    return edges
+  }
+}
+
+/** A loop as one wire, plus its edges in order so each side face can be named. */
+function wireOfLoop(
+  oc: OccModule,
+  scope: DisposeScope,
+  curves: readonly PieceCurve[],
+  toWorld: ToWorld,
+  normal: Vec3,
+  xAxis: Vec3,
+): { wire: OccShape; edges: OccShape[]; edgeCurves: PieceCurve[] } {
+  const edges: OccShape[] = []
+  const edgeCurves: PieceCurve[] = []
+  for (const entry of curves) {
+    for (const edge of edgesOfCurve(oc, scope, entry.curve, toWorld, normal, xAxis)) {
+      edges.push(edge)
+      edgeCurves.push(entry)
+    }
+  }
+  const wire = makeWire(oc, scope, edges, { requireClosed: true })
+  return { wire, edges, edgeCurves }
+}
+
+/**
+ * The flat outline run between two zone-line ends, as the flat pattern's own
+ * curves (so the strip's short side carries the source edges of the outline it
+ * follows). The zone ends lie on the outline's vertices; the run is found
+ * topologically in the loop's curve order, not by a geometric nearest fit.
+ */
+function outerRun(loop: FlatLoop, from: Vec2, to: Vec2): FlatCurve[] | null {
+  if (loop.length === 0) return null
+  const forward = (startIndex: number): FlatCurve[] | null => {
+    const run: FlatCurve[] = []
+    for (let step = 0, i = startIndex; step < loop.length; step++, i = (i + 1) % loop.length) {
+      const curve = loop[i]
+      run.push(curve)
+      if (near2(endOf(curve), to)) return run
+    }
+    return null
+  }
+  const backward = (endIndex: number): FlatCurve[] | null => {
+    const run: FlatCurve[] = []
+    for (let step = 0, i = endIndex; step < loop.length; step++, i = (i - 1 + loop.length) % loop.length) {
+      const curve = loop[i]
+      run.push(reverseCurve(curve))
+      if (near2(startOf(curve), to)) return run
+    }
+    return null
+  }
+  const startAt = loop.findIndex((curve) => near2(startOf(curve), from))
+  const endAt = loop.findIndex((curve) => near2(endOf(curve), from))
+  const candidates = [
+    startAt >= 0 ? forward(startAt) : null,
+    endAt >= 0 ? backward(endAt) : null,
+  ].filter((run): run is FlatCurve[] => run !== null)
+  if (candidates.length === 0) return null
+  // The loop has two ways round; the strip's short side is the one that stays
+  // between the two zone lines, i.e. the shorter chain.
+  return candidates.sort((a, b) => a.length - b.length)[0]
+}
+
+function reverseCurve(curve: FlatCurve): FlatCurve {
+  if (curve.kind === 'line') return { ...curve, a: curve.b, b: curve.a }
+  if (curve.kind === 'arc') {
+    return { ...curve, start_angle: curve.end_angle, end_angle: curve.start_angle, ccw: !curve.ccw }
+  }
+  return { ...curve, poles: [...curve.poles].reverse() }
+}
+
+/** Cap faces of one prism: FirstShape/LastShape when the builder reports them,
+ *  else the two planar faces whose normals run along the extrusion. */
+function capFaces(
+  oc: OccModule,
+  scope: DisposeScope,
+  builder: OccPrismBuilder,
+  shape: OccShape,
+  normal: Vec3,
+): { top: OccShape | null; bottom: OccShape | null } {
+  const first = builder.FirstShape?.()
+  const last = builder.LastShape?.()
+  const asFace = (shapeAt: OccShape | undefined): OccShape | null => {
+    if (shapeAt === undefined) return null
+    const exp = scope.track(new oc.TopExp_Explorer_2(shapeAt, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
+    if (!exp.More()) return null
+    return scope.track(oc.TopoDS.Face_1(exp.Current()))
+  }
+  const top = asFace(first)
+  const bottom = asFace(last)
+  if (top !== null && bottom !== null) return { top, bottom }
+  let bestTop: OccShape | null = null
+  let bestBottom: OccShape | null = null
+  let bestTopDot = -Infinity
+  let bestBottomDot = Infinity
+  for (const face of canonicalFaces(oc, scope, shape) as OccShape[]) {
+    let n: Vec3
+    try {
+      n = faceNormal(oc, scope, face)
+    } catch {
+      continue
+    }
+    const dot = n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2]
+    if (dot > bestTopDot) {
+      bestTopDot = dot
+      bestTop = face
+    }
+    if (dot < bestBottomDot) {
+      bestBottomDot = dot
+      bestBottom = face
+    }
+  }
+  return { top: top ?? bestTop, bottom: bottom ?? bestBottom }
+}
+
+/** One extruded piece, with every face it made mapped to its folded UUID. */
+function buildPiece(
+  oc: OccModule,
+  scope: DisposeScope,
+  loops: readonly PieceLoop[],
+  topUuid: string,
+  bottomUuid: string,
+  thickness: number,
+  normal: Vec3,
+  xAxis: Vec3,
+  toWorld: ToWorld,
+): Piece | null {
+  const outer = loops.find((loop) => !loop.hole)
+  if (outer === undefined) return null
+  const outerWire = wireOfLoop(oc, scope, outer.curves, toWorld, normal, xAxis)
+  const holeWires: OccShape[] = []
+  const holeEdges: { edges: OccShape[]; curves: PieceCurve[] }[] = []
+  for (const hole of loops) {
+    if (!hole.hole) continue
+    const built = wireOfLoop(oc, scope, hole.curves, toWorld, normal, xAxis)
+    holeWires.push(built.wire)
+    holeEdges.push({ edges: built.edges, curves: built.edgeCurves })
+  }
+  const face = makeFaceFromWire(oc, scope, outerWire.wire, holeWires)
+  const vec = scope.track(new oc.gp_Vec_4(-normal[0] * thickness, -normal[1] * thickness, -normal[2] * thickness))
+  const builder = scope.track(new oc.BRepPrimAPI_MakePrism_1(face, vec, true, true)) as OccPrismBuilder
+  const shape = builder.Shape()
+
+  const uuidOf = new SubShapeMap<string>()
+  const sideOfEdge = (edges: OccShape[], curves: PieceCurve[]): void => {
+    for (let i = 0; i < edges.length; i++) {
+      const sideUuid = curves[i]?.sideUuid ?? ''
+      if (sideUuid === '') continue
+      const generated = drainList(scope, builder.Generated(edges[i])) as OccShape[]
+      for (const generatedShape of generated) {
+        const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
+        for (; exp.More(); exp.Next()) {
+          uuidOf.set(scope.track(oc.TopoDS.Face_1(exp.Current())) as OccSubShape, sideUuid)
+        }
+      }
+    }
+  }
+  // The spline polyline fallback can yield more edges than curves; those extra
+  // joints carry no source, which is what `sideUuid` being empty already means.
+  sideOfEdge(outerWire.edges, outerWire.edgeCurves)
+  for (const hole of holeEdges) sideOfEdge(hole.edges, hole.curves)
+
+  const caps = capFaces(oc, scope, builder, shape, normal)
+  if (caps.top !== null && topUuid !== '') uuidOf.set(caps.top as OccSubShape, topUuid)
+  if (caps.bottom !== null && bottomUuid !== '') uuidOf.set(caps.bottom as OccSubShape, bottomUuid)
+  return { shape, uuidOf }
+}
+
+/** The UUID each result face stands for, composed through the fuse history. */
+function fusePieces(
+  oc: OccModule,
+  scope: DisposeScope,
+  pieces: readonly Piece[],
+): { shape: OccShape; faceSource: string[] } {
+  if (pieces.length === 0) throw new Error('flat view: the model has no pieces')
+  const target = pieces[0]
+  if (pieces.length === 1) {
+    const faceSource = canonicalFaces(oc, scope, target.shape)
+      .map((face) => target.uuidOf.get(face as OccSubShape) ?? '')
+    return { shape: target.shape, faceSource }
+  }
+  const { shape, faceOrigin } = booleanWithHistoryMany(
+    oc, scope, target.shape, pieces.slice(1).map((piece) => piece.shape), 'fuse',
+  )
+  const uuidOfInput = new SubShapeMap<string>()
+  for (const piece of pieces) {
+    for (const [source, uuid] of piece.uuidOf.entries()) uuidOfInput.set(source, uuid)
+  }
+  const uuidOfOutput = new SubShapeMap<string>()
+  for (const origin of faceOrigin) {
+    const uuid = uuidOfInput.get(origin.source as OccSubShape)
+    if (uuid !== undefined) uuidOfOutput.set(origin.output as OccSubShape, uuid)
+  }
+  const faceSource = canonicalFaces(oc, scope, shape).map((face) => uuidOfOutput.get(face as OccSubShape) ?? '')
+  return { shape, faceSource }
+}
+
+/** Imprint each form's footprint on the top face, marked rather than cut. The
+ *  splitter's history keeps every result face pointing at the face it came
+ *  from, so the bend/panel identity survives the added edges. */
+function imprintForms(
+  oc: OccModule,
+  scope: DisposeScope,
+  shape: OccShape,
+  faceSource: string[],
+  sheet: SheetState,
+  toWorld: ToWorld,
+  normal: Vec3,
+  xAxis: Vec3,
+): { shape: OccShape; faceSource: string[] } {
+  const forms = sheet.flat.forms
+  if (forms.length === 0) return { shape, faceSource }
+  const tools: OccShape[] = []
+  for (const form of forms) {
+    const loop: PieceCurve[] = form.footprint.map((curve) => ({ curve, sideUuid: '' }))
+    tools.push(wireOfLoop(oc, scope, loop, toWorld, normal, xAxis).wire)
+  }
+  const uuidBySource = new SubShapeMap<string>()
+  canonicalFaces(oc, scope, shape).forEach((face, index) => {
+    if (faceSource[index] !== '') uuidBySource.set(face as OccSubShape, faceSource[index])
+  })
+  const split = splitWithHistory(oc, scope, shape, tools)
+  const out: string[] = []
+  const byOutput = new SubShapeMap<string>()
+  for (const origin of split.faceOrigin) {
+    const uuid = uuidBySource.get(origin.source as OccSubShape)
+    if (uuid !== undefined) byOutput.set(origin.output as OccSubShape, uuid)
+  }
+  for (const face of canonicalFaces(oc, scope, split.shape)) {
+    out.push(byOutput.get(face as OccSubShape) ?? '')
+  }
+  return { shape: split.shape, faceSource: out }
+}
+
+/**
+ * Build the flat solid for one tracked body. Throws with a user-facing sentence
+ * when the sheet cannot supply a flat (the ended-final case and an unnamed
+ * model); the worker turns that into the request's refusal.
+ */
+export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
+  const { sheet, foldedShape } = input
+  const model = sheet.model as SheetState['model'] | null
+  const flat = sheet.flat as SheetState['flat'] | null
+  if (model === null || model === undefined || flat === null || flat === undefined) {
+    throw new Error('the flat view needs a recognized sheet; recognize it first')
+  }
+  const { toWorld, normal, xAxis } = fixedFrameMapper(sheet)
+  const skins = elementSkins(sheet)
+  const sideOfEdge = sideFaceByEdge(oc, scope, sheet, foldedShape)
+  const formEdges = new Set<string>()
+  for (const form of flat.forms) {
+    for (const edge of loopSourceEdges(form.footprint) ?? []) formEdges.add(edge)
+  }
+  const isFormLoop = (loop: FlatLoop): boolean => {
+    const sources = loopSourceEdges(loop)
+    return sources !== null && sources.length > 0 && sources.every((edge) => formEdges.has(edge))
+  }
+
+  const sideFor = (curve: FlatCurve): string => {
+    const source = curve.source_edge
+    return source === null ? '' : sideOfEdge.get(source) ?? ''
+  }
+  const pieces: Piece[] = []
+
+  model.panels.forEach((panel, panelIndex) => {
+    const regions = panelRegions(panel.loops, isFormLoop)
+    const skinsOfPanel = skins.panel[panelIndex] ?? { a: '', b: '' }
+    for (const region of regions) {
+      const loops = region.map((loop) => ({
+        hole: loop.hole,
+        curves: loop.curves.map((entry) => ({ curve: entry.curve, sideUuid: sideFor(entry.curve) })),
+      }))
+      const piece = buildPiece(
+        oc, scope, loops, skinsOfPanel.a, skinsOfPanel.b,
+        model.thickness, normal, xAxis, toWorld,
+      )
+      if (piece !== null) pieces.push(piece)
+    }
+  })
+
+  model.bends.forEach((bend, bendIndex) => {
+    const [near, far] = bend.zone
+    const runs: PieceCurve[][] = []
+    const runA = outerRun(flat.outer, near.a, far.a)
+    const runB = outerRun(flat.outer, near.b, far.b)
+    if (runA !== null && runB !== null) {
+      runs.push(runA.map((curve) => ({ curve, sideUuid: sideFor(curve) })))
+      runs.push(runB.map((curve) => ({ curve, sideUuid: sideFor(curve) })))
+    }
+    const zoneCurve = (a: Vec2, b: Vec2): FlatCurve => ({ kind: 'line', a, b, source_edge: null })
+    const loop: PieceCurve[] = []
+    if (runA !== null && runB !== null) {
+      // near.a -> near.b, the far side's outline, far.b -> far.a, the near
+      // side's outline, closing at near.a.
+      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '' })
+      loop.push(...runs[1])
+      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '' })
+      loop.push(...runs[0])
+    } else {
+      // A zone line whose ends are not on the flat outline (a tangent chain's
+      // inner line, or a model the legacy pass could not chain): the strip is
+      // still the quad between the two zone lines.
+      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '' })
+      loop.push({ curve: zoneCurve(near.b, far.b), sideUuid: '' })
+      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '' })
+      loop.push({ curve: zoneCurve(far.a, near.a), sideUuid: '' })
+    }
+    // Holes the bend strip carries (a hole in the bend) are the flat holes
+    // whose first point falls inside the strip; the panel loops never hold them.
+    const strip = loopPolygon(loop.map((entry) => entry.curve))
+    const holes: PieceLoop[] = []
+    for (const hole of flat.holes) {
+      const probe = startOf(hole[0])
+      if (!pointInPolygon(probe, strip)) continue
+      holes.push({
+        hole: true,
+        curves: hole.map((curve) => ({ curve, sideUuid: sideFor(curve) })),
+      })
+    }
+    const skinsOfBend = skins.bend[bendIndex] ?? { a: '', b: '' }
+    const piece = buildPiece(
+      oc, scope,
+      [{ hole: false, curves: loop }, ...holes],
+      skinsOfBend.a, skinsOfBend.b,
+      model.thickness, normal, xAxis, toWorld,
+    )
+    if (piece !== null) pieces.push(piece)
+  })
+
+  const fused = fusePieces(oc, scope, pieces)
+  const imprinted = imprintForms(
+    oc, scope, fused.shape, fused.faceSource, sheet, toWorld, normal, xAxis,
+  )
+  // The top face count is panels plus bends only before the form imprints; the
+  // test that pins it uses a form-free fixture.
+  return imprinted
+}

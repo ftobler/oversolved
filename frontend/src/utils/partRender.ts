@@ -22,6 +22,10 @@ export interface PartRenderItem {
   // hidden_vertices): the viewport neither draws nor picks them.
   hiddenEdges?: number[]
   hiddenVertices?: number[]
+  // Sheet flat view only: the bend-zone lines, centre lines and form markers
+  // that draw over the swapped flat mesh. Absent on a folded body, which also
+  // means the swap did not happen (the mesh is the folded one).
+  flat?: import('@/kernel/sheet/flatMesh').FlatMeshPayload
   // Assembly only: the child handle path of a rigid sub-assembly leaf.
   leafPath?: string
   // Assembly only: the body's colour from its part document; absent draws the

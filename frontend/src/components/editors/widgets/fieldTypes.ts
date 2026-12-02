@@ -43,11 +43,16 @@ export interface SelectFieldDef extends BaseFieldDef {
   type: 'select'
   default?: string
   options: { value: string; label: string }[]
-  // A control the current phase cannot honour yet (the Convert view toggle
-  // before the flat-view phase). Rendered disabled with its `hint` as tooltip,
-  // so the field is visible but never writes.
+  // A control the schema keeps visible but does not let the user write yet.
+  // Rendered disabled with its `hint` as tooltip.
   disabled?: boolean
   hint?: string
+  // How a top-level field reads its stored value from the feature itself (the
+  // Convert View is `sheet_view`, beside the kind's params, not inside them).
+  valueFromFeature?: (feature: PartFeature) => string | undefined
+  // The whole mutation a selection writes, for a field that is not a nested
+  // `<prefix>_field` write at all.
+  mutation?: (fid: string, option: string, data: SchemaData) => Mutation
   // How the control is rendered: a dropdown by default, or a tab strip for a
   // field whose choice decides what the feature does (Mirror/Pattern subject,
   // Boolean operation). Data path is unchanged; only the widget differs.

@@ -29,6 +29,7 @@ import RightClickMenu from '@/components/dialogs/RightClickMenu'
 import type { ContextMenuItem } from '@/components/dialogs/RightClickMenu'
 import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
+import { SheetBendTablePanel } from '@/components/layout/SheetBendTablePanel'
 import { SectionPanel } from '@/components/Viewport/SectionPanel'
 import BugReportPanel from '@/components/bugReport/BugReportPanel'
 import { planeSelectionFeatureId as derivePlaneSelectionFeatureId } from '@/pages/planePickSelection'
@@ -64,6 +65,9 @@ import { getCommandJournal, journalSink } from '@/drive/journal'
 import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/recovery/autosave'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { CommandRegistry } from '@/utils/core/commandSpec'
+import type { CommandResult } from '@/utils/core/commandSpec'
+import { okResult } from '@/session/result'
+import { sheetTargetFor } from '@/utils/sheetView'
 import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
@@ -1087,6 +1091,27 @@ export default function Part() {
     handleMutation({ type: 'toggle_plane_visibility' })
   }, [handleMutation])
 
+  // The flat-view command's target: the open feature's sheet or the single
+  // selected tracked body. The page owns this because it alone reads the
+  // selection and the solve's sheets map.
+  const handleToggleSheetView = useCallback((): CommandResult => {
+    const sheets = usePartEditorStore.getState().sheets
+    const editingFeatureId = useEditorState.getState().editingFeatureId
+    const selection = useSketchEditorStore.getState().normalSelection
+    const partResults = usePartEditorStore.getState().parts
+    const selectedPart = selection.size === 1 ? partIdOfPick([...selection][0], partResults) : null
+    const target = sheetTargetFor(sheets, editingFeatureId, selectedPart)
+    if (target === undefined) {
+      return { ok: false, code: 'unsupported', message: 'no sheet to toggle; convert a body first' }
+    }
+    const start = features.find(f => f.id === target.start)
+    const view = start !== undefined && start.kind === 'sheet_metal_start' && start.sheet_view === 'flat'
+      ? 'folded'
+      : 'flat'
+    handleMutation({ type: 'set_sheet_view', featureId: target.start, view })
+    return okResult()
+  }, [features, handleMutation])
+
   // The authoring gate for a new constraint: the probe runs the real solver on
   // a draft copy of the active sketch feature, so a redundant add is refused
   // before `applyConstraint` creates a mutation, unless it is a satisfied
@@ -1241,12 +1266,13 @@ export default function Part() {
     deleteSelectedFeatures: handleDeleteSelectedFeatures,
     toggleSketchPlaneVisibility: handleToggleSketchPlaneVisibility,
     togglePlaneVisibility: handleTogglePlaneVisibility,
+    toggleSheetView: handleToggleSheetView,
     projectSelection,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,
     showMessage,
   }), [
     session, handleUndoNoFit, handleRedoNoFit, handleDeleteSelectedFeatures,
-    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleAddFeature, showMessage,
+    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleAddFeature, showMessage,
   ])
   // One registry per live context. The journal no longer wraps the registry:
   // recording moved to the session mutation seam, which also sees drawing and
@@ -1637,6 +1663,10 @@ export default function Part() {
         setContextMenu(null)
       },
       onNewSketchOnPlane: handleNewSketchOnPlane,
+      onSetSheetView: (featureId, view) => {
+        handleMutation({ type: 'set_sheet_view', featureId, view })
+        setContextMenu(null)
+      },
       onFreezeProjection: (mode, targets) => {
         // The command is selection-driven, so land the picked target first and
         // then dispatch: no hover is needed once the menu item fires.
@@ -1778,6 +1808,10 @@ export default function Part() {
           rightOverlay={(
             <div className="right-overlay-stack">
               <FeatureEditPanel />
+              {/* The flat pattern's schedule, after the feature card: shown for
+                  the sheet the open feature backs or the tracked body the
+                  selection names. */}
+              <SheetBendTablePanel />
               {/* Its own card: the section is viewer state, so it stays open
                   and independent while a feature editor is open beside it. */}
               <SectionPanel lengthUnit={lengthUnitOf(doc?.length_unit)} />

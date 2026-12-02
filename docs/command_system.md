@@ -361,6 +361,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `set_tool_trim` | Trim tool | `x` | no | sketch/part |
 | `toggle_construction` | Toggle construction | `q` | yes | sketch/part |
 | `toggle_plane_visibility` | Toggle planes | `p` | yes | sketch/part |
+| `toggle_sheet_view` | Toggle flat view | - | yes | sketch/part |
 | `toggle_sketch_plane_visibility` | Toggle reference geometry | `y` | yes | sketch/part |
 | `undo` | Undo | `ctrl+z` | no | any |
 | `update_mate` | Update mate | - | yes | assembly |

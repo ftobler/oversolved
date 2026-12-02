@@ -108,11 +108,17 @@ export function FeatureEditor({
           }
           case 'select': {
             const sf = field as SelectFieldDef
+            // A top-level field (the Convert View) is stored beside the kind's
+            // params, so the form reads the feature itself rather than its
+            // nested data bag.
+            const selectValue = sf.valueFromFeature
+              ? sf.valueFromFeature(feature)
+              : data[field.key] as string | undefined
             if (sf.presentation === 'tabs') {
               return <TabsField
                 key={`${field.key}:${i}`}
                 field={sf}
-                value={data[field.key] as string | undefined}
+                value={selectValue}
                 data={data}
                 fid={fid}
                 onMutation={onMutation}
@@ -122,7 +128,7 @@ export function FeatureEditor({
             return <SelectFieldWidget
               key={`${field.key}:${i}`}
               field={sf}
-              value={data[field.key] as string | undefined}
+              value={selectValue}
               data={data}
               fid={fid}
               onMutation={onMutation}

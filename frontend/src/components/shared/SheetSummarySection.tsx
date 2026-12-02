@@ -8,10 +8,13 @@ import { LENGTH_UNIT_LABEL } from '@/utils/lengthUnit'
  * section out, so it is testable without the viewport or a solve.
  */
 export function SheetSummarySection({
-  sheet, lengthUnit = 'mm',
+  sheet, lengthUnit = 'mm', refusal,
 }: {
   sheet: SheetResult
   lengthUnit?: LengthUnit
+  // Why the flat view could not be built for this body. It stays folded, and
+  // the reason is the card's one line about it.
+  refusal?: string
 }) {
   const model = sheet.model
   return (
@@ -26,6 +29,9 @@ export function SheetSummarySection({
         </div>
         <div><dt>K-factor</dt><dd>{model.k_factor.toFixed(2)}</dd></div>
       </dl>
+      {refusal !== undefined && (
+        <div className="feature-sheet-flat-refusal" role="status">Flat view: {refusal}</div>
+      )}
     </section>
   )
 }
