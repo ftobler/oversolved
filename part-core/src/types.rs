@@ -527,6 +527,28 @@ mod tests {
     }
 
     #[test]
+    fn the_assembly_feature_union_has_one_branch_per_kind() {
+        let schema = document_schema(false);
+        let branches = schema
+            .pointer("/$defs/AssemblyFeature/oneOf")
+            .and_then(Value::as_array)
+            .expect("the assembly feature union is exactly-one");
+        let kinds: Vec<&str> = branches
+            .iter()
+            .filter_map(|branch| {
+                branch
+                    .pointer("/properties/kind/const")
+                    .and_then(Value::as_str)
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["part_instance", "mate", "origin", "plane"],
+            "the served union must cover every assembly feature kind"
+        );
+    }
+
+    #[test]
     fn an_optional_field_is_never_nullable() {
         for set_feature_union in [true, false] {
             let schema = document_schema(set_feature_union);
