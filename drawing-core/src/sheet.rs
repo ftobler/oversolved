@@ -9,7 +9,7 @@ use export_2d::{Primitive, Style, P2};
 
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    DrawingFeature, Orientation, ProjectionAngle, Ratio, SheetDef, SheetSize, Standard, TitleBlock,
+    DrawingFeature, ProjectionAngle, Ratio, SheetDef, SheetSize, Standard, TitleBlock,
 };
 use crate::style;
 
@@ -97,9 +97,11 @@ pub fn margins(standard: Standard, size: &SheetSize) -> Margins {
             top: 10.0,
             bottom: 10.0,
         },
-        // ASME Y14.1 Table 4-1 margin widths, in inches, by the nearest ANSI
-        // format: 0.50 / 0.25 for A and B, 0.75 / 0.375 for C, 0.75 / 0.50 for D,
-        // 1.00 / 0.50 for E. A custom sheet takes the A format's margins.
+        // ASME Y14.1 margin widths, reconstructed from the commonly published
+        // table and NOT verified against a primary copy of the standard in this
+        // tree: 0.50 / 0.25 in for A and B, 0.75 / 0.375 for C, 0.75 / 0.50 for
+        // D, 1.00 / 0.50 for E. A custom sheet takes the A format's margins.
+        // Verify these against the current edition before release.
         Standard::Ansi => match size {
             SheetSize::A0 | SheetSize::AnsiE => ansi(25.4, 12.7),
             SheetSize::A1 | SheetSize::AnsiD => ansi(19.05, 12.7),
@@ -394,6 +396,7 @@ pub fn primitives(
     }
     for cell in &layout.cells {
         out.push(cell_border(sheet_id, cell));
+        out.push(cell_hit_area(sheet_id, cell));
         out.push(text(
             [cell.rect.x0 + 1.5, cell.rect.y0 + 2.0],
             2.5,
@@ -427,6 +430,24 @@ fn cell_border(sheet_id: &str, cell: &TitleCell) -> Primitive {
         ],
         true,
         style::TITLE,
+        style::LAYERS[style::TITLE as usize],
+        Some(format!("t:{sheet_id}:{}", cell.field)),
+    )
+}
+
+/// The cell's pickable area: an unpainted closed outline over the whole cell, so
+/// an empty field is still selectable. The SVG writer marks it
+/// `pointer-events="all"` in interactive mode; it is invisible in export.
+fn cell_hit_area(sheet_id: &str, cell: &TitleCell) -> Primitive {
+    polyline(
+        &[
+            [cell.rect.x0, cell.rect.y0],
+            [cell.rect.x1, cell.rect.y0],
+            [cell.rect.x1, cell.rect.y1],
+            [cell.rect.x0, cell.rect.y1],
+        ],
+        true,
+        style::HIT,
         style::LAYERS[style::TITLE as usize],
         Some(format!("t:{sheet_id}:{}", cell.field)),
     )
@@ -523,28 +544,11 @@ pub fn sheet_number(doc: &crate::doc::DrawingDoc, sheet_id: &str) -> Option<(usi
     found.map(|number| (number, count))
 }
 
-/// The angle a sheet is drawn under: the document's effective angle.
-pub fn angle_of(doc: &crate::doc::DrawingDoc) -> ProjectionAngle {
-    doc.effective_projection()
-}
-
-/// A sheet's paper size with the orientation already applied.
-pub fn paper_landscape(width: f64, height: f64, orientation: Orientation) -> [f64; 2] {
-    match orientation {
-        Orientation::Landscape => [width.max(height), width.min(height)],
-        Orientation::Portrait => [width.min(height), width.max(height)],
-    }
-}
-
 /// The half-turn of the projection symbol, exposed for the sheet golden's
 /// structural check: the circles sit on the front-view side.
 pub fn symbol_circle_side(symbol: &ProjectionSymbol) -> f64 {
     symbol.circles[0].0[0] - (symbol.trapezoid[0][0] + symbol.trapezoid[1][0]) * 0.5
 }
-
-/// The symbol's trapezoid slopes by 3.5 mm over its 10 mm length; the test uses
-/// it to prove the cone is drawn, not a rectangle.
-pub const SYMBOL_SLOPE_MM: f64 = 3.5;
 
 #[cfg(test)]
 mod tests {
@@ -719,13 +723,13 @@ mod tests {
             date: "2026-12-02".to_string(),
             company: Some("Oversolved".to_string()),
         };
-        let primitives = primitives(&layout, "s1", &sheet, 1, 1);
-        let circles = primitives
+        let all_primitives = primitives(&layout, "s1", &sheet, 1, 1);
+        let circles = all_primitives
             .iter()
             .filter(|p| matches!(p, Primitive::Circle { .. }))
             .count();
         assert_eq!(circles, 2, "the projection symbol's two circles");
-        let picks = primitives
+        let picks = all_primitives
             .iter()
             .filter(|p| {
                 p.style()
@@ -735,18 +739,21 @@ mod tests {
                     .unwrap_or(false)
             })
             .count();
-        assert_eq!(picks, 20, "ten cell borders and ten values");
-    }
+        assert_eq!(picks, 30, "ten borders, ten hit areas and ten values");
+        let hits = all_primitives
+            .iter()
+            .filter(|p| p.style().id == style::HIT)
+            .count();
+        assert_eq!(hits, 10, "one unpainted hit area per cell");
 
-    #[test]
-    fn paper_landscape_swaps_the_portrait_pair() {
-        assert_eq!(
-            paper_landscape(297.0, 420.0, Orientation::Landscape),
-            [420.0, 297.0]
-        );
-        assert_eq!(
-            paper_landscape(297.0, 420.0, Orientation::Portrait),
-            [297.0, 420.0]
+        let mut empty = sheet.clone();
+        empty.title_block = TitleBlock::default();
+        let empty_primitives = primitives(&layout, "s1", &empty, 1, 1);
+        assert!(
+            empty_primitives.iter().any(|p| {
+                p.style().id == style::HIT && p.style().pick.as_deref() == Some("t:s1:title")
+            }),
+            "an empty title cell is still pickable"
         );
     }
 }

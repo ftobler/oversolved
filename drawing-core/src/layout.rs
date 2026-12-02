@@ -10,7 +10,9 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
-use crate::doc::features::{DrawingFeature, HlrAlgo, SourceRef, TangentEdges, ViewOrientation};
+use crate::doc::features::{
+    DrawingFeature, HlrAlgo, Side, SourceRef, TangentEdges, ViewOrientation,
+};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::projection::{Curve2d, Projection};
@@ -137,6 +139,48 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
             algo,
             bodies,
         });
+    }
+
+    // A projected view's annotation origin uses the parent's box centre on the
+    // shared axis, never the child's own: a top view's x origin is the front
+    // view's, so a note lines up with the parent even when the child's own box
+    // is wider. The non-shared axis keeps the child's own origin. A chain uses
+    // the parent's final origin, not its pre-adjustment one.
+    let index_by_id: HashMap<String, usize> = plan
+        .iter()
+        .enumerate()
+        .map(|(index, view)| (view.id.clone(), index))
+        .collect();
+    let mut memo: Vec<Option<[f64; 2]>> = vec![None; plan.len()];
+    fn final_origin(
+        index: usize,
+        plan: &[Placement],
+        doc: &DrawingDoc,
+        index_by_id: &HashMap<String, usize>,
+        memo: &mut [Option<[f64; 2]>],
+    ) -> [f64; 2] {
+        if let Some(origin) = memo[index] {
+            return origin;
+        }
+        let mut origin = plan[index].origin_on_sheet;
+        if let Some(DrawingFeature::ProjectedView { projected_view, .. }) =
+            doc.feature(&plan[index].id)
+        {
+            if let Some(parent) = index_by_id.get(projected_view.parent.target()) {
+                let parent_origin = final_origin(*parent, plan, doc, index_by_id, memo);
+                let axis = match projected_view.from {
+                    Side::Above | Side::Below => 0,
+                    Side::Left | Side::Right => 1,
+                };
+                origin[axis] = parent_origin[axis];
+            }
+        }
+        memo[index] = Some(origin);
+        origin
+    }
+    for index in 0..plan.len() {
+        let origin = final_origin(index, &plan, doc, &index_by_id, &mut memo);
+        plan[index].origin_on_sheet = origin;
     }
     plan
 }
@@ -423,6 +467,30 @@ mod tests {
 
     fn map<'a>(entries: &'a [(String, &'a Projection)]) -> HashMap<String, &'a Projection> {
         entries.iter().cloned().collect()
+    }
+
+    #[test]
+    fn a_projected_view_uses_the_parents_box_centre_on_the_shared_axis() {
+        let doc = doc_with(
+            vec![
+                base_view("v1", [100.0, 100.0], NamedView::Front),
+                projected_view("v2", "v1", Side::Above, 50.0),
+            ],
+            Ratio::ONE_TO_ONE,
+        );
+        let parent = synthetic_projection(1.0, vec![line([-5.0, -10.0], [5.0, 10.0])]);
+        // The child's own box is wider and off-centre on the shared x axis.
+        let child = synthetic_projection(1.0, vec![line([10.0, 0.0], [210.0, 1.0])]);
+        let plan = plan_views(
+            &doc,
+            &map(&[("v1".to_string(), &parent), ("v2".to_string(), &child)]),
+        );
+        let v1 = plan.iter().find(|p| p.id == "v1").expect("v1");
+        let v2 = plan.iter().find(|p| p.id == "v2").expect("v2");
+        assert!((v2.origin_on_sheet[0] - v1.origin_on_sheet[0]).abs() <= 1e-12);
+        assert!((v2.origin_on_sheet[1] - 49.5).abs() <= 1e-12);
+        assert_eq!(v2.to_sheet([5.0, 5.0]), [105.0, 54.5]);
+        assert_eq!(v2.at, [100.0, 50.0]);
     }
 
     #[test]

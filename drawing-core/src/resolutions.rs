@@ -88,10 +88,6 @@ impl ResolutionStore {
             .iter()
             .find(|t| t.source_doc_id == source_doc_id && t.generation == generation)
     }
-
-    pub fn tables(&self) -> &[ResolutionTable] {
-        &self.tables
-    }
 }
 
 /// What an anchor reads as during derive.
@@ -238,11 +234,11 @@ mod tests {
             ],
         );
         assert_eq!(merged, 2);
-        assert_eq!(
-            store.tables().len(),
-            1,
+        assert!(
+            store.table("part-1", "g1").is_some(),
             "one table per source and generation"
         );
+        assert!(store.table("part-1", "g2").is_none());
         let table = store.table("part-1", "g1").expect("the table remains");
         assert_eq!(table.rows.len(), 2);
         assert_eq!(table.row("a").expect("a").minted.as_deref(), Some("m-a2"));

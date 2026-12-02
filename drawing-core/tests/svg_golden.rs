@@ -167,7 +167,7 @@ fn normalise(text: &str) -> String {
 fn compare(name: &str, text: &str) {
     let path = golden_dir().join(name);
     let text = normalise(text);
-    if std::env::var("UPDATE_GOLDEN").is_ok() {
+    if std::env::var("UPDATE_GOLDEN").as_deref() == Ok("1") {
         std::fs::create_dir_all(golden_dir()).expect("create the golden directory");
         std::fs::write(&path, &text).expect("write the golden");
         return;
@@ -353,19 +353,25 @@ fn the_box_front_view_has_no_hidden_primitives_after_precedence() {
 }
 
 #[test]
-fn the_box_hole_top_view_keeps_the_hole_silhouettes() {
+fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
+    // Truth, not the ideal: the fixture keeps the face-outline silhouette at
+    // x=16 but the seam-coincident one at x=24 is dropped by R7, because OCCT
+    // reports it as the periodic face's display-only seam edge. Re-labelling it
+    // as the owning face's outline is backlog work (see the drawing-derive
+    // report); until then this test pins the current picture deliberately.
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Top));
     let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
-    let hidden = deriver
+    let hidden: Vec<&Primitive> = deriver
         .model()
         .views
         .iter()
         .flat_map(|view| view.geometry.primitives.iter())
-        .find(|primitive| primitive.style().id == style::HIDDEN)
-        .expect("the hole's silhouette is hidden");
-    match hidden {
+        .filter(|primitive| primitive.style().id == style::HIDDEN)
+        .collect();
+    assert_eq!(hidden.len(), 1, "only the x=16 face outline survives");
+    match hidden[0] {
         Primitive::Line { a, b, .. } => {
             assert!(
                 (a[0] - b[0]).abs() <= 1e-9,
@@ -382,10 +388,33 @@ fn the_box_hole_top_view_keeps_the_hole_silhouettes() {
         other => panic!("expected the silhouette line, got {other:?}"),
     }
     assert!(
-        count_style(&deriver, style::HIDDEN) >= 1,
-        "the hole's silhouette remains hidden, the covered outer rims do not"
+        count_style(&deriver, style::VISIBLE) >= 3,
+        "the visible outer rectangle is still there"
     );
-    assert!(count_style(&deriver, style::VISIBLE) >= 3);
+}
+
+#[test]
+fn the_cylinder_front_view_drops_the_seam_coincident_silhouette() {
+    // The same R7 limit in the other fixture: the +x lateral generator is the
+    // periodic face's seam, so the view keeps the left generator and the two
+    // caps but not the right one. This is asserted so a future fix has to
+    // replace the test rather than silently change a golden.
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (deriver, _) = derived(&doc, &[("v1", "cylinder-front")]);
+    let visible: Vec<&Primitive> = deriver
+        .model()
+        .views
+        .iter()
+        .flat_map(|view| view.geometry.primitives.iter())
+        .filter(|primitive| primitive.style().id == style::VISIBLE)
+        .collect();
+    assert_eq!(
+        visible.len(),
+        3,
+        "left and both caps, not the seam generator"
+    );
 }
 
 fn count_style(deriver: &Deriver, id: u32) -> usize {
@@ -642,9 +671,189 @@ fn a_fixture_view_is_placed_on_the_projection_box_centre() {
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
     let view = &deriver.model().views[0];
-    let expected = view.placement.model_to_sheet(view.placement.box_centre);
-    assert!((expected[0] - 210.0).abs() <= 1e-9);
-    assert!((expected[1] - 148.0).abs() <= 1e-9);
+
+    // The fixture's own 2D box, computed from its segments rather than read
+    // back from the placement.
+    let projection =
+        drawing_core::projection::decode(&fixture_bytes("box-front")).expect("the fixture decodes");
+    let mut min = [f64::INFINITY, f64::INFINITY];
+    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for segment in &projection.segments {
+        for point in curve_points(&segment.curve) {
+            min[0] = min[0].min(point[0]);
+            min[1] = min[1].min(point[1]);
+            max[0] = max[0].max(point[0]);
+            max[1] = max[1].max(point[1]);
+        }
+    }
+    let fixture_centre = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    assert!((view.placement.box_centre[0] - fixture_centre[0]).abs() <= 1e-12);
+    assert!((view.placement.box_centre[1] - fixture_centre[1]).abs() <= 1e-12);
+
+    // The drawn primitives must be centred on the authored `at`.
+    let (drawn_min, drawn_max) = view
+        .geometry
+        .primitives
+        .iter()
+        .filter_map(primitive_bounds)
+        .fold(
+            (
+                [f64::INFINITY, f64::INFINITY],
+                [f64::NEG_INFINITY, f64::NEG_INFINITY],
+            ),
+            |(mut min, mut max), (low, high)| {
+                min[0] = min[0].min(low[0]);
+                min[1] = min[1].min(low[1]);
+                max[0] = max[0].max(high[0]);
+                max[1] = max[1].max(high[1]);
+                (min, max)
+            },
+        );
+    let drawn_centre = [
+        (drawn_min[0] + drawn_max[0]) * 0.5,
+        (drawn_min[1] + drawn_max[1]) * 0.5,
+    ];
+    assert!((drawn_centre[0] - 210.0).abs() <= 1e-9, "{drawn_centre:?}");
+    assert!((drawn_centre[1] - 148.0).abs() <= 1e-9, "{drawn_centre:?}");
+    assert!((drawn_max[0] - drawn_min[0] - 10.0).abs() <= 1e-9);
+    assert!((drawn_max[1] - drawn_min[1] - 20.0).abs() <= 1e-9);
+}
+
+fn full_sweep(delta: f64) -> f64 {
+    let sweep = delta.rem_euclid(std::f64::consts::TAU);
+    if sweep <= 1e-12 {
+        std::f64::consts::TAU
+    } else {
+        sweep
+    }
+}
+
+fn curve_points(curve: &drawing_core::projection::Curve2d) -> Vec<[f64; 2]> {
+    use drawing_core::projection::Curve2d;
+    match curve {
+        Curve2d::Line { p0, p1 } => vec![*p0, *p1],
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            let sweep = full_sweep(angle_end - angle_start);
+            (0..=64)
+                .map(|step| {
+                    let angle = angle_start + sweep * step as f64 / 64.0;
+                    [
+                        center[0] + radius * angle.cos(),
+                        center[1] + radius * angle.sin(),
+                    ]
+                })
+                .collect()
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            let sweep = full_sweep(t1 - t0);
+            (0..=64)
+                .map(|step| {
+                    let t = t0 + sweep * step as f64 / 64.0;
+                    let (sin_r, cos_r) = rotation.sin_cos();
+                    let (sin_t, cos_t) = t.sin_cos();
+                    [
+                        center[0] + a * cos_t * cos_r - b * sin_t * sin_r,
+                        center[1] + a * cos_t * sin_r + b * sin_t * cos_r,
+                    ]
+                })
+                .collect()
+        }
+        Curve2d::Polyline { points } => points.clone(),
+    }
+}
+
+fn primitive_bounds(primitive: &Primitive) -> Option<([f64; 2], [f64; 2])> {
+    let mut min = [f64::INFINITY, f64::INFINITY];
+    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut include = |point: [f64; 2]| {
+        min[0] = min[0].min(point[0]);
+        min[1] = min[1].min(point[1]);
+        max[0] = max[0].max(point[0]);
+        max[1] = max[1].max(point[1]);
+    };
+    match primitive {
+        Primitive::Line { a, b, .. } => {
+            include(*a);
+            include(*b);
+        }
+        Primitive::Arc {
+            centre,
+            radius,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            let sweep = full_sweep(end_angle - start_angle);
+            for step in 0..=64 {
+                let angle = start_angle + sweep * step as f64 / 64.0;
+                include([
+                    centre[0] + radius * angle.cos(),
+                    centre[1] + radius * angle.sin(),
+                ]);
+            }
+        }
+        Primitive::Circle { centre, radius, .. } => {
+            include([centre[0] - radius, centre[1] - radius]);
+            include([centre[0] + radius, centre[1] + radius]);
+        }
+        Primitive::EllipseArc {
+            centre,
+            a,
+            b,
+            rotation,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            let sweep = full_sweep(end_angle - start_angle);
+            for step in 0..=64 {
+                let t = start_angle + sweep * step as f64 / 64.0;
+                let (sin_r, cos_r) = rotation.sin_cos();
+                let (sin_t, cos_t) = t.sin_cos();
+                include([
+                    centre[0] + a * cos_t * cos_r - b * sin_t * sin_r,
+                    centre[1] + a * cos_t * sin_r + b * sin_t * cos_r,
+                ]);
+            }
+        }
+        Primitive::LwPolyline { points, .. } => {
+            for point in points {
+                include(*point);
+            }
+        }
+        Primitive::Spline { poles, .. } => {
+            for point in poles {
+                include(*point);
+            }
+        }
+        Primitive::Text { .. } => return None,
+    }
+    Some((min, max))
+}
+
+#[test]
+fn every_fixture_frame_is_the_named_view_request_frame() {
+    for part in PARTS {
+        for (view, named) in VIEWS {
+            let stem = format!("{part}-{view}");
+            let projection =
+                drawing_core::projection::decode(&fixture_bytes(&stem)).expect("decodes");
+            let expected = drawing_core::frames::ViewFrame::named(*named).request_frame();
+            assert_eq!(projection.frame, expected, "{stem}: stored frame differs");
+        }
+    }
 }
 
 #[test]

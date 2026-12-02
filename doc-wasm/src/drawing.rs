@@ -881,4 +881,76 @@ mod tests {
         let unknown: Value = serde_json::from_str(&engine.pick_info("e:no:such")).expect("JSON");
         assert_eq!(unknown, Value::Null);
     }
+
+    fn render_groups(engine: &mut DrawingEngine) -> Vec<Value> {
+        let groups: Value =
+            serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+        groups.as_array().expect("groups").clone()
+    }
+
+    fn group<'a>(groups: &'a [Value], key: &str) -> &'a Value {
+        groups
+            .iter()
+            .find(|group| group["key"] == key)
+            .unwrap_or_else(|| panic!("no group {key}"))
+    }
+
+    #[test]
+    fn a_title_block_edit_moves_the_sheet_rev_and_svg() {
+        let mut engine = engine();
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_title_block_field", "target": "@s1", "field": "title", "value": "First"
+            }),
+        );
+        let before = render_groups(&mut engine);
+        let before_sheet = group(&before, "sheet:s1").clone();
+        assert!(before_sheet["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("First")));
+
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_title_block_field", "target": "@s1", "field": "title", "value": "Second"
+            }),
+        );
+        let after = render_groups(&mut engine);
+        let after_sheet = group(&after, "sheet:s1");
+        assert_ne!(
+            after_sheet["rev"], before_sheet["rev"],
+            "the sheet rev follows the title block"
+        );
+        assert!(after_sheet["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("Second")));
+    }
+
+    #[test]
+    fn a_paper_height_change_moves_the_view_and_annotation_revs() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        let before = render_groups(&mut engine);
+        let view_before = group(&before, "view:v1")["rev"].clone();
+        let notes_before = group(&before, "annotations:v1")["rev"].clone();
+
+        execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "set_sheet_field", "target": "@s1", "field": "orientation", "value": "portrait"
+            }),
+        );
+        let after = render_groups(&mut engine);
+        assert_ne!(
+            group(&after, "view:v1")["rev"].clone(),
+            view_before,
+            "the view group's y-flip moved"
+        );
+        assert_ne!(
+            group(&after, "annotations:v1")["rev"].clone(),
+            notes_before,
+            "the annotation group's y-flip moved"
+        );
+    }
 }

@@ -22,9 +22,10 @@ pub struct ViewFrame {
 }
 
 impl ViewFrame {
-    /// A frame with the named orientation. These are the sketch plane frames the
-    /// MCP instructions state for Front, Top and Right; the opposites keep the
-    /// same up direction, which is what makes a pair differ only in `n`.
+    /// A frame with the named orientation. Front, Top and Right are the sketch
+    /// plane frames the MCP world-frame sentence states. An opposite keeps one
+    /// axis and flips the other two, a half turn about the kept axis: Back keeps
+    /// Front's y, Left keeps Right's y, and Bottom keeps Top's x.
     pub fn named(named: NamedView) -> ViewFrame {
         match named {
             NamedView::Front => from_axes([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
@@ -174,54 +175,76 @@ mod tests {
         );
     }
 
+    fn fixture_frame(view: &str) -> crate::projection::Frame {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(format!("box-{view}.dvp"));
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+        crate::projection::decode(&bytes)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .frame
+    }
+
+    fn negate(vector: Vec3) -> Vec3 {
+        [-vector[0], -vector[1], -vector[2]]
+    }
+
     #[test]
-    fn the_six_named_frames_are_the_mcp_sketch_frames() {
-        // Front x +X y +Y, Top x +X y -Z, Right x -Z y +Y, as the drive's
-        // world-frame sentence states; the opposites keep the same up.
-        let cases = [
-            (
-                NamedView::Front,
-                [0.0, 0.0, 1.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-            ),
-            (
-                NamedView::Top,
-                [0.0, 1.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 0.0, -1.0],
-            ),
-            (
-                NamedView::Right,
-                [1.0, 0.0, 0.0],
-                [0.0, 0.0, -1.0],
-                [0.0, 1.0, 0.0],
-            ),
-            (
-                NamedView::Back,
-                [0.0, 0.0, -1.0],
-                [-1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-            ),
-            (
-                NamedView::Bottom,
-                [0.0, -1.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ),
-            (
-                NamedView::Left,
-                [-1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0],
-                [0.0, 1.0, 0.0],
-            ),
-        ];
-        for (named, n, x, y) in cases {
-            let frame = ViewFrame::named(named);
-            assert_eq!(frame.n, n, "{named:?}: n");
-            assert_eq!(frame.x, x, "{named:?}: x");
-            assert_eq!(frame.y, y, "{named:?}: y");
+    fn the_named_frames_are_the_mcp_sketch_and_fixture_frames() {
+        // Compared exactly: the request frame of Front, Top, Right and Iso must
+        // equal the frame stored in the DVP fixture that was projected with the
+        // same orientation. Front, Top and Right are the three sketch planes the
+        // MCP world-frame sentence states; the fixture is the real-OCC record of
+        // them. Back, Bottom and Left are not in the sentence, so they are
+        // checked as the half-turn opposites of those three.
+        for (named, view) in [
+            (NamedView::Front, "front"),
+            (NamedView::Top, "top"),
+            (NamedView::Right, "right"),
+            (NamedView::Iso, "iso"),
+        ] {
+            assert_eq!(
+                ViewFrame::named(named).request_frame(),
+                fixture_frame(view),
+                "{named:?}: the named request frame and the fixture frame differ"
+            );
         }
+
+        let front = ViewFrame::named(NamedView::Front);
+        let back = ViewFrame::named(NamedView::Back);
+        assert_eq!(back.n, negate(front.n), "Back: n is negated");
+        assert_eq!(back.x, negate(front.x), "Back: x is negated");
+        assert_eq!(back.y, front.y, "Back: y is kept");
+
+        let top = ViewFrame::named(NamedView::Top);
+        let bottom = ViewFrame::named(NamedView::Bottom);
+        assert_eq!(bottom.n, negate(top.n), "Bottom: n is negated");
+        assert_eq!(bottom.x, top.x, "Bottom: x is kept");
+        assert_eq!(bottom.y, negate(top.y), "Bottom: y is negated");
+
+        let right = ViewFrame::named(NamedView::Right);
+        let left = ViewFrame::named(NamedView::Left);
+        assert_eq!(left.n, negate(right.n), "Left: n is negated");
+        assert_eq!(left.x, negate(right.x), "Left: x is negated");
+        assert_eq!(left.y, right.y, "Left: y is kept");
+
+        // Iso is its own rule, not an opposite: n points along (1, 1, 1), sheet
+        // up is world +Y made orthogonal to n, and sheet right is y x n.
+        let iso = ViewFrame::named(NamedView::Iso);
+        let n = [1.0, 1.0, 1.0].map(|value| value / 3.0_f64.sqrt());
+        assert_close(iso.n, n, 1e-12);
+        assert_close(
+            iso.y,
+            [-1.0, 2.0, -1.0].map(|value| value / 6.0_f64.sqrt()),
+            1e-12,
+        );
+        assert_close(
+            iso.x,
+            [1.0, 0.0, -1.0].map(|value| value / 2.0_f64.sqrt()),
+            1e-12,
+        );
     }
 
     #[test]

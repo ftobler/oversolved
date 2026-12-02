@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
 <rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
 <g transform="matrix(1 0 0 -1 0 297)">
-<line x1="206.91461" y1="147.743048" x2="206.91461" y2="143.660565" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
-<line x1="213.985678" y1="151.825531" x2="213.985678" y2="147.743048" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="206.91461" y1="147.743048" x2="213.985678" y2="151.825531" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
-<line x1="206.91461" y1="143.660565" x2="213.985678" y2="147.743048" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<polyline points="213.985678,151.825531 210.876842,152.339435 208.343723,152.065801 207.371939,151.6792 206.638743,151.150365 206.175686,150.497514 206.014322,149.738862" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="206.014322" y1="149.738862" x2="206.231944" y2="148.783289" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
-<line x1="206.231944" y1="148.783289" x2="206.91461" y2="147.743048" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
-<polyline points="213.985678,147.743048 210.876842,148.256952 208.343723,147.983318 207.371939,147.596717 206.638743,147.067882 206.175686,146.415031 206.014322,145.656379" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<polyline points="206.014322,145.656379 206.231944,144.700806 206.91461,143.660565" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="206.014322" y1="149.738862" x2="206.014322" y2="145.656379" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="208.232233" y1="150.053282" x2="204.696699" y2="148.012041" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="215.303301" y1="145.970799" x2="211.767767" y2="143.929558" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="208.232233" y1="150.053282" x2="215.303301" y2="145.970799" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="204.696699" y1="148.012041" x2="211.767767" y2="143.929558" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<polyline points="215.303301,145.970799 214.193937,148.920082 212.690404,150.977011 211.869706,151.6253 211.045123,151.995849 210.248209,152.070442 209.510515,151.830862" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="209.510515" y1="151.830862" x2="208.791775" y2="151.164608" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<line x1="208.791775" y1="151.164608" x2="208.232233" y2="150.053282" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<polyline points="211.767767,143.929558 210.658403,146.878841 209.15487,148.935769 208.334172,149.584058 207.509589,149.954608 206.712675,150.029201 205.974981,149.78962" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<polyline points="205.974981,149.78962 205.256241,149.123367 204.696699,148.012041" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="209.510515" y1="151.830862" x2="205.974981" y2="149.78962" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 </g>
 </svg>

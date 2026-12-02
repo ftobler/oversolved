@@ -2,7 +2,8 @@
 //!
 //! Nothing derived is stored in the document (architecture R2). One model feeds
 //! the canvas groups and the SVG export (R6). The engine that owns the document
-//! holds a [`Deriver`] and calls [`Deriver::update`] after every version change;
+//! holds a [`Deriver`] and calls [`Deriver::update`] lazily from its derive,
+//! render, export and pick-info methods, not on every document version change;
 //! per-view geometry and annotation groups are reused when their inputs and
 //! projection bytes did not move.
 
@@ -212,19 +213,6 @@ impl ProjectionStore {
         self.latest
             .get(view)
             .and_then(|index| self.slots.get(*index))
-    }
-
-    /// The generation of the view's current-key projection only; a fallback's
-    /// older generation never resolves an anchor.
-    pub fn current_generation<'a>(&'a self, current_key: &str) -> Option<&'a str> {
-        self.slots
-            .iter()
-            .find(|s| s.key == current_key)
-            .map(|s| s.generation.as_str())
-    }
-
-    pub fn slots(&self) -> &[ProjectionSlot] {
-        &self.slots
     }
 }
 
@@ -526,6 +514,7 @@ struct GeometryInput<'a> {
     at: [f64; 2],
     scale: f64,
     origin: [f64; 2],
+    paper_height: f64,
     hidden: bool,
     tangent: &'static str,
     algo: &'static str,
@@ -538,6 +527,7 @@ struct NotesInput<'a> {
     version: &'static str,
     id: &'a str,
     origin: [f64; 2],
+    paper_height: f64,
     notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
 }
 
@@ -614,6 +604,7 @@ impl Deriver {
             let key = key_by_view.get(&placement.id).cloned().unwrap_or_default();
             let slot = store.for_view(&placement.id, &key);
             let used_fallback = slot.map(|s| s.key != key).unwrap_or(false);
+            let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
             let input = GeometryInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
@@ -626,6 +617,7 @@ impl Deriver {
                 at: placement.at,
                 scale: placement.scale,
                 origin: placement.origin_on_sheet,
+                paper_height,
                 hidden: placement.options.hidden_lines,
                 tangent: tangent_str(placement.options.tangent_edges),
                 algo: request_options(&placement).algo,
@@ -671,6 +663,7 @@ impl Deriver {
                 version: RENDER_VERSION,
                 id: &placement.id,
                 origin: placement.origin_on_sheet,
+                paper_height,
                 notes: attached.clone(),
             };
             let notes_rev = rev_of(&notes_input);
@@ -697,7 +690,6 @@ impl Deriver {
             }
             live_views.insert(placement.id.clone());
 
-            let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
             views.push(ViewModel {
                 id: placement.id.clone(),
                 sheet: placement.sheet.clone(),
@@ -761,6 +753,7 @@ impl Deriver {
                         paper,
                         number,
                         count,
+                        rev,
                         notes: &attached,
                     };
                     let model = Arc::new(derive::sheet_model(&context));

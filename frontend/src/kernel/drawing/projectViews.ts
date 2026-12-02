@@ -235,7 +235,11 @@ function projectFrame(
         if (edge === undefined || edge < 0) continue  // a degenerated edge is counted, never emitted
         if (table.hiddenEdges.has(edge)) {
           // R7: a periodic face's seam is display-only in the viewport, and the
-          // view must drop it by the same rule.
+          // view must drop it by the same rule. A silhouette that OCCT reports
+          // as this seam edge drops with it, so a side view of a periodic face
+          // can lose one of its two lateral silhouettes. Relabelling it as the
+          // owning face's outline is backlog work: it first needs a proof that
+          // an axial view of the face gains no false radial line.
           if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
           continue
         }

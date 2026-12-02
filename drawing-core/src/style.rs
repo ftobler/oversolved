@@ -18,6 +18,9 @@ pub const TEXT: u32 = 5;
 pub const HATCH: u32 = 6;
 pub const FRAME: u32 = 7;
 pub const TITLE: u32 = 8;
+/// An invisible, pickable cell area. It shares the `TITLE` layer and paints
+/// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
+pub const HIT: u32 = 9;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -93,6 +96,7 @@ fn iso_table() -> StyleTable {
         StyleDef::new(HATCH, 0.25, "HATCH"),
         StyleDef::new(FRAME, 0.7, "FRAME"),
         StyleDef::new(TITLE, 0.35, "TITLE"),
+        StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
     ])
 }
 
@@ -109,6 +113,7 @@ fn ansi_table() -> StyleTable {
         StyleDef::new(HATCH, 0.3, "HATCH"),
         StyleDef::new(FRAME, 0.6, "FRAME"),
         StyleDef::new(TITLE, 0.3, "TITLE"),
+        StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
     ])
 }
 
@@ -124,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn every_class_and_option_combination_maps_as_tabled() {
+    fn the_stated_class_and_option_rows_map_as_tabled() {
         let show = options(true, TangentEdges::Hidden);
         let hide = options(false, TangentEdges::Hidden);
         let thin = options(true, TangentEdges::Thin);

@@ -87,6 +87,11 @@ pub fn write_group(
 fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable, mode: Mode) {
     let style = primitive.style();
     let def = styles.resolve(style.id, &style.layer);
+    // A zero-width unfilled shape is the title block's invisible hit area. It
+    // exists only so the canvas can pick an empty cell, so export omits it.
+    if mode == Mode::Export && def.width_mm == 0.0 && def.fill.as_deref() == Some("none") {
+        return;
+    }
     match primitive {
         Primitive::Line { a, b, .. } => {
             out.push_str("<line");
@@ -100,20 +105,33 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             radius,
             start_angle,
             end_angle,
+            ccw,
             ..
         } => {
             if !radius.is_finite() || *radius <= 0.0 {
                 return;
             }
-            // DVP arcs always run counter-clockwise; a negative difference is a
-            // wrap through 0, not a reversal.
-            let sweep = positive_sweep(*start_angle, *end_angle);
-            let start = polar(*centre, *radius, *start_angle);
-            let end = if sweep >= TAU - 1e-12 {
-                start
+            // DXF always writes counter-clockwise; here a clockwise primitive is
+            // the same geometric arc with its ends swapped, exactly as the DXF
+            // writer does it.
+            let (start_angle, end_angle) = if *ccw {
+                (*start_angle, *end_angle)
             } else {
-                polar(*centre, *radius, *start_angle + sweep)
+                (*end_angle, *start_angle)
             };
+            let sweep = positive_sweep(start_angle, end_angle);
+            if sweep >= TAU - 1e-12 {
+                // A full sweep as one arc with equal ends is ambiguous to some
+                // renderers, so a full circle is a circle.
+                out.push_str("<circle");
+                point_attrs(out, "cx", "cy", *centre);
+                out.push_str(&format!(" r=\"{}\"", number(*radius)));
+                stroke_attrs(out, &def, style.pick.as_deref(), mode);
+                out.push_str("/>\n");
+                return;
+            }
+            let start = polar(*centre, *radius, start_angle);
+            let end = polar(*centre, *radius, start_angle + sweep);
             out.push_str("<path d=\"");
             out.push_str(&format!(
                 "M {} {} A {} {} 0 {} 1 {} {}",
@@ -150,23 +168,41 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             }
             let sweep = positive_sweep(*start_angle, *end_angle);
             let start = ellipse_point(*centre, *a, *b, *rotation, *start_angle);
-            let end = if sweep >= TAU - 1e-12 {
-                start
-            } else {
-                ellipse_point(*centre, *a, *b, *rotation, *start_angle + sweep)
-            };
+            let end_angle = *start_angle + sweep;
             out.push_str("<path d=\"");
-            out.push_str(&format!(
-                "M {} {} A {} {} {} {} 1 {} {}",
-                number(start[0]),
-                number(start[1]),
-                number(*a),
-                number(*b),
-                number(rotation.to_degrees()),
-                if sweep > PI { 1 } else { 0 },
-                number(end[0]),
-                number(end[1])
-            ));
+            if sweep >= TAU - 1e-12 {
+                // Two half arcs draw a full ellipse in every renderer; one arc
+                // with equal ends does not.
+                let mid = ellipse_point(*centre, *a, *b, *rotation, *start_angle + PI);
+                out.push_str(&format!(
+                    "M {} {} A {} {} {} 0 1 {} {} A {} {} {} 0 1 {} {}",
+                    number(start[0]),
+                    number(start[1]),
+                    number(*a),
+                    number(*b),
+                    number(rotation.to_degrees()),
+                    number(mid[0]),
+                    number(mid[1]),
+                    number(*a),
+                    number(*b),
+                    number(rotation.to_degrees()),
+                    number(start[0]),
+                    number(start[1])
+                ));
+            } else {
+                let end = ellipse_point(*centre, *a, *b, *rotation, end_angle);
+                out.push_str(&format!(
+                    "M {} {} A {} {} {} {} 1 {} {}",
+                    number(start[0]),
+                    number(start[1]),
+                    number(*a),
+                    number(*b),
+                    number(rotation.to_degrees()),
+                    if sweep > PI { 1 } else { 0 },
+                    number(end[0]),
+                    number(end[1])
+                ));
+            }
             out.push('"');
             stroke_attrs(out, &def, style.pick.as_deref(), mode);
             out.push_str("/>\n");
@@ -234,11 +270,17 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
 }
 
 fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode) {
+    let fill = def.fill.as_deref().unwrap_or("none");
     out.push_str(&format!(
         " fill=\"{}\" stroke=\"#000000\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"",
-        def.fill.as_deref().unwrap_or("none"),
+        escape(fill),
         number(def.width_mm)
     ));
+    // A zero-width, unfilled shape is the invisible hit area a title block cell
+    // uses; `pointer-events` makes it pickable even though nothing is painted.
+    if def.width_mm == 0.0 && fill == "none" && mode == Mode::Interactive {
+        out.push_str(" pointer-events=\"all\"");
+    }
     if let Some(dash) = &def.dash {
         out.push_str(" stroke-dasharray=\"");
         for (index, value) in dash.iter().enumerate() {
@@ -398,6 +440,41 @@ mod tests {
     }
 
     #[test]
+    fn a_style_fill_is_xml_escaped() {
+        let table = StyleTable::new([StyleDef::new(1, 0.2, "VISIBLE").with_fill("a\"b")]);
+        let group = write_group("view:v1", 10.0, &[line(None)], &table, Mode::Export);
+        assert!(group.contains("fill=\"a&quot;b\""), "{group}");
+    }
+
+    #[test]
+    fn a_zero_width_unfilled_style_is_a_pickable_hit_area() {
+        let table = StyleTable::new([StyleDef::new(1, 0.0, "TITLE").with_fill("none")]);
+        let hit = Primitive::LwPolyline {
+            points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            closed: true,
+            style: Style::new(1, "TITLE").with_pick(Some("t:s1:title".to_string())),
+        };
+        let group = write_group("sheet:s1", 10.0, &[hit], &table, Mode::Interactive);
+        assert!(group.contains("pointer-events=\"all\""), "{group}");
+        assert!(group.contains("data-pick=\"t:s1:title\""));
+        let export = write_group(
+            "sheet:s1",
+            10.0,
+            &[Primitive::LwPolyline {
+                points: vec![[0.0, 0.0], [10.0, 0.0]],
+                closed: false,
+                style: Style::new(1, "TITLE").with_pick(Some("t:s1:title".to_string())),
+            }],
+            &table,
+            Mode::Export,
+        );
+        assert!(
+            !export.contains("pointer-events"),
+            "export is not interactive"
+        );
+    }
+
+    #[test]
     fn a_hidden_style_carries_its_dash_array() {
         let hidden = Primitive::Line {
             a: [0.0, 0.0],
@@ -425,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_circle_arc_draws_once() {
+    fn a_full_sweep_arc_is_written_as_a_circle() {
         let arc = Primitive::Arc {
             centre: [1.0, 2.0],
             radius: 3.0,
@@ -435,10 +512,31 @@ mod tests {
             style: Style::new(1, "VISIBLE"),
         };
         let group = write_group("view:v1", 10.0, &[arc], &styles(), Mode::Export);
-        assert_eq!(group.matches("A ").count(), 1, "one arc, not two halves");
         assert!(
-            group.contains("M 4 2 A 3 3 0 1 1 4 2"),
-            "the full circle starts and ends at the same point"
+            group.contains("<circle cx=\"1\" cy=\"2\" r=\"3\""),
+            "a full sweep is a circle, not an ambiguous path: {group}"
+        );
+        assert!(!group.contains(" A "), "no arc command is written");
+    }
+
+    #[test]
+    fn a_clockwise_arc_is_the_same_geometric_arc_traversed_the_other_way() {
+        let arc = Primitive::Arc {
+            centre: [1.0, 2.0],
+            radius: 3.0,
+            start_angle: 0.0,
+            end_angle: std::f64::consts::FRAC_PI_2,
+            ccw: false,
+            style: Style::new(1, "VISIBLE"),
+        };
+        let group = write_group("view:v1", 10.0, &[arc], &styles(), Mode::Export);
+        let path = group
+            .lines()
+            .find(|line| line.contains("<path d="))
+            .expect("the arc path");
+        assert!(
+            path.contains("A 3 3 0 1 1"),
+            "the clockwise quarter is the 270-degree complement: {path}"
         );
     }
 

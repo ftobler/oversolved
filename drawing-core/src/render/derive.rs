@@ -333,8 +333,9 @@ fn bbox_of(shape: &Shape) -> Bbox {
     bbox
 }
 
-/// Build a pick target from the id the derive minted. The id scheme is ours;
-/// the 3D query inside it is never parsed here, only carried.
+/// Build a pick target from a source-derived id. Only edge and outline pieces
+/// pass through here: a view, note or title pick is minted with its target
+/// directly, so those arms do not exist to drift.
 fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
     if let Some(rest) = pick.strip_prefix("e:") {
         let (view, minted) = rest.split_once(':')?;
@@ -351,23 +352,6 @@ fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
             face: face.to_string(),
             index: index.parse().ok()?,
             bbox,
-        });
-    }
-    if let Some(view) = pick.strip_prefix("v:") {
-        return Some(super::PickTarget::View {
-            view: view.to_string(),
-        });
-    }
-    if let Some(feature) = pick.strip_prefix("n:") {
-        return Some(super::PickTarget::Note {
-            feature: feature.to_string(),
-        });
-    }
-    if let Some(rest) = pick.strip_prefix("t:") {
-        let (sheet, field) = rest.split_once(':')?;
-        return Some(super::PickTarget::Title {
-            sheet: sheet.to_string(),
-            field: field.to_string(),
         });
     }
     None
@@ -420,6 +404,7 @@ pub(super) struct SheetContext<'a> {
     pub paper: [f64; 2],
     pub number: usize,
     pub count: usize,
+    pub rev: u64,
     pub notes: &'a [(&'a str, &'a NoteDef)],
 }
 
@@ -465,7 +450,7 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
         paper,
         primitives,
         picks,
-        rev: 0,
+        rev: context.rev,
     }
 }
 

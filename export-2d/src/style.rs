@@ -70,8 +70,15 @@ impl StyleTable {
         &self.defs
     }
 
-    /// The layer names in table order, for a DXF layer table.
+    /// The layer names in table order, without duplicates. A style can share a
+    /// layer (the invisible title-block hit area uses `TITLE`).
     pub fn layers(&self) -> Vec<String> {
-        self.defs.iter().map(|def| def.layer.clone()).collect()
+        let mut out: Vec<String> = Vec::new();
+        for def in &self.defs {
+            if !out.contains(&def.layer) {
+                out.push(def.layer.clone());
+            }
+        }
+        out
     }
 }

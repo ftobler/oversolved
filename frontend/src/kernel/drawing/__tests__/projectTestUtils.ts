@@ -41,7 +41,7 @@ export const FRAMES: Record<'front' | 'top' | 'right' | 'iso', ViewFrame> = {
   iso: {
     origin: [0, 0, 0],
     dir: [-1 / R3, -1 / R3, -1 / R3],
-    x_dir: [1 / R2, -1 / R2, 0],
+    x_dir: [1 / R2, 0, -1 / R2],
   },
 }
 

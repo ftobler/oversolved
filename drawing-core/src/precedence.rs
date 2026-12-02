@@ -284,8 +284,8 @@ fn uncovered_arc(
             covered.push((offset, (offset + other_sweep).min(sweep)));
         }
         let wrapped = offset + other_sweep - TAU;
-        if wrapped > 0.0 && wrapped < sweep {
-            covered.push((0.0, wrapped));
+        if wrapped > 0.0 {
+            covered.push((0.0, wrapped.min(sweep)));
         }
     }
     subtract(0.0, sweep, &mut covered)
@@ -431,6 +431,23 @@ mod tests {
         } else {
             panic!("expected an arc");
         }
+    }
+
+    #[test]
+    fn a_wrapping_visible_arc_covers_both_ends_of_a_hidden_arc() {
+        // The hidden arc runs 0..90 degrees. The visible arc runs 300..120, so
+        // it covers 0..90 through the wrap and leaves no part of the hidden arc.
+        let out = trim(
+            vec![arc(0.0, std::f64::consts::FRAC_PI_2)],
+            vec![arc(
+                5.0 * std::f64::consts::FRAC_PI_3,
+                2.0 * std::f64::consts::FRAC_PI_3,
+            )],
+        );
+        assert!(
+            out.is_empty(),
+            "the wrapped visible arc covers the whole hidden arc, got {out:?}"
+        );
     }
 
     #[test]
