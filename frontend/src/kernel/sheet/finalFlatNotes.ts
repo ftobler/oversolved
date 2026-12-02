@@ -13,18 +13,18 @@ function seedKey(seed: unknown): string {
   return JSON.stringify(seed)
 }
 
-export function rememberFinalFlatRefusal(bodyId: string, seed: unknown, text: string): void {
-  notes.set(bodyId, { seed: seedKey(seed), text })
+export function rememberFinalFlatRefusal(partId: string, seed: unknown, text: string): void {
+  notes.set(partId, { seed: seedKey(seed), text })
 }
 
-export function clearFinalFlatRefusal(bodyId: string): void {
-  notes.delete(bodyId)
+export function clearFinalFlatRefusal(partId: string): void {
+  notes.delete(partId)
 }
 
 /** The refusal sentence for this body at this seed, if the last request
  *  refused and the body has not been recognized since. */
-export function finalFlatRefusalNote(bodyId: string, seed: unknown): string | undefined {
-  const note = notes.get(bodyId)
+export function finalFlatRefusalNote(partId: string, seed: unknown): string | undefined {
+  const note = notes.get(partId)
   return note !== undefined && note.seed === seedKey(seed) ? note.text : undefined
 }
 
