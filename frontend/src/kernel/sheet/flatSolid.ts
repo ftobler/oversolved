@@ -42,6 +42,8 @@ export interface FlatSolidInput {
 }
 
 export interface FlatSolid {
+  // Owned by the caller's scope, valid until it is disposed: the pieces, the
+  // fused body and the split form imprints all ride that scope.
   shape: OccShape
   // Canonical flat-face index -> the folded face UUID it stands for, '' when the
   // construction named none (an internal side face a fuse removed, or a tangent
@@ -332,11 +334,12 @@ function wireOfLoop(
   const edgeCurves: PieceCurve[] = []
   for (const entry of curves) {
     for (const edge of edgesOfCurve(oc, scope, entry.curve, toWorld, normal, xAxis)) {
-      edges.push(edge)
+      edges.push(scope.track(edge))
       edgeCurves.push(entry)
     }
   }
-  const wire = makeWire(oc, scope, edges, { requireClosed: true })
+  // The wire holds its own copies of the edges, so both ride the scope.
+  const wire = scope.track(makeWire(oc, scope, edges, { requireClosed: true }))
   return { wire, edges, edgeCurves }
 }
 
@@ -397,6 +400,10 @@ function capFaces(
 ): { top: OccShape | null; bottom: OccShape | null } {
   const first = builder.FirstShape?.()
   const last = builder.LastShape?.()
+  // The builder reports the cap shapes as untracked proxies; the caller reads
+  // them off its own scope.
+  if (first !== undefined) scope.track(first)
+  if (last !== undefined) scope.track(last)
   const asFace = (shapeAt: OccShape | undefined): OccShape | null => {
     if (shapeAt === undefined) return null
     const exp = scope.track(new oc.TopExp_Explorer_2(shapeAt, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
@@ -453,10 +460,10 @@ function buildPiece(
     holeWires.push(built.wire)
     holeEdges.push({ edges: built.edges, curves: built.edgeCurves })
   }
-  const face = makeFaceFromWire(oc, scope, outerWire.wire, holeWires)
+  const face = scope.track(makeFaceFromWire(oc, scope, outerWire.wire, holeWires))
   const vec = scope.track(new oc.gp_Vec_4(-normal[0] * thickness, -normal[1] * thickness, -normal[2] * thickness))
   const builder = scope.track(new oc.BRepPrimAPI_MakePrism_1(face, vec, true, true)) as OccPrismBuilder
-  const shape = builder.Shape()
+  const shape = scope.track(builder.Shape())
 
   const uuidOf = new SubShapeMap<string>()
   const sideOfEdge = (edges: OccShape[], curves: PieceCurve[]): void => {
@@ -496,9 +503,11 @@ function fusePieces(
       .map((face) => target.uuidOf.get(face as OccSubShape) ?? '')
     return { shape: target.shape, faceSource }
   }
-  const { shape, faceOrigin } = booleanWithHistoryMany(
+  const { shape: fusedShape, faceOrigin } = booleanWithHistoryMany(
     oc, scope, target.shape, pieces.slice(1).map((piece) => piece.shape), 'fuse',
   )
+  // The fuse result is handed back untracked; the caller's scope owns it now.
+  const shape = scope.track(fusedShape)
   const uuidOfInput = new SubShapeMap<string>()
   for (const piece of pieces) {
     for (const [source, uuid] of piece.uuidOf.entries()) uuidOfInput.set(source, uuid)
@@ -529,9 +538,13 @@ function imprintForms(
   if (forms.length === 0) return { shape, faceSource }
   const tools: OccShape[] = []
   for (const form of forms) {
+    // A form the recognizer grouped but could not bound has no footprint to
+    // imprint; the marker still draws its centre alone.
+    if (form.footprint.length === 0) continue
     const loop: PieceCurve[] = form.footprint.map((curve) => ({ curve, sideUuid: '' }))
     tools.push(wireOfLoop(oc, scope, loop, toWorld, normal, xAxis).wire)
   }
+  if (tools.length === 0) return { shape, faceSource }
   const uuidBySource = new SubShapeMap<string>()
   canonicalFaces(oc, scope, shape).forEach((face, index) => {
     if (faceSource[index] !== '') uuidBySource.set(face as OccSubShape, faceSource[index])
@@ -546,7 +559,8 @@ function imprintForms(
   for (const face of canonicalFaces(oc, scope, split.shape)) {
     out.push(byOutput.get(face as OccSubShape) ?? '')
   }
-  return { shape: split.shape, faceSource: out }
+  // The splitter hands its result back untracked; it rides the caller's scope.
+  return { shape: scope.track(split.shape), faceSource: out }
 }
 
 /**
