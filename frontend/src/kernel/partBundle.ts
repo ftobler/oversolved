@@ -178,8 +178,9 @@ export interface PartBundle {
  * `faces` facts (surface class, frame, area, boundary edges, axial length) the
  * assembly measurement classifies from, so a cached schema-5 bundle would keep
  * blanking every face pick's readout. Schema 7 adds the per-body `color`, so a
- * cached schema-6 bundle would keep every instance in the default grey. See
- * `bundleCache.bundleCacheGet`.
+ * cached schema-6 bundle would keep every instance in the default grey. Schema
+ * 8 adds the per-body `sheet` flat payload, so a cached schema-7 bundle would
+ * keep every sheet instance folded. See `bundleCache.bundleCacheGet`.
  */
 export const BUNDLE_SCHEMA = 8
 
