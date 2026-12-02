@@ -37,6 +37,7 @@ export function TabsField({
   }
 
   return (
+    <>
     <div
       className="feature-field-tabs"
       role="tablist"
@@ -79,6 +80,8 @@ export function TabsField({
         )
       })}
     </div>
+      {field.hint !== undefined && <span className="feature-field-hint">{field.hint}</span>}
+    </>
   )
 }
 

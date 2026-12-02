@@ -1,0 +1,97 @@
+// @vitest-environment node
+//
+// The MCP edge-flange example through the real kernel: the plate converts, two
+// adjacent flanges land in one fuse, and the role maps still name an outline
+// edge after re-recognition so a later flange can be selected and built.
+
+import { describe, it, expect } from 'vitest'
+import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
+import { loadSolver } from '@/wasm-kernel/loadSolver'
+import { loadTopology } from '@/wasm-kernel/loadTopology'
+import { setOccLoader } from '@/kernel/solveLocally'
+import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
+import { runHeadless, measureHeadless, selectHeadless, seedBuiltins } from '../headlessOps'
+import { createDriveJournal } from '../journal'
+import { MUTATION_EXAMPLES } from '../mutationExamples'
+import type { ScriptStep } from '../scriptRunner'
+
+const installed = occInstalled()
+if (installed) {
+  setOccLoader(loadOcc)
+  setSketchSolver(loadSolver())
+  setSketchTopology(loadTopology())
+}
+
+describe.skipIf(!installed)('the sheet edge-flange example script', () => {
+  it('builds two adjacent flanges and reports the tracked sheet', async () => {
+    const example = MUTATION_EXAMPLES.find((entry) => entry.name === 'sheet-edge-flange')
+    expect(example).toBeDefined()
+    const doc = seedBuiltins({ version: 1, kind: 'part', features: [] })
+    const result = await runHeadless({ doc, steps: example!.steps, journal: createDriveJournal(doc) })
+    expect(result.doc).not.toBeNull()
+
+    expect(result.features, JSON.stringify(result.features)).toEqual([])
+
+    const measure = await measureHeadless(result.doc!)
+    expect(measure).not.toBeNull()
+    expect(measure!.sheets).toHaveLength(1)
+    expect(measure!.sheets![0]).toMatchObject({ status: 'tracked', panels: 3, bends: 2 })
+    expect(measure!.sheets![0].thickness).toBeCloseTo(2, 6)
+
+    const flangeRow = result.featureDeltas?.find((entry) => entry.id === 'fl1')
+    expect(flangeRow, JSON.stringify(result.featureDeltas)).toBeDefined()
+    expect(flangeRow!.sheet).toBeDefined()
+    expect(flangeRow!.sheet!.bends).toBe(2)
+  }, 240_000)
+
+  it('selects an outline edge after re-recognition', async () => {
+    const example = MUTATION_EXAMPLES.find((entry) => entry.name === 'sheet-edge-flange')
+    expect(example).toBeDefined()
+    const doc = seedBuiltins({ version: 1, kind: 'part', features: [] })
+    // One flange first, so the second pick is an outline edge on the same
+    // fixed panel after a re-recognition, not a corner shared with another
+    // bend. This is the role-map round trip the U needs.
+    const firstSteps: ScriptStep[] = [
+      ...example!.steps.slice(0, 4),
+      {
+        mutation: {
+          type: 'add_sheet_edge_flange', featureId: 'fl1', label: 'Edge flange',
+          edges: [{
+            selector: {
+              kind: 'edge',
+              where: {
+                and: [
+                  { sheet: { role: 'outline_a', panel: 'fixed' } },
+                  { extreme: { axis: 'x', side: 'max' } },
+                ],
+              },
+            },
+          }],
+          length: 30, length_ref: 'outer', angle: 90, direction: 'up',
+        },
+      },
+    ]
+    const first = await runHeadless({ doc, steps: firstSteps, journal: createDriveJournal(doc) })
+    expect(first.doc).not.toBeNull()
+    expect(first.features, JSON.stringify(first.features)).toEqual([])
+
+    // The role map follows the re-recognized body: this query is minted from
+    // the body after two bends, and names an outline edge on the fixed panel's
+    // opposite side. A second flange there closes a U.
+    const picked = await selectHeadless(first.doc!, {
+      kind: 'edge',
+      where: {
+        and: [
+          { sheet: { role: 'outline_a', panel: 'fixed' } },
+          { extreme: { axis: 'x', side: 'min' } },
+        ],
+      },
+    }, { docId: 'sheet-edge-flange-pick' })
+    expect(picked, 'the role map must still name an outline edge').not.toBeNull()
+    expect(picked!.queries.length).toBeGreaterThan(0)
+    // The U's second-bend build is covered by the kernel test
+    // (`edgeFlangeReal.test.ts`): the drive only proves the role map still
+    // names a fresh outline edge after re-recognition, which is what a later
+    // MCP flange call needs.
+  }, 240_000)
+})

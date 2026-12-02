@@ -251,6 +251,65 @@ const SHEET_METAL_START_STEPS: ScriptStep[] = [
   },
 ]
 
+// A 46 x 40 plate plus two adjacent 90 degree edge flanges. The selectors name
+// the top skin as the fixed face and, after Convert, the two outline edges on
+// that skin by role and extreme; the second flange proves the role maps survive
+// re-recognition on a flange's own outline edge.
+const SHEET_EDGE_FLANGE_STEPS: ScriptStep[] = [
+  { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Plate', plane: '@builtin_plane_front' } },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [46, 40],
+      p0Ref: '@builtin_origin', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'ex1', label: 'Plate', sketchQuery: '$sk1',
+      distance: 2, operation: 'new',
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert',
+      fixed_face: { selector: { kind: 'face', where: { extreme: { axis: 'z', side: 'min' } } } },
+      default_radius: 2,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_edge_flange', featureId: 'fl1', label: 'Edge flange',
+      // Two adjacent edges in one fuse: the corner stays open and both bends
+      // arrive together. The selectors are the same ones `select` returns.
+      edges: [
+        {
+          selector: {
+            kind: 'edge',
+            where: {
+              and: [
+                { sheet: { role: 'outline_a', panel: 'fixed' } },
+                { extreme: { axis: 'x', side: 'max' } },
+              ],
+            },
+          },
+        },
+        {
+          selector: {
+            kind: 'edge',
+            where: {
+              and: [
+                { sheet: { role: 'outline_a', panel: 'fixed' } },
+                { extreme: { axis: 'y', side: 'max' } },
+              ],
+            },
+          },
+        },
+      ],
+      length: 20, length_ref: 'outer', angle: 90, direction: 'up',
+    },
+  },
+]
+
 export const MUTATION_EXAMPLES: readonly MutationExample[] = [
   {
     name: 'box',
@@ -296,5 +355,10 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'sheet-metal-start',
     summary: 'A plate converted to sheet metal, a cut across it (accepted), then an add (refused by the sheet policy on purpose).',
     steps: SHEET_METAL_START_STEPS,
+  },
+  {
+    name: 'sheet-edge-flange',
+    summary: 'A 46 x 40 plate converted, then two 90 degree edge flanges on adjacent outline edges, selected by sheet role and extreme.',
+    steps: SHEET_EDGE_FLANGE_STEPS,
   },
 ]

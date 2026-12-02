@@ -226,6 +226,21 @@ const sheetStartDoc = (): PartDoc => {
   return doc
 }
 
+const sheetEdgeFlangeDoc = (): PartDoc => {
+  const doc = sheetStartDoc()
+  doc.features = [
+    ...(doc.features ?? []),
+    {
+      id: 'fl1', kind: 'sheet_edge_flange', label: 'Edge flange',
+      sheet_edge_flange: {
+        edges: ['?e1'], length: 10, length_ref: 'outer', angle: 90,
+        direction: 'up', position: 'bend_outside',
+      },
+    },
+  ]
+  return doc
+}
+
 const treeDoc = (): PartDoc => makeDoc(
   { id: 'Origin', kind: 'origin' },
   { id: 'Top', kind: 'plane' },
@@ -907,6 +922,22 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   set_sheet_metal_start_field: {
     makeDoc: sheetStartDoc,
     mutation: { type: 'set_sheet_metal_start_field', featureId: 'sm1', field: 'k_factor', value: 0.5 },
+  },
+  add_sheet_edge_flange: {
+    makeDoc: sheetStartDoc,
+    mutation: { type: 'add_sheet_edge_flange', featureId: 'fl1', label: 'Edge flange', edges: ['?e1'], length: 10 },
+  },
+  set_sheet_edge_flange_field: {
+    makeDoc: sheetEdgeFlangeDoc,
+    mutation: { type: 'set_sheet_edge_flange_field', featureId: 'fl1', field: 'angle', value: 45 },
+  },
+  add_sheet_edge_flange_edge: {
+    makeDoc: sheetEdgeFlangeDoc,
+    mutation: { type: 'add_sheet_edge_flange_edge', featureId: 'fl1', edgeQuery: '?e2' },
+  },
+  remove_sheet_edge_flange_edge: {
+    makeDoc: sheetEdgeFlangeDoc,
+    mutation: { type: 'remove_sheet_edge_flange_edge', featureId: 'fl1', index: 0 },
   },
   set_sheet_view: {
     makeDoc: sheetStartDoc,

@@ -1156,6 +1156,41 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
+export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_sheet_edge_flange',
+  subKey: 'sheet_edge_flange',
+  defaults: { edges: [], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
+  fields: [
+    { type: 'pick', key: 'edges', label: 'Edges', multi: true,
+      addMutationType: 'add_sheet_edge_flange_edge', addValueKey: 'edgeQuery',
+      removeMutationType: 'remove_sheet_edge_flange_edge',
+      validatePick: namedEdgePickRefusal,
+      hint: 'Pick outline edges of a panel, on either skin. A bend line or a thickness edge is refused with the nearest outline edge offered.' },
+    { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
+    // The tangent option makes the angle irrelevant; above 90 the outer and
+    // inner refs measure to the skin tangent instead of the virtual sharp.
+    { type: 'select', key: 'length_ref', label: 'Length from', default: 'outer', presentation: 'tabs',
+      hint: 'Outer and inner use the virtual sharp up to 90 degrees; above 90 they measure to the outer or inner skin tangent. Tangent measures from the tangent at any angle.',
+      options: [
+        { value: 'outer', label: 'Outer' },
+        { value: 'inner', label: 'Inner' },
+        { value: 'tangent', label: 'Tangent' },
+      ] },
+    { type: 'number', key: 'angle', label: 'Angle', default: 90, quantity: 'angle', validate: between(0, 180) },
+    { type: 'select', key: 'direction', label: 'Direction', default: 'up',
+      options: [{ value: 'up', label: 'Up (A inner)' }, { value: 'down', label: 'Down (A outer)' }] },
+    { type: 'number', key: 'radius', label: 'Radius', quantity: 'length', validate: positive,
+      placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+    { type: 'number', key: 'k', label: 'K-factor', quantity: 'none', validate: between(0, 1) },
+    { type: 'select', key: 'position', label: 'Position', default: 'bend_outside',
+      options: [
+        { value: 'bend_outside', label: 'Bend outside' },
+        { value: 'material_inside', label: 'Material inside (later)' },
+        { value: 'material_outside', label: 'Material outside (later)' },
+      ] },
+  ],
+}
+
 export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   extrude: EXTRUDE_SCHEMA,
   revolve: REVOLVE_SCHEMA,
@@ -1179,4 +1214,5 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   variable: VARIABLE_SCHEMA,
   helix: HELIX_SCHEMA,
   sheet_metal_start: SHEET_METAL_START_SCHEMA,
+  sheet_edge_flange: SHEET_EDGE_FLANGE_SCHEMA,
 }

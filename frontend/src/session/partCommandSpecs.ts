@@ -17,7 +17,7 @@ import { MAX_PATTERN_INSTANCES } from '@/utils/geometry/sketchPattern'
 import type { CommandName } from '@/utils/core/commandNames'
 import { noParams, objectParams, Field, type CommandResult, type ErasedCommandSpec, type CommandSpec, type FieldSpec, type ParseOutcome } from '@/utils/core/commandSpec'
 import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
-import { faceSelectionQuery } from '@/utils/query/faceSelection'
+import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -664,6 +664,20 @@ const addSheetMetalStartSpec: PartCommandSpec = {
   },
 }
 
+// An edge selection arms the flange's edge list; with none the form opens
+// waiting for the first outline-edge pick. The leaf owns the outline test, so a
+// bend line or a thickness edge picked here lands as the feature's refusal with
+// its nearest-outline hint.
+const addSheetEdgeFlangeSpec: PartCommandSpec = {
+  ...addFeatureSpec('add_sheet_edge_flange', 'Edge flange', 'sheet_edge_flange'),
+  run: ctx => {
+    const edges = [...ctx.state().normalSelection]
+      .map(edgeSelectionQuery)
+      .filter((query): query is string => query !== null)
+    return ctx.addFeature('sheet_edge_flange', edges.length === 0 ? undefined : { edges }) ?? okResult()
+  },
+}
+
 /**
  * The sketch/part editor's full command table. Static data: every body reads
  * its inputs from the context it is handed, so the list can be registered for
@@ -708,5 +722,6 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   addInstancePatternSpec,
   addWrapSpec,
   addSheetMetalStartSpec,
+  addSheetEdgeFlangeSpec,
   toggleSheetViewSpec,
 ]

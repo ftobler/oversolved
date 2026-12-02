@@ -530,6 +530,30 @@ export const FEATURE_SCHEMA_BY_KIND = {
       },
     },
   }),
+  sheet_edge_flange: feature('sheet_edge_flange', {
+    key: 'sheet_edge_flange',
+    // An empty edge list is the waiting-for-pick state, like Convert's empty
+    // fixed face; the leaf refuses it by name. Length is the one number a
+    // flange cannot deduce, so the applier seeds a default and the form shows
+    // it.
+    required: ['edges'],
+    properties: {
+      edges: REF_LIST,
+      length: NUMBER_OR_EXPR,
+      length_ref: {
+        enum: ['outer', 'inner', 'tangent'],
+        description: 'Defaults to outer. Above 90 degrees outer and inner measure to the tangent of the outer and inner skin.',
+      },
+      angle: NUMBER_OR_EXPR,
+      direction: { enum: ['up', 'down'] },
+      radius: NUMBER_OR_EXPR,
+      k: NUMBER_OR_EXPR,
+      position: {
+        enum: ['bend_outside', 'material_inside', 'material_outside'],
+        description: 'bend_outside is v1; the material refs are reserved and refuse until they land.',
+      },
+    },
+  }),
 } as const satisfies Record<FeatureKind, JsonSchema>
 
 /** The key a feature kind nests its authored params under; null when the kind

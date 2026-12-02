@@ -101,7 +101,7 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 66 specs) and
+`PART_COMMAND_SPECS` (the sketch/part editor, 67 specs) and
 `ASSEMBLY_COMMAND_SPECS` (the assembly editor, 29 specs) are the single source
 of truth for which commands each editor registers. Both are static data: every
 body reads its inputs from the `CommandContext` it is handed, so the table is
@@ -275,6 +275,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `add_circular_pattern` | Add circular pattern | - | yes | sketch/part |
 | `add_curve_pattern` | Add curve pattern | - | yes | sketch/part |
 | `add_delete_face` | Add delete face | - | yes | sketch/part |
+| `add_sheet_edge_flange` | Edge flange | - | yes | sketch/part |
 | `add_extrude` | Add extrude | `e` | yes | sketch/part |
 | `add_hole` | Add hole | - | yes | sketch/part |
 | `add_instance_pattern` | Add instance pattern | - | yes | sketch/part |

@@ -2505,6 +2505,19 @@ function addSheetMetalStart(raw: RawStep, ctx: ValueContext): ValueViolation | n
   )
 }
 
+// The edge picks take the query string or a `{selector}` the drive resolves;
+// the rest ride the schema the setter reads, so an unknown enum spelling is
+// refused at the boundary on both paths.
+function addSheetEdgeFlange(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (raw.edges !== undefined) {
+    const problem = pickListProblem(raw.edges, 'edges', 'edge')
+    if (problem !== null) return invalid(problem)
+  }
+  return inlineFeatureFieldsProblem(
+    raw, ctx, 'sheet_edge_flange', 'set_sheet_edge_flange_field', ['edges'],
+  )
+}
+
 function setSheetView(raw: RawStep): ValueViolation | null {
   const view = raw.view
   return view === 'folded' || view === 'flat'
@@ -3087,6 +3100,10 @@ export const MUTATION_VALUE_RULES = {
   set_variable_field: fieldValue,
   add_sheet_metal_start: addSheetMetalStart,
   set_sheet_metal_start_field: fieldValue,
+  add_sheet_edge_flange: addSheetEdgeFlange,
+  set_sheet_edge_flange_field: fieldValue,
+  add_sheet_edge_flange_edge: queryField('edgeQuery'),
+  remove_sheet_edge_flange_edge: indexField('index'),
   set_sheet_view: setSheetView,
   add_helix: addHelix,
   set_helix_field: fieldValue,

@@ -1189,6 +1189,32 @@ cuts it. Delete the body (or cut all of it away) to end tracking with it. The
 `measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
 predicate names its panels, bends and outline edges by role.
 
+### sheet_edge_flange
+
+An edge flange on a tracked sheet. Edges are straight outline edges of a panel
+on either skin; a bend line, a thickness edge or a hole edge is refused with the
+nearest outline edge offered in `hint.queries`. Length is measured from the
+chosen reference: outer or inner uses the virtual sharp up to 90 degrees, above
+90 degrees it measures to the outer or inner skin tangent, and `tangent` always
+measures from the tangent. Angle is the deflection between panel normals;
+direction is relative to the A skin. `material_inside` and `material_outside`
+are reserved and refuse until they land.
+
+```yaml
+- id: fl1
+  kind: sheet_edge_flange
+  sheet_edge_flange:
+    edges:
+      - ?15;@u|...:straightedge
+    length: 30
+    length_ref: outer          # outer | inner | tangent
+    angle: 90                  # deflection, degrees
+    direction: up              # relative to A
+    radius: 2                  # optional; Convert's default when absent
+    k: 0.44                    # optional per-bend K override
+    position: bend_outside     # material_* reserved
+```
+
 ## Constraints
 
 Constraint operands are query strings: a local ref (`$line1`, or `$line1start`

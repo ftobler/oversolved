@@ -1,4 +1,4 @@
-import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef, SheetMetalRipDef, SheetView } from '@/types/cad'
+import type { PartDoc, PartFeature, NumberOrExpr, BooleanFeatureDef, TransformFeatureDef, MirrorFeatureDef, SplitFeatureDef, SplitKeep, ExtrudeFeatureDef, RevolveFeatureDef, SweepFeatureDef, WrapFeatureDef, FilletFeatureDef, ChamferFeatureDef, ShellFeatureDef, ShellDirection, ShellJoin, MoveFaceFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef, InstancePatternDef, LegacyPatternDef, HoleFeatureDef, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef, SheetMetalRipDef, SheetView, SheetEdgeFlangeFeatureDef } from '@/types/cad'
 import { isPatternKind, patternSubOf } from '@/types/cad'
 import { warn, findFeature, normalizeRefList, round, MutationRefusal } from './helpers'
 import { arrayCountProblem } from '@/persistence/docSchema'
@@ -1900,6 +1900,55 @@ export function applySetSheetMetalStartField(
     featureId, 'sheet_metal_start', sub, field, stored, 'applySetSheetMetalStartField',
     SHEET_METAL_START_FIELDS,
   )
+}
+
+// ─── Edge flange ───
+
+const SHEET_EDGE_FLANGE_FIELDS: readonly string[] = [
+  'edges', 'length', 'length_ref', 'angle', 'direction', 'radius', 'k', 'position',
+]
+
+/** The flange's authored defaults: length is the one number the geometry cannot
+ *  deduce, so a fresh feature shows and stores 10 mm until the user types. */
+export function applyAddSheetEdgeFlange(
+  doc: PartDoc,
+  featureId: string,
+  label?: string,
+  inline: Partial<SheetEdgeFlangeFeatureDef> = {},
+): void {
+  const flange: SheetEdgeFlangeFeatureDef = {
+    edges: [...(inline.edges ?? [])],
+    length: inline.length ?? 10,
+    length_ref: inline.length_ref ?? 'outer',
+    angle: inline.angle ?? 90,
+    direction: inline.direction ?? 'up',
+    position: inline.position ?? 'bend_outside',
+  }
+  const accepted: Record<string, unknown> = Object.fromEntries(
+    Object.entries(inline).filter(([field]) => SHEET_EDGE_FLANGE_FIELDS.includes(field) && field !== 'edges'),
+  )
+  mergeInlineFields(flange, accepted as Partial<SheetEdgeFlangeFeatureDef>)
+  if (!roundNumericFields(flange, 'applyAddSheetEdgeFlange')) return
+  pushFeature(doc, { id: featureId, kind: 'sheet_edge_flange', label: label ?? 'Edge flange', sheet_edge_flange: flange })
+}
+
+export function applySetSheetEdgeFlangeField(
+  doc: PartDoc, featureId: string, field: keyof SheetEdgeFlangeFeatureDef, value: unknown,
+): void {
+  const feature = findFeature(doc, featureId)
+  const sub = feature?.kind === 'sheet_edge_flange' ? feature.sheet_edge_flange : undefined
+  setSubFeatureField(
+    featureId, 'sheet_edge_flange', sub, field, value, 'applySetSheetEdgeFlangeField',
+    SHEET_EDGE_FLANGE_FIELDS,
+  )
+}
+
+export function applyAddSheetEdgeFlangeEdge(doc: PartDoc, featureId: string, edgeQuery: string): void {
+  toggleListValue(doc, featureId, 'sheet_edge_flange', 'edges', edgeQuery, 'applyAddSheetEdgeFlangeEdge')
+}
+
+export function applyRemoveSheetEdgeFlangeEdge(doc: PartDoc, featureId: string, index: number): void {
+  removeListAt(doc, featureId, 'sheet_edge_flange', 'edges', index, 'applyRemoveSheetEdgeFlangeEdge')
 }
 
 /** The view toggle is a top-level document field the kernel never reads, so it
