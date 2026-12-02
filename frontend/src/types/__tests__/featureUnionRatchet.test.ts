@@ -103,8 +103,11 @@ const RATCHETS: Ratchet[] = [
     // 369: the edge flange's leaf keeps one `Dict` alias for the raw feature
     // record the dispatcher hands every leaf, the same allowance its sibling
     // sheet leaves spend. The flange's own parameters and result are typed.
+    // 380: the DVP1 projection codec, its source tables and the resolver read
+    // the wire's per-body and per-anchor rows as loose records, the same
+    // allowance the worker boundary spends; the minted queries stay strings.
     token: 'Record<string, unknown>',
-    baseline: 373,
+    baseline: 380,
   },
 ]
 

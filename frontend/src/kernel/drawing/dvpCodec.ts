@@ -14,6 +14,7 @@
  */
 
 import type { EdgeData } from '../../types/cad'
+import { FACE_RESTRICTION_TYPES } from '../faceTypes'
 import type { SurfaceFrame, SurfaceType } from '../occ/primitives'
 import { DVP_MAGIC, DVP_VERSION, type Vec3 } from './types'
 
@@ -90,9 +91,9 @@ const SURFACE_CODE: Record<SurfaceType, number> = {
   face: 5,
 }
 
-const SURFACE_BY_CODE: readonly SurfaceType[] = [
-  'flatface', 'cylinderface', 'coneface', 'sphereface', 'torusface', 'face',
-]
+// The DVP1 surface codes are the face vocabulary's order, frozen at version 1;
+// a reorder is a DVP version bump, not an edit here.
+const SURFACE_BY_CODE: readonly SurfaceType[] = FACE_RESTRICTION_TYPES
 
 // 0 line, 1 circle/arc, 2 ellipse, 3 spline. The segment curve namespace is a
 // separate one (0 line, 1 arc, 2 ellipse, 3 polyline).

@@ -310,4 +310,70 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
     files: ['kernel/sheet/recognizeBody.ts'],
     reason: 'the sheet metal plan calls the recognizer input a body',
   },
+  {
+    name: 'body',
+    files: ['kernel/drawing/**'],
+    reason: 'DVP1 projection wire: a view row names the solid body of the part it came from, which is not the part itself',
+  },
+  {
+    name: 'bodies',
+    files: ['kernel/drawing/**'],
+    reason: 'DVP1 projection wire: the per-body table and the resolver walk the part\'s solid bodies',
+  },
+  {
+    name: 'bodyId',
+    files: ['kernel/drawing/**'],
+    reason: 'DVP1 body row and the source table: the body id string is stored in the projection buffer',
+  },
+  {
+    name: 'bodyIndex',
+    files: ['kernel/drawing/**'],
+    reason: 'DVP1 body row ordinal, the index the projection buffer stores beside a segment source',
+  },
+  {
+    name: 'DvpBody',
+    files: ['kernel/drawing/**'],
+    reason: 'the DVP1 body row shape, named after the wire block it decodes',
+  },
+  {
+    name: 'BodySourcePayload',
+    files: ['kernel/drawing/**'],
+    reason: 'the host payload carrying one body\'s minted queries and hidden edges into the projection',
+  },
+  {
+    name: 'BodySourceTable',
+    files: ['kernel/drawing/**'],
+    reason: 'the per-body lookup the projection maps canonical indices through',
+  },
+  {
+    name: 'bodyResult',
+    files: ['kernel/drawing/**'],
+    reason: 'the projection\'s per-body intermediate before the buffers are joined',
+  },
+  {
+    name: 'sourceTableForBody',
+    files: ['kernel/drawing/**'],
+    reason: 'builds the canonical index table for one solid body of the projected part',
+  },
+  {
+    name: 'edgeRowByBodyEdge',
+    files: ['kernel/drawing/**'],
+    reason: 'the per-body map from a canonical edge to its DVP1 row',
+  },
+  {
+    name: 'vertexRowByBodyVertex',
+    files: ['kernel/drawing/**'],
+    reason: 'the per-body map from a canonical vertex to its DVP1 row',
+  },
+  {
+    name: 'body',
+    kinds: ['variable'],
+    files: ['kernel/occ/__tests__/hlrReal.test.ts'],
+    reason: 'the parity test names the OCC solid whose pieces it measures against the stock compounds',
+  },
+  {
+    name: 'faceRowByBodyFace',
+    files: ['kernel/drawing/**'],
+    reason: 'the per-body map from a canonical face to its DVP1 row',
+  },
 ]
