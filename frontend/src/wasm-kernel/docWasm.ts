@@ -11,15 +11,43 @@
 
 import { DEFAULT_WASM_BASE, loadWasmPackage } from './solverWasm'
 
+/** One live drawing document, owned by Rust. */
+export interface DrawingWasmEngine {
+  execute(mutationJson: string): string
+  execute_group(mutationsJson: string): string
+  undo(): boolean
+  redo(): boolean
+  can_undo(): boolean
+  can_redo(): boolean
+  begin(kind: string): string
+  commit(id: string, label?: string): string
+  cancel(id: string): string
+  version(): number
+  doc_json(): string
+  doc_hash(): string
+  history_json(): string
+  id_cursor(): number
+  reseed(seed: number): void
+  free(): void
+}
+
+/** The wasm class; the two constructors are static methods on it. */
+export interface DrawingEngineClass {
+  open(docJson: string, idSeed: Uint8Array): DrawingWasmEngine
+  new_default(standard: string, idSeed: Uint8Array): DrawingWasmEngine
+}
+
 export interface DocWasm {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
+  DrawingEngine: DrawingEngineClass
 }
 
 interface DocModule {
   default: (input?: { module_or_path?: unknown }) => Promise<unknown>
   doc_wasm_version(): string
   doc_hash_json(json: string): string
+  DrawingEngine: DrawingEngineClass
 }
 
 let pending: Promise<DocWasm | null> | null = null
@@ -37,6 +65,7 @@ export function loadDocWasm(base = DEFAULT_WASM_BASE): Promise<DocWasm | null> {
     return {
       doc_wasm_version: () => module.doc_wasm_version(),
       doc_hash_json: json => module.doc_hash_json(json),
+      DrawingEngine: module.DrawingEngine,
     }
   })
   return pending

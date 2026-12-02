@@ -1,0 +1,488 @@
+//! The drawing document's feature and parameter types.
+//!
+//! Every feature is one entry of the flat ordered log: `id`, `kind`, an
+//! optional label and an optional visibility flag, with the kind's parameters
+//! under the kind key. A reference to another drawing feature is `@<id>`.
+//!
+//! Optional fields are omitted when absent, never written as `null`: the
+//! document hash is a hash of the stable JSON, and a written null would move it.
+
+use serde::{Deserialize, Serialize};
+
+use super::refs::Ref;
+
+/// The document's format discriminator. It is a unit enum rather than a free
+/// string so a part or assembly file cannot be opened as a drawing by accident.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DrawingKind {
+    #[default]
+    Drawing,
+}
+
+/// ISO or ANSI selects the default projection angle, the line widths, the
+/// sheet margins and the title block layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Standard {
+    Iso,
+    Ansi,
+}
+
+impl Standard {
+    pub fn default_projection(self) -> ProjectionAngle {
+        match self {
+            Self::Iso => ProjectionAngle::FirstAngle,
+            Self::Ansi => ProjectionAngle::ThirdAngle,
+        }
+    }
+}
+
+/// The angle the drawing is projected under. The stored value is the authored
+/// choice; a missing value means the standard's default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectionAngle {
+    FirstAngle,
+    ThirdAngle,
+}
+
+/// Dimension text formatting. Paper geometry stays in millimetres; the unit
+/// only decides how a number is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LengthUnit {
+    Mm,
+    Inch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    Landscape,
+    Portrait,
+}
+
+/// A standard sheet size, or a custom millimetre pair. The named sizes are
+/// stored in millimetres in the context table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SheetSize {
+    #[serde(rename = "A0")]
+    A0,
+    #[serde(rename = "A1")]
+    A1,
+    #[serde(rename = "A2")]
+    A2,
+    #[serde(rename = "A3")]
+    A3,
+    #[serde(rename = "A4")]
+    A4,
+    #[serde(rename = "AnsiA")]
+    AnsiA,
+    #[serde(rename = "AnsiB")]
+    AnsiB,
+    #[serde(rename = "AnsiC")]
+    AnsiC,
+    #[serde(rename = "AnsiD")]
+    AnsiD,
+    #[serde(rename = "AnsiE")]
+    AnsiE,
+    Custom {
+        width: f64,
+        height: f64,
+    },
+}
+
+/// An integer drawing scale as `[numerator, denominator]`, both at least one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+pub struct Ratio(pub u32, pub u32);
+
+impl Ratio {
+    pub const ONE_TO_ONE: Ratio = Ratio(1, 1);
+
+    pub fn is_valid(self) -> bool {
+        self.0 >= 1 && self.1 >= 1
+    }
+}
+
+impl Default for Ratio {
+    fn default() -> Self {
+        Self::ONE_TO_ONE
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TitleBlock {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub number: String,
+    #[serde(default)]
+    pub revision: String,
+    #[serde(default)]
+    pub material: String,
+    #[serde(default)]
+    pub drawn_by: String,
+    #[serde(default)]
+    pub checked_by: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub company: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SheetDef {
+    pub size: SheetSize,
+    pub orientation: Orientation,
+    pub scale: Ratio,
+    pub title_block: TitleBlock,
+}
+
+impl Default for SheetDef {
+    fn default() -> Self {
+        Self {
+            size: SheetSize::A3,
+            orientation: Orientation::Landscape,
+            scale: Ratio::ONE_TO_ONE,
+            title_block: TitleBlock::default(),
+        }
+    }
+}
+
+/// Which document a view projects. The `doc_id` is a workspace entry id, never
+/// a path, so renaming the source keeps the drawing valid.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SourceRef {
+    pub doc_id: String,
+    pub kind: SourceKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Part,
+    Assembly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum NamedView {
+    Front,
+    Back,
+    Top,
+    Bottom,
+    Left,
+    Right,
+    Iso,
+}
+
+/// A view direction: a named orientation, or an explicit direction and up
+/// vector in model space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum ViewOrientation {
+    Named { named: NamedView },
+    Dir { dir: [f64; 3], up: [f64; 3] },
+}
+
+impl ViewOrientation {
+    /// Whether an explicit frame is usable: both vectors finite and non-zero,
+    /// and not parallel to each other.
+    pub fn frame_is_usable(&self) -> bool {
+        match self {
+            Self::Named { .. } => true,
+            Self::Dir { dir, up } => {
+                finite_vector(dir)
+                    && finite_vector(up)
+                    && vector_length_squared(dir) > 1e-18
+                    && vector_length_squared(up) > 1e-18
+                    && cross_length_squared(dir, up) > 1e-18
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TangentEdges {
+    Hidden,
+    Thin,
+    Visible,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum HlrAlgo {
+    Exact,
+    Poly,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct BaseViewDef {
+    pub sheet: Ref,
+    pub source: SourceRef,
+    pub orientation: ViewOrientation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Ratio"))]
+    pub scale: Option<Ratio>,
+    /// Sheet millimetres, the view centre.
+    pub at: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "bool"))]
+    pub hidden_lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "TangentEdges"))]
+    pub tangent_edges: Option<TangentEdges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "HlrAlgo"))]
+    pub algo: Option<HlrAlgo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Vec<String>"))]
+    pub bodies: Option<Vec<String>>,
+}
+
+/// Where the viewer stands relative to the parent view. This is the view's
+/// content; its sheet side is derived from this and the projection angle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+impl Side {
+    /// The sheet direction of this side, in sheet millimetres with +y up.
+    pub fn sheet_vector(self) -> [f64; 2] {
+        match self {
+            Self::Left => [-1.0, 0.0],
+            Self::Right => [1.0, 0.0],
+            Self::Above => [0.0, 1.0],
+            Self::Below => [0.0, -1.0],
+        }
+    }
+}
+
+/// A projected view stores only what it owns: its parent, the side its viewer
+/// stands on and its offset. Scale, source and orientation basis are the
+/// parent's, and its sheet side is derived, so no coordinate can be overruled.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProjectedViewDef {
+    pub parent: Ref,
+    pub from: Side,
+    /// Centre distance from the parent along the derived sheet side, millimetres.
+    pub offset: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "bool"))]
+    pub hidden_lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "TangentEdges"))]
+    pub tangent_edges: Option<TangentEdges>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum NoteAttach {
+    Sheet(Ref),
+    View(Ref),
+}
+
+impl NoteAttach {
+    pub fn target(&self) -> &Ref {
+        match self {
+            Self::Sheet(target) | Self::View(target) => target,
+        }
+    }
+
+    pub fn is_sheet(&self) -> bool {
+        matches!(self, Self::Sheet(_))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NoteDef {
+    pub attach: NoteAttach,
+    /// Sheet millimetres for a sheet note, view-local for a view note.
+    pub at: [f64; 2],
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "f64"))]
+    pub height: Option<f64>,
+}
+
+/// One entry of the ordered feature log, tagged by `kind` with the base fields
+/// flat and the kind's parameters under the kind key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DrawingFeature {
+    Sheet {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        sheet: SheetDef,
+    },
+    BaseView {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        base_view: BaseViewDef,
+    },
+    ProjectedView {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        projected_view: ProjectedViewDef,
+    },
+    Note {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        note: NoteDef,
+    },
+}
+
+impl DrawingFeature {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Sheet { id, .. }
+            | Self::BaseView { id, .. }
+            | Self::ProjectedView { id, .. }
+            | Self::Note { id, .. } => id,
+        }
+    }
+
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Self::Sheet { label, .. }
+            | Self::BaseView { label, .. }
+            | Self::ProjectedView { label, .. }
+            | Self::Note { label, .. } => label.as_deref(),
+        }
+    }
+
+    /// The stored spelling, equal to the `kind` tag in the document.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Sheet { .. } => "sheet",
+            Self::BaseView { .. } => "base_view",
+            Self::ProjectedView { .. } => "projected_view",
+            Self::Note { .. } => "note",
+        }
+    }
+
+    /// The human kind name a label fallback and a refusal message use.
+    pub fn kind_label(&self) -> &'static str {
+        match self {
+            Self::Sheet { .. } => "sheet",
+            Self::BaseView { .. } => "base view",
+            Self::ProjectedView { .. } => "projected view",
+            Self::Note { .. } => "note",
+        }
+    }
+
+    /// The stored visibility flag; a sheet is never hidden, so it has none.
+    pub fn visible(&self) -> Option<bool> {
+        match self {
+            Self::Sheet { .. } => None,
+            Self::BaseView { visible, .. }
+            | Self::ProjectedView { visible, .. }
+            | Self::Note { visible, .. } => *visible,
+        }
+    }
+
+    pub fn is_sheet(&self) -> bool {
+        matches!(self, Self::Sheet { .. })
+    }
+
+    pub fn is_view(&self) -> bool {
+        matches!(self, Self::BaseView { .. } | Self::ProjectedView { .. })
+    }
+
+    pub fn is_note(&self) -> bool {
+        matches!(self, Self::Note { .. })
+    }
+
+    pub fn is_base_view(&self) -> bool {
+        matches!(self, Self::BaseView { .. })
+    }
+
+    pub fn is_projected_view(&self) -> bool {
+        matches!(self, Self::ProjectedView { .. })
+    }
+}
+
+fn finite_vector(vector: &[f64; 3]) -> bool {
+    vector.iter().all(|value| value.is_finite())
+}
+
+fn vector_length_squared(vector: &[f64; 3]) -> f64 {
+    vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]
+}
+
+fn cross_length_squared(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let x = a[1] * b[2] - a[2] * b[1];
+    let y = a[2] * b[0] - a[0] * b[2];
+    let z = a[0] * b[1] - a[1] * b[0];
+    x * x + y * y + z * z
+}

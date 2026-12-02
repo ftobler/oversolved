@@ -19,7 +19,8 @@ A build produces static files that any static host can serve.
   constraints), `mate-solver` (assembly mates) and `doc-wasm` (the main-thread
   document package), on the shared `solver-core`; `geom-core` carries the pure
   2D geometry both the solver and the TypeScript kernel use; `doc-core` is the
-  generic document engine behind `doc-wasm`
+  generic document engine behind `doc-wasm`, and `drawing-core` is the drawing
+  document kind built on it
 - Python (`oversolved/`) for build-time icon generation only, never deployed
 
 ## Quick start
@@ -52,7 +53,7 @@ without re-running it.
 ## Layout
 
 - `frontend/` - the React app, which is the whole product
-- `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `doc-core/`, `doc-wasm/` - the Rust workspace
+- `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `doc-core/`, `drawing-core/`, `doc-wasm/` - the Rust workspace
 - `oversolved/` - icon generation
 - `tests/` - pytest suite for the Python tooling and the docs invariants
 - `docs/` - architecture and setup notes

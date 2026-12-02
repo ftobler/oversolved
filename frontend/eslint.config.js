@@ -12,6 +12,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 const CORE_FILES = [
   'src/kernel/**/*.{ts,tsx}',
   'src/drive/**/*.{ts,tsx}',
+  'src/drawing/**/*.{ts,tsx}',
   'src/session/**/*.{ts,tsx}',
   'src/persistence/**/*.{ts,tsx}',
   'src/registry/**/*.{ts,tsx}',

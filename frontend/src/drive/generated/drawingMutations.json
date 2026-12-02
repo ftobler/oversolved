@@ -1,0 +1,813 @@
+{
+  "$defs": {
+    "Clear": {
+      "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
+      "type": "null"
+    },
+    "DrawingField": {
+      "enum": [
+        "standard",
+        "projection",
+        "length_unit"
+      ],
+      "type": "string"
+    },
+    "HlrAlgo": {
+      "enum": [
+        "exact",
+        "poly"
+      ],
+      "type": "string"
+    },
+    "NamedView": {
+      "enum": [
+        "front",
+        "back",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "iso"
+      ],
+      "type": "string"
+    },
+    "NoteAttach": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "sheet": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "sheet"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NoteField": {
+      "enum": [
+        "text",
+        "at",
+        "height"
+      ],
+      "type": "string"
+    },
+    "NoteFieldValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/Clear"
+        }
+      ]
+    },
+    "Orientation": {
+      "enum": [
+        "landscape",
+        "portrait"
+      ],
+      "type": "string"
+    },
+    "Ratio": {
+      "description": "An integer drawing scale as `[numerator, denominator]`, both at least one.",
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "type": "array"
+    },
+    "Ref": {
+      "type": "string"
+    },
+    "SheetField": {
+      "description": "The fields a sheet owns. Size, orientation and scale each take a different\nvalue shape, which the untagged value below carries.",
+      "enum": [
+        "size",
+        "orientation",
+        "scale"
+      ],
+      "type": "string"
+    },
+    "SheetFieldValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SheetSize"
+        },
+        {
+          "$ref": "#/$defs/Orientation"
+        },
+        {
+          "$ref": "#/$defs/Ratio"
+        }
+      ]
+    },
+    "SheetSize": {
+      "description": "A standard sheet size, or a custom millimetre pair. The named sizes are\nstored in millimetres in the context table.",
+      "oneOf": [
+        {
+          "enum": [
+            "A0",
+            "A1",
+            "A2",
+            "A3",
+            "A4",
+            "AnsiA",
+            "AnsiB",
+            "AnsiC",
+            "AnsiD",
+            "AnsiE"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "custom": {
+              "properties": {
+                "height": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "width": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Side": {
+      "description": "Where the viewer stands relative to the parent view. This is the view's\ncontent; its sheet side is derived from this and the projection angle.",
+      "enum": [
+        "left",
+        "right",
+        "above",
+        "below"
+      ],
+      "type": "string"
+    },
+    "SourceKind": {
+      "enum": [
+        "part",
+        "assembly"
+      ],
+      "type": "string"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Which document a view projects. The `doc_id` is a workspace entry id, never\na path, so renaming the source keeps the drawing valid.",
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SourceKind"
+        }
+      },
+      "required": [
+        "doc_id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "TangentEdges": {
+      "enum": [
+        "hidden",
+        "thin",
+        "visible"
+      ],
+      "type": "string"
+    },
+    "TitleBlockField": {
+      "enum": [
+        "title",
+        "number",
+        "revision",
+        "material",
+        "drawn_by",
+        "checked_by",
+        "date",
+        "company"
+      ],
+      "type": "string"
+    },
+    "ViewField": {
+      "enum": [
+        "scale",
+        "orientation",
+        "hidden_lines",
+        "tangent_edges",
+        "algo",
+        "bodies"
+      ],
+      "type": "string"
+    },
+    "ViewFieldValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ratio"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/ViewOrientation"
+        },
+        {
+          "$ref": "#/$defs/TangentEdges"
+        },
+        {
+          "$ref": "#/$defs/HlrAlgo"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "$ref": "#/$defs/Clear"
+        }
+      ],
+      "description": "A view field's value. A `null` payload clears an optional field; the\nreducer refuses a value that does not fit the named field."
+    },
+    "ViewOrientation": {
+      "anyOf": [
+        {
+          "properties": {
+            "named": {
+              "$ref": "#/$defs/NamedView"
+            }
+          },
+          "required": [
+            "named"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "dir": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "up": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "dir",
+            "up"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A view direction: a named orientation, or an explicit direction and up\nvector in model space."
+    }
+  },
+  "format": 1,
+  "mutations": [
+    {
+      "description": "Set the drawing standard, projection angle or length unit.",
+      "example": {
+        "field": "standard",
+        "type": "set_drawing_field",
+        "value": "ansi"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/DrawingField"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_drawing_field"
+    },
+    {
+      "description": "Add a sheet with its size, orientation and scale.",
+      "example": {
+        "id": "s2",
+        "orientation": "portrait",
+        "scale": [
+          1,
+          1
+        ],
+        "size": "A4",
+        "type": "add_sheet"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "orientation": {
+            "$ref": "#/$defs/Orientation"
+          },
+          "scale": {
+            "$ref": "#/$defs/Ratio"
+          },
+          "size": {
+            "$ref": "#/$defs/SheetSize"
+          }
+        },
+        "required": [
+          "size",
+          "orientation",
+          "scale"
+        ],
+        "type": "object"
+      },
+      "type": "add_sheet"
+    },
+    {
+      "description": "Set one field of a sheet: its size, orientation or scale.",
+      "example": {
+        "field": "size",
+        "target": "@s2",
+        "type": "set_sheet_field",
+        "value": "A3"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/SheetField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/SheetFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_sheet_field"
+    },
+    {
+      "description": "Set one title block field, or clear the optional company line.",
+      "example": {
+        "field": "title",
+        "target": "@s1",
+        "type": "set_title_block_field",
+        "value": "Bracket"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/TitleBlockField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "field"
+        ],
+        "type": "object"
+      },
+      "type": "set_title_block_field"
+    },
+    {
+      "description": "Add a base view of a part or assembly to a sheet.",
+      "example": {
+        "at": [
+          140,
+          160
+        ],
+        "id": "v1",
+        "orientation": {
+          "named": "front"
+        },
+        "sheet": "@s1",
+        "source": {
+          "doc_id": "part-demo",
+          "kind": "part"
+        },
+        "type": "add_base_view"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "orientation": {
+            "$ref": "#/$defs/ViewOrientation"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Ratio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceRef"
+          }
+        },
+        "required": [
+          "sheet",
+          "source",
+          "orientation",
+          "at"
+        ],
+        "type": "object"
+      },
+      "type": "add_base_view"
+    },
+    {
+      "description": "Add a projected view beside or below its parent.",
+      "example": {
+        "from": "above",
+        "id": "v2",
+        "offset": 90,
+        "parent": "@v1",
+        "type": "add_projected_view"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/Side"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "format": "double",
+            "type": "number"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "from",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "type": "add_projected_view"
+    },
+    {
+      "description": "Move a view, keeping a projected view on its derived sheet side.",
+      "example": {
+        "target": "@v1",
+        "to": [
+          150,
+          160
+        ],
+        "type": "move_view"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "target",
+          "to"
+        ],
+        "type": "object"
+      },
+      "type": "move_view"
+    },
+    {
+      "description": "Set one view field: scale, orientation, hidden lines, tangent edges,\nhidden-line algorithm or the body list.",
+      "example": {
+        "field": "hidden_lines",
+        "target": "@v1",
+        "type": "set_view_field",
+        "value": false
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/ViewField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/ViewFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_view_field"
+    },
+    {
+      "description": "Add a note attached to a sheet or a view.",
+      "example": {
+        "at": [
+          0,
+          -25
+        ],
+        "attach": {
+          "view": "@v1"
+        },
+        "id": "n1",
+        "text": "All dimensions in millimetres.",
+        "type": "add_note"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "attach": {
+            "$ref": "#/$defs/NoteAttach"
+          },
+          "height": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attach",
+          "at",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "add_note"
+    },
+    {
+      "description": "Set one note field: its text, position or text height.",
+      "example": {
+        "field": "height",
+        "target": "@n1",
+        "type": "set_note_field",
+        "value": 3.5
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/NoteField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/NoteFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_note_field"
+    },
+    {
+      "description": "Rename a feature with a non-empty label.",
+      "example": {
+        "label": "Front",
+        "target": "@v1",
+        "type": "rename_feature"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "label"
+        ],
+        "type": "object"
+      },
+      "type": "rename_feature"
+    },
+    {
+      "description": "Show or hide a view or a note.",
+      "example": {
+        "target": "@v2",
+        "type": "set_feature_visible",
+        "visible": false
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "visible"
+        ],
+        "type": "object"
+      },
+      "type": "set_feature_visible"
+    },
+    {
+      "description": "Move a feature within the ordered list of its own kind.",
+      "example": {
+        "index": 0,
+        "target": "@n1",
+        "type": "move_feature"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "index"
+        ],
+        "type": "object"
+      },
+      "type": "move_feature"
+    },
+    {
+      "description": "Delete a feature, optionally with the views and notes that depend on it.",
+      "example": {
+        "cascade": true,
+        "target": "@n1",
+        "type": "delete_feature"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cascade": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "cascade"
+        ],
+        "type": "object"
+      },
+      "type": "delete_feature"
+    }
+  ]
+}

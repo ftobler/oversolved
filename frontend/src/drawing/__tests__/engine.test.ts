@@ -1,0 +1,186 @@
+// @vitest-environment node
+// The drawing engine boundary through the real doc-wasm Node package. The
+// document lives in Rust; these tests only observe snapshots and results.
+
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
+import type { DrawingJournalChange } from '../engine'
+import { installDrawingWasm, newDrawing, openDrawing } from '../engine'
+import { saveDrawingYaml } from '../persist'
+
+const wasm = loadDocWasmNode()
+const describeWasm = wasm ? describe : describe.skip
+
+const ADD_VIEW = {
+  type: 'add_base_view',
+  id: 'v1',
+  sheet: '@s1',
+  source: { doc_id: 'part-demo', kind: 'part' },
+  orientation: { named: 'front' },
+  at: [100, 100],
+}
+
+describeWasm('drawing engine boundary', () => {
+  beforeAll(() => {
+    installDrawingWasm(wasm)
+  })
+
+  const openDefault = () => {
+    const result = newDrawing('iso')
+    if (!result.ok) throw new Error(result.message)
+    return result.handle
+  }
+
+  it('opens a default drawing with one sheet', () => {
+    const handle = openDefault()
+    expect(handle.version()).toBe(0)
+    expect(handle.doc().kind).toBe('drawing')
+    expect(handle.doc().features).toHaveLength(1)
+    expect(handle.hash()).toHaveLength(64)
+    handle.dispose()
+  })
+
+  it('executes, undoes and redoes', () => {
+    const handle = openDefault()
+    const result = handle.execute(ADD_VIEW)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.created).toEqual(['v1'])
+    expect(handle.version()).toBe(1)
+
+    expect(handle.undo()).toBe(true)
+    expect(handle.doc().features).toHaveLength(1)
+    expect(handle.redo()).toBe(true)
+    expect(handle.doc().features).toHaveLength(2)
+    handle.dispose()
+  })
+
+  it('keeps the snapshot object until the version moves', () => {
+    const handle = openDefault()
+    const first = handle.doc()
+    expect(handle.doc()).toBe(first)
+    handle.execute(ADD_VIEW)
+    const second = handle.doc()
+    expect(second).not.toBe(first)
+    expect(handle.doc()).toBe(second)
+    handle.dispose()
+  })
+
+  it('notifies subscribers only when the version moves', () => {
+    const handle = openDefault()
+    let calls = 0
+    const unsubscribe = handle.subscribe(() => {
+      calls++
+    })
+    handle.execute(ADD_VIEW)
+    expect(calls).toBe(1)
+    // An idempotent no-op leaves the version alone and records no change.
+    handle.execute({ type: 'set_feature_visible', target: '@v1', visible: true })
+    expect(calls).toBe(1)
+    handle.execute({ type: 'set_feature_visible', target: '@s1', visible: false })
+    expect(calls).toBe(1)
+    unsubscribe()
+    handle.dispose()
+  })
+
+  it('commits a preview as one entry and cancels the next', () => {
+    const handle = openDefault()
+    const id = handle.begin('preview')
+    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    expect(handle.commit(id, 'place view').ok).toBe(true)
+    expect(handle.history().undo).toEqual(['place view'])
+
+    const before = handle.hash()
+    const cancelled = handle.begin('preview')
+    handle.execute({ type: 'move_view', target: '@v1', to: [200, 200] })
+    expect(handle.cancel(cancelled).ok).toBe(true)
+    expect(handle.hash()).toBe(before)
+    handle.dispose()
+  })
+
+  it('folds edit-card fields into one history entry', () => {
+    const handle = openDefault()
+    const id = handle.begin('edit')
+    handle.execute({ type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket' })
+    handle.execute({ type: 'set_title_block_field', target: '@s1', field: 'number', value: 'D-1' })
+    expect(handle.commit(id).ok).toBe(true)
+    expect(handle.history().undo).toHaveLength(1)
+    handle.undo()
+    expect(handle.doc().features[0]).toMatchObject({
+      kind: 'sheet',
+      sheet: { title_block: { title: '', number: '' } },
+    })
+    handle.dispose()
+  })
+
+  it('reports a refusal without moving the document', () => {
+    const handle = openDefault()
+    const hash = handle.hash()
+    const result = handle.execute({ type: 'delete_feature', target: '@missing', cascade: true })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.code).toBe('refused')
+    expect(handle.hash()).toBe(hash)
+    handle.dispose()
+  })
+
+  it('refuses a mutation it cannot read', () => {
+    const handle = openDefault()
+    const result = handle.execute({ type: 'bogus' })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.code).toBe('unknown-mutation')
+    handle.dispose()
+  })
+
+  it('groups mutations all or nothing', () => {
+    const handle = openDefault()
+    const hash = handle.hash()
+    const result = handle.executeGroup([
+      ADD_VIEW,
+      { ...ADD_VIEW, id: 'v2', sheet: '@missing' },
+    ])
+    expect(result.ok).toBe(false)
+    expect(handle.hash()).toBe(hash)
+    handle.dispose()
+  })
+
+  it('reports the id cursor and reseeds it', () => {
+    const handle = openDefault()
+    handle.reseed(11)
+    expect(handle.idCursor()).toBe(0)
+    handle.execute({ type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] })
+    expect(handle.idCursor()).toBe(12)
+    handle.dispose()
+  })
+
+  it('hands each executed mutation to the journal sink', () => {
+    const changes: DrawingJournalChange[] = []
+    const result = newDrawing('iso', { journal: change => changes.push(change) })
+    if (!result.ok) throw new Error(result.message)
+    result.handle.execute({ type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] })
+    expect(changes).toHaveLength(1)
+    expect(changes[0].id_cursor).toBe(12)
+    expect(changes[0].mutation).toMatchObject({ type: 'add_sheet' })
+    result.handle.dispose()
+  })
+
+  it('round-trips a saved drawing through YAML', () => {
+    const handle = openDefault()
+    handle.execute(ADD_VIEW)
+    const yaml = saveDrawingYaml(handle)
+    const reopened = openDrawing(yaml, { seed: 3 })
+    if (!reopened.ok) throw new Error(reopened.message)
+    expect(reopened.handle.hash()).toBe(handle.hash())
+    expect(saveDrawingYaml(reopened.handle)).toBe(yaml)
+    reopened.handle.dispose()
+    handle.dispose()
+  })
+
+  it('refuses an unknown standard', () => {
+    // The TS union does not admit it; a script or a drive step can still send
+    // one, so the boundary reports it as a refusal instead of throwing.
+    const result = newDrawing('din' as unknown as 'iso')
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.message).toContain('unknown standard "din"')
+  })
+})

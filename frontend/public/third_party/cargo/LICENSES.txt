@@ -11,7 +11,7 @@ not present in the WebAssembly. They are listed rather than filtered out,
 because listing a crate that owes nothing is harmless and the reverse is not.
 
 Two things are NOT here. Oversolved's own crates (solver-core, geom-core,
-sheet-core, export-2d, sketch-solver, mate-solver, doc-core, doc-wasm) are covered by the
+sheet-core, export-2d, sketch-solver, mate-solver, doc-core, drawing-core, doc-wasm) are covered by the
 repository's LICENSE.md. The Rust standard library is linked into the
 WebAssembly but is not a package in any dependency graph, so cargo cannot
 report it; it is credited in ../toolchain/.

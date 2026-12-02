@@ -1,0 +1,319 @@
+// The TypeScript face of the Rust drawing engine.
+//
+// R3: Rust owns the live document and its history; this folder holds only the
+// read-only snapshot, keyed by the engine's version counter, and the adapter a
+// React consumer subscribes to. Nothing here mutates the document object.
+//
+// The wasm package is installed once (`installDrawingWasm`) by whichever host
+// loaded it, so this core module stays free of the browser and Node loaders.
+
+import type { DrawingDoc, Standard } from '@/types/generated/drawing'
+import type { SessionErrorCode } from '@/session/result'
+import type { DocWasm, DrawingWasmEngine } from '@/wasm-kernel/docWasm'
+import { drawingYamlToJson } from './persist'
+
+export interface DrawingDiagnostic {
+  code: string
+  message: string
+}
+
+export interface DrawingApplied {
+  ok: true
+  created: string[]
+  touched: string[]
+}
+
+export interface DrawingFailure {
+  ok: false
+  code: SessionErrorCode
+  message: string
+  diagnostics?: DrawingDiagnostic[]
+}
+
+export type DrawingResult = DrawingApplied | DrawingFailure
+
+export interface DrawingOpenResult {
+  ok: true
+  handle: DrawingHandle
+}
+
+export type DrawingOpenFailure = DrawingFailure
+
+export type DrawingTransactionKind = 'preview' | 'edit'
+
+export interface DrawingHistory {
+  undo: string[]
+  redo: string[]
+}
+
+/** The journal entry one executed mutation leaves: what ran and where the id
+ *  source stood afterwards, so a replay seeks to the same position. */
+export interface DrawingJournalChange {
+  mutation: unknown
+  id_cursor: number
+}
+
+export type DrawingJournalSink = (change: DrawingJournalChange) => void
+
+export interface DrawingOpenOptions {
+  /** The id-source seed. A drive step passes the step seed; the app passes a
+   *  generation seed drawn from crypto. */
+  seed?: number
+  journal?: DrawingJournalSink
+}
+
+export interface DrawingSnapshot {
+  version: number
+  doc: DrawingDoc
+}
+
+export interface DrawingHandle {
+  version(): number
+  doc(): DrawingDoc
+  snapshot(): DrawingSnapshot
+  docJson(): string
+  hash(): string
+  history(): DrawingHistory
+  execute(mutation: unknown): DrawingResult
+  executeGroup(mutations: unknown[]): DrawingResult
+  undo(): boolean
+  redo(): boolean
+  canUndo(): boolean
+  canRedo(): boolean
+  begin(kind: DrawingTransactionKind): string
+  commit(id: string, label?: string): DrawingResult
+  cancel(id: string): DrawingResult
+  reseed(seed: number): void
+  idCursor(): number
+  subscribe(listener: () => void): () => void
+  dispose(): void
+}
+
+let installed: DocWasm | null = null
+
+/** Install the loaded document package. A host calls this once before opening
+ *  a drawing; tests call it with the Node build. */
+export function installDrawingWasm(module: DocWasm | null): void {
+  installed = module
+}
+
+export function drawingWasmInstalled(): boolean {
+  return installed !== null
+}
+
+/** The engine seed crosses as four little-endian bytes, matching Rust's
+ *  `seed_from_bytes`. */
+export function seedBytes(seed: number): Uint8Array {
+  const value = seed >>> 0
+  return Uint8Array.from([
+    value & 0xff,
+    (value >>> 8) & 0xff,
+    (value >>> 16) & 0xff,
+    (value >>> 24) & 0xff,
+  ])
+}
+
+/** Open a stored drawing from its YAML text. */
+export function openDrawing(
+  yamlText: string,
+  options: DrawingOpenOptions = {},
+): DrawingOpenResult | DrawingOpenFailure {
+  const parsed = drawingYamlToJson(yamlText)
+  if (!parsed.ok) {
+    return { ok: false, code: 'refused', message: parsed.message }
+  }
+  return openJson(parsed.json, options)
+}
+
+/** A new drawing with one A3 landscape sheet at 1:1. */
+export function newDrawing(
+  standard: Standard,
+  options: DrawingOpenOptions = {},
+): DrawingOpenResult | DrawingOpenFailure {
+  if (!installed) return noDocument()
+  try {
+    const engine = installed.DrawingEngine.new_default(standard, seedBytes(options.seed ?? 0))
+    return { ok: true, handle: wrap(engine, options.journal) }
+  } catch (error) {
+    return failureFromThrown(error)
+  }
+}
+
+function openJson(json: string, options: DrawingOpenOptions): DrawingOpenResult | DrawingOpenFailure {
+  if (!installed) return noDocument()
+  try {
+    const engine = installed.DrawingEngine.open(json, seedBytes(options.seed ?? 0))
+    return { ok: true, handle: wrap(engine, options.journal) }
+  } catch (error) {
+    return failureFromThrown(error)
+  }
+}
+
+function noDocument(): DrawingOpenFailure {
+  return {
+    ok: false,
+    code: 'no-document',
+    message: 'the document package is not loaded',
+  }
+}
+
+function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingHandle {
+  let cached: DrawingSnapshot | null = null
+  const listeners = new Set<() => void>()
+
+  const version = () => engine.version()
+
+  const doc = (): DrawingDoc => {
+    const current = version()
+    if (!cached || cached.version !== current) {
+      cached = { version: current, doc: JSON.parse(engine.doc_json()) as DrawingDoc }
+    }
+    return cached.doc
+  }
+
+  const snapshot = (): DrawingSnapshot => {
+    doc()
+    return cached as DrawingSnapshot
+  }
+
+  const notify = (before: number) => {
+    if (engine.version() === before) return
+    for (const listener of listeners) listener()
+  }
+
+  const record = (mutation: unknown) => {
+    journal?.({ mutation, id_cursor: engine.id_cursor() })
+  }
+
+  const execute = (mutation: unknown): DrawingResult => {
+    const before = version()
+    const text = runEngine(() => engine.execute(JSON.stringify(mutation)))
+    if (typeof text !== 'string') return text
+    const result = parseResult(text)
+    if (result.ok) record(mutation)
+    notify(before)
+    return result
+  }
+
+  const executeGroup = (mutations: unknown[]): DrawingResult => {
+    const before = version()
+    const text = runEngine(() => engine.execute_group(JSON.stringify(mutations)))
+    if (typeof text !== 'string') return text
+    const result = parseResult(text)
+    if (result.ok) record(mutations)
+    notify(before)
+    return result
+  }
+
+  const move = (undo: boolean): boolean => {
+    const before = version()
+    const moved = undo ? engine.undo() : engine.redo()
+    if (moved) notify(before)
+    return moved
+  }
+
+  const finish = (call: () => string): DrawingResult => {
+    const before = version()
+    const text = runEngine(call)
+    if (typeof text !== 'string') return text
+    const result = parseResult(text)
+    notify(before)
+    return result
+  }
+
+  return {
+    version,
+    doc,
+    snapshot,
+    docJson: () => engine.doc_json(),
+    hash: () => engine.doc_hash(),
+    history: () => JSON.parse(engine.history_json()) as DrawingHistory,
+    execute,
+    executeGroup,
+    undo: () => move(true),
+    redo: () => move(false),
+    canUndo: () => engine.can_undo(),
+    canRedo: () => engine.can_redo(),
+    begin: kind => {
+      try {
+        return engine.begin(kind)
+      } catch (error) {
+        throw new Error(failureFromThrown(error).message)
+      }
+    },
+    commit: (id, label) => finish(() => engine.commit(id, label)),
+    cancel: id => finish(() => engine.cancel(id)),
+    reseed: seed => engine.reseed(seed >>> 0),
+    idCursor: () => engine.id_cursor(),
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    dispose: () => {
+      listeners.clear()
+      engine.free()
+    },
+  }
+}
+
+/** Run one engine call, turning a thrown JS value into a refusal result. */
+function runEngine(call: () => string): string | DrawingFailure {
+  try {
+    return call()
+  } catch (error) {
+    return failureFromThrown(error)
+  }
+}
+
+function parseResult(text: string): DrawingResult {
+  try {
+    const value = JSON.parse(text) as Partial<DrawingApplied> & Partial<DrawingFailure>
+    if (value.ok === true) {
+      return {
+        ok: true,
+        created: value.created ?? [],
+        touched: value.touched ?? [],
+      }
+    }
+    return {
+      ok: false,
+      code: (value.code as SessionErrorCode | undefined) ?? 'refused',
+      message: value.message ?? 'the drawing change was refused',
+    }
+  } catch {
+    return {
+      ok: false,
+      code: 'unknown-mutation',
+      message: 'the drawing engine returned a malformed result',
+    }
+  }
+}
+
+function failureFromThrown(error: unknown): DrawingFailure {
+  const raw = typeof error === 'string'
+    ? error
+    : error instanceof Error
+      ? error.message
+      : String(error)
+  try {
+    const report = JSON.parse(raw) as {
+      code?: string
+      message?: string
+      diagnostics?: DrawingDiagnostic[]
+    }
+    return {
+      ok: false,
+      code: (report.code as SessionErrorCode | undefined) ?? 'refused',
+      message: report.message ?? raw,
+      ...(report.diagnostics && report.diagnostics.length > 0
+        ? { diagnostics: report.diagnostics }
+        : {}),
+    }
+  } catch {
+    return {
+      ok: false,
+      code: 'refused',
+      message: raw.length > 0 ? raw : 'the drawing could not be opened',
+    }
+  }
+}

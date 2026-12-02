@@ -14,6 +14,8 @@ const CORE_ENTRIES: Array<[string, () => Promise<unknown>]> = [
   ['@/kernel/errors', () => import('@/kernel/errors')],
   ['@/drive/headlessPart', () => import('@/drive/headlessPart')],
   ['@/drive/headlessOps', () => import('@/drive/headlessOps')],
+  ['@/drawing/engine', () => import('@/drawing/engine')],
+  ['@/drawing/persist', () => import('@/drawing/persist')],
   ['@/session/DocSession', () => import('@/session/DocSession')],
   ['@/session/History', () => import('@/session/History')],
   ['@/session/result', () => import('@/session/result')],

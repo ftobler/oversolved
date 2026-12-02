@@ -1,0 +1,376 @@
+//! Drawing-wide fields and the generic feature operations.
+
+use serde::{Deserialize, Serialize};
+
+use doc_core::document::Applied;
+use doc_core::refusal::Refusal;
+
+use crate::doc::features::{
+    DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio, SheetSize, Standard,
+    TangentEdges, ViewOrientation,
+};
+use crate::doc::DrawingDoc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DrawingField {
+    Standard,
+    Projection,
+    LengthUnit,
+}
+
+/// The fields a sheet owns. Size, orientation and scale each take a different
+/// value shape, which the untagged value below carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SheetField {
+    Size,
+    Orientation,
+    Scale,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum SheetFieldValue {
+    Size(SheetSize),
+    Orientation(Orientation),
+    Scale(Ratio),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TitleBlockField {
+    Title,
+    Number,
+    Revision,
+    Material,
+    DrawnBy,
+    CheckedBy,
+    Date,
+    Company,
+}
+
+pub fn title_block_field_name(field: TitleBlockField) -> &'static str {
+    match field {
+        TitleBlockField::Title => "title",
+        TitleBlockField::Number => "number",
+        TitleBlockField::Revision => "revision",
+        TitleBlockField::Material => "material",
+        TitleBlockField::DrawnBy => "drawn by",
+        TitleBlockField::CheckedBy => "checked by",
+        TitleBlockField::Date => "date",
+        TitleBlockField::Company => "company",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ViewField {
+    Scale,
+    Orientation,
+    HiddenLines,
+    TangentEdges,
+    Algo,
+    Bodies,
+}
+
+/// A view field's value. A `null` payload clears an optional field; the
+/// reducer refuses a value that does not fit the named field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum ViewFieldValue {
+    Scale(Ratio),
+    Toggle(bool),
+    Orientation(ViewOrientation),
+    Tangent(TangentEdges),
+    Algo(HlrAlgo),
+    Bodies(Vec<String>),
+    Clear(Clear),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum NoteField {
+    Text,
+    At,
+    Height,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum NoteFieldValue {
+    Text(String),
+    At([f64; 2]),
+    Height(f64),
+    Clear(Clear),
+}
+
+/// The unit struct an untagged payload uses to mean `null`: clear the optional
+/// field back to its derived default. It carries no data, so a written `null`
+/// in a mutation is the only spelling. It never appears in a document, which
+/// writes no null at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+pub struct Clear;
+
+pub fn set_drawing_field(
+    doc: &mut DrawingDoc,
+    field: DrawingField,
+    value: &str,
+) -> Result<Applied, Refusal> {
+    match field {
+        DrawingField::Standard => {
+            doc.standard = match value {
+                "iso" => Standard::Iso,
+                "ansi" => Standard::Ansi,
+                other => return Err(unknown_value("standard", other)),
+            };
+        }
+        DrawingField::Projection => {
+            doc.projection = Some(match value {
+                "first_angle" => ProjectionAngle::FirstAngle,
+                "third_angle" => ProjectionAngle::ThirdAngle,
+                other => return Err(unknown_value("projection angle", other)),
+            });
+        }
+        DrawingField::LengthUnit => {
+            doc.length_unit = Some(match value {
+                "mm" => LengthUnit::Mm,
+                "inch" => LengthUnit::Inch,
+                other => return Err(unknown_value("length unit", other)),
+            });
+        }
+    }
+    // The angle and the standard move every view's derived sheet side and every
+    // rendered group, so the whole document is the dirty set.
+    Ok(Applied {
+        created: Vec::new(),
+        touched: doc
+            .features
+            .iter()
+            .map(|feature| feature.id().to_string())
+            .collect(),
+    })
+}
+
+fn unknown_value(what: &str, value: &str) -> Refusal {
+    Refusal::refused(format!("unknown {what} \"{value}\""))
+}
+
+pub fn rename_feature(doc: &mut DrawingDoc, target: &str, label: &str) -> Result<Applied, Refusal> {
+    if label.trim().is_empty() {
+        return Err(Refusal::refused("a label cannot be empty"));
+    }
+    let id = existing_id(doc, target)?;
+    if let Some(feature) = doc.feature_mut(&id) {
+        set_label(feature, label);
+    }
+    Ok(Applied {
+        created: Vec::new(),
+        touched: vec![id],
+    })
+}
+
+fn set_label(feature: &mut DrawingFeature, label: &str) {
+    match feature {
+        DrawingFeature::Sheet { label: slot, .. }
+        | DrawingFeature::BaseView { label: slot, .. }
+        | DrawingFeature::ProjectedView { label: slot, .. }
+        | DrawingFeature::Note { label: slot, .. } => *slot = Some(label.to_string()),
+    }
+}
+
+pub fn set_feature_visible(
+    doc: &mut DrawingDoc,
+    target: &str,
+    visible: bool,
+) -> Result<Applied, Refusal> {
+    let id = existing_id(doc, target)?;
+    let feature = doc
+        .feature_mut(&id)
+        .ok_or_else(|| Refusal::refused("that feature is not in the drawing"))?;
+    let mut touched = vec![id.clone()];
+    match feature {
+        DrawingFeature::Sheet { .. } => {
+            return Err(Refusal::refused("a sheet cannot be hidden"));
+        }
+        DrawingFeature::BaseView { visible: slot, .. }
+        | DrawingFeature::ProjectedView { visible: slot, .. }
+        | DrawingFeature::Note { visible: slot, .. } => {
+            // A shown feature stores no flag, so the document stays canonical
+            // and showing an already shown feature is a dead step.
+            *slot = if visible { None } else { Some(false) };
+        }
+    }
+    touched.extend(doc.projected_descendants(&id));
+    let notes = doc.notes_attached_to(&touched);
+    touched.extend(notes);
+    Ok(Applied {
+        created: Vec::new(),
+        touched,
+    })
+}
+
+pub fn move_feature(doc: &mut DrawingDoc, target: &str, index: u32) -> Result<Applied, Refusal> {
+    let id = existing_id(doc, target)?;
+    let slot = doc
+        .feature_index(&id)
+        .ok_or_else(|| Refusal::refused("that feature is not in the drawing"))?;
+    let kind = doc.features[slot].kind_name();
+    let slots: Vec<usize> = doc
+        .features
+        .iter()
+        .enumerate()
+        .filter(|(_, feature)| feature.kind_name() == kind)
+        .map(|(position, _)| position)
+        .collect();
+    let index = index as usize;
+    if index >= slots.len() {
+        return Err(Refusal::refused(format!(
+            "there is no {} at that position",
+            doc.features[slot].kind_label()
+        )));
+    }
+    let mut order: Vec<DrawingFeature> = slots
+        .iter()
+        .map(|position| doc.features[*position].clone())
+        .collect();
+    let from = slots
+        .iter()
+        .position(|position| *position == slot)
+        .expect("the target is one of its own kind's slots");
+    let moved = order.remove(from);
+    order.insert(index, moved);
+    let mut touched = Vec::with_capacity(order.len());
+    for (position, feature) in slots.iter().zip(order) {
+        doc.features[*position] = feature;
+        touched.push(doc.features[*position].id().to_string());
+    }
+    Ok(Applied {
+        created: Vec::new(),
+        touched,
+    })
+}
+
+pub fn delete_feature(
+    doc: &mut DrawingDoc,
+    target: &str,
+    cascade: bool,
+) -> Result<Applied, Refusal> {
+    let id = existing_id(doc, target)?;
+    let label = doc.label_for(&id);
+    let dependents = dependents_of(doc, &id);
+    if !cascade && !dependents.is_empty() {
+        return Err(Refusal::refused(format!(
+            "{label} has {}",
+            count_phrase(doc, &id, &dependents)
+        )));
+    }
+    let mut removed = vec![id.clone()];
+    removed.extend(dependents);
+    let notes = doc.notes_attached_to(&removed);
+    removed.extend(notes);
+    doc.features
+        .retain(|feature| !removed.iter().any(|gone| gone == feature.id()));
+    Ok(Applied {
+        created: Vec::new(),
+        touched: removed,
+    })
+}
+
+/// The views and notes that cannot survive the target: a sheet's base views
+/// and every projected descendant, a view's projected descendants. Notes are
+/// counted separately by `count_phrase` and removed with the target.
+fn dependents_of(doc: &DrawingDoc, id: &str) -> Vec<String> {
+    let Some(feature) = doc.feature(id) else {
+        return Vec::new();
+    };
+    let mut dependents = Vec::new();
+    if feature.is_sheet() {
+        let bases: Vec<String> = doc
+            .features
+            .iter()
+            .filter_map(|other| match other {
+                DrawingFeature::BaseView {
+                    id: base_id,
+                    base_view,
+                    ..
+                } if base_view.sheet.target() == id => Some(base_id.clone()),
+                _ => None,
+            })
+            .collect();
+        for base in &bases {
+            dependents.push(base.clone());
+            dependents.extend(doc.projected_descendants(base));
+        }
+    } else if feature.is_view() {
+        dependents.extend(doc.projected_descendants(id));
+    }
+    dependents
+}
+
+fn count_phrase(doc: &DrawingDoc, target: &str, dependents: &[String]) -> String {
+    let mut base_views = 0;
+    let mut projected_views = 0;
+    for id in dependents {
+        match doc.feature(id) {
+            Some(DrawingFeature::BaseView { .. }) => base_views += 1,
+            Some(DrawingFeature::ProjectedView { .. }) => projected_views += 1,
+            _ => {}
+        }
+    }
+    // Notes attached to the target or to a dependent view are not in
+    // `dependents`; the refusal must name them, because cascade takes them too.
+    let mut with_target = vec![target.to_string()];
+    with_target.extend(dependents.iter().cloned());
+    let notes = doc.notes_attached_to(&with_target).len();
+
+    let mut parts = Vec::new();
+    if base_views > 0 {
+        parts.push(plural("base view", "base views", base_views));
+    }
+    if projected_views > 0 {
+        parts.push(plural("projected view", "projected views", projected_views));
+    }
+    if notes > 0 {
+        parts.push(plural("note", "notes", notes));
+    }
+    join_phrase(parts)
+}
+
+fn plural(singular: &str, plural: &str, count: usize) -> String {
+    if count == 1 {
+        format!("1 {singular}")
+    } else {
+        format!("{count} {plural}")
+    }
+}
+
+fn join_phrase(parts: Vec<String>) -> String {
+    match parts.as_slice() {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        _ => {
+            let (last, rest) = parts.split_last().expect("a non-empty list");
+            format!("{} and {last}", rest.join(", "))
+        }
+    }
+}
+
+fn existing_id(doc: &DrawingDoc, target: &str) -> Result<String, Refusal> {
+    doc.feature(target)
+        .map(|feature| feature.id().to_string())
+        .ok_or_else(|| Refusal::refused("that feature is not in the drawing"))
+}

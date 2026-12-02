@@ -89,6 +89,12 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
   {
     name: 'bodies',
     kinds: ['property'],
+    files: ['types/generated/drawing.ts'],
+    reason: 'stored drawing document key: a base view lists the part bodies to show, and the Rust document writes this exact key',
+  },
+  {
+    name: 'bodies',
+    kinds: ['property'],
     files: ['kernel/assemblyBundle.ts', 'kernel/assemblyComposite.ts'],
     reason: 'the composite reads the solve reply\'s own bodies field; its payload types mirror that wire shape rather than naming the parts again',
   },

@@ -1,0 +1,908 @@
+//! One success case and one case per refusal row for every mutation type.
+//!
+//! A success case compares the whole resulting document, not a field: the
+//! reducer must not write a derived value or an unrelated edit into the
+//! document. A refusal case asserts the exact message and that the hash stands.
+
+use serde_json::{json, Value};
+
+use super::{
+    assert_doc, base_view_feature, default_document, document, exec_ok, ids, note_feature,
+    projected_feature, refusal, session, session_for, sheet_feature,
+};
+use crate::doc::features::Standard;
+
+#[test]
+fn set_drawing_field_sets_one_field() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "standard", "value": "ansi"}),
+    );
+    let mut expected = default_document();
+    expected["standard"] = json!("ansi");
+    assert_doc(&session, expected);
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "projection", "value": "third_angle"}),
+    );
+    let mut expected = default_document();
+    expected["standard"] = json!("ansi");
+    expected["projection"] = json!("third_angle");
+    assert_doc(&session, expected);
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "length_unit", "value": "inch"}),
+    );
+    let mut expected = default_document();
+    expected["standard"] = json!("ansi");
+    expected["projection"] = json!("third_angle");
+    expected["length_unit"] = json!("inch");
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn set_drawing_field_refuses_an_unknown_value() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_drawing_field", "field": "standard", "value": "din"}),
+        ),
+        "unknown standard \"din\""
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_drawing_field", "field": "projection", "value": "sideways"}),
+        ),
+        "unknown projection angle \"sideways\""
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_drawing_field", "field": "length_unit", "value": "furlong"}),
+        ),
+        "unknown length unit \"furlong\""
+    );
+}
+
+#[test]
+fn add_sheet_appends_a_page() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_sheet",
+            "id": "s2",
+            "size": "A4",
+            "orientation": "portrait",
+            "scale": [1, 2]
+        }),
+    );
+    let expected = document(vec![
+        sheet_feature("s1"),
+        json!({
+            "kind": "sheet",
+            "id": "s2",
+            "sheet": {
+                "size": "A4",
+                "orientation": "portrait",
+                "scale": [1, 2],
+                "title_block": {
+                    "title": "", "number": "", "revision": "", "material": "",
+                    "drawn_by": "", "checked_by": "", "date": ""
+                }
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn add_sheet_mints_an_id_when_none_is_given() {
+    let mut session = session();
+    let applied = exec_ok(
+        &mut session,
+        json!({"type": "add_sheet", "size": "A4", "orientation": "portrait", "scale": [1, 1]}),
+    );
+    assert_eq!(applied.created.len(), 1);
+    assert_eq!(ids(&session).last(), Some(&applied.created[0]));
+}
+
+#[test]
+fn add_sheet_refuses_a_bad_ratio() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_sheet", "size": "A4", "orientation": "portrait", "scale": [0, 1]}),
+        ),
+        "the scale must be a ratio of whole numbers at least one"
+    );
+}
+
+#[test]
+fn add_sheet_refuses_a_taken_id() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_sheet",
+                "id": "s1",
+                "size": "A4",
+                "orientation": "portrait",
+                "scale": [1, 1]
+            }),
+        ),
+        "a feature with that id already exists"
+    );
+}
+
+#[test]
+fn set_sheet_field_sets_the_size() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({"type": "set_sheet_field", "target": "@s1", "field": "size", "value": "A4"}),
+    );
+    let mut expected = default_document();
+    expected["features"][0]["sheet"]["size"] = json!("A4");
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn set_sheet_field_refuses_a_target_that_is_not_a_sheet() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_sheet_field", "target": "@v1", "field": "size", "value": "A4"}),
+        ),
+        "that target is not a sheet"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_sheet_field", "target": "@missing", "field": "size", "value": "A4"}),
+        ),
+        "that target is not a sheet"
+    );
+}
+
+#[test]
+fn set_sheet_field_refuses_a_bad_ratio() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_sheet_field", "target": "@s1", "field": "scale", "value": [0, 2]}),
+        ),
+        "the scale must be a ratio of whole numbers at least one"
+    );
+}
+
+#[test]
+fn set_title_block_field_sets_and_clears_the_company_line() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({"type": "set_title_block_field", "target": "@s1", "field": "title", "value": "Bracket"}),
+    );
+    let mut expected = default_document();
+    expected["features"][0]["sheet"]["title_block"]["title"] = json!("Bracket");
+    assert_doc(&session, expected.clone());
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_title_block_field", "target": "@s1", "field": "company", "value": "Acme"}),
+    );
+    expected["features"][0]["sheet"]["title_block"]["company"] = json!("Acme");
+    assert_doc(&session, expected.clone());
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_title_block_field", "target": "@s1", "field": "company", "value": null}),
+    );
+    expected["features"][0]["sheet"]["title_block"]
+        .as_object_mut()
+        .expect("the title block is an object")
+        .remove("company");
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn set_title_block_field_refuses_a_target_that_is_not_a_sheet() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_title_block_field", "target": "@missing", "field": "title", "value": "x"}),
+        ),
+        "that target is not a sheet"
+    );
+}
+
+#[test]
+fn add_base_view_appends_a_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+    );
+}
+
+#[test]
+fn add_base_view_refuses_a_missing_sheet() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@missing",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"}, "at": [100, 100]
+            }),
+        ),
+        "the sheet is not in the drawing"
+    );
+}
+
+#[test]
+fn add_base_view_refuses_an_unusable_frame() {
+    let mut session = session();
+    let message = refusal(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"dir": [0, 0, 1], "up": [0, 0, 2]}, "at": [100, 100]
+        }),
+    );
+    assert_eq!(
+        message,
+        "the view direction and up vector must not be parallel or zero"
+    );
+
+    let message = refusal(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    assert_eq!(message, "the source has no document id");
+}
+
+#[test]
+fn add_projected_view_appends_a_child() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            projected_feature("v2", "@v1", "above", 50.0),
+        ]),
+    );
+}
+
+#[test]
+fn add_projected_view_refusals() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_projected_view", "id": "v2", "parent": "@s1", "from": "above", "offset": 50}),
+        ),
+        "the parent is not a view"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_projected_view", "id": "v2", "parent": "@missing", "from": "above", "offset": 50}),
+        ),
+        "the parent view is not in the drawing"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 0}),
+        ),
+        "the offset must be greater than zero"
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_projected_view", "id": "v3", "parent": "@v1", "from": "above", "offset": 50}),
+        ),
+        "that side of the parent already has a view"
+    );
+}
+
+#[test]
+fn move_view_moves_a_base_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v1", "to": [50, 60]}),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["base_view"]["at"] = json!([50.0, 60.0]);
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn move_projected_view_keeps_the_parent_aligned_coordinate() {
+    // ISO first angle: a viewer above the parent puts the view below it, so the
+    // derived side is -y and a downward drag increases the offset.
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    let placed = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        projected_feature("v2", "@v1", "above", 50.0),
+    ]);
+
+    // Sideways: the parent-aligned component does not move, so the view stays.
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v2", "to": [180, 50]}),
+    );
+    assert_doc(&session, placed.clone());
+
+    // Downwards: the offset grows by the same distance.
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v2", "to": [100, 20]}),
+    );
+    let mut expected = placed.clone();
+    expected["features"][2]["projected_view"]["offset"] = json!(80.0);
+    assert_doc(&session, expected);
+
+    // Dragged across the parent: clamped just above zero, never through it.
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v2", "to": [100, 150]}),
+    );
+    let mut expected = placed;
+    expected["features"][2]["projected_view"]["offset"] = json!(0.001);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn move_projected_view_follows_the_projection_angle() {
+    // ANSI third angle: the same viewer side puts the view above the parent, so
+    // the same upward drag increases the offset.
+    let mut session = session_for(Standard::Ansi);
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v2", "to": [100, 180]}),
+    );
+    let mut expected = projected_feature("v2", "@v1", "above", 80.0);
+    expected["projected_view"]["from"] = json!("above");
+    let mut doc = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        expected,
+    ]);
+    doc["standard"] = json!("ansi");
+    assert_doc(&session, doc);
+}
+
+#[test]
+fn set_view_field_sets_a_base_view_field() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_view_field", "target": "@v1", "field": "scale", "value": [1, 2]}),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["base_view"]["scale"] = json!([1, 2]);
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_view_field", "target": "@v1", "field": "scale", "value": null}),
+    );
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+    );
+}
+
+#[test]
+fn set_view_field_refusals() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@v2", "field": "scale", "value": [1, 2]}),
+        ),
+        "a projected view inherits that field from its parent"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@v1", "field": "hidden_lines", "value": [1, 2]}),
+        ),
+        "that value is not valid for that field"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@s1", "field": "hidden_lines", "value": false}),
+        ),
+        "that target is not a view"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@missing", "field": "hidden_lines", "value": false}),
+        ),
+        "that view is not in the drawing"
+    );
+}
+
+#[test]
+fn add_note_attaches_to_a_sheet() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+            "at": [20, 20], "text": "All dimensions in millimetres.", "height": 3.5
+        }),
+    );
+    let expected = document(vec![
+        sheet_feature("s1"),
+        json!({
+            "kind": "note",
+            "id": "n1",
+            "note": {
+                "attach": {"sheet": "@s1"},
+                "at": [20.0, 20.0],
+                "text": "All dimensions in millimetres.",
+                "height": 3.5
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn add_note_refusals() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+                "at": [20, 20], "text": ""
+            }),
+        ),
+        "a note needs text"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_note", "id": "n1", "attach": {"sheet": "@missing"},
+                "at": [20, 20], "text": "x"
+            }),
+        ),
+        "that sheet is not in the drawing"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_note", "id": "n1", "attach": {"view": "@missing"},
+                "at": [20, 20], "text": "x"
+            }),
+        ),
+        "that view is not in the drawing"
+    );
+}
+
+#[test]
+fn set_note_field_sets_text_height_and_clears_the_height() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+            "at": [10, 10], "text": "A note"
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": "Updated"}),
+    );
+    let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
+    expected["note"]["text"] = json!("Updated");
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), expected.clone()]),
+    );
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 5.0}),
+    );
+    expected["note"]["height"] = json!(5.0);
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), expected.clone()]),
+    );
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": null}),
+    );
+    expected["note"]
+        .as_object_mut()
+        .expect("the note is an object")
+        .remove("height");
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn set_note_field_refusals() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+            "at": [20, 20], "text": "A note"
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": ""}),
+        ),
+        "a note needs text"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": 5}),
+        ),
+        "that value is not valid for that field"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_note_field", "target": "@s1", "field": "text", "value": "x"}),
+        ),
+        "that target is not a note"
+    );
+}
+
+#[test]
+fn rename_feature_sets_a_label() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "rename_feature", "target": "@v1", "label": "Front"}),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["label"] = json!("Front");
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn rename_feature_refuses_an_empty_label() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "rename_feature", "target": "@s1", "label": ""}),
+        ),
+        "a label cannot be empty"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "rename_feature", "target": "@missing", "label": "x"}),
+        ),
+        "that feature is not in the drawing"
+    );
+}
+
+#[test]
+fn set_feature_visible_hides_and_shows() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_feature_visible", "target": "@v1", "visible": false}),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["visible"] = json!(false);
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), expected.clone()]),
+    );
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_feature_visible", "target": "@v1", "visible": true}),
+    );
+    expected
+        .as_object_mut()
+        .expect("the feature is an object")
+        .remove("visible");
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn set_feature_visible_refuses_a_sheet() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_feature_visible", "target": "@s1", "visible": false}),
+        ),
+        "a sheet cannot be hidden"
+    );
+}
+
+#[test]
+fn move_feature_moves_only_within_its_kind() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_sheet", "id": "s2", "size": "A4", "orientation": "portrait", "scale": [1, 1]}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "move_feature", "target": "@s2", "index": 0}),
+    );
+    // The base view keeps its place; only the two sheet slots swapped.
+    assert_eq!(ids(&session), ["s2", "v1", "s1"]);
+}
+
+#[test]
+fn move_feature_refuses_an_index_outside_the_kind() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "move_feature", "target": "@s1", "index": 1}),
+        ),
+        "there is no sheet at that position"
+    );
+}
+
+#[test]
+fn delete_feature_deletes_a_note() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+            "at": [20, 20], "text": "A note"
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@n1", "cascade": false}),
+    );
+    assert_doc(&session, default_document());
+}
+
+#[test]
+fn delete_feature_refusal_names_the_dependents() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "rename_feature", "target": "@v1", "label": "Front"}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v3", "parent": "@v1", "from": "left", "offset": 50}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "delete_feature", "target": "@v1", "cascade": false}),
+        ),
+        "Front has 2 projected views and 1 note"
+    );
+}
+
+#[test]
+fn delete_feature_cascade_removes_the_family() {
+    let mut session = session();
+    for mutation in cascade_family() {
+        exec_ok(&mut session, mutation);
+    }
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@v1", "cascade": true}),
+    );
+    assert_eq!(ids(&session), ["s1", "n3"]);
+}
+
+#[test]
+fn cascade_delete_restores_the_exact_hash_on_undo() {
+    let mut session = session();
+    for mutation in cascade_family() {
+        exec_ok(&mut session, mutation);
+    }
+    let before = doc_core::hash::doc_hash_of(session.doc());
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@v1", "cascade": true}),
+    );
+    assert_ne!(doc_core::hash::doc_hash_of(session.doc()), before);
+    assert!(session.undo(), "the cascade is one history entry");
+    assert_eq!(doc_core::hash::doc_hash_of(session.doc()), before);
+}
+
+fn cascade_family() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+        json!({"type": "add_projected_view", "id": "v3", "parent": "@v2", "from": "right", "offset": 40}),
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
+        json!({"type": "add_note", "id": "n2", "attach": {"view": "@v2"}, "at": [0, 0], "text": "B"}),
+        json!({"type": "add_note", "id": "n3", "attach": {"sheet": "@s1"}, "at": [10, 10], "text": "C"}),
+    ]
+}
+
+#[test]
+fn a_sheet_cascade_takes_its_views_and_notes() {
+    let mut session = session();
+    for mutation in cascade_family() {
+        exec_ok(&mut session, mutation);
+    }
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@s1", "cascade": true}),
+    );
+    assert!(
+        ids(&session).is_empty(),
+        "the sheet took everything with it"
+    );
+}

@@ -154,7 +154,7 @@ describe('third-party notices', () => {
       const bundle = readNotices('cargo', 'LICENSES.txt')
       for (const own of [
         'solver-core@', 'geom-core@', 'sheet-core@', 'sketch-solver@', 'mate-solver@',
-        'doc-core@', 'doc-wasm@',
+        'doc-core@', 'drawing-core@', 'doc-wasm@',
       ]) {
         expect(bundle, `${own} is Oversolved's own code`).not.toContain(`\n${own}`)
       }

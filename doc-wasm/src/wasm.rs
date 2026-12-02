@@ -3,6 +3,95 @@
 
 use wasm_bindgen::prelude::*;
 
+/// The live drawing document. Rust owns it; the host only reads snapshots and
+/// sends mutations. Every method delegates to `crate::drawing::DrawingEngine`,
+/// which native tests exercise directly.
+#[wasm_bindgen]
+pub struct DrawingEngine {
+    inner: crate::drawing::DrawingEngine,
+}
+
+#[wasm_bindgen]
+impl DrawingEngine {
+    #[wasm_bindgen(js_name = open)]
+    pub fn open(doc_json: &str, id_seed: &[u8]) -> Result<DrawingEngine, JsValue> {
+        let seed = crate::drawing::seed_from_bytes(id_seed);
+        crate::drawing::DrawingEngine::open(doc_json, seed)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    #[wasm_bindgen(js_name = new_default)]
+    pub fn new_default(standard: &str, id_seed: &[u8]) -> Result<DrawingEngine, JsValue> {
+        let seed = crate::drawing::seed_from_bytes(id_seed);
+        crate::drawing::DrawingEngine::new_default(standard, seed)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    pub fn execute(&mut self, mutation_json: &str) -> String {
+        self.inner.execute(mutation_json)
+    }
+
+    pub fn execute_group(&mut self, mutations_json: &str) -> String {
+        self.inner.execute_group(mutations_json)
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.inner.undo()
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.inner.redo()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.inner.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.inner.can_redo()
+    }
+
+    pub fn begin(&mut self, kind: &str) -> Result<String, JsValue> {
+        self.inner
+            .begin(kind)
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    pub fn commit(&mut self, id: &str, label: Option<String>) -> String {
+        self.inner.commit(id, label.as_deref())
+    }
+
+    pub fn cancel(&mut self, id: &str) -> String {
+        self.inner.cancel(id)
+    }
+
+    pub fn version(&self) -> f64 {
+        self.inner.version()
+    }
+
+    pub fn doc_json(&self) -> String {
+        self.inner.doc_json()
+    }
+
+    pub fn doc_hash(&self) -> String {
+        self.inner.doc_hash()
+    }
+
+    pub fn history_json(&self) -> String {
+        self.inner.history_json()
+    }
+
+    pub fn id_cursor(&self) -> f64 {
+        self.inner.id_cursor()
+    }
+
+    pub fn reseed(&mut self, seed: u32) {
+        self.inner.reseed(seed);
+    }
+}
+
 /// The document package's version.
 #[wasm_bindgen]
 pub fn doc_wasm_version() -> String {

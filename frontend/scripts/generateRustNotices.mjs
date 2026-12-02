@@ -35,7 +35,7 @@ const WASM_CRATES = new Set(['sketch-solver', 'mate-solver', 'doc-wasm'])
 // with someone else's terms.
 const OWN_CRATES = new Set([
   'solver-core', 'geom-core', 'sheet-core', 'export-2d', 'sketch-solver', 'mate-solver',
-  'doc-core', 'doc-wasm',
+  'doc-core', 'drawing-core', 'doc-wasm',
 ])
 
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-.].*)?$/i
@@ -145,7 +145,7 @@ function render(packages) {
   lines.push('because listing a crate that owes nothing is harmless and the reverse is not.')
   lines.push('')
   lines.push('Two things are NOT here. Oversolved\'s own crates (solver-core, geom-core,')
-  lines.push('sheet-core, export-2d, sketch-solver, mate-solver, doc-core, doc-wasm) are covered by the')
+  lines.push('sheet-core, export-2d, sketch-solver, mate-solver, doc-core, drawing-core, doc-wasm) are covered by the')
   lines.push('repository\'s LICENSE.md. The Rust standard library is linked into the')
   lines.push('WebAssembly but is not a package in any dependency graph, so cargo cannot')
   lines.push('report it; it is credited in ../toolchain/.')

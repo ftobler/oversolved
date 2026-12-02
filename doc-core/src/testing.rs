@@ -101,14 +101,17 @@ pub fn assert_no_json_nulls(value: &Value) -> Result<(), String> {
     }
 }
 
-fn snapshot_is_valid<D: FuzzDocument>(doc: &D, ctx: &D::Context) {
+fn snapshot_is_valid<D: FuzzDocument>(doc: &D, ctx: &D::Context, seed: u32, step: usize) {
     let json = serde_json::to_value(doc).expect("a document serialises");
     assert_no_json_nulls(&json).expect("no null in a serialised document");
     let restored: D = serde_json::from_value(json).expect("a document round-trips");
-    assert!(restored == *doc, "a document round-trips through JSON");
+    assert!(
+        restored == *doc,
+        "seed {seed} step {step}: a document round-trips through JSON"
+    );
     assert!(
         doc.validate(ctx).is_empty(),
-        "every snapshot re-validates: {:?}",
+        "seed {seed} step {step}: every snapshot re-validates: {:?}",
         doc.validate(ctx)
     );
 }
@@ -126,7 +129,7 @@ pub fn run_document_fuzz<D: FuzzDocument>(seed: u32, steps: usize) {
             70..=84 => fuzz_preview(&mut session, &mut rng, seed, step),
             _ => fuzz_edit(&mut session, &mut rng, seed, step),
         }
-        snapshot_is_valid(session.doc(), session.context());
+        snapshot_is_valid(session.doc(), session.context(), seed, step);
         assert!(
             session.transactions().is_empty(),
             "seed {seed} step {step}: a fuzz branch left a transaction open"

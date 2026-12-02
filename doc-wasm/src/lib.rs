@@ -6,6 +6,8 @@
 //! only on wasm32; the plain helpers below keep native `cargo test` on the same
 //! code the browser calls.
 
+pub mod drawing;
+
 use serde_json::Value;
 
 /// The package version the host can report in a status card.

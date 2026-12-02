@@ -7,12 +7,14 @@ const h = vi.hoisted(() => ({
   init: vi.fn(async (_input?: { module_or_path?: unknown }) => {}),
   version: () => 'doc-version',
   hash: (json: string) => `hash:${json}`,
+  DrawingEngine: class DrawingEngine {},
 }))
 
 vi.mock('/wasm-live/doc_wasm.js', () => ({
   default: h.init,
   doc_wasm_version: h.version,
   doc_hash_json: h.hash,
+  DrawingEngine: h.DrawingEngine,
 }))
 
 import { loadDocWasm, resetDocWasm } from '../docWasm'
@@ -34,6 +36,7 @@ describe('the document package browser loader', () => {
     expect(api).not.toBeNull()
     expect(api!.doc_wasm_version()).toBe('doc-version')
     expect(api!.doc_hash_json('{"a":1}')).toBe('hash:{"a":1}')
+    expect(api!.DrawingEngine).toBe(h.DrawingEngine)
     expect(h.init).toHaveBeenCalledTimes(1)
     expect(h.init).toHaveBeenCalledWith({ module_or_path: '/wasm-live/doc_wasm_bg.wasm' })
   })

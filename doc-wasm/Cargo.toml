@@ -13,7 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 doc-core.workspace = true
+drawing-core.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 
 # wasm-bindgen is only needed for the wasm32 boundary (src/wasm.rs). Keeping it
 # target-scoped means native cargo test never pulls in the JS-glue crate.

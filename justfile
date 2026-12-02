@@ -303,7 +303,7 @@ rust-test:
 rust-lint:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && cargo clippy --workspace --tests -- -D warnings 2>&1 | tee tmp/cargo_clippy.log
-    .venv/bin/python lint.py solver-core geom-core sheet-core export-2d sketch-solver mate-solver doc-core doc-wasm --language rust 2>&1 | tee tmp/lint_rust.log
+    .venv/bin/python lint.py solver-core geom-core sheet-core export-2d sketch-solver mate-solver doc-core drawing-core doc-wasm --language rust 2>&1 | tee tmp/lint_rust.log
 
 # Check Rust formatting without rewriting files; CI runs the same command.
 rust-fmt:
@@ -339,13 +339,14 @@ wasm:
         (cd frontend && node scripts/copyWasm.mjs); \
     } 2>&1 | tee tmp/wasm.log
 
-# Step 2 has only the cfg(test) test kind; the drawing kind points the same
-# recipe at frontend/src/types/generated via TS_RS_EXPORT_DIR.
+# Both document kinds regenerate here: the test kind keeps its fixtures current
+# and the drawing kind writes the TypeScript view, the document JSON Schema and
+# the mutation catalog under frontend/src/. Their drift tests run in cargo test.
 
 # Regenerate the generated document types and JSON Schema.
 doc-types:
     mkdir -p tmp
-    . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core --lib types::tests::generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
+    . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core -p drawing-core --lib generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
 
 # Regenerate the icon set from oversolved/icons.py.
 icons:

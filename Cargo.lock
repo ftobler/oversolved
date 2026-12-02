@@ -50,8 +50,21 @@ name = "doc-wasm"
 version = "0.0.0"
 dependencies = [
  "doc-core",
+ "drawing-core",
+ "serde",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "drawing-core"
+version = "0.0.0"
+dependencies = [
+ "doc-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "ts-rs",
 ]
 
 [[package]]

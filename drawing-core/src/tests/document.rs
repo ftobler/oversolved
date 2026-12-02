@@ -1,0 +1,352 @@
+//! Document-level tests: the default page, JSON stability, no written nulls,
+//! the projection rule and the validator.
+
+use serde_json::{json, Value};
+
+use doc_core::document::Document;
+use doc_core::hash::doc_hash_of;
+
+use super::{assert_doc, default_document, exec_ok, session, session_for};
+use crate::context::DrawingContext;
+use crate::doc::features::{
+    BaseViewDef, DrawingFeature, HlrAlgo, LengthUnit, NoteAttach, NoteDef, Orientation,
+    ProjectedViewDef, ProjectionAngle, Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef,
+    Standard, TangentEdges, TitleBlock, ViewOrientation,
+};
+use crate::doc::refs::Ref;
+use crate::doc::DrawingDoc;
+
+fn check(doc: &DrawingDoc) -> Vec<String> {
+    doc.validate(&DrawingContext::standard())
+        .into_iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect()
+}
+
+fn base_view(id: &str, sheet: &str) -> DrawingFeature {
+    DrawingFeature::BaseView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        base_view: BaseViewDef {
+            sheet: Ref::new(sheet),
+            source: SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: SourceKind::Part,
+            },
+            orientation: ViewOrientation::Named {
+                named: crate::doc::features::NamedView::Front,
+            },
+            scale: None,
+            at: [100.0, 100.0],
+            hidden_lines: None,
+            tangent_edges: None,
+            algo: None,
+            bodies: None,
+        },
+    }
+}
+
+fn projected(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature {
+    DrawingFeature::ProjectedView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        projected_view: ProjectedViewDef {
+            parent: Ref::new(parent),
+            from,
+            offset,
+            hidden_lines: None,
+            tangent_edges: None,
+        },
+    }
+}
+
+fn note(id: &str, attach: NoteAttach, text: &str, height: Option<f64>) -> DrawingFeature {
+    DrawingFeature::Note {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        note: NoteDef {
+            attach,
+            at: [10.0, 10.0],
+            text: text.to_string(),
+            height,
+        },
+    }
+}
+
+fn full_document() -> DrawingDoc {
+    let mut doc = DrawingDoc::new_default(Standard::Ansi);
+    doc.projection = Some(ProjectionAngle::ThirdAngle);
+    doc.length_unit = Some(LengthUnit::Inch);
+    doc.features[0] = DrawingFeature::Sheet {
+        id: "s1".to_string(),
+        label: Some("Sheet 1".to_string()),
+        sheet: SheetDef {
+            size: SheetSize::A4,
+            orientation: Orientation::Portrait,
+            scale: Ratio(1, 2),
+            title_block: TitleBlock {
+                title: "Bracket".to_string(),
+                number: "D-001".to_string(),
+                revision: "B".to_string(),
+                material: "Aluminium".to_string(),
+                drawn_by: "A. Person".to_string(),
+                checked_by: "B. Person".to_string(),
+                date: "2026-12-02".to_string(),
+                company: Some("Acme".to_string()),
+            },
+        },
+    };
+    let mut view = base_view("v1", "s1");
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.scale = Some(Ratio(1, 2));
+        base_view.hidden_lines = Some(false);
+        base_view.tangent_edges = Some(TangentEdges::Visible);
+        base_view.algo = Some(HlrAlgo::Poly);
+        base_view.bodies = Some(vec!["body-1".to_string()]);
+    }
+    let mut child = projected("v2", "v1", Side::Above, 90.0);
+    if let DrawingFeature::ProjectedView { projected_view, .. } = &mut child {
+        projected_view.hidden_lines = Some(true);
+        projected_view.tangent_edges = Some(TangentEdges::Hidden);
+    }
+    doc.features.push(view);
+    doc.features.push(child);
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        "All dimensions in millimetres.",
+        Some(3.5),
+    ));
+    doc
+}
+
+#[test]
+fn a_new_drawing_is_one_a3_sheet() {
+    let session = session();
+    assert_doc(&session, default_document());
+}
+
+#[test]
+fn the_document_round_trips_through_json_byte_for_byte() {
+    for doc in [DrawingDoc::new_default(Standard::Iso), full_document()] {
+        let first = serde_json::to_string(&doc).expect("the document serialises");
+        let second = serde_json::to_string(&doc).expect("the document serialises again");
+        assert_eq!(first, second, "serialisation is stable");
+
+        let value: Value = serde_json::from_str(&first).expect("the document parses");
+        let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+            .expect("the document loads");
+        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+        assert_eq!(
+            serde_json::to_string(&loaded.doc).expect("the loaded document serialises"),
+            first,
+            "open then save keeps the bytes"
+        );
+    }
+}
+
+#[test]
+fn no_serialised_fixture_contains_a_written_null() {
+    for doc in [DrawingDoc::new_default(Standard::Iso), full_document()] {
+        let value = serde_json::to_value(&doc).expect("the document serialises");
+        doc_core::testing::assert_no_json_nulls(&value).expect("no null in a document");
+        assert!(!value.to_string().contains("null"));
+    }
+}
+
+#[test]
+fn changing_the_projection_changes_only_that_field() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    let before = serde_json::to_value(session.doc()).expect("the document serialises");
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "projection", "value": "third_angle"}),
+    );
+    let after = serde_json::to_value(session.doc()).expect("the document serialises");
+    let mut expected = before.clone();
+    expected["projection"] = json!("third_angle");
+    assert_eq!(after, expected, "the stored document diff is the one field");
+    assert_eq!(
+        after["features"][2]["projected_view"]["from"],
+        json!("above"),
+        "the top view stays a top view"
+    );
+}
+
+#[test]
+fn changing_the_standard_changes_only_that_field() {
+    let mut session = session_for(Standard::Iso);
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    let before = serde_json::to_value(session.doc()).expect("the document serialises");
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "standard", "value": "ansi"}),
+    );
+    let after = serde_json::to_value(session.doc()).expect("the document serialises");
+    let mut expected = before;
+    expected["standard"] = json!("ansi");
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn validation_names_a_duplicate_id() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(doc.features[0].clone());
+    assert_eq!(check(&doc), ["duplicate-id"]);
+}
+
+#[test]
+fn validation_names_a_missing_reference() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features = vec![base_view("v1", "missing")];
+    assert_eq!(check(&doc), ["missing-ref"]);
+}
+
+#[test]
+fn validation_names_a_reference_of_the_wrong_kind() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "v1"));
+    assert_eq!(check(&doc), ["wrong-kind-ref"]);
+}
+
+#[test]
+fn validation_names_a_projected_cycle() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(projected("v1", "v2", Side::Above, 10.0));
+    doc.features.push(projected("v2", "v1", Side::Below, 10.0));
+    let codes = check(&doc);
+    assert_eq!(
+        codes
+            .iter()
+            .filter(|code| *code == "projected-cycle")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn validation_names_a_projected_root_that_is_not_a_base_view() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(projected("v1", "s1", Side::Above, 10.0));
+    let codes = check(&doc);
+    assert!(codes.contains(&"projected-root".to_string()), "{codes:?}");
+    assert!(codes.contains(&"wrong-kind-ref".to_string()), "{codes:?}");
+}
+
+#[test]
+fn validation_names_a_bad_ratio() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    if let DrawingFeature::Sheet { sheet, .. } = &mut doc.features[0] {
+        sheet.scale = Ratio(0, 1);
+    }
+    assert_eq!(check(&doc), ["bad-ratio"]);
+}
+
+#[test]
+fn validation_names_a_bad_offset() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(projected("v2", "v1", Side::Above, 0.0));
+    assert_eq!(check(&doc), ["bad-offset"]);
+}
+
+#[test]
+fn validation_names_an_empty_source() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut view = base_view("v1", "s1");
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.source.doc_id.clear();
+    }
+    doc.features.push(view);
+    assert_eq!(check(&doc), ["empty-source"]);
+}
+
+#[test]
+fn validation_names_a_parallel_frame() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut view = base_view("v1", "s1");
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.orientation = ViewOrientation::Dir {
+            dir: [0.0, 0.0, 1.0],
+            up: [0.0, 0.0, 2.0],
+        };
+    }
+    doc.features.push(view);
+    assert_eq!(check(&doc), ["parallel-frame"]);
+}
+
+#[test]
+fn validation_names_an_empty_note_and_a_bad_height() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), "", Some(0.0)));
+    let codes = check(&doc);
+    assert!(codes.contains(&"empty-note-text".to_string()), "{codes:?}");
+    assert!(codes.contains(&"bad-note-height".to_string()), "{codes:?}");
+}
+
+#[test]
+fn validation_names_two_views_on_the_same_side() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(projected("v2", "v1", Side::Above, 10.0));
+    doc.features.push(projected("v3", "v1", Side::Above, 20.0));
+    assert_eq!(check(&doc), ["duplicate-side"]);
+}
+
+#[test]
+fn validation_names_a_format_mismatch() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.oversolved = 2;
+    assert_eq!(check(&doc), ["format"]);
+}
+
+#[test]
+fn an_unknown_feature_field_is_refused_by_name() {
+    let mut value = serde_json::to_value(DrawingDoc::new_default(Standard::Iso))
+        .expect("the document serialises");
+    value["features"][0]["bogus"] = json!(1);
+    let error = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect_err("the unknown field refuses");
+    assert!(error.message.contains("bogus"), "{}", error.message);
+}
+
+#[test]
+fn the_full_document_is_valid() {
+    assert!(check(&full_document()).is_empty());
+}
+
+#[test]
+fn the_default_document_hashes_stably() {
+    let session = session();
+    let first = doc_hash_of(session.doc());
+    let second = doc_hash_of(&DrawingDoc::new_default(Standard::Iso));
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 64);
+}

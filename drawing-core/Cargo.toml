@@ -1,0 +1,20 @@
+[package]
+name = "drawing-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The drawing document: format 1 schema, mutations and reducers, validator, and generated TypeScript types."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+doc-core.workspace = true
+
+# Build-time generators only, like doc-core: neither reaches the wasm binary or
+# the Rust licence notices. The fuzz feature exposes doc-core's seeded harness
+# to this crate's unit tests.
+[dev-dependencies]
+ts-rs.workspace = true
+schemars.workspace = true
+doc-core = { workspace = true, features = ["fuzz"] }

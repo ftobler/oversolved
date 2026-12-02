@@ -1,0 +1,243 @@
+//! Structural validation of a drawing document.
+//!
+//! Load refuses a document with any finding here, naming each problem. A
+//! reducer is held to the same rules: a document the engine accepts must
+//! validate, so an add or set that would leave a dangling reference or an
+//! unusable ratio is refused before it is applied.
+//!
+//! Every message names a feature by label or by kind and ordinal, never by id.
+
+use doc_core::document::Diagnostic;
+
+use crate::context::DrawingContext;
+use crate::doc::features::{DrawingFeature, SheetSize, ViewOrientation};
+use crate::doc::DrawingDoc;
+
+const FORMAT: u32 = 1;
+
+pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    if doc.oversolved != FORMAT {
+        diagnostics.push(Diagnostic::new(
+            "format",
+            "document format number does not match the build",
+        ));
+    }
+
+    let mut seen_ids: Vec<&str> = Vec::new();
+    for feature in &doc.features {
+        let label = doc.label_for(feature.id());
+        if feature.id().is_empty() {
+            diagnostics.push(Diagnostic::new("empty-id", "a feature has no id"));
+        } else if seen_ids.contains(&feature.id()) {
+            diagnostics.push(Diagnostic::new("duplicate-id", "two features share an id"));
+        } else {
+            seen_ids.push(feature.id());
+        }
+
+        match feature {
+            DrawingFeature::Sheet { sheet, .. } => {
+                if !sheet.scale.is_valid() {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-ratio",
+                        format!("{label} has a scale with a zero part"),
+                    ));
+                }
+                match &sheet.size {
+                    SheetSize::Custom { width, height } => {
+                        if !DrawingDoc::custom_size_is_usable(*width, *height) {
+                            diagnostics.push(Diagnostic::new(
+                                "bad-sheet-size",
+                                format!("{label} has a paper size that is not a positive millimetre pair"),
+                            ));
+                        }
+                    }
+                    named => {
+                        if !DrawingDoc::size_is_known(ctx, named) {
+                            diagnostics.push(Diagnostic::new(
+                                "unknown-sheet-size",
+                                format!("{label} has a paper size this build does not know"),
+                            ));
+                        }
+                    }
+                }
+            }
+            DrawingFeature::BaseView { base_view, .. } => {
+                match doc.feature(base_view.sheet.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} references a sheet that is not in the drawing"),
+                    )),
+                    Some(target) if !target.is_sheet() => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} references a feature that is not a sheet"),
+                    )),
+                    Some(_) => {}
+                }
+                if base_view.source.doc_id.is_empty() {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-source",
+                        format!("{label} has no source document"),
+                    ));
+                }
+                match &base_view.orientation {
+                    ViewOrientation::Dir { .. } if !base_view.orientation.frame_is_usable() => {
+                        diagnostics.push(Diagnostic::new(
+                            "parallel-frame",
+                            format!("{label} has a view direction parallel to its up vector"),
+                        ));
+                    }
+                    _ => {}
+                }
+                if base_view.scale.is_some_and(|scale| !scale.is_valid()) {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-ratio",
+                        format!("{label} has a scale with a zero part"),
+                    ));
+                }
+                if !point_is_finite(base_view.at) {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a position that is not finite"),
+                    ));
+                }
+            }
+            DrawingFeature::ProjectedView { projected_view, .. } => {
+                match doc.feature(projected_view.parent.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} references a parent view that is not in the drawing"),
+                    )),
+                    Some(target) if !target.is_view() => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} references a feature that is not a view"),
+                    )),
+                    Some(_) => {}
+                }
+                if !projected_view.offset.is_finite() || projected_view.offset <= 0.0 {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-offset",
+                        format!("{label} has an offset that is not greater than zero"),
+                    ));
+                }
+                match chain_problem(doc, feature.id()) {
+                    ChainProblem::Cycle => diagnostics.push(Diagnostic::new(
+                        "projected-cycle",
+                        format!("{label} sits in a projected-view chain that loops"),
+                    )),
+                    ChainProblem::Root => diagnostics.push(Diagnostic::new(
+                        "projected-root",
+                        format!("{label} is projected from something that is not a base view"),
+                    )),
+                    ChainProblem::Missing | ChainProblem::Base => {}
+                }
+            }
+            DrawingFeature::Note { note, .. } => {
+                let target = doc.feature(note.attach.target().target());
+                let wrong_kind = match (&note.attach, target) {
+                    (_, None) => Some("missing-ref"),
+                    (attachment, Some(feature)) => {
+                        let wanted = attachment.is_sheet();
+                        let is_ok = if wanted {
+                            feature.is_sheet()
+                        } else {
+                            feature.is_view()
+                        };
+                        (!is_ok).then_some("wrong-kind-ref")
+                    }
+                };
+                match wrong_kind {
+                    Some("missing-ref") => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} is attached to something that is not in the drawing"),
+                    )),
+                    Some(_) => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} is attached to a feature of the wrong kind"),
+                    )),
+                    None => {}
+                }
+                if note.text.is_empty() {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-note-text",
+                        format!("{label} has no text"),
+                    ));
+                }
+                if !point_is_finite(note.at) {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a position that is not finite"),
+                    ));
+                }
+                if note
+                    .height
+                    .is_some_and(|height| !height.is_finite() || height <= 0.0)
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-note-height",
+                        format!("{label} has a text height that is not greater than zero"),
+                    ));
+                }
+            }
+        }
+    }
+
+    duplicate_sides(doc, &mut diagnostics);
+    diagnostics
+}
+
+fn point_is_finite(point: [f64; 2]) -> bool {
+    point[0].is_finite() && point[1].is_finite()
+}
+
+enum ChainProblem {
+    Base,
+    Cycle,
+    Root,
+    Missing,
+}
+
+fn chain_problem(doc: &DrawingDoc, id: &str) -> ChainProblem {
+    let mut current = id.to_string();
+    let mut visited: Vec<String> = Vec::new();
+    loop {
+        if visited.iter().any(|seen| seen == &current) {
+            return ChainProblem::Cycle;
+        }
+        visited.push(current.clone());
+        let Some(feature) = doc.feature(&current) else {
+            return ChainProblem::Missing;
+        };
+        match feature {
+            DrawingFeature::BaseView { .. } => return ChainProblem::Base,
+            DrawingFeature::ProjectedView { projected_view, .. } => {
+                current = projected_view.parent.target().to_string();
+            }
+            _ => return ChainProblem::Root,
+        }
+    }
+}
+
+fn duplicate_sides(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {
+    let mut seen: Vec<(String, crate::doc::features::Side)> = Vec::new();
+    for feature in &doc.features {
+        let DrawingFeature::ProjectedView { projected_view, .. } = feature else {
+            continue;
+        };
+        let key = (
+            projected_view.parent.target().to_string(),
+            projected_view.from,
+        );
+        if seen.contains(&key) {
+            diagnostics.push(Diagnostic::new(
+                "duplicate-side",
+                format!(
+                    "{} has two projected views from the same side",
+                    doc.label_for(&key.0)
+                ),
+            ));
+        } else {
+            seen.push(key);
+        }
+    }
+}

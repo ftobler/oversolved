@@ -1,0 +1,303 @@
+//! The drawing mutation vocabulary, one module per family.
+//!
+//! Every change to a drawing is one of these values through the session. A
+//! reducer is pure over `(doc, payload, context)` plus the id source and either
+//! produces the whole change or refuses before touching the document, so a
+//! refused step leaves the document and its hash exactly as they were.
+
+mod family;
+mod notes;
+mod sheet;
+mod views;
+
+use serde::{Deserialize, Serialize};
+
+use doc_core::document::{Applied, Mutation};
+use doc_core::ids::IdSource;
+use doc_core::refusal::Refusal;
+
+use crate::doc::DrawingDoc;
+
+pub use family::{
+    Clear, DrawingField, NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField,
+    ViewField, ViewFieldValue,
+};
+
+use crate::doc::features::{Orientation, Ratio, SheetSize};
+
+/// One replayable drawing change, tagged by `type`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DrawingMutation {
+    /// Set the drawing standard, projection angle or length unit.
+    SetDrawingField { field: DrawingField, value: String },
+    /// Add a sheet with its size, orientation and scale.
+    AddSheet {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        size: SheetSize,
+        orientation: Orientation,
+        scale: Ratio,
+    },
+    /// Set one field of a sheet: its size, orientation or scale.
+    SetSheetField {
+        target: String,
+        field: SheetField,
+        value: SheetFieldValue,
+    },
+    /// Set one title block field, or clear the optional company line.
+    SetTitleBlockField {
+        target: String,
+        field: TitleBlockField,
+        value: Option<String>,
+    },
+    /// Add a base view of a part or assembly to a sheet.
+    AddBaseView {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        sheet: String,
+        source: crate::doc::features::SourceRef,
+        orientation: crate::doc::features::ViewOrientation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        scale: Option<Ratio>,
+        at: [f64; 2],
+    },
+    /// Add a projected view beside or below its parent.
+    AddProjectedView {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        parent: String,
+        from: crate::doc::features::Side,
+        offset: f64,
+    },
+    /// Move a view, keeping a projected view on its derived sheet side.
+    MoveView { target: String, to: [f64; 2] },
+    /// Set one view field: scale, orientation, hidden lines, tangent edges,
+    /// hidden-line algorithm or the body list.
+    SetViewField {
+        target: String,
+        field: ViewField,
+        value: ViewFieldValue,
+    },
+    /// Add a note attached to a sheet or a view.
+    AddNote {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        attach: crate::doc::features::NoteAttach,
+        at: [f64; 2],
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        height: Option<f64>,
+    },
+    /// Set one note field: its text, position or text height.
+    SetNoteField {
+        target: String,
+        field: NoteField,
+        value: NoteFieldValue,
+    },
+    /// Rename a feature with a non-empty label.
+    RenameFeature { target: String, label: String },
+    /// Show or hide a view or a note.
+    SetFeatureVisible { target: String, visible: bool },
+    /// Move a feature within the ordered list of its own kind.
+    MoveFeature { target: String, index: u32 },
+    /// Delete a feature, optionally with the views and notes that depend on it.
+    DeleteFeature { target: String, cascade: bool },
+}
+
+impl Mutation<DrawingDoc> for DrawingMutation {
+    fn label(&self) -> String {
+        match self {
+            Self::SetDrawingField { field, .. } => match field {
+                DrawingField::Standard => "set drawing standard".to_string(),
+                DrawingField::Projection => "set projection angle".to_string(),
+                DrawingField::LengthUnit => "set length unit".to_string(),
+            },
+            Self::AddSheet { .. } => "add sheet".to_string(),
+            Self::SetSheetField { field, .. } => match field {
+                SheetField::Size => "set sheet size".to_string(),
+                SheetField::Orientation => "set sheet orientation".to_string(),
+                SheetField::Scale => "set sheet scale".to_string(),
+            },
+            Self::SetTitleBlockField { field, .. } => {
+                format!("set title block {}", family::title_block_field_name(*field))
+            }
+            Self::AddBaseView { .. } => "add base view".to_string(),
+            Self::AddProjectedView { .. } => "add projected view".to_string(),
+            Self::MoveView { .. } => "move view".to_string(),
+            Self::SetViewField { field, .. } => match field {
+                ViewField::Scale => "set view scale".to_string(),
+                ViewField::Orientation => "set view orientation".to_string(),
+                ViewField::HiddenLines => "set hidden lines".to_string(),
+                ViewField::TangentEdges => "set tangent edges".to_string(),
+                ViewField::Algo => "set hidden-line algorithm".to_string(),
+                ViewField::Bodies => "set shown bodies".to_string(),
+            },
+            Self::AddNote { .. } => "add note".to_string(),
+            Self::SetNoteField { field, .. } => match field {
+                NoteField::Text => "set note text".to_string(),
+                NoteField::At => "move note".to_string(),
+                NoteField::Height => "set note height".to_string(),
+            },
+            Self::RenameFeature { .. } => "rename feature".to_string(),
+            Self::SetFeatureVisible { visible, .. } => {
+                if *visible {
+                    "show feature".to_string()
+                } else {
+                    "hide feature".to_string()
+                }
+            }
+            Self::MoveFeature { .. } => "move feature".to_string(),
+            Self::DeleteFeature { .. } => "delete feature".to_string(),
+        }
+    }
+
+    fn idempotent(&self) -> bool {
+        // Exhaustive on purpose: a new mutation kind must state its
+        // classification rather than inherit one. An equal result of an
+        // idempotent step records no history entry.
+        match self {
+            Self::SetDrawingField { .. }
+            | Self::SetSheetField { .. }
+            | Self::SetTitleBlockField { .. }
+            | Self::MoveView { .. }
+            | Self::SetViewField { .. }
+            | Self::SetNoteField { .. }
+            | Self::RenameFeature { .. }
+            | Self::SetFeatureVisible { .. }
+            | Self::MoveFeature { .. } => true,
+            Self::AddSheet { .. }
+            | Self::AddBaseView { .. }
+            | Self::AddProjectedView { .. }
+            | Self::AddNote { .. }
+            | Self::DeleteFeature { .. } => false,
+        }
+    }
+
+    fn apply(
+        &self,
+        doc: &mut DrawingDoc,
+        _ctx: &crate::context::DrawingContext,
+        ids: &mut IdSource,
+    ) -> Result<Applied, Refusal> {
+        match self {
+            Self::SetDrawingField { field, value } => family::set_drawing_field(doc, *field, value),
+            Self::AddSheet {
+                id,
+                size,
+                orientation,
+                scale,
+            } => sheet::add_sheet(doc, ids, id.as_deref(), size.clone(), *orientation, *scale),
+            Self::SetSheetField {
+                target,
+                field,
+                value,
+            } => sheet::set_sheet_field(doc, target, *field, value),
+            Self::SetTitleBlockField {
+                target,
+                field,
+                value,
+            } => sheet::set_title_block_field(doc, target, *field, value.as_deref()),
+            Self::AddBaseView {
+                id,
+                sheet,
+                source,
+                orientation,
+                scale,
+                at,
+            } => views::add_base_view(
+                doc,
+                ids,
+                id.as_deref(),
+                sheet,
+                source.clone(),
+                orientation.clone(),
+                *scale,
+                *at,
+            ),
+            Self::AddProjectedView {
+                id,
+                parent,
+                from,
+                offset,
+            } => views::add_projected_view(doc, ids, id.as_deref(), parent, *from, *offset),
+            Self::MoveView { target, to } => views::move_view(doc, target, *to),
+            Self::SetViewField {
+                target,
+                field,
+                value,
+            } => views::set_view_field(doc, target, *field, value),
+            Self::AddNote {
+                id,
+                attach,
+                at,
+                text,
+                height,
+            } => notes::add_note(doc, ids, id.as_deref(), attach.clone(), *at, text, *height),
+            Self::SetNoteField {
+                target,
+                field,
+                value,
+            } => notes::set_note_field(doc, target, *field, value),
+            Self::RenameFeature { target, label } => family::rename_feature(doc, target, label),
+            Self::SetFeatureVisible { target, visible } => {
+                family::set_feature_visible(doc, target, *visible)
+            }
+            Self::MoveFeature { target, index } => family::move_feature(doc, target, *index),
+            Self::DeleteFeature { target, cascade } => {
+                family::delete_feature(doc, target, *cascade)
+            }
+        }
+    }
+}
+
+/// Use an explicit id verbatim or mint a fresh one. An explicit id is how a
+/// script or a replay names what it creates, so it is refused when taken.
+pub(crate) fn pick_id(
+    doc: &DrawingDoc,
+    ids: &mut IdSource,
+    given: Option<&str>,
+) -> Result<String, Refusal> {
+    if let Some(id) = given {
+        if id.is_empty() {
+            return Err(Refusal::refused("a feature needs an id"));
+        }
+        if doc.has_id(id) {
+            return Err(Refusal::refused("a feature with that id already exists"));
+        }
+        return Ok(id.to_string());
+    }
+    loop {
+        let id = ids.mint(12);
+        if !doc.has_id(&id) {
+            return Ok(id);
+        }
+    }
+}
+
+pub(crate) fn ratio_must_be_valid(scale: Ratio) -> Result<(), Refusal> {
+    if scale.is_valid() {
+        Ok(())
+    } else {
+        Err(Refusal::refused(
+            "the scale must be a ratio of whole numbers at least one",
+        ))
+    }
+}
+
+pub(crate) fn finite_point(point: [f64; 2], what: &str) -> Result<(), Refusal> {
+    if point[0].is_finite() && point[1].is_finite() {
+        Ok(())
+    } else {
+        Err(Refusal::refused(format!(
+            "the {what} must be a finite point"
+        )))
+    }
+}
