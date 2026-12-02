@@ -18,6 +18,9 @@ pub(crate) fn add_note(
     text: &str,
     height: Option<f64>,
 ) -> Result<Applied, Refusal> {
+    // The payload boundary already normalises; direct construction is held to
+    // the same stored spelling here.
+    let attach = attach.normalized();
     let target = doc.feature(attach.target().target());
     let kind_ok = match (&attach, target) {
         (_, None) => false,

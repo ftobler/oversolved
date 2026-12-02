@@ -192,6 +192,18 @@ pub(crate) fn set_view_field(
     if !feature.is_view() {
         return Err(Refusal::refused("that target is not a view"));
     }
+    // The kind check comes before the value: a projected view asked for a
+    // base-only field is refused for the inheritance rule whatever value it
+    // carried.
+    let base_only = matches!(
+        field,
+        ViewField::Scale | ViewField::Orientation | ViewField::Algo | ViewField::Bodies
+    );
+    if base_only && !base {
+        return Err(Refusal::refused(
+            "a projected view inherits that field from its parent",
+        ));
+    }
     let mut propagated = false;
     let update = match field {
         ViewField::Scale => match value {
@@ -239,15 +251,6 @@ pub(crate) fn set_view_field(
             _ => return Err(value_does_not_fit()),
         },
     };
-    let base_only = matches!(
-        field,
-        ViewField::Scale | ViewField::Orientation | ViewField::Algo | ViewField::Bodies
-    );
-    if base_only && !base {
-        return Err(Refusal::refused(
-            "a projected view inherits that field from its parent",
-        ));
-    }
     let Some(feature) = doc.feature_mut(&id) else {
         return Err(Refusal::refused("that view is not in the drawing"));
     };

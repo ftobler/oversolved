@@ -147,10 +147,12 @@ mod tests {
                             == Some(kind)
                     })
                     .unwrap_or_else(|| panic!("no schema row for mutation {kind}"));
+                // The variant's own doc comment is the one description, so a
+                // catalog row cannot drift from the Rust source.
                 let description = variant
                     .get("description")
                     .and_then(Value::as_str)
-                    .unwrap_or_else(|| description_for(kind));
+                    .unwrap_or_else(|| panic!("mutation {kind} has no doc comment"));
                 json!({
                     "type": kind,
                     "description": description,
@@ -168,26 +170,6 @@ mod tests {
             "mutations": rows,
         });
         serde_json::to_string_pretty(&catalog).expect("the catalog serialises") + "\n"
-    }
-
-    fn description_for(kind: &str) -> &'static str {
-        match kind {
-            "set_drawing_field" => "Set the drawing standard, projection angle or length unit.",
-            "add_sheet" => "Add a sheet with its size, orientation and scale.",
-            "set_sheet_field" => "Set one field of a sheet: its size, orientation or scale.",
-            "set_title_block_field" => "Set one title block field, or clear the optional company line.",
-            "add_base_view" => "Add a base view of a part or assembly to a sheet.",
-            "add_projected_view" => "Add a projected view beside or below its parent.",
-            "move_view" => "Move a view, keeping a projected view on its derived sheet side.",
-            "set_view_field" => "Set one view field: scale, orientation, hidden lines, tangent edges, algorithm or bodies.",
-            "add_note" => "Add a note attached to a sheet or a view.",
-            "set_note_field" => "Set one note field: its text, position or text height.",
-            "rename_feature" => "Rename a feature with a non-empty label.",
-            "set_feature_visible" => "Show or hide a view or a note.",
-            "move_feature" => "Move a feature within the ordered list of its own kind.",
-            "delete_feature" => "Delete a feature, optionally with the views and notes that depend on it.",
-            _ => "A drawing mutation.",
-        }
     }
 
     /// The executable catalog. The examples run in order on one default

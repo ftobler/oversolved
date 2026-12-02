@@ -119,24 +119,28 @@ impl DrawingEngine {
     }
 
     pub fn execute(&mut self, mutation_json: &str) -> String {
-        let mutation: DrawingMutation = match serde_json::from_str(mutation_json) {
+        let mutation = match parse_mutation(mutation_json) {
             Ok(mutation) => mutation,
-            Err(error) => {
-                return failure(
-                    RefusalCode::UnknownMutation,
-                    format!("the mutation cannot be read: {error}"),
-                );
-            }
+            Err(result) => return result,
         };
-        // A preview owns the document while it is open: its applies are the
-        // gesture, and commit banks them as one entry. Every other case is an
-        // ordinary recorded apply.
-        let result = if self.preview_open() {
-            self.session.apply_preview(&mutation)
-        } else {
-            self.session.execute(&mutation)
+        // An ordinary execute is the escape hatch: `Session::execute` commits
+        // an open preview first, exactly as `DocSession` does. A gesture uses
+        // `preview` instead.
+        match self.session.execute(&mutation) {
+            Ok(applied) => applied_json(&applied.created, &applied.touched),
+            Err(refusal) => refusal_json(&refusal),
+        }
+    }
+
+    /// One apply inside the open preview gesture. It records nothing; the
+    /// preview's commit banks the whole gesture as one entry, and cancel
+    /// rewinds it.
+    pub fn preview(&mut self, mutation_json: &str) -> String {
+        let mutation = match parse_mutation(mutation_json) {
+            Ok(mutation) => mutation,
+            Err(result) => return result,
         };
-        match result {
+        match self.session.apply_preview(&mutation) {
             Ok(applied) => applied_json(&applied.created, &applied.touched),
             Err(refusal) => refusal_json(&refusal),
         }
@@ -198,13 +202,6 @@ impl DrawingEngine {
         id.map_err(|refusal| refusal_json(&refusal))
     }
 
-    fn preview_open(&self) -> bool {
-        self.session
-            .transactions()
-            .iter()
-            .any(|transaction| transaction.kind == TransactionKind::Preview)
-    }
-
     pub fn commit(&mut self, id: &str, label: Option<&str>) -> String {
         match self.session.commit(id, label) {
             Ok(()) => ack_json(),
@@ -262,6 +259,16 @@ pub fn seed_from_bytes(bytes: &[u8]) -> u32 {
     seed
 }
 
+/// Parse one mutation, or return the failure JSON the caller sends back.
+fn parse_mutation(mutation_json: &str) -> Result<DrawingMutation, String> {
+    serde_json::from_str(mutation_json).map_err(|error| {
+        failure(
+            RefusalCode::UnknownMutation,
+            format!("the mutation cannot be read: {error}"),
+        )
+    })
+}
+
 fn load_report(stage: &str, code: &str, message: String, diagnostics: &[Diagnostic]) -> String {
     serde_json::to_string(&LoadReport {
         ok: false,
@@ -309,6 +316,11 @@ mod tests {
 
     fn execute(engine: &mut DrawingEngine, mutation: Value) -> Value {
         let text = engine.execute(&mutation.to_string());
+        serde_json::from_str(&text).expect("the result is JSON")
+    }
+
+    fn preview(engine: &mut DrawingEngine, mutation: Value) -> Value {
+        let text = engine.preview(&mutation.to_string());
         serde_json::from_str(&text).expect("the result is JSON")
     }
 
@@ -439,7 +451,7 @@ mod tests {
     fn a_preview_commit_lands_one_entry() {
         let mut engine = engine();
         let id = engine.begin("preview").expect("the preview opens");
-        let result = execute(&mut engine, add_base_view());
+        let result = preview(&mut engine, add_base_view());
         assert_eq!(result["ok"], true);
         let text = engine.commit(&id, Some("place view"));
         let ack: Value = serde_json::from_str(&text).expect("the ack is JSON");
@@ -450,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_preview_rewinds() {
+    fn a_cancelled_edit_rewinds() {
         let mut engine = engine();
         let before = engine.doc_hash();
         let id = engine.begin("edit").expect("the edit session opens");
@@ -460,6 +472,42 @@ mod tests {
         let ack: Value = serde_json::from_str(&text).expect("the ack is JSON");
         assert_eq!(ack["ok"], true);
         assert_eq!(engine.doc_hash(), before);
+    }
+
+    #[test]
+    fn execute_escapes_an_open_preview() {
+        let mut engine = engine();
+        let id = engine.begin("preview").expect("the preview opens");
+        let result = execute(&mut engine, add_base_view());
+        assert_eq!(result["ok"], true);
+        let history: Value =
+            serde_json::from_str(&engine.history_json()).expect("the history is JSON");
+        assert_eq!(
+            history["undo"],
+            serde_json::json!(["add base view"]),
+            "the execute committed the preview and recorded its own entry"
+        );
+        let cancel: Value =
+            serde_json::from_str(&engine.cancel(&id)).expect("the cancel result is JSON");
+        assert_eq!(
+            cancel["ok"], false,
+            "the preview was committed, not left open"
+        );
+    }
+
+    #[test]
+    fn execute_group_escapes_an_open_preview() {
+        let mut engine = engine();
+        let id = engine.begin("preview").expect("the preview opens");
+        let text = engine.execute_group(&serde_json::json!([add_base_view()]).to_string());
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], true);
+        let history: Value =
+            serde_json::from_str(&engine.history_json()).expect("the history is JSON");
+        assert_eq!(history["undo"], serde_json::json!(["add base view"]));
+        let cancel: Value =
+            serde_json::from_str(&engine.cancel(&id)).expect("the cancel result is JSON");
+        assert_eq!(cancel["ok"], false);
     }
 
     #[test]

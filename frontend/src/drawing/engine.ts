@@ -32,6 +32,13 @@ export interface DrawingFailure {
 
 export type DrawingResult = DrawingApplied | DrawingFailure
 
+/** A started transaction is an ordinary success with the id it opened. */
+export interface DrawingTransactionStarted extends DrawingApplied {
+  id: string
+}
+
+export type DrawingBeginResult = DrawingTransactionStarted | DrawingFailure
+
 export interface DrawingOpenResult {
   ok: true
   handle: DrawingHandle
@@ -47,7 +54,7 @@ export interface DrawingHistory {
 }
 
 /** The journal entry one executed mutation leaves: what ran and where the id
- *  source stood afterwards, so a replay seeks to the same position. */
+ *  source stood before it, so a replay seeks there before applying. */
 export interface DrawingJournalChange {
   mutation: unknown
   id_cursor: number
@@ -60,6 +67,10 @@ export interface DrawingOpenOptions {
    *  generation seed drawn from crypto. */
   seed?: number
   journal?: DrawingJournalSink
+  /** A rewind (undo, redo or cancel) leaves a held journal suffix unreplayable,
+   *  exactly as the part journal restarts its generation. Called only when the
+   *  rewind actually moved or closed something. */
+  onReset?: () => void
 }
 
 export interface DrawingSnapshot {
@@ -75,12 +86,15 @@ export interface DrawingHandle {
   hash(): string
   history(): DrawingHistory
   execute(mutation: unknown): DrawingResult
+  /** One apply inside the open preview gesture. It records no history entry
+   *  and no journal entry; commit banks the gesture, cancel drops it. */
+  preview(mutation: unknown): DrawingResult
   executeGroup(mutations: unknown[]): DrawingResult
   undo(): boolean
   redo(): boolean
   canUndo(): boolean
   canRedo(): boolean
-  begin(kind: DrawingTransactionKind): string
+  begin(kind: DrawingTransactionKind): DrawingBeginResult
   commit(id: string, label?: string): DrawingResult
   cancel(id: string): DrawingResult
   reseed(seed: number): void
@@ -133,7 +147,7 @@ export function newDrawing(
   if (!installed) return noDocument()
   try {
     const engine = installed.DrawingEngine.new_default(standard, seedBytes(options.seed ?? 0))
-    return { ok: true, handle: wrap(engine, options.journal) }
+    return { ok: true, handle: wrap(engine, options.journal, options.onReset) }
   } catch (error) {
     return failureFromThrown(error)
   }
@@ -143,7 +157,7 @@ function openJson(json: string, options: DrawingOpenOptions): DrawingOpenResult 
   if (!installed) return noDocument()
   try {
     const engine = installed.DrawingEngine.open(json, seedBytes(options.seed ?? 0))
-    return { ok: true, handle: wrap(engine, options.journal) }
+    return { ok: true, handle: wrap(engine, options.journal, options.onReset) }
   } catch (error) {
     return failureFromThrown(error)
   }
@@ -157,7 +171,11 @@ function noDocument(): DrawingOpenFailure {
   }
 }
 
-function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingHandle {
+function wrap(
+  engine: DrawingWasmEngine,
+  journal?: DrawingJournalSink,
+  onReset?: () => void,
+): DrawingHandle {
   let cached: DrawingSnapshot | null = null
   const listeners = new Set<() => void>()
 
@@ -166,6 +184,8 @@ function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingH
   const doc = (): DrawingDoc => {
     const current = version()
     if (!cached || cached.version !== current) {
+      // TODO: freeze the parsed snapshot if a consumer ever starts mutating it;
+      // it is one shared object until the version moves.
       cached = { version: current, doc: JSON.parse(engine.doc_json()) as DrawingDoc }
     }
     return cached.doc
@@ -181,26 +201,39 @@ function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingH
     for (const listener of listeners) listener()
   }
 
-  const record = (mutation: unknown) => {
-    journal?.({ mutation, id_cursor: engine.id_cursor() })
+  const record = (mutation: unknown, cursor: number) => {
+    journal?.({ mutation, id_cursor: cursor })
   }
 
   const execute = (mutation: unknown): DrawingResult => {
     const before = version()
+    // The consumer seeks to this position before replaying, so it is the
+    // source position the apply starts from, never the one it ends at.
+    const cursor = engine.id_cursor()
     const text = runEngine(() => engine.execute(JSON.stringify(mutation)))
     if (typeof text !== 'string') return text
     const result = parseResult(text)
-    if (result.ok) record(mutation)
+    if (result.ok) record(mutation, cursor)
+    notify(before)
+    return result
+  }
+
+  const preview = (mutation: unknown): DrawingResult => {
+    const before = version()
+    const text = runEngine(() => engine.preview(JSON.stringify(mutation)))
+    if (typeof text !== 'string') return text
+    const result = parseResult(text)
     notify(before)
     return result
   }
 
   const executeGroup = (mutations: unknown[]): DrawingResult => {
     const before = version()
+    const cursor = engine.id_cursor()
     const text = runEngine(() => engine.execute_group(JSON.stringify(mutations)))
     if (typeof text !== 'string') return text
     const result = parseResult(text)
-    if (result.ok) record(mutations)
+    if (result.ok) record(mutations, cursor)
     notify(before)
     return result
   }
@@ -208,7 +241,10 @@ function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingH
   const move = (undo: boolean): boolean => {
     const before = version()
     const moved = undo ? engine.undo() : engine.redo()
-    if (moved) notify(before)
+    if (moved) {
+      notify(before)
+      onReset?.()
+    }
     return moved
   }
 
@@ -229,6 +265,7 @@ function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingH
     hash: () => engine.doc_hash(),
     history: () => JSON.parse(engine.history_json()) as DrawingHistory,
     execute,
+    preview,
     executeGroup,
     undo: () => move(true),
     redo: () => move(false),
@@ -236,13 +273,17 @@ function wrap(engine: DrawingWasmEngine, journal?: DrawingJournalSink): DrawingH
     canRedo: () => engine.can_redo(),
     begin: kind => {
       try {
-        return engine.begin(kind)
+        return { ok: true, id: engine.begin(kind), created: [], touched: [] }
       } catch (error) {
-        throw new Error(failureFromThrown(error).message)
+        return failureFromThrown(error)
       }
     },
     commit: (id, label) => finish(() => engine.commit(id, label)),
-    cancel: id => finish(() => engine.cancel(id)),
+    cancel: id => {
+      const result = finish(() => engine.cancel(id))
+      if (result.ok) onReset?.()
+      return result
+    },
     reseed: seed => engine.reseed(seed >>> 0),
     idCursor: () => engine.id_cursor(),
     subscribe: listener => {

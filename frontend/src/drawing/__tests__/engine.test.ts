@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
-import type { DrawingJournalChange } from '../engine'
+import type { DrawingHandle, DrawingJournalChange, DrawingTransactionKind } from '../engine'
 import { installDrawingWasm, newDrawing, openDrawing } from '../engine'
 import { saveDrawingYaml } from '../persist'
 
@@ -30,6 +30,12 @@ describeWasm('drawing engine boundary', () => {
     const result = newDrawing('iso')
     if (!result.ok) throw new Error(result.message)
     return result.handle
+  }
+
+  const begin = (handle: DrawingHandle, kind: DrawingTransactionKind) => {
+    const started = handle.begin(kind)
+    if (!started.ok) throw new Error(started.message)
+    return started.id
   }
 
   it('opens a default drawing with one sheet', () => {
@@ -86,22 +92,41 @@ describeWasm('drawing engine boundary', () => {
 
   it('commits a preview as one entry and cancels the next', () => {
     const handle = openDefault()
-    const id = handle.begin('preview')
-    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    const id = begin(handle, 'preview')
+    expect(handle.preview(ADD_VIEW).ok).toBe(true)
     expect(handle.commit(id, 'place view').ok).toBe(true)
     expect(handle.history().undo).toEqual(['place view'])
 
     const before = handle.hash()
-    const cancelled = handle.begin('preview')
-    handle.execute({ type: 'move_view', target: '@v1', to: [200, 200] })
+    const cancelled = begin(handle, 'preview')
+    handle.preview({ type: 'move_view', target: '@v1', to: [200, 200] })
     expect(handle.cancel(cancelled).ok).toBe(true)
     expect(handle.hash()).toBe(before)
     handle.dispose()
   })
 
+  it('lets execute escape an open preview', () => {
+    const handle = openDefault()
+    const id = begin(handle, 'preview')
+    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    // The execute committed the empty preview and recorded its own entry.
+    expect(handle.history().undo).toEqual(['add base view'])
+    expect(handle.cancel(id).ok).toBe(false)
+    handle.dispose()
+  })
+
+  it('reports a refused transaction start instead of throwing', () => {
+    const handle = openDefault()
+    begin(handle, 'preview')
+    const second = handle.begin('preview')
+    expect(second.ok).toBe(false)
+    if (!second.ok) expect(second.code).toBe('preview-already-open')
+    handle.dispose()
+  })
+
   it('folds edit-card fields into one history entry', () => {
     const handle = openDefault()
-    const id = handle.begin('edit')
+    const id = begin(handle, 'edit')
     handle.execute({ type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket' })
     handle.execute({ type: 'set_title_block_field', target: '@s1', field: 'number', value: 'D-1' })
     expect(handle.commit(id).ok).toBe(true)
@@ -159,7 +184,8 @@ describeWasm('drawing engine boundary', () => {
     if (!result.ok) throw new Error(result.message)
     result.handle.execute({ type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] })
     expect(changes).toHaveLength(1)
-    expect(changes[0].id_cursor).toBe(12)
+    // The cursor is the position before the apply, which a replay seeks to.
+    expect(changes[0].id_cursor).toBe(0)
     expect(changes[0].mutation).toMatchObject({ type: 'add_sheet' })
     result.handle.dispose()
   })
@@ -173,6 +199,28 @@ describeWasm('drawing engine boundary', () => {
     expect(reopened.handle.hash()).toBe(handle.hash())
     expect(saveDrawingYaml(reopened.handle)).toBe(yaml)
     reopened.handle.dispose()
+    handle.dispose()
+  })
+
+  it('resets the journal on undo, redo and cancel', () => {
+    let resets = 0
+    const result = newDrawing('iso', { onReset: () => resets++ })
+    if (!result.ok) throw new Error(result.message)
+    const handle = result.handle
+    handle.execute(ADD_VIEW)
+    expect(handle.undo()).toBe(true)
+    expect(resets).toBe(1)
+    expect(handle.redo()).toBe(true)
+    expect(resets).toBe(2)
+    const id = begin(handle, 'preview')
+    handle.preview({ type: 'move_view', target: '@v1', to: [200, 200] })
+    expect(handle.cancel(id).ok).toBe(true)
+    expect(resets).toBe(3)
+    expect(handle.undo()).toBe(true)
+    expect(resets).toBe(4)
+    // A dead undo does not reset: nothing moved.
+    expect(handle.undo()).toBe(false)
+    expect(resets).toBe(4)
     handle.dispose()
   })
 

@@ -71,3 +71,12 @@ impl Default for DrawingContext {
         Self::standard()
     }
 }
+
+#[cfg(test)]
+impl DrawingContext {
+    /// A deliberately restricted table, so the validator's unknown-size branch
+    /// has a reachable case instead of being dead code.
+    pub(crate) fn with_sizes(sizes: Vec<(SheetSize, [f64; 2])>) -> Self {
+        Self { sizes }
+    }
+}

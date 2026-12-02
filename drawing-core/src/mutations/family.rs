@@ -270,22 +270,24 @@ pub fn delete_feature(
 ) -> Result<Applied, Refusal> {
     let id = existing_id(doc, target)?;
     let label = doc.label_for(&id);
-    let dependents = dependents_of(doc, &id);
-    if !cascade && !dependents.is_empty() {
+    // The full removal set, notes included, is built first: a cascade check
+    // that only looked at view dependents used to delete a note attached to a
+    // childless sheet without a word.
+    let mut removal = vec![id.clone()];
+    removal.extend(dependents_of(doc, &id));
+    let notes = doc.notes_attached_to(&removal);
+    removal.extend(notes);
+    if !cascade && removal.len() > 1 {
         return Err(Refusal::refused(format!(
             "{label} has {}",
-            count_phrase(doc, &id, &dependents)
+            count_phrase(doc, &id, &removal)
         )));
     }
-    let mut removed = vec![id.clone()];
-    removed.extend(dependents);
-    let notes = doc.notes_attached_to(&removed);
-    removed.extend(notes);
     doc.features
-        .retain(|feature| !removed.iter().any(|gone| gone == feature.id()));
+        .retain(|feature| !removal.iter().any(|gone| gone == feature.id()));
     Ok(Applied {
         created: Vec::new(),
-        touched: removed,
+        touched: removal,
     })
 }
 
@@ -320,21 +322,23 @@ fn dependents_of(doc: &DrawingDoc, id: &str) -> Vec<String> {
     dependents
 }
 
-fn count_phrase(doc: &DrawingDoc, target: &str, dependents: &[String]) -> String {
+/// Count the removal set by kind, excluding the target itself. The set already
+/// holds the notes attached to it.
+fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut base_views = 0;
     let mut projected_views = 0;
-    for id in dependents {
+    let mut notes = 0;
+    for id in removal {
+        if id == target {
+            continue;
+        }
         match doc.feature(id) {
             Some(DrawingFeature::BaseView { .. }) => base_views += 1,
             Some(DrawingFeature::ProjectedView { .. }) => projected_views += 1,
+            Some(DrawingFeature::Note { .. }) => notes += 1,
             _ => {}
         }
     }
-    // Notes attached to the target or to a dependent view are not in
-    // `dependents`; the refusal must name them, because cascade takes them too.
-    let mut with_target = vec![target.to_string()];
-    with_target.extend(dependents.iter().cloned());
-    let notes = doc.notes_attached_to(&with_target).len();
 
     let mut parts = Vec::new();
     if base_views > 0 {

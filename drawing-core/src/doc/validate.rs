@@ -7,17 +7,16 @@
 //!
 //! Every message names a feature by label or by kind and ordinal, never by id.
 
-use doc_core::document::Diagnostic;
+use doc_core::document::{Diagnostic, Document};
 
 use crate::context::DrawingContext;
 use crate::doc::features::{DrawingFeature, SheetSize, ViewOrientation};
+use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
-
-const FORMAT: u32 = 1;
 
 pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    if doc.oversolved != FORMAT {
+    if doc.oversolved != DrawingDoc::FORMAT {
         diagnostics.push(Diagnostic::new(
             "format",
             "document format number does not match the build",
@@ -29,7 +28,14 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
         let label = doc.label_for(feature.id());
         if feature.id().is_empty() {
             diagnostics.push(Diagnostic::new("empty-id", "a feature has no id"));
-        } else if seen_ids.contains(&feature.id()) {
+        }
+        if feature.id().starts_with('@') {
+            diagnostics.push(Diagnostic::new(
+                "invalid-id",
+                format!("{} has an id that starts with @", feature.kind_label()),
+            ));
+        }
+        if seen_ids.contains(&feature.id()) {
             diagnostics.push(Diagnostic::new("duplicate-id", "two features share an id"));
         } else {
             seen_ids.push(feature.id());
@@ -63,6 +69,9 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                 }
             }
             DrawingFeature::BaseView { base_view, .. } => {
+                if let Some(finding) = bare_ref(&label, &base_view.sheet) {
+                    diagnostics.push(finding);
+                }
                 match doc.feature(base_view.sheet.target()) {
                     None => diagnostics.push(Diagnostic::new(
                         "missing-ref",
@@ -103,6 +112,9 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                 }
             }
             DrawingFeature::ProjectedView { projected_view, .. } => {
+                if let Some(finding) = bare_ref(&label, &projected_view.parent) {
+                    diagnostics.push(finding);
+                }
                 match doc.feature(projected_view.parent.target()) {
                     None => diagnostics.push(Diagnostic::new(
                         "missing-ref",
@@ -133,6 +145,9 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                 }
             }
             DrawingFeature::Note { note, .. } => {
+                if let Some(finding) = bare_ref(&label, note.attach.target()) {
+                    diagnostics.push(finding);
+                }
                 let target = doc.feature(note.attach.target().target());
                 let wrong_kind = match (&note.attach, target) {
                     (_, None) => Some("missing-ref"),
@@ -188,6 +203,15 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
 
 fn point_is_finite(point: [f64; 2]) -> bool {
     point[0].is_finite() && point[1].is_finite()
+}
+
+fn bare_ref(label: &str, reference: &Ref) -> Option<Diagnostic> {
+    (!reference.is_canonical()).then(|| {
+        Diagnostic::new(
+            "bare-ref",
+            format!("{label} has a reference that does not start with @"),
+        )
+    })
 }
 
 enum ChainProblem {

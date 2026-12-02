@@ -14,6 +14,7 @@ import { DEFAULT_WASM_BASE, loadWasmPackage } from './solverWasm'
 /** One live drawing document, owned by Rust. */
 export interface DrawingWasmEngine {
   execute(mutationJson: string): string
+  preview(mutationJson: string): string
   execute_group(mutationsJson: string): string
   undo(): boolean
   redo(): boolean

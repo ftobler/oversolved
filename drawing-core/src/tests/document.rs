@@ -17,7 +17,11 @@ use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
 fn check(doc: &DrawingDoc) -> Vec<String> {
-    doc.validate(&DrawingContext::standard())
+    check_with(doc, &DrawingContext::standard())
+}
+
+fn check_with(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<String> {
+    doc.validate(ctx)
         .into_iter()
         .map(|diagnostic| diagnostic.code)
         .collect()
@@ -212,6 +216,123 @@ fn changing_the_standard_changes_only_that_field() {
     let mut expected = before;
     expected["standard"] = json!("ansi");
     assert_eq!(after, expected);
+}
+
+#[test]
+fn validation_names_an_empty_id() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    if let DrawingFeature::Sheet { id, .. } = &mut doc.features[0] {
+        id.clear();
+    }
+    assert_eq!(check(&doc), ["empty-id"]);
+}
+
+#[test]
+fn validation_names_an_id_that_starts_with_at() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    if let DrawingFeature::Sheet { id, .. } = &mut doc.features[0] {
+        *id = "@bad".to_string();
+    }
+    assert_eq!(check(&doc), ["invalid-id"]);
+}
+
+#[test]
+fn validation_names_a_bare_stored_reference() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut view = base_view("v1", "s1");
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.sheet = Ref::bare("s1");
+    }
+    doc.features.push(view);
+    let mut child = projected("v2", "v1", Side::Above, 10.0);
+    if let DrawingFeature::ProjectedView { projected_view, .. } = &mut child {
+        projected_view.parent = Ref::bare("v1");
+    }
+    doc.features.push(child);
+    doc.features.push(note(
+        "n1",
+        NoteAttach::View(Ref::bare("v1")),
+        "A note",
+        None,
+    ));
+    let codes = check(&doc);
+    assert_eq!(
+        codes.iter().filter(|code| *code == "bare-ref").count(),
+        3,
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn validation_names_an_unknown_sheet_size_against_a_restricted_table() {
+    let doc = DrawingDoc::new_default(Standard::Iso);
+    let restricted = DrawingContext::with_sizes(vec![
+        (SheetSize::A4, [210.0, 297.0]),
+        (SheetSize::AnsiA, [215.9, 279.4]),
+    ]);
+    // The default doc's A3 sheet is not in this table, so the branch fires.
+    assert_eq!(check_with(&doc, &restricted), ["unknown-sheet-size"]);
+}
+
+#[test]
+fn validation_names_a_non_finite_base_view_position() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut view = base_view("v1", "s1");
+    if let DrawingFeature::BaseView { base_view, .. } = &mut view {
+        base_view.at = [f64::NAN, 0.0];
+    }
+    doc.features.push(view);
+    assert_eq!(check(&doc), ["not-finite"]);
+}
+
+#[test]
+fn validation_names_a_non_finite_note_position() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(note(
+        "n1",
+        NoteAttach::Sheet(Ref::new("s1")),
+        "A note",
+        None,
+    ));
+    if let DrawingFeature::Note { note, .. } = &mut doc.features[1] {
+        note.at = [0.0, f64::INFINITY];
+    }
+    assert_eq!(check(&doc), ["not-finite"]);
+}
+
+#[test]
+fn a_stored_bare_reference_is_a_validation_finding() {
+    let mut value = serde_json::to_value(DrawingDoc::new_default(Standard::Iso))
+        .expect("the document serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "base_view",
+            "id": "v1",
+            "base_view": {
+                "sheet": "s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"},
+                "at": [100.0, 100.0]
+            }
+        }));
+    let doc: DrawingDoc = serde_json::from_value(value.clone()).expect("the document parses");
+    let DrawingFeature::BaseView { base_view, .. } = &doc.features[1] else {
+        panic!("the feature is a base view");
+    };
+    assert_eq!(base_view.sheet.as_str(), "s1");
+    assert_eq!(check(&doc), ["bare-ref"]);
+
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the ladder reads the document");
+    assert!(
+        loaded
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "bare-ref"),
+        "open names the stored bare reference"
+    );
 }
 
 #[test]

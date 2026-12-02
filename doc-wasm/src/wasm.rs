@@ -33,6 +33,10 @@ impl DrawingEngine {
         self.inner.execute(mutation_json)
     }
 
+    pub fn preview(&mut self, mutation_json: &str) -> String {
+        self.inner.preview(mutation_json)
+    }
+
     pub fn execute_group(&mut self, mutations_json: &str) -> String {
         self.inner.execute_group(mutations_json)
     }

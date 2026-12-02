@@ -16,6 +16,7 @@ use doc_core::document::{Applied, Mutation};
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
+use crate::doc::features::NoteAttach;
 use crate::doc::DrawingDoc;
 
 pub use family::{
@@ -89,6 +90,7 @@ pub enum DrawingMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         id: Option<String>,
+        #[serde(deserialize_with = "normalized_attach")]
         attach: crate::doc::features::NoteAttach,
         at: [f64; 2],
         text: String,
@@ -269,6 +271,12 @@ pub(crate) fn pick_id(
         if id.is_empty() {
             return Err(Refusal::refused("a feature needs an id"));
         }
+        if id.starts_with('@') {
+            // `@` is the reference spelling. An id carrying it cannot be
+            // addressed by the document's own lookup (`@s1` and `s1` would be
+            // two stored ids for one target) and would duplicate a feature.
+            return Err(Refusal::refused("a feature id cannot start with @"));
+        }
         if doc.has_id(id) {
             return Err(Refusal::refused("a feature with that id already exists"));
         }
@@ -280,6 +288,17 @@ pub(crate) fn pick_id(
             return Ok(id);
         }
     }
+}
+
+/// Payload boundary for a note attachment: accept a bare `s1` and hand the
+/// reducer the canonical `@s1`. The document type itself keeps what it was
+/// given, so the validator can name a stored bare reference.
+fn normalized_attach<'de, D>(deserializer: D) -> Result<NoteAttach, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let attach = NoteAttach::deserialize(deserializer)?;
+    Ok(attach.normalized())
 }
 
 pub(crate) fn ratio_must_be_valid(scale: Ratio) -> Result<(), Refusal> {

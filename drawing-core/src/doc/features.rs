@@ -334,6 +334,15 @@ impl NoteAttach {
     pub fn is_sheet(&self) -> bool {
         matches!(self, Self::Sheet(_))
     }
+
+    /// The canonical spelling. A payload may name the target without `@`; the
+    /// stored document always carries it.
+    pub fn normalized(&self) -> Self {
+        match self {
+            Self::Sheet(target) => Self::Sheet(Ref::new(target.as_str())),
+            Self::View(target) => Self::View(Ref::new(target.as_str())),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

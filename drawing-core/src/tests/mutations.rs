@@ -143,6 +143,24 @@ fn add_sheet_refuses_a_taken_id() {
 }
 
 #[test]
+fn add_sheet_refuses_an_id_that_starts_with_at() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_sheet",
+                "id": "@s2",
+                "size": "A4",
+                "orientation": "portrait",
+                "scale": [1, 1]
+            }),
+        ),
+        "a feature id cannot start with @"
+    );
+}
+
+#[test]
 fn set_sheet_field_sets_the_size() {
     let mut session = session();
     exec_ok(
@@ -516,6 +534,15 @@ fn set_view_field_refusals() {
         ),
         "a projected view inherits that field from its parent"
     );
+    // The kind check runs before the value: a base-only field is refused for
+    // the inheritance rule even when its value has the wrong shape.
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@v2", "field": "scale", "value": true}),
+        ),
+        "a projected view inherits that field from its parent"
+    );
     assert_eq!(
         refusal(
             &mut session,
@@ -563,6 +590,21 @@ fn add_note_attaches_to_a_sheet() {
         }),
     ]);
     assert_doc(&session, expected);
+}
+
+#[test]
+fn add_note_stores_a_bare_attach_as_an_at_reference() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "s1"},
+            "at": [10, 10], "text": "A note"
+        }),
+    );
+    let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
+    expected["note"]["at"] = json!([10.0, 10.0]);
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
 }
 
 #[test]
@@ -809,6 +851,55 @@ fn delete_feature_deletes_a_note() {
         json!({"type": "delete_feature", "target": "@n1", "cascade": false}),
     );
     assert_doc(&session, default_document());
+}
+
+#[test]
+fn delete_feature_refuses_a_note_on_a_childless_sheet() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+            "at": [10, 10], "text": "A note"
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "delete_feature", "target": "@s1", "cascade": false}),
+        ),
+        "sheet 1 has 1 note"
+    );
+    assert_eq!(ids(&session), ["s1", "n1"]);
+}
+
+#[test]
+fn delete_feature_refuses_a_note_on_a_childless_base_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "rename_feature", "target": "@v1", "label": "Front"}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "delete_feature", "target": "@v1", "cascade": false}),
+        ),
+        "Front has 1 note"
+    );
+    assert_eq!(ids(&session), ["s1", "v1", "n1"]);
 }
 
 #[test]
