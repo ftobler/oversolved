@@ -24,3 +24,15 @@ export function isFaceRestriction(tr: string | null): boolean {
 export function isEdgeRestriction(tr: string | null): boolean {
   return tr === 'edge' || tr === 'straightedge'
 }
+
+// The surface kinds a bend zone or its doubly curved corner patch can be: a
+// cylinder for the bend, a sphere or torus for the patch where three bends
+// meet. A subset of the face vocabulary, kept here so no consumer hand-writes
+// the union the faceRestrictionList scan looks for.
+export const BEND_SURFACE_TYPES: readonly SurfaceType[] = [
+  'cylinderface', 'sphereface', 'torusface',
+]
+
+export function isBendSurfaceType(tr: string | null): boolean {
+  return tr !== null && (BEND_SURFACE_TYPES as readonly string[]).includes(tr)
+}

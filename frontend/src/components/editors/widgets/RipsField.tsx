@@ -21,8 +21,6 @@ import type { NumberFieldDef, RipsFieldDef, SchemaData, SelectFieldDef } from '.
 import { NumberFieldWidget } from './NumberField'
 import { SelectFieldWidget } from './SelectField'
 
-type Dict = Record<string, unknown>
-
 export function RipsFieldWidget({
   field, data, fid, onMutation, mutationPrefix, features, mutationType,
 }: {
@@ -122,7 +120,7 @@ export function RipsFieldWidget({
       <NumberFieldWidget
         field={gapField}
         value={rips.gap as string | number | undefined}
-        data={rips as Dict}
+        data={rips}
         fid={fid}
         onMutation={(mutation) =>
           write({ ...rips, gap: (mutation as { value?: string | number }).value })}
@@ -131,7 +129,7 @@ export function RipsFieldWidget({
       <SelectFieldWidget
         field={reliefField}
         value={rips.relief as string | undefined}
-        data={rips as Dict}
+        data={rips}
         fid={fid}
         onMutation={(mutation) => {
           const value = (mutation as { value?: string }).value
