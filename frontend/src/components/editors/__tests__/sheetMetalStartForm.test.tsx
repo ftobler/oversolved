@@ -1,7 +1,7 @@
 // The Convert form without the viewport: the schema renders the fields, the
 // deduced placeholders come from the last solve (the transaction writes
-// thickness and bend_radius onto the start's result), and the view toggle is
-// present but disabled until the flat-view phase.
+// thickness and bend_radius onto the start's result), the view toggle writes
+// the top-level `sheet_view`, and the rip section offers a refusal's chips.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -58,11 +58,25 @@ describe('the Convert form', () => {
     expect(screen.getByLabelText(/^Default bend radius/)).toHaveAttribute('placeholder', 'deduced: 3.00')
   })
 
-  it('keeps the view toggle disabled until the flat view ships', () => {
-    render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
+  it('writes the view toggle through set_sheet_view, not the nested field writer', () => {
+    const onMutation = vi.fn()
+    render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
     const view = screen.getByLabelText(/^View/)
-    expect(view).toBeDisabled()
-    expect(view).toHaveAttribute('title', 'Flat view arrives in a later version.')
+    expect(view).toBeEnabled()
+    expect(view).toHaveValue('folded')
+    fireEvent.change(view, { target: { value: 'flat' } })
+    expect(onMutation).toHaveBeenCalledWith({ type: 'set_sheet_view', featureId: 'sm1', view: 'flat' })
+  })
+
+  it('shows the stored top-level view', () => {
+    render(
+      <FeatureEditor
+        feature={{ ...FEATURE, sheet_view: 'flat' }}
+        onMutation={vi.fn()}
+        schema={SHEET_METAL_START_SCHEMA}
+      />,
+    )
+    expect(screen.getByLabelText(/^View/)).toHaveValue('flat')
   })
 
   it('offers the rip targets, gap and relief', () => {

@@ -52,6 +52,7 @@ import type {
   MeasureOkResponse, MeasureOp, MeasurePickRef, MeasureSet, MeasureExtra,
   MeasureAssemblyPick, MeasureAssemblyPart,
   SplitStepOkResponse,
+  FlatMeshOkResponse,
   SolverWorkerMessage,
   OccProgressMessage,
   FeatureProgressMessage,
@@ -83,7 +84,7 @@ export const EMPTY_BUILD_STATE: Readonly<BuildState> = Object.freeze({
 }) as Readonly<BuildState>
 
 /** Successful response carrying the value to extract for an in-flight request. */
-type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse
+type OkResponse = SolveOkResponse | ExportOkResponse | BundleOkResponse | MeasureOkResponse | SplitStepOkResponse | FlatMeshOkResponse
 
 // One in-flight request. `resolve` already closes over the per-request extractor
 // (solve fills `_build_state`, export pulls bytes), so the shared dispatcher in
@@ -434,6 +435,20 @@ export function splitStepViaWorker(bytes: Uint8Array, scale = 1.0): Promise<Step
       return { solids: split.solids, leftovers: split.leftovers }
     },
     true,
+  )
+}
+
+/**
+ * Ask the Worker for a tracked body's flat 3D mesh (spine, K7). The flat body is
+ * never part of a build: it is built on this request from the solve the Worker
+ * still holds and cached there. Resolves `null` when no Worker can be created; a
+ * refusal rejects with the Worker's sentence, and the caller keeps the folded
+ * body.
+ */
+export function flatMeshViaWorker(partId: string): Promise<import('../sheet/flatMesh').FlatMeshPayload | null> {
+  return sendRequest(
+    (id) => ({ id, kind: 'flat_mesh', bodyId: partId }),
+    (res) => (res as FlatMeshOkResponse).mesh,
   )
 }
 

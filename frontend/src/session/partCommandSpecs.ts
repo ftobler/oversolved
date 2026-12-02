@@ -129,6 +129,10 @@ export interface PartCommandContext {
   deleteSelectedFeatures(): CommandResult | void
   toggleSketchPlaneVisibility(): void
   togglePlaneVisibility(): void
+  // The flat view's one command: flip the sheet start the open feature or the
+  // single selected tracked body names. A context with no sheet returns the
+  // failure the registry shows instead of an ok that changed nothing.
+  toggleSheetView(): CommandResult | void
   // The project tool's selection-first action lives in the UI (it reads the
   // sketch store); a context that cannot project returns false.
   projectSelection(): boolean
@@ -299,6 +303,20 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
     ctx.togglePlaneVisibility()
     return okResult()
   },
+}
+
+// The flat view's command, with no default key binding: it flips the sheet the
+// open feature or the single selected tracked body names. The page owns that
+// resolution (it reads the sheets map and the selection), so a headless context
+// answers unsupported rather than silently doing nothing.
+const toggleSheetViewSpec: PartCommandSpec = {
+  id: 'toggle_sheet_view',
+  label: 'Toggle flat view',
+  shortcut: partShortcut('toggle_sheet_view'),
+  params: noParams(),
+  undoable: true,
+  enabled: () => true,
+  run: ctx => ctx.toggleSheetView() ?? okResult(),
 }
 
 // The store spells select mode `activeTool: null`, so this disarms rather
@@ -690,4 +708,5 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   addInstancePatternSpec,
   addWrapSpec,
   addSheetMetalStartSpec,
+  toggleSheetViewSpec,
 ]

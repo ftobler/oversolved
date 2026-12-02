@@ -126,7 +126,33 @@ export interface MeasureAssemblyRequest {
 }
 
 /** Either request the Worker can receive; discriminated by `kind`. */
-export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest
+export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest
+
+// ─── sheet flat view (the lazy flat 3D body) ───
+// The flat body is never a build product (spine, K7): the main thread asks for
+// it when a body's `sheet_view` is flat, and the Worker builds it from the body
+// store of the solve it still holds. The reply carries the folded body's face
+// and edge order, not UUIDs, because the pick path indexes that order.
+
+export interface FlatMeshRequest {
+  id: number
+  kind: 'flat_mesh'
+  // The body's id in the last solve's final body store.
+  bodyId: string
+}
+
+export interface FlatMeshOkResponse {
+  id: number
+  ok: true
+  mesh: import('../sheet/flatMesh').FlatMeshPayload
+}
+
+/**
+ * A flat mesh the Worker could not build: no solved document, no such body, no
+ * recognized sheet (an ended-final body until the End feature requests one), or
+ * a kernel failure. The body stays folded.
+ */
+export type FlatMeshResponse = FlatMeshOkResponse | WorkerErrResponse
 
 // ─── STEP split (the B2 import's kernel half) ───
 // One STEP file in, one STEP file per solid out. The import asks before it
@@ -323,7 +349,7 @@ export interface KernelReadyMessage {
 
 /** Every message the solver Worker sends to the main thread. */
 export type SolverWorkerMessage =
-  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse
+  | SolveResponse | ExportResponse | BundleResponse | MeasureResponse | SplitStepResponse | FlatMeshResponse
   | OccProgressMessage | FeatureProgressMessage | KernelReadyMessage
 
 // ─── assembly protocol ───

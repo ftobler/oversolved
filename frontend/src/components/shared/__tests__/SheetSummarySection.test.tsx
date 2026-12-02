@@ -41,4 +41,14 @@ describe('the sheet model summary', () => {
     expect(screen.getByText('0.10 in')).toBeInTheDocument()
     expect(screen.getByText('0.50')).toBeInTheDocument()
   })
+
+  it('shows why the flat view stayed folded when a refusal is published', () => {
+    render(<SheetSummarySection sheet={sheet(1, 0)} refusal="the body is not a sheet" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Flat view: the body is not a sheet')
+  })
+
+  it('shows no refusal line when the flat view built', () => {
+    render(<SheetSummarySection sheet={sheet(1, 0)} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
 })

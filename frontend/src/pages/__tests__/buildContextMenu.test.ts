@@ -1342,3 +1342,48 @@ describe('canRenameFeature', () => {
     expect(canRenameFeature('sketch1', builtIns)).toBe(true)
   })
 })
+
+// The Convert row's view flip: a kind-specific item, so it appears on that row
+// alone and reads the stored top-level `sheet_view`.
+describe('the Convert row view item', () => {
+  const convert = makeFeature({ id: 'sm1', kind: 'sheet_metal_start' })
+
+  it('offers Show flat on a folded sheet and writes the flip', () => {
+    const onSetSheetView = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({ surface: 'tree', targetId: 'sm1', features: [convert] }),
+      { ...defaultCallbacks(), onSetSheetView },
+    )
+    const item = findLabel(result.items, 'Show flat')
+    expect(item).toBeDefined()
+    item!.onClick()
+    expect(onSetSheetView).toHaveBeenCalledWith('sm1', 'flat')
+  })
+
+  it('offers Show folded when the sheet is flat', () => {
+    const onSetSheetView = vi.fn()
+    const flat = makeFeature({ id: 'sm1', kind: 'sheet_metal_start', sheet_view: 'flat' })
+    const result = buildContextMenu(
+      defaultInput({ surface: 'tree', targetId: 'sm1', features: [flat] }),
+      { ...defaultCallbacks(), onSetSheetView },
+    )
+    const item = findLabel(result.items, 'Show folded')
+    expect(item).toBeDefined()
+    item!.onClick()
+    expect(onSetSheetView).toHaveBeenCalledWith('sm1', 'folded')
+  })
+
+  it('is absent from a non-sheet row and from the other boards', () => {
+    const extrude = makeFeature({ id: 'ex1', kind: 'extrude' })
+    const tree = buildContextMenu(
+      defaultInput({ surface: 'tree', targetId: 'ex1', features: [extrude] }),
+      { ...defaultCallbacks(), onSetSheetView: () => {} },
+    )
+    expect(findLabel(tree.items, 'Show flat')).toBeUndefined()
+    const parts = buildContextMenu(
+      defaultInput({ surface: 'parts', features: [convert] }),
+      { ...defaultCallbacks(), onSetSheetView: () => {} },
+    )
+    expect(findLabel(parts.items, 'Show flat')).toBeUndefined()
+  })
+})

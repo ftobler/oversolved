@@ -10,7 +10,7 @@ import { pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/fea
 import { isNonPlanarProfileFace, profileRefFamily } from '@/kernel/features/profileRefFamily'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
-import type { PartFeature, ThreadSpec } from '@/types/cad'
+import type { PartFeature, SheetView, ThreadSpec } from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { positive, nonNegative, finite, between } from '@/utils/core/valueRules'
@@ -1143,12 +1143,13 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'default_radius', label: 'Default bend radius', quantity: 'length',
       validate: positive,
       placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
-    // The flat view is phase 3's; the field is present and readable now so the
-    // schema never changes later, and disabled so this phase cannot promise an
-    // effect it does not have.
+    // The view is a top-level document field (`sheet_view`), never a nested
+    // param: the kernel ignores it, and the mutation has its own writer so the
+    // stored value survives the volatile-key filter.
     { type: 'select', key: 'sheet_view', label: 'View', default: 'folded',
-      disabled: true, hint: 'Flat view arrives in a later version.',
-      options: [{ value: 'folded', label: 'Folded' }, { value: 'flat', label: 'Flat' }] },
+      valueFromFeature: (feature) => (feature.kind === 'sheet_metal_start' ? feature.sheet_view : undefined),
+      options: [{ value: 'folded', label: 'Folded' }, { value: 'flat', label: 'Flat' }],
+      mutation: (fid, option) => ({ type: 'set_sheet_view', featureId: fid, view: option as SheetView }) },
     // A rip opens a closed loop Convert cannot otherwise unfold; the section
     // also offers the last refusal's suggested targets as chips.
     { type: 'rips', key: 'rips', label: 'Rips' },

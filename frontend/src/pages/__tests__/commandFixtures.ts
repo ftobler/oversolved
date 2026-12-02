@@ -21,6 +21,7 @@ export function partContext(overrides: Partial<PartCommandContext> = {}): PartCo
     deleteSelectedFeatures: () => {},
     toggleSketchPlaneVisibility: () => {},
     togglePlaneVisibility: () => {},
+    toggleSheetView: () => {},
     projectSelection: () => false,
     addFeature: () => null,
     showMessage: () => {},

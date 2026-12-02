@@ -498,6 +498,13 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     },
     {
       "enabled": true,
+      "id": "toggle_sheet_view",
+      "label": "Toggle flat view",
+      "params": [],
+      "undoable": true,
+    },
+    {
+      "enabled": true,
       "id": "toggle_sketch_plane_visibility",
       "label": "Toggle reference geometry",
       "params": [],

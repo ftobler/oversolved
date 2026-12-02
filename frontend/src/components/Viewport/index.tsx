@@ -67,6 +67,9 @@ import { createPointerClaims } from '@/viewport/pointerClaim'
 import { useSelectionPointerUpCleanup } from '@/components/interaction/useSelectionPointerUpCleanup'
 import { useDrawToolClickGuardCleanup } from '@/components/Viewport/idDispatch/drawToolClickGuard'
 import { useBandClickGuardCleanup } from '@/components/Viewport/idDispatch/bandClickGuard'
+import { SheetFlatAnnotations } from '@/components/Viewport/SheetFlatAnnotations'
+import { useFlatMeshes } from '@/hooks/useFlatMeshes'
+import { partsWithFlatSwap, sheetViewOf } from '@/utils/sheetView'
 import {
   getPartsToRender,
   getGhostPartsToRender,
@@ -153,6 +156,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const solveResults = usePartEditorStore(s => s.solveResults) as Record<string, SketchData> | undefined
   const parts = usePartEditorStore(s => s.parts)
   const pickParts = usePartEditorStore(s => s.pickParts)
+  const sheets = usePartEditorStore(s => s.sheets)
+  const publishFlatRefusals = usePartEditorStore(s => s.publishFlatRefusals)
   const otherSketches = usePartEditorStore(s => s.otherSketches) as Record<string, Sketch>
   const rollbackPosition = useEditorState(s => s.rollbackPosition) ?? undefined
   const ghostMode = useEditorState(s => s.ghostMode)
@@ -471,9 +476,23 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const showTop    = isActive('Top',    features, rollbackPosition, visibleFeatures)
   const showRight  = isActive('Right',  features, rollbackPosition, visibleFeatures)
 
+  const sheetViews = useMemo(
+    () => sheetViewOf(features ?? [], parts, sheets),
+    [features, parts, sheets],
+  )
+  const flatMeshes = useFlatMeshes({ features: features ?? [], partResults: parts, sheets })
+  const flatRefusals = flatMeshes.refusals
+  useEffect(() => {
+    publishFlatRefusals(flatRefusals)
+  }, [flatRefusals, publishFlatRefusals])
+
   const partItems = useMemo(
-    () => getPartsToRender(parts, features, rollbackPosition, visibleParts, visibleFeatures),
-    [parts, features, rollbackPosition, visibleParts, visibleFeatures]
+    () => partsWithFlatSwap(
+      getPartsToRender(parts, features, rollbackPosition, visibleParts, visibleFeatures),
+      sheetViews,
+      flatMeshes.meshes,
+    ),
+    [parts, features, rollbackPosition, visibleParts, visibleFeatures, sheetViews, flatMeshes.meshes]
   )
 
   // The legend names the range the bodies are actually painted with, and the
@@ -788,7 +807,10 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             <PreviewEdgeOverlay items={previewPartItems} pickItems={pickPartItems} />
           </>
         ) : (
-          partItems.map(renderPartItem)
+          <>
+            {partItems.map(renderPartItem)}
+            <SheetFlatAnnotations items={partItems} />
+          </>
         )}
 
         {/* Draggable editing arrow for the feature open in the editor panel. */}

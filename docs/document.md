@@ -1162,8 +1162,8 @@ helix is never a `bodyStore` body. A bare `$<id>` or `@<id>` is a valid sweep
 ### sheet_metal_start
 
 Convert a body to sheet metal. The top-level `sheet_view` field is a document
-setting (folded or flat) the kernel never reads; the flat view arrives in a
-later version, so the stored value has no effect yet.
+setting (folded or flat) the kernel never reads: a flat body is a lazy worker
+request for the in-place view, so the stored value never affects a build.
 
 ```yaml
 - id: sm1

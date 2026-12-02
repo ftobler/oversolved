@@ -39,6 +39,7 @@ export function FeatureEditPanel() {
   const solveResults = usePartEditorStore(s => s.solveResults)
   const parts = usePartEditorStore(s => s.parts)
   const sheets = usePartEditorStore(s => s.sheets)
+  const flatRefusals = usePartEditorStore(s => s.flatRefusals)
   const { onEditCommit, onEditCancel, onMutation, onMutationBatch, onRequestRename } = usePartEditorCallbacks()
 
   // Nothing open, or the open id names a feature with no editor body (a
@@ -130,7 +131,11 @@ export function FeatureEditPanel() {
       <StatusPanel
         mark={mark}
         summary={sheet === undefined ? undefined : (
-          <SheetSummarySection sheet={sheet} lengthUnit={lengthUnitOf(doc?.length_unit)} />
+          <SheetSummarySection
+            sheet={sheet}
+            lengthUnit={lengthUnitOf(doc?.length_unit)}
+            refusal={flatRefusals[sheet.body]}
+          />
         )}
       />
     </>

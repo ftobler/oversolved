@@ -16,6 +16,10 @@ export function SelectFieldWidget({
         title={field.hint}
         onChange={(e) => {
           e.stopPropagation()
+          if (field.mutation) {
+            onMutation(field.mutation(fid, e.target.value, data))
+            return
+          }
           const write = field.getMutation
             ? field.getMutation(e.target.value, data)
             : { field: field.key, value: e.target.value }

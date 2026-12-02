@@ -40,6 +40,10 @@ import { edgeLength, minDistance } from './occ/measureExtrema'
 import { resolveMeasurePick } from './measurePick'
 import { flattenPart } from './sheet/flatReply'
 import { sheetsOfStore } from './sheet/sheetState'
+import { buildFlatSolid } from './sheet/flatSolid'
+import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
+import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
+import { stableJson } from './builderHash'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
 import { OCC_CONFUSION } from './solverConstants'
 import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
@@ -61,6 +65,9 @@ import type { Vec3 } from '@/utils/vec3'
 let persistentTable: HandleTable | null = null
 let lastBuildState: BuildState | null = null
 let lastDocId: string | null = null
+// The flat view's lazy meshes (spine, K7): never a build product, so they live
+// beside the build state and die with the build that supersedes them.
+const flatMeshCache = new FlatMeshCache()
 
 // ─── solve generation ───
 // The token a measurement request names, so the worker can refuse a request
@@ -107,6 +114,7 @@ function resetLocalSolveCache(): void {
   lastBuildState = null
   lastDocId = null
   lastPickPartStore = null
+  flatMeshCache.clear()
   // Whatever a measurement was asked against is gone with the cache.
   bumpGeneration()
   if (!table) return
@@ -672,6 +680,9 @@ async function solveLocallyGuarded(
     const response = outcome
     // Remember the state (and the live handles it points at) for the next solve.
     lastBuildState = response._build_state
+    // The flat mesh depends on this build's mesh revisions and sheet state; a
+    // cached one from the previous generation could name a face that moved.
+    flatMeshCache.clear()
     response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
     // The token moves with the state: the previous generation's geometry is now
     // a clean prefix of this build's, and only this state's snapshots are live.
@@ -946,6 +957,63 @@ function finalPartStoreOf(state: BuildState): Record<string, PartSolid> | null {
   const last = state.feature_order[state.feature_order.length - 1]
   if (last === undefined) return {}
   return state.checkpoints[last]?.body_store_snapshot ?? {}
+}
+
+/** The final render results of a build, the bodies the pick path indexes. */
+function finalPartResultsOf(state: BuildState): Record<string, Partial<PartResult>> {
+  const last = state.feature_order[state.feature_order.length - 1]
+  if (last === undefined) return {}
+  return (state.checkpoints[last]?.bodies_snapshot ?? {}) as Record<string, Partial<PartResult>>
+}
+
+/**
+ * Build (or reuse) one body's flat mesh from the solve the worker still holds
+ * (spine, K7). This is the only producer of a flat 3D body: no build calls it,
+ * and it never enters the body store. A body with no recognized sheet (an
+ * ended-final body, or no tracking at all) refuses by sentence; the caller
+ * keeps the folded body.
+ */
+export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> {
+  const state = lastBuildState
+  if (state === null) throw new Error('the flat view needs a solved document')
+  const table = persistentTable
+  if (table === null) throw new Error('the flat view needs the solved geometry')
+  const store = finalPartStoreOf(state) ?? {}
+  const part = store[partId]
+  if (part === undefined || part.shape === null) throw new Error('the flat view names no body of the last solve')
+  const sheet = part.sheet
+  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
+  if (sheet.model === null || sheet.flat === null) {
+    throw new Error('the sheet has no recognized flat yet; recognize it first')
+  }
+  const folded = finalPartResultsOf(state)[partId] ?? {}
+  const oc = await ensureOcc()
+  if (oc === null) throw new Error('the flat view needs the OCC kernel')
+  const key = flatMeshKey({
+    meshRev: String(folded.mesh_rev ?? ''),
+    seed: stableJson(sheet.seed),
+    model: stableJson(sheet.model),
+  })
+  return flatMeshCache.resolve(partId, key, () => {
+    const scope = new DisposeScope()
+    try {
+      const shape = table.get<OccShape>(part.shape as OccHandle)
+      const solid = buildFlatSolid(oc, scope, { sheet, foldedShape: shape })
+      // The folded render order lives inside the mesh (the pick path's order):
+      // the flat triangles index it by UUID through `face_uuids`.
+      return buildFlatMesh(oc, scope, solid, sheet, {
+        face_uuids: folded.mesh?.face_uuids,
+        edge_uuids: folded.edge_uuids,
+      })
+    } finally {
+      scope.dispose()
+    }
+  })
+}
+
+/** @internal test-only: drop the flat mesh cache. */
+export function clearFlatMeshCacheForTest(): void {
+  flatMeshCache.clear()
 }
 
 /** The authored solve spec: the PartDoc plus the rollback fields, as

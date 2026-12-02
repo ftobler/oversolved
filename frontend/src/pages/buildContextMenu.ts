@@ -170,6 +170,9 @@ export interface BuildContextMenuCallbacks {
   onSetPartColorPopover: (opts: { partId: string; position: [number, number] } | null) => void
   onExportPart: (partId: string, name: string) => void
   onTogglePartVisibility: (partId: string, visible: boolean) => void
+  // The tree's sheet row flips its Convert's view. A body command? No: it names
+  // the start feature, whose top-level `sheet_view` is document state.
+  onSetSheetView?: (featureId: string, view: 'folded' | 'flat') => void
   onNewSketchOnPlane: (planeQuery: string) => void
   onFreezeProjection: (mode: FreezeProjectionMode, targets: readonly string[]) => void
   onToggleConstraintDriven?: (featureId: string, constraintId: string, driven: boolean) => void
@@ -399,6 +402,23 @@ export function buildPartBoard(
 }
 
 /**
+ * The Convert row's view flip. Only a sheet_metal_start owns `sheet_view`, so
+ * the item appears on that row alone: an authored row's menu is a fixed list,
+ * but a kind-specific command with no meaning on 20 other kinds would be noise
+ * in every one of them.
+ */
+function sheetViewItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem | null {
+  if (ctx.target?.kind !== 'sheet_metal_start' || callbacks.onSetSheetView === undefined) return null
+  const featureId = ctx.target.id
+  const flat = ctx.target.sheet_view === 'flat'
+  return {
+    label: flat ? 'Show folded' : 'Show flat',
+    icon: flat ? contextHideIcon : contextShowIcon,
+    onClick: () => callbacks.onSetSheetView?.(featureId, flat ? 'folded' : 'flat'),
+  }
+}
+
+/**
  * A feature-tree row: it names a feature, not a body, so there is no Color or
  * Export and no cleanup. New Sketch and Normal to stay as greyed slots for a
  * row that is not a plane; the management verbs keep the authored-id gate.
@@ -408,12 +428,14 @@ export function buildTreeRowBoard(
   callbacks: BuildContextMenuCallbacks,
 ): BuildContextMenuOutput {
   const ctx = resolveBoardContext(input)
+  const sheetView = sheetViewItem(ctx, callbacks)
   return {
     items: [
       newSketchItem(ctx.surfaceTarget, callbacks),
       normalToItem(ctx.surfaceTarget, callbacks),
       rebuildItem(callbacks),
       visibilityItem(ctx, callbacks),
+      ...(sheetView === null ? [] : [sheetView]),
       suppressItem(ctx, callbacks),
       renameItem(ctx.rename, callbacks),
       deleteFeatureItem(ctx, callbacks),
