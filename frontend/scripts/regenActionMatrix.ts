@@ -17,6 +17,8 @@
 // handler notices), so the matrix's statuses do not depend on the runner;
 // `driveCli.loader.mjs` shims DEV false for the MCP surface and nothing there
 // changes a command outcome either.
+// Installs the Node document package; the load gate is Rust.
+import './installDocWasm'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

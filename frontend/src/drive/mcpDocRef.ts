@@ -158,8 +158,8 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
   const isAssembly = req.kind === 'assembly' || (isRecord(req.doc) && req.doc.kind === 'assembly')
   if (isAssembly) return resolveAssemblyDoc(req.doc, req.parts, documents)
   if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
-  // The loader migrates in place, so the raw hash must be taken first: the
-  // handle names the payload the client sent, not the loader's normalized copy.
+  // The loader returns a migrated copy, so the raw hash must be taken first: the
+  // handle names the payload the client sent, not the loaded, stamped document.
   const docHash = docHashOf(req.doc)
   const loaded = loadPartDoc(req.doc, { name: 'mcp' })
   if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }

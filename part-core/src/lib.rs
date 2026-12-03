@@ -1,10 +1,11 @@
-//! The part and assembly document schema.
+//! The part and assembly document schema and load gate.
 //!
-//! This crate is a mirror, not an engine: it owns the wire types of the part
-//! and assembly documents, their generated TypeScript view and their JSON
-//! Schemas. It has no session, no reducer and no loader; the load ladder and
-//! the part session arrive in later phases. The generic engine stays in
-//! `doc-core`, and this crate only calls its stable-JSON hash.
+//! This crate is a mirror plus the gate: it owns the wire types of the part and
+//! assembly documents, their generated TypeScript view, their JSON Schemas, and
+//! `load` (the migration rungs over `serde_json::Value` plus the field
+//! validation every stored document crosses). It has no session and no reducer;
+//! those arrive in later phases. The generic engine stays in `doc-core`, and this
+//! crate only calls its stable-JSON hash.
 //!
 //! Licence rule: like `doc-core`, this crate takes no OCC dependency and needs
 //! none. Every field is plain document data.
@@ -13,6 +14,7 @@ pub mod assembly;
 pub mod doc;
 pub mod hash;
 pub mod kinds;
+pub mod load;
 pub mod shared;
 
 #[cfg(test)]
@@ -26,6 +28,10 @@ pub use doc::features::{PartFeature, ThreadSpec};
 pub use doc::{FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartStyleEntry, PlaneDef};
 pub use hash::{assembly_authored_hash, authored_hash};
 pub use kinds::LengthUnit;
+pub use load::{
+    load, DocKind, LoadRefusal, Loaded, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT,
+    MAX_EXPRESSION_LENGTH, MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
+};
 pub use shared::{NumberOrExpr, Ref, RefOrList, SkipEntry, TrueLiteral};
 
 /// Deserialise a part document and return the stable JSON of the typed value.

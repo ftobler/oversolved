@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PartDoc, PartConstraint } from '@/types/cad'
-import { applyAddConstraint, applySetConstraintValue, applySetConstraintPos, dropDeadAxisConstraints } from '@/utils/yamlMutations'
+import { applyAddConstraint, applySetConstraintValue, applySetConstraintPos } from '@/utils/yamlMutations'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
 import { featureAt } from '@/testing/featureAccess'
+import { healedPartDoc } from '@/testing/healedPartDoc'
 import { sketchAt } from '@/testing/featureAccess'
 
 const constraints0 = (doc: PartDoc) => featureAt(doc, 0, 'sketch').constraints!
@@ -670,9 +671,7 @@ describe('dropDeadAxisConstraints', () => {
   })
 
   it('removes a vertical between two whole entities', () => {
-    const doc = docWithDeadVertical()
-    const removed = dropDeadAxisConstraints(doc)
-    expect(removed).toBe(1)
+    const doc = healedPartDoc(docWithDeadVertical())
     expect(constraints0(doc)).toHaveLength(0)
   })
 
@@ -681,8 +680,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_dead', kind: 'horizontal', a: '$circ1', b: '$pt1' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(1)
-    expect(constraints0(doc)).toHaveLength(0)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(0)
   })
 
   // A whole-entity ref whose id ends with a vertex key must not be read as that
@@ -696,8 +694,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_dead', kind: 'vertical', a: '$line1end', b: '$pt1' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(1)
-    expect(constraints0(doc)).toHaveLength(0)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(0)
   })
 
   it('keeps a valid two-point vertical (point entity + line endpoint)', () => {
@@ -705,8 +702,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_ok', kind: 'vertical', a: '$pt1', b: '$line1start' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(0)
-    expect(constraints0(doc)).toHaveLength(1)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(1)
   })
 
   it('keeps a valid two-point vertical between two point entities', () => {
@@ -714,8 +710,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_ok', kind: 'vertical', a: '$pt1', b: '$pt2' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(0)
-    expect(constraints0(doc)).toHaveLength(1)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(1)
   })
 
   it('keeps the single-line target form (no a/b)', () => {
@@ -723,8 +718,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_ok', kind: 'horizontal', target: '$line1' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(0)
-    expect(constraints0(doc)).toHaveLength(1)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(1)
   })
 
   it('leaves non-axis constraints untouched', () => {
@@ -732,8 +726,7 @@ describe('dropDeadAxisConstraints', () => {
     sketchAt(doc).constraints = [
       { id: 'c_coin', kind: 'coincident', a: '$circ1', b: '$line1' },
     ]
-    expect(dropDeadAxisConstraints(doc)).toBe(0)
-    expect(constraints0(doc)).toHaveLength(1)
+    expect(constraints0(healedPartDoc(doc))).toHaveLength(1)
   })
 })
 

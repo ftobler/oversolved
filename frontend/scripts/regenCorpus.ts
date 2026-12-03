@@ -22,6 +22,8 @@
 //   npm run regen:corpus   # node solve step, then the python merge step
 // (OCC.js + the Rust solver must be provisioned: `just install-occ`, `just wasm`.)
 
+// Installs the Node document package; the load gate is Rust.
+import './installDocWasm'
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

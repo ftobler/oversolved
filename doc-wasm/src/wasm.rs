@@ -138,6 +138,60 @@ impl DrawingEngine {
     }
 }
 
+/// The live part or assembly document, opened through the load gate. Phase 2
+/// owns no mutations yet: the handle exposes the migrated snapshot, its hash and
+/// what the ladder healed.
+#[wasm_bindgen]
+pub struct PartEngine {
+    inner: crate::part::PartEngine,
+}
+
+#[wasm_bindgen]
+impl PartEngine {
+    /// `kind` is `"part"` or `"assembly"`. A parse or validation problem throws
+    /// the `LoadReport` JSON the host shows.
+    #[wasm_bindgen(js_name = open)]
+    pub fn open(doc_json: &str, kind: &str) -> Result<PartEngine, JsValue> {
+        crate::part::PartEngine::open(doc_json, kind)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    #[wasm_bindgen(js_name = doc_json)]
+    pub fn doc_json(&self) -> String {
+        self.inner.doc_json()
+    }
+
+    #[wasm_bindgen(js_name = doc_hash)]
+    pub fn doc_hash(&self) -> String {
+        self.inner.doc_hash()
+    }
+
+    /// The rung ids that changed something, as a JSON array of strings.
+    #[wasm_bindgen(js_name = migrations_json)]
+    pub fn migrations_json(&self) -> String {
+        self.inner.migrations_json()
+    }
+
+    /// The migration warnings the TypeScript loader printed, as a JSON array.
+    #[wasm_bindgen(js_name = logs_json)]
+    pub fn logs_json(&self) -> String {
+        self.inner.logs_json()
+    }
+
+    pub fn kind(&self) -> String {
+        self.inner.kind()
+    }
+
+    /// Run the ladder alone from a caller-supplied version. Returns a handle
+    /// whose `migrations_json` names the rungs that changed something.
+    pub fn migrate(doc_json: &str, from_version: f64) -> Result<PartEngine, JsValue> {
+        crate::part::PartEngine::migrate(doc_json, from_version)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+}
+
 /// A parsed JSON document held across calls by the phase-0 crossing bench.
 /// `clone_value` is the Rust counterpart of `structuredClone(doc)`; no product
 /// path uses this class.
@@ -145,7 +199,6 @@ impl DrawingEngine {
 pub struct JsonSnapshot {
     inner: crate::JsonSnapshot,
 }
-
 #[wasm_bindgen]
 impl JsonSnapshot {
     #[wasm_bindgen(js_name = from_json)]

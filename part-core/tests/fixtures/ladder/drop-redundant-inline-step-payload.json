@@ -1,0 +1,182 @@
+{
+  "rung": "drop-redundant-inline-step-payload",
+  "to": 2,
+  "cases": [
+    {
+      "name": "legacy part: drop-redundant-inline-step-payload 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ],
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ],
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc"
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "inline step payload beside a registry file: drop-redundant-inline-step-payload 2",
+      "input": {
+        "features": [
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          },
+          {
+            "id": "is2",
+            "kind": "import_step",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc"
+          },
+          {
+            "id": "is2",
+            "kind": "import_step",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    }
+  ]
+}

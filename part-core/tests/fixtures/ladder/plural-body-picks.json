@@ -1,0 +1,246 @@
+{
+  "rung": "plural-body-picks",
+  "to": 2,
+  "cases": [
+    {
+      "name": "legacy part: plural-body-picks 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "body": "@body_ex1",
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "body": "@body_ex1"
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ],
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    },
+    {
+      "name": "legacy v1 part: plural-body-picks 2",
+      "input": {
+        "version": 1,
+        "kind": "part",
+        "features": [
+          {
+            "id": "t2",
+            "kind": "transform",
+            "transform": {
+              "body": "@body_ex2",
+              "operation": "replace"
+            }
+          }
+        ]
+      },
+      "output": {
+        "version": 1,
+        "kind": "part",
+        "features": [
+          {
+            "id": "t2",
+            "kind": "transform",
+            "transform": {
+              "operation": "replace",
+              "bodies": [
+                "@body_ex2"
+              ]
+            }
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "singular body picks: plural-body-picks 3",
+      "input": {
+        "version": 1,
+        "features": [
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "body": "@body_ex1",
+              "operation": "new"
+            }
+          },
+          {
+            "id": "t2",
+            "kind": "transform",
+            "transform": {
+              "bodies": [
+                "@body_ex2"
+              ],
+              "body": "@body_ex1"
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "body": ""
+            }
+          }
+        ]
+      },
+      "output": {
+        "version": 1,
+        "features": [
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "operation": "new",
+              "bodies": [
+                "@body_ex1"
+              ]
+            }
+          },
+          {
+            "id": "t2",
+            "kind": "transform",
+            "transform": {
+              "bodies": [
+                "@body_ex2"
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "bodies": []
+            }
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    }
+  ]
+}

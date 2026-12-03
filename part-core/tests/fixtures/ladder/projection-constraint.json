@@ -1,0 +1,72 @@
+{
+  "rung": "projection-constraint",
+  "to": 6,
+  "cases": [
+    {
+      "name": "projection-as-entity sources: projection-constraint 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "entities": [
+              {
+                "id": "e1",
+                "kind": "projected_line",
+                "source": "?4;@ex1:flatface"
+              },
+              {
+                "id": "e2",
+                "kind": "line",
+                "source": "$l0"
+              },
+              {
+                "id": "e3",
+                "kind": "projected_circle",
+                "source": 7
+              }
+            ]
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "entities": [
+              {
+                "id": "e1",
+                "kind": "line"
+              },
+              {
+                "id": "e2",
+                "kind": "line"
+              },
+              {
+                "id": "e3",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "proj_e1",
+                "kind": "projection",
+                "target": "$e1",
+                "source": "?4;@ex1:flatface"
+              },
+              {
+                "id": "proj_e3",
+                "kind": "projection",
+                "target": "$e3",
+                "source": "7"
+              }
+            ]
+          }
+        ]
+      },
+      "count": 5,
+      "log": []
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "rung": "canonical-feature-params",
+  "to": 3,
+  "cases": [
+    {
+      "name": "flat feature params: canonical-feature-params 1",
+      "input": {
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "distance": 6,
+            "operation": "new"
+          },
+          {
+            "id": "ex2",
+            "kind": "extrude",
+            "distance": 9,
+            "extrude": {
+              "distance": 6,
+              "direction": "normal"
+            }
+          },
+          {
+            "id": "pl1",
+            "kind": "plane",
+            "offset": 4,
+            "definition": {
+              "mode": "offset"
+            }
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "distance": 6,
+              "operation": "new"
+            }
+          },
+          {
+            "id": "ex2",
+            "kind": "extrude",
+            "extrude": {
+              "distance": 9,
+              "direction": "normal"
+            }
+          },
+          {
+            "id": "pl1",
+            "kind": "plane",
+            "definition": {
+              "mode": "offset",
+              "offset": 4
+            }
+          }
+        ]
+      },
+      "count": 3,
+      "log": [
+        "docSchema: flat params moved into the sub-def, overriding the nested value: extrude.distance"
+      ]
+    }
+  ]
+}

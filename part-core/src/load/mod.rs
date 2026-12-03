@@ -1,0 +1,206 @@
+//! The part and assembly load gate: read the version, run the migration rungs
+//! over JSON, settle the every-load cleanups, then validate by field.
+//!
+//! Rungs operate on `serde_json::Value`, never on the typed mirror: a stored
+//! document carries retired shapes the closed `PartFeature` cannot read, and a
+//! newer document may carry fields this build does not know. The typed mirror
+//! stays the schema and the generated view; the load gate is the same walk the
+//! TypeScript document boundary used to perform.
+
+pub mod checks;
+mod eval;
+#[cfg(test)]
+mod golden_tests;
+mod rungs;
+mod tables;
+mod validate;
+
+use serde_json::Value;
+
+pub use checks::{
+    LoadRefusal, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT, MAX_EXPRESSION_LENGTH,
+    MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
+};
+
+/// The kind of document a text is opened as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocKind {
+    Part,
+    Assembly,
+}
+
+impl DocKind {
+    /// The wire spelling the host passes across the boundary.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Part => "part",
+            Self::Assembly => "assembly",
+        }
+    }
+}
+
+/// A document that passed the gate, with what the ladder healed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loaded {
+    /// The migrated document, still a `Value`: the gate does not narrow it to
+    /// the authored union.
+    pub doc: Value,
+    /// The ids of the rungs that changed something, in run order.
+    pub migrations: Vec<String>,
+    /// The migration warnings the TypeScript loader printed, in the same order.
+    pub logs: Vec<String>,
+}
+
+/// Run the whole gate for one document kind.
+pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
+    let mut value = match value {
+        Value::Null => Value::Object(Default::default()),
+        other => other,
+    };
+    if !value.is_object() {
+        return Err(LoadRefusal::new(
+            "document",
+            format!("must be a mapping, got {}", checks::kind_of(&value)),
+        ));
+    }
+    let from = doc_version(&value);
+    let mut logs = Vec::new();
+    let migrations = rungs::migrate(&mut value, from, &mut logs);
+    if kind == DocKind::Part {
+        rungs::normalize_part_value(&mut value);
+    }
+    let validated = match kind {
+        DocKind::Part => validate::validate_part(&value),
+        DocKind::Assembly => validate::validate_assembly(&value),
+    };
+    if let Err(mut refusal) = validated {
+        // The rungs ran before validation; keep their warnings on the refusal.
+        refusal.logs = logs;
+        return Err(refusal);
+    }
+    Ok(Loaded {
+        doc: value,
+        migrations,
+        logs,
+    })
+}
+
+/// Run the ladder alone, for a caller that wants the rungs without the gate.
+/// This is the TypeScript `migrate(doc, fromVersion)` seam; no every-load
+/// cleanup runs, so a current-stamped document can still report what was
+/// skipped.
+pub fn migrate_only(mut value: Value, from: f64) -> (Value, Vec<String>, Vec<String>) {
+    let mut logs = Vec::new();
+    let migrations = rungs::migrate(&mut value, from, &mut logs);
+    (value, migrations, logs)
+}
+
+/// The version a raw document claims. Only a non-negative integer counts; a
+/// missing or malformed stamp reads as 0, so the ladder runs every rung and the
+/// validator owns the malformed stamp's refusal.
+pub fn doc_version(doc: &Value) -> f64 {
+    match doc.get("version").and_then(Value::as_f64) {
+        Some(version) if version >= 0.0 && version.fract() == 0.0 => version,
+        _ => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_empty_document_loads_as_an_empty_part() {
+        let loaded = load(Value::Null, DocKind::Part).expect("an empty part loads");
+        assert_eq!(loaded.doc, json!({}));
+        assert!(loaded.migrations.is_empty());
+        assert!(loaded.logs.is_empty());
+    }
+
+    #[test]
+    fn a_malformed_version_stamp_runs_the_ladder_from_zero() {
+        assert_eq!(doc_version(&json!({ "version": -1 })), 0.0);
+        assert_eq!(doc_version(&json!({ "version": 1.5 })), 0.0);
+        assert_eq!(doc_version(&json!({ "version": "9" })), 0.0);
+        assert_eq!(doc_version(&json!({ "version": 9 })), 9.0);
+    }
+
+    #[test]
+    fn a_missing_operand_entity_reads_as_undefined() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "c1", "kind": "coincident", "a": { "point": "start" }, "b": "@x" }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("the operand has no entity");
+        assert_eq!(error.field, "features[0].constraints[0].a.entity");
+        assert_eq!(
+            error.message,
+            "must be a non-empty id string, got a undefined"
+        );
+    }
+
+    #[test]
+    fn a_refs_record_without_role_reads_as_undefined() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "c1", "kind": "ngon", "refs": [{ "ref": "$l1" }] }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("the refs record has no role");
+        assert_eq!(error.field, "features[0].constraints[0].refs[0].role");
+        assert_eq!(
+            error.message,
+            "must be a role name or code, got a undefined"
+        );
+    }
+
+    #[test]
+    fn a_non_migratable_document_skips_the_guarded_rungs() {
+        // A bad `transform` row makes the whole document un-migratable, exactly
+        // as the old `migratablePartDoc` gate did; the pattern, flat-param and
+        // feature-ref folds must not run on the sound rows beside it.
+        let bad = json!({
+            "features": [
+                { "id": "a1", "kind": "pattern", "pattern": { "source_feature": "@ex1" } },
+                { "id": "ex1", "kind": "extrude", "distance": 5, "extrude": { "sketch": "$sk1" } },
+                { "id": "sk1", "kind": "sketch" },
+                { "id": "t1", "kind": "transform", "transform": "not-a-record" }
+            ]
+        });
+        let (_, migrations, _) = migrate_only(bad, 0.0);
+        assert_eq!(migrations, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_guarded_rungs_run_once_the_document_is_migratable() {
+        let sound = json!({
+            "features": [
+                { "id": "a1", "kind": "pattern", "pattern": { "source_feature": "@ex1" } },
+                { "id": "ex1", "kind": "extrude", "distance": 5, "extrude": { "sketch": "$sk1" } },
+                { "id": "sk1", "kind": "sketch" }
+            ]
+        });
+        let (_, migrations, _) = migrate_only(sound, 0.0);
+        for rung in [
+            "pattern-source-features",
+            "canonical-feature-params",
+            "feature-refs-absolute",
+        ] {
+            assert!(migrations.iter().any(|id| id == rung), "{rung} did not run");
+        }
+    }
+}

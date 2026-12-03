@@ -3,6 +3,7 @@ import type { AssemblyDoc } from '@/types/cad'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { backendBundle } from '@/adapters/backend'
 import { docLoadErrorMessage, loadAssemblyDocText, type DocLoadError } from '@/persistence/docSchema'
+import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { mateFeatures, partInstances } from '@/utils/assemblyMutations'
@@ -81,7 +82,10 @@ export function useAssemblyDoc(uuid: string | undefined, workspace?: string) {
     setError(null)
     queueMicrotask(() => { if (!cancelled) setLoading(true) })
     store.load(uuid)
-      .then(data => {
+      .then(async data => {
+        if (cancelled) return
+        // The Rust load gate is the only one; wait for its package once.
+        await ensurePartLoadWasm()
         if (cancelled) return
         // The same boundary every stored document crosses: an assembly the
         // checks refuse never reaches the store-backed editor floor.

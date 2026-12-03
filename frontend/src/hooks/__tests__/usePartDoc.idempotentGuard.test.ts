@@ -20,7 +20,7 @@ import { usePartDoc } from '@/hooks/usePartDoc'
 import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
 
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
-import { migrateLegacyPartPicks } from '@/utils/yamlMutations'
+import { healedPartDoc } from '@/testing/healedPartDoc'
 import type { PartDoc, Mutation } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
@@ -284,8 +284,7 @@ describe('idempotent no-op guard', () => {
       version: 1, kind: 'part',
       features: [{ id: 't1', kind: 'transform', transform: { body: '@b1', operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1 } }],
     } as unknown as PartDoc
-    migrateLegacyPartPicks(doc)
-    setDoc(doc)
+    setDoc(healedPartDoc(doc))
     const { result } = renderPartDoc()
 
     act(() => { result.current.handleMutation({ type: 'add_transform_body', featureId: 't1', bodyQuery: '@b1' }) })
@@ -302,8 +301,7 @@ describe('idempotent no-op guard', () => {
       version: 1, kind: 'part',
       features: [{ id: 't1', kind: 'transform', transform: { body: '@b1', operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1 } }],
     } as unknown as PartDoc
-    migrateLegacyPartPicks(doc)
-    setDoc(doc)
+    setDoc(healedPartDoc(doc))
     const { result } = renderPartDoc()
     const before = JSON.stringify(docRef.current)
 

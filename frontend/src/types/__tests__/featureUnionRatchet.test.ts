@@ -45,7 +45,9 @@ const RATCHETS: Ratchet[] = [
     // 44: the origin link removal deleted `workspace/originResolver.ts`, whose
     // handle read was the last cast of this shape. measure-kernel-pairs adds no
     // double cast (the measurement core narrows by primitive type).
-    baseline: 44,
+    // 40: the phase-2 load gate deleted `utils/yamlMigrations.ts`, whose four
+    // rung helpers were the last double casts of this shape.
+    baseline: 40,
   },
   {
     // 362 after the mutation catalog's family filter stopped constraining a
@@ -60,10 +62,9 @@ const RATCHETS: Ratchet[] = [
     // 362: the face-projection work needed no loose record -- `authoredHashOf`
     // narrows a sketch by `kind` and the headless freeze names the response's
     // own `BuildResponse['result']` type.
-    // 363: the version-9 pattern split reads a retired `pattern` row (a kind no
-    // longer in the union) as a raw record in yamlMigrations' source-features
-    // fold, and patternSplit keeps one `Dict` alias for the payload it rewrites;
-    // the new-kind rows themselves narrow by `kind`.
+    // 363: patternSplit keeps one `Dict` alias for the payload it rewrites; the
+    // new-kind rows themselves narrow by `kind`. (The version-9 fold's raw
+    // retired `pattern` row moved to part-core in phase 2.)
     // 365: the linear pattern's axis-sense resolver reads the face's repo
     // payload (query result by name: type, axis, indices) through one alias,
     // because a face query resolves to a different payload per surface kind.

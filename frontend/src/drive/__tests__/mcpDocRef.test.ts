@@ -332,7 +332,10 @@ describe('resolveDoc for assemblies', () => {
     const resolved = resolveDoc({ doc: assembly(), parts: { rail: { doc: rail } } }, store)
     expect(resolved).toMatchObject({ ok: true, kind: 'assembly' })
     if (!resolved.ok || resolved.kind !== 'assembly') throw new Error('unreachable')
-    expect(resolved.docHash).toBe(assemblyHandleOf({ ...assembly(), version: CURRENT_DOC_VERSION }, { rail }))
+    // The loader returns its own migrated copy, so the bound part is the stored,
+    // stamped one, not the fixture object the caller passed.
+    const boundRail = { ...rail, version: CURRENT_DOC_VERSION }
+    expect(resolved.docHash).toBe(assemblyHandleOf({ ...assembly(), version: CURRENT_DOC_VERSION }, { rail: boundRail }))
     expect(store.getEntry(resolved.docHash)).toMatchObject({ kind: 'assembly' })
   })
 

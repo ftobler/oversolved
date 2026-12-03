@@ -6,7 +6,21 @@
  */
 
 import { loadPkgNodeExport, PKG_DOC, pkgNodeExists } from './loadPkgNode'
-import type { DocWasm, DrawingEngineClass, JsonSnapshotClass } from './docWasm'
+import type { DocWasm, DrawingEngineClass, JsonSnapshotClass, PartLoadEngineClass } from './docWasm'
+
+/**
+ * A present package without the phase-2 export is a stale build, not a fresh
+ * checkout: the loader must name the rebuild instead of reporting "not loaded".
+ * Exported so a test can pin the branch without a fake package on disk.
+ */
+export function requirePartEngine(
+  partEngine: PartLoadEngineClass | null,
+): PartLoadEngineClass {
+  if (partEngine === null) {
+    throw new Error('the doc-wasm package has no PartEngine export; run `just wasm`')
+  }
+  return partEngine
+}
 
 export function loadDocWasmNode(): DocWasm | null {
   if (!pkgNodeExists(PKG_DOC)) return null
@@ -14,6 +28,9 @@ export function loadDocWasmNode(): DocWasm | null {
   const hash = loadPkgNodeExport<(json: string) => string>('doc_hash_json', PKG_DOC)
   const DrawingEngine = loadPkgNodeExport<DrawingEngineClass>('DrawingEngine', PKG_DOC)
   if (!version || !hash || !DrawingEngine) return null
+  const PartEngine = requirePartEngine(
+    loadPkgNodeExport<PartLoadEngineClass>('PartEngine', PKG_DOC),
+  )
   // The phase-0 bench scaffold is optional so an older package still loads; the
   // bench itself refuses a package that lacks it instead of silently skipping.
   const roundtrip = loadPkgNodeExport<(json: string) => string>('json_roundtrip', PKG_DOC)
@@ -32,6 +49,7 @@ export function loadDocWasmNode(): DocWasm | null {
     doc_wasm_version: () => version(),
     doc_hash_json: json => hash(json),
     DrawingEngine,
+    PartEngine,
     ...(roundtrip !== null && { json_roundtrip: (json: string) => roundtrip(json) }),
     ...(JsonSnapshot !== null && { JsonSnapshot }),
     ...(partRoundTrip !== null && { part_round_trip: (json: string) => partRoundTrip(json) }),

@@ -25,6 +25,8 @@
 // must resolve inside the project's tmp/ or bugreports/.
 // Every command prints one JSON object on stdout; diagnostics go to stderr.
 
+// Installs the Node document package; the load gate is Rust.
+import './installDocWasm'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'

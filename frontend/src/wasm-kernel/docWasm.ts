@@ -46,6 +46,22 @@ export interface DrawingEngineClass {
   new_default(standard: string, idSeed: Uint8Array): DrawingWasmEngine
 }
 
+/** One opened part or assembly document: the phase-2 load gate's handle. */
+export interface PartLoadEngine {
+  doc_json(): string
+  doc_hash(): string
+  migrations_json(): string
+  logs_json(): string
+  kind(): string
+  free(): void
+}
+
+/** The part engine class; `open` and `migrate` are static methods on it. */
+export interface PartLoadEngineClass {
+  open(docJson: string, kind: string): PartLoadEngine
+  migrate(docJson: string, fromVersion: number): PartLoadEngine
+}
+
 /** One parsed JSON value held in Rust by the phase-0 crossing bench. */
 export interface JsonSnapshotHandle {
   clone_value(): void
@@ -62,6 +78,9 @@ export interface DocWasm {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  // The phase-2 part load gate. Absent in a package that predates it; the
+  // loader then answers its own named refusal.
+  PartEngine?: PartLoadEngineClass
   // Bench-only symmetric with `JSON.parse(JSON.stringify(doc))`; absent in a
   // build that predates the phase-0 scaffold.
   json_roundtrip?: (json: string) => string
@@ -82,6 +101,7 @@ interface DocModule {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  PartEngine?: PartLoadEngineClass
   json_roundtrip?: (json: string) => string
   JsonSnapshot?: JsonSnapshotClass
   part_round_trip?: (json: string) => string
@@ -105,10 +125,14 @@ export function loadDocWasm(base = DEFAULT_WASM_BASE): Promise<DocWasm | null> {
       return null
     }
     const roundtrip = module.json_roundtrip
+    // A build that predates the part gate has no export; the spread keeps the
+    // optional surface absent rather than undefined.
+    const partEngine = module.PartEngine
     return {
       doc_wasm_version: () => module.doc_wasm_version(),
       doc_hash_json: json => module.doc_hash_json(json),
       DrawingEngine: module.DrawingEngine,
+      ...(partEngine !== undefined && { PartEngine: partEngine }),
       ...(roundtrip !== undefined && { json_roundtrip: (json: string) => roundtrip(json) }),
       ...(module.JsonSnapshot !== undefined && { JsonSnapshot: module.JsonSnapshot }),
       ...(module.part_round_trip !== undefined && { part_round_trip: (json: string) => module.part_round_trip!(json) }),

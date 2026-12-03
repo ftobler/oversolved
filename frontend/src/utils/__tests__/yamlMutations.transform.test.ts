@@ -5,9 +5,9 @@ import {
   applyAddTransformPart,
   applyRemoveTransformPart,
   applySetTransformField,
-  migrateLegacyPartPicks,
 } from '@/utils/yamlMutations'
 import { featureAt } from '@/testing/featureAccess'
+import { healedPartDoc } from '@/testing/healedPartDoc'
 
 const transform0 = (doc: PartDoc) => featureAt(doc, 0, 'transform').transform
 
@@ -99,8 +99,7 @@ describe('Transform mutations', () => {
 
     describe('legacy singular-body docs', () => {
       it('migration heals the singular ref before the mutators see it', () => {
-        const doc = legacyDoc()
-        expect(migrateLegacyPartPicks(doc)).toBe(1)
+        const doc = healedPartDoc(legacyDoc() as unknown)
         const sub = transform0(doc)
         expect(sub.bodies).toEqual(['@b1'])
         expect('body' in sub).toBe(false)
@@ -115,8 +114,7 @@ describe('Transform mutations', () => {
       })
 
       it('after migration, adding @b2 lands next to the healed @b1', () => {
-        const doc = legacyDoc()
-        migrateLegacyPartPicks(doc)
+        const doc = healedPartDoc(legacyDoc() as unknown)
         applyAddTransformPart(doc, 'xf1', '@b2')
         const sub = transform0(doc)
         expect(sub.bodies).toEqual(['@b1', '@b2'])
@@ -124,8 +122,7 @@ describe('Transform mutations', () => {
       })
 
       it('re-picking the healed ref toggles it back off', () => {
-        const doc = legacyDoc()
-        migrateLegacyPartPicks(doc)
+        const doc = healedPartDoc(legacyDoc() as unknown)
         applyAddTransformPart(doc, 'xf1', '@b1')
         expect(transform0(doc).bodies).toEqual([])
       })

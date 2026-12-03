@@ -1,0 +1,135 @@
+{
+  "rung": "line-distance-operand-order",
+  "to": 7,
+  "cases": [
+    {
+      "name": "point-first line distance: line-distance-operand-order 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "l1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "p1": [
+                2,
+                3
+              ],
+              "c1": [
+                5,
+                5,
+                2
+              ]
+            },
+            "entities": [
+              {
+                "id": "l1",
+                "kind": "line"
+              },
+              {
+                "id": "p1",
+                "kind": "point"
+              },
+              {
+                "id": "c1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "d1",
+                "kind": "line_distance",
+                "a": "$p1",
+                "b": "$l1",
+                "value": 4
+              },
+              {
+                "id": "d2",
+                "kind": "line_distance",
+                "a": "$c1",
+                "b": "$l1",
+                "value": 4
+              },
+              {
+                "id": "d3",
+                "kind": "line_distance",
+                "a": "$l1",
+                "b": "$p1",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "l1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "p1": [
+                2,
+                3
+              ],
+              "c1": [
+                5,
+                5,
+                2
+              ]
+            },
+            "entities": [
+              {
+                "id": "l1",
+                "kind": "line"
+              },
+              {
+                "id": "p1",
+                "kind": "point"
+              },
+              {
+                "id": "c1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "d1",
+                "kind": "line_distance",
+                "a": "$l1",
+                "b": "$p1",
+                "value": 4
+              },
+              {
+                "id": "d2",
+                "kind": "line_distance",
+                "a": "$l1",
+                "b": "$c1",
+                "value": 4
+              },
+              {
+                "id": "d3",
+                "kind": "line_distance",
+                "a": "$l1",
+                "b": "$p1",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    }
+  ]
+}

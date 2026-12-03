@@ -1,0 +1,91 @@
+{
+  "rung": "mate-limit-degrees",
+  "to": 5,
+  "cases": [
+    {
+      "name": "rotating limits beyond the half turn: mate-limit-degrees 1",
+      "input": {
+        "version": 4,
+        "kind": "assembly",
+        "features": [
+          {
+            "id": "m1",
+            "kind": "mate",
+            "mate": {
+              "kind": "rotating",
+              "ref_a": {
+                "part": "__assembly",
+                "anchor": "__assembly/AssemblyOrigin"
+              },
+              "ref_b": {
+                "part": "hA",
+                "anchor": "hA/origin"
+              },
+              "limit_min": 190,
+              "limit_max": 270
+            }
+          },
+          {
+            "id": "m2",
+            "kind": "mate",
+            "mate": {
+              "kind": "rotating",
+              "ref_a": {
+                "part": "__assembly",
+                "anchor": "__assembly/AssemblyOrigin"
+              },
+              "ref_b": {
+                "part": "hA",
+                "anchor": "hA/origin"
+              },
+              "limit_min": -270,
+              "limit_max": 170
+            }
+          }
+        ]
+      },
+      "output": {
+        "version": 4,
+        "kind": "assembly",
+        "features": [
+          {
+            "id": "m1",
+            "kind": "mate",
+            "mate": {
+              "kind": "rotating",
+              "ref_a": {
+                "part": "__assembly",
+                "anchor": "__assembly/AssemblyOrigin"
+              },
+              "ref_b": {
+                "part": "hA",
+                "anchor": "hA/origin"
+              },
+              "limit_min": -170,
+              "limit_max": -90
+            }
+          },
+          {
+            "id": "m2",
+            "kind": "mate",
+            "mate": {
+              "kind": "rotating",
+              "ref_a": {
+                "part": "__assembly",
+                "anchor": "__assembly/AssemblyOrigin"
+              },
+              "ref_b": {
+                "part": "hA",
+                "anchor": "hA/origin"
+              },
+              "limit_min": -270,
+              "limit_max": 170
+            }
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    }
+  ]
+}

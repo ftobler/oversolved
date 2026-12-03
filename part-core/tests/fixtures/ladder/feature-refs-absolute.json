@@ -1,0 +1,63 @@
+{
+  "rung": "feature-refs-absolute",
+  "to": 3,
+  "cases": [
+    {
+      "name": "feature refs in the local dollar spelling: feature-refs-absolute 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "$sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "sw1",
+            "kind": "sweep",
+            "sweep": {
+              "sketch": [
+                "$sk1"
+              ],
+              "path": "$sk1"
+            }
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "sw1",
+            "kind": "sweep",
+            "sweep": {
+              "sketch": [
+                "@sk1"
+              ],
+              "path": "@sk1"
+            }
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    }
+  ]
+}
