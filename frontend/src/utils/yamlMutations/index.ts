@@ -24,7 +24,6 @@ export {
   applyAddNgon,
   applyAddThreePointArc,
   applyAddOffset,
-  applySetFeaturePlane,
 } from './sketch'
 
 export { applyInsertFitPoint, applySetFitSplineHandle, applyDeleteFitPoint, type FitSplineAddOptions } from './fitSpline'
@@ -136,21 +135,11 @@ export {
 } from './featureDefs'
 
 export {
-  applyRenamePart,
-  applySetPartVisibility,
-  applySetPartColor,
-  applySetPartTransparency,
-  applySetPartMetalness,
-  applySetPartRoughness,
-  applySetPartTransmission,
-} from './partStyle'
-
-export {
+  PICK_FIELD_NAMES,
   applyAddSketch,
   applyDeleteFeature,
   applyReorderFeatures,
   applyMoveFeatureBefore,
-  reorderAnchorIndex,
   applySetRollback,
   applySetLengthUnit,
   applySetFeatureSuppression,
@@ -163,4 +152,5 @@ export {
   applySetPlaneDefinitionField,
   applyReorderPickField,
   applyClearPickField,
+  applySetFeaturePlane,
 } from './featureAdmin'

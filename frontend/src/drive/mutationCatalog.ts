@@ -24,6 +24,7 @@ import { selectorSetterNote } from '@/drive/selectionAids'
 import { MAX_REPORTED_CREATED_IDS } from '@/drive/scriptRunner'
 import { MAX_PATTERN_INSTANCES, MAX_SKETCH_ENTITIES } from '@/utils/geometry/sketchPattern'
 import { MAX_TEXT_ENTITIES } from '@/utils/geometry/textExpand'
+import { PART_MUTATION_BRANCHES } from './partMutationCatalog'
 
 export type FieldType =
   | 'string'
@@ -2605,6 +2606,16 @@ export const MUTATION_CATALOG = {
     fields: { features: obj('Per-feature entity and constraint ids to remove. No part-document schema definition: this is solve plumbing.') },
   },
 } satisfies { [K in Mutation['type']]: MutationInfo }
+
+// A ported family's summary is the Rust variant's doc comment: overlay it from
+// the generated schema so the published contract cannot drift from the reducer.
+// The field list stays the hand-written one (it carries the query/scalar
+// semantics the JSON type cannot express); the drift test pins names and
+// requiredness against the same schema.
+for (const branch of PART_MUTATION_BRANCHES) {
+  const row = (MUTATION_CATALOG as { [K in Mutation['type']]?: MutationInfo })[branch.type as Mutation['type']]
+  if (row !== undefined && branch.description !== undefined) row.summary = branch.description
+}
 
 export type MutationCatalog = typeof MUTATION_CATALOG
 

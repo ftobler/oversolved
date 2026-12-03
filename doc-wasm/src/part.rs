@@ -140,6 +140,40 @@ impl PartEngine {
             logs,
         })
     }
+
+    /// Apply one typed mutation and return the changed document text. A refused
+    /// step is the `{ok:false, code, message}` envelope the host turns back into
+    /// a `MutationRefusal`; a malformed document or payload is an error.
+    pub fn apply(
+        doc_json: &str,
+        mutation_json: &str,
+        context_json: &str,
+    ) -> Result<String, String> {
+        part_core::mutations::apply_json(doc_json, mutation_json, context_json)
+    }
+
+    /// The Rust `idempotent()` answer for one mutation, used by the TypeScript
+    /// no-op guard while its family table shrinks. `unported` means this build
+    /// has no Rust variant for the payload, so the host keeps its own row.
+    pub fn mutation_idempotent(mutation_json: &str) -> String {
+        match part_core::mutations::parse_mutation(mutation_json) {
+            Ok(mutation) => {
+                if mutation.idempotent() {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                }
+            }
+            Err(_) => "unported".to_string(),
+        }
+    }
+
+    /// The closed pick-field key set, as a JSON array. The drive's value rule
+    /// reads the TypeScript copy; a test pins the two to each other.
+    pub fn pick_field_names() -> String {
+        serde_json::to_string(&part_core::mutations::PICK_FIELD_NAMES)
+            .expect("a list of strings always serialises")
+    }
 }
 
 // Phase 1's schema parity helpers stay free functions: the part editor never
@@ -241,5 +275,44 @@ mod tests {
         .expect_err("an extrude is not an assembly feature");
         let report: Value = serde_json::from_str(&error).expect("the report is JSON");
         assert_eq!(report["field"], json!("features[0].kind"));
+    }
+
+    #[test]
+    fn a_malformed_part_style_container_is_replaced_not_panicked() {
+        // A public `PartEngine.apply` call reaches the reducer with whatever
+        // document the host holds; a string where the map expects a record must
+        // not trap the wasm instance.
+        let applied = PartEngine::apply(
+            r#"{"version":10,"kind":"part","features":[],"part_style":"oops"}"#,
+            r##"{"type":"set_part_color","bodyId":"body_1","color":"#112233"}"##,
+            "{}",
+        )
+        .expect("the malformed container is replaced");
+        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
+        assert_eq!(value["part_style"]["body_1"]["color"], json!("#112233"));
+    }
+
+    #[test]
+    fn a_malformed_part_style_entry_is_replaced_not_panicked() {
+        let applied = PartEngine::apply(
+            r#"{"version":10,"kind":"part","features":[],"part_style":{"body_1":"oops"}}"#,
+            r#"{"type":"set_part_transparency","bodyId":"body_1","transparency":0.5}"#,
+            "{}",
+        )
+        .expect("the malformed entry is replaced");
+        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
+        assert_eq!(value["part_style"]["body_1"]["transparency"], json!(0.5));
+    }
+
+    #[test]
+    fn a_non_object_plane_definition_becomes_an_empty_one() {
+        let applied = PartEngine::apply(
+            r#"{"version":10,"kind":"part","features":[]}"#,
+            r#"{"type":"add_plane","featureId":"p1","definition":"oops"}"#,
+            "{}",
+        )
+        .expect("the non-object definition is coerced");
+        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
+        assert_eq!(value["features"][0]["definition"], json!({}));
     }
 }

@@ -22,7 +22,6 @@ import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { ellipseAxisDrag, isEllipseAxisKey } from '@/utils/geometry/ellipseAxis'
 import { fitPointIndex } from '@/types/vertexKeys'
-import { hidePlanesIfFirstBoundSketch } from './featureAdmin'
 import { applyAddFitSpline, applyDeleteFitPoint, type FitSplineAddOptions } from './fitSpline'
 import {
   deriveMemberIds, faceProjectionConstraintId, heldEntityIds, isFaceProjectionSource, reconcileFaceProjection,
@@ -1484,12 +1483,4 @@ function _resolveInferredTargets(doc: PartDoc, featureId: string, targets: strin
   return resolved
 }
 
-export function applySetFeaturePlane(doc: PartDoc, featureId: string, plane: string): void {
-  const feature = findSketchFeature(doc, featureId)
-  if (!feature) return
-  const wasBound = !!feature.plane
-  feature.plane = plane
-  // Empty to non-empty is the sketch becoming usable, which is when the first
-  // one hides the planes. A rebind (or an unpick) leaves visibility alone.
-  if (!wasBound && plane) hidePlanesIfFirstBoundSketch(doc, featureId)
-}
+// The sketch-plane reducer moved to Rust (`set_feature_plane`).

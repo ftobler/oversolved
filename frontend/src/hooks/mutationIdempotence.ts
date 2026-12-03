@@ -1,4 +1,5 @@
 import type { Mutation } from '@/types/cad'
+import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES, portedMutationIdempotent } from '@/session/partMutationBridge'
 
 // Which mutations can write a value the document already holds, so a dispatch of
 // one can leave it byte-identical. usePartDoc's handleMutation pays for the
@@ -8,18 +9,26 @@ import type { Mutation } from '@/types/cad'
 // all "a real edit", though; the families called out below can leave the doc
 // identical, and each says why the slice is not the guard for them.
 //
-// Total on purpose. The key type is Mutation['type'], so adding a variant to the
-// union does not compile until someone classifies it here. That decision, guard
-// this type or not, is the entire content of this table, and making it
-// unavoidable is the point: it used to live only as prose, and a forgotten name
-// failed silently as a dead undo entry, a wasted re-solve and a dirty flag set
-// for an edit that changed nothing.
+// Total on purpose, together with the Rust side. `PORTED_MUTATION_TYPES` names
+// the families whose classification lives in `PartMutation::idempotent`; this
+// table owns the unported rest. The key type is Mutation['type'], so adding a
+// variant to the union does not compile until one of the two tables classifies
+// it (TOTALITY_ASSERTION below). That decision, guard this type or not, is the
+// entire content of the table, and making it unavoidable is the point: it used
+// to live only as prose, and a forgotten name failed silently as a dead undo
+// entry, a wasted re-solve and a dirty flag set for an edit that changed
+// nothing.
 //
 // The rule, stated once. true when the handler writes one already-held VALUE
 // into a place the mutation names (a field, a flag, a label, a list position, a
 // material entry), or removes by index or key that may already be gone. false
 // for everything else, including the families below that can no-op but must not
 // be guarded.
+//
+// A ported family's rows are absent here on purpose: Rust owns the
+// classification (`PartMutation::idempotent`) and `PORTED_IDEMPOTENT_TYPES`
+// names the guarded subset. The table shrinks family by family and is deleted
+// with the last one.
 //
 // `satisfies`, not an annotation. An annotation (`: Record<Mutation['type'],
 // boolean> =`) would enforce the same totality and then widen every entry to
@@ -29,7 +38,6 @@ import type { Mutation } from '@/types/cad'
 // assertion has something real to read.
 export const IDEMPOTENT_MUTATION = {
   // Labels and display flags: the doc may already carry the new value.
-  rename_feature: true,
   // Positional fit-point edits are never a repeat of the same state.
   insert_fit_point: false,
   set_fit_spline_handle: true,
@@ -37,15 +45,9 @@ export const IDEMPOTENT_MUTATION = {
   // the dispatch can leave the doc byte-identical. A successful import appends
   // entities to one sketch, which the whole-feature slice already covers.
   import_dxf: true,
-  rename_part: true,
-  set_feature_visibility: true,
-  set_body_visibility: true,
-  set_feature_suppression: true,
-  set_feature_plane: true,
 
   // The set_*_field family, one entry per feature kind. A repeated commit of an
   // in-progress drag or a blur-on-unchanged-input lands here.
-  set_plane_definition_field: true,
   set_extrude_field: true,
   set_revolve_field: true,
   set_sweep_field: true,
@@ -72,28 +74,9 @@ export const IDEMPOTENT_MUTATION = {
   set_constraint_sign: true,
   set_constraint_driven: true,
 
-  // part_style material: the color popover applies on every click, not only when
-  // a control moved, so the Apply button alone can dispatch a same-value write.
-  set_part_color: true,
-  set_part_transparency: true,
-  set_part_metalness: true,
-  set_part_roughness: true,
-  set_part_transmission: true,
-
-  // Reordering: dropping a row on its own slot, or picking it up and putting it
-  // back, leaves the order identical.
-  reorder_features: true,
-  reorder_pick_field: true,
-  // Clearing a field that is already empty writes no new value.
-  clear_pick_field: true,
-
   // The rollback bar dragged to the position the doc already parks, or to the end
   // when the key is absent.
   set_rollback: true,
-
-  // The unit select re-dispatches on every change event; a same-unit pick writes
-  // the same canonical spelling (inch set, mm deleted).
-  set_length_unit: true,
 
   // Removals by index or key, which can name something already gone: a splice
   // past the end and a filter that matches nothing both leave the feature
@@ -181,8 +164,6 @@ export const IDEMPOTENT_MUTATION = {
 
   // Feature creation: each pushes a new row under an id the caller minted, so it
   // is never a value no-op.
-  add_sketch: false,
-  add_plane: false,
   add_import_step: false,
   add_extrude: false,
   add_revolve: false,
@@ -233,17 +214,6 @@ export const IDEMPOTENT_MUTATION = {
   add_pattern_source: false,
   add_mirror_source: false,
 
-  // Whole-feature delete and the global plane toggles. These CAN leave the doc
-  // byte-identical (a delete of an absent or builtin id, a toggle with no
-  // target), but the UI derives all three from the current doc, so a dispatch is
-  // effectively unreachable and guarding them would buy nothing but the compare
-  // on the hot path. The two toggles could not be guarded even in principle:
-  // they carry no featureId at all, so they are not slice-readable and the
-  // assertion below refuses the classification outright.
-  delete_feature: false,
-  toggle_plane_visibility: false,
-  toggle_sketch_plane_visibility: false,
-
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.
   edit_session: false,
@@ -258,7 +228,7 @@ export const IDEMPOTENT_MUTATION = {
   set_sheet_view: true,
   add_sheet_metal_end: false,
   set_sheet_metal_end_field: true,
-} satisfies Record<Mutation['type'], boolean>
+} satisfies Partial<Record<Mutation['type'], boolean>>
 
 // The payload shapes usePartDoc's noOpSliceFor can read a mutation's target
 // from, which is exactly the set of variants the guard is able to SEE a change
@@ -290,11 +260,33 @@ type SliceReadableMutation =
 
 type SliceReadableMutationType = Extract<Mutation, SliceReadableMutation>['type']
 
-// The names the table above classifies as idempotent, recovered from its VALUES
-// rather than restated, so it cannot fall out of step with the table.
-type GuardedMutationType = {
-  [K in Mutation['type']]: (typeof IDEMPOTENT_MUTATION)[K] extends true ? K : never
-}[Mutation['type']]
+// The names the tables classify as idempotent, recovered from their VALUES
+// rather than restated, so they cannot fall out of step. A ported family's row
+// lives in Rust, and `PORTED_IDEMPOTENT_TYPES` is its compile-time mirror; the
+// runtime test pins that mirror against `PartMutation::idempotent()`.
+type GuardedMutationType =
+  | {
+      [K in keyof typeof IDEMPOTENT_MUTATION]:
+        (typeof IDEMPOTENT_MUTATION)[K] extends true ? K : never
+    }[keyof typeof IDEMPOTENT_MUTATION]
+  | keyof typeof PORTED_IDEMPOTENT_TYPES
+
+// Every union member is classified by one of the two tables. A new mutation
+// variant fails `tsc -b` here until it is added to one.
+type CoveredMutationType = keyof typeof IDEMPOTENT_MUTATION | keyof typeof PORTED_MUTATION_TYPES
+type UncoveredMutation = Exclude<Mutation['type'], CoveredMutationType>
+const TOTALITY_ASSERTION:
+  [UncoveredMutation] extends [never] ? true
+    : { mutationMissingFromBothTables: UncoveredMutation } = true
+void TOTALITY_ASSERTION
+
+// A type in both tables would be classified twice; Rust wins at runtime, so the
+// TypeScript row would silently stop meaning anything. Keep the tables disjoint.
+type DoublyClassified = keyof typeof IDEMPOTENT_MUTATION & keyof typeof PORTED_MUTATION_TYPES
+const DISJOINT_ASSERTION:
+  [DoublyClassified] extends [never] ? true
+    : { mutationInBothTables: DoublyClassified } = true
+void DISJOINT_ASSERTION
 
 // The check, stated once: every guarded name must be a name the slice can read.
 // Recovered as the offending NAMES rather than a boolean, because that is what
@@ -313,3 +305,11 @@ const SLICE_READABLE_ASSERTION:
     : UnreadableGuardedTypes extends never ? true
       : { unreadableByNoOpSliceFor: UnreadableGuardedTypes } = true
 void SLICE_READABLE_ASSERTION
+
+/** The guard's one entry point: Rust owns a ported family's classification, the
+ *  shrinking table owns the rest. */
+export function isIdempotentMutation(mutation: Mutation): boolean {
+  const ported = portedMutationIdempotent(mutation)
+  if (ported !== null) return ported
+  return (IDEMPOTENT_MUTATION as Partial<Record<Mutation['type'], boolean>>)[mutation.type] === true
+}

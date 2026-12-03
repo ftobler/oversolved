@@ -113,8 +113,12 @@ const RATCHETS: Ratchet[] = [
     // edge scan states a path exactly once.
     // 377: the loose-import reference scan reuses one `DocumentSpec` alias for
     // its feature, instance and drawing-source reads.
+    // 375: the feature admin adapter takes the plane definition as the typed
+    // `PlaneDefInput` instead of a loose record (the Rust reducer owns its
+    // parse); the part mutation catalog reads the generated schema's branches
+    // with one named shape.
     token: 'Record<string, unknown>',
-    baseline: 377,
+    baseline: 375,
   },
 ]
 

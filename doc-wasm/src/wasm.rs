@@ -190,6 +190,29 @@ impl PartEngine {
             .map(|inner| Self { inner })
             .map_err(|report| JsValue::from_str(&report))
     }
+
+    /// Apply one typed part mutation and return the changed document text.
+    #[wasm_bindgen(js_name = apply)]
+    pub fn apply(
+        doc_json: &str,
+        mutation_json: &str,
+        context_json: &str,
+    ) -> Result<String, JsValue> {
+        crate::part::PartEngine::apply(doc_json, mutation_json, context_json)
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    /// The Rust `idempotent()` answer: `true`, `false` or `unported`.
+    #[wasm_bindgen(js_name = mutation_idempotent)]
+    pub fn mutation_idempotent(mutation_json: &str) -> String {
+        crate::part::PartEngine::mutation_idempotent(mutation_json)
+    }
+
+    /// The closed pick-field key set, as a JSON array.
+    #[wasm_bindgen(js_name = pick_field_names)]
+    pub fn pick_field_names() -> String {
+        crate::part::PartEngine::pick_field_names()
+    }
 }
 
 /// A parsed JSON document held across calls by the phase-0 crossing bench.

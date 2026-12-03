@@ -1,25 +1,22 @@
-// The total classification in mutationIdempotence: which mutations can write a
-// value the doc already holds, so handleMutation pays for the deep compare on
-// the true entries only and never swallows a real edit. The
-// `satisfies Record<Mutation['type'], boolean>` already fails the build on a
-// missing or extra key; these tests pin the same fact at runtime, so a weakened
-// type (an index signature, a cast to Partial) cannot slip the hole back in.
+// The classification split between the shrinking TypeScript table and the Rust
+// reducer: which mutations can write a value the doc already holds, so the
+// dispatch pays for the deep compare on the true entries only and never swallows
+// a real edit.
 //
-// The reference for "every Mutation variant" is the dispatch table, whose own
-// exhaustive test pins its keys against a hand-written copy of the union. This
-// file does not repeat that list, but note the cost: adding a variant to cad.ts
-// takes THREE edits, not one. Classify it here, add a handler in
-// mutationDispatch.ts, and add the name to the list
-// mutationDispatch.exhaustive.test.ts holds. Two of the three are the compiler's
-// problem; that list is the one that is not.
+// A ported family's row lives in Rust (`PartMutation::idempotent`); the
+// TypeScript table covers the unported rest. Together they must name every
+// Mutation variant exactly once, which the `satisfies` pair plus
+// TOTALITY_ASSERTION in mutationIdempotence.ts enforces at compile time and this
+// file pins at runtime (a weakened type cannot slip the hole back in).
 //
-// The GUARDED array below is the third duplication this file could have avoided,
-// kept on purpose. It is the ONLY record of which names the guard covered before
-// this table existed, so a diff that flips one to false is visibly a change to
-// undo behaviour rather than a reorganisation of the table.
+// The GUARDED array below is the only record of which names the guard covered
+// before the tables existed, so a diff that flips one to false is visibly a
+// change to undo behaviour rather than a reorganisation of the table.
 import { describe, it, expect } from 'vitest'
-import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
+import { IDEMPOTENT_MUTATION, isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
+import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES } from '@/session/partMutationBridge'
+import { MUTATION_EXAMPLES } from './mutationExamples'
 
 // Every name here is guarded as of this merge, so flipping one to false changes
 // undo behaviour and has to be argued for, not just done.
@@ -91,17 +88,23 @@ const GUARDED = [
   'remove_mirror_source',
 ]
 
+const tableTypes = Object.keys(IDEMPOTENT_MUTATION)
+const portedTypes = Object.keys(PORTED_MUTATION_TYPES)
+
 describe('mutationIdempotence classification', () => {
-  it('classifies exactly the 142 Mutation variants, no more and no fewer', () => {
-    expect(Object.keys(IDEMPOTENT_MUTATION)).toHaveLength(142)
-    // Sorting ignores key order, so regrouping the table stays free while adding
-    // or dropping a name does not.
-    expect([...Object.keys(IDEMPOTENT_MUTATION)].sort()).toEqual(Object.keys(mutationHandlers).sort())
+  it('classifies exactly the Mutation variants, no more and no fewer', () => {
+    const covered = [...tableTypes, ...portedTypes].sort()
+    expect(covered).toEqual(Object.keys(mutationHandlers).sort())
   })
 
   it('gives every variant a real boolean, never a truthy placeholder', () => {
     for (const [type, value] of Object.entries(IDEMPOTENT_MUTATION)) {
       expect(typeof value, `${type} must be an explicit boolean`).toBe('boolean')
+    }
+    for (const type of portedTypes) {
+      const example = MUTATION_EXAMPLES[type as keyof typeof MUTATION_EXAMPLES]
+      expect(example, `${type} needs an example payload for the Rust query`).toBeDefined()
+      expect(typeof isIdempotentMutation(example.mutation), `${type} must be a boolean`).toBe('boolean')
     }
   })
 
@@ -110,11 +113,23 @@ describe('mutationIdempotence classification', () => {
     expect(loose['__unknown_type__']).toBeUndefined()
   })
 
+  it('agrees with Rust on every ported classification', () => {
+    for (const type of portedTypes) {
+      const example = MUTATION_EXAMPLES[type as keyof typeof MUTATION_EXAMPLES]
+      expect(
+        isIdempotentMutation(example.mutation),
+        `${type} is classified differently in Rust`,
+      ).toBe(PORTED_IDEMPOTENT_TYPES[type as keyof typeof PORTED_IDEMPOTENT_TYPES] === true)
+    }
+  })
+
   it('guards exactly the names the hand-maintained Set held', () => {
-    const guarded = Object.entries(IDEMPOTENT_MUTATION)
-      .filter(([, isIdempotent]) => isIdempotent)
-      .map(([type]) => type)
-      .sort()
+    const guarded = [
+      ...Object.entries(IDEMPOTENT_MUTATION)
+        .filter(([, isIdempotent]) => isIdempotent)
+        .map(([type]) => type),
+      ...Object.keys(PORTED_IDEMPOTENT_TYPES),
+    ].sort()
     expect(guarded).toEqual([...GUARDED].sort())
   })
 
@@ -122,13 +137,17 @@ describe('mutationIdempotence classification', () => {
     // The verb prefix is the unit that decides: every set_* writes a value into a
     // named place, every add_* appends or toggles, every remove_* removes by
     // index or key. A half-classified family is exactly the mistake a prose-only
-    // list invited (a new set_mirror_field added while its siblings were absent)
-    // and it fails silently, so it is worth a test of its own.
+    // list invited and it fails silently, so it is worth a test of its own.
     const byVerb = new Map<string, Set<boolean>>()
-    for (const [type, value] of Object.entries(IDEMPOTENT_MUTATION)) {
+    const classify = (type: string, value: boolean) => {
       const verb = type.split('_')[0]
       if (!byVerb.has(verb)) byVerb.set(verb, new Set())
       byVerb.get(verb)!.add(value)
+    }
+    for (const [type, value] of Object.entries(IDEMPOTENT_MUTATION)) classify(type, value)
+    for (const type of portedTypes) {
+      const example = MUTATION_EXAMPLES[type as keyof typeof MUTATION_EXAMPLES]
+      classify(type, isIdempotentMutation(example.mutation))
     }
     const split = [...byVerb.entries()].filter(([, values]) => values.size > 1).map(([v]) => v)
     expect(split).toEqual([])

@@ -3,7 +3,7 @@ import type { PartDoc, Mutation, PartFeature, SketchData } from '@/types/cad'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import type { MutationContext } from '@/hooks/mutationDispatch'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
-import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
+import { isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
 import { applySetRollback, setIdScope } from '@/utils/yamlMutations'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
@@ -13,7 +13,7 @@ import { isDimensionKind } from '@/registry/constraintRegistry'
 import { MAX_UNDO_DEPTH } from '@/config/undoConfig'
 import { History, type HistoryEntry } from '@/session/History'
 import { unresolvedSelectionAid } from '@/drive/selectionAids'
-import { PART_STYLE_MUTATION_TYPES, GUARD_BYPASS, noOpSliceFor } from '@/session/noOpGuard'
+import { PART_STYLE_MUTATION_TYPES, noOpSliceFor } from '@/session/noOpGuard'
 import { CREATING_MUTATION_TYPES } from '@/types/mutationKinds'
 import { reconcileDirty, type DirtyFacts, type DirtyPin } from '@/session/dirty'
 import {
@@ -936,12 +936,9 @@ export class DocSession {
     // the O(touched) slice does not cover.
     if (group) return JSON.stringify(current) === JSON.stringify(next)
     const m = mutations[0]
-    if (IDEMPOTENT_MUTATION[m.type]) {
+    if (isIdempotentMutation(m)) {
       const slice = noOpSliceFor(m, current)
-      // GUARD_BYPASS means the slice cannot represent the change (a body-style
-      // mutation missing its bodyId), so the mutation always lands.
-      return slice !== GUARD_BYPASS
-        && JSON.stringify(slice) === JSON.stringify(noOpSliceFor(m, next))
+      return JSON.stringify(slice) === JSON.stringify(noOpSliceFor(m, next))
     }
     if (m.type === 'delete' || CREATING_MUTATION_TYPES.has(m.type)) {
       // These are classified false because their real targets can span

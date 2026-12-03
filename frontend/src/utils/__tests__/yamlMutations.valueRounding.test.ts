@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { stringify } from 'yaml'
-import type { PartDoc } from '@/types/cad'
+import type { PartDoc, PlaneDefInput } from '@/types/cad'
 import {
   applyAddExtrude,
   applyAddRevolve,
@@ -157,7 +157,7 @@ describe('feature value rounding', () => {
     // The add copies the definition it rounds: a journaled add_plane replays its
     // payload, and rounding it in place would rewrite the journal's record.
     it('an add rounds a copy, not the payload it was given', () => {
-      const definition = { mode: 'offset', offset: MESSY }
+      const definition: PlaneDefInput = { mode: 'offset', offset: MESSY }
       const doc: PartDoc = { features: [] }
       applyAddPlane(doc, 'pl1', undefined, definition)
       expect(definition.offset).toBe(MESSY)
@@ -168,7 +168,7 @@ describe('feature value rounding', () => {
     // side (the setter has no spelling for them), and a component that is not a
     // number, the world axis letter, is left exactly as authored.
     it('rounds a plane origin vector and its angle on the add path', () => {
-      const definition = { mode: 'origin_rotation', origin: [MESSY, 0, 1], rotation_axis: 'z', rotation_angle: MESSY }
+      const definition: PlaneDefInput = { mode: 'origin_rotation', origin: [MESSY, 0, 1], rotation_axis: 'z', rotation_angle: MESSY }
       const doc: PartDoc = { features: [] }
       applyAddPlane(doc, 'pl1', undefined, definition)
       const plane = plane0(doc)

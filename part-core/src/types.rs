@@ -490,6 +490,14 @@ mod tests {
         }
     }
 
+    fn mutation_schema() -> Value {
+        let schema = schemars::schema_for!(crate::mutations::PartMutation);
+        let mut value = serde_json::to_value(&schema).expect("the mutation schema serialises");
+        strip_nulls(&mut value);
+        strip_formats(&mut value);
+        value
+    }
+
     fn schema_text(value: &Value) -> String {
         serde_json::to_string_pretty(value).expect("the schema serialises") + "\n"
     }
@@ -504,6 +512,12 @@ mod tests {
         compare_or_write(
             "frontend/src/persistence/generated/assemblyDocSchema.json",
             &schema_text(&document_schema(false)),
+        );
+        // The mutation catalog's ported rows are tethered to this schema: its
+        // variant doc comments are the summaries the drive and MCP publish.
+        compare_or_write(
+            "frontend/src/drive/generated/partMutationSchema.json",
+            &schema_text(&mutation_schema()),
         );
     }
 

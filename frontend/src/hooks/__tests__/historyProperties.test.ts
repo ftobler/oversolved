@@ -8,7 +8,7 @@
 // key order is not an accidental contract. A failure here is a finding to
 // record, not production code to change.
 import { describe, it, expect, vi } from 'vitest'
-import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
+import { isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { CREATING_MUTATION_TYPES } from '@/types/mutationKinds'
 import { MAX_UNDO_DEPTH } from '@/config/undoConfig'
 import { MUTATION_EXAMPLES, type MutationExample } from './mutationExamples'
@@ -78,7 +78,7 @@ describe.each(entries)('history properties: %s', (type, example) => {
     const firstDoc = docs[0]
     const secondDoc = docs[2]
     const added = afterSecond.undoLabels.length - 1
-    const guarded = IDEMPOTENT_MUTATION[type] === true || type === 'add_constraint' || type === 'delete'
+    const guarded = isIdempotentMutation(example.mutation) === true || type === 'add_constraint' || type === 'delete'
       || CREATING_MUTATION_TYPES.has(type)
     if (guarded) {
       // The slice compare (or the whole-doc compare for a creator, add_constraint
