@@ -202,6 +202,10 @@ function partRunFailure(
 
 type DrawingInput = Extract<ResolvedDoc, { kind: 'drawing' }>
 
+function drawingFilesMessage(): string {
+  return 'field "files" is not used by a drawing; bind each view source as a part document with sources'
+}
+
 async function drawingRun(
   req: McpRunRequest,
   input: { doc: DrawingDoc | null; sources: Record<string, PartDoc>; inputDoc: DrawingDoc | null },
@@ -302,6 +306,7 @@ const ops: McpCadOps = {
     // resolve, but its sources binding is still resolved here.
     if (req.doc === undefined && req.docHash === undefined && req.kind === 'drawing') {
       if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
+      if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
       if (req.featureDeltas !== undefined) return { ok: false, error: 'featureDeltas applies only to part documents' }
       if (req.frames !== undefined) return { ok: false, error: 'frames applies only to part documents' }
       const binding = resolveSources(req.sources, documents)
@@ -312,6 +317,9 @@ const ops: McpCadOps = {
           out = resolveProjectPath(req.out, 'doc')
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        }
+        if (assemblyOutIsZip(out)) {
+          return { ok: false, error: 'a workspace zip needs an assembly document; run the assembly instead' }
         }
       }
       return drawingRun(req, { doc: null, sources: binding.parts, inputDoc: null }, out)
@@ -348,8 +356,12 @@ const ops: McpCadOps = {
 
     if (resolved.kind === 'drawing') {
       if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
+      if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
       if (req.featureDeltas !== undefined) return { ok: false, error: 'featureDeltas applies only to part documents' }
       if (req.frames !== undefined) return { ok: false, error: 'frames applies only to part documents' }
+      if (out !== undefined && assemblyOutIsZip(out)) {
+        return { ok: false, error: 'a workspace zip needs an assembly document; run the assembly instead' }
+      }
       return drawingRun(req, { doc: resolved.doc, sources: resolved.sources, inputDoc: resolved.doc }, out)
     }
 
@@ -456,6 +468,10 @@ const ops: McpCadOps = {
     if (!resolved.ok) return { ok: false, error: resolved.error }
     const files = readProjectFiles(req.files)
     if (resolved.kind === 'drawing') {
+      if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
+      if (req.detail !== undefined) {
+        return { ok: false, error: 'detail applies to part and assembly measures; a drawing measure always returns its view rows' }
+      }
       if (req.between !== undefined) return { ok: false, error: 'a drawing has no topology picks; between is part and assembly only' }
       if (req.flat !== undefined) return { ok: false, error: 'flat applies to part and assembly bodies only' }
       return drawingMeasure(resolved)
@@ -614,7 +630,7 @@ const ops: McpCadOps = {
     const resolved = resolveDoc(req, documents)
     if (!resolved.ok) return { ok: false, error: resolved.error }
     if (resolved.kind === 'drawing') {
-      return { ok: false, error: 'compare runs on a part or assembly; a drawing has no solid to compare' }
+      return { ok: false, error: 'compare runs on part and assembly documents; a drawing has no solid to compare' }
     }
     let reference = req.reference
     if (reference === undefined) {
@@ -690,9 +706,10 @@ const ops: McpCadOps = {
     if (!resolved.ok) return { ok: false, error: resolved.error }
     const files = readProjectFiles(req.files)
     if (resolved.kind === 'drawing') {
+      if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
       if (req.body !== undefined) return { ok: false, error: 'a drawing export takes no body; pass sheet for the sheet id' }
-      if (req.face !== undefined) return { ok: false, error: 'field "face" applies to format "dxf_flat" only' }
-      if (req.flat !== undefined) return { ok: false, error: 'field "flat" applies to format "step" only' }
+      if (req.face !== undefined) return { ok: false, error: 'a drawing export has no fixed face; face is a flat DXF part argument' }
+      if (req.flat !== undefined) return { ok: false, error: 'a drawing export takes no flat option; format "svg" is already the drawing output' }
       if (req.detail !== undefined) return { ok: false, error: 'detail applies only to assembly exports' }
       return drawingExport(req, resolved, out)
     }

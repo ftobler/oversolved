@@ -50,7 +50,7 @@ import {
 } from '@/drive/assemblyOutcome'
 import { createHeadlessDrawing, memoryProjectionCache, type DrawingExportResult, type DrawingMeasureResult, type DrawingRunResult, type DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { DrawingDoc, Standard } from '@/types/generated/drawing'
-import type { ProjectionCache } from '@/drawing/projectionHost'
+import type { ProjectionCache, ProjectionProjector } from '@/drawing/projectionHost'
 
 // The app seeds a fresh document with the builtin features (useDocumentState);
 // the headless drivers mirror that so commands that toggle plane/sketch
@@ -1032,6 +1032,8 @@ export interface HeadlessDrawingRunOptions {
   seed?: number
   cache?: ProjectionCache
   occPinTag?: string
+  // Test seam, never set across the kernel worker boundary.
+  projector?: ProjectionProjector
 }
 
 /** Run a drawing script through the Rust engine and the real projection host. */
@@ -1042,6 +1044,7 @@ export async function runDrawing(opts: HeadlessDrawingRunOptions): Promise<Drawi
     sources: opts.sources,
     ...(opts.seed !== undefined && { seed: opts.seed }),
     ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    ...(opts.projector !== undefined && { projector: opts.projector }),
     cache: opts.cache ?? drawingProjectionCache,
   })
   try {

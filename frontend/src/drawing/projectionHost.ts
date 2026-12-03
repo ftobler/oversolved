@@ -168,7 +168,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   async function readSource(sourceDocId: string, entries: readonly EntryMeta[]): Promise<SourceBuild> {
     const entry = entries.find(row => row.id === sourceDocId)
-    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? '')
+    // A source this host never saw has no display name; the doc id is the only
+    // honest label, and an empty one made a direct/CLI reply read as a generic
+    // "the source part is missing".
+    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
     if (entry.kind !== 'document') throw new Error(`the source '${entry.name}' is not a document`)
     if (entry.docKind !== 'part') throw new Error(`the source '${entry.name}' is not a part`)
     if (!entry.contentHash) throw new Error(`the source '${entry.name}' has no content hash`)

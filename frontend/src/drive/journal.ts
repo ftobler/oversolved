@@ -95,6 +95,10 @@ export interface ReproPayload {
 export interface DrawingJournalEntry {
   mutation: unknown
   id_cursor: number
+  // The cursor after the apply. The before value is 0 for every step because
+  // the run reseeds first; the after value is what proves the same number of
+  // ids was minted.
+  id_cursor_after?: number
   seed?: number
   docHashBefore: string
   docHashAfter: string
@@ -132,10 +136,17 @@ export class DrawingJournal {
     this.stepSeed = seed >>> 0
   }
 
-  record(change: { mutation: unknown; idCursor: number; beforeHash: string; afterHash: string }): void {
+  record(change: {
+    mutation: unknown
+    idCursor: number
+    idCursorAfter: number
+    beforeHash: string
+    afterHash: string
+  }): void {
     this.entries.push({
       mutation: snapshotJson(change.mutation),
       id_cursor: change.idCursor,
+      id_cursor_after: change.idCursorAfter,
       ...(this.stepSeed !== null && { seed: this.stepSeed }),
       docHashBefore: change.beforeHash,
       docHashAfter: change.afterHash,

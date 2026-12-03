@@ -34,6 +34,7 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing over the real MCP server'
         name: 'run',
         arguments: {
           kind: 'drawing',
+          returnDoc: true,
           sources: { 'part-1': part.docHash },
           steps: [
             { mutation: { type: 'add_base_view', id: 'v1', sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'iso' }, at: [150, 150] } },
@@ -61,10 +62,60 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing over the real MCP server'
       expect((commands.commands as unknown[]).length).toBeGreaterThan(5)
       const mutations = toolPayload(await client.request('tools/call', { name: 'mutations', arguments: { family: 'drawing', type: 'add_sheet' } }))
       expect((mutations.mutations as Array<{ type: string }>)[0].type).toBe('add_sheet')
+      const index = toolPayload(await client.request('tools/call', {
+        name: 'mutations', arguments: { family: 'drawing', type: 'add_sheet', detail: 'index' },
+      }))
+      expect((index.mutations as Array<Record<string, unknown>>)[0]).toEqual({
+        type: 'add_sheet',
+        summary: expect.any(String),
+      })
       const refusal = errorPayload(await client.request('tools/call', { name: 'select', arguments: { docHash: run.docHash, selector: { kind: 'edge' } } }))
       expect(refusal.error).toContain('drawing')
+
+      const withDetail = errorPayload(await client.request('tools/call', {
+        name: 'measure', arguments: { kind: 'drawing', docHash: run.docHash, detail: 'summary', sources: { 'part-1': part.docHash } },
+      }))
+      expect(withDetail.error).toContain('detail applies')
+      const withFiles = errorPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'drawing', steps: [], files: [{ id: 'f', path: 'tmp/nope.step' }] },
+      }))
+      expect(withFiles.error).toContain('field "files"')
+      const withZip = errorPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'drawing', steps: [], out: path.join(OUT, 'drawing.zip') },
+      }))
+      expect(withZip.error).toContain('workspace zip needs an assembly')
+
+      const unknown = errorPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'drawing', steps: [], sources: { 'part-1': 'deadbeef' } },
+      }))
+      expect(unknown.error).toContain('sources.part-1')
+      const drawingSource = errorPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'drawing', steps: [], sources: { 'part-1': run.docHash } },
+      }))
+      expect(drawingSource.error).toContain('drawing cannot be a part source')
+      const assembly = toolPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'assembly', steps: [] },
+      }))
+      const assemblySource = errorPayload(await client.request('tools/call', {
+        name: 'run', arguments: { kind: 'drawing', steps: [], sources: { 'part-1': assembly.docHash } },
+      }))
+      expect(assemblySource.error).toContain('assembly cannot be a part')
+      const orphan = structuredClone(run.doc) as { features: Array<Record<string, unknown>> }
+      orphan.features.push({
+        kind: 'base_view', id: 'v2',
+        base_view: {
+          sheet: '@s1', source: { doc_id: 'missing', kind: 'part' },
+          orientation: { named: 'front' }, at: [100, 100],
+        },
+      })
+      const unbound = errorPayload(await client.request('tools/call', {
+        name: 'run',
+        arguments: { doc: orphan, steps: [], sources: { 'part-1': part.docHash } },
+      }))
+      expect(unbound.error).toContain('unbound source')
+      expect(unbound.error).toContain('missing')
     } finally {
-      client.close()
+      await client.close()
     }
   }, 180_000)
 })

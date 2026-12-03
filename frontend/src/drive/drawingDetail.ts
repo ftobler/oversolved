@@ -6,34 +6,23 @@
 // `full` is the default for one release, matching the assembly tools.
 
 import type { DrawingDoc } from '@/types/generated/drawing'
+import { stableJson } from '@/kernel/builderHash'
 import type { DocHandleStore } from '@/drive/docHandleStore'
+import { shapeSteps } from '@/drive/assemblyDetail'
 import type {
   DrawingExportResult,
-  DrawingFeatureRow,
   DrawingMeasureResult,
   DrawingMeasureViewRow,
   DrawingRunResult,
-  DrawingStepOutcome,
   DrawingViewRow,
 } from '@/drive/headlessDrawing'
 
-export const DRAWING_DETAILS = ['summary', 'changed', 'full'] as const
-export type DrawingDetail = typeof DRAWING_DETAILS[number]
+export type DrawingDetail = 'summary' | 'changed' | 'full'
 export const DEFAULT_DRAWING_DETAIL: DrawingDetail = 'full'
-
-function shapeSteps(
-  steps: readonly DrawingStepOutcome[],
-  detail: DrawingDetail,
-): { steps: readonly DrawingStepOutcome[] } | { stepsAccepted: number; steps?: DrawingStepOutcome[] } {
-  if (detail === 'full') return { steps }
-  const accepted = steps.filter(step => step.ok).length
-  const kept = steps.filter(step => !step.ok)
-  return { stepsAccepted: accepted, ...(kept.length > 0 && { steps: kept }) }
-}
 
 function viewJson(doc: DrawingDoc | null, id: string): string | null {
   const feature = doc?.features.find(row => row.id === id)
-  return feature === undefined ? null : JSON.stringify(feature)
+  return feature === undefined ? null : stableJson(feature)
 }
 
 /** Views whose authored feature is new or changed against the input document.
@@ -43,8 +32,11 @@ function changedViews(
   inputDoc: DrawingDoc | null,
   outputDoc: DrawingDoc,
   views: readonly DrawingViewRow[],
+  sourcesBound: boolean,
 ): DrawingViewRow[] {
-  if (inputDoc === null) return [...views]
+  // A source part edit lives outside the drawing document, so a bound run has
+  // no honest way to call a view unchanged. Keep every row.
+  if (inputDoc === null || sourcesBound) return [...views]
   return views.filter(row => viewJson(inputDoc, row.view) !== viewJson(outputDoc, row.view))
 }
 
@@ -53,8 +45,9 @@ function detailViews(
   detail: DrawingDetail,
   inputDoc: DrawingDoc | null,
   outputDoc: DrawingDoc,
+  sourcesBound: boolean,
 ): readonly DrawingViewRow[] {
-  return detail === 'changed' ? changedViews(inputDoc, outputDoc, views) : views
+  return detail === 'changed' ? changedViews(inputDoc, outputDoc, views, sourcesBound) : views
 }
 
 function drawingUnit(doc: DrawingDoc | null | undefined): { length_unit: 'mm' | 'inch' } {
@@ -75,7 +68,7 @@ export function drawingRunReply(
     ...shapeSteps(result.steps, detail),
     docHash: result.docHash,
     features: result.features,
-    views: detailViews(result.views, detail, inputDoc, result.doc),
+    views: detailViews(result.views, detail, inputDoc, result.doc, result.sourcesBound),
     summary: result.summary,
     ...drawingUnit(result.doc),
     ...(returnDoc && { doc: result.doc }),
@@ -114,5 +107,3 @@ export function drawingExportReply(
     ...(result.error !== undefined && { error: result.error }),
   }
 }
-
-export type { DrawingFeatureRow }

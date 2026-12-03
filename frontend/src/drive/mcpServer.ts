@@ -18,19 +18,15 @@
 import { PART_DOC_SCHEMA_URI } from '@/persistence/partDocSchema'
 import { ASSEMBLY_DOC_SCHEMA_URI } from '@/persistence/assemblyDocSchema'
 import { DRAWING_DOC_SCHEMA_TEXT, DRAWING_DOC_SCHEMA_URI } from '@/persistence/drawingDocSchema'
-import { MATE_KINDS } from '@/utils/mateKinds'
 import { validateSelector, typeVocabulary, type Selector } from '@/kernel/select'
 import { parseReference, type TranslationReference } from '@/translations/corpus'
 import { MUTATION_CATALOG_URI, mutationCatalogPayload, filterMutationCatalog, catalogFamilyNames, MUTATION_DETAILS, type MutationDetail } from '@/drive/mutationCatalogPayload'
 import { ASSEMBLY_DETAILS, type AssemblyDetail } from '@/drive/assemblyDetail'
 import { DRAWING_MUTATION_CATALOG_TEXT, DRAWING_MUTATION_CATALOG_URI, filterDrawingCatalog } from '@/drive/drawingCatalog'
 import { DOC_HANDLE_CAPACITY } from '@/drive/docHandleStore'
-import {
-  worldFrameSentence,
-  faceFrameSentence,
-  addPlaneFrameSentence,
-  REFERENCE_FRAME_SENTENCE,
-} from '@/drive/worldFrame'
+import { worldFrameSentence, REFERENCE_FRAME_SENTENCE } from '@/drive/worldFrame'
+import { MCP_DOC_RESOURCE_TEMPLATE, SERVER_INSTRUCTIONS } from '@/drive/mcpInstructions'
+export { MCP_DOC_RESOURCE_TEMPLATE } from '@/drive/mcpInstructions'
 import { McpToolError } from '@/drive/toolError'
 
 // The protocol revisions whose initialize handshake this server accepts. The
@@ -209,8 +205,9 @@ const DETAIL_SCHEMA = {
     + 'problems, with no perBody table and no one-line summary. changed: adds the poses that moved against the starting document\'s solve (run only), '
     + 'the mate frames of mates this call added, edited or that have a problem, solve.mates only for problem mates, and refused steps in full (accepted '
     + 'steps become stepsAccepted, except one carrying a captured report);a measure has no starting document, so it lists no poses. full: every instance, mate frame and step, plus perBody '
-    + 'for measure. Drawings take the same levels: summary collapses accepted steps, changed also lists only views '
-    + 'whose authored feature this call changed, and full lists everything.',
+    + 'for measure. A drawing run takes the same levels: summary collapses accepted steps, changed also lists only '
+    + 'views whose authored feature this call changed (every view when sources are bound), and full lists everything; '
+    + 'a drawing measure always returns its view rows and refuses detail.',
 }
 
 // An export's `detail` shares the level names but not the run/measure key
@@ -459,7 +456,6 @@ const SELECTOR_DEFS: Record<string, unknown> = {
 // listed resource: a session mints a new document per call, so the concrete
 // URI cannot be known up front. This keeps the reply small (a 20-sketch ngon
 // document is about 1500 lines) while the bytes stay one read away.
-export const MCP_DOC_RESOURCE_TEMPLATE = 'oversolved://doc/{docHash}'
 export const MCP_DOC_RESOURCE_PREFIX = 'oversolved://doc/'
 
 export const MCP_TOOLS: readonly McpToolDefinition[] = [
@@ -566,7 +562,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'to a part docHash (or {doc}); the reply carries per step outcomes, per view { sheet, scale, bbox_mm, '
       + 'segments: { visible, hidden, thin }, algo, notes } and the drawing docHash. Projections are awaited before '
       + 'the reply, so no view is left pending. detail: "summary" collapses accepted steps; "changed" also lists only '
-      + 'views whose authored feature this call changed; full (default) lists everything. A drawing out is YAML or JSON.',
+      + 'views whose authored feature this call changed, and lists every view when a sources binding is present, '
+      + 'because a source part edit lives outside the drawing document; full (default) lists everything. A drawing '
+      + 'out is YAML or JSON.',
     inputSchema: {
       type: 'object',
       required: ['steps'],
@@ -611,7 +609,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'verdict makes ok false, and a kernel fault is ok false with an error naming it. Every length is in the '
       + 'document\'s length_unit (mm when absent), named in the reply. '
       + 'A drawing measure takes kind: "drawing" (or a drawing docHash) and sources, and returns the per view rows '
-      + 'above plus each view\'s frame { n, x, y }; step 8 adds dimension rows.',
+      + 'above plus each view\'s frame { n, x, y }; dimension rows are not reported yet.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -753,8 +751,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + '`extreme` compares projections inside the pool the earlier clauses left, so a parallel face of '
       + 'another feature a fraction further along the axis wins; when two features have near-parallel faces, '
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
-      + 'Returns the docHash it ran against. Drawings have no topology picks: select on a drawing is step 8 '
-      + '(dimension anchors), so this tool refuses a drawing handle. ' + worldFrameSentence(),
+      + 'Returns the docHash it ran against. Drawings have no topology picks: select on a drawing is not supported '
+      + 'yet, so this tool refuses a drawing handle. ' + worldFrameSentence(),
     inputSchema: {
       type: 'object',
       required: ['selector'],
@@ -1163,7 +1161,7 @@ function parseExportArgs(raw: unknown): McpExportRequest {
     throw new McpInvalidParams('field "flat" applies to format "step" only')
   }
   if (face !== undefined && format !== 'dxf_flat') {
-    throw new McpInvalidParams('field "face" applies to format "dxf_flat" only')
+    throw new McpInvalidParams('field "face" applies to a flat DXF export (format "dxf_flat") only')
   }
   if (format === 'dxf_flat' && face !== undefined && part !== undefined) {
     throw new McpInvalidParams('pass "body" or "face" for a flat export, not both')
@@ -1285,60 +1283,7 @@ export function createMcpServer(ops: McpCadOps): McpServer {
             protocolVersion: negotiatedProtocolVersion(request.params),
             capabilities: { tools: {}, resources: {} },
             serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-            instructions: 'Drive the CAD document headlessly: commands lists the registry, mutations lists the '
-              + 'mutation vocabulary and example scripts (large: fetch one row with type, list names with detail: "index", or fetch by kind and family, e.g. family "mates"), run executes scripts, '
-              + 'and an assembly run or measure takes detail "summary" or "changed" to keep the reply small, '
-              + 'measure reports geometry facts, compare checks a document against a reference, '
-              + 'select finds faces/edges by predicate over the solve output, '
-              + 'and export writes STEP or STL. The part-document JSON Schema is '
-              + 'served as the resource ' + PART_DOC_SCHEMA_URI + ' and the mutation catalog as '
-              + MUTATION_CATALOG_URI + '. The full document behind any reply docHash is the resource '
-              + MCP_DOC_RESOURCE_TEMPLATE + ', so run replies stay small. Assemblies: pass kind: "assembly" '
-              + 'with parts binding each instance doc_id to a part docHash (or {doc}), or use an add_step_part '
-              + 'step to import a STEP from files and instance it without a part document; author mates from '
-              + 'part-local picks (run select on the part\'s docHash), place the parts roughly and pass '
-              + 'capture: true to freeze the seeds\' pose (flip/angle, and a fixed mate\'s offset; or set '
-              + 'flip: true by hand for face-to-face contact). A rotating capture freezes flip only, so the '
-              + 'hinge stays free, and reports the seed roll as captured.roll. Mate kinds: ' + MATE_KINDS.join(', ') + '. The assembly JSON Schema is the resource '
-              + ASSEMBLY_DOC_SCHEMA_URI + '. '
-              + 'Drawings: a drawing document has standard (iso or ansi), projection (first_angle or third_angle; absent '
-              + 'means the standard default) and length_unit (absent means mm), plus an ordered features log of sheet, '
-              + 'base_view, projected_view and note. Named orientations project to front (n +Z, x +X, y +Y), back, top, '
-              + 'bottom, left, right and iso (n = (1,1,1)/sqrt3); a projected view stores parent, from (the side the '
-              + 'viewer stands on) and offset, and first angle puts it on the opposite sheet side while third angle puts '
-              + 'it on the viewer side. Bind every view source.doc_id with sources: {doc_id: part docHash | {doc}}. Sheet '
-              + 'geometry is millimetres; dimension values follow the drawing length_unit. A drawing run, measure and '
-              + 'export take kind: "drawing"; export writes format "svg" and an optional sheet (default the first). The '
-              + 'drawing JSON Schema is the resource ' + DRAWING_DOC_SCHEMA_URI + ' and its mutation catalog is '
-              + DRAWING_MUTATION_CATALOG_URI + '. select on a drawing returns dimension anchors in step 8. '
-              + 'Plane names are case-sensitive: use '
-              + '@builtin_plane_front, @builtin_plane_top, @builtin_plane_right, a bare seeded name (Front, Top, '
-              + 'Right) or @<planeId>; an unmatched plane is an error naming the valid planes. '
-              + 'Sketches should be fully constrained: dimension against projected geometry (add_projected_entity; its source takes a part query or a {selector} naming one edge, vertex or face; a face source is one live projection whose members follow later edits, construction: true (or toggle_construction on any member) keeps that whole wire out of the profile while it stays dimensionable, and deleting the constraint freezes the derived members with the same flag) '
-              + 'or @builtin_origin, a projected point is a real point so it is a hole site itself, and read dof on the sketch\'s delta row while it warns. An underconstrained sketch is a yellow '
-              + 'build warning in the tree and a features row here, but it never fails a run or an export. `fixed` '
-              + 'is for deliberately frozen geometry only. A face sketch dimensioned to its projected edges is '
-              + 'immune to the face-centroid origin, which an unconstrained one is not. '
-              + 'A dimension that would overconstrain can be authored with `driven: true` instead of being '
-              + 'refused: it measures solved geometry without constraining it, keeps dof and status unchanged, '
-              + 'and its label shows the measurement in parentheses. Toggle one later with set_constraint_driven. '
-              + 'Sheet metal: add_sheet_metal_start converts a body after its base extrude (the fixed face names '
-              + 'the body; K-factor defaults to 0.44). While tracked, a cut, hole, fillet, chamfer, feature pattern '
-              + 'or feature mirror is re-checked by the sheet recognizer, while an add, a body copy, a split, a '
-              + 'shell, a boolean using the sheet as a tool, a union or an intersect is refused with "end the '
-              + 'sheet first". A tracked body is listed by `measure` under `sheets` without asking; `select`\'s '
-              + '`sheet` predicate ({role, panel?, bend?}) names its panels, bends and outline edges by role; '
-              + 'flatten any body (a foreign STEP included) with `measure flat`. A bend angle is a deflection. '
-              + 'Add an edge flange with add_sheet_edge_flange after Convert: pick straight outline edges on either skin, e.g. '
-              + 'select {kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}} and pass '
-              + 'the returned queries (a {selector} may be used in the same call). Length is measured from outer/inner mold line up to 90 '
-              + 'degrees and from the skin tangent above it, or from the tangent at any angle; direction is relative to the A skin; k overrides '
-              + 'that bend in the seed. A bend line or another non-outline edge is refused with the nearest outline edge in `hint.queries`. '
-              + worldFrameSentence() + ' ' + faceFrameSentence() + ' ' + addPlaneFrameSentence() + ' '
-              + 'Part replies name the document\'s length_unit (mm unless the document family\'s '
-              + 'set_length_unit mutation made it inch): their lengths follow it, while STEP and STL exports are '
-              + 'written in millimetres. The compare reply is the exception: its rows are millimetres, stated as '
-              + 'compared_in.',
+            instructions: SERVER_INSTRUCTIONS,
           })
         case 'notifications/initialized':
           return null

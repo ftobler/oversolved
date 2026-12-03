@@ -173,7 +173,7 @@ export function resolveDrawingDoc(req: McpDocArguments, documents: DocHandleStor
       }
     }
     if (entry.kind !== 'drawing') {
-      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash or kind: "drawing"' }
+      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash' }
     }
     const binding = resolveBinding(req.sources, documents, 'sources')
     if (!binding.ok) return binding
@@ -207,7 +207,7 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
     }
     if (entry.kind === 'drawing') return resolveDrawingDoc(req, documents)
     if (req.kind === 'drawing') {
-      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash or kind: "drawing"' }
+      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash' }
     }
     if (entry.kind === 'part') {
       if (req.parts !== undefined) {
@@ -457,7 +457,7 @@ export function requirePartDoc(
   if (resolved.kind === 'drawing') {
     return {
       ok: false,
-      error: `${tool} runs on a part document; a drawing has no topology picks (drawing anchors are step 8)`,
+      error: `${tool} runs on a part document; a drawing has no topology picks`,
     }
   }
   return { ok: true, doc: resolved.doc, docHash: resolved.docHash }

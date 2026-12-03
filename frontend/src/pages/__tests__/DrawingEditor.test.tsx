@@ -308,7 +308,7 @@ describe('drawing editor page', () => {
     installSession('part-2')
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
-    expect((await screen.findAllByText(/source part is missing/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/the part 'gone' is missing/)).length).toBeGreaterThan(0)
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {

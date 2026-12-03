@@ -179,7 +179,20 @@ export function replayDrawingJournal(
         break
       }
       const actualHash = engine.hash()
-      const stepOk = result.ok && actualHash === entry.docHashAfter
+      const expectedCursorAfter = entry.id_cursor_after
+      const actualCursorAfter = engine.idCursor()
+      const cursorOk = expectedCursorAfter === undefined
+        ? true
+        : Number.isInteger(expectedCursorAfter) && expectedCursorAfter >= 0 && actualCursorAfter === expectedCursorAfter
+      const stepOk = result.ok && actualHash === entry.docHashAfter && cursorOk
+      const error = !result.ok
+        ? { code: result.code ?? 'refused', message: result.message ?? 'refused' }
+        : !cursorOk
+          ? {
+              code: 'invalid-cursor-after',
+              message: `entry ${index} ended at id cursor ${actualCursorAfter}, recorded ${String(expectedCursorAfter)}`,
+            }
+          : undefined
       steps.push({
         index,
         ok: stepOk,
@@ -187,7 +200,7 @@ export function replayDrawingJournal(
         actualBeforeHash: actualBefore,
         expectedHash: entry.docHashAfter,
         actualHash,
-        ...(result.ok ? {} : { error: { code: result.code ?? 'refused', message: result.message ?? 'refused' } }),
+        ...(error !== undefined && { error }),
       })
       if (!stepOk) {
         ok = false

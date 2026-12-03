@@ -31,11 +31,17 @@ import {
   createProjectionHost,
   type ProjectionCache,
   type ProjectionHost,
+  type ProjectionHostState,
   type ProjectionJob,
   type ProjectionProjector,
   type ProjectionWorkspace,
 } from '@/drawing/projectionHost'
-import type { ProjectionCacheEntry } from '@/drawing/projectionCache'
+import { drawingStatuses } from '@/drawing/status'
+import {
+  MAX_GENERATIONS_PER_SOURCE,
+  MAX_PROJECTION_SOURCES,
+  type ProjectionCacheEntry,
+} from '@/drawing/projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '@/kernel/drawing/dvpCodec'
 import type { CommandCatalogEntry } from '@/drive/commandCatalog'
@@ -114,6 +120,8 @@ export interface HeadlessDrawingOptions {
   cache?: ProjectionCache
   // The OCCT tag folded into the cache key. Defaults to `occ.pin.json`.
   occPinTag?: string
+  // Test seam: an in-process projection instead of the real OCC projection.
+  projector?: ProjectionProjector
 }
 
 export interface HeadlessDrawing {
@@ -136,6 +144,10 @@ export interface DrawingRunResult {
   features: DrawingFeatureRow[]
   views: DrawingViewRow[]
   summary: string
+  // True when the run bound a `sources` map. `detail: "changed"` cannot see a
+  // source part edit from the drawing document alone, so it lists every view
+  // in that case instead of hiding a view whose source changed.
+  sourcesBound: boolean
   repro: DrawingReproPayload | null
 }
 
@@ -158,17 +170,70 @@ export interface DrawingExportResult {
   error?: string
 }
 
-/** An in-memory cache with the host's two calls. A whole drawing run shares
- *  one across calls in the MCP worker; a test may keep its own. */
-export function memoryProjectionCache(): ProjectionCache {
+/** The in-memory cache's own counters, for the bound test. */
+export interface BoundedMemoryProjectionCache extends ProjectionCache {
+  sourceCount(): number
+  generationCount(source: string): number
+}
+
+/** An in-memory cache with the host's two calls and the editor cache's bounds:
+ *  3 generations per source and 32 sources, least recently used first out. A
+ *  whole drawing run shares one across calls in the MCP worker; a test may keep
+ *  its own. */
+export function memoryProjectionCache(): BoundedMemoryProjectionCache {
+  // Map insertion order is recency order.
   const entries = new Map<string, ProjectionCacheEntry>()
+  const sources = new Map<string, string[]>()
+
+  const touch = (key: string): void => {
+    const entry = entries.get(key)
+    if (entry === undefined) return
+    entries.delete(key)
+    entries.set(key, entry)
+  }
+
+  const dropSource = (source: string): void => {
+    for (const [key, entry] of entries) {
+      if (entry.source === source) entries.delete(key)
+    }
+    sources.delete(source)
+  }
+
   return {
     async get(cacheKey) {
-      return entries.get(cacheKey)
+      const entry = entries.get(cacheKey)
+      if (entry === undefined) return undefined
+      touch(cacheKey)
+      const generations = sources.get(entry.source)
+      if (generations !== undefined) {
+        sources.delete(entry.source)
+        sources.set(entry.source, generations)
+      }
+      return entry
     },
     async put(entry) {
+      entries.delete(entry.cacheKey)
       entries.set(entry.cacheKey, entry)
+      const generations = (sources.get(entry.source) ?? []).filter(generation => generation !== entry.generation)
+      generations.push(entry.generation)
+      const evicted = generations.length > MAX_GENERATIONS_PER_SOURCE
+        ? generations.splice(0, generations.length - MAX_GENERATIONS_PER_SOURCE)
+        : []
+      sources.delete(entry.source)
+      sources.set(entry.source, generations)
+      for (const generation of evicted) {
+        for (const [key, row] of entries) {
+          if (row.source === entry.source && row.generation === generation) entries.delete(key)
+        }
+      }
+      while (sources.size > MAX_PROJECTION_SOURCES) {
+        const oldest = [...sources.keys()].find(source => source !== entry.source)
+        if (oldest === undefined) break
+        dropSource(oldest)
+      }
     },
+    sourceCount: () => sources.size,
+    generationCount: source => sources.get(source)?.length ?? 0,
   }
 }
 
@@ -179,13 +244,31 @@ export function ensureNodeDrawingWasm(): boolean {
   return drawingWasmInstalled()
 }
 
-function defaultOccPinTag(): string {
+/** Read the OCCT tag the projection cache keys on. A missing or malformed pin
+ *  is a build error, never an empty cache-key component: a silent `''` would
+ *  let a different kernel build answer a cached projection. */
+export function readOccPinTag(file: URL | string = new URL('../../occ.pin.json', import.meta.url)): string {
+  let text: string
   try {
-    const text = readFileSync(new URL('../../occ.pin.json', import.meta.url), 'utf8')
-    return (JSON.parse(text) as { tag: string }).tag
-  } catch {
-    return ''
+    text = readFileSync(file, 'utf8')
+  } catch (e) {
+    throw new Error(`the OCCT pin file ${String(file)} cannot be read: ${e instanceof Error ? e.message : String(e)}`)
   }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (e) {
+    throw new Error(`the OCCT pin file ${String(file)} is not JSON: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  const tag = (parsed as { tag?: unknown }).tag
+  if (typeof tag !== 'string' || tag === '') {
+    throw new Error(`the OCCT pin file ${String(file)} has no tag`)
+  }
+  return tag
+}
+
+function defaultOccPinTag(): string {
+  return readOccPinTag()
 }
 
 /** The workspace the host reads: one entry per bound source part. The text is
@@ -509,14 +592,19 @@ function viewRows(
     const bytes = projections.get(request.view)
     const projection = bytes === undefined ? null : decodeDvp(bytes)
     const options = { hidden: request.options.hidden, tangent: tangentOfView(doc, request.view) }
+    const notes = viewNotes(request.view, host, projection !== null)
+    // An exact run that threw is re-run polygonally and carries the
+    // hidden-approximated note; the row names the algorithm that produced the
+    // bytes, not the one the document asked for.
+    const approximated = notes.some(note => note.code === 'hidden-approximated')
     return {
       view: request.view,
       sheet: sheetOfView(doc, request.view),
       scale: scaleOfView(doc, request.view),
       bbox_mm: bboxMm(projection),
       segments: segmentCounts(projection, options),
-      algo: request.options.algo,
-      notes: viewNotes(request.view, host, projection !== null),
+      algo: approximated ? 'poly' : request.options.algo,
+      notes,
     }
   })
 }
@@ -533,24 +621,38 @@ function measureViewRows(
   }))
 }
 
-function featureRows(doc: DrawingDoc, derive: readonly { id: string; status: string; message?: string }[], host: ProjectionHost): DrawingFeatureRow[] {
-  const state = host.state()
-  return derive
-    .filter(row => row.status !== 'ok')
-    .map((row) => {
-      const error = state.errors.get(row.id)
-      const missing = state.missing.get(row.id)
-      const message = error
-        ?? (missing === undefined
-          ? row.message
-          : missing === '' ? 'the source part is missing' : `the part '${missing}' is missing`)
-      return {
-        id: row.id,
-        kind: featureById(doc, row.id)?.kind ?? 'view',
-        status: error !== undefined || missing !== undefined ? 'error' : row.status,
-        ...(message !== undefined && message !== '' && { message }),
-      }
+/** Map the engine's derive rows plus the host's failures to the reply's
+ *  problem rows. `drawingStatuses` supplies the one status vocabulary; a
+ *  pending row that survives a headless run is a failed projection here, never
+ *  a grey view the `ok` predicate ignores. */
+export function drawingFeatureRows(
+  doc: DrawingDoc,
+  derive: readonly { id: string; status: string; message?: string }[],
+  state: ProjectionHostState,
+): DrawingFeatureRow[] {
+  const statuses = drawingStatuses({
+    engine: derive,
+    errors: state.errors,
+    missing: state.missing,
+    notes: state.notes,
+    labelOf: id => id,
+  })
+  const mapped = new Map(statuses.map(row => [row.view, row]))
+  const rows: DrawingFeatureRow[] = []
+  for (const row of derive) {
+    const status = mapped.get(row.id)
+    if (status === undefined && row.status === 'ok') continue
+    const level = status?.level ?? (row.status === 'pending' ? 'pending' : row.status === 'ok' ? 'note' : 'error')
+    if (level === 'note') continue
+    const message = status?.message ?? row.message
+    rows.push({
+      id: row.id,
+      kind: featureById(doc, row.id)?.kind ?? 'view',
+      status: level === 'pending' ? 'error' : level,
+      ...(message !== undefined && message !== '' && { message }),
     })
+  }
+  return rows
 }
 
 function drawingSummary(doc: DrawingDoc, views: readonly DrawingViewRow[], features: readonly DrawingFeatureRow[]): string {
@@ -587,7 +689,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
   const host = createProjectionHost({
     engine: handle,
     workspace: new SourceWorkspace(options.sources),
-    projector: projectorFor(),
+    projector: options.projector ?? projectorFor(),
     occPinTag: options.occPinTag ?? defaultOccPinTag(),
     cache: options.cache ?? memoryProjectionCache(),
   })
@@ -634,6 +736,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
         journal.record({
           mutation,
           idCursor: cursor,
+          idCursorAfter: handle.idCursor(),
           beforeHash: before,
           afterHash: handle.hash(),
         })
@@ -656,7 +759,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     await refresh()
     const doc = handle.doc()
     const derive = handle.derive()
-    const features = featureRows(doc, derive, host)
+    const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
     const failedProjection = views.some(row => row.notes.some(note => note.level === 'error'))
     return {
@@ -667,6 +770,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       features,
       views,
       summary: drawingSummary(doc, views, features),
+      sourcesBound: options.sources.size > 0,
       repro: journal.repro(),
     }
   }
@@ -675,7 +779,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     await refresh()
     const doc = handle.doc()
     const derive = handle.derive()
-    const features = featureRows(doc, derive, host)
+    const features = drawingFeatureRows(doc, derive, host.state())
     return {
       ok: !features.some(row => row.status === 'error' || row.status === 'missing'),
       doc,
@@ -689,7 +793,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     await refresh()
     const doc = handle.doc()
     const derive = handle.derive()
-    const features = featureRows(doc, derive, host)
+    const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
     const sheetId = sheet ?? doc.features.find(isSheet)?.id ?? ''
     if (sheetId === '') {
@@ -761,7 +865,9 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       editor: 'drawing',
       session,
       doc: session.doc(),
-      parts: [],
+      // A drawing view's source is a workspace part, so the catalog must not
+      // read a headless run as "there is no part in this workspace".
+      parts: [{ id: 'sources', name: 'sources' }],
       selectedFeature: null,
       selectedView: null,
       sheetId: session.doc().features.find(isSheet)?.id ?? null,

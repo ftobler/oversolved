@@ -116,7 +116,7 @@ const USAGE = `usage: drive <run|commands|measure|compare|export|replay> [args] 
 --out for run writes JSON for a .json path and YAML otherwise, inside tmp/ or bugreports/.
 All --out and --repro paths must resolve inside tmp/ or bugreports/ and are
 checked before the script runs; a missing parent is created.
---file paths resolve against the repo root and must stay inside tmp/, bugreports/ or scratch/.
+--file and --source paths resolve against the repo root and must stay inside tmp/, bugreports/ or scratch/.
 --source binds a drawing view's source.doc_id to a part document file (repeatable).`
 
 // ─── file helpers ───
@@ -166,7 +166,7 @@ function readSources(args: Args): ReadonlyMap<string, PartDoc> {
     if (eq <= 0 || eq === entry.length - 1) {
       throw new UsageError(`--source expects <doc_id>=<path>, got "${entry}"`)
     }
-    sources.set(entry.slice(0, eq), readDoc(entry.slice(eq + 1)))
+    sources.set(entry.slice(0, eq), readDoc(resolveProjectPath(entry.slice(eq + 1), 'input')))
   }
   return sources
 }

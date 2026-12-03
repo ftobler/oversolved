@@ -57,4 +57,38 @@ describeWasm('drawing replay', () => {
       opened.handle.dispose()
     }
   })
+
+  it('refuses a seed outside the uint32 space', async () => {
+    const run = await runDrawing({ doc: null, steps: STEPS, sources: new Map() })
+    const repro = JSON.parse(JSON.stringify(run.repro)) as DrawingReproPayload
+    repro.journal[0]!.seed = 0x1_0000_0000
+    const opened = openDrawing(JSON.stringify(repro.doc))
+    if (!opened.ok) throw new Error(opened.message)
+    try {
+      const replay = replayDrawingJournal(repro, opened.handle)
+      expect(replay.ok).toBe(false)
+      expect(replay.steps[0]!.error?.code).toBe('invalid-seed')
+    } finally {
+      opened.handle.dispose()
+    }
+  })
+
+  it('checks the before and after id cursor', async () => {
+    const run = await runDrawing({ doc: null, steps: STEPS, sources: new Map() })
+    const badBefore = JSON.parse(JSON.stringify(run.repro)) as DrawingReproPayload
+    badBefore.journal[0]!.id_cursor = 5
+    const badAfter = JSON.parse(JSON.stringify(run.repro)) as DrawingReproPayload
+    badAfter.journal[0]!.id_cursor_after = 5
+    for (const [repro, code] of [[badBefore, 'invalid-cursor'], [badAfter, 'invalid-cursor-after']] as const) {
+      const opened = openDrawing(JSON.stringify(repro.doc))
+      if (!opened.ok) throw new Error(opened.message)
+      try {
+        const replay = replayDrawingJournal(repro, opened.handle)
+        expect(replay.ok).toBe(false)
+        expect(replay.steps[0]!.error?.code).toBe(code)
+      } finally {
+        opened.handle.dispose()
+      }
+    }
+  })
 })

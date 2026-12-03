@@ -11,7 +11,8 @@ import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp } from '@/kernel/drawing/dvpCodec'
 import { FRAMES, installProjectionKernel, oc, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
-import { runDrawing } from '../headlessOps'
+import { exportDrawing, measureDrawing, runDrawing } from '../headlessOps'
+import { memoryProjectionCache } from '../headlessDrawing'
 import { DocHandleStore } from '@/drive/docHandleStore'
 import { drawingRunReply } from '../drawingDetail'
 import { boxHolePart, goldenSteps } from './drawingFixtures'
@@ -97,6 +98,32 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
     expect(summary.stepsAccepted).toBe(result.steps.length)
     expect('steps' in summary).toBe(false)
     expect(summary.views).toHaveLength(4)
-    expect(changed.views).toEqual([])
+    // A bound source edit cannot be seen from the drawing, so changed keeps
+    // every view rather than hide one whose source part moved.
+    expect(changed.views).toHaveLength(4)
+
+    // With no source binding the authored features are the only signal. A
+    // reordered copy of the same document is not a changed view.
+    const unbound = { ...result, sourcesBound: false }
+    const reordered = reorderKeys(result.doc)
+    const unchanged = drawingRunReply(unbound, 'changed', false, store, reordered)
+    expect(unchanged.views).toEqual([])
+
+    // A cold cache still projects every view for measure and export.
+    const measured = await measureDrawing(result.doc, { sources: new Map([['part-1', part]]), cache: memoryProjectionCache() })
+    expect(measured.ok).toBe(true)
+    expect(measured.views.map(row => row.frame.n)).toEqual(measured.views.map(() => expect.any(Array)))
+    const exported = await exportDrawing(result.doc, { sources: new Map([['part-1', part]]), cache: memoryProjectionCache() })
+    expect(exported.ok, exported.error).toBe(true)
+    expect(exported.sheet).toBe('s1')
   }, 180_000)
 })
+
+function reorderKeys<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(entry => reorderKeys(entry)) as T
+  if (typeof value !== 'object' || value === null) return value
+  const record = value as Record<string, unknown>
+  const reversed: Record<string, unknown> = {}
+  for (const key of Object.keys(record).reverse()) reversed[key] = reorderKeys(record[key])
+  return reversed as T
+}

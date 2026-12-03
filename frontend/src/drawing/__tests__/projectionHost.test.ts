@@ -70,6 +70,7 @@ class FakeEngine {
 class FakeWorkspace implements ProjectionWorkspace {
   entry: EntryMeta
   text = PART_TEXT
+  present = true
 
   constructor() {
     this.entry = {
@@ -89,7 +90,7 @@ class FakeWorkspace implements ProjectionWorkspace {
   }
 
   async listEntries(): Promise<EntryMeta[]> {
-    return [this.entry]
+    return this.present ? [this.entry] : []
   }
 
   async readEntry(): Promise<WorkspaceEntry> {
@@ -259,6 +260,25 @@ describe('projection host', () => {
       code: 'hidden-approximated',
       message: note.message,
     })
+  })
+
+  it('names a never-seen missing source by its doc id', async () => {
+    const workspace = new FakeWorkspace()
+    workspace.present = false
+    const engine = new FakeEngine([request('v1')])
+    const host = createProjectionHost({ engine, workspace, projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    expect(host.state().missing.get('v1')).toBe('part-1')
+  })
+
+  it('keeps the friendly source name once the host has seen it', async () => {
+    const workspace = new FakeWorkspace()
+    const engine = new FakeEngine([request('v1')])
+    const host = createProjectionHost({ engine, workspace, projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    workspace.present = false
+    await host.refresh()
+    expect(host.state().missing.get('v1')).toBe('Bracket')
   })
 
   it('names a missing referenced file instead of echoing its id', async () => {
