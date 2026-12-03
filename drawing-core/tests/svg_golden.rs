@@ -1258,3 +1258,40 @@ fn renaming_a_dimension_moves_its_group_and_its_message() {
         .expect("a message");
     assert!(message.starts_with("Width in "), "{message}");
 }
+
+#[test]
+fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let resolutions = all_resolved("box-hole-front");
+    let (before, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let view = |deriver: &Deriver| {
+        deriver
+            .model()
+            .views
+            .iter()
+            .find(|view| view.id == "v1")
+            .expect("the view")
+            .clone()
+    };
+    assert!(
+        !view(&before).dimensions.primitives.is_empty(),
+        "the hole derives a mark"
+    );
+    let rev_before = view(&before).dimensions_rev;
+
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
+        base_view.bodies = Some(vec!["body_other".to_string()]);
+    }
+    let (after, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let view_after = view(&after);
+    assert_ne!(
+        view_after.dimensions_rev, rev_before,
+        "the shown bodies are part of the group's input"
+    );
+    assert!(
+        view_after.dimensions.primitives.is_empty(),
+        "a mark outside the shown bodies is not drawn"
+    );
+}

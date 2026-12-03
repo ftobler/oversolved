@@ -806,9 +806,10 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     const state = host.state()
     const failure = state.errors.get(view) ?? state.missing.get(view)
     if (failure !== undefined) throw new Error(failure)
-    const anchors = handle.selectAnchors(view, predicate)
-    if (anchors === null) throw new Error(`the view "${view}" has no current projection`)
-    return anchors
+    const selection = handle.selectAnchors(view, predicate)
+    if (selection === null) throw new Error(`the view "${view}" has no current projection`)
+    if (!Array.isArray(selection)) throw new Error(selection.error)
+    return selection
   }
 
   const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {

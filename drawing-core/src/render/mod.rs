@@ -592,6 +592,7 @@ struct DimensionsInput<'a> {
     used_fallback: bool,
     at: [f64; 2],
     scale: f64,
+    bodies: Option<Vec<String>>,
     centre_marks: &'static str,
     standard: &'static str,
     unit: &'static str,
@@ -818,6 +819,7 @@ impl Deriver {
                 used_fallback,
                 at: placement.at,
                 scale: placement.scale,
+                bodies: placement.bodies.clone(),
                 centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
                 standard: standard_str(standard),
                 unit: unit_str(

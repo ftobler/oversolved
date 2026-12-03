@@ -1004,3 +1004,28 @@ fn centre_marks_honour_the_view_bodies() {
         "a mark outside the shown bodies is not drawn"
     );
 }
+
+#[test]
+fn a_diameter_seen_edge_on_names_itself() {
+    let projection = fixture("box-hole-top");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Top);
+    let mut store = ResolutionStore::default();
+    let circle = minted(&projection, 12);
+    resolved(&mut store, &circle);
+    let refused = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Diameter,
+        anchor(&circle, AnchorRole::Whole),
+        None,
+        [0.0, 0.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(refused.status, DimensionStatus::Error);
+    assert_eq!(
+        refused.message.as_deref(),
+        Some("Diameter needs the circle seen face on in this view")
+    );
+}

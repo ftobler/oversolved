@@ -438,12 +438,13 @@ impl DrawingEngine {
     }
 
     /// The anchors a predicate matches in one view, ready for `add_dimension`.
-    /// Null when the view is not placed or has no current projection: an empty
-    /// list is an honest no-match, a broken view is not.
+    /// An array is the match (possibly empty); null means the view is not
+    /// placed or has no current projection; an `{"error"}` object means the
+    /// predicate itself cannot be read. The three are distinct failures.
     pub fn select_anchors(&mut self, view: &str, predicate_json: &str) -> String {
         self.update_deriver();
         let Ok(predicate) = serde_json::from_str::<AnchorPredicate>(predicate_json) else {
-            return "null".to_string();
+            return serde_json::json!({"error": "the anchor predicate cannot be read"}).to_string();
         };
         let Some(placement) = self
             .deriver
@@ -1155,6 +1156,9 @@ mod dimension_tests {
         set_fixture(&mut engine, "box-hole-front");
         let anchors = engine.select_anchors("v1", &json!({"source": "edge"}).to_string());
         assert!(anchors.starts_with('['), "{anchors}");
+        let malformed: Value =
+            serde_json::from_str(&engine.select_anchors("v1", "{bad")).expect("the error is JSON");
+        assert_eq!(malformed["error"], "the anchor predicate cannot be read");
     }
 
     #[test]

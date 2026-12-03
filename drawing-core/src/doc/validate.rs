@@ -198,14 +198,14 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has an empty text override"),
                     ));
                 }
-                if dimension
+                if let Some(problem) = dimension
                     .tolerance
                     .as_ref()
-                    .is_some_and(|tolerance| !tolerance.is_usable())
+                    .and_then(|tolerance| tolerance.problem())
                 {
                     diagnostics.push(Diagnostic::new(
                         "bad-tolerance",
-                        format!("{label} has a tolerance bound that is not a number"),
+                        format!("{label}: {problem}"),
                     ));
                 }
             }

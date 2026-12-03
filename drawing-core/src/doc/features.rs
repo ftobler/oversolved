@@ -454,15 +454,28 @@ pub enum Tolerance {
 }
 
 impl Tolerance {
-    /// Whether any authored bound is not a finite number. A reducer refuses
-    /// such a value; the validator names a stored one.
-    pub fn is_usable(&self) -> bool {
+    /// The first reason this tolerance cannot be used, or `None`. A reducer
+    /// refuses with this sentence; the validator names a stored one.
+    pub fn problem(&self) -> Option<&'static str> {
         match self {
-            Self::Symmetric { value } => value.is_finite() && *value >= 0.0,
-            Self::Deviation { upper, lower } | Self::Limits { upper, lower } => {
-                upper.is_finite() && lower.is_finite()
+            Self::Symmetric { value } if !value.is_finite() => {
+                Some("a tolerance bound must be a finite number")
             }
+            Self::Symmetric { value } if *value < 0.0 => {
+                Some("a symmetric tolerance cannot be negative")
+            }
+            Self::Symmetric { .. } => None,
+            Self::Deviation { upper, lower } | Self::Limits { upper, lower }
+                if !upper.is_finite() || !lower.is_finite() =>
+            {
+                Some("a tolerance bound must be a finite number")
+            }
+            Self::Deviation { .. } | Self::Limits { .. } => None,
         }
+    }
+
+    pub fn is_usable(&self) -> bool {
+        self.problem().is_none()
     }
 }
 

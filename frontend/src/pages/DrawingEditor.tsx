@@ -461,8 +461,9 @@ export default function DrawingEditor({
       const local: [number, number] = [at[0] - armed.origin[0], at[1] - armed.origin[1]]
       // The kind follows the final text point. A move that changes it replaces
       // the still-uncommitted preview: nothing was recorded, so the gesture
-      // still banks one entry.
-      const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, local)
+      // still banks one entry. The anchor points are absolute sheet points, so
+      // the deciding point is too; only the stored text is view-local.
+      const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
       const existing = dimensionTxnRef.current
       if (existing !== null) {
         if (existing.kind === kind) return existing
@@ -762,7 +763,12 @@ export default function DrawingEditor({
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
 
-  const pickPart = useCallback((mode: PickerState) => setPicker(mode), [])
+  const pickPart = useCallback((mode: PickerState) => {
+    // Opening any picker leaves the dimension gesture: a preview must never be
+    // banked by the next, unrelated mutation.
+    cancelDimension()
+    setPicker(mode)
+  }, [cancelDimension])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -997,7 +1003,7 @@ export default function DrawingEditor({
               session={session}
               parts={parts}
               nameOf={nameOf}
-              onPickPart={(viewId, currentDocId) => setPicker({ kind: 'rebind', viewId, currentDocId })}
+              onPickPart={(viewId, currentDocId) => pickPart({ kind: 'rebind', viewId, currentDocId })}
               onRename={(id, name) => setRenameTarget({ id, name })}
               onCommit={() => closeEdit(true)}
               onCancel={() => closeEdit(false)}

@@ -141,10 +141,8 @@ pub(crate) fn set_dimension_field(
             }
         }
         (DimensionField::Tolerance, DimensionFieldValue::Tolerance(tolerance)) => {
-            if !tolerance.is_usable() {
-                return Err(Refusal::refused(
-                    "a tolerance bound must be a finite number",
-                ));
+            if let Some(problem) = tolerance.problem() {
+                return Err(Refusal::refused(problem));
             }
             if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
                 dimension.tolerance = Some(tolerance.clone());

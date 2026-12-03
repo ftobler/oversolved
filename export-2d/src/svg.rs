@@ -252,13 +252,13 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             ..
         } => {
             // Sheet space is y-up and the group is flipped once per group, so
-            // each line is un-flipped locally and placed on its baseline. A
-            // positive sheet angle is counter-clockwise, which the flipped
-            // group spells as a negative SVG rotation.
+            // each line is un-flipped locally and placed on its baseline. The
+            // group's coordinates are sheet coordinates, so the sheet angle
+            // reaches the rotate unchanged.
             let rotation = if *angle == 0.0 {
                 String::new()
             } else {
-                format!(" rotate({})", number(-angle.to_degrees()))
+                format!(" rotate({})", number(angle.to_degrees()))
             };
             let below = [angle.sin(), -angle.cos()];
             for (line, body) in content.split('\n').enumerate() {
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rotated_text_carries_the_negative_svg_rotation() {
+    fn a_rotated_text_carries_the_sheet_rotation() {
         let text = Primitive::Text {
             at: [5.0, 5.0],
             height: 3.5,
@@ -524,8 +524,8 @@ mod tests {
         };
         let group = write_group("annotations:v1", 10.0, &[text], &styles(), Mode::Export);
         assert!(
-            group.contains("translate(5 5) rotate(-90) scale(1 -1)"),
-            "a vertical sheet text turns clockwise in the flipped group: {group}"
+            group.contains("translate(5 5) rotate(90) scale(1 -1)"),
+            "a positive sheet angle reaches the SVG rotate unchanged: {group}"
         );
     }
 

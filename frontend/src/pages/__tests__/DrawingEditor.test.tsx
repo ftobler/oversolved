@@ -505,6 +505,35 @@ describe('drawing dimension tool and card', () => {
     expect(within(panel).queryByText('Re-pick B')).toBeNull()
   })
 
+  it('drops an open dimension preview when a base view picker opens', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    clickEdge(edges[0]!, 100, 100)
+    clickEdge(edges[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 400, clientY: 220 }))
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+    })
+
+    fireEvent.click(screen.getByLabelText('Base View'))
+    const tile = await screen.findByText('Bracket')
+    fireEvent.doubleClick(tile.closest('button')!)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
+
+    await screen.findAllByText('Base view 2')
+    expect(screen.queryByText('Dimension 1')).toBeNull()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.queryAllByText('Base view 2')).toHaveLength(0))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
   it('derives the kind at the final text point, replacing an interim preview', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()

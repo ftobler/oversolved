@@ -74,13 +74,14 @@ function partText(diameter: number, suppressed = false): string {
 }
 
 function anchorsOf(
-  session: { handle: { selectAnchors: (view: string, predicate: object) => Anchor[] | null } },
+  session: { handle: { selectAnchors: (view: string, predicate: object) => Anchor[] | { error: string } | null } },
   view: string,
   predicate: object,
 ): Anchor[] {
-  const anchors = session.handle.selectAnchors(view, predicate)
-  if (anchors === null) throw new Error(`the view "${view}" has no projection`)
-  return anchors
+  const selection = session.handle.selectAnchors(view, predicate)
+  if (selection === null) throw new Error(`the view "${view}" has no projection`)
+  if (!Array.isArray(selection)) throw new Error(selection.error)
+  return selection
 }
 
 function rectangleSketchAnchor(anchors: Anchor[]): Anchor {

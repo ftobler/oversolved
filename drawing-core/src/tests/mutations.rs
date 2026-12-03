@@ -1325,7 +1325,7 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
                 "value": {"symmetric": {"value": -0.1}}
             })
         ),
-        "a tolerance bound must be a finite number"
+        "a symmetric tolerance cannot be negative"
     );
 }
 

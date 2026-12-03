@@ -360,7 +360,12 @@ fn radial(
         .unwrap_or([0.0, 0.0, 1.0]);
     if let Some(axis) = a.axis {
         if !parallel(axis, normal) {
-            return Err("Radius needs the circle seen face on in this view".to_string());
+            let noun = if def.kind == DimKind::Radius {
+                "Radius"
+            } else {
+                "Diameter"
+            };
+            return Err(format!("{noun} needs the circle seen face on in this view"));
         }
     }
     let diameter = def.kind == DimKind::Diameter;

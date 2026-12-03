@@ -112,6 +112,10 @@ export interface DrawingDimensionRow {
 
 /** A fresh pick's answer: where it anchors, in which view, and the source build
  *  it resolves against (the host seeds its table from these). */
+/** The three distinct `selectAnchors` answers: a match (possibly empty), no
+ *  projection, or an unreadable predicate. */
+export type DrawingAnchorSelection = Anchor[] | { error: string } | null
+
 export interface DrawingAnchorResult {
   anchor: Anchor
   view: string
@@ -203,8 +207,9 @@ export interface DrawingHandle {
   // What a canvas click anchors to, or null when the pick names no anchor.
   anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
   // The anchors a predicate matches in one view, ready for add_dimension.
-  // Null when the view is not placed or has no current projection.
-  selectAnchors(view: string, predicate: DrawingAnchorPredicate): Anchor[] | null
+  // Null when the view is not placed or has no current projection; an error
+  // object when the predicate itself cannot be read.
+  selectAnchors(view: string, predicate: DrawingAnchorPredicate): DrawingAnchorSelection
   // A view's annotation origin in sheet millimetres, or null when it is not placed.
   viewOrigin(view: string): [number, number] | null
   subscribe(listener: () => void): () => void
@@ -414,7 +419,7 @@ function wrap(
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
     selectAnchors: (view, predicate) =>
-      JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as Anchor[] | null,
+      JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as DrawingAnchorSelection,
     viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,
     subscribe: listener => {
       listeners.add(listener)
