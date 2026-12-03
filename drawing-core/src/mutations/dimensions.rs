@@ -181,9 +181,10 @@ pub(crate) fn reattach_anchor(
     if which == AnchorSlot::B && kind == DimKind::Radius {
         return Err(Refusal::refused("a radius dimension takes one anchor"));
     }
-    if kind == DimKind::Angle && which == AnchorSlot::A && anchor.role == AnchorRole::Vertex {
-        // An angle between two points has no direction; the value engine would
-        // only refuse it later, so say so where the pick lands.
+    if kind == DimKind::Angle && anchor.role == AnchorRole::Vertex {
+        // An angle between two points has no direction, on either slot; the
+        // value engine would only refuse it later, so say so where the pick
+        // lands.
         return Err(Refusal::refused(
             "an angle dimension needs two line anchors",
         ));

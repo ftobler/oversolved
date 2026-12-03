@@ -1420,4 +1420,14 @@ fn reattach_refuses_before_writing_an_angle_vertex() {
         ),
         "an angle dimension needs two line anchors"
     );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "reattach_anchor", "target": "@d1", "which": "b",
+                "anchor": {"ref": "q9", "role": "vertex"}
+            })
+        ),
+        "an angle dimension needs two line anchors"
+    );
 }
