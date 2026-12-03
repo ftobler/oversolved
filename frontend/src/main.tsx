@@ -17,6 +17,9 @@ import '@/index.css'
 import App from '@/App'
 import { initializeTools } from '@/tools'
 import { preloadViewportLabelFont } from '@/components/Viewport/labelFont'
+import { preloadEnvironmentMap } from '@/components/Viewport/envMap'
+import { preloadIconFonts } from '@/components/shared/iconFonts'
+import { startBootAssetPreload } from '@/stores/bootAssets'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { useStoragePersistenceStore } from '@/stores/storagePersistenceStore'
 import { syncViewOptionsFromPreferences } from '@/stores/viewOptionsStore'
@@ -42,6 +45,10 @@ useStoragePersistenceStore.getState().ensureChecked()
 // Off the gesture on purpose: the first 3D label to mount would otherwise
 // suspend the whole Canvas on the font fetch. See preloadViewportLabelFont.
 preloadViewportLabelFont()
+// Fetch the viewport's environment map and the icon fonts behind the splash,
+// which waits for them (bounded), so the first page neither paints icons as
+// their ligature words nor lights the first viewport late.
+startBootAssetPreload([preloadEnvironmentMap, preloadIconFonts])
 // Spawn both solver workers now: each starts its wasm load on spawn (OCC and
 // the sketch solver in one, the mate solver in the other), so the kernel is
 // compiled by the time the first document opens instead of after it.

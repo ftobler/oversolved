@@ -58,6 +58,11 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'The warm-up module itself. Its preload() is suspend-react\'s non-throwing '
     + 'registration call, made at app startup outside any render, so there is '
     + 'nothing for a boundary to catch.',
+  'components/Viewport/envMap.ts':
+    'The HDR warm-up module. useEnvironment.preload() is drei\'s non-throwing '
+    + 'registration (useLoader.preload, suspend-react\'s preload underneath), '
+    + 'called from app startup outside any render, so there is nothing for a '
+    + 'boundary to catch.',
   'components/Viewport/AssemblyViewport.tsx':
     'Known gap, deliberately recorded rather than silently fixed: <Environment '
     + 'files="/env.hdr"> suspends the whole Canvas on first mount. Wrapping it '

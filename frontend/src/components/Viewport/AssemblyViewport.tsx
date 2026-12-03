@@ -25,6 +25,7 @@ import { useShaderProbe } from '@/components/Viewport/shaderProbe'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
 import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
+import { ENV_HDR_URL } from '@/components/Viewport/envMap'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
 import { fitToContent, shouldAutoFit } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
@@ -898,7 +899,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         {collisionDebug && <IdDebugOverlay />}
 
         <Suspense fallback={null}>
-          <Environment files={`${import.meta.env.BASE_URL}env.hdr`} background={false} environmentIntensity={ENV_INTENSITY} />
+          <Environment files={ENV_HDR_URL} background={false} environmentIntensity={ENV_INTENSITY} />
           <ShaderWarmup
             kind="assembly"
             glRef={glRef}

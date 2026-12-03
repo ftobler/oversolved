@@ -33,6 +33,7 @@ import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
 import { fitToContent, alignToFrame, alignToFace, traceCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
+import { ENV_HDR_URL } from '@/components/Viewport/envMap'
 import { captureThumbnail } from '@/components/Viewport/captureThumbnail'
 import UserDefinedPlane from '@/components/Viewport/UserDefinedPlane'
 import HelixCurve from '@/components/Viewport/HelixCurve'
@@ -673,7 +674,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             entire Canvas subtree (which destroys and recreates the IdPipeline on
             every cold new-tab reveal). Mirrors PlaneVisual's <Text> boundary. */}
         <Suspense fallback={null}>
-          <Environment files={`${import.meta.env.BASE_URL}env.hdr`} background={false} environmentIntensity={ENV_INTENSITY} />
+          <Environment files={ENV_HDR_URL} background={false} environmentIntensity={ENV_INTENSITY} />
           {/* The open stages are compiled once the HDR has landed: the env map
               is part of the program key. */}
           <ShaderWarmup

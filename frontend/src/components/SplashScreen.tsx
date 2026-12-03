@@ -5,6 +5,7 @@ import {
   subscribeOccLoadProgress,
 } from '@/kernel/occ/loadProgress'
 import { useKernelReady } from '@/hooks/useKernelReady'
+import { getBootAssetsReady, subscribeBootAssets } from '@/stores/bootAssets'
 import { BrandLoadingMark } from '@/components/brand/BrandMark'
 import { useSplashGauge, useSplashVisible } from '@/components/brand/useSplashGauge'
 import './SplashScreen.css'
@@ -22,7 +23,10 @@ interface SplashScreenProps {
 // the gauge: its wave height is the load's progress (with a fake floor, see
 // splashGauge.ts). It is drawn, not typeset, so nothing on it waits for a font.
 export default function SplashScreen({ debugHold = SPLASH_DEBUG_HOLD }: SplashScreenProps) {
-  const ready = useKernelReady()
+  // Both read unconditionally: a short-circuit would skip a hook.
+  const kernelReady = useKernelReady()
+  const assetsReady = useSyncExternalStore(subscribeBootAssets, getBootAssetsReady, getBootAssetsReady)
+  const ready = kernelReady && assetsReady
   const visible = useSplashVisible(ready)
   const held = debugHold || SPLASH_DEBUG_HOLD
   if (!visible && !held) return null

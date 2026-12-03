@@ -18,6 +18,7 @@ import {
   markSolverStarted,
   resetKernelReady,
 } from '@/kernel/worker/kernelReady'
+import { resetBootAssetsForTest, startBootAssetPreload } from '@/stores/bootAssets'
 import { WAVE_LIFT_EMPTY, WAVE_LIFT_FULL } from '@/components/brand/waveLift'
 import {
   FINISH_FROM,
@@ -50,6 +51,7 @@ afterEach(() => {
   act(() => {
     resetOccLoadProgress()
     resetKernelReady()
+    resetBootAssetsForTest()
   })
   vi.useRealTimers()
 })
@@ -113,6 +115,26 @@ describe('SplashScreen finish', () => {
       markAnchorReady()
     })
   }
+
+  it('waits for the startup assets as well as the kernel', async () => {
+    let assetsArrive: () => void = () => {}
+    act(() => {
+      startBootAssetPreload([() => new Promise<void>(resolve => { assetsArrive = resolve })])
+    })
+    render(<SplashScreen />)
+    startLoad()
+    finishLoad()
+    advance(SPLASH_FINISH_MS + SPLASH_FULL_LINGER_MS + 100)
+    // The kernel is ready, the env map and icons are not: still up.
+    expect(screen.getByTestId('splash-screen')).toBeInTheDocument()
+
+    await act(async () => {
+      assetsArrive()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    advance(SPLASH_FINISH_MS + SPLASH_FULL_LINGER_MS + 20)
+    expect(screen.queryByTestId('splash-screen')).toBeNull()
+  })
 
   it('shows nothing when the kernel is ready without a load', () => {
     render(<SplashScreen />)
