@@ -69,7 +69,7 @@ export type HlrAlgo = "exact" | "poly";
  * them. Absent means both, so a view with no authored choice matches the
  * default sheet a drafter expects.
  */
-export type CentreMarks = "marks" | "marks_and_lines";
+export type CentreMarks = "none" | "marks" | "marks_and_lines";
 
 export type BaseViewDef = { sheet: Ref, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, 
 /**

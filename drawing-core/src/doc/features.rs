@@ -333,6 +333,7 @@ pub struct ProjectedViewDef {
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum CentreMarks {
+    None,
     Marks,
     MarksAndLines,
 }

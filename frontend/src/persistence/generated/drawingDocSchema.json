@@ -152,6 +152,7 @@
       "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
       "type": "string",
       "enum": [
+        "none",
         "marks",
         "marks_and_lines"
       ]

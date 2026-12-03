@@ -76,9 +76,7 @@ pub fn anchor_at_with_geometry(
                 geometry,
             ))
         }
-        PickTarget::Outline {
-            view, face, bbox, ..
-        } => {
+        PickTarget::Outline { face, bbox, .. } => {
             let centre = placement.model_to_sheet(bbox.centre());
             let dx = click[0] - centre[0];
             let dy = click[1] - centre[1];
@@ -93,7 +91,6 @@ pub fn anchor_at_with_geometry(
             } else {
                 Extreme::YMax
             };
-            let _ = view;
             Some((
                 Anchor {
                     r#ref: face.clone(),

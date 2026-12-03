@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, NamedView,
-    NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio, SheetDef,
-    SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, CentreMarks, DimKind, DimensionDef, DrawingFeature, Extreme,
+    NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio,
+    SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -1140,4 +1140,25 @@ fn the_outline_extreme_of_a_cylinder_is_its_radius_across() {
         serde_json::from_str(&deriver.dimension_json()).expect("the rows are JSON");
     assert_eq!(rows[0]["value"], 10.0);
     assert_eq!(rows[0]["text"], "\u{00d8}10");
+}
+
+#[test]
+fn a_view_can_turn_its_centre_marks_off() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.features.last_mut() {
+        base_view.centre_marks = Some(CentreMarks::None);
+    }
+    let (deriver, _store) = derived(&doc, &[("v1", "box-hole-front")]);
+    let view = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v1")
+        .expect("the view");
+    assert!(
+        view.dimensions.primitives.is_empty(),
+        "no dimension and no mark draws nothing"
+    );
 }

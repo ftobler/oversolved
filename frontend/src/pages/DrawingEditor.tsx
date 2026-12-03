@@ -639,7 +639,7 @@ export default function DrawingEditor({
   }, [engineStatuses])
 
   const cancelEditOrPlacement = useCallback(() => {
-    if (dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
+    if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
       cancelDimension()
       return
     }
@@ -652,7 +652,7 @@ export default function DrawingEditor({
     closeEdit(false)
     setSelectedId(null)
     setSelectedPick(null)
-  }, [closeEdit, cancelDimension])
+  }, [closeEdit, cancelDimension, dimensionMode])
 
   // A deleted feature (or a cascade of its descendants) must not stay selected,
   // and a pick that pointed into it must not either.
@@ -946,7 +946,7 @@ export default function DrawingEditor({
               ghost={ghost}
               onPlace={onPlace}
               onEscape={() => {
-                if (dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
+                if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
                   cancelDimension()
                   return
                 }

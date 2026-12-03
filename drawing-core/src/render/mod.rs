@@ -598,6 +598,7 @@ struct DimensionsInput<'a> {
 
 fn centre_marks_str(marks: crate::doc::features::CentreMarks) -> &'static str {
     match marks {
+        crate::doc::features::CentreMarks::None => "none",
         crate::doc::features::CentreMarks::Marks => "marks",
         crate::doc::features::CentreMarks::MarksAndLines => "marks_and_lines",
     }
