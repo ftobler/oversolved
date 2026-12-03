@@ -42,6 +42,10 @@ interface AssemblyPartPickerProps {
   // assembly stays listed, disabled, so the user sees the reason instead of
   // wondering why it vanished.
   cycleReasonFor?: (docId: string) => string | undefined
+  // Which document kinds the caller accepts. The assembly editor takes both; a
+  // drawing base view takes parts only (assembly sources are step 10), and a
+  // kind outside this list is left out rather than shown disabled.
+  sourceKinds?: readonly InsertableKind[]
   onClose: () => void
   // Confirm with the picked document's id and its current rev, which becomes the
   // placement's provenance (the bundle cache keys on content hashes now, C5).
@@ -76,8 +80,9 @@ function insertableKind(entry: EntryMeta): InsertableKind | null {
 // fetch could list a part the guard had not learned about and turn Insert into
 // a silent refusal.
 export default function AssemblyPartPicker({
-  isOpen, mode = INSERT_MODE, selfUuid, session, entries, refreshing, listError, onRefresh, cycleReasonFor, onClose, onPick,
+  isOpen, mode = INSERT_MODE, selfUuid, session, entries, refreshing, listError, onRefresh, cycleReasonFor, sourceKinds, onClose, onPick,
 }: AssemblyPartPickerProps) {
+  const allowed = useMemo(() => new Set<InsertableKind>(sourceKinds ?? ['part', 'assembly']), [sourceKinds])
   const rebind = mode.kind === 'rebind' ? mode : null
   // The one fetch on this path is the editor's, freshened when the dialog
   // opens so the tiles and the guard both learn about a part added since mount.
@@ -96,7 +101,7 @@ export default function AssemblyPartPicker({
   const items = useMemo((): TilePickerItem[] => (entries ?? [])
     .flatMap(entry => {
       const kind = entry.id === selfUuid ? null : insertableKind(entry)
-      if (kind === null) return []
+      if (kind === null || !allowed.has(kind)) return []
       const item: TilePickerItem = {
         id: entry.id,
         name: entry.name,
@@ -108,7 +113,7 @@ export default function AssemblyPartPicker({
       if (reason !== undefined) item.disabledReason = reason
       return [item]
     })
-    .sort((a, b) => a.name.localeCompare(b.name)), [entries, selfUuid, session, cycleReasonFor])
+    .sort((a, b) => a.name.localeCompare(b.name)), [entries, selfUuid, session, cycleReasonFor, allowed])
 
   // A read in flight is a pending answer, so the grid is held back rather than
   // painted from the previous read. Null covers "no workspace bound" as well:

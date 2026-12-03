@@ -1,0 +1,677 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
+import type { EntryMeta } from '@/workspace/types'
+import type { WorkspaceSession } from '@/workspace/session'
+import { backendBundle } from '@/adapters/backend'
+import { errorMessage } from '@/utils/core/errorMessage'
+import { downloadBlob } from '@/utils/core/downloadBlob'
+import { useDocPersistence } from '@/hooks/useDocPersistence'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChangesStore,
+} from '@/stores/unsavedChangesStore'
+import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
+import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
+import { cryptoGenerationSeed } from '@/drive/seededIds'
+import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
+import { executeCommand } from '@/hooks/commandRegistry'
+import type { DrawingEngineGroup, DrawingEngineStatus, DrawingPickInfo } from '@/drawing/engine'
+import { ensureDrawingWasm } from '@/drawing/newDocument'
+import { openDrawingSession, type DrawingSession } from '@/drawing/session'
+import { drawingPreviewPng } from '@/drawing/preview'
+import { createProjectionHost, type ProjectionHost, type ProjectionHostState, type ProjectionProjector } from '@/drawing/projectionHost'
+import { drawingStatuses } from '@/drawing/status'
+import {
+  effectiveProjection,
+  featureById,
+  featureLabel,
+  isFeatureOrDescendant,
+  isView,
+  paperOf,
+  sheetFeatures,
+  sourceOfView,
+  takenFrom,
+  viewFeatures,
+  viewPlacement,
+} from '@/drawing/viewModel'
+import {
+  projectedFromForSheetSide,
+  sheetSideOfOffset,
+  type DrawingCommandContext,
+  type DrawingPartChoice,
+} from '@/session/drawingCommandSpecs'
+import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
+import DrawingToolbar from '@/pages/DrawingToolbar'
+import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
+import { DrawingTree } from '@/components/drawing/DrawingTree'
+import { DrawingEditPanel } from '@/components/drawing/DrawingEditPanel'
+import { DrawingStatusCard } from '@/components/drawing/DrawingStatusCard'
+import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
+import RenameDialog from '@/components/dialogs/RenameDialog'
+import MessageDialog from '@/components/dialogs/MessageDialog'
+import { ErrorBanner } from '@/components/shared/ErrorBanner'
+import { LoadingState } from '@/components/shared/LoadingState'
+import '@/pages/Part.css'
+import '@/pages/Drawing.css'
+
+type Placement =
+  | { kind: 'base'; source: SourceRef }
+  | { kind: 'projected'; parent: string }
+
+type PickerState =
+  | { kind: 'base' }
+  | { kind: 'rebind'; viewId: string; currentDocId: string }
+
+const EMPTY_HOST_STATE: ProjectionHostState = {
+  revision: 0,
+  errors: new Map(),
+  missing: new Map(),
+  notes: new Map(),
+}
+
+/**
+ * The drawing editor. It reads the entry, opens the Rust engine, keeps the
+ * engine's projection requests fed through the host/cache, and renders the
+ * engine's own render groups in one canvas. All document changes go through
+ * the session; the canvas and the cards are the only UI on top.
+ */
+export default function DrawingEditor({
+  uuid,
+  workspaceId,
+  projector,
+}: {
+  uuid: string
+  workspaceId?: string
+  // Test seam: a fake in-process projection. Production leaves it undefined so
+  // the real OCC Worker lane runs.
+  projector?: ProjectionProjector
+}) {
+  const navigate = useNavigate()
+  const [session, setSession] = useState<DrawingSession | null>(null)
+  const [docName, setDocName] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [entries, setEntries] = useState<EntryMeta[]>([])
+  const [paper, setPaper] = useState<[number, number]>([420, 297])
+  const [groups, setGroups] = useState<DrawingEngineGroup[]>([])
+  const [engineStatuses, setEngineStatuses] = useState<DrawingEngineStatus[]>([])
+  const [hostState, setHostState] = useState<ProjectionHostState>(EMPTY_HOST_STATE)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; message: string } | null>(null)
+  const [picker, setPicker] = useState<PickerState | null>(null)
+  const [placement, setPlacement] = useState<Placement | null>(null)
+  const [selectedPick, setSelectedPick] = useState<string | null>(null)
+  const [hoveredPick, setHoveredPick] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const canvasRef = useRef<DrawingCanvasHandle>(null)
+  const docRef = useRef<DrawingDoc | null>(null)
+  const savedHashRef = useRef<string | null>(null)
+  const hostRef = useRef<ProjectionHost | null>(null)
+  const editTxnRef = useRef<string | null>(null)
+  const editingIdRef = useRef<string | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
+  const dragViewRef = useRef<string | null>(null)
+  const placementRef = useRef<Placement | null>(null)
+  placementRef.current = placement
+  selectedIdRef.current = selectedId
+
+  // A rewind through the engine (undo, redo or a cancel) closes the open card:
+  // its transaction no longer describes the live history, so keeping the card
+  // would let the next field edit write into a stale aggregate.
+  const resetEditState = useCallback(() => {
+    editTxnRef.current = null
+    editingIdRef.current = null
+    setEditingId(null)
+  }, [])
+
+  const ws = useWorkspaceSessionStore(s => s.session)
+  const workspaceRev = useSyncExternalStore(subscribeWorkspaceStore, workspaceStoreRevision)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    void (async () => {
+      try {
+        if (!await ensureDrawingWasm()) throw new Error('the drawing document package is not available in this build')
+        const data = await backendBundle.documents.load(uuid)
+        if (cancelled) return
+        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: resetEditState })
+        if (!opened.ok) throw new Error(opened.message)
+        if (cancelled) {
+          opened.session.dispose()
+          return
+        }
+        savedHashRef.current = opened.session.handle.hash()
+        setSession(opened.session)
+        setDocName(data.name)
+        setLoading(false)
+      } catch (e) {
+        if (cancelled) return
+        setError(errorMessage(e, 'Failed to load drawing'))
+        setLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+      setSession(previous => {
+        previous?.dispose()
+        return null
+      })
+    }
+  }, [uuid, resetEditState])
+
+  const version = useSyncExternalStore(
+    useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => {}), [session]),
+    useCallback(() => session?.version() ?? 0, [session]),
+  )
+  const doc = session ? session.doc() : null
+  docRef.current = doc
+
+  const { saveDoc, renameDoc, cloneDoc } = useDocPersistence<DrawingDoc>({
+    docRef, setError, setDocName, workspace: workspaceId,
+  })
+
+  const handleSave = useCallback(async () => {
+    if (!uuid || !session) return false
+    const current = docRef.current
+    if (!current) return false
+    const sheet = sheetFeatures(current)[0]?.id
+    const hash = session.handle.hash()
+    const preview = sheet === undefined ? undefined : async () => {
+      try {
+        const png = await drawingPreviewPng(session.handle.exportSvg(sheet))
+        return png ? `data:image/png;base64,${png}` : null
+      } catch {
+        return null
+      }
+    }
+    const saved = await saveDoc(uuid, current, preview)
+    if (saved && session.handle.hash() === hash) {
+      savedHashRef.current = hash
+      useUnsavedChangesStore.getState().setDirty(false)
+    }
+    return saved
+  }, [uuid, session, saveDoc])
+
+  useUnsavedChangesGuard(handleSave)
+
+  useEffect(() => {
+    if (!uuid) return
+    useUnsavedChangesStore.getState().setDiscardHandler(() =>
+      discardUnsavedEdits({ workspace: workspaceId ?? null, docId: null }),
+    )
+    return () => { useUnsavedChangesStore.getState().setDiscardHandler(null) }
+  }, [uuid, workspaceId])
+
+  // Dirty follows the engine's own document hash, so undo back to the saved
+  // content clears it without a second text comparison.
+  useEffect(() => {
+    if (!session) return
+    useUnsavedChangesStore.getState().setDirty(session.handle.hash() !== savedHashRef.current)
+  }, [session, version])
+
+  useEffect(() => {
+    if (!ws) { setEntries([]); return }
+    let cancelled = false
+    setRefreshing(true)
+    ws.listEntries()
+      .then(list => { if (!cancelled) setEntries(list) })
+      .catch(() => { /* the host reports a list failure per view */ })
+      .finally(() => { if (!cancelled) setRefreshing(false) })
+    return () => { cancelled = true }
+  }, [ws, workspaceRev])
+
+  useEffect(() => {
+    if (!session) return
+    const host = createProjectionHost({ engine: session.handle, workspace: ws, ...(projector ? { projector } : {}) })
+    hostRef.current = host
+    const unsubscribe = host.subscribe(() => setHostState(host.state()))
+    setHostState(host.state())
+    return () => {
+      unsubscribe()
+      host.dispose()
+      hostRef.current = null
+    }
+  }, [session, ws, projector])
+
+  useEffect(() => {
+    void hostRef.current?.refresh()
+  }, [session, version, workspaceRev, entries])
+
+  const sheetId = doc ? sheetFeatures(doc)[0]?.id ?? null : null
+
+  useEffect(() => {
+    if (!session || !doc) { setGroups([]); setEngineStatuses([]); return }
+    setEngineStatuses(session.handle.derive())
+    setGroups(session.handle.render('interactive'))
+  }, [session, version, hostState.revision, doc])
+
+  // The page is the sheet's drawn size; derive it from the document, not from
+  // an exported SVG, and change the state only when the paper moved so a pan or
+  // zoom survives every ordinary edit.
+  useEffect(() => {
+    if (!doc) return
+    const sheet = sheetFeatures(doc)[0]
+    if (!sheet) return
+    const next = paperOf(sheet.sheet)
+    setPaper(previous =>
+      previous[0] === next[0] && previous[1] === next[1] ? previous : next)
+  }, [doc])
+
+  const parts = useMemo<DrawingPartChoice[]>(() =>
+    entries
+      .filter(entry => entry.kind === 'document' && entry.docKind === 'part')
+      .map(entry => ({ id: entry.id, name: entry.name })), [entries])
+
+  const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
+
+  const missingViewIds = useMemo(() => {
+    const missing = new Set<string>()
+    if (!doc) return missing
+    for (const view of viewFeatures(doc)) {
+      const source = sourceOfView(doc, view.id)
+      if (source === null) continue
+      const entry = entries.find(row => row.id === source)
+      if (!entry || entry.docKind !== 'part') missing.add(view.id)
+    }
+    return missing
+  }, [doc, entries])
+
+  const labelOf = useCallback((id: string) => {
+    const feature = doc ? featureById(doc, id) : undefined
+    return feature ? featureLabel(doc as DrawingDoc, feature) : 'View'
+  }, [doc])
+
+  const statuses = useMemo(() => drawingStatuses({
+    engine: engineStatuses,
+    errors: hostState.errors,
+    missing: hostState.missing,
+    notes: hostState.notes,
+    labelOf,
+  }), [engineStatuses, hostState, labelOf])
+
+  const selectedView = useMemo(() => {
+    if (!doc || selectedId === null) return null
+    const feature = featureById(doc, selectedId)
+    return feature && isView(feature) ? feature.id : null
+  }, [doc, selectedId])
+
+  const closeEdit = useCallback((commit: boolean) => {
+    const txn = editTxnRef.current
+    editTxnRef.current = null
+    editingIdRef.current = null
+    setEditingId(null)
+    if (!session || txn === null) return
+    if (commit) session.commitEdit(txn)
+    else session.cancelEdit(txn)
+  }, [session])
+
+  // A plain selection: a row click or a canvas pick. It commits a card open on
+  // ANOTHER feature, so the next command can never fold into a suppressed edit
+  // the user has already left behind. The card for the same feature stays open.
+  const selectFeature = useCallback((id: string | null) => {
+    if (id === null) {
+      setSelectedId(null)
+      setSelectedPick(null)
+      return
+    }
+    if (editingIdRef.current !== null && editingIdRef.current !== id) closeEdit(true)
+    setSelectedId(id)
+  }, [closeEdit])
+
+  const beginEdit = useCallback((id: string) => {
+    if (!session) return
+    if (editingIdRef.current === id) return
+    if (editingIdRef.current !== null) closeEdit(true)
+    setSelectedId(id)
+    const started = session.openEdit()
+    if (!started.ok || started.id === undefined) return
+    editTxnRef.current = started.id
+    editingIdRef.current = id
+    setEditingId(id)
+  }, [session, closeEdit])
+
+  const cancelEditOrPlacement = useCallback(() => {
+    if (placementRef.current !== null) {
+      setPlacement(null)
+      return
+    }
+    closeEdit(false)
+    setSelectedId(null)
+    setSelectedPick(null)
+  }, [closeEdit])
+
+  // A deleted feature (or a cascade of its descendants) must not stay selected,
+  // and a pick that pointed into it must not either.
+  const clearSelectionIfRemoved = useCallback((target: string) => {
+    const selected = selectedIdRef.current
+    if (doc && selected !== null && isFeatureOrDescendant(doc, selected, target)) {
+      setSelectedId(null)
+      setSelectedPick(null)
+    }
+  }, [doc])
+
+  const deleteFeature = useCallback((id: string) => {
+    if (!session) return
+    closeEdit(false)
+    const label = doc ? labelOf(id) : id
+    const result = session.execute({ type: 'delete_feature', target: `@${id}`, cascade: false })
+    if (result.ok) {
+      clearSelectionIfRemoved(id)
+      return
+    }
+    setDeleteTarget({ id, message: `Delete ${label} with its dependents? ${result.message}` })
+  }, [session, closeEdit, doc, labelOf, clearSelectionIfRemoved])
+
+  const exportSvg = useCallback((sheet: string) => {
+    if (!session) return
+    try {
+      const svg = session.handle.exportSvg(sheet)
+      downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${docName || 'drawing'}.svg`)
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to export the drawing'))
+    }
+  }, [session, docName])
+
+  const addNote = useCallback(() => {
+    if (!doc || sheetId === null) return
+    closeEdit(true)
+    const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
+    const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
+    const result = executeCommand('add_note', { attach, at, text: 'NOTE', height: 3.5 })
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    if (result.createdIds[0]) beginEdit(result.createdIds[0])
+  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit])
+
+  const startProjectedView = useCallback(() => {
+    if (selectedView === null) return
+    closeEdit(true)
+    setPlacement({ kind: 'projected', parent: selectedView })
+  }, [selectedView, closeEdit])
+
+  const commandContext = useMemo<DrawingCommandContext>(() => ({
+    editor: 'drawing',
+    session,
+    doc,
+    parts,
+    selectedFeature: selectedId,
+    selectedView,
+    sheetId,
+    fromTaken: (parent, from: Side) => doc ? takenFrom(doc, parent).has(from) : false,
+    onExportSvg: exportSvg,
+    onFit: () => canvasRef.current?.fit(),
+    cancelEdit: cancelEditOrPlacement,
+    deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
+    startProjectedView,
+    startNote: addNote,
+  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote])
+
+  const commandRegistry = useCommandRegistryWithContext(commandContext)
+  useDrawingCommands(commandRegistry)
+
+  const pickPart = useCallback((mode: PickerState) => setPicker(mode), [])
+
+  const onPickerPick = useCallback((docId: string) => {
+    const current = picker
+    setPicker(null)
+    if (!current) return
+    if (current.kind === 'base') {
+      setPlacement({ kind: 'base', source: { doc_id: docId, kind: 'part' } })
+      return
+    }
+    if (!session) return
+    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind: 'part' } })
+    if (!result.ok) setError(result.message)
+  }, [picker, session])
+
+  const onPlace = useCallback((at: [number, number]) => {
+    const current = placementRef.current
+    if (!current) return
+    closeEdit(true)
+    setPlacement(null)
+    if (current.kind === 'base') {
+      const result = executeCommand('add_base_view', { source: current.source, orientation: { named: 'front' }, at })
+      if (!result.ok) {
+        setError(result.message)
+        return
+      }
+      if (result.createdIds[0]) beginEdit(result.createdIds[0])
+      return
+    }
+    if (!doc) return
+    const parentAt = canvasRef.current?.viewCenter(current.parent) ?? viewPlacement(doc, current.parent)
+    if (!parentAt) {
+      setError('the parent view could not be located on the sheet')
+      return
+    }
+    const dx = at[0] - parentAt[0]
+    const dy = at[1] - parentAt[1]
+    const side = sheetSideOfOffset(dx, dy)
+    const from = projectedFromForSheetSide(effectiveProjection(doc), side)
+    const along = side === 'left' || side === 'right' ? Math.abs(dx) : Math.abs(dy)
+    const result = executeCommand('add_projected_view', {
+      parent: current.parent,
+      from,
+      offset: Math.max(20, along),
+    })
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    if (result.createdIds[0]) beginEdit(result.createdIds[0])
+  }, [doc, beginEdit, closeEdit])
+
+  const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
+    setSelectedPick(pick)
+    const feature = info?.kind === 'note' || info?.kind === 'title' ? info.feature : info?.view
+    if (feature) selectFeature(feature)
+  }, [selectFeature])
+
+  const onViewDragStart = useCallback((viewId: string) => {
+    if (!session) return
+    if (editingIdRef.current !== null) closeEdit(true)
+    const started = session.beginPreview()
+    if (!started.ok || started.id === undefined) return
+    editTxnRef.current = started.id
+    editingIdRef.current = null
+    dragViewRef.current = viewId
+    setEditingId(null)
+    setSelectedId(viewId)
+  }, [session, closeEdit])
+
+  const onViewDragMove = useCallback((to: [number, number]) => {
+    const txn = editTxnRef.current
+    const viewId = dragViewRef.current
+    if (!session || txn === null || viewId === null) return
+    session.preview({ type: 'move_view', target: `@${viewId}`, to })
+  }, [session])
+
+  const onViewDragEnd = useCallback((moved: boolean) => {
+    const txn = editTxnRef.current
+    editTxnRef.current = null
+    dragViewRef.current = null
+    if (!session || txn === null) return
+    if (moved) session.commitPreview(txn, 'move view')
+    else session.cancelPreview(txn)
+  }, [session])
+
+  const handleDeleteConfirm = useCallback(() => {
+    const target = deleteTarget
+    setDeleteTarget(null)
+    if (!target || !session) return
+    const result = session.execute({ type: 'delete_feature', target: `@${target.id}`, cascade: true })
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    clearSelectionIfRemoved(target.id)
+  }, [deleteTarget, session, clearSelectionIfRemoved])
+
+  const handleRenameConfirm = useCallback((name: string) => {
+    const target = renameTarget
+    setRenameTarget(null)
+    if (!target || !session) return
+    closeEdit(true)
+    const result = session.execute({ type: 'rename_feature', target: `@${target.id}`, label: name })
+    if (!result.ok) setError(result.message)
+  }, [renameTarget, session, closeEdit])
+
+  const handleClone = useCallback(async () => {
+    if (!uuid) return
+    try {
+      const data = await cloneDoc(uuid)
+      const target = `/workspaces/${workspaceId ?? uuid}/entries/${data.uuid}`
+      if (confirmDiscardUnsavedChanges(() => navigate(target))) navigate(target)
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to clone the drawing'))
+    }
+  }, [uuid, workspaceId, cloneDoc, navigate])
+
+  const ghost: DrawingGhost | null = placement === null ? null : {
+    kind: placement.kind === 'base' ? 'base' : 'projected',
+    size: [40, 25],
+  }
+
+  if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
+  if (!session) {
+    return (
+      <div className="document-viewer">
+        <p className="status">Error: {error ?? 'The drawing could not be loaded.'}</p>
+      </div>
+    )
+  }
+
+  const pickerMode: AssemblyPartPickerMode | undefined = picker === null
+    ? undefined
+    : picker.kind === 'base'
+      ? { kind: 'insert' }
+      : { kind: 'rebind', handle: picker.viewId, currentDocId: picker.currentDocId }
+
+  return (
+    <CommandRegistryProvider value={commandRegistry}>
+      <div className="document-viewer">
+        <DrawingToolbar
+          docName={docName}
+          onRename={name => renameDoc(uuid, name)}
+          handleSave={handleSave}
+          handleClone={() => { void handleClone() }}
+          onBaseView={() => pickPart({ kind: 'base' })}
+          onProjectedView={() => { executeCommand('start_projected_view') }}
+          onNote={() => { executeCommand('start_note') }}
+          onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
+          onFit={() => canvasRef.current?.fit()}
+          canProject={selectedView !== null}
+          canNote={sheetId !== null}
+          undoLabel={session.history().undo.at(-1)}
+          redoLabel={session.history().redo.at(-1)}
+        />
+        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+        <div className="drawing-workspace">
+          <aside className="drawing-left">
+            {doc && (
+              <DrawingTree
+                doc={doc}
+                statuses={statuses}
+                selectedId={selectedId}
+                editingId={editingId}
+                missingViewIds={missingViewIds}
+                onSelect={selectFeature}
+                onEdit={beginEdit}
+                onRename={(id, name) => setRenameTarget({ id, name })}
+                onToggleVisible={(id, visible) => {
+                  closeEdit(true)
+                  const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
+                  if (!result.ok) setError(result.message)
+                }}
+                onDelete={deleteFeature}
+                onReorderSheet={(id, fromIndex, slot) => {
+                  closeEdit(true)
+                  const target = slot > fromIndex ? slot - 1 : slot
+                  const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
+                  if (!result.ok) setError(result.message)
+                }}
+                onCommitEdit={() => closeEdit(true)}
+                onCancelEdit={() => closeEdit(false)}
+              />
+            )}
+          </aside>
+          <main className="drawing-stage">
+            <DrawingCanvas
+              ref={canvasRef}
+              groups={groups}
+              paper={paper}
+              hovered={hoveredPick}
+              selected={selectedPick}
+              missingViews={missingViewIds}
+              pickInfo={pick => session.handle.pickInfo(pick)}
+              viewAt={id => doc ? viewPlacement(doc, id) : null}
+              onHover={setHoveredPick}
+              onPick={onPick}
+              onBackgroundPick={() => { setSelectedPick(null) }}
+              onViewDragStart={onViewDragStart}
+              onViewDragMove={onViewDragMove}
+              onViewDragEnd={onViewDragEnd}
+              ghost={ghost}
+              onPlace={onPlace}
+              onEscape={() => setPlacement(null)}
+            />
+          </main>
+          <aside className="drawing-right">
+            <DrawingEditPanel
+              doc={doc}
+              editingId={editingId}
+              session={session}
+              parts={parts}
+              nameOf={nameOf}
+              onPickPart={(viewId, currentDocId) => setPicker({ kind: 'rebind', viewId, currentDocId })}
+              onRename={(id, name) => setRenameTarget({ id, name })}
+              onCommit={() => closeEdit(true)}
+              onCancel={() => closeEdit(false)}
+            />
+            <DrawingStatusCard rows={statuses} />
+          </aside>
+        </div>
+
+        <AssemblyPartPicker
+          isOpen={picker !== null}
+          {...(pickerMode ? { mode: pickerMode } : {})}
+          selfUuid={uuid}
+          session={ws as WorkspaceSession | null}
+          entries={entries}
+          refreshing={refreshing}
+          sourceKinds={['part']}
+          onRefresh={() => { /* the workspace revision subscription refreshes */ }}
+          onClose={() => setPicker(null)}
+          onPick={onPickerPick}
+        />
+
+        <RenameDialog
+          isOpen={renameTarget !== null}
+          title="Rename Row"
+          currentName={renameTarget?.name ?? ''}
+          onRename={handleRenameConfirm}
+          onCancel={() => setRenameTarget(null)}
+        />
+
+        <MessageDialog
+          isOpen={deleteTarget !== null}
+          title="Delete with dependents"
+          message={deleteTarget?.message ?? ''}
+          variant="error"
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={handleDeleteConfirm}
+          confirmLabel="Delete"
+        />
+      </div>
+    </CommandRegistryProvider>
+  )
+}

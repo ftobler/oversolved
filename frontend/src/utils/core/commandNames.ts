@@ -106,6 +106,16 @@ export const COMMAND_NAMES = [
   'insert_mate_parallel_plane_distance',
   'insert_mate_tangential',
   'insert_mate_copy_rotation',
+
+  // Drawing editor. The shared undo/redo/delete_selected/cancel_edit names
+  // above are reused by its table; these are its own gestures.
+  'add_base_view',
+  'add_projected_view',
+  'add_note',
+  'start_projected_view',
+  'start_note',
+  'export_svg',
+  'fit_sheet',
 ] as const
 
 export type CommandName = (typeof COMMAND_NAMES)[number]

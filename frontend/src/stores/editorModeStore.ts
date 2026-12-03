@@ -7,7 +7,7 @@ import { create } from 'zustand'
  * registry router-free and gives the assembly keymap a home separate from the
  * sketch/feature split, which is keyed on the sketch store instead.
  */
-export type ActiveEditor = 'part' | 'assembly'
+export type ActiveEditor = 'part' | 'assembly' | 'drawing'
 
 interface EditorModeState {
   activeEditor: ActiveEditor | null

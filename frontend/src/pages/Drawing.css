@@ -1,0 +1,222 @@
+/* The drawing editor: a fixed tree card, the sheet stage, and the right card
+   column. Borderless glass like the other editors; the paper is the only white
+   surface, so the stage stays dark around it. */
+.drawing-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 320px;
+  background: #111;
+}
+
+.drawing-left,
+.drawing-right {
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.drawing-left {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawing-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drawing-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.drawing-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #0b0b0b;
+  touch-action: none;
+  user-select: none;
+}
+
+.drawing-canvas.placing {
+  cursor: crosshair;
+}
+
+.drawing-tree-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.drawing-tree-panel .features-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.drawing-tree-hint {
+  margin: 8px 10px 12px;
+  color: #8c8c8c;
+  font-size: 12px;
+}
+
+.drawing-row .feature-item-title {
+  gap: 6px;
+}
+
+.feature-name-pending {
+  color: #9aa0a6;
+}
+
+.drawing-field-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.drawing-field-section-title {
+  margin: 2px 0 8px;
+  color: #8c8c8c;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.drawing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.drawing-field > span:first-child {
+  color: #9a9a9a;
+}
+
+.drawing-field input[type='text'],
+.drawing-field input[type='number'],
+.drawing-field select,
+.drawing-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  background: #191919;
+  color: #ececec;
+  font: inherit;
+}
+
+.drawing-field textarea {
+  resize: vertical;
+}
+
+.drawing-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawing-check input[type='checkbox'] {
+  width: auto;
+}
+
+.drawing-scale-row,
+.drawing-triple {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawing-triple .drawing-field {
+  width: 56px;
+  margin: 0;
+}
+
+.drawing-triple > span {
+  width: 58px;
+  color: #9a9a9a;
+}
+
+.drawing-custom-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.drawing-part-button {
+  padding: 5px 7px;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  background: #191919;
+  color: #ececec;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawing-part-button:hover {
+  border-color: #5a5a5a;
+}
+
+.drawing-readonly {
+  color: #c4c4c4;
+}
+
+.drawing-field-note {
+  color: #a77b22;
+  font-size: 12px;
+}
+
+.drawing-status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.drawing-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.drawing-status-icon {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.drawing-status-pending {
+  color: #9aa0a6;
+}
+
+.drawing-status-note {
+  color: #b9c2cc;
+}
+
+.drawing-status-warning {
+  color: #e0b23c;
+}
+
+.drawing-status-error {
+  color: #ff6b61;
+}
+
+.drawing-ghost {
+  pointer-events: none;
+}
+
+@media (max-width: 980px) {
+  .drawing-workspace {
+    grid-template-columns: 220px minmax(0, 1fr) 260px;
+  }
+}

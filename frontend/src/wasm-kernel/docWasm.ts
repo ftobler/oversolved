@@ -29,6 +29,14 @@ export interface DrawingWasmEngine {
   history_json(): string
   id_cursor(): number
   reseed(seed: number): void
+  projection_requests(): string
+  set_projection(key: string, generation: string, bytes: Uint8Array): string
+  set_resolutions(sourceDocId: string, generation: string, tableJson: string): string
+  forget_projection(key: string): string
+  derive(): string
+  render(mode: string): string
+  export_svg(sheet: string): string
+  pick_info(pick: string): string
   free(): void
 }
 

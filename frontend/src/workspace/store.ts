@@ -96,7 +96,7 @@ export interface OpenWorkspace {
 
 export interface WorkspaceStore {
   list(opts?: ListOptions): Promise<WorkspaceSummary[]>
-  create(name: string, opts?: { docKind?: string }): Promise<{ workspace: string }>
+  create(name: string, opts?: { docKind?: string; text?: string }): Promise<{ workspace: string }>
   open(workspace: string): Promise<OpenWorkspace>
   close(workspace: string): Promise<void>
   save(workspace: string, tree: WorkspaceTree): Promise<void>
@@ -215,9 +215,10 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   // same uuid, so the tile id and the entry id stay the value every existing
   // route already addresses. The caller may supply a docKind; assembly seeding
   // stays the two-step save the documents page already does.
-  async create(name: string, opts: { docKind?: string } = {}): Promise<{ workspace: string }> {
+  async create(name: string, opts: { docKind?: string; text?: string } = {}): Promise<{ workspace: string }> {
     const workspace = randomUuid()
     const now = Date.now()
+    const text = opts.text ?? ''
     const meta: WorkspaceMetaRecord = {
       workspace,
       name,
@@ -232,9 +233,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       path: pathFor('document', name, () => false),
       kind: 'document',
       name,
-      text: '',
+      text,
       rev: 1,
-      contentHash: hashRecord({ kind: 'document', text: '' }),
+      contentHash: hashRecord({ kind: 'document', text }),
       updatedAt: now,
     }
     if (opts.docKind !== undefined) record.docKind = opts.docKind
@@ -484,8 +485,17 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     // row itself stays untouched and recoverable.
     const source = await this.readEntry(workspace, entry)
     if (source.kind === 'document') {
-      const loaded = loadDocText(source.text ?? '', source.docKind, { name: source.name })
-      if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+      if (source.docKind === 'drawing') {
+        // A drawing is parsed and validated by the Rust engine when it opens;
+        // the generic document loader is the part loader and would refuse its
+        // stamped kind. Duplicating it only checks the one thing the row can
+        // check without a Rust build: the payload still says it is a drawing.
+        const problem = drawingCloneProblem(source.name, source.text ?? '')
+        if (problem !== null) throw new Error(problem)
+      } else {
+        const loaded = loadDocText(source.text ?? '', source.docKind, { name: source.name })
+        if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+      }
     }
     const references = await carrier.referencesOf(entry)
     const cloneId = await carrier.clone(entry, name)
@@ -648,8 +658,8 @@ export class IdbWorkspaceStore implements WorkspaceStore {
 
   // Membership write-through and the edge set the document's text implies. Any
   // file id the document's import_step features name is copied from C1's flat
-  // registry into the workspace under the same id; every part_instance.doc_id the
-  // document names is an assembly-to-part edge. The edges are returned rather
+  // registry into the workspace under the same id; every part_instance.doc_id
+  // and drawing base_view.source.doc_id is a document-to-document edge. The edges are returned rather
   // than written, so the caller lands them in the same transaction as the text
   // they describe; an edit or undo that removes a reference then removes the
   // edge with the write that stored it. Deriving the assembly edges from the
@@ -665,7 +675,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       return null
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-    const spec = parsed as Record<string, unknown>
+    const spec = parsed as DocumentSpec
     const carrier = this.carrier(workspace)
     const desired = new Set<string>()
     for (const id of fileIdsInSpec(spec)) {
@@ -738,22 +748,54 @@ function treeRecords(workspace: string, tree: WorkspaceTree, now: number): Works
   return records
 }
 
-// Every part_instance.doc_id a parsed document names, deduped. This is the
-// assembly-to-part half of the edge set; a part document yields none. A dangling
-// id is recorded anyway: an edge is a legal format state (C3's mint branch), and
-// the mutation site owns the outward-link refusal.
-function partDocIdsInSpec(spec: Record<string, unknown>): string[] {
+// The clone boundary's drawing check: the payload must still be a drawing.
+function drawingCloneProblem(name: string, text: string): string | null {
+  let parsed: unknown
+  try {
+    parsed = parseYaml(text)
+  } catch {
+    return `Drawing "${name}" cannot be read`
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return `Drawing "${name}" is not a YAML object`
+  }
+  return (parsed as DocumentSpec).kind === 'drawing'
+    ? null
+    : `Drawing "${name}" does not carry kind: drawing`
+}
+
+// A parsed document is untyped JSON at this edge; one alias keeps the loose
+// read in a single place.
+type DocumentSpec = Record<string, unknown>
+
+// Every document id a parsed document references, deduped. An assembly names a
+// part_instance.doc_id; a drawing names a base_view.source.doc_id. This is the
+// document-to-document half of the edge set, and it is read from the text so an
+// edit or undo moves the edges with the content. A dangling id is recorded
+// anyway: an edge is a legal format state (C3's mint branch), and the mutation
+// site owns the outward-link refusal.
+function partDocIdsInSpec(spec: DocumentSpec): string[] {
   const features = spec.features
   if (!Array.isArray(features)) return []
   const ids = new Set<string>()
   for (const f of features) {
     if (!f || typeof f !== 'object') continue
-    const feature = f as Record<string, unknown>
-    if (feature.kind !== 'part_instance') continue
-    const instance = feature.instance
-    if (!instance || typeof instance !== 'object') continue
-    const id = (instance as Record<string, unknown>).doc_id
-    if (typeof id === 'string' && id) ids.add(id)
+    const feature = f as DocumentSpec
+    if (feature.kind === 'part_instance') {
+      const instance = feature.instance
+      if (!instance || typeof instance !== 'object') continue
+      const id = (instance as DocumentSpec).doc_id
+      if (typeof id === 'string' && id) ids.add(id)
+      continue
+    }
+    if (feature.kind === 'base_view') {
+      const view = feature.base_view
+      if (!view || typeof view !== 'object') continue
+      const source = (view as DocumentSpec).source
+      if (!source || typeof source !== 'object') continue
+      const id = (source as DocumentSpec).doc_id
+      if (typeof id === 'string' && id) ids.add(id)
+    }
   }
   return [...ids]
 }

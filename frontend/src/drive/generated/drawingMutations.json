@@ -245,6 +245,7 @@
       "enum": [
         "scale",
         "orientation",
+        "source",
         "hidden_lines",
         "tangent_edges",
         "algo",
@@ -262,6 +263,9 @@
         },
         {
           "$ref": "#/$defs/ViewOrientation"
+        },
+        {
+          "$ref": "#/$defs/SourceRef"
         },
         {
           "$ref": "#/$defs/TangentEdges"

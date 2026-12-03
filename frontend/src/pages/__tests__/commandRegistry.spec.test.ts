@@ -5,8 +5,10 @@ import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { initializeTools } from '@/tools'
+import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 import {
-  assemblyRegistry, minimalAssemblyParams, minimalPartParams, partContext, partRegistry,
+  assemblyRegistry, drawingRegistry, minimalAssemblyParams, minimalDrawingParams, minimalPartParams,
+  partContext, partRegistry,
 } from './commandFixtures'
 
 // The completeness proof, headless: every COMMAND_NAMES entry is a spec in
@@ -16,13 +18,18 @@ import {
 // dialog, so the value-dialog port is spied across the whole enumeration.
 
 const partIds = new Set(PART_COMMAND_SPECS.map(s => s.id))
+const drawingIds = new Set<string>(DRAWING_COMMAND_SPECS.map(s => s.id))
 
 function registryFor(name: (typeof COMMAND_NAMES)[number]) {
-  return partIds.has(name) ? partRegistry() : assemblyRegistry()
+  if (partIds.has(name)) return partRegistry()
+  if (drawingIds.has(name)) return drawingRegistry()
+  return assemblyRegistry()
 }
 
 function paramsFor(name: (typeof COMMAND_NAMES)[number]): unknown {
-  return partIds.has(name) ? minimalPartParams(name) : minimalAssemblyParams(name)
+  if (partIds.has(name)) return minimalPartParams(name)
+  if (drawingIds.has(name)) return minimalDrawingParams(name)
+  return minimalAssemblyParams(name)
 }
 
 describe('command completeness', () => {

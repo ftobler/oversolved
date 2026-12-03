@@ -1,13 +1,14 @@
 import type { CommandContext, ErasedCommandSpec } from '@/utils/core/commandSpec'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
+import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 
 // The Registry page's command table and the docs block derive from the same
 // spec tables the editors register, so neither can advertise a command the app
 // does not run. Same drift-guard shape as keybindingRows.ts.
 
-/** Which editor(s) register the command; the three shared names are 'both'. */
-export type CommandEditor = 'sketch/part' | 'assembly' | 'both'
+/** Which editor(s) register the command; all three shared names are 'both'. */
+export type CommandEditor = 'sketch/part' | 'assembly' | 'drawing' | 'assembly/drawing' | 'both'
 
 export interface CommandRow {
   id: string
@@ -41,6 +42,19 @@ export function buildCommandRows(): CommandRow[] {
     }
     rows.set(spec.id, rowFromSpec(spec, 'assembly'))
   }
+  for (const spec of DRAWING_COMMAND_SPECS) {
+    const existing = rows.get(spec.id)
+    if (existing) {
+      const editor: CommandEditor = existing.editor === 'both'
+        ? 'both'
+        : existing.editor === 'assembly'
+          ? 'assembly/drawing'
+          : 'both'
+      rows.set(spec.id, { ...existing, editor, undoable: existing.undoable || spec.undoable })
+      continue
+    }
+    rows.set(spec.id, rowFromSpec(spec, 'drawing'))
+  }
   return [...rows.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
@@ -50,6 +64,8 @@ export const COMMAND_TABLE_END = '<!-- command-table:end -->'
 export const EDITOR_LABEL: Readonly<Record<CommandEditor, string>> = {
   'sketch/part': 'sketch/part',
   assembly: 'assembly',
+  drawing: 'drawing',
+  'assembly/drawing': 'assembly/drawing',
   both: 'any',
 }
 

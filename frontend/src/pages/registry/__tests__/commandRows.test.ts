@@ -5,6 +5,7 @@ import {
 } from '@/pages/registry/commandRows'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
+import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 import { COMMAND_NAMES } from '@/utils/core/commandNames'
 
 // The Registry page is the user-facing contract for commands, exactly as the
@@ -21,6 +22,7 @@ describe('buildCommandRows', () => {
     const expected = new Set([
       ...PART_COMMAND_SPECS.map(s => s.id),
       ...ASSEMBLY_COMMAND_SPECS.map(s => s.id),
+      ...DRAWING_COMMAND_SPECS.map(s => s.id),
     ])
     expect(new Set(ids)).toEqual(expected)
   })
@@ -29,15 +31,17 @@ describe('buildCommandRows', () => {
     expect(new Set(rows.map(r => r.id))).toEqual(new Set(COMMAND_NAMES))
   })
 
-  it('labels both editors on the shared names and one editor on the rest', () => {
+  it('labels every editor that registers a shared name and one editor on the rest', () => {
     const byId = Object.fromEntries(rows.map(r => [r.id, r]))
     expect(byId.undo.editor).toBe('both')
     expect(byId.redo.editor).toBe('both')
     expect(byId.delete_selected.editor).toBe('both')
     expect(byId.cancel_draw.editor).toBe('sketch/part')
-    expect(byId.cancel_edit.editor).toBe('assembly')
+    expect(byId.cancel_edit.editor).toBe('assembly/drawing')
     expect(byId.insert_mate_fixed.editor).toBe('assembly')
     expect(byId.apply_offset.editor).toBe('sketch/part')
+    expect(byId.add_base_view.editor).toBe('drawing')
+    expect(byId.export_svg.editor).toBe('drawing')
   })
 
   it('every row carries a label and a shortcut string', () => {

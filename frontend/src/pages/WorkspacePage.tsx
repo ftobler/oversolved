@@ -18,6 +18,7 @@ import { LoadingState } from '@/components/shared/LoadingState'
 import WorkspaceView from '@/pages/WorkspaceView'
 import Part from '@/pages/Part'
 import AssemblyEditor from '@/pages/AssemblyEditor'
+import DrawingEditor from '@/pages/DrawingEditor'
 import { interpretEntry, parseDocKind, refusalMessage } from '@/workspace/kinds'
 import { migrateInlineStepPayloads } from '@/workspace/inlineStepMigration'
 import { useNotifySafe } from '@/contexts/ToastContext'
@@ -31,7 +32,7 @@ import '@/pages/Documents.css'
 // document navigator alone.
 export default function WorkspacePage() {
   const { workspaceId, entryId } = useParams<{ workspaceId: string; entryId?: string }>()
-  const [kind, setKind] = useState<'part' | 'assembly' | null>(null)
+  const [kind, setKind] = useState<'part' | 'assembly' | 'drawing' | null>(null)
   const [kindError, setKindError] = useState<string | null>(null)
   // The recovery journal's open-time offer, held while the user answers. The
   // editor stays unmounted until then: an accepted snapshot must reach the
@@ -225,6 +226,15 @@ export default function WorkspacePage() {
       return (
         <EditorErrorBoundary key={entryId} variant="page" label="assembly editor">
           <AssemblyEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
+        </EditorErrorBoundary>
+      )
+    }
+    if (kind === 'drawing') {
+      // The drawing engine is remounted per entry for the same reason: its
+      // history and its projection slots describe the document it opened.
+      return (
+        <EditorErrorBoundary key={entryId} variant="page" label="drawing editor">
+          <DrawingEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
         </EditorErrorBoundary>
       )
     }

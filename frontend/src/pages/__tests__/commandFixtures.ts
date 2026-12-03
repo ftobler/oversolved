@@ -2,6 +2,9 @@ import { CommandRegistry } from '@/utils/core/commandSpec'
 import { clearEditorCommandRegistry, setEditorCommandRegistry } from '@/hooks/commandRegistry'
 import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS, type AssemblyCommandContext } from '@/session/assemblyCommandSpecs'
+import { DRAWING_COMMAND_SPECS, type DrawingCommandContext } from '@/session/drawingCommandSpecs'
+import type { DrawingSession } from '@/drawing/session'
+import { okResult } from '@/session/result'
 import type { DocSession } from '@/session/DocSession'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useAssemblyStore } from '@/stores/assemblyStore'
@@ -72,6 +75,81 @@ export function storeBackedAssemblyContext(overrides: Partial<AssemblyCommandCon
     redoDepth: () => useAssemblyStore.getState().redoStack.length,
     ...overrides,
   })
+}
+
+function drawingSession(): DrawingSession {
+  return {
+    handle: {},
+    version: () => 0,
+    doc: () => ({
+      oversolved: 1,
+      kind: 'drawing',
+      standard: 'iso',
+      features: [
+        { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+        { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+      ],
+    }),
+    subscribe: () => () => {},
+    execute: () => okResult(['new-id']),
+    begin: () => ({ ...okResult(), id: 'txn' }),
+    preview: () => okResult(),
+    commit: () => okResult(),
+    cancel: () => okResult(),
+    undo: () => true,
+    redo: () => true,
+    canUndo: () => true,
+    canRedo: () => true,
+    history: () => ({ undo: [], redo: [] }),
+    openEdit: () => ({ ...okResult(), id: 'edit' }),
+    commitEdit: () => okResult(),
+    cancelEdit: () => okResult(),
+    beginPreview: () => ({ ...okResult(), id: 'preview' }),
+    commitPreview: () => okResult(),
+    cancelPreview: () => okResult(),
+    dispose: () => {},
+  } as unknown as DrawingSession
+}
+
+export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): DrawingCommandContext {
+  return {
+    editor: 'drawing',
+    session: drawingSession(),
+    doc: null,
+    parts: [{ id: 'part-1', name: 'Bracket' }],
+    selectedFeature: null,
+    selectedView: 'v1',
+    sheetId: 's1',
+    fromTaken: () => false,
+    onExportSvg: () => {},
+    onFit: () => {},
+    startProjectedView: () => {},
+    startNote: () => {},
+    cancelEdit: () => {},
+    deleteSelected: () => {},
+    ...overrides,
+  }
+}
+
+export function drawingRegistry(context: DrawingCommandContext = drawingContext()): CommandRegistry<DrawingCommandContext> {
+  const registry = new CommandRegistry<DrawingCommandContext>(() => context)
+  for (const spec of DRAWING_COMMAND_SPECS) registry.register(spec)
+  return registry
+}
+
+const DRAWING_PARAMS: Readonly<Record<string, unknown>> = {
+  add_base_view: {
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' },
+    at: [120, 80],
+  },
+  add_projected_view: { parent: 'v1', from: 'right', offset: 60 },
+  add_note: { attach: { view: '@v1' }, at: [0, -20], text: 'NOTE' },
+  export_svg: 's1',
+}
+
+export function minimalDrawingParams(name: string): unknown {
+  return DRAWING_PARAMS[name]
 }
 
 export function partRegistry(context: PartCommandContext = partContext()): CommandRegistry<PartCommandContext> {

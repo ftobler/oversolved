@@ -21,6 +21,8 @@ import { isStepFileName, type StepImportMode } from '@/workspace/stepImportMode'
 import StepImportDialog from '@/components/dialogs/StepImportDialog'
 import { canPickDirectory, canPickWorkspaceZip, pickLibraryDirectory, pickWorkspaceZip } from '@/adapters/fileSystemAccess'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { newDrawingText } from '@/drawing/newDocument'
+import drawingIcon from '@/assets/icons/drawing.svg'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
 import { gridSlotAt, type GridTileRect } from '@/pages/workspaceGridSlot'
 import '@/pages/Documents.css'
@@ -72,7 +74,7 @@ export default function Workspaces() {
   const gridRef = useRef<HTMLDivElement>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [newName, setNewName] = useState('')
-  const [newKind, setNewKind] = useState<'part' | 'assembly'>('part')
+  const [newKind, setNewKind] = useState<'part' | 'assembly' | 'drawing'>('part')
   const [addError, setAddError] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<WorkspaceSummary | null>(null)
   const [renameName, setRenameName] = useState('')
@@ -144,7 +146,8 @@ export default function Workspaces() {
     }
     try {
       await withBusy('create', async () => {
-        await store.create(newName.trim(), { docKind: newKind })
+        const text = newKind === 'drawing' ? await newDrawingText(preferences.drawing_standard) : undefined
+        await store.create(newName.trim(), { docKind: newKind, text })
         setNewName('')
         setAddError(null)
         setShowCreate(false)
@@ -514,6 +517,13 @@ export default function Workspaces() {
             <span className="material-icons">account_tree</span>
           </button>
           <button
+            className="toolbar-btn"
+            onClick={() => { setShowCreate(true); setNewKind('drawing') }}
+            title="New drawing workspace"
+          >
+            <img className="toolbar-icon" src={drawingIcon} alt="" />
+          </button>
+          <button
             ref={importButtonRef}
             className="toolbar-btn btn-import"
             onClick={() => { if (importMenu) setImportMenu(null); else openImportMenu() }}
@@ -557,7 +567,7 @@ export default function Workspaces() {
         <div className="documents-main">
           <Dialog
             isOpen={showCreate}
-            title={newKind === 'assembly' ? 'Create New Assembly Workspace' : 'Create New Part Workspace'}
+            title={newKind === 'assembly' ? 'Create New Assembly Workspace' : newKind === 'drawing' ? 'Create New Drawing Workspace' : 'Create New Part Workspace'}
             onClose={() => { setShowCreate(false); setAddError(null) }}
             onConfirm={handleCreate}
             confirmLabel="Create"

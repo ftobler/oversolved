@@ -8,6 +8,7 @@ import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import type { CommandName } from '@/utils/core/commandNames'
 import {
   ASSEMBLY_KEYMAP,
+  DRAWING_KEYMAP,
   FEATURE_KEYMAP,
   KEYMAP,
   SKETCH_KEYMAP,
@@ -18,6 +19,8 @@ export {
   ASSEMBLY_KEYBINDINGS,
   ASSEMBLY_KEYMAP,
   CORE_KEYBINDINGS,
+  DRAWING_KEYBINDINGS,
+  DRAWING_KEYMAP,
   FEATURE_KEYMAP,
   KEYMAP,
   NATIVE_KEYBINDINGS,
@@ -40,7 +43,7 @@ let lastDispatchedEvent: KeyboardEvent | null = null
 
 // ─── Registry ownership ───
 
-export type EditorKind = 'part' | 'assembly'
+export type EditorKind = 'part' | 'assembly' | 'drawing'
 
 // The per-editor registries the mounted editors install. Each editor owns its
 // own instance (built by the page from its live CommandContext), so the shared
@@ -73,6 +76,7 @@ function resolveRegistry(): CommandTableView {
   const mode = useEditorModeStore.getState().activeEditor
   if (mode === 'assembly') return editorRegistries.get('assembly') ?? fallbackRegistry
   if (mode === 'part') return editorRegistries.get('part') ?? fallbackRegistry
+  if (mode === 'drawing') return editorRegistries.get('drawing') ?? fallbackRegistry
   const mounted = [...editorRegistries.values()]
   return mounted.length > 0 ? mounted[mounted.length - 1] : fallbackRegistry
 }
@@ -174,14 +178,18 @@ export function dispatchKeyOutcome(e: KeyboardEvent): DispatchOutcome {
   // otherwise fire behind it. Stand down for every key, not just Escape.
   if (modalOwnsEscape()) return { handled: false }
   const key = buildKeyString(e)
-  const inAssembly = useEditorModeStore.getState().activeEditor === 'assembly'
+  const mode = useEditorModeStore.getState().activeEditor
+  const inAssembly = mode === 'assembly'
+  const inDrawing = mode === 'drawing'
   const inSketchEdit = !!useSketchEditorStore.getState().activeFeatureId
-  // Assembly mode resolves only through ASSEMBLY_KEYMAP: a key it does not list
-  // is inert there, never a sketch command. Outside assembly, the sketch/feature
-  // split applies, then the merged KEYMAP.
+  // Assembly and drawing modes resolve only through their own keymap: a key
+  // they do not list is inert there, never a sketch command. Outside them, the
+  // sketch/feature split applies, then the merged KEYMAP.
   let cmd: CommandName | undefined
   if (inAssembly) {
     cmd = ASSEMBLY_KEYMAP[key]
+  } else if (inDrawing) {
+    cmd = DRAWING_KEYMAP[key]
   } else {
     cmd = (inSketchEdit && SKETCH_KEYMAP[key]) || (!inSketchEdit && FEATURE_KEYMAP[key]) || KEYMAP[key]
   }

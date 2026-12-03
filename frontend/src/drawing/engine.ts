@@ -73,6 +73,48 @@ export interface DrawingOpenOptions {
   onReset?: () => void
 }
 
+/** One frame the OCC Worker must project, as Rust names it. */
+export interface DrawingProjectionRequest {
+  key: string
+  view: string
+  source: { doc_id: string; kind: 'part' | 'assembly' }
+  frame: { origin: [number, number, number]; dir: [number, number, number]; x_dir: [number, number, number] }
+  options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
+  anchors: string[]
+}
+
+/** One feature's derive status, before the host adds the workspace's own. */
+export interface DrawingEngineStatus {
+  id: string
+  status: string
+  message?: string
+}
+
+export interface DrawingEngineGroup {
+  key: string
+  rev: string
+  svg: string
+}
+
+/** The three-valued answer one anchor query received from a source build. */
+export interface DrawingResolutionRow {
+  query: string
+  status: 'resolved' | 'ambiguous' | 'unresolved'
+  minted?: string
+}
+
+/** The opaque answer for one pick id; only the fields a pick kind carries are
+ *  present. `null` means the id is not a current render's pick. */
+export interface DrawingPickInfo {
+  kind: string
+  view?: string
+  minted?: string
+  face?: string
+  extreme?: string | null
+  feature?: string
+  field?: string
+}
+
 export interface DrawingSnapshot {
   version: number
   doc: DrawingDoc
@@ -99,6 +141,14 @@ export interface DrawingHandle {
   cancel(id: string): DrawingResult
   reseed(seed: number): void
   idCursor(): number
+  projectionRequests(): DrawingProjectionRequest[]
+  setProjection(key: string, generation: string, bytes: Uint8Array): DrawingResult
+  setResolutions(sourceDocId: string, generation: string, rows: DrawingResolutionRow[]): DrawingResult
+  forgetProjection(key: string): DrawingResult
+  derive(): DrawingEngineStatus[]
+  render(mode: 'interactive' | 'export'): DrawingEngineGroup[]
+  exportSvg(sheet: string): string
+  pickInfo(pick: string): DrawingPickInfo | null
   subscribe(listener: () => void): () => void
   dispose(): void
 }
@@ -286,6 +336,22 @@ function wrap(
     },
     reseed: seed => engine.reseed(seed >>> 0),
     idCursor: () => engine.id_cursor(),
+    projectionRequests: () => JSON.parse(engine.projection_requests()) as DrawingProjectionRequest[],
+    setProjection: (key, generation, bytes) =>
+      asResult(runEngine(() => engine.set_projection(key, generation, bytes))),
+    setResolutions: (sourceDocId, generation, rows) =>
+      asResult(runEngine(() => engine.set_resolutions(sourceDocId, generation, JSON.stringify(rows)))),
+    forgetProjection: key => asResult(runEngine(() => engine.forget_projection(key))),
+    derive: () => JSON.parse(engine.derive()) as DrawingEngineStatus[],
+    render: mode => JSON.parse(engine.render(mode)) as DrawingEngineGroup[],
+    exportSvg: sheet => {
+      try {
+        return engine.export_svg(sheet)
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    pickInfo: pick => JSON.parse(engine.pick_info(pick)) as DrawingPickInfo | null,
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -304,6 +370,16 @@ function runEngine(call: () => string): string | DrawingFailure {
   } catch (error) {
     return failureFromThrown(error)
   }
+}
+
+function asResult(value: string | DrawingFailure): DrawingResult {
+  return typeof value === 'string' ? parseResult(value) : value
+}
+
+function thrownText(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message
+  return String(error)
 }
 
 function parseResult(text: string): DrawingResult {

@@ -10,9 +10,10 @@ export interface GroupedEntries {
   files: EntryMeta[]
 }
 
-// Documents group by their open docKind, files by being files. An unknown
-// docKind (a drawing, I6/I9) lands in otherDocs and is still listed rather than
-// dropped: refusing to interpret is not permission to hide.
+// Documents group by their open docKind, files by being files. A drawing (and
+// any other docKind beyond part and assembly) lands in otherDocs and is still
+// listed rather than dropped: a kind this list does not name is not permission
+// to hide the row.
 export function groupEntries(entries: EntryMeta[]): GroupedEntries {
   const grouped: GroupedEntries = { parts: [], assemblies: [], otherDocs: [], files: [] }
   for (const entry of entries) {

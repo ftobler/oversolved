@@ -172,6 +172,7 @@ pub(crate) fn move_view(
 enum ViewUpdate {
     Scale(Option<Ratio>),
     Orientation(ViewOrientation),
+    Source(SourceRef),
     HiddenLines(Option<bool>),
     TangentEdges(Option<TangentEdges>),
     Algo(Option<HlrAlgo>),
@@ -197,7 +198,11 @@ pub(crate) fn set_view_field(
     // carried.
     let base_only = matches!(
         field,
-        ViewField::Scale | ViewField::Orientation | ViewField::Algo | ViewField::Bodies
+        ViewField::Scale
+            | ViewField::Orientation
+            | ViewField::Source
+            | ViewField::Algo
+            | ViewField::Bodies
     );
     if base_only && !base {
         return Err(Refusal::refused(
@@ -227,6 +232,16 @@ pub(crate) fn set_view_field(
                 }
                 propagated = true;
                 ViewUpdate::Orientation(orientation.clone())
+            }
+            _ => return Err(value_does_not_fit()),
+        },
+        ViewField::Source => match value {
+            ViewFieldValue::Source(source) => {
+                if source.doc_id.is_empty() {
+                    return Err(Refusal::refused("the view needs a source document"));
+                }
+                propagated = true;
+                ViewUpdate::Source(source.clone())
             }
             _ => return Err(value_does_not_fit()),
         },
@@ -260,6 +275,9 @@ pub(crate) fn set_view_field(
         }
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Orientation(orientation)) => {
             base_view.orientation = orientation;
+        }
+        (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Source(source)) => {
+            base_view.source = source;
         }
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::HiddenLines(hidden)) => {
             base_view.hidden_lines = hidden;
