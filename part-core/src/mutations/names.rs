@@ -103,27 +103,22 @@ fn split_trailing_ordinal(label: &str) -> Option<(&str, Option<&str>)> {
     if trimmed.is_empty() {
         return None;
     }
-    let bytes = trimmed.as_bytes();
-    let mut end = bytes.len();
-    while end > 0 && bytes[end - 1].is_ascii_digit() {
-        end -= 1;
-    }
-    if end == bytes.len() || end == 0 {
+    // The digits are an ASCII suffix, but the separator is `\s+`: any Unicode
+    // whitespace run, matching `trim_end` and JavaScript's `\s`.
+    let digits_start = trimmed.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits_start == trimmed.len() {
         return Some((trimmed, None));
     }
-    let mut space = end;
-    while space > 0 && bytes[space - 1].is_ascii_whitespace() {
-        space -= 1;
-    }
-    if space == end {
+    let before = &trimmed[..digits_start];
+    let kind = before.trim_end();
+    if kind.len() == before.len() {
         // Digits attached to a non-space (an identifier), not an ordinal suffix.
         return Some((trimmed, None));
     }
-    let kind = trimmed[..space].trim_end();
     if kind.is_empty() {
         return Some((trimmed, None));
     }
-    Some((kind, Some(&trimmed[end..])))
+    Some((kind, Some(&trimmed[digits_start..])))
 }
 
 /// Whether a label merely repeats the kind (an add command's default label).
@@ -334,6 +329,19 @@ mod tests {
         // split would leave a trailing space in the kind text and keep the label.
         let pattern = json!({
             "id": "p1", "kind": "linear_pattern", "label": "Linear Pattern  4",
+            "linear_pattern": { "count": 2 }
+        });
+        let features = vec![pattern];
+        assert_eq!(
+            feature_display_name(Some(&features[0]), &features),
+            "linear pattern 1"
+        );
+    }
+
+    #[test]
+    fn a_generated_label_with_a_tab_still_falls_back() {
+        let pattern = json!({
+            "id": "p1", "kind": "linear_pattern", "label": "linear pattern\t4",
             "linear_pattern": { "count": 2 }
         });
         let features = vec![pattern];

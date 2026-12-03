@@ -3,7 +3,7 @@
 // rely on, and the two small Rust tables the drive and the naming code read.
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { applyPortedMutation } from '@/session/partMutationBridge'
+import { applyPortedMutation, reconcile } from '@/session/partMutationBridge'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
@@ -47,6 +47,15 @@ describe('the finite-number gate on the dispatch path', () => {
       expect(doc.part_style).toBeUndefined()
     },
   )
+
+  it('refuses a nested non-finite plane origin before the crossing', () => {
+    const doc = makeDoc()
+    mutationHandlers.add_plane(doc, {
+      type: 'add_plane', featureId: 'p1',
+      definition: { mode: 'origin_rotation', origin: [Number.NaN, 0, 0] },
+    })
+    expect(doc.features).toHaveLength(0)
+  })
 })
 
 describe('the array-identity contract', () => {
@@ -88,6 +97,35 @@ describe('the array-identity contract', () => {
     expect(doc.features![4]).toBe(third)
     expect(doc.features![5]).toBe(first)
     expect(doc.features![6]).toBe(second)
+  })
+
+  it('reconciles a nested definition object in place', () => {
+    const doc = planeDoc()
+    const feature = doc.features![0] as { definition?: { offset?: unknown } }
+    const definition = feature.definition
+    applyPortedMutation(doc, {
+      type: 'set_plane_definition_field', featureId: 'p1', field: 'offset', value: 7,
+    })
+    expect(doc.features![0]).toBe(feature)
+    expect(feature.definition).toBe(definition)
+    expect(feature.definition?.offset).toBe(7)
+  })
+
+  it('drops a duplicate id row and keeps the last one consistent', () => {
+    const target = {
+      features: [{ id: 'x', value: 1 }, { id: 'x', value: 2 }, { id: 'y', value: 3 }],
+    }
+    reconcile(target, { features: [{ id: 'x', value: 9 }, { id: 'y', value: 3 }] })
+    expect(target.features).toEqual([{ id: 'x', value: 9 }, { id: 'y', value: 3 }])
+  })
+
+  it('does not leak a write between aliased keys', () => {
+    const shared = { value: 1 }
+    const target: { a: unknown; b: unknown } = { a: shared, b: shared }
+    reconcile(target, { a: { value: 1, extra: true }, b: { value: 1 } })
+    expect(target.a).toEqual({ value: 1, extra: true })
+    expect(target.b).toEqual({ value: 1 })
+    expect(target.a).not.toBe(target.b)
   })
 })
 

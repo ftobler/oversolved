@@ -292,3 +292,22 @@ fn a_non_object_plane_definition_is_coerced_to_an_empty_one() {
     .expect("the add applies");
     assert_eq!(features(&doc)[0]["definition"], json!({}));
 }
+
+#[test]
+fn a_falsy_plane_definition_takes_the_fresh_plane_default() {
+    // The TypeScript applier's `definition ? spread : default` picks the default
+    // for a falsy value; `0`, `false` and `""` are all falsy.
+    for value in [
+        Value::Number(serde_json::Number::from(0)),
+        Value::Bool(false),
+        Value::String(String::new()),
+        Value::Null,
+    ] {
+        let mut doc = doc(json!({ "version": 10, "kind": "part", "features": [] }));
+        add_plane(&mut doc, "p1", None, Some(value), None).expect("the add applies");
+        assert_eq!(
+            features(&doc)[0]["definition"],
+            json!({ "mode": "offset", "plane": "@builtin_plane_front" })
+        );
+    }
+}

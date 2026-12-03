@@ -229,12 +229,17 @@ pub(crate) fn add_plane(
     before: Option<&str>,
 ) -> Result<(), Refusal> {
     let mut definition = match definition {
-        Some(Value::Null) | None => default_plane_definition(),
-        // A non-object definition cannot be a plane definition. The TypeScript
-        // applier spread it, which produced junk keys; the reducer coerces it to
-        // the empty definition a fresh plane starts from instead of failing the
-        // whole add.
+        // The TypeScript applier chose the default for a falsy definition
+        // (`definition ? {...definition} : default`); a JSON null is the
+        // crossing's spelling of an absent one.
+        Some(Value::Null) | Some(Value::Bool(false)) | None => default_plane_definition(),
+        Some(Value::Number(number)) if number.as_f64() == Some(0.0) => default_plane_definition(),
+        Some(Value::String(text)) if text.is_empty() => default_plane_definition(),
         Some(Value::Object(map)) => Value::Object(map),
+        // A truthy non-object is not a plane definition. Spreading a number or
+        // a boolean yields no fields in JavaScript, so the empty object matches
+        // those; a non-empty string or array would spread into junk index keys,
+        // which the reducer deliberately does not reproduce.
         Some(_) => Value::Object(Map::new()),
     };
     // The definition is copied: a journaled add_plane replays its payload, and
