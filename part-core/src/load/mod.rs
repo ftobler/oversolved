@@ -12,15 +12,16 @@ mod eval;
 #[cfg(test)]
 mod golden_tests;
 mod rungs;
+mod tables;
 mod validate;
 
 use serde_json::Value;
 
-pub use checks::array_count_problem;
 pub use checks::{
     LoadRefusal, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT, MAX_EXPRESSION_LENGTH,
     MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
 };
+pub use tables::array_count_problem;
 
 /// The kind of document a text is opened as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

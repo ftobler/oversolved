@@ -4,12 +4,12 @@
 use serde_json::{Map, Value};
 
 use super::super::checks::{
-    array_cells_problem, check_boolean, check_count, check_enum, check_expr, check_expr_vec3,
-    check_finite, check_id_opt, check_list, check_optional, check_positive_expr, check_record,
-    check_record_opt, check_ref, check_ref_list, check_ref_or_ref_list, check_string,
-    check_string_opt, check_vec3, each_entry, fail, js_json, js_number, skip_problem, thread_entry,
-    MAX_ARRAY_COUNT, MAX_FEATURE_LIST, R,
+    check_boolean, check_count, check_enum, check_expr, check_expr_vec3, check_finite,
+    check_id_opt, check_list, check_optional, check_positive_expr, check_record, check_record_opt,
+    check_ref, check_ref_list, check_ref_or_ref_list, check_string, check_string_opt, check_vec3,
+    each_entry, fail, js_json, js_number, MAX_ARRAY_COUNT, MAX_FEATURE_LIST, R,
 };
+use super::super::tables::{array_cells_problem, skip_problem, thread_entry};
 use super::sketch;
 
 const DIRECTIONS: [&str; 3] = ["normal", "reverse", "symmetric"];

@@ -8,9 +8,11 @@ use serde_json::{Map, Value};
 use super::super::checks::{
     check_boolean, check_enum, check_finite, check_id, check_id_opt, check_list, check_optional,
     check_record, check_reference_operand, check_reference_operand_list, check_string,
-    check_string_opt, derive_member_ids, entity_point_keys, fail, is_document_constraint_kind,
-    is_drivable_constraint_kind, is_holdable_constraint_kind, js_json, resolve_vertex_ref,
-    MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS, R,
+    check_string_opt, fail, js_json, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS, R,
+};
+use super::super::tables::{
+    derive_member_ids, entity_point_keys, is_document_constraint_kind, is_drivable_constraint_kind,
+    is_face_projection_source, is_holdable_constraint_kind, resolve_vertex_ref,
 };
 
 const HANDLE_MODES: [&str; 3] = ["start", "end", "both"];
@@ -215,7 +217,7 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
             );
         };
         let source_text = source.as_str().unwrap_or("");
-        let face_source = crate::load::checks::is_face_projection_source(source_text);
+        let face_source = is_face_projection_source(source_text);
         if !face_source && constraint.get("target").is_none() {
             return fail(
                 &format!("{field}.target"),

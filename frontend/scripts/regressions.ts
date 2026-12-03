@@ -19,6 +19,8 @@
  * `just install-occ` and `just wasm`.
  */
 
+// Installs the Node document package; the load gate is Rust.
+import './installDocWasm'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'

@@ -78,7 +78,6 @@ describe('doc-ref-canon ratchets', () => {
     'kernel/queryWire.ts',
     'kernel/features/sketch.ts',
     'tools/operandProjection.ts',
-    'utils/yamlMigrations.ts',
     'utils/yamlMutations/sketch.ts',
     'utils/yamlMutations/freezeProjection.ts',
   ])

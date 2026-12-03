@@ -16,6 +16,8 @@
 // OVERSOLVED_MCP_SOLVE_BUDGET_MS overrides the stall budget (the stall test
 // lowers it).
 
+// Installs the Node document package; the load gate is Rust.
+import './installDocWasm'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'

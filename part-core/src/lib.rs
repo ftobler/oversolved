@@ -1,10 +1,11 @@
-//! The part and assembly document schema.
+//! The part and assembly document schema and load gate.
 //!
-//! This crate is a mirror, not an engine: it owns the wire types of the part
-//! and assembly documents, their generated TypeScript view and their JSON
-//! Schemas. It has no session, no reducer and no loader; the load ladder and
-//! the part session arrive in later phases. The generic engine stays in
-//! `doc-core`, and this crate only calls its stable-JSON hash.
+//! This crate is a mirror plus the gate: it owns the wire types of the part and
+//! assembly documents, their generated TypeScript view, their JSON Schemas, and
+//! `load` (the migration rungs over `serde_json::Value` plus the field
+//! validation every stored document crosses). It has no session and no reducer;
+//! those arrive in later phases. The generic engine stays in `doc-core`, and this
+//! crate only calls its stable-JSON hash.
 //!
 //! Licence rule: like `doc-core`, this crate takes no OCC dependency and needs
 //! none. Every field is plain document data.

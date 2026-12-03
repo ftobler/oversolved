@@ -45,7 +45,9 @@ const RATCHETS: Ratchet[] = [
     // 44: the origin link removal deleted `workspace/originResolver.ts`, whose
     // handle read was the last cast of this shape. measure-kernel-pairs adds no
     // double cast (the measurement core narrows by primitive type).
-    baseline: 44,
+    // 40: the phase-2 load gate deleted `utils/yamlMigrations.ts`, whose four
+    // rung helpers were the last double casts of this shape.
+    baseline: 40,
   },
   {
     // 362 after the mutation catalog's family filter stopped constraining a

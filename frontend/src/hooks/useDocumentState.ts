@@ -3,6 +3,7 @@ import type { PartDoc } from '@/types/cad'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { backendBundle } from '@/adapters/backend'
 import { docLoadErrorMessage, loadPartDocText, type DocLoadError } from '@/persistence/docSchema'
+import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
 import { useDocPersistence } from '@/hooks/useDocPersistence'
@@ -48,7 +49,12 @@ export function useDocumentState(
     setError(null)
     queueMicrotask(() => { if (!cancelled) setLoading(true) })
     store.load(uuid)
-      .then(data => {
+      .then(async data => {
+        if (cancelled) return
+        // The load gate lives in the Rust document package, so the editor waits
+        // for it once. A build without the package refuses the document with
+        // the loader's own named failure instead of opening it through a twin.
+        await ensurePartLoadWasm()
         if (cancelled) return
         // One gate for every stored document: parse, migrate and validate. A
         // legacy doc is healed by the ladder before the checks see it, and a

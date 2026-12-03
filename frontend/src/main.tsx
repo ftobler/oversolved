@@ -23,6 +23,7 @@ import { syncViewOptionsFromPreferences } from '@/stores/viewOptionsStore'
 import { installGlobalErrorHandlers } from '@/recovery/globalErrors'
 import { warmSolverWorker } from '@/kernel/worker/solverClient'
 import { warmAnchorSolverWorker } from '@/kernel/worker/anchorSolverClient'
+import { ensurePartLoadWasm } from '@/persistence/partWasm'
 
 const theme = createTheme({
   palette: { mode: 'dark', background: { default: '#111' } },
@@ -46,6 +47,10 @@ preloadViewportLabelFont()
 // compiled by the time the first document opens instead of after it.
 warmSolverWorker()
 warmAnchorSolverWorker()
+// The part and assembly load gate is Rust. Start the document package now so
+// the first stored document finds it installed; a page that needs it awaits
+// the same promise, so an early open is ordered rather than racing.
+void ensurePartLoadWasm()
 
 // Before the first render, so the viewport's first frame already uses the
 // stored viewer options rather than flashing today's defaults.
