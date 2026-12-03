@@ -7,25 +7,23 @@
 
 use serde_json::{Map, Value};
 
-fn entry<'a>(doc: &'a mut Value, body_id: &str) -> &'a mut Map<String, Value> {
-    let root = doc
-        .as_object_mut()
-        .expect("the caller checked the document shape");
-    let style = root
-        .entry("part_style")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let table = style
-        .as_object_mut()
-        .expect("part_style is an object once this applier writes it");
+fn entry<'a>(doc: &'a mut Value, body_id: &str) -> Option<&'a mut Map<String, Value>> {
+    let root = doc.as_object_mut()?;
+    // A malformed container (a string where the map expects a record) is
+    // replaced rather than trusted; a panic here would trap the wasm instance,
+    // which is a worse failure than losing a shape the loader would have
+    // refused anyway.
+    if !root.get("part_style").is_some_and(Value::is_object) {
+        root.insert("part_style".to_string(), Value::Object(Map::new()));
+    }
+    let table = root.get_mut("part_style")?.as_object_mut()?;
     let slot = table
         .entry(body_id.to_string())
         .or_insert_with(|| Value::Object(Map::new()));
-    // A malformed entry (a string where the map expects a record) is replaced
-    // rather than trusted; a panic here would trap the wasm instance.
     if !slot.is_object() {
         *slot = Value::Object(Map::new());
     }
-    slot.as_object_mut().expect("the slot above is an object")
+    slot.as_object_mut()
 }
 
 pub(crate) fn rename_part(doc: &mut Value, body_id: &str, name: &str) {
@@ -33,11 +31,15 @@ pub(crate) fn rename_part(doc: &mut Value, body_id: &str, name: &str) {
     if trimmed.is_empty() {
         return;
     }
-    entry(doc, body_id).insert("name".to_string(), Value::String(trimmed.to_string()));
+    if let Some(entry) = entry(doc, body_id) {
+        entry.insert("name".to_string(), Value::String(trimmed.to_string()));
+    }
 }
 
 pub(crate) fn set_part_visibility(doc: &mut Value, body_id: &str, visible: bool) {
-    entry(doc, body_id).insert("visible".to_string(), Value::Bool(visible));
+    if let Some(entry) = entry(doc, body_id) {
+        entry.insert("visible".to_string(), Value::Bool(visible));
+    }
 }
 
 pub(crate) fn set_part_color(doc: &mut Value, body_id: &str, color: &str) {
@@ -45,7 +47,9 @@ pub(crate) fn set_part_color(doc: &mut Value, body_id: &str, color: &str) {
     if trimmed.is_empty() {
         return;
     }
-    entry(doc, body_id).insert("color".to_string(), Value::String(trimmed.to_string()));
+    if let Some(entry) = entry(doc, body_id) {
+        entry.insert("color".to_string(), Value::String(trimmed.to_string()));
+    }
 }
 
 /// A non-finite opacity, metalness, roughness or transmission is not a slider
@@ -59,8 +63,8 @@ fn clamp(value: f64) -> Option<f64> {
 fn set_clamped(doc: &mut Value, body_id: &str, field: &str, value: Option<f64>) {
     // A JSON crossing turns NaN and Infinity into null, so an absent value is
     // the non-finite refusal the TypeScript applier made before the write.
-    if let Some(clamped) = value.and_then(clamp) {
-        entry(doc, body_id).insert(field.to_string(), Value::from(clamped));
+    if let (Some(clamped), Some(entry)) = (value.and_then(clamp), entry(doc, body_id)) {
+        entry.insert(field.to_string(), Value::from(clamped));
     }
 }
 

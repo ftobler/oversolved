@@ -1,14 +1,13 @@
 import type { PartDoc, Mutation } from '@/types/cad'
-import { failLoud } from '@/utils/core/failLoud'
 
 // The no-op slice guard, shared by the hook funnel and the DocSession so the
 // two paths cannot classify a dead step differently. Lifted verbatim from
 // usePartDoc when the session layer was added; the classification table it
 // binds to is IDEMPOTENT_MUTATION in hooks/mutationIdempotence.ts.
 
-// The body-style mutations whose no-op slice keys on a single part_style
-// entry. A missing bodyId writes part_style[undefined] - a real doc change the
-// slice cannot represent - so these are the ones the guard must never swallow.
+// The body-style mutations, used by the session to tell a user colour change
+// from a part_style entry the solve fabricated. Their payload boundary is Rust
+// now, so a missing bodyId is refused before this guard ever sees it.
 export const PART_STYLE_MUTATION_TYPES = new Set<Mutation['type']>([
   'rename_part',
   'set_body_visibility',
@@ -18,12 +17,6 @@ export const PART_STYLE_MUTATION_TYPES = new Set<Mutation['type']>([
   'set_part_roughness',
   'set_part_transmission',
 ])
-
-// The slice value meaning "do not no-op guard this mutation". A body-style
-// mutation without a bodyId is a programming error (failLoud flags it, like
-// the set_rollback pre-sync guard) but the doc change is still real, so in
-// prod the mutation must always push; the bypass skips the stringify compare.
-export const GUARD_BYPASS = Symbol('noOpSliceFor.guardBypass')
 
 // A serializable key of only the parts of `doc` an idempotent mutation can
 // change, so the no-op guard compares O(touched) instead of O(doc). The
@@ -41,10 +34,6 @@ export function noOpSliceFor(m: Mutation, doc: PartDoc): unknown {
   // is bound to those keys, by SliceReadableMutation in mutationIdempotence.
   const featureId = 'featureId' in m ? m.featureId : undefined
   const partId = 'bodyId' in m ? m.bodyId : undefined
-  if (partId === undefined && PART_STYLE_MUTATION_TYPES.has(m.type)) {
-    failLoud('[noOpGuard] body-style mutation dispatched without a bodyId')
-    return GUARD_BYPASS
-  }
   const slice: Record<string, unknown> = {}
   if (doc.rollback !== undefined) slice.rollback = doc.rollback
   if (m.type === 'reorder_features') {

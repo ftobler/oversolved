@@ -1,0 +1,127 @@
+// The bridge's cross-family contracts: the finite-number gate on every ported
+// payload, the array-identity rule the session's no-op and undo comparisons
+// rely on, and the two small Rust tables the drive and the naming code read.
+import { describe, it, expect } from 'vitest'
+import type { PartDoc } from '@/types/cad'
+import { applyPortedMutation } from '@/session/partMutationBridge'
+import { mutationHandlers } from '@/hooks/mutationDispatch'
+import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
+import { makeDoc, makeSketch } from '@/utils/core/testFixture'
+import { entityDisplayName } from '@/utils/core/displayNames'
+import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
+
+function planeDoc(): PartDoc {
+  return makeDoc({ id: 'p1', kind: 'plane', definition: { mode: 'offset', offset: 5 } })
+}
+
+function planeOffset(doc: PartDoc): unknown {
+  const feature = doc.features?.find(feature => feature.id === 'p1') as
+    | { definition?: { offset?: unknown } }
+    | undefined
+  return feature?.definition?.offset
+}
+
+// `Number('1e999')` overflows to Infinity: the drive's JSON parser would reject
+// the literal, but the editor can hand a computed value to the dispatch path.
+const OVERFLOW = Number('1e999')
+
+describe('the finite-number gate on the dispatch path', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, OVERFLOW])(
+    'refuses a non-finite plane definition value (%s) before the crossing',
+    value => {
+      const doc = planeDoc()
+      mutationHandlers.set_plane_definition_field(doc, {
+        type: 'set_plane_definition_field', featureId: 'p1', field: 'offset', value,
+      })
+      expect(planeOffset(doc)).toBe(5)
+    },
+  )
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, OVERFLOW])(
+    'refuses a non-finite part style value (%s) before the crossing',
+    value => {
+      const doc = makeDoc()
+      mutationHandlers.set_part_transparency(doc, {
+        type: 'set_part_transparency', bodyId: 'body_1', transparency: value,
+      })
+      expect(doc.part_style).toBeUndefined()
+    },
+  )
+})
+
+describe('the array-identity contract', () => {
+  it('keeps an untouched feature object identical when a feature is added', () => {
+    const doc = makeDoc(makeSketch('s1', { entities: [{ id: 'l1', kind: 'line' }] }))
+    const first = doc.features![0]
+    applyPortedMutation(doc, { type: 'add_sketch', featureId: 's2' })
+    expect(doc.features).toHaveLength(2)
+    expect(doc.features![0]).toBe(first)
+  })
+
+  it('keeps the surviving feature objects identical when one is deleted', () => {
+    const doc = makeDoc(
+      makeSketch('s1', { entities: [{ id: 'l1', kind: 'line' }] }),
+      makeSketch('s2', { entities: [{ id: 'l2', kind: 'line' }] }),
+      makeSketch('s3', { entities: [{ id: 'l3', kind: 'line' }] }),
+    )
+    const [first, , third] = doc.features!
+    applyPortedMutation(doc, { type: 'delete_feature', featureId: 's2' })
+    expect(doc.features).toHaveLength(2)
+    expect(doc.features![0]).toBe(first)
+    expect(doc.features![1]).toBe(third)
+  })
+
+  it('keeps an untouched feature object identical when the log is reordered', () => {
+    const doc = makeDoc(
+      { id: 'Origin', kind: 'origin' },
+      { id: 'Top', kind: 'plane' },
+      { id: 'Front', kind: 'plane' },
+      { id: 'Right', kind: 'plane' },
+      makeSketch('s1', { entities: [{ id: 'l1', kind: 'line' }] }),
+      makeSketch('s2', { entities: [{ id: 'l2', kind: 'line' }] }),
+      makeSketch('s3', { entities: [{ id: 'l3', kind: 'line' }] }),
+    )
+    const first = doc.features![4]
+    const second = doc.features![5]
+    const third = doc.features![6]
+    applyPortedMutation(doc, { type: 'reorder_features', featureId: 's3', toIndex: 4 })
+    expect(doc.features![4]).toBe(third)
+    expect(doc.features![5]).toBe(first)
+    expect(doc.features![6]).toBe(second)
+  })
+})
+
+describe('the Rust tables the TypeScript side reads', () => {
+  it('offers the same pick-field key set as the drive rule', () => {
+    const engine = loadDocWasmNode()?.PartEngine
+    expect(engine?.pick_field_names, 'run `just wasm`').toBeDefined()
+    expect(JSON.parse(engine!.pick_field_names!())).toEqual([...PICK_FIELD_NAMES])
+  })
+
+  it.each(['line', 'circle', 'arc', 'ellipse', 'spline', 'fit_spline', 'point', 'project'])(
+    'names a %s entity in a refusal the way the entity registry does',
+    kind => {
+      const source = makeSketch('s1', { entities: [{ id: 'src', kind }] })
+      const consumer = makeSketch('s2', {
+        constraints: [{ id: 'p1', kind: 'projection', target: '$t', source: '@s1/src' }],
+      })
+      const doc = makeDoc(
+        { id: 'Origin', kind: 'origin' },
+        { id: 'Top', kind: 'plane' },
+        { id: 'Front', kind: 'plane' },
+        { id: 'Right', kind: 'plane' },
+        source,
+        consumer,
+      )
+      const expected = entityDisplayName(source, 'src')
+      expect(expected).not.toBeNull()
+      let message = ''
+      try {
+        applyPortedMutation(doc, { type: 'reorder_features', featureId: 's2', before: 's1' })
+      } catch (error) {
+        message = (error as Error).message
+      }
+      expect(message).toContain(`projects ${expected}`)
+    },
+  )
+})

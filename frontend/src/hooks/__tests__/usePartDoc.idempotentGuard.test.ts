@@ -613,6 +613,19 @@ describe.each(BODYLESS_MUTATIONS)('$name dispatched with no bodyId', ({ mutation
   })
 })
 
+it('a bodyless style dispatch is refused through the hook funnel and records nothing', () => {
+  setDoc(partStyleNoopDoc())
+  const { result } = renderPartDoc()
+  const mutation = { type: 'set_part_color', color: '#00ff00' } as unknown as Mutation
+  let outcome: ReturnType<typeof result.current.handleMutation> = null
+  act(() => { outcome = result.current.handleMutation(mutation) })
+
+  expect(outcome).toMatchObject({ ok: false })
+  expect(result.current.undoStack).toHaveLength(0)
+  expect(useUnsavedChangesStore.getState().dirty).toBe(false)
+  expect(reSolve).not.toHaveBeenCalled()
+})
+
 // ─── add_constraint and delete: guarded by whole-doc compare, not the slice ───
 
 // Both are classified false because their targets can span features, so the

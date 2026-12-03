@@ -66,6 +66,8 @@ export interface PartLoadEngineClass {
   apply?: (docJson: string, mutationJson: string, contextJson: string) => string
   // `true`, `false` or `unported` for one mutation payload.
   mutation_idempotent?: (mutationJson: string) => string
+  // The closed pick-field key set, as a JSON array of strings.
+  pick_field_names?: () => string
 }
 
 /** One parsed JSON value held in Rust by the phase-0 crossing bench. */

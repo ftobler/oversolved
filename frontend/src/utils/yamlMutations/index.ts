@@ -140,7 +140,6 @@ export {
   applyDeleteFeature,
   applyReorderFeatures,
   applyMoveFeatureBefore,
-  reorderAnchorIndex,
   applySetRollback,
   applySetLengthUnit,
   applySetFeatureSuppression,

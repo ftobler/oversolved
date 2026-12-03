@@ -44,16 +44,6 @@ export function applyMoveFeatureBefore(doc: PartDoc, featureId: string, beforeId
   apply(doc, { type: 'reorder_features', featureId, before: beforeId })
 }
 
-/** The reorder slot an anchor names. Kept for callers that predict the slot;
- *  the reducer resolves it identically when the payload omits `toIndex`. */
-export function reorderAnchorIndex(doc: PartDoc, anchor: { before?: string; after?: string }): number | null {
-  const id = anchor.before ?? anchor.after
-  if (id === undefined) return null
-  const at = (doc.features ?? []).findIndex(f => f.id === id)
-  if (at < 0) return null
-  return anchor.before !== undefined ? at : at + 1
-}
-
 export function applySetFeatureSuppression(doc: PartDoc, featureId: string, suppressed: boolean): void {
   apply(doc, { type: 'set_feature_suppression', featureId, suppressed })
 }
@@ -89,13 +79,13 @@ export function applyAddPlane(
   doc: PartDoc,
   featureId: string,
   label?: string,
-  definition?: { [key: string]: unknown },
+  definition?: PlaneDefInput,
 ): void {
   // The definition is copied: a journaled add_plane replays its payload, and
   // rounding it in place would rewrite the record the journal still holds.
   apply(doc, {
     type: 'add_plane', featureId, label,
-    ...(definition !== undefined && { definition: { ...definition } as PlaneDefInput }),
+    ...(definition !== undefined && { definition: { ...definition } }),
   })
 }
 

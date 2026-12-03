@@ -207,6 +207,12 @@ impl PartEngine {
     pub fn mutation_idempotent(mutation_json: &str) -> String {
         crate::part::PartEngine::mutation_idempotent(mutation_json)
     }
+
+    /// The closed pick-field key set, as a JSON array.
+    #[wasm_bindgen(js_name = pick_field_names)]
+    pub fn pick_field_names() -> String {
+        crate::part::PartEngine::pick_field_names()
+    }
 }
 
 /// A parsed JSON document held across calls by the phase-0 crossing bench.

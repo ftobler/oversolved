@@ -230,7 +230,12 @@ pub(crate) fn add_plane(
 ) -> Result<(), Refusal> {
     let mut definition = match definition {
         Some(Value::Null) | None => default_plane_definition(),
-        Some(value) => value,
+        // A non-object definition cannot be a plane definition. The TypeScript
+        // applier spread it, which produced junk keys; the reducer coerces it to
+        // the empty definition a fresh plane starts from instead of failing the
+        // whole add.
+        Some(Value::Object(map)) => Value::Object(map),
+        Some(_) => Value::Object(Map::new()),
     };
     // The definition is copied: a journaled add_plane replays its payload, and
     // rounding it in place would rewrite the record the journal still holds.
@@ -705,7 +710,7 @@ fn pick_field_array<'a>(feature: &'a mut Value, field: &str) -> Option<&'a mut V
                 Some("circular_pattern") => ("circular_pattern", true),
                 Some("curve_pattern") => ("curve_pattern", true),
                 Some("instance_pattern") => ("instance_pattern", true),
-                Some("mirror") => ("mirror", false),
+                Some("mirror") => ("mirror", true),
                 _ => return None,
             };
             ensure_pattern_sources(sub_mut(feature, key)?, with_legacy)

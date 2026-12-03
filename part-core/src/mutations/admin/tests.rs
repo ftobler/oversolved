@@ -260,3 +260,35 @@ fn a_refused_reorder_reports_the_refusal_as_json() {
         .as_str()
         .is_some_and(|message| message.starts_with("cannot move sketch 2 above sketch 1")));
 }
+
+#[test]
+fn a_legacy_mirror_source_is_seeded_into_its_list() {
+    // `ensurePatternSources` reads the retired singular spelling for a mirror
+    // too, not only for the pattern kinds.
+    let mut doc = doc(json!({
+        "version": 10, "kind": "part",
+        "features": [{ "id": "m1", "kind": "mirror", "mirror": {
+            "plane": "@builtin_plane_front", "source_feature": "@ex1"
+        } }]
+    }));
+    reorder_pick_field(&mut doc, "m1", "source_features", 0, 0);
+    assert_eq!(
+        features(&doc)[0]["mirror"]["source_features"],
+        json!(["@ex1"])
+    );
+    assert!(features(&doc)[0]["mirror"].get("source_feature").is_none());
+}
+
+#[test]
+fn a_non_object_plane_definition_is_coerced_to_an_empty_one() {
+    let mut doc = doc(json!({ "version": 10, "kind": "part", "features": [] }));
+    add_plane(
+        &mut doc,
+        "p1",
+        None,
+        Some(Value::String("oops".to_string())),
+        None,
+    )
+    .expect("the add applies");
+    assert_eq!(features(&doc)[0]["definition"], json!({}));
+}

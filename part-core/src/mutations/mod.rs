@@ -9,9 +9,13 @@
 //! The document crosses as raw JSON (`serde_json::Value`), the same surface the
 //! TypeScript appliers moved: a stored row may be a legacy shape the loader
 //! heals before it reaches an editor, and the editor's own fixtures deliberately
-//! carry partial feature records. `PartDoc` stays the schema and the load gate;
-//! the reducers write only the keys the mutation names and leave every other
-//! row byte-identical.
+//! carry partial feature records. `PartDoc` stays the schema and the load gate.
+//!
+//! The reducer writes only the keys the mutation names, but the boundary
+//! re-serialises the whole document, so object key order follows `serde_json`'s
+//! map order rather than the live object's insertion order. The host reconciles
+//! the result into its own object (top-level keys keep their order, arrays merge
+//! by `id`), which is what keeps an untouched row's identity and key order.
 
 pub mod admin;
 pub mod names;
@@ -202,45 +206,6 @@ pub enum PartMutation {
 }
 
 impl PartMutation {
-    /// The undo-tooltip label, the TypeScript `describeMutation` wording.
-    pub fn label(&self) -> String {
-        match self {
-            Self::RenamePart { .. } => "rename part".to_string(),
-            Self::SetPartColor { .. } => "set part colour".to_string(),
-            Self::SetPartTransparency { .. } => "set part transparency".to_string(),
-            Self::SetPartMetalness { .. } => "set part metalness".to_string(),
-            Self::SetPartRoughness { .. } => "set part roughness".to_string(),
-            Self::SetPartTransmission { .. } => "set part transmission".to_string(),
-            Self::SetBodyVisibility { visible, .. } => {
-                if *visible { "show part" } else { "hide part" }.to_string()
-            }
-            Self::SetFeaturePlane { .. } => "set sketch plane".to_string(),
-            Self::AddSketch { .. } => "add sketch".to_string(),
-            Self::DeleteFeature { .. } => "delete feature".to_string(),
-            Self::SetFeatureVisibility { visible, .. } => if *visible {
-                "show feature"
-            } else {
-                "hide feature"
-            }
-            .to_string(),
-            Self::AddPlane { .. } => "add plane".to_string(),
-            Self::SetPlaneDefinitionField { .. } => "set plane field".to_string(),
-            Self::RenameFeature { .. } => "rename feature".to_string(),
-            Self::ToggleSketchPlaneVisibility => "toggle sketch planes".to_string(),
-            Self::TogglePlaneVisibility => "toggle planes".to_string(),
-            Self::ReorderFeatures { .. } => "reorder features".to_string(),
-            Self::ReorderPickField { .. } => "reorder pick list".to_string(),
-            Self::ClearPickField { .. } => "clear pick list".to_string(),
-            Self::SetFeatureSuppression { suppressed, .. } => if *suppressed {
-                "suppress feature"
-            } else {
-                "unsuppress feature"
-            }
-            .to_string(),
-            Self::SetLengthUnit { .. } => "set length unit".to_string(),
-        }
-    }
-
     /// The no-op classification the session guard reads. Exhaustive on purpose:
     /// a new mutation kind states its classification rather than inherits one.
     pub fn idempotent(&self) -> bool {
