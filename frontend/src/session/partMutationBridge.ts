@@ -10,7 +10,6 @@
 // query code, so the context carries their answer rather than reimplementing
 // them inside the reducer.
 
-import { stableJson } from '@/kernel/builderHash'
 import type { PartDoc, Mutation } from '@/types/cad'
 import {
   applyPartMutation,
@@ -78,11 +77,25 @@ export function isPortedMutation(type: Mutation['type']): boolean {
   return PORTED_MUTATION_TYPES[type as keyof typeof PORTED_MUTATION_TYPES] === true
 }
 
-export function partContextOf(doc: PartDoc): PartMutationContext {
+const EMPTY_CONTEXT: PartMutationContext = { consumedSketchIds: [], visibleFeatureIds: [] }
+
+/** The families whose reducer reads the derived visibility facts. A style or
+ *  structural write does not scan the feature list for them. */
+const CONTEXT_TYPES: ReadonlySet<Mutation['type']> = new Set<Mutation['type']>([
+  'set_feature_visibility',
+  'toggle_plane_visibility',
+  'toggle_sketch_plane_visibility',
+])
+
+function partContextOf(doc: PartDoc): PartMutationContext {
   return {
     consumedSketchIds: [...allConsumedSketchIds(doc.features ?? [])],
     visibleFeatureIds: [...docVisibleFeatureIds(doc.features ?? [])],
   }
+}
+
+function contextFor(doc: PartDoc, type: Mutation['type']): PartMutationContext {
+  return CONTEXT_TYPES.has(type) ? partContextOf(doc) : EMPTY_CONTEXT
 }
 
 /** The no-op classification for one mutation: Rust owns a ported type's row,
@@ -105,38 +118,68 @@ export function portedMutationIdempotent(mutation: Mutation): boolean | null {
 /** Apply one ported mutation in place. A Rust refusal becomes the same
  *  `MutationRefusal` the TypeScript applier threw. */
 export function applyPortedMutation(doc: PartDoc, mutation: Mutation): void {
-  const result = applyPartMutation(JSON.stringify(doc), mutation, partContextOf(doc))
+  const result = applyPartMutation(JSON.stringify(doc), mutation, contextFor(doc, mutation.type))
   if (!result.ok) throw new MutationRefusal(result.message)
   reconcile(doc, result.doc)
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function sameValue(current: unknown, next: unknown): boolean {
-  if (current === next) return true
-  if (typeof current !== 'object' || typeof next !== 'object') return false
-  if (current === null || next === null) return false
-  return stableJson(current) === stableJson(next)
+function reconcileValue(
+  target: { [key: string]: unknown },
+  key: string,
+  next: unknown,
+  seen: Set<object>,
+): void {
+  const current = target[key]
+  if (Array.isArray(next) && Array.isArray(current)) {
+    if (next.length === current.length) {
+      for (let index = 0; index < next.length; index++) {
+        const nextItem = next[index]
+        const currentItem = current[index]
+        if (isPlainObject(nextItem) && isPlainObject(currentItem) && !seen.has(currentItem)) {
+          seen.add(currentItem)
+          reconcile(currentItem, nextItem, seen)
+        } else {
+          current[index] = nextItem
+        }
+      }
+    } else {
+      current.splice(0, current.length, ...next)
+    }
+  } else if (isPlainObject(next) && isPlainObject(current) && !seen.has(current)) {
+    seen.add(current)
+    reconcile(current, next, seen)
+  } else {
+    target[key] = next
+  }
 }
 
 /**
  * Bring `target` to `source`'s value while keeping the target object's own key
- * order. A changed top-level value is replaced whole; the parsed source gives
- * each key its own object, so a test fixture that aliases two entries cannot
- * leak a write from one into the other. An unchanged value keeps the object the
- * document already held, because the no-op guard compares `JSON.stringify`,
- * which is insertion-order sensitive.
+ * order and array element identity where the shape allows it. The document the
+ * session holds is the object every consumer already reads, and the session's
+ * netted-to-zero test compares `JSON.stringify`, which is insertion-order
+ * sensitive.
+ *
+ * `seen` guards the one fixture shape a JSON document never has: two keys
+ * aliasing one object. The first visit reconciles it; the second replaces it
+ * with the parsed source, so a write under one key cannot leak into the other.
  */
-export function reconcile(target: unknown, source: unknown): void {
+export function reconcile(
+  target: unknown,
+  source: unknown,
+  seen: Set<object> = new Set(),
+): void {
   if (!isPlainObject(target) || !isPlainObject(source)) return
   for (const key of Object.keys(target)) {
     if (!(key in source)) {
       delete target[key]
       continue
     }
-    if (!sameValue(target[key], source[key])) target[key] = source[key]
+    reconcileValue(target, key, source[key], seen)
   }
   for (const key of Object.keys(source)) {
     if (!(key in target)) target[key] = source[key]

@@ -14,14 +14,14 @@ const extrude0 = (doc: PartDoc) => featureAt(doc, 0, 'extrude').extrude
 
 // The part_style family is Rust now; these aliases keep the guard tests reading
 // like the applier calls they replaced while exercising the ported path.
-const applySetPartTransparency = (doc: PartDoc, bodyId: string, transparency: number) =>
-  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId, transparency })
-const applySetPartMetalness = (doc: PartDoc, bodyId: string, metalness: number) =>
-  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId, metalness })
-const applySetPartRoughness = (doc: PartDoc, bodyId: string, roughness: number) =>
-  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId, roughness })
-const applySetPartTransmission = (doc: PartDoc, bodyId: string, transmission: number) =>
-  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId, transmission })
+const applySetPartTransparency = (doc: PartDoc, partId: string, transparency: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId: partId, transparency })
+const applySetPartMetalness = (doc: PartDoc, partId: string, metalness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId: partId, metalness })
+const applySetPartRoughness = (doc: PartDoc, partId: string, roughness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId: partId, roughness })
+const applySetPartTransmission = (doc: PartDoc, partId: string, transmission: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId: partId, transmission })
 
 // A non-finite number that reaches a mutation is always broken math upstream
 // (an empty numeric input parsed, a drag frame divided by a zero extent, a

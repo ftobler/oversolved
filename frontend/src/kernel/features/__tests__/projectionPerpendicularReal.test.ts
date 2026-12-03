@@ -17,9 +17,9 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  applyAddProjectedEntity, applyAddEntity, applyAddConstraint, applySetFeaturePlane,
+  applyAddProjectedEntity, applyAddEntity, applyAddConstraint,
 } from '@/utils/yamlMutations/sketch'
-import { applyAddSketch } from '@/utils/yamlMutations/featureAdmin'
+import { applyAddSketch, applySetFeaturePlane } from '@/utils/yamlMutations/featureAdmin'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import {
   BOX, oc, projectionBaseDoc, projectionTestHarness, sketchOut, solveBytes,

@@ -7,6 +7,9 @@
         "inch"
       ],
       "type": "string"
+    },
+    "NullableNumber": {
+      "type": "number"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -64,8 +67,7 @@
           "type": "string"
         },
         "transparency": {
-          "default": null,
-          "type": "number"
+          "$ref": "#/$defs/NullableNumber"
         },
         "type": {
           "const": "set_part_transparency",
@@ -74,7 +76,8 @@
       },
       "required": [
         "type",
-        "bodyId"
+        "bodyId",
+        "transparency"
       ],
       "type": "object"
     },
@@ -86,8 +89,7 @@
           "type": "string"
         },
         "metalness": {
-          "default": null,
-          "type": "number"
+          "$ref": "#/$defs/NullableNumber"
         },
         "type": {
           "const": "set_part_metalness",
@@ -96,7 +98,8 @@
       },
       "required": [
         "type",
-        "bodyId"
+        "bodyId",
+        "metalness"
       ],
       "type": "object"
     },
@@ -108,8 +111,7 @@
           "type": "string"
         },
         "roughness": {
-          "default": null,
-          "type": "number"
+          "$ref": "#/$defs/NullableNumber"
         },
         "type": {
           "const": "set_part_roughness",
@@ -118,7 +120,8 @@
       },
       "required": [
         "type",
-        "bodyId"
+        "bodyId",
+        "roughness"
       ],
       "type": "object"
     },
@@ -130,8 +133,7 @@
           "type": "string"
         },
         "transmission": {
-          "default": null,
-          "type": "number"
+          "$ref": "#/$defs/NullableNumber"
         },
         "type": {
           "const": "set_part_transmission",
@@ -140,7 +142,8 @@
       },
       "required": [
         "type",
-        "bodyId"
+        "bodyId",
+        "transmission"
       ],
       "type": "object"
     },

@@ -9,12 +9,15 @@ import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES, portedMutationIdempoten
 // all "a real edit", though; the families called out below can leave the doc
 // identical, and each says why the slice is not the guard for them.
 //
-// Total on purpose. The key type is Mutation['type'], so adding a variant to the
-// union does not compile until someone classifies it here. That decision, guard
-// this type or not, is the entire content of this table, and making it
-// unavoidable is the point: it used to live only as prose, and a forgotten name
-// failed silently as a dead undo entry, a wasted re-solve and a dirty flag set
-// for an edit that changed nothing.
+// Total on purpose, together with the Rust side. `PORTED_MUTATION_TYPES` names
+// the families whose classification lives in `PartMutation::idempotent`; this
+// table owns the unported rest. The key type is Mutation['type'], so adding a
+// variant to the union does not compile until one of the two tables classifies
+// it (TOTALITY_ASSERTION below). That decision, guard this type or not, is the
+// entire content of the table, and making it unavoidable is the point: it used
+// to live only as prose, and a forgotten name failed silently as a dead undo
+// entry, a wasted re-solve and a dirty flag set for an edit that changed
+// nothing.
 //
 // The rule, stated once. true when the handler writes one already-held VALUE
 // into a place the mutation names (a field, a flag, a label, a list position, a
@@ -276,6 +279,14 @@ const TOTALITY_ASSERTION:
   [UncoveredMutation] extends [never] ? true
     : { mutationMissingFromBothTables: UncoveredMutation } = true
 void TOTALITY_ASSERTION
+
+// A type in both tables would be classified twice; Rust wins at runtime, so the
+// TypeScript row would silently stop meaning anything. Keep the tables disjoint.
+type DoublyClassified = keyof typeof IDEMPOTENT_MUTATION & keyof typeof PORTED_MUTATION_TYPES
+const DISJOINT_ASSERTION:
+  [DoublyClassified] extends [never] ? true
+    : { mutationInBothTables: DoublyClassified } = true
+void DISJOINT_ASSERTION
 
 // The check, stated once: every guarded name must be a name the slice can read.
 // Recovered as the offending NAMES rather than a boolean, because that is what

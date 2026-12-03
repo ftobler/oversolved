@@ -89,33 +89,6 @@ pub enum RefOrList {
     Many(Vec<Ref>),
 }
 
-impl RefOrList {
-    /// The stored list, with a bare single ref folded to a one-element list.
-    /// The pick-field edits normalize in place for the same reason the
-    /// TypeScript helper does: the mutation's payload indexes the list, so the
-    /// stored spelling has to become the list before it can be reordered.
-    pub fn as_list(&self) -> Vec<Ref> {
-        match self {
-            Self::One(one) => vec![one.clone()],
-            Self::Many(many) => many.clone(),
-        }
-    }
-
-    pub fn to_list(&mut self) -> &mut Vec<Ref> {
-        if matches!(self, Self::One(_)) {
-            // Move the single ref out through the placeholder, then store the
-            // list; the guard above makes the destructure infallible.
-            if let Self::One(one) = std::mem::replace(self, Self::Many(Vec::new())) {
-                *self = Self::Many(vec![one]);
-            }
-        }
-        match self {
-            Self::Many(many) => many,
-            Self::One(_) => unreachable!("the fold above always leaves a list"),
-        }
-    }
-}
-
 /// A numeric parameter the author may also enter as a math expression. An
 /// expression names a variable by the variable feature's `label`, not its id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -249,26 +222,6 @@ impl<T> Default for Required<T> {
 impl<T> Required<T> {
     pub fn is_none(&self) -> bool {
         self.0.is_none()
-    }
-
-    /// The authored value, when the row carries it.
-    pub fn get(&self) -> Option<&T> {
-        self.0.as_ref()
-    }
-
-    pub fn as_mut(&mut self) -> Option<&mut T> {
-        self.0.as_mut()
-    }
-
-    /// A pick-field edit needs a live slot even when a legacy row stored the
-    /// field under its retired spelling, so this is how a reducer materializes
-    /// the required list before it indexes it.
-    pub fn set(&mut self, value: Option<T>) {
-        self.0 = value;
-    }
-
-    pub fn some(value: T) -> Self {
-        Self(Some(value))
     }
 }
 

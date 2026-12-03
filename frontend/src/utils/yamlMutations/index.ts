@@ -24,7 +24,6 @@ export {
   applyAddNgon,
   applyAddThreePointArc,
   applyAddOffset,
-  applySetFeaturePlane,
 } from './sketch'
 
 export { applyInsertFitPoint, applySetFitSplineHandle, applyDeleteFitPoint, type FitSplineAddOptions } from './fitSpline'
@@ -136,6 +135,7 @@ export {
 } from './featureDefs'
 
 export {
+  PICK_FIELD_NAMES,
   applyAddSketch,
   applyDeleteFeature,
   applyReorderFeatures,
@@ -153,4 +153,5 @@ export {
   applySetPlaneDefinitionField,
   applyReorderPickField,
   applyClearPickField,
+  applySetFeaturePlane,
 } from './featureAdmin'

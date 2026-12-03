@@ -26,6 +26,43 @@ use crate::kinds::LengthUnit;
 
 pub use admin::PICK_FIELD_NAMES;
 
+/// A payload number that may arrive as a JSON null. NaN and Infinity cannot
+/// cross JSON, so `JSON.stringify` turns them into null; the TypeScript applier
+/// refused such a write, and this spelling lets the reducer see that same
+/// "not a finite number" input instead of failing the whole payload.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NullableNumber(pub Option<f64>);
+
+impl Serialize for NullableNumber {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(value) => serializer.serialize_f64(value),
+            None => serializer.serialize_none(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for NullableNumber {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Option::<f64>::deserialize(deserializer).map(Self)
+    }
+}
+
+#[cfg(test)]
+impl schemars::JsonSchema for NullableNumber {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "NullableNumber".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "part_core::mutations::NullableNumber".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": "number" })
+    }
+}
+
 /// The read-only document facts a reducer may consult. The TypeScript host
 /// derives them from the same document before the apply, so a family's reducer
 /// never calls back into the host to decide what the document means.
@@ -35,7 +72,6 @@ pub use admin::PICK_FIELD_NAMES;
 /// (`utils/featureVisibility.ts`). Those two derivations stay with the query and
 /// viewport code for now; the visibility reducers consume their answer here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PartContext {
     pub consumed_sketch_ids: Vec<String>,
@@ -74,26 +110,22 @@ pub enum PartMutation {
     /// Set a part transparency.
     SetPartTransparency {
         body_id: String,
-        #[serde(default)]
-        transparency: Option<f64>,
+        transparency: NullableNumber,
     },
     /// Set a part metalness.
     SetPartMetalness {
         body_id: String,
-        #[serde(default)]
-        metalness: Option<f64>,
+        metalness: NullableNumber,
     },
     /// Set a part roughness.
     SetPartRoughness {
         body_id: String,
-        #[serde(default)]
-        roughness: Option<f64>,
+        roughness: NullableNumber,
     },
     /// Set a part transmission.
     SetPartTransmission {
         body_id: String,
-        #[serde(default)]
-        transmission: Option<f64>,
+        transmission: NullableNumber,
     },
     /// Show or hide a part.
     SetBodyVisibility { body_id: String, visible: bool },
@@ -253,22 +285,22 @@ impl PartMutation {
                 body_id,
                 transparency,
             } => {
-                style::set_part_transparency(doc, body_id, *transparency);
+                style::set_part_transparency(doc, body_id, transparency.0);
                 Ok(())
             }
             Self::SetPartMetalness { body_id, metalness } => {
-                style::set_part_metalness(doc, body_id, *metalness);
+                style::set_part_metalness(doc, body_id, metalness.0);
                 Ok(())
             }
             Self::SetPartRoughness { body_id, roughness } => {
-                style::set_part_roughness(doc, body_id, *roughness);
+                style::set_part_roughness(doc, body_id, roughness.0);
                 Ok(())
             }
             Self::SetPartTransmission {
                 body_id,
                 transmission,
             } => {
-                style::set_part_transmission(doc, body_id, *transmission);
+                style::set_part_transmission(doc, body_id, transmission.0);
                 Ok(())
             }
             Self::SetBodyVisibility { body_id, visible } => {
@@ -408,6 +440,12 @@ pub fn apply_json(
 /// The default plane a fresh construction plane carries.
 pub(crate) fn default_plane_definition() -> Value {
     json!({ "mode": "offset", "plane": "@builtin_plane_front" })
+}
+
+/// The features array as a mutable list, when the document already has one.
+/// A read or a removal must not create the key the document did not carry.
+pub(crate) fn existing_features_mut(doc: &mut Value) -> Option<&mut Vec<Value>> {
+    doc.get_mut("features")?.as_array_mut()
 }
 
 /// The features array as a mutable list, creating it on first write.

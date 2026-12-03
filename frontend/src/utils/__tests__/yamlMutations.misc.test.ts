@@ -11,18 +11,18 @@ import { featureAt } from '@/testing/featureAccess'
 
 // The part_style family is Rust now; these aliases keep the reducer tests
 // reading like the applier calls they replaced while exercising the ported path.
-const applyRenamePart = (doc: PartDoc, bodyId: string, name: string) =>
-  applyPortedMutation(doc, { type: 'rename_part', bodyId, name })
-const applySetPartColor = (doc: PartDoc, bodyId: string, color: string) =>
-  applyPortedMutation(doc, { type: 'set_part_color', bodyId, color })
-const applySetPartTransparency = (doc: PartDoc, bodyId: string, transparency: number) =>
-  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId, transparency })
-const applySetPartMetalness = (doc: PartDoc, bodyId: string, metalness: number) =>
-  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId, metalness })
-const applySetPartRoughness = (doc: PartDoc, bodyId: string, roughness: number) =>
-  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId, roughness })
-const applySetPartTransmission = (doc: PartDoc, bodyId: string, transmission: number) =>
-  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId, transmission })
+const applyRenamePart = (doc: PartDoc, partId: string, name: string) =>
+  applyPortedMutation(doc, { type: 'rename_part', bodyId: partId, name })
+const applySetPartColor = (doc: PartDoc, partId: string, color: string) =>
+  applyPortedMutation(doc, { type: 'set_part_color', bodyId: partId, color })
+const applySetPartTransparency = (doc: PartDoc, partId: string, transparency: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId: partId, transparency })
+const applySetPartMetalness = (doc: PartDoc, partId: string, metalness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId: partId, metalness })
+const applySetPartRoughness = (doc: PartDoc, partId: string, roughness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId: partId, roughness })
+const applySetPartTransmission = (doc: PartDoc, partId: string, transmission: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId: partId, transmission })
 
 const pattern0 = (doc: PartDoc) => featureAt(doc, 0, 'linear_pattern').linear_pattern
 const boolean0 = (doc: PartDoc) => featureAt(doc, 0, 'boolean').boolean

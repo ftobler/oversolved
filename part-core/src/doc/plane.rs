@@ -27,7 +27,7 @@ pub enum PlaneRotationAxis {
 
 /// How a plane feature is built. Every field is optional because the stored
 /// document keeps fields the active mode does not read.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PlaneDef {

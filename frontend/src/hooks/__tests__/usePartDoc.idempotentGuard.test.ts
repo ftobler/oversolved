@@ -18,6 +18,7 @@ import { act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { usePartDoc } from '@/hooks/usePartDoc'
 import { IDEMPOTENT_MUTATION, isIdempotentMutation } from '@/hooks/mutationIdempotence'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { healedPartDoc } from '@/testing/healedPartDoc'
@@ -594,10 +595,10 @@ it('the add_* toggle families are classified false, so a re-pick is never swallo
 
 // ─── Part-style mutations with a missing bodyId ───
 
-// A body-style mutation without a bodyId writes part_style[undefined] - a real
-// doc change the no-op slice cannot represent - so the guard must never swallow
-// it. failLoud flags the missing id in dev/test; in prod the mutation still
-// lands (push + dirty + solve).
+// The Rust payload requires bodyId. A bodyless dispatch never reaches the
+// document: the bridge turns the payload refusal into a MutationRefusal, so the
+// old guard bypass (which existed because the TypeScript applier wrote
+// part_style[undefined]) no longer has a document-changing case to watch.
 const BODYLESS_MUTATIONS: { name: string; mutation: Mutation }[] = [
   { name: 'set_part_color', mutation: { type: 'set_part_color', color: '#00ff00' } as unknown as Mutation },
   { name: 'set_part_transparency', mutation: { type: 'set_part_transparency', transparency: 0.5 } as unknown as Mutation },
@@ -605,31 +606,10 @@ const BODYLESS_MUTATIONS: { name: string; mutation: Mutation }[] = [
 ]
 
 describe.each(BODYLESS_MUTATIONS)('$name dispatched with no bodyId', ({ mutation }) => {
-  it('failLouds in dev/test before the change can be silently swallowed', () => {
-    setDoc(partStyleNoopDoc())
-    const { result } = renderPartDoc()
-
-    expect(() => {
-      act(() => { result.current.handleMutation(mutation) })
-    }).toThrow(/bodyId/)
-
-    expect(failLoudMock).toHaveBeenCalledTimes(1)
-    expect(result.current.undoStack).toHaveLength(0)
-    expect(reSolve).not.toHaveBeenCalled()
-  })
-
-  it('in prod still pushes an entry and marks dirty (the guard never swallows it)', () => {
-    failLoudMock.mockImplementation(() => {})
-    setDoc(partStyleNoopDoc())
-    const { result } = renderPartDoc()
-
-    act(() => { result.current.handleMutation(mutation) })
-
-    expect(failLoudMock).toHaveBeenCalledTimes(1)
-    expect(result.current.undoStack).toHaveLength(1)
-    expect(useUnsavedChangesStore.getState().dirty).toBe(true)
-    expect(reSolve).toHaveBeenCalledTimes(1)
-    expect((docRef.current!.part_style as Record<string, unknown>)['undefined']).toBeDefined()
+  it('is refused by the Rust payload boundary before any document write', () => {
+    const doc: PartDoc = { version: 1, kind: 'part' }
+    expect(() => applyPortedMutation(doc, mutation)).toThrow(/bodyId/)
+    expect(doc.part_style).toBeUndefined()
   })
 })
 

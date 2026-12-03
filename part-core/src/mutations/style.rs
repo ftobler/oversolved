@@ -17,13 +17,15 @@ fn entry<'a>(doc: &'a mut Value, body_id: &str) -> &'a mut Map<String, Value> {
     let table = style
         .as_object_mut()
         .expect("part_style is an object once this applier writes it");
-    table
+    let slot = table
         .entry(body_id.to_string())
         .or_insert_with(|| Value::Object(Map::new()));
-    table
-        .get_mut(body_id)
-        .and_then(Value::as_object_mut)
-        .expect("the entry above is an object")
+    // A malformed entry (a string where the map expects a record) is replaced
+    // rather than trusted; a panic here would trap the wasm instance.
+    if !slot.is_object() {
+        *slot = Value::Object(Map::new());
+    }
+    slot.as_object_mut().expect("the slot above is an object")
 }
 
 pub(crate) fn rename_part(doc: &mut Value, body_id: &str, name: &str) {

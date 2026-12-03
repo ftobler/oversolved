@@ -61,10 +61,10 @@ export interface PartLoadEngine {
 export interface PartLoadEngineClass {
   open(docJson: string, kind: string): PartLoadEngine
   migrate(docJson: string, fromVersion: number): PartLoadEngine
-  /** Apply one typed mutation; the result is the `{ok,...}` envelope JSON.
-   *  Absent in a package built before phase 3. */
+  // Apply one typed mutation; the result is the `{ok,...}` envelope JSON.
+  // Absent in a package built before phase 3.
   apply?: (docJson: string, mutationJson: string, contextJson: string) => string
-  /** `true`, `false` or `unported` for one mutation payload. */
+  // `true`, `false` or `unported` for one mutation payload.
   mutation_idempotent?: (mutationJson: string) => string
 }
 
