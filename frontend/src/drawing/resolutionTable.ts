@@ -1,12 +1,9 @@
 // The host's in-memory view of the anchor resolution tables, one per
 // (source, generation). Rust owns the authoritative table it derives against;
 // this copy is what lets the host decide which anchors a cached projection
-// already answered, and what to write back beside the DVP bytes.
-//
-// The fresh-pick seed is the self-resolution invariant: a query minted by the
-// part's own repository resolves to itself, so a pick that is already current
-// needs no Worker trip. A stale query (a view changed underneath it) still needs
-// one, which is why a miss can schedule a resolve-only job instead.
+// already answered, and what to write back beside the DVP bytes. A cached view
+// with an unanswered anchor costs one resolve-only Worker job, whose answers
+// are written back to that cache entry.
 
 import type { DrawingResolutionRow } from './engine'
 
@@ -47,20 +44,4 @@ export class ResolutionTableSet {
     return out
   }
 
-  /** The fresh-pick seed rows: every query resolves to itself, the invariant a
-   *  repository query minted by the same build satisfies. */
-  seedFreshPick(queries: readonly string[]): DrawingResolutionRow[] {
-    return queries.map(query => ({ query, status: 'resolved', minted: query }))
-  }
-
-  forgetSource(sourceDocId: string): void {
-    const prefix = `${sourceDocId}\u0000`
-    for (const key of [...this.tables.keys()]) {
-      if (key.startsWith(prefix)) this.tables.delete(key)
-    }
-  }
-
-  clear(): void {
-    this.tables.clear()
-  }
 }

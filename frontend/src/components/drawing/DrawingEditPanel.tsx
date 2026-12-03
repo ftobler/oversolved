@@ -138,17 +138,45 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'sheet') {
     const sheet = feature.sheet
+    const customSize = typeof sheet.size === 'string' ? null : sheet.size.custom
     return header(section('Sheet', (
       <>
         <label className="drawing-field">
           <span>Size</span>
           <select
             value={typeof sheet.size === 'string' ? sheet.size : 'custom'}
-            onChange={event => execute({ type: 'set_sheet_field', target, field: 'size', value: event.target.value as SheetSize })}
+            onChange={event => {
+              const value = event.target.value
+              if (value === 'custom') {
+                execute({
+                  type: 'set_sheet_field',
+                  target,
+                  field: 'size',
+                  value: { custom: customSize ?? { width: 420, height: 297 } },
+                })
+              } else {
+                execute({ type: 'set_sheet_field', target, field: 'size', value: value as SheetSize })
+              }
+            }}
           >
             {SHEET_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
+            <option value="custom">Custom</option>
           </select>
         </label>
+        {customSize && (
+          <div className="drawing-scale-row">
+            <NumberField
+              label="Width"
+              value={customSize.width}
+              onChange={width => execute({ type: 'set_sheet_field', target, field: 'size', value: { custom: { ...customSize, width } } })}
+            />
+            <NumberField
+              label="Height"
+              value={customSize.height}
+              onChange={height => execute({ type: 'set_sheet_field', target, field: 'size', value: { custom: { ...customSize, height } } })}
+            />
+          </div>
+        )}
         <label className="drawing-field">
           <span>Orientation</span>
           <select

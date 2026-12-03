@@ -485,8 +485,17 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     // row itself stays untouched and recoverable.
     const source = await this.readEntry(workspace, entry)
     if (source.kind === 'document') {
-      const loaded = loadDocText(source.text ?? '', source.docKind, { name: source.name })
-      if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+      if (source.docKind === 'drawing') {
+        // A drawing is parsed and validated by the Rust engine when it opens;
+        // the generic document loader is the part loader and would refuse its
+        // stamped kind. Duplicating it only checks the one thing the row can
+        // check without a Rust build: the payload still says it is a drawing.
+        const problem = drawingCloneProblem(source.name, source.text ?? '')
+        if (problem !== null) throw new Error(problem)
+      } else {
+        const loaded = loadDocText(source.text ?? '', source.docKind, { name: source.name })
+        if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+      }
     }
     const references = await carrier.referencesOf(entry)
     const cloneId = await carrier.clone(entry, name)
@@ -649,8 +658,8 @@ export class IdbWorkspaceStore implements WorkspaceStore {
 
   // Membership write-through and the edge set the document's text implies. Any
   // file id the document's import_step features name is copied from C1's flat
-  // registry into the workspace under the same id; every part_instance.doc_id the
-  // document names is an assembly-to-part edge. The edges are returned rather
+  // registry into the workspace under the same id; every part_instance.doc_id
+  // and drawing base_view.source.doc_id is a document-to-document edge. The edges are returned rather
   // than written, so the caller lands them in the same transaction as the text
   // they describe; an edit or undo that removes a reference then removes the
   // edge with the write that stored it. Deriving the assembly edges from the
@@ -737,6 +746,22 @@ function treeRecords(workspace: string, tree: WorkspaceTree, now: number): Works
     records.push(record)
   }
   return records
+}
+
+// The clone boundary's drawing check: the payload must still be a drawing.
+function drawingCloneProblem(name: string, text: string): string | null {
+  let parsed: unknown
+  try {
+    parsed = parseYaml(text)
+  } catch {
+    return `Drawing "${name}" cannot be read`
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return `Drawing "${name}" is not a YAML object`
+  }
+  return (parsed as DocumentSpec).kind === 'drawing'
+    ? null
+    : `Drawing "${name}" does not carry kind: drawing`
 }
 
 // A parsed document is untyped JSON at this edge; one alias keeps the loose

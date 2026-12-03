@@ -377,6 +377,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
+  // A cancelled pointer is not a release: abandoning a drag must not bank a
+  // history entry, and it must never turn into a pick.
+  const cancelPointer = (event: ReactPointerEvent<SVGSVGElement>) => {
+    pointers.current.delete(event.pointerId)
+    if (pinchRef.current && pointers.current.size < 2) pinchRef.current = null
+    if (panRef.current?.pointerId === event.pointerId) panRef.current = null
+    const drag = dragRef.current
+    if (drag && drag.pointerId === event.pointerId) {
+      dragRef.current = null
+      if (drag.active) onViewDragEnd?.(false)
+    }
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -392,6 +405,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const rules = [
       '.drawing-hit { pointer-events: none; }',
       '.drawing-hit [data-pick] { fill: transparent !important; stroke: transparent !important; stroke-width: 14px !important; vector-effect: non-scaling-stroke; pointer-events: stroke !important; }',
+      // The title block's zero-width unfilled cells are invisible hit areas:
+      // their own `pointer-events="all"` must survive the stroke-only rule.
+      '.drawing-hit [data-pick][pointer-events="all"] { pointer-events: all !important; }',
     ]
     if (hovered !== null) {
       rules.push(`.drawing-visible [data-pick="${cssString(hovered)}"] { stroke: #4ea1ff !important; }`)
@@ -424,7 +440,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointer}
-      onPointerCancel={finishPointer}
+      onPointerCancel={cancelPointer}
       onPointerLeave={() => { if (!dragRef.current && !pinchRef.current) onHover(null) }}
       onContextMenu={event => event.preventDefault()}
     >
@@ -432,12 +448,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       <rect className="drawing-paper" x={0} y={0} width={paper[0]} height={paper[1]} fill="#ffffff" />
       <g className="drawing-visible">
         {groups.map(group => (
-          <g key={group.key} data-group-id={group.key} dangerouslySetInnerHTML={groupSvg(group)} />
+          <g
+            key={`${group.key}:${group.rev}`}
+            data-group-id={group.key}
+            data-group-rev={group.rev}
+            dangerouslySetInnerHTML={groupSvg(group)}
+          />
         ))}
       </g>
       <g className="drawing-hit" aria-hidden="true">
         {groups.map(group => (
-          <g key={`hit:${group.key}`} dangerouslySetInnerHTML={groupSvg(group)} />
+          <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupSvg(group)} />
         ))}
       </g>
       {ghostBox && (

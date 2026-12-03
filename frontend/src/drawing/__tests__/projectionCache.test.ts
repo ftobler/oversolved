@@ -29,6 +29,7 @@ function entry(source: string, generation: string, key = `${source}:${generation
     generation,
     bytes: Uint8Array.from([1, 2, 3, 4]),
     resolutions: [{ query: 'q', status: 'resolved', minted: 'q' }],
+    note: { code: 'hidden-approximated', message: 'view 0: polygonal' },
   }
 }
 
@@ -77,6 +78,7 @@ describe('projection cache', () => {
     expect(hit).toBeDefined()
     expect([...hit!.bytes]).toEqual([1, 2, 3, 4])
     expect(hit!.resolutions).toEqual([{ query: 'q', status: 'resolved', minted: 'q' }])
+    expect(hit!.note).toEqual({ code: 'hidden-approximated', message: 'view 0: polygonal' })
     expect(hit!.generation).toBe('g1')
   })
 

@@ -6,12 +6,10 @@
 import type {
   DrawingDoc,
   DrawingFeature,
-  ProjectedViewDef,
   ProjectionAngle,
   SheetDef,
   SheetSize,
   Side,
-  Standard,
 } from '@/types/generated/drawing'
 
 // The drawing-core context's portrait millimetre table. It is repeated here so
@@ -41,7 +39,7 @@ export function paperOf(sheet: SheetDef): [number, number] {
   return sheet.orientation === 'portrait' ? portrait : [portrait[1], portrait[0]]
 }
 
-export const SIDE_OPPOSITE: Record<Side, Side> = {
+const SIDE_OPPOSITE: Record<Side, Side> = {
   left: 'right',
   right: 'left',
   above: 'below',
@@ -61,7 +59,7 @@ export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
 }
 
 /** The sheet side a stored viewer side appears on. */
-export function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
+function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
   return angle === 'third_angle' ? from : SIDE_OPPOSITE[from]
 }
 
@@ -73,23 +71,9 @@ export function viewFeatures(doc: DrawingDoc): DrawingFeature[] {
   return doc.features.filter(isView)
 }
 
-export function baseViews(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'base_view' }>[] {
-  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'base_view' }> =>
-    feature.kind === 'base_view')
-}
-
 /** A stored reference's bare id; `@` is the document spelling, not identity. */
 export function bareRef(id: string): string {
   return id.startsWith('@') ? id.slice(1) : id
-}
-
-export function projectedChildren(doc: DrawingDoc, parentId: string): ProjectedViewDef[] {
-  const parent = bareRef(parentId)
-  return doc.features.flatMap(feature =>
-    feature.kind === 'projected_view' && bareRef(feature.projected_view.parent) === parent
-      ? [feature.projected_view]
-      : [],
-  )
 }
 
 /** The stored `from` the parent already uses, or null. */
@@ -159,13 +143,17 @@ export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
   return sourceOfView(doc, bareRef(feature.projected_view.parent))
 }
 
-/** Every source doc id a drawing names, deduped. */
-export function sourceDocIds(doc: DrawingDoc): string[] {
-  const ids = new Set<string>()
-  for (const feature of doc.features) {
-    if (feature.kind === 'base_view') ids.add(feature.base_view.source.doc_id)
+/** True when `id` is `ancestor` or one of its projected descendants. */
+export function isFeatureOrDescendant(doc: DrawingDoc, id: string, ancestor: string): boolean {
+  let current: string | null = bareRef(id)
+  const target = bareRef(ancestor)
+  for (let depth = 0; depth < 64 && current !== null; depth++) {
+    if (current === target) return true
+    const feature = featureById(doc, current)
+    if (!feature || feature.kind !== 'projected_view') return false
+    current = bareRef(feature.projected_view.parent)
   }
-  return [...ids]
+  return false
 }
 
 /** A view's placement centre in sheet millimetres. A projected view derives
@@ -187,6 +175,4 @@ export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [numb
   ]
 }
 
-export function standardLabel(standard: Standard): string {
-  return standard === 'ansi' ? 'ANSI' : 'ISO'
-}
+

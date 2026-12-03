@@ -513,6 +513,66 @@ fn set_view_field_sets_a_base_view_field() {
 }
 
 #[test]
+fn set_view_field_source_rebinds_a_base_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_view_field", "target": "@v1", "field": "source",
+            "value": {"doc_id": "part-other", "kind": "part"}
+        }),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["base_view"]["source"] = json!({"doc_id": "part-other", "kind": "part"});
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn set_view_field_source_refusals() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "set_view_field", "target": "@v2", "field": "source",
+                "value": {"doc_id": "part-other", "kind": "part"}
+            }),
+        ),
+        "a projected view inherits that field from its parent"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "set_view_field", "target": "@v1", "field": "source",
+                "value": {"doc_id": "", "kind": "part"}
+            }),
+        ),
+        "the view needs a source document"
+    );
+}
+
+#[test]
 fn set_view_field_refusals() {
     let mut session = session();
     exec_ok(

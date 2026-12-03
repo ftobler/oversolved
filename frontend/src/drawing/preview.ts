@@ -8,9 +8,22 @@ export async function drawingPreviewPng(svg: string, maxWidth = 512): Promise<st
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   try {
     const image = await new Promise<HTMLImageElement | null>(resolve => {
+      let settled = false
+      // A save must never hang on an image the browser stops decoding.
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        resolve(null)
+      }, 3000)
+      const done = (value: HTMLImageElement | null) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      }
       const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => resolve(null)
+      img.onload = () => done(img)
+      img.onerror = () => done(null)
       img.src = url
     })
     if (!image) return null

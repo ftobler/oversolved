@@ -50,6 +50,11 @@ export interface DrawingCommandContext extends CommandContext {
   fromTaken: (parent: string, from: Side) => boolean
   onExportSvg: (sheet: string) => void
   onFit: () => void
+  // The two key-driven placement gestures. They are commands with no params
+  // because the keys have no payload; the page owns the ghost and the note
+  // card they open.
+  startProjectedView: () => void
+  startNote: () => void
   // The card close or placement cancel Escape runs.
   cancelEdit: () => void
   // The page's one delete path, shared with the Delete key and the row menu.
@@ -299,7 +304,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     label: 'Delete',
     params: noParams(),
     enabled: ctx => ctx.selectedFeature === null ? 'select a sheet, view or note first' : true,
-    undoable: false,
+    undoable: true,
     run: ctx => {
       if (ctx.selectedFeature === null) return errorResult('refused', 'select a sheet, view or note first')
       ctx.deleteSelected()
@@ -336,6 +341,36 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
         at: params.at,
         ...(params.scale ? { scale: params.scale } : {}),
       })
+    },
+  }),
+  spec({
+    id: 'start_projected_view',
+    label: 'Projected view',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (ctx.selectedView === null) return 'select a view to project from'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startProjectedView()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_note',
+    label: 'Note',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (ctx.sheetId === null) return 'the drawing has no sheet'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startNote()
+      return okResult()
     },
   }),
   spec({

@@ -28,6 +28,7 @@ import {
   effectiveProjection,
   featureById,
   featureLabel,
+  isFeatureOrDescendant,
   isView,
   paperOf,
   sheetFeatures,
@@ -113,9 +114,20 @@ export default function DrawingEditor({
   const hostRef = useRef<ProjectionHost | null>(null)
   const editTxnRef = useRef<string | null>(null)
   const editingIdRef = useRef<string | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
   const dragViewRef = useRef<string | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
+  selectedIdRef.current = selectedId
+
+  // A rewind through the engine (undo, redo or a cancel) closes the open card:
+  // its transaction no longer describes the live history, so keeping the card
+  // would let the next field edit write into a stale aggregate.
+  const resetEditState = useCallback(() => {
+    editTxnRef.current = null
+    editingIdRef.current = null
+    setEditingId(null)
+  }, [])
 
   const ws = useWorkspaceSessionStore(s => s.session)
   const workspaceRev = useSyncExternalStore(subscribeWorkspaceStore, workspaceStoreRevision)
@@ -129,7 +141,7 @@ export default function DrawingEditor({
         if (!await ensureDrawingWasm()) throw new Error('the drawing document package is not available in this build')
         const data = await backendBundle.documents.load(uuid)
         if (cancelled) return
-        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed() })
+        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: resetEditState })
         if (!opened.ok) throw new Error(opened.message)
         if (cancelled) {
           opened.session.dispose()
@@ -152,7 +164,7 @@ export default function DrawingEditor({
         return null
       })
     }
-  }, [uuid])
+  }, [uuid, resetEditState])
 
   const version = useSyncExternalStore(
     useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => {}), [session]),
@@ -273,7 +285,7 @@ export default function DrawingEditor({
 
   const labelOf = useCallback((id: string) => {
     const feature = doc ? featureById(doc, id) : undefined
-    return feature ? featureLabel(doc as DrawingDoc, feature) : id
+    return feature ? featureLabel(doc as DrawingDoc, feature) : 'View'
   }, [doc])
 
   const statuses = useMemo(() => drawingStatuses({
@@ -300,6 +312,19 @@ export default function DrawingEditor({
     else session.cancelEdit(txn)
   }, [session])
 
+  // A plain selection: a row click or a canvas pick. It commits a card open on
+  // ANOTHER feature, so the next command can never fold into a suppressed edit
+  // the user has already left behind. The card for the same feature stays open.
+  const selectFeature = useCallback((id: string | null) => {
+    if (id === null) {
+      setSelectedId(null)
+      setSelectedPick(null)
+      return
+    }
+    if (editingIdRef.current !== null && editingIdRef.current !== id) closeEdit(true)
+    setSelectedId(id)
+  }, [closeEdit])
+
   const beginEdit = useCallback((id: string) => {
     if (!session) return
     if (editingIdRef.current === id) return
@@ -322,18 +347,27 @@ export default function DrawingEditor({
     setSelectedPick(null)
   }, [closeEdit])
 
+  // A deleted feature (or a cascade of its descendants) must not stay selected,
+  // and a pick that pointed into it must not either.
+  const clearSelectionIfRemoved = useCallback((target: string) => {
+    const selected = selectedIdRef.current
+    if (doc && selected !== null && isFeatureOrDescendant(doc, selected, target)) {
+      setSelectedId(null)
+      setSelectedPick(null)
+    }
+  }, [doc])
+
   const deleteFeature = useCallback((id: string) => {
     if (!session) return
     closeEdit(false)
     const label = doc ? labelOf(id) : id
     const result = session.execute({ type: 'delete_feature', target: `@${id}`, cascade: false })
     if (result.ok) {
-      setSelectedId(current => current === id ? null : current)
-      setSelectedPick(current => current === id ? null : current)
+      clearSelectionIfRemoved(id)
       return
     }
     setDeleteTarget({ id, message: `Delete ${label} with its dependents? ${result.message}` })
-  }, [session, closeEdit, doc, labelOf])
+  }, [session, closeEdit, doc, labelOf, clearSelectionIfRemoved])
 
   const exportSvg = useCallback((sheet: string) => {
     if (!session) return
@@ -344,6 +378,25 @@ export default function DrawingEditor({
       setError(errorMessage(e, 'Failed to export the drawing'))
     }
   }, [session, docName])
+
+  const addNote = useCallback(() => {
+    if (!doc || sheetId === null) return
+    closeEdit(true)
+    const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
+    const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
+    const result = executeCommand('add_note', { attach, at, text: 'NOTE', height: 3.5 })
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    if (result.createdIds[0]) beginEdit(result.createdIds[0])
+  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit])
+
+  const startProjectedView = useCallback(() => {
+    if (selectedView === null) return
+    closeEdit(true)
+    setPlacement({ kind: 'projected', parent: selectedView })
+  }, [selectedView, closeEdit])
 
   const commandContext = useMemo<DrawingCommandContext>(() => ({
     editor: 'drawing',
@@ -358,23 +411,12 @@ export default function DrawingEditor({
     onFit: () => canvasRef.current?.fit(),
     cancelEdit: cancelEditOrPlacement,
     deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
-  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature])
+    startProjectedView,
+    startNote: addNote,
+  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
-
-  const addNote = useCallback(() => {
-    if (!doc || sheetId === null) return
-    const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
-    const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
-    const result = executeCommand('add_note', { attach, at, text: 'NOTE', height: 3.5 })
-    if (result.ok && result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, sheetId, selectedView, paper, beginEdit])
-
-  const startProjectedView = useCallback(() => {
-    if (selectedView === null) return
-    setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView])
 
   const pickPart = useCallback((mode: PickerState) => setPicker(mode), [])
 
@@ -387,21 +429,30 @@ export default function DrawingEditor({
       return
     }
     if (!session) return
-    session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind: 'part' } })
+    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind: 'part' } })
+    if (!result.ok) setError(result.message)
   }, [picker, session])
 
   const onPlace = useCallback((at: [number, number]) => {
     const current = placementRef.current
     if (!current) return
+    closeEdit(true)
     setPlacement(null)
     if (current.kind === 'base') {
       const result = executeCommand('add_base_view', { source: current.source, orientation: { named: 'front' }, at })
-      if (result.ok && result.createdIds[0]) beginEdit(result.createdIds[0])
+      if (!result.ok) {
+        setError(result.message)
+        return
+      }
+      if (result.createdIds[0]) beginEdit(result.createdIds[0])
       return
     }
     if (!doc) return
     const parentAt = canvasRef.current?.viewCenter(current.parent) ?? viewPlacement(doc, current.parent)
-    if (!parentAt) return
+    if (!parentAt) {
+      setError('the parent view could not be located on the sheet')
+      return
+    }
     const dx = at[0] - parentAt[0]
     const dy = at[1] - parentAt[1]
     const side = sheetSideOfOffset(dx, dy)
@@ -412,14 +463,18 @@ export default function DrawingEditor({
       from,
       offset: Math.max(20, along),
     })
-    if (result.ok && result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, beginEdit])
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    if (result.createdIds[0]) beginEdit(result.createdIds[0])
+  }, [doc, beginEdit, closeEdit])
 
   const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
     setSelectedPick(pick)
     const feature = info?.kind === 'note' || info?.kind === 'title' ? info.feature : info?.view
-    if (feature) setSelectedId(feature)
-  }, [])
+    if (feature) selectFeature(feature)
+  }, [selectFeature])
 
   const onViewDragStart = useCallback((viewId: string) => {
     if (!session) return
@@ -453,17 +508,22 @@ export default function DrawingEditor({
     const target = deleteTarget
     setDeleteTarget(null)
     if (!target || !session) return
-    session.execute({ type: 'delete_feature', target: `@${target.id}`, cascade: true })
-    setSelectedId(current => current === target.id ? null : current)
-    setSelectedPick(current => current === target.id ? null : current)
-  }, [deleteTarget, session])
+    const result = session.execute({ type: 'delete_feature', target: `@${target.id}`, cascade: true })
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
+    clearSelectionIfRemoved(target.id)
+  }, [deleteTarget, session, clearSelectionIfRemoved])
 
   const handleRenameConfirm = useCallback((name: string) => {
     const target = renameTarget
     setRenameTarget(null)
     if (!target || !session) return
-    session.execute({ type: 'rename_feature', target: `@${target.id}`, label: name })
-  }, [renameTarget, session])
+    closeEdit(true)
+    const result = session.execute({ type: 'rename_feature', target: `@${target.id}`, label: name })
+    if (!result.ok) setError(result.message)
+  }, [renameTarget, session, closeEdit])
 
   const handleClone = useCallback(async () => {
     if (!uuid) return
@@ -505,8 +565,8 @@ export default function DrawingEditor({
           handleSave={handleSave}
           handleClone={() => { void handleClone() }}
           onBaseView={() => pickPart({ kind: 'base' })}
-          onProjectedView={startProjectedView}
-          onNote={addNote}
+          onProjectedView={() => { executeCommand('start_projected_view') }}
+          onNote={() => { executeCommand('start_note') }}
           onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
           onFit={() => canvasRef.current?.fit()}
           canProject={selectedView !== null}
@@ -524,14 +584,20 @@ export default function DrawingEditor({
                 selectedId={selectedId}
                 editingId={editingId}
                 missingViewIds={missingViewIds}
-                onSelect={beginEdit}
+                onSelect={selectFeature}
                 onEdit={beginEdit}
                 onRename={(id, name) => setRenameTarget({ id, name })}
-                onToggleVisible={(id, visible) => session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })}
+                onToggleVisible={(id, visible) => {
+                  closeEdit(true)
+                  const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
+                  if (!result.ok) setError(result.message)
+                }}
                 onDelete={deleteFeature}
                 onReorderSheet={(id, fromIndex, slot) => {
+                  closeEdit(true)
                   const target = slot > fromIndex ? slot - 1 : slot
-                  session.execute({ type: 'move_feature', target: `@${id}`, index: target })
+                  const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
+                  if (!result.ok) setError(result.message)
                 }}
                 onCommitEdit={() => closeEdit(true)}
                 onCancelEdit={() => closeEdit(false)}

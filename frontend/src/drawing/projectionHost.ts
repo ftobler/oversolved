@@ -94,7 +94,6 @@ interface SourceBuild {
   spec: Dict
   files?: Record<string, Uint8Array>
   unitScale: number
-  name: string
 }
 
 interface PendingMiss {
@@ -138,8 +137,6 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   const listeners = new Set<() => void>()
   const resolutions = new ResolutionTableSet()
-  const inFlightSources = new Set<string>()
-  const inFlightKeys = new Set<string>()
   // The last name a source was seen under. A deleted entry leaves only its id in
   // the drawing, so the status card keeps naming the part by the name the user
   // last saw rather than by a uuid.
@@ -175,7 +172,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     const files: Record<string, Uint8Array> = {}
     for (const id of fileIds) {
       const fileEntry = entries.find(row => row.id === id)
-      if (!fileEntry?.contentHash) throw new Error(`the source '${entry.name}' is missing its file '${id}'`)
+      if (!fileEntry?.contentHash) {
+        const fileName = fileEntry?.name ?? 'a referenced file'
+        throw new Error(`the source '${entry.name}' is missing its file '${fileName}'`)
+      }
       const bytes = await workspace!.resolveFile(id)
       if (!bytes) throw new Error(`the source '${entry.name}' is missing its file '${fileEntry.name}'`)
       fileHashes.push(fileEntry.contentHash)
@@ -188,7 +188,6 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       spec,
       files: fileIds.length > 0 ? files : undefined,
       unitScale: partToAssemblyScale(loaded.doc),
-      name: entry.name,
     }
   }
 
@@ -254,11 +253,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         } catch {
           cached = undefined
         }
-        if (cached === undefined) {
+        if (cached === undefined || cached.generation !== build.generation) {
           misses.push({ request, cacheKey })
           continue
         }
         hits.push({ request, cacheKey })
+        if (cached.note) notes.set(request.view, cached.note)
         resolutions.merge(sourceDocId, build.generation, cached.resolutions)
         const rows = resolutions.rows(sourceDocId, build.generation)
         const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
@@ -275,10 +275,6 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
       const anchors = [...allAnchors]
       if (misses.length > 0) {
-        if (inFlightSources.has(sourceDocId)) continue
-        if (misses.some(miss => inFlightKeys.has(miss.cacheKey))) continue
-        inFlightSources.add(sourceDocId)
-        for (const miss of misses) inFlightKeys.add(miss.cacheKey)
         try {
           const reply = await projector({
             sourceDocId,
@@ -311,6 +307,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           const rows = resolutions.merge(sourceDocId, build.generation, reply.resolutions)
           const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
           if (!resolutionResult.ok) throw new Error(resolutionResult.message)
+          const noteByFrame = new Map(reply.notes.map(note => [note.frame, note]))
           for (let index = 0; index < misses.length; index++) {
             const miss = misses[index]
             const result = engine.setProjection(miss.request.key, build.generation, reply.projections[index])
@@ -318,6 +315,11 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               errors.set(miss.request.view, result.message)
               continue
             }
+            // The note is part of the cached view: reopening a polygonal
+            // fallback or a lost silhouette must keep saying so.
+            const note = noteByFrame.get(index)
+            const drawingNote = note ? { code: note.code, message: note.message } : undefined
+            if (drawingNote) notes.set(miss.request.view, drawingNote)
             try {
               await projectionCachePut({
                 cacheKey: miss.cacheKey,
@@ -325,28 +327,21 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
                 generation: build.generation,
                 bytes: reply.projections[index],
                 resolutions: rows,
+                ...(drawingNote ? { note: drawingNote } : {}),
               })
             } catch {
               // Losing the derived bytes costs a re-projection, never a view.
             }
           }
-          for (const note of reply.notes) {
-            const request = misses[note.frame]
-            if (request) notes.set(request.request.view, { code: note.code, message: note.message })
-          }
         } catch (error) {
           for (const miss of misses) errors.set(miss.request.view, errorText(error))
-        } finally {
-          inFlightSources.delete(sourceDocId)
-          for (const miss of misses) inFlightKeys.delete(miss.cacheKey)
         }
       } else if (hits.length > 0) {
         const awaiting = resolutions.missing(sourceDocId, build.generation, anchors)
-        // A resolve-only job shares the projection Worker lane with a queued
-        // full projection, and the older queued job would be superseded. A
-        // source with a job in flight waits; its reply already carries anchors.
-        if (awaiting.length > 0 && !inFlightSources.has(sourceDocId)) {
-          inFlightSources.add(sourceDocId)
+        // Every view came from the cache; only the new anchors need the part.
+        // A resolve-only job shares the projection Worker lane, and the host
+        // serialises its passes, so it is never queued behind a full job.
+        if (awaiting.length > 0) {
           try {
             const reply = await projector({
               sourceDocId,
@@ -382,18 +377,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             }
           } catch (error) {
             for (const hit of hits) errors.set(hit.request.view, errorText(error))
-          } finally {
-            inFlightSources.delete(sourceDocId)
           }
-        } else if (awaiting.length > 0) {
-          // Seeded without a Worker: a fresh pick is self-resolving. The
-          // resolve-only job above stays the path for a stale stored query.
-          const rows = resolutions.merge(
-            sourceDocId,
-            build.generation,
-            resolutions.seedFreshPick(awaiting),
-          )
-          engine.setResolutions(sourceDocId, build.generation, rows)
         }
       }
     }

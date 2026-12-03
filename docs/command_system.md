@@ -43,13 +43,14 @@ action callbacks for the part editor; the operation host plus UI side effects
 for the assembly editor) and one registry around it, and installs the registry
 for its editor kind. `resolveRegistry()` picks the registry the active editor
 mode names (falling back to the single mounted editor), so the three shared
-names (`undo`, `redo`, `delete_selected`) live in both tables without
+names (`undo`, `redo`, `delete_selected`) live in every editor table without
 last-mount-wins.
 
 `executeCommand(name, params?)` resolves that registry and returns its Result;
 an unknown id is an error Result and a dev warning. `dispatchKey(e)` resolves
 the keymap exactly as before (`ASSEMBLY_KEYMAP` while the assembly editor is
-active, then `SKETCH_KEYMAP`/`FEATURE_KEYMAP`/`KEYMAP`) and runs the resolved
+active, `DRAWING_KEYMAP` while the drawing editor is, then
+`SKETCH_KEYMAP`/`FEATURE_KEYMAP`/`KEYMAP`) and runs the resolved
 command through the same registry; `dispatchKeyOutcome(e)` additionally returns
 the Result. The legacy `registerCommand(name, fn)` entry point still registers
 a bare callback on the fallback registry (tests and small tools only; it never
@@ -101,12 +102,13 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 68 specs) and
-`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 29 specs) are the single source
-of truth for which commands each editor registers. Both are static data: every
-body reads its inputs from the `CommandContext` it is handed, so the table is
-enumerable headlessly. The three shared names (`undo`, `redo`,
-`delete_selected`) appear in both tables and resolve per active editor.
+`PART_COMMAND_SPECS` (the sketch/part editor, 68 specs),
+`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 29 specs) and
+`DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
+which commands each editor registers. All are static data: every body reads its
+inputs from the `CommandContext` it is handed, so the table is enumerable
+headlessly. The three shared names (`undo`, `redo`, `delete_selected`) appear in
+every editor table and resolve per active editor.
 
 Part specs read the page through `PartCommandContext`: `session` (undo/redo
 availability and created ids), `state()` (the live L2 editor state plus the
@@ -281,9 +283,9 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `add_instance_pattern` | Add instance pattern | - | yes | sketch/part |
 | `add_linear_pattern` | Add linear pattern | - | yes | sketch/part |
 | `add_move_face` | Add move face | - | yes | sketch/part |
-| `add_note` | Add note | `n` | yes | drawing |
+| `add_note` | Add note | - | yes | drawing |
 | `add_part` | Add part | - | yes | assembly |
-| `add_projected_view` | Add projected view | `p` | yes | drawing |
+| `add_projected_view` | Add projected view | - | yes | drawing |
 | `add_sheet_edge_flange` | Edge flange | - | yes | sketch/part |
 | `add_sheet_metal_end` | End sheet metal | - | yes | sketch/part |
 | `add_sheet_metal_start` | Convert to sheet metal | - | yes | sketch/part |
@@ -366,6 +368,8 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `set_tool_spline` | Bezier tool | - | no | sketch/part |
 | `set_tool_split` | Split tool | `shift+s` | no | sketch/part |
 | `set_tool_trim` | Trim tool | `x` | no | sketch/part |
+| `start_note` | Note | `n` | no | drawing |
+| `start_projected_view` | Projected view | `p` | no | drawing |
 | `toggle_construction` | Toggle construction | `q` | yes | sketch/part |
 | `toggle_plane_visibility` | Toggle planes | `p` | yes | sketch/part |
 | `toggle_sheet_view` | Toggle flat view | - | yes | sketch/part |

@@ -123,6 +123,8 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     fromTaken: () => false,
     onExportSvg: () => {},
     onFit: () => {},
+    startProjectedView: () => {},
+    startNote: () => {},
     cancelEdit: () => {},
     deleteSelected: () => {},
     ...overrides,

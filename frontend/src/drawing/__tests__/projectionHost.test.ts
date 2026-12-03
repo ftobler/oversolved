@@ -238,6 +238,41 @@ describe('projection host', () => {
     }
   })
 
+  it('keeps a projection note on a cache hit', async () => {
+    const workspace = new FakeWorkspace()
+    const note = { frame: 0, code: 'hidden-approximated' as const, message: 'view 0: exact hidden-line removal failed' }
+    const firstProject = vi.fn(async (job: ProjectionJob) => ({
+      projections: bytesFor(job),
+      resolutions: [],
+      notes: [note],
+    }))
+    const first = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: firstProject, fingerprint: FINGERPRINT })
+    await first.refresh()
+    expect(first.state().notes.get('v1')?.code).toBe('hidden-approximated')
+
+    const secondProject = projector()
+    const second = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: secondProject, fingerprint: FINGERPRINT })
+    await second.refresh()
+    expect(secondProject).not.toHaveBeenCalled()
+    expect(second.state().notes.get('v1')).toEqual({
+      code: 'hidden-approximated',
+      message: note.message,
+    })
+  })
+
+  it('names a missing referenced file instead of echoing its id', async () => {
+    const workspace = new FakeWorkspace()
+    workspace.setText('kind: part\nfeatures:\n  - id: imp1\n    kind: import_step\n    file_id: file-uuid\n')
+    const engine = new FakeEngine([request('v1')])
+    const project = projector()
+    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT })
+    await host.refresh()
+    expect(project).not.toHaveBeenCalled()
+    const message = host.state().errors.get('v1') ?? ''
+    expect(message).toContain('a referenced file')
+    expect(message).not.toContain('file-uuid')
+  })
+
   it('runs a resolve-only job only when every view is cached', async () => {
     const workspace = new FakeWorkspace()
     const seeded = createProjectionHost({

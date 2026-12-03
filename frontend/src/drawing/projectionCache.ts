@@ -9,6 +9,7 @@
 // the part (R10, "Resolutions persist with the projection").
 
 import type { DrawingResolutionRow } from './engine'
+import type { DrawingNote } from './status'
 
 const DB_NAME = 'oversolved-projections'
 const DB_VERSION = 1
@@ -17,8 +18,10 @@ const SOURCE_STORE = 'sources'
 const META_STORE = 'meta'
 
 /** Bumped when an entry changes meaning. A stale database is cleared on open;
- *  a projection is derivable, so a clear only costs a cold projection. */
-export const PROJECTION_CACHE_SCHEMA = 1
+ *  a projection is derivable, so a clear only costs a cold projection. Version
+ *  2 adds the per-view note (the approximation and seam findings) beside the
+ *  bytes and the resolution table, so a reopen keeps the warning it showed. */
+export const PROJECTION_CACHE_SCHEMA = 2
 
 /** Distinct generations of one source kept. Three states is the bundle cache's
  *  history bound and enough for an undo of a couple of edits to hit. */
@@ -33,6 +36,7 @@ export interface ProjectionCacheEntry {
   generation: string
   bytes: Uint8Array
   resolutions: DrawingResolutionRow[]
+  note?: DrawingNote
 }
 
 interface ProjectionRecord {
@@ -41,6 +45,7 @@ interface ProjectionRecord {
   generation: string
   bytes: Uint8Array
   resolutions: DrawingResolutionRow[]
+  note?: DrawingNote
   last_written: number
 }
 
@@ -143,6 +148,7 @@ export async function projectionCacheGet(cacheKey: string): Promise<ProjectionCa
     generation: record.generation,
     bytes: new Uint8Array(record.bytes),
     resolutions: record.resolutions,
+    ...(record.note ? { note: record.note } : {}),
   }
 }
 
@@ -158,6 +164,7 @@ export async function projectionCachePut(entry: ProjectionCacheEntry): Promise<v
     generation: entry.generation,
     bytes: new Uint8Array(entry.bytes),
     resolutions: entry.resolutions,
+    ...(entry.note ? { note: entry.note } : {}),
     last_written: written,
   } satisfies ProjectionRecord))
   const existing = await prom(sources.get(entry.source) as IDBRequest<SourceIndex | undefined>)
@@ -224,19 +231,6 @@ async function evictBeyondMaxSources(
     sources.delete(row.source)
     evicted++
   }
-}
-
-/** Drop one source's entries (a missing or unreadable source is no cache). */
-export async function projectionCacheForgetSource(source: string): Promise<void> {
-  const db = await openDb()
-  const tx = db.transaction([STORE, SOURCE_STORE], 'readwrite')
-  await walkSource(tx.objectStore(STORE), source, cursor => cursor.delete())
-  tx.objectStore(SOURCE_STORE).delete(source)
-  await new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error)
-  })
 }
 
 /** Test seam: drop the cached connection so the next open sees a fresh

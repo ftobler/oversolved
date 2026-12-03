@@ -257,12 +257,12 @@ function isYamlPath(path: string): boolean {
 }
 
 // The kind a loose bag item claims, or undefined when it is not a document. A
-// stamped kind is the only answer when there is one, unknown kinds included: a
-// `kind: drawing` payload is a file, not a part the shape guess talked itself
-// into. Only a kind-less `.yaml` falls through to `inferDocKind`, the temporary
-// shim over the export that never stamped one. The extension is the shim's
-// second guard: a payload that neither names its kind nor is spelled like a
-// document stays a file.
+// stamped kind is the only answer when there is one: an unknown kind is a file,
+// never a part the shape guess talked itself into, while a drawing is a known
+// document kind like a part or an assembly. Only a kind-less `.yaml` falls
+// through to `inferDocKind`, the temporary shim over the export that never
+// stamped one. The extension is the shim's second guard: a payload that neither
+// names its kind nor is spelled like a document stays a file.
 function documentKind(path: string, text: string): KnownDocKind | undefined {
   const stamped = parseDocKind(text)
   if (stamped !== undefined) {
@@ -527,10 +527,14 @@ function documentEntry(name: string, text: string, docKind: KnownDocKind): Works
   }
 }
 
-// Every uuid a document's content points at, across both reference classes a
-// loose document can carry: an `import_step` file id and a part instance's
-// `doc_id`. The bag-wide remap cannot resolve either against freshly minted
-// entries, so they are reported.
+// A parsed loose document is untyped JSON at this edge; one alias keeps the
+// loose read in one place.
+type DocumentSpec = Record<string, unknown>
+
+// Every uuid a document's content points at, across the reference classes a
+// loose document can carry: an `import_step` file id, a part instance's
+// `doc_id` and a drawing base view's `source.doc_id`. The bag-wide remap cannot
+// resolve any of them against freshly minted entries, so they are reported.
 export function extractReferenceIds(text: string): string[] {
   let raw: unknown
   try {
@@ -539,18 +543,25 @@ export function extractReferenceIds(text: string): string[] {
     return []
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return []
-  const features = (raw as Record<string, unknown>).features
+  const features = (raw as DocumentSpec).features
   if (!Array.isArray(features)) return []
   const ids = new Set<string>()
   for (const value of features) {
     if (!value || typeof value !== 'object') continue
-    const feature = value as Record<string, unknown>
+    const feature = value as DocumentSpec
     if (feature.kind === 'import_step' && typeof feature.file_id === 'string' && feature.file_id) {
       ids.add(feature.file_id)
     }
     if (feature.kind === 'part_instance' && feature.instance && typeof feature.instance === 'object') {
-      const docId = (feature.instance as Record<string, unknown>).doc_id
+      const docId = (feature.instance as DocumentSpec).doc_id
       if (typeof docId === 'string' && docId) ids.add(docId)
+    }
+    if (feature.kind === 'base_view' && feature.base_view && typeof feature.base_view === 'object') {
+      const source = (feature.base_view as DocumentSpec).source
+      if (source && typeof source === 'object') {
+        const docId = (source as DocumentSpec).doc_id
+        if (typeof docId === 'string' && docId) ids.add(docId)
+      }
     }
   }
   return [...ids]

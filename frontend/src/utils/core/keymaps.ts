@@ -122,8 +122,8 @@ export const DRAWING_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'ctrl+y',       command: 'redo',               label: 'Redo (alt)',        description: 'Redo the last undone drawing change' },
   { key: 'delete',       command: 'delete_selected',    label: 'Delete',            description: 'Delete the selected drawing row' },
   { key: 'backspace',    command: 'delete_selected',    label: 'Delete (alt)',      description: 'Delete the selected drawing row' },
-  { key: 'p',            command: 'add_projected_view', label: 'Projected view',    description: 'Add a view projected from the selected view' },
-  { key: 'n',            command: 'add_note',           label: 'Note',              description: 'Add a note to the selected sheet or view' },
+  { key: 'p',            command: 'start_projected_view', label: 'Projected view', description: 'Start placing a view projected from the selected view' },
+  { key: 'n',            command: 'start_note',          label: 'Note',             description: 'Add a note to the selected sheet or view' },
   { key: 'f',            command: 'fit_sheet',          label: 'Fit sheet',         description: 'Fit the sheet in the drawing canvas' },
   { key: 'escape',       command: 'cancel_edit',        label: 'Cancel',            description: 'Close the open fixture editor or cancel a placement' },
 ]

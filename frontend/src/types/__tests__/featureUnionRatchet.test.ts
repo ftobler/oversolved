@@ -110,8 +110,10 @@ const RATCHETS: Ratchet[] = [
     // workspace's document-edge scan each keep one named `Dict` (or
     // `DocumentSpec`) alias instead of one record per parse, and the store's
     // edge scan states a path exactly once.
+    // 377: the loose-import reference scan reuses one `DocumentSpec` alias for
+    // its feature, instance and drawing-source reads.
     token: 'Record<string, unknown>',
-    baseline: 379,
+    baseline: 377,
   },
 ]
 
