@@ -192,3 +192,40 @@ pub fn json_roundtrip(json: &str) -> Result<String, JsValue> {
 pub fn doc_hash_json(json: &str) -> Result<String, JsValue> {
     crate::hash_json(json).map_err(|error| JsValue::from_str(&error))
 }
+
+/// Deserialise a part document and return its stable JSON. The parity gate
+/// compares this with `stableJson` over the same document in TypeScript.
+#[wasm_bindgen]
+pub fn part_round_trip(json: &str) -> Result<String, JsValue> {
+    crate::part::round_trip(json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// The canonical content hash of a part document.
+#[wasm_bindgen]
+pub fn part_doc_hash(json: &str) -> Result<String, JsValue> {
+    crate::part::doc_hash(json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// The authored hash of a part document, the Rust twin of `authoredHashOf`.
+#[wasm_bindgen]
+pub fn part_authored_hash(json: &str) -> Result<String, JsValue> {
+    crate::part::authored_hash(json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// Deserialise an assembly document and return its stable JSON.
+#[wasm_bindgen]
+pub fn assembly_round_trip(json: &str) -> Result<String, JsValue> {
+    crate::part::assembly_round_trip(json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// The canonical content hash of an assembly document.
+#[wasm_bindgen]
+pub fn assembly_doc_hash(json: &str) -> Result<String, JsValue> {
+    crate::part::assembly_doc_hash(json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// The authored hash of an assembly document.
+#[wasm_bindgen]
+pub fn assembly_authored_hash(json: &str) -> Result<String, JsValue> {
+    crate::part::assembly_authored_hash(json).map_err(|error| JsValue::from_str(&error))
+}

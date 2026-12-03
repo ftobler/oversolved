@@ -18,12 +18,13 @@ import { setSolveLocalsForTest } from '@/kernel/solveLocally'
 import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadPkgNodeExport, PKG_MATE } from '@/wasm-kernel/loadPkgNode'
-import type { PartDoc } from '@/types/cad'
+import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { docHashOf } from '@/drive/docHash'
 import { emptyDriveAssemblyDoc, setMateSolver, type AssemblyScriptStep } from '../headlessAssembly'
 import { measureAssemblyHeadless, runAssemblyHeadless } from '../headlessOps'
 import { buildAssemblyWorkspaceZip } from '../assemblyWorkspaceZip'
 import { readZipTree } from '@/workspace/zipCarrier'
+import { checkAssemblyDocParity, partParityOps } from '@/wasm-kernel/partParity'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -114,6 +115,8 @@ describeReal('the door example frame', () => {
     expect(result.mates).toEqual([])
     expect(result.solve.verdict).toBe('fully_constrained')
     expect(result.solve.dof).toBe(0)
+    // The door example's output is a document the assembly mirror must read.
+    checkAssemblyDocParity(partParityOps(), 'door example frame', result.doc as AssemblyDoc)
 
     const byHandle = new Map(result.instances.map(instance => [instance.handle, instance]))
     expect(byHandle.get('con_bl')!.position).toEqual([0, 0, 0])

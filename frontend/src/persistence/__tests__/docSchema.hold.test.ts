@@ -52,6 +52,8 @@ describe('held constraints at the document boundary', () => {
       (branch.properties.kind as { const?: string } | undefined)?.const === 'sketch')
     expect(sketch).toBeDefined()
     const constraints = (sketch!.properties.constraints as { items: { properties: Record<string, unknown> } }).items
-    expect(constraints.properties.hold).toEqual({ enum: [true] })
+    expect(constraints.properties.hold).toMatchObject({ const: true })
+    expect((constraints.properties.hold as { description?: string }).description)
+      .toContain('rules out another')
   })
 })

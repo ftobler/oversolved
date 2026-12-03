@@ -35,7 +35,7 @@ const WASM_CRATES = new Set(['sketch-solver', 'mate-solver', 'doc-wasm'])
 // with someone else's terms.
 const OWN_CRATES = new Set([
   'solver-core', 'geom-core', 'sheet-core', 'export-2d', 'sketch-solver', 'mate-solver',
-  'doc-core', 'drawing-core', 'doc-wasm',
+  'doc-core', 'drawing-core', 'part-core', 'doc-wasm',
 ])
 
 const LICENSE_FILE = /^(LICENSE|LICENCE|COPYING|NOTICE)([-.].*)?$/i

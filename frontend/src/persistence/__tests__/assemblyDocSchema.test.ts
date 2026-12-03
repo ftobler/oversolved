@@ -60,12 +60,11 @@ function valid(schema: JsonSchema, value: unknown): boolean {
   return true
 }
 
-const FEATURE_BRANCHES = (ASSEMBLY_DOC_SCHEMA.properties as Record<string, JsonSchema>)
-  .features as JsonSchema
-const FEATURE_BRANCH_LIST = (FEATURE_BRANCHES.items as JsonSchema).oneOf as JsonSchema[]
+const FEATURE_LIST = (ASSEMBLY_DOC_SCHEMA.properties as Record<string, JsonSchema>).features as JsonSchema
+const FEATURE_BRANCHES = (FEATURE_LIST.items as JsonSchema).oneOf as JsonSchema[]
 
 function featureBranch(kind: string): JsonSchema {
-  const branch = FEATURE_BRANCH_LIST.find(candidate =>
+  const branch = FEATURE_BRANCHES.find(candidate =>
     ((candidate.properties as Record<string, JsonSchema>).kind as JsonSchema).const === kind)
   if (!branch) throw new Error(`no schema branch for ${kind}`)
   return branch
@@ -104,12 +103,27 @@ const VALID_DOCS: AssemblyDoc[] = [
 
 describe('assembly document schema', () => {
   it('publishes the loader kind and mate kind vocabularies', () => {
-    const kinds = FEATURE_BRANCH_LIST.map(branch =>
+    const kinds = FEATURE_BRANCHES.map(branch =>
       ((branch.properties as Record<string, JsonSchema>).kind as JsonSchema).const)
     expect(kinds).toEqual([...ASSEMBLY_FEATURE_KINDS])
     const mateKind = ((featureBranch('mate').properties as Record<string, JsonSchema>)
       .mate as JsonSchema).properties as Record<string, JsonSchema>
-    expect(mateKind.kind.enum).toEqual([...MATE_KINDS])
+    expect((mateKind.kind.enum as string[])).toEqual([...MATE_KINDS])
+  })
+
+  it('carries the mate number and offset contract', () => {
+    const mate = ((featureBranch('mate').properties as Record<string, JsonSchema>)
+      .mate as JsonSchema).properties as Record<string, JsonSchema>
+    const text = (field: string): string =>
+      ((mate[field] as { description?: string }).description ?? '').replace(/\s+/g, ' ')
+    for (const field of ['angle', 'radius', 'limit_min', 'limit_max']) {
+      expect(text(field), field).toContain('Mate expressions are refused')
+    }
+    expect(text('limit_min')).toContain('One-sided joint bound')
+    expect(text('limit_max')).toContain('Both bounds are inclusive')
+    const offset = text('offset')
+    expect(offset).toContain("B's anchor sits at A's anchor plus the offset")
+    expect(offset).toContain('surface clearance')
   })
 
   it('is served at its own URI and serialises to JSON', () => {

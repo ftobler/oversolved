@@ -59,6 +59,14 @@ export interface DocWasm {
   json_roundtrip?: (json: string) => string
   // Bench-only Rust counterpart of `structuredClone(doc)`; same optionality.
   JsonSnapshot?: JsonSnapshotClass
+  // Part-schema parity helpers: typed round trip and the two hashes. Absent in
+  // a package that predates the part mirror.
+  part_round_trip?: (json: string) => string
+  part_doc_hash?: (json: string) => string
+  part_authored_hash?: (json: string) => string
+  assembly_round_trip?: (json: string) => string
+  assembly_doc_hash?: (json: string) => string
+  assembly_authored_hash?: (json: string) => string
 }
 
 interface DocModule {
@@ -68,6 +76,12 @@ interface DocModule {
   DrawingEngine: DrawingEngineClass
   json_roundtrip?: (json: string) => string
   JsonSnapshot?: JsonSnapshotClass
+  part_round_trip?: (json: string) => string
+  part_doc_hash?: (json: string) => string
+  part_authored_hash?: (json: string) => string
+  assembly_round_trip?: (json: string) => string
+  assembly_doc_hash?: (json: string) => string
+  assembly_authored_hash?: (json: string) => string
 }
 
 let pending: Promise<DocWasm | null> | null = null
@@ -89,6 +103,12 @@ export function loadDocWasm(base = DEFAULT_WASM_BASE): Promise<DocWasm | null> {
       DrawingEngine: module.DrawingEngine,
       ...(roundtrip !== undefined && { json_roundtrip: (json: string) => roundtrip(json) }),
       ...(module.JsonSnapshot !== undefined && { JsonSnapshot: module.JsonSnapshot }),
+      ...(module.part_round_trip !== undefined && { part_round_trip: (json: string) => module.part_round_trip!(json) }),
+      ...(module.part_doc_hash !== undefined && { part_doc_hash: (json: string) => module.part_doc_hash!(json) }),
+      ...(module.part_authored_hash !== undefined && { part_authored_hash: (json: string) => module.part_authored_hash!(json) }),
+      ...(module.assembly_round_trip !== undefined && { assembly_round_trip: (json: string) => module.assembly_round_trip!(json) }),
+      ...(module.assembly_doc_hash !== undefined && { assembly_doc_hash: (json: string) => module.assembly_doc_hash!(json) }),
+      ...(module.assembly_authored_hash !== undefined && { assembly_authored_hash: (json: string) => module.assembly_authored_hash!(json) }),
     }
   })
   return pending

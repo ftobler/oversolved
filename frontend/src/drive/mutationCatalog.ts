@@ -1272,7 +1272,7 @@ const planeDefinitionValue = () =>
   ({
     type: 'scalar',
     required: true,
-    note: 'The new value for the named plane definition field; its type follows PLANE_DEF in persistence/partDocSchema.ts.'
+    note: 'The new value for the named plane definition field; its type follows planeDefinitionSchema() (the generated PlaneDef) in persistence/partDocSchema.ts.'
       + enumFieldsNote('plane')
       + ' An empty value is refused. A null value is refused too (the wire requires a scalar); '
       + 'this mutation cannot delete a plane definition field. origin_rotation\'s vector fields take only '

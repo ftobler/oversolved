@@ -8,6 +8,12 @@ const h = vi.hoisted(() => ({
   version: () => 'doc-version',
   hash: (json: string) => `hash:${json}`,
   roundtrip: (json: string) => `roundtrip:${json}`,
+  partRoundtrip: (json: string) => `part:${json}`,
+  partHash: (json: string) => `part-hash:${json}`,
+  partAuthored: (json: string) => `part-authored:${json}`,
+  assemblyRoundtrip: (json: string) => `assembly:${json}`,
+  assemblyHash: (json: string) => `assembly-hash:${json}`,
+  assemblyAuthored: (json: string) => `assembly-authored:${json}`,
   DrawingEngine: class DrawingEngine {},
   JsonSnapshot: class JsonSnapshot {},
 }))
@@ -17,6 +23,12 @@ vi.mock('/wasm-live/doc_wasm.js', () => ({
   doc_wasm_version: h.version,
   doc_hash_json: h.hash,
   json_roundtrip: h.roundtrip,
+  part_round_trip: h.partRoundtrip,
+  part_doc_hash: h.partHash,
+  part_authored_hash: h.partAuthored,
+  assembly_round_trip: h.assemblyRoundtrip,
+  assembly_doc_hash: h.assemblyHash,
+  assembly_authored_hash: h.assemblyAuthored,
   DrawingEngine: h.DrawingEngine,
   JsonSnapshot: h.JsonSnapshot,
 }))
@@ -42,6 +54,8 @@ describe('the document package browser loader', () => {
     expect(api!.doc_hash_json('{"a":1}')).toBe('hash:{"a":1}')
     expect(api!.DrawingEngine).toBe(h.DrawingEngine)
     expect(api!.json_roundtrip?.('{"a":1}')).toBe('roundtrip:{"a":1}')
+    expect(api!.part_round_trip?.('{"a":1}')).toBe('part:{"a":1}')
+    expect(api!.assembly_round_trip?.('{"a":1}')).toBe('assembly:{"a":1}')
     expect(api!.JsonSnapshot).toBe(h.JsonSnapshot)
     expect(h.init).toHaveBeenCalledTimes(1)
     expect(h.init).toHaveBeenCalledWith({ module_or_path: '/wasm-live/doc_wasm_bg.wasm' })

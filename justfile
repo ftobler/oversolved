@@ -339,14 +339,15 @@ wasm:
         (cd frontend && node scripts/copyWasm.mjs); \
     } 2>&1 | tee tmp/wasm.log
 
-# Both document kinds regenerate here: the test kind keeps its fixtures current
-# and the drawing kind writes the TypeScript view, the document JSON Schema and
-# the mutation catalog under frontend/src/. Their drift tests run in cargo test.
+# Every document kind regenerates here: the test kind keeps its fixtures current,
+# and the drawing and part kinds write the TypeScript view and the document JSON
+# Schema (plus the drawing mutation catalog) under frontend/src/. Their drift
+# tests run in cargo test.
 
 # Regenerate the generated document types and JSON Schema.
 doc-types:
     mkdir -p tmp
-    . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core -p drawing-core --lib generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
+    . {{machine_budget}} CARGO_BUILD_JOBS && UPDATE_GENERATED=1 cargo test -p doc-core -p drawing-core -p part-core --lib generated_types_are_current -- --nocapture 2>&1 | tee tmp/doc_types.log
 
 # Each fixture is a part in four named views, written as a .dvp buffer and a
 # .json twin; the checked-in pair is what drawing-core's decoder tests read.

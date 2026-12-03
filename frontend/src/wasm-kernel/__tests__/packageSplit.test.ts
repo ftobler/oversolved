@@ -24,6 +24,8 @@ describeReal('wasm package split', () => {
     expect(typeof loadPkgNodeExport('doc_hash_json', PKG_DOC)).toBe('function')
     expect(typeof loadPkgNodeExport('doc_wasm_version', PKG_DOC)).toBe('function')
     expect(typeof loadPkgNodeExport('DrawingEngine', PKG_DOC)).toBe('function')
+    expect(typeof loadPkgNodeExport('part_round_trip', PKG_DOC)).toBe('function')
+    expect(typeof loadPkgNodeExport('assembly_round_trip', PKG_DOC)).toBe('function')
   })
 
   it('keeps the mate solver out of the sketch package', () => {
@@ -41,6 +43,8 @@ describeReal('wasm package split', () => {
   it('keeps the document hash out of both solver packages', () => {
     expect(loadPkgNodeExport('doc_hash_json', PKG_SKETCH)).toBeNull()
     expect(loadPkgNodeExport('doc_hash_json', PKG_MATE)).toBeNull()
+    expect(loadPkgNodeExport('part_round_trip', PKG_SKETCH)).toBeNull()
+    expect(loadPkgNodeExport('assembly_round_trip', PKG_MATE)).toBeNull()
     expect(loadPkgNodeExport('doc_wasm_version', PKG_SKETCH)).toBeNull()
   })
 

@@ -48,6 +48,6 @@ describe('docSchema sweep.multisection', () => {
     const sweep = FEATURE_SCHEMA_BY_KIND.sweep as {
       properties: { sweep: { properties: Record<string, unknown> } }
     }
-    expect(sweep.properties.sweep.properties.multisection).toEqual({ type: 'boolean' })
+    expect(sweep.properties.sweep.properties.multisection).toMatchObject({ type: 'boolean' })
   })
 })

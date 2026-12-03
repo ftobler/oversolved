@@ -157,6 +157,17 @@ describe('part-document schema', () => {
     ])
   })
 
+  it('keeps a field sentence beside the referenced expression rule', () => {
+    const extrude = featureParamsSchema('extrude')!
+    const distance = (extrude.properties as Record<string, { description?: string }>).distance.description ?? ''
+    expect(distance).toContain('`label`')
+    expect(distance).toContain('blind')
+    const hole = featureParamsSchema('hole')!
+    const threadDepth = (hole.properties as Record<string, { description?: string }>).thread_depth.description ?? ''
+    expect(threadDepth).toContain('`label`')
+    expect(threadDepth).toContain('tapped')
+  })
+
   it('rejects a flat param, naming the field', () => {
     const doc = {
       kind: 'part',

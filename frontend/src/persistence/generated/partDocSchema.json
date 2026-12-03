@@ -1,0 +1,2736 @@
+{
+  "$defs": {
+    "Array_of_Ref": {
+      "items": {
+        "$ref": "#/$defs/Ref"
+      },
+      "type": "array"
+    },
+    "BooleanFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "boolean": {
+          "$ref": "#/$defs/BooleanFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BooleanFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "boolean"
+      ],
+      "type": "object"
+    },
+    "BooleanFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "clearance": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Signed millimetres, subtract only: the tool grows or shrinks before the\ncut."
+        },
+        "keep_tools": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/BooleanOperation"
+        },
+        "target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "tools": {
+          "$ref": "#/$defs/Array_of_Ref"
+        }
+      },
+      "required": [
+        "operation",
+        "target",
+        "tools"
+      ],
+      "type": "object"
+    },
+    "BooleanFeatureKind": {
+      "const": "boolean",
+      "type": "string"
+    },
+    "BooleanOperation": {
+      "enum": [
+        "union",
+        "subtract",
+        "intersect"
+      ],
+      "type": "string"
+    },
+    "ChamferFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "chamfer": {
+          "$ref": "#/$defs/ChamferFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ChamferFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "chamfer"
+      ],
+      "type": "object"
+    },
+    "ChamferFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "distance": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "distance2": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Two-distance only: the leg on the face opposite the reference face."
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/ChamferKind"
+        },
+        "reverse": {
+          "description": "Angle-distance and two-distance: measure on the edge's other face.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edges",
+        "distance"
+      ],
+      "type": "object"
+    },
+    "ChamferFeatureKind": {
+      "const": "chamfer",
+      "type": "string"
+    },
+    "ChamferKind": {
+      "enum": [
+        "distance",
+        "angle_distance",
+        "two_distance"
+      ],
+      "type": "string"
+    },
+    "CircularPatternDef": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees: the sweep with equal spacing, the increment without it."
+        },
+        "axis": {
+          "$ref": "#/$defs/Ref"
+        },
+        "axis_direction": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "axis_origin": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "centered": {
+          "type": "boolean"
+        },
+        "count": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "equal_spacing": {
+          "type": "boolean"
+        },
+        "invert_axis": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/PatternOperation"
+        },
+        "skip": {
+          "description": "Whole instance numbers only; a circular pattern has no grid.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "source_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_feature": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_features": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "$ref": "#/$defs/PatternSubject"
+        },
+        "target_body": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "type": "object"
+    },
+    "CircularPatternFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "circular_pattern": {
+          "$ref": "#/$defs/CircularPatternDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CircularPatternFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "circular_pattern"
+      ],
+      "type": "object"
+    },
+    "CircularPatternFeatureKind": {
+      "const": "circular_pattern",
+      "type": "string"
+    },
+    "ConstraintOperand": {},
+    "CurveOrientation": {
+      "enum": [
+        "tangent",
+        "normal_to",
+        "fixed"
+      ],
+      "type": "string"
+    },
+    "CurvePatternDef": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "distance": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "normal_ref": {
+          "$ref": "#/$defs/Ref",
+          "description": "Read in `normal_to` only: a plane, planar face or straight edge."
+        },
+        "operation": {
+          "$ref": "#/$defs/PatternOperation"
+        },
+        "orientation": {
+          "$ref": "#/$defs/CurveOrientation"
+        },
+        "path": {
+          "$ref": "#/$defs/RefOrList",
+          "description": "The path grammar: a chain of sketch curves, or a bare helix."
+        },
+        "reverse": {
+          "type": "boolean"
+        },
+        "skip": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "source_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_feature": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_features": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "spacing": {
+          "$ref": "#/$defs/CurveSpacing"
+        },
+        "subject": {
+          "$ref": "#/$defs/PatternSubject"
+        },
+        "target_body": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "type": "object"
+    },
+    "CurvePatternFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "curve_pattern": {
+          "$ref": "#/$defs/CurvePatternDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CurvePatternFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "curve_pattern"
+      ],
+      "type": "object"
+    },
+    "CurvePatternFeatureKind": {
+      "const": "curve_pattern",
+      "type": "string"
+    },
+    "CurveSpacing": {
+      "enum": [
+        "equal",
+        "distance"
+      ],
+      "type": "string"
+    },
+    "DeleteFaceFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "delete_face": {
+          "$ref": "#/$defs/DeleteFaceFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeleteFaceFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "delete_face"
+      ],
+      "type": "object"
+    },
+    "DeleteFaceFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "faces": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "faces"
+      ],
+      "type": "object"
+    },
+    "DeleteFaceFeatureKind": {
+      "const": "delete_face",
+      "type": "string"
+    },
+    "DeletePartFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "delete_body": {
+          "$ref": "#/$defs/DeletePartFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeletePartFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "delete_body"
+      ],
+      "type": "object"
+    },
+    "DeletePartFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "bodies": {
+          "description": "One reference per body to remove.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bodies"
+      ],
+      "type": "object"
+    },
+    "DeletePartFeatureKind": {
+      "const": "delete_body",
+      "type": "string"
+    },
+    "ExtrudeDirection": {
+      "enum": [
+        "normal",
+        "reverse",
+        "symmetric"
+      ],
+      "type": "string"
+    },
+    "ExtrudeFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "extrude": {
+          "$ref": "#/$defs/ExtrudeFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ExtrudeFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "extrude"
+      ],
+      "type": "object"
+    },
+    "ExtrudeFeatureDef": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "required": [
+              "distance"
+            ]
+          },
+          "if": {
+            "properties": {
+              "termination": {
+                "const": "through_all"
+              }
+            },
+            "required": [
+              "termination"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "depth": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "deprecated": true,
+          "description": "A pre-rename document's spelling of `distance`; the loader settles it."
+        },
+        "direction": {
+          "$ref": "#/$defs/ExtrudeDirection"
+        },
+        "distance": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Required for a blind sweep and the up-to fallback; a through-all cut\nstores no distance."
+        },
+        "merge_target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "operation": {
+          "$ref": "#/$defs/ExtrudeOperation"
+        },
+        "sketch": {
+          "$ref": "#/$defs/RefOrList"
+        },
+        "taper": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees of draft along the sweep."
+        },
+        "termination": {
+          "$ref": "#/$defs/ExtrudeTermination"
+        },
+        "twist": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees of rotation of the profile about the sweep axis."
+        },
+        "up_to": {
+          "$ref": "#/$defs/Ref"
+        },
+        "up_to_offset": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Material-signed stop offset for up_to and up_to_next."
+        },
+        "up_to_start": {
+          "$ref": "#/$defs/UpToStart"
+        }
+      },
+      "required": [
+        "sketch"
+      ],
+      "type": "object"
+    },
+    "ExtrudeFeatureKind": {
+      "const": "extrude",
+      "type": "string"
+    },
+    "ExtrudeOperation": {
+      "enum": [
+        "add",
+        "cut",
+        "new"
+      ],
+      "type": "string"
+    },
+    "ExtrudeTermination": {
+      "enum": [
+        "blind",
+        "up_to",
+        "up_to_next",
+        "through_all"
+      ],
+      "type": "string"
+    },
+    "FilletFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "fillet": {
+          "$ref": "#/$defs/FilletFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FilletFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "fillet"
+      ],
+      "type": "object"
+    },
+    "FilletFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "required": [
+        "edges",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "FilletFeatureKind": {
+      "const": "fillet",
+      "type": "string"
+    },
+    "Handles": {
+      "description": "Which end handles an initial params carry for a fit spline.",
+      "enum": [
+        "start",
+        "end",
+        "both"
+      ],
+      "type": "string"
+    },
+    "HelixDirection": {
+      "enum": [
+        "normal",
+        "reverse"
+      ],
+      "type": "string"
+    },
+    "HelixFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_hidden": {
+          "description": "Showing a consumed helix spends the one-shot hide.",
+          "type": "boolean"
+        },
+        "helix": {
+          "$ref": "#/$defs/HelixFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/HelixFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "helix"
+      ],
+      "type": "object"
+    },
+    "HelixFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/HelixDirection"
+        },
+        "hand": {
+          "$ref": "#/$defs/HelixHand"
+        },
+        "height": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "height_from_reference": {
+          "type": "boolean"
+        },
+        "helix_angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "mode": {
+          "$ref": "#/$defs/HelixMode"
+        },
+        "offset": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "pitch": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "radius_mode": {
+          "$ref": "#/$defs/HelixRadiusMode"
+        },
+        "reference": {
+          "$ref": "#/$defs/Ref",
+          "description": "A cylinder face, circular edge, straight edge or sketch curve."
+        },
+        "start_angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "turns": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "type": "object"
+    },
+    "HelixFeatureKind": {
+      "const": "helix",
+      "type": "string"
+    },
+    "HelixHand": {
+      "enum": [
+        "right",
+        "left"
+      ],
+      "type": "string"
+    },
+    "HelixMode": {
+      "enum": [
+        "pitch_turns",
+        "pitch_height",
+        "turns_height",
+        "angle_turns",
+        "angle_height"
+      ],
+      "type": "string"
+    },
+    "HelixRadiusMode": {
+      "enum": [
+        "derived",
+        "entered"
+      ],
+      "type": "string"
+    },
+    "HoleDepthMode": {
+      "enum": [
+        "blind",
+        "through_all"
+      ],
+      "type": "string"
+    },
+    "HoleDirection": {
+      "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse.",
+      "enum": [
+        "normal",
+        "reverse"
+      ],
+      "type": "string"
+    },
+    "HoleFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "hole": {
+          "$ref": "#/$defs/HoleFeatureDef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/HoleFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "hole"
+      ],
+      "type": "object"
+    },
+    "HoleFeatureDef": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "depth_mode": {
+                "const": "blind"
+              }
+            },
+            "required": [
+              "depth_mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "depth"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "cb_depth": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The counterbore step's depth from the mouth."
+        },
+        "cb_diameter": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The counterbore or countersink's wide diameter at the mouth."
+        },
+        "cs_angle": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The countersink's included angle in degrees; absent means 90."
+        },
+        "depth": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Required for a blind hole; a through-all hole stores no depth."
+        },
+        "depth_mode": {
+          "$ref": "#/$defs/HoleDepthMode"
+        },
+        "diameter": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "direction": {
+          "$ref": "#/$defs/HoleDirection",
+          "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse."
+        },
+        "sketch": {
+          "$ref": "#/$defs/Ref"
+        },
+        "style": {
+          "$ref": "#/$defs/HoleStyle"
+        },
+        "target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "thread": {
+          "$ref": "#/$defs/ThreadSpec",
+          "description": "A cosmetic thread: metadata plus the tapped bores the solve reports."
+        },
+        "thread_depth": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "How deep the thread is tapped, in document length units."
+        },
+        "tip": {
+          "$ref": "#/$defs/HoleTip",
+          "description": "A blind hole's bottom; absent means flat."
+        },
+        "tip_angle": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The drill point's included angle in degrees."
+        }
+      },
+      "required": [
+        "sketch",
+        "diameter",
+        "depth_mode"
+      ],
+      "type": "object"
+    },
+    "HoleFeatureKind": {
+      "const": "hole",
+      "type": "string"
+    },
+    "HoleStyle": {
+      "description": "How a hole's mouth is widened.",
+      "enum": [
+        "simple",
+        "counterbore",
+        "countersink"
+      ],
+      "type": "string"
+    },
+    "HoleTip": {
+      "description": "A blind hole's bottom: a flat floor or the cone a twist drill leaves.",
+      "enum": [
+        "flat",
+        "drill_point"
+      ],
+      "type": "string"
+    },
+    "ImportStepFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "description": "The file registry entry holding this import's STEP bytes.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ImportStepFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "scale": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "A uniform scale, evaluated as a math expression."
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "file_id"
+      ],
+      "type": "object"
+    },
+    "ImportStepFeatureKind": {
+      "const": "import_step",
+      "type": "string"
+    },
+    "InstanceOrientation": {
+      "enum": [
+        "normal",
+        "fixed"
+      ],
+      "type": "string"
+    },
+    "InstancePatternDef": {
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "$ref": "#/$defs/PatternOperation"
+        },
+        "orientation": {
+          "$ref": "#/$defs/InstanceOrientation"
+        },
+        "reference": {
+          "$ref": "#/$defs/Ref",
+          "description": "The point the copies are measured from."
+        },
+        "reverse_normal": {
+          "type": "boolean"
+        },
+        "skip": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "source_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_feature": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_features": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "$ref": "#/$defs/PatternSubject"
+        },
+        "target_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "InstancePatternFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instance_pattern": {
+          "$ref": "#/$defs/InstancePatternDef"
+        },
+        "kind": {
+          "$ref": "#/$defs/InstancePatternFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "instance_pattern"
+      ],
+      "type": "object"
+    },
+    "InstancePatternFeatureKind": {
+      "const": "instance_pattern",
+      "type": "string"
+    },
+    "LengthUnit": {
+      "description": "The unit a part document's numbers are written in.",
+      "enum": [
+        "mm",
+        "inch"
+      ],
+      "type": "string"
+    },
+    "LinearDirectionMode": {
+      "description": "How one linear direction gets its step.",
+      "enum": [
+        "direction_distance",
+        "directive_length",
+        "manual"
+      ],
+      "type": "string"
+    },
+    "LinearPatternDef": {
+      "additionalProperties": false,
+      "properties": {
+        "centered": {
+          "type": "boolean"
+        },
+        "centered_2": {
+          "type": "boolean"
+        },
+        "count": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "count_2": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "direction": {
+          "items": {
+            "$ref": "#/$defs/NumberOrExpr"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "direction_2": {
+          "items": {
+            "$ref": "#/$defs/NumberOrExpr"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "direction_2_mode": {
+          "$ref": "#/$defs/LinearDirectionMode"
+        },
+        "direction_2_query": {
+          "$ref": "#/$defs/Ref"
+        },
+        "direction_mode": {
+          "$ref": "#/$defs/LinearDirectionMode",
+          "description": "Direction 1: how the step is chosen."
+        },
+        "direction_query": {
+          "$ref": "#/$defs/Ref"
+        },
+        "invert": {
+          "type": "boolean"
+        },
+        "invert_2": {
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/PatternOperation"
+        },
+        "pitch": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Direction 1: the spacing along `direction`, in document units."
+        },
+        "pitch_2": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "second_direction": {
+          "description": "Direction 2, the retired rectangular mode.",
+          "type": "boolean"
+        },
+        "skip": {
+          "description": "Instances to leave out, as signed indices or `[column, row]` cells.",
+          "items": {
+            "$ref": "#/$defs/SkipEntry"
+          },
+          "type": "array"
+        },
+        "source_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_feature": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_features": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "$ref": "#/$defs/PatternSubject"
+        },
+        "target_body": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "type": "object"
+    },
+    "LinearPatternFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LinearPatternFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "linear_pattern": {
+          "$ref": "#/$defs/LinearPatternDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "linear_pattern"
+      ],
+      "type": "object"
+    },
+    "LinearPatternFeatureKind": {
+      "const": "linear_pattern",
+      "type": "string"
+    },
+    "MirrorFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MirrorFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "mirror": {
+          "$ref": "#/$defs/MirrorFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "mirror"
+      ],
+      "type": "object"
+    },
+    "MirrorFeatureDef": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "required": [
+              "body"
+            ]
+          },
+          "if": {
+            "properties": {
+              "subject": {
+                "const": "feature"
+              }
+            },
+            "required": [
+              "subject"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "keep_original": {
+          "description": "Part subject only: the original always stays.",
+          "type": "boolean"
+        },
+        "merge": {
+          "type": "boolean"
+        },
+        "plane": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source_features": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "subject": {
+          "$ref": "#/$defs/MirrorSubject",
+          "description": "What is mirrored; absent means body."
+        },
+        "target_body": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "plane"
+      ],
+      "type": "object"
+    },
+    "MirrorFeatureKind": {
+      "const": "mirror",
+      "type": "string"
+    },
+    "MirrorSubject": {
+      "enum": [
+        "body",
+        "feature"
+      ],
+      "type": "string"
+    },
+    "MoveFaceFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MoveFaceFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "move_face": {
+          "$ref": "#/$defs/MoveFaceFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "move_face"
+      ],
+      "type": "object"
+    },
+    "MoveFaceFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Signed along each face's outward normal; positive adds material."
+        },
+        "faces": {
+          "description": "Faces to move, each along its own outward normal.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "faces",
+        "distance"
+      ],
+      "type": "object"
+    },
+    "MoveFaceFeatureKind": {
+      "const": "move_face",
+      "type": "string"
+    },
+    "NumberOrExpr": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id."
+    },
+    "OriginFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/OriginFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "description": "Absent or false means active.",
+          "type": "boolean"
+        },
+        "visible": {
+          "description": "Absent means visible.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "OriginFeatureKind": {
+      "const": "origin",
+      "type": "string"
+    },
+    "PartConstraint": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "projection"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "source"
+            ]
+          }
+        }
+      ],
+      "description": "One authored constraint. The operand fields are query strings, so they keep\nthe `$` spelling a sketch uses internally.",
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "arc": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "axis": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "b": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "circle": {
+          "$ref": "#/$defs/ConstraintOperand",
+          "description": "The n-gon's construction circumcircle."
+        },
+        "construction": {
+          "description": "A face projection whose whole wire is construction geometry.",
+          "type": "boolean"
+        },
+        "driven": {
+          "$ref": "#/$defs/TrueLiteral",
+          "description": "A reference dimension: it measures solved geometry without driving it."
+        },
+        "excluded": {
+          "description": "Construction tokens the user removed from a projected face wire.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hold": {
+          "$ref": "#/$defs/TrueLiteral",
+          "description": "A redundant but deliberate geometric driver that rules out another\nbranch of the same constraint set."
+        },
+        "host": {
+          "description": "The id of another constraint in the same sketch, not an entity ref.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "members": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "A face projection's derived membership: construction token to member id.",
+          "type": "object"
+        },
+        "point": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "point_a": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "point_b": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "pos": {
+          "description": "Label position, a 2D offset in sketch space.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "refs": {
+          "description": "N-ary refs used by sugar constructions such as `ngon`.",
+          "items": {
+            "$ref": "#/$defs/ConstraintOperand"
+          },
+          "type": "array"
+        },
+        "sign": {
+          "description": "+1 or -1: which side a signed directional dimension measures.",
+          "type": "number"
+        },
+        "source": {
+          "description": "A projection constraint's source pick.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/ConstraintOperand"
+        },
+        "value": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "PartEntityDef": {
+      "additionalProperties": false,
+      "description": "One sketch entity's identity and the flags every kind shares. The geometry\nitself lives in the feature's `initial` table.",
+      "properties": {
+        "construction": {
+          "type": "boolean"
+        },
+        "handles": {
+          "$ref": "#/$defs/Handles",
+          "description": "`fit_spline` only: which end handles the initial params carry."
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "PartFeature": {
+      "description": "A closed feature log entry. The variant is chosen by the struct's own\nsingle-variant `kind`; every other variant refuses it by `deny_unknown_fields`.\nDeserialisation dispatches on `kind` by hand so an unknown field names the\nfeature kind instead of collapsing into serde's untagged \"no variant\" error.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OriginFeature"
+        },
+        {
+          "$ref": "#/$defs/SketchFeature"
+        },
+        {
+          "$ref": "#/$defs/PlaneFeature"
+        },
+        {
+          "$ref": "#/$defs/ExtrudeFeature"
+        },
+        {
+          "$ref": "#/$defs/RevolveFeature"
+        },
+        {
+          "$ref": "#/$defs/SweepFeature"
+        },
+        {
+          "$ref": "#/$defs/WrapFeature"
+        },
+        {
+          "$ref": "#/$defs/FilletFeature"
+        },
+        {
+          "$ref": "#/$defs/ChamferFeature"
+        },
+        {
+          "$ref": "#/$defs/ShellFeature"
+        },
+        {
+          "$ref": "#/$defs/MoveFaceFeature"
+        },
+        {
+          "$ref": "#/$defs/DeleteFaceFeature"
+        },
+        {
+          "$ref": "#/$defs/BooleanFeature"
+        },
+        {
+          "$ref": "#/$defs/LinearPatternFeature"
+        },
+        {
+          "$ref": "#/$defs/CircularPatternFeature"
+        },
+        {
+          "$ref": "#/$defs/CurvePatternFeature"
+        },
+        {
+          "$ref": "#/$defs/InstancePatternFeature"
+        },
+        {
+          "$ref": "#/$defs/DeletePartFeature"
+        },
+        {
+          "$ref": "#/$defs/HoleFeature"
+        },
+        {
+          "$ref": "#/$defs/TransformFeature"
+        },
+        {
+          "$ref": "#/$defs/MirrorFeature"
+        },
+        {
+          "$ref": "#/$defs/SplitFeature"
+        },
+        {
+          "$ref": "#/$defs/VariableFeature"
+        },
+        {
+          "$ref": "#/$defs/HelixFeature"
+        },
+        {
+          "$ref": "#/$defs/ImportStepFeature"
+        },
+        {
+          "$ref": "#/$defs/SheetMetalStartFeature"
+        },
+        {
+          "$ref": "#/$defs/SheetEdgeFlangeFeature"
+        },
+        {
+          "$ref": "#/$defs/SheetMetalEndFeature"
+        }
+      ]
+    },
+    "PartStyleEntry": {
+      "additionalProperties": false,
+      "description": "One body's appearance. Every field is optional because the entry is built up\nby separate style commands.",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "metalness": {
+          "description": "0 to 1, 0 non-metallic and 1 fully metallic.",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "roughness": {
+          "description": "0 to 1, 0 smooth and 1 rough.",
+          "type": "number"
+        },
+        "transmission": {
+          "description": "0 to 1, 0 opaque and 1 fully transmissive.",
+          "type": "number"
+        },
+        "transparency": {
+          "description": "0 to 1, 0 opaque and 1 fully transparent.",
+          "type": "number"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PatternOperation": {
+      "enum": [
+        "add",
+        "new"
+      ],
+      "type": "string"
+    },
+    "PatternSubject": {
+      "enum": [
+        "body",
+        "feature"
+      ],
+      "type": "string"
+    },
+    "PlaneAxis": {
+      "description": "A world axis letter for an origin-rotation plane.",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
+    "PlaneDef": {
+      "additionalProperties": false,
+      "description": "How a plane feature is built. Every field is optional because the stored\ndocument keeps fields the active mode does not read.",
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "edge": {
+          "$ref": "#/$defs/Ref"
+        },
+        "face": {
+          "$ref": "#/$defs/Ref"
+        },
+        "line": {
+          "$ref": "#/$defs/Ref"
+        },
+        "mode": {
+          "$ref": "#/$defs/PlaneMode"
+        },
+        "offset": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "origin": {
+          "$ref": "#/$defs/PlaneOrigin"
+        },
+        "p1": {
+          "$ref": "#/$defs/Ref"
+        },
+        "p2": {
+          "$ref": "#/$defs/Ref"
+        },
+        "p3": {
+          "$ref": "#/$defs/Ref"
+        },
+        "plane": {
+          "$ref": "#/$defs/Ref"
+        },
+        "point": {
+          "$ref": "#/$defs/Ref"
+        },
+        "rotation": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "rotation_angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "rotation_axis": {
+          "$ref": "#/$defs/PlaneRotationAxis"
+        }
+      },
+      "type": "object"
+    },
+    "PlaneFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "$ref": "#/$defs/PlaneDef",
+          "description": "A builtin reference plane is just `{id, kind}` and carries no definition."
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlaneFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "PlaneFeatureKind": {
+      "const": "plane",
+      "type": "string"
+    },
+    "PlaneMode": {
+      "description": "How a plane definition is built.",
+      "enum": [
+        "offset",
+        "three_point",
+        "plane_point",
+        "line_angle",
+        "edge_point",
+        "on_face",
+        "on_face_edge_angle",
+        "origin_rotation"
+      ],
+      "type": "string"
+    },
+    "PlaneOrigin": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ref"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "A point or vertex reference, or world coordinates."
+    },
+    "PlaneRotationAxis": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlaneAxis"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "The axis an origin-rotation plane swings about: a world axis letter or a\ndirection vector."
+    },
+    "Ref": {
+      "pattern": "^(?!\\$)",
+      "type": "string"
+    },
+    "RefOrList": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ref"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A field the document may spell as one reference or a list of them."
+    },
+    "RevolveDirection": {
+      "enum": [
+        "normal",
+        "reverse",
+        "symmetric"
+      ],
+      "type": "string"
+    },
+    "RevolveFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RevolveFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "revolve": {
+          "$ref": "#/$defs/RevolveFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "revolve"
+      ],
+      "type": "object"
+    },
+    "RevolveFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "axis": {
+          "$ref": "#/$defs/Ref",
+          "description": "Required at solve time; there is no stored or default axis."
+        },
+        "direction": {
+          "$ref": "#/$defs/RevolveDirection"
+        },
+        "merge_target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "operation": {
+          "$ref": "#/$defs/ExtrudeOperation"
+        },
+        "sketch": {
+          "$ref": "#/$defs/RefOrList"
+        }
+      },
+      "required": [
+        "sketch",
+        "angle",
+        "axis"
+      ],
+      "type": "object"
+    },
+    "RevolveFeatureKind": {
+      "const": "revolve",
+      "type": "string"
+    },
+    "SheetDirection": {
+      "enum": [
+        "up",
+        "down"
+      ],
+      "type": "string"
+    },
+    "SheetEdgeFlangeFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SheetEdgeFlangeFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sheet_edge_flange": {
+          "$ref": "#/$defs/SheetEdgeFlangeFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "sheet_edge_flange"
+      ],
+      "type": "object"
+    },
+    "SheetEdgeFlangeFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Deflection angle in degrees, never the included angle; absent means 90."
+        },
+        "direction": {
+          "$ref": "#/$defs/SheetDirection",
+          "description": "Relative to the A skin: up makes A the bend's inner surface."
+        },
+        "edges": {
+          "description": "Straight outline edges of panels, A or B skin.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "k": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Per-bend K override, stored under the minted bend id."
+        },
+        "length": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "length_ref": {
+          "$ref": "#/$defs/SheetLengthRef"
+        },
+        "position": {
+          "$ref": "#/$defs/SheetFlangePosition"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Defaults to the seed's default radius, else the recognized model's."
+        }
+      },
+      "required": [
+        "edges",
+        "length"
+      ],
+      "type": "object"
+    },
+    "SheetEdgeFlangeFeatureKind": {
+      "const": "sheet_edge_flange",
+      "type": "string"
+    },
+    "SheetFlangePosition": {
+      "description": "Where a bend sits relative to the picked edge.",
+      "enum": [
+        "bend_outside",
+        "material_inside",
+        "material_outside"
+      ],
+      "type": "string"
+    },
+    "SheetLengthRef": {
+      "description": "How a flange length is measured.",
+      "enum": [
+        "outer",
+        "inner",
+        "tangent"
+      ],
+      "type": "string"
+    },
+    "SheetMetalEndFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SheetMetalEndFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sheet_metal_end": {
+          "$ref": "#/$defs/SheetMetalEndFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "sheet_metal_end"
+      ],
+      "type": "object"
+    },
+    "SheetMetalEndFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "flat": {
+          "$ref": "#/$defs/SheetMetalEndFlat"
+        },
+        "start": {
+          "$ref": "#/$defs/Ref",
+          "description": "The start feature whose tracked body this ends."
+        }
+      },
+      "required": [
+        "start",
+        "flat"
+      ],
+      "type": "object"
+    },
+    "SheetMetalEndFeatureKind": {
+      "const": "sheet_metal_end",
+      "type": "string"
+    },
+    "SheetMetalEndFlat": {
+      "enum": [
+        "frozen",
+        "final"
+      ],
+      "type": "string"
+    },
+    "SheetMetalRipDef": {
+      "additionalProperties": false,
+      "description": "The rip targets a Convert stores.",
+      "properties": {
+        "gap": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "relief": {
+          "$ref": "#/$defs/SheetRipRelief"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "SheetMetalStartFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SheetMetalStartFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sheet_metal_start": {
+          "$ref": "#/$defs/SheetMetalStartFeatureDef"
+        },
+        "sheet_view": {
+          "$ref": "#/$defs/SheetView",
+          "description": "The flat-view toggle; the kernel never reads it."
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "sheet_metal_start"
+      ],
+      "type": "object"
+    },
+    "SheetMetalStartFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "default_radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "fixed_face": {
+          "$ref": "#/$defs/Ref",
+          "description": "A face query; it names the body too."
+        },
+        "k_factor": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Defaults to 0.44 when absent."
+        },
+        "rips": {
+          "$ref": "#/$defs/SheetMetalRipDef"
+        },
+        "thickness": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Absent means deduce from the solid at recognition."
+        }
+      },
+      "required": [
+        "fixed_face"
+      ],
+      "type": "object"
+    },
+    "SheetMetalStartFeatureKind": {
+      "const": "sheet_metal_start",
+      "type": "string"
+    },
+    "SheetRipRelief": {
+      "enum": [
+        "round",
+        "square"
+      ],
+      "type": "string"
+    },
+    "SheetView": {
+      "enum": [
+        "folded",
+        "flat"
+      ],
+      "type": "string"
+    },
+    "ShellDirection": {
+      "enum": [
+        "inward",
+        "outward"
+      ],
+      "type": "string"
+    },
+    "ShellFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ShellFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "shell": {
+          "$ref": "#/$defs/ShellFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "shell"
+      ],
+      "type": "object"
+    },
+    "ShellFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/ShellDirection"
+        },
+        "faces": {
+          "description": "The removed faces; empty for a closed hollow, which names `source_body`.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "join": {
+          "$ref": "#/$defs/ShellJoin"
+        },
+        "source_body": {
+          "$ref": "#/$defs/Ref"
+        },
+        "thickness": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "required": [
+        "faces",
+        "thickness"
+      ],
+      "type": "object"
+    },
+    "ShellFeatureKind": {
+      "const": "shell",
+      "type": "string"
+    },
+    "ShellJoin": {
+      "description": "The shell corner treatment: an intersection or a rounded corner.",
+      "enum": [
+        "sharp",
+        "arc"
+      ],
+      "type": "string"
+    },
+    "SketchFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_hidden": {
+          "description": "The one-shot consume auto-hide is spent; `visible` alone decides.",
+          "type": "boolean"
+        },
+        "constraints": {
+          "items": {
+            "$ref": "#/$defs/PartConstraint"
+          },
+          "type": "array"
+        },
+        "drag_anchor": {
+          "$ref": "#/$defs/Ref",
+          "description": "A transient solve-only hint: the entity just dragged."
+        },
+        "entities": {
+          "items": {
+            "$ref": "#/$defs/PartEntityDef"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initial": {
+          "additionalProperties": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "description": "The solved entity parameters. The write-back owns this table.",
+          "type": "object"
+        },
+        "kind": {
+          "$ref": "#/$defs/SketchFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "plane": {
+          "$ref": "#/$defs/Ref",
+          "description": "A query string naming the sketch plane."
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SketchFeatureKind": {
+      "const": "sketch",
+      "type": "string"
+    },
+    "SkipEntry": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ],
+      "description": "One entry of a linear pattern's skip list: a signed index, or a grid cell."
+    },
+    "SplitFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SplitFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/SplitFeatureDef"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "split"
+      ],
+      "type": "object"
+    },
+    "SplitFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "bodies": {
+          "description": "One reference per body to cut.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "keep": {
+          "$ref": "#/$defs/SplitKeep",
+          "description": "Default `above`, the side the plane's normal points to."
+        },
+        "plane": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "bodies",
+        "plane"
+      ],
+      "type": "object"
+    },
+    "SplitFeatureKind": {
+      "const": "split",
+      "type": "string"
+    },
+    "SplitKeep": {
+      "description": "Which side of a split plane survives.",
+      "enum": [
+        "above",
+        "below",
+        "both"
+      ],
+      "type": "string"
+    },
+    "SweepFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SweepFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "sweep": {
+          "$ref": "#/$defs/SweepFeatureDef"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "sweep"
+      ],
+      "type": "object"
+    },
+    "SweepFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "merge_target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "multisection": {
+          "description": "Every resolved outer loop is one section the path pierces.",
+          "type": "boolean"
+        },
+        "operation": {
+          "$ref": "#/$defs/ExtrudeOperation"
+        },
+        "path": {
+          "$ref": "#/$defs/RefOrList",
+          "description": "The spine references: sketch edges that form the path."
+        },
+        "sketch": {
+          "$ref": "#/$defs/RefOrList"
+        },
+        "transition": {
+          "$ref": "#/$defs/SweepTransition",
+          "description": "How the profile turns a sharp path corner; absent means mitre."
+        }
+      },
+      "required": [
+        "sketch",
+        "path"
+      ],
+      "type": "object"
+    },
+    "SweepFeatureKind": {
+      "const": "sweep",
+      "type": "string"
+    },
+    "SweepTransition": {
+      "enum": [
+        "mitre",
+        "round"
+      ],
+      "type": "string"
+    },
+    "ThreadSpec": {
+      "additionalProperties": false,
+      "description": "The thread table metadata, copied at pick time so a later table edit cannot\nsilently re-describe an old document.",
+      "properties": {
+        "designation": {
+          "description": "The table entry's designation, such as `M6x1`.",
+          "type": "string"
+        },
+        "nominal": {
+          "type": "number"
+        },
+        "pitch": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "designation",
+        "nominal",
+        "pitch"
+      ],
+      "type": "object"
+    },
+    "TransformFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TransformFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/TransformFeatureDef"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "transform"
+      ],
+      "type": "object"
+    },
+    "TransformFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "bodies": {
+          "description": "One reference per body to move; the same transform applies to each.",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "type": "array"
+        },
+        "operation": {
+          "$ref": "#/$defs/TransformOperation"
+        },
+        "rotation_angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "rotation_axis": {
+          "$ref": "#/$defs/Ref"
+        },
+        "rotation_axis_direction": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rotation_axis_origin": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rotation_euler": {
+          "description": "Extrinsic XYZ degrees, applied X then Y then Z.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "scale": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "scale_center": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "scale_center_from": {
+          "$ref": "#/$defs/Ref"
+        },
+        "translation": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "translation_from": {
+          "$ref": "#/$defs/Ref"
+        },
+        "translation_to": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "bodies"
+      ],
+      "type": "object"
+    },
+    "TransformFeatureKind": {
+      "const": "transform",
+      "type": "string"
+    },
+    "TransformOperation": {
+      "enum": [
+        "new",
+        "replace"
+      ],
+      "type": "string"
+    },
+    "TrueLiteral": {
+      "const": true
+    },
+    "UpToStart": {
+      "description": "Whether an up-to extrude builds the solid from the profile or the slab\nbetween the stop surface and its offset.",
+      "enum": [
+        "sketch",
+        "surface"
+      ],
+      "type": "string"
+    },
+    "VariableFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/VariableFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "variable": {
+          "$ref": "#/$defs/VariableFeatureDef"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "variable"
+      ],
+      "type": "object"
+    },
+    "VariableFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "expression": {
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "A math formula, or a plain number."
+        },
+        "unit": {
+          "description": "An optional display hint, such as `mm` or `deg`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The cached evaluated result, written by the solver.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "type": "object"
+    },
+    "VariableFeatureKind": {
+      "const": "variable",
+      "type": "string"
+    },
+    "WrapFeature": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/WrapFeatureKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "wrap": {
+          "$ref": "#/$defs/WrapFeatureDef"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "wrap"
+      ],
+      "type": "object"
+    },
+    "WrapFeatureDef": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "merge_target": {
+          "$ref": "#/$defs/Ref"
+        },
+        "operation": {
+          "$ref": "#/$defs/ExtrudeOperation"
+        },
+        "sketch": {
+          "$ref": "#/$defs/RefOrList",
+          "description": "The profile reference or references, all on one sketch plane."
+        },
+        "target": {
+          "$ref": "#/$defs/Ref",
+          "description": "The face to wrap onto; required at solve time."
+        }
+      },
+      "required": [
+        "sketch",
+        "height"
+      ],
+      "type": "object"
+    },
+    "WrapFeatureKind": {
+      "const": "wrap",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The part document. The loader's migration ladder settles the format number;\nthis type only mirrors the stored surface.",
+  "properties": {
+    "features": {
+      "items": {
+        "$ref": "#/$defs/PartFeature"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "const": "part"
+    },
+    "length_unit": {
+      "$ref": "#/$defs/LengthUnit",
+      "description": "Millimetres is the default and is written as the absence of the key."
+    },
+    "oversolved": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "part_style": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PartStyleEntry"
+      },
+      "type": "object"
+    },
+    "rollback": {
+      "description": "The feature-tree rollback bar position; absent means end of stack.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "version": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "PartDoc",
+  "type": "object"
+}

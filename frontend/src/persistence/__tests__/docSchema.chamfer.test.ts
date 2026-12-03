@@ -60,7 +60,8 @@ describe('chamfer document validation', () => {
     expect(featureFieldNames('chamfer')).toEqual(
       expect.arrayContaining(['distance2', 'reverse']),
     )
-    expect(properties.kind).toEqual({ enum: ['distance', 'angle_distance', 'two_distance'] })
+    const kind = properties.kind as { enum?: string[] }
+    expect(kind.enum).toEqual(['distance', 'angle_distance', 'two_distance'])
   })
 
   it('keeps a distance2 and reverse set through the editor path across save/load', () => {
