@@ -138,7 +138,10 @@ export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
 
 /**
  * A dimension's tolerance. A tolerance is authored data, so every value is
- * stored; the standard only decides how it is written.
+ * stored; the standard only decides how it is written. `symmetric` is one
+ * non-negative bound (`+/- value`); `deviation` and `limits` carry two signed
+ * deviations from the measured value, and `limits` only changes the spelling
+ * (value + upper / value + lower instead of +upper / -lower).
  */
 export type Tolerance = { "symmetric": { value: number, } } | { "deviation": { upper: number, lower: number, } } | { "limits": { upper: number, lower: number, } };
 
@@ -196,13 +199,13 @@ export type SheetFieldValue = SheetSize | Orientation | Ratio;
 
 export type TitleBlockField = "title" | "number" | "revision" | "material" | "drawn_by" | "checked_by" | "date" | "company";
 
-export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies";
+export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "centre_marks";
 
 /**
  * A view field's value. A `null` payload clears an optional field; the
  * reducer refuses a value that does not fit the named field.
  */
-export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Clear;
+export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | CentreMarks | Clear;
 
 export type NoteField = "text" | "at" | "height";
 

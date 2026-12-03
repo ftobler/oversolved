@@ -100,6 +100,25 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
   return text
 }
 
+function drawingYamlWithOneAnchorDimension(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [160, 180],
+  })
+  session.execute({
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
+    a: { ref: 'missing-query', role: 'whole' },
+    text_at: [40, 20],
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function installSession(partId = 'part-1'): void {
   const entries = [
     {
@@ -410,15 +429,32 @@ describe('drawing dimension tool and card', () => {
     const group = () => container.querySelector('.drawing-visible [data-group-id="dimensions:v1"]')!
     const rev = () => group().getAttribute('data-group-rev')
     const viewRev = () => container.querySelector('.drawing-visible [data-group-id="view:v1"]')!.getAttribute('data-group-rev')
+    const translateOf = (): [number, number] => {
+      const text = group().querySelector('text')
+      const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(text?.getAttribute('transform') ?? '')
+      if (match === null) throw new Error('the dimension text has no translate')
+      return [Number(match[1]), Number(match[2])]
+    }
+    // Wait for the resolved measurement: the pending placeholder sits at the
+    // unprojected origin, so a drag before it settles would mix two moves.
+    await waitFor(() => expect(group().querySelector('text')?.textContent).toBe('40'))
+    // Snapshot after the resolution: the resolved group replaced the pending
+    // one, and a node captured before it is detached from the event root.
     const before = rev()
     const viewBefore = viewRev()
     const pick = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
+    const textBefore = translateOf()
+    const [, , vbW] = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number)
+    const sheetDx = 60 * (vbW ?? 0) / 800
 
     fireEvent(pick, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
     fireEvent(svg, mouse('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
     fireEvent(svg, mouse('pointerup', { clientX: 160, clientY: 100 }))
 
     await waitFor(() => expect(rev()).not.toBe(before))
+    const textAfter = translateOf()
+    expect(Math.abs(textAfter[0] - (textBefore[0] + sheetDx))).toBeLessThan(0.01)
+    expect(Math.abs(textAfter[1] - textBefore[1])).toBeLessThan(0.01)
     expect(viewRev()).toBe(viewBefore)
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
@@ -433,6 +469,8 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => {
       expect(container.querySelector('.drawing-status-panel')?.textContent ?? '').toContain('lost its reference')
     })
+    // A broken dimension still draws a red, pickable placeholder.
+    expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
 
     fireEvent.doubleClick(screen.getByText('Dimension 1'))
     const panel = await waitFor(() => {
@@ -452,4 +490,53 @@ describe('drawing dimension tool and card', () => {
     })
     expect(within(panel).queryByText('Re-pick A')).toBeNull()
   })
-})
+
+  it('offers only Re-pick A on a one-anchor dimension', async () => {
+    backend.content = drawingYamlWithOneAnchorDimension()
+    const { container } = renderEditor()
+    await waitFor(() => expect(screen.getByText('Dimension 1')).toBeTruthy())
+    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(panel).getByText('Re-pick A')).toBeTruthy()
+    expect(within(panel).queryByText('Re-pick B')).toBeNull()
+  })
+
+  it('derives the kind at the final text point, replacing an interim preview', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    // Query the edges after arming: the gesture re-renders the groups, so a
+    // node captured before it is detached from the delegated event root.
+    fireEvent.keyDown(window, { key: 'd' })
+    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    const left = edges.find(edge => (edge.getAttribute('data-pick') ?? '').includes('/left@'))
+    const right = edges.find(edge => (edge.getAttribute('data-pick') ?? '').includes('/right@'))
+    if (left === undefined || right === undefined) throw new Error('the plate edges are not drawn')
+    clickEdge(left, 100, 100)
+    clickEdge(right, 200, 100)
+    // A diagonal interim point would read aligned; the perpendicular final
+    // point must win.
+    fireEvent(svg, mouse('pointermove', { clientX: 750, clientY: 300 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 450 }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 450 }))
+
+    await screen.findByText('Dimension 1')
+    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(panel).getByText('linear h')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.queryByText('Dimension 1')).toBeNull())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })})

@@ -174,14 +174,22 @@ impl<'a> Pen<'a> {
     }
 
     /// The baseline point of a line of dimension text centred on `centre`.
-    fn text_at(&self, centre: [f64; 2], body: &str, above: bool) -> [f64; 2] {
+    /// The half-width runs along the text's own direction, so an aligned
+    /// vertical or diagonal label centres along its line rather than in sheet
+    /// x.
+    fn text_at(&self, centre: [f64; 2], body: &str, angle: f64, above: bool) -> [f64; 2] {
         let width = text::width(body, style::DIM_TEXT_HEIGHT_MM);
+        let dir = [angle.cos(), angle.sin()];
+        let up = [-angle.sin(), angle.cos()];
         let shift = if above {
             style::DIM_TEXT_HEIGHT_MM * 0.5
         } else {
             -style::DIM_TEXT_HEIGHT_MM * 0.5
         };
-        [centre[0] - width * 0.5, centre[1] + shift]
+        [
+            centre[0] - dir[0] * width * 0.5 + up[0] * shift,
+            centre[1] - dir[1] * width * 0.5 + up[1] * shift,
+        ]
     }
 
     /// The ISO reading angle: along the line and never upside down. ANSI keeps
@@ -244,7 +252,7 @@ impl<'a> Pen<'a> {
         self.arrow(db, [-outward[0], -outward[1]]);
         let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
         let above = self.standard == Standard::Iso;
-        let at = self.text_at(centre, &label.main, above);
+        let at = self.text_at(centre, &label.main, angle, above);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, centre, angle);
     }
@@ -270,7 +278,7 @@ impl<'a> Pen<'a> {
         self.arrow(da, [-normal[0], -normal[1]]);
         self.arrow(db, normal);
         let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
-        let at = self.text_at(centre, &label.main, true);
+        let at = self.text_at(centre, &label.main, angle, true);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, centre, angle);
     }
@@ -288,7 +296,7 @@ impl<'a> Pen<'a> {
         self.arrow(first_foot, [-normal[0], -normal[1]]);
         self.arrow(second_foot, normal);
         let angle = self.readable_angle(dir);
-        let at = self.text_at(centre, &label.main, true);
+        let at = self.text_at(centre, &label.main, angle, true);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, centre, angle);
     }
@@ -316,7 +324,7 @@ impl<'a> Pen<'a> {
             }
         }
         let angle = self.readable_angle(direction);
-        let at = self.text_at(text, &label.main, false);
+        let at = self.text_at(text, &label.main, angle, false);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, text, angle);
     }
@@ -348,7 +356,7 @@ impl<'a> Pen<'a> {
         self.arrow(arc_a, [-tangent_start[0], -tangent_start[1]]);
         self.arrow(arc_b, tangent_end);
         let angle = self.readable_angle([arc_b[0] - arc_a[0], arc_b[1] - arc_a[1]]);
-        let at = self.text_at(text, &label.main, false);
+        let at = self.text_at(text, &label.main, angle, false);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, text, angle);
     }
@@ -357,27 +365,47 @@ impl<'a> Pen<'a> {
     /// symmetric tolerance, or a stacked deviation or limit pair.
     fn stacked(&mut self, label: &Label, at: [f64; 2], angle: f64) {
         let small = style::DIM_TEXT_HEIGHT_MM * style::TOLERANCE_TEXT_SCALE;
-        let offset = text::width(&label.main, style::DIM_TEXT_HEIGHT_MM);
+        let offset = text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) + 0.5;
+        let dir = [angle.cos(), angle.sin()];
+        let up = [-angle.sin(), angle.cos()];
+        let place = |along: f64, across: f64| {
+            [
+                at[0] + dir[0] * along + up[0] * across,
+                at[1] + dir[1] * along + up[1] * across,
+            ]
+        };
         if let Some(inline) = &label.suffix {
-            self.text([at[0] + offset + 0.5, at[1]], small, inline, angle);
+            self.text(place(offset, 0.0), small, inline, angle);
         }
         if let Some(above) = &label.above {
-            self.text(
-                [at[0] + offset + 0.5, at[1] + small * 0.2],
-                small,
-                above,
-                angle,
-            );
+            self.text(place(offset, small * 0.2), small, above, angle);
         }
         if let Some(below) = &label.below {
-            self.text(
-                [at[0] + offset + 0.5, at[1] - small * 1.3],
-                small,
-                below,
-                angle,
-            );
+            self.text(place(offset, -small * 1.3), small, below, angle);
         }
     }
+}
+
+/// A red or grey dimension still draws its text point, so a broken dimension
+/// is visible and pickable instead of disappearing. The canvas colours it; the
+/// status card carries the sentence.
+pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
+    let text = context
+        .def
+        .text
+        .clone()
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "?".to_string());
+    let at = context.placement.to_sheet(context.def.text_at);
+    let width = text::width(&text, style::DIM_TEXT_HEIGHT_MM);
+    vec![Primitive::Text {
+        at: [at[0] - width * 0.5, at[1]],
+        height: style::DIM_TEXT_HEIGHT_MM,
+        text,
+        angle: 0.0,
+        style: Style::new(style::TEXT, style::layer(style::TEXT))
+            .with_pick(Some(format!("d:{}", context.id))),
+    }]
 }
 
 /// A view's derived centre marks and centre lines. A mark crosses every
@@ -389,7 +417,8 @@ pub(crate) fn centre_marks(
     marks: bool,
     lines: bool,
 ) -> Vec<Primitive> {
-    let style_of = || Style::new(style::CENTER, style::LAYERS[style::CENTER as usize]);
+    let mark_style = || Style::new(style::CENTER_MARK, style::layer(style::CENTER_MARK));
+    let line_style = || Style::new(style::CENTER, style::layer(style::CENTER));
     let mut primitives = Vec::new();
     let normal = projection.frame.dir;
     if marks {
@@ -406,17 +435,20 @@ pub(crate) fn centre_marks(
             if !parallel(*axis, normal) {
                 continue;
             }
+            if !body_allowed(projection, edge.body, placement.bodies.as_deref()) {
+                continue;
+            }
             let c = placement.model_to_sheet(project(placement.frame, *center));
             let r = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
             primitives.push(Primitive::Line {
                 a: [c[0] - r, c[1]],
                 b: [c[0] + r, c[1]],
-                style: style_of(),
+                style: mark_style(),
             });
             primitives.push(Primitive::Line {
                 a: [c[0], c[1] - r],
                 b: [c[0], c[1] + r],
-                style: style_of(),
+                style: mark_style(),
             });
         }
     }
@@ -427,6 +459,9 @@ pub(crate) fn centre_marks(
                 | SurfaceFacts::Cone { origin, axis, .. } => (*origin, *axis),
                 _ => continue,
             };
+            if !body_allowed(projection, face.body, placement.bodies.as_deref()) {
+                continue;
+            }
             let Some(dir) = unit(projected_direction(placement, axis)) else {
                 continue;
             };
@@ -452,11 +487,25 @@ pub(crate) fn centre_marks(
             primitives.push(Primitive::Line {
                 a: [centre[0] - dir[0] * reach, centre[1] - dir[1] * reach],
                 b: [centre[0] + dir[0] * reach, centre[1] + dir[1] * reach],
-                style: style_of(),
+                style: line_style(),
             });
         }
     }
     primitives
+}
+
+/// A view's `bodies` option keeps an element only when its body is named. A
+/// mark outside the shown bodies would be a floating cross.
+fn body_allowed(projection: &Projection, body: u32, bodies: Option<&[String]>) -> bool {
+    let Some(bodies) = bodies else {
+        return true;
+    };
+    let Some(row) = projection.bodies.get(body as usize) else {
+        return false;
+    };
+    projection
+        .body_id(row)
+        .is_some_and(|id| bodies.iter().any(|wanted| wanted == id))
 }
 
 fn projected_direction(placement: &Placement, axis: [f64; 3]) -> [f64; 2] {

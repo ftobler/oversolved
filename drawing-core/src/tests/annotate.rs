@@ -5,8 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::annotate::{
-    self, AnchorPredicate, AnchorSource, AnchorState, AxisOrientation, DimensionContext,
-    DimensionStatus,
+    self, AnchorPredicate, AnchorSource, AxisOrientation, DimensionContext, DimensionStatus,
 };
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, LengthUnit,
@@ -240,7 +239,7 @@ fn a_face_on_circle_measures_its_diameter_and_a_side_on_one_refuses() {
     assert_eq!(refused.status, DimensionStatus::Error);
     assert_eq!(
         refused.message.as_deref(),
-        Some("Dimension 1 in Front needs the circle seen face on in this view")
+        Some("Radius needs the circle seen face on in this view")
     );
 }
 
@@ -394,7 +393,7 @@ fn an_outline_tie_is_ambiguous_never_a_pick() {
     assert_eq!(refused.status, DimensionStatus::Error);
     assert_eq!(
         refused.message.as_deref(),
-        Some("Dimension 1 in Front has an ambiguous reference: re-pick it")
+        Some("Dimension 1 in Front reference is ambiguous: re-pick it")
     );
 }
 
@@ -478,7 +477,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
     assert_eq!(ambiguous.status, DimensionStatus::Error);
     assert_eq!(
         ambiguous.message.as_deref(),
-        Some("Dimension 1 in Front has an ambiguous reference: re-pick it")
+        Some("Dimension 1 in Front reference is ambiguous: re-pick it")
     );
 }
 
@@ -812,9 +811,196 @@ fn a_pending_generation_is_never_resolved_against_stale_geometry() {
     };
     let out = annotate::dimension(&context);
     assert_eq!(out.status, DimensionStatus::Pending);
-    assert!(
-        out.primitives.is_empty(),
-        "a pending dimension draws nothing"
+    assert_eq!(
+        out.primitives.len(),
+        1,
+        "a pending dimension keeps a pickable mark"
     );
-    let _ = AnchorState::Pending;
+    assert!(matches!(
+        &out.primitives[0],
+        export_2d::Primitive::Text { text, style, .. }
+            if text == "?" && style.pick.as_deref() == Some("d:d1")
+    ));
+}
+
+#[test]
+fn an_outline_click_names_the_side_it_landed_on() {
+    let projection = fixture("cylinder-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let face = face_minted(&projection, 2);
+    // A sheet-space bbox around the view: the render model's outline bbox is
+    // already sheet millimetres.
+    let pick = PickTarget::Outline {
+        view: "v1".to_string(),
+        face: face.clone(),
+        index: 0,
+        bbox: crate::layout::Bbox {
+            min: [170.0, 140.0],
+            max: [190.0, 160.0],
+        },
+    };
+    let cases = [
+        ([175.0, 150.0], Extreme::XMin),
+        ([185.0, 150.0], Extreme::XMax),
+        ([180.0, 145.0], Extreme::YMin),
+        ([180.0, 155.0], Extreme::YMax),
+    ];
+    for (click, extreme) in cases {
+        let anchor =
+            annotate::anchor_at(&pick, &placement, &projection, click).expect("an outline anchor");
+        assert_eq!(anchor.role, AnchorRole::Outline { extreme }, "{click:?}");
+        assert_eq!(anchor.r#ref, face);
+    }
+}
+
+#[test]
+fn a_pending_and_an_unresolved_anchor_is_red() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let left = minted(&projection, 5);
+    let right = minted(&projection, 8);
+    let mut store = ResolutionStore::default();
+    // Left has no answer (pending), right is unresolved.
+    store.merge(
+        SOURCE,
+        GENERATION,
+        [ResolutionRow {
+            query: right.clone(),
+            status: ResolutionStatus::Unresolved,
+            minted: None,
+        }],
+    );
+    let out = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(
+        out.status,
+        DimensionStatus::Error,
+        "a failure outranks pending"
+    );
+    assert_eq!(
+        out.message.as_deref(),
+        Some("Dimension 1 in Front lost its reference")
+    );
+}
+
+#[test]
+fn anchor_roles_resolve_outline_vertex_and_axis() {
+    let front = fixture("box-front");
+    let (_doc, front_placement) = doc_and_placement(&front, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let vertex = front
+        .vertex_query(&front.vertices[0])
+        .expect("the vertex is named")
+        .to_string();
+    resolved(&mut store, &vertex);
+    let answer = crate::annotate::anchor::resolve(
+        &anchor(&vertex, AnchorRole::Vertex),
+        Some(&front),
+        front_placement.frame,
+        Some(GENERATION),
+        SOURCE,
+        &store,
+        front_placement.scale,
+    );
+    assert_eq!(answer.state, crate::annotate::anchor::AnchorState::Resolved);
+    assert_eq!(
+        answer.geometry.expect("a point").class,
+        crate::annotate::anchor::AnchorClass::Point
+    );
+
+    let cylinder = fixture("cylinder-front");
+    let (_doc, placement) = doc_and_placement(&cylinder, NamedView::Front);
+    let face = face_minted(&cylinder, 2);
+    let mut store = ResolutionStore::default();
+    resolved(&mut store, &face);
+    let outline = crate::annotate::anchor::resolve(
+        &anchor(
+            &face,
+            AnchorRole::Outline {
+                extreme: Extreme::XMin,
+            },
+        ),
+        Some(&cylinder),
+        placement.frame,
+        Some(GENERATION),
+        SOURCE,
+        &store,
+        placement.scale,
+    );
+    assert_eq!(
+        outline.geometry.expect("an outline").class,
+        crate::annotate::anchor::AnchorClass::Outline
+    );
+    let axis = crate::annotate::anchor::resolve(
+        &anchor(&face, AnchorRole::Axis),
+        Some(&cylinder),
+        placement.frame,
+        Some(GENERATION),
+        SOURCE,
+        &store,
+        placement.scale,
+    );
+    let axis = axis.geometry.expect("an axis");
+    assert_eq!(axis.class, crate::annotate::anchor::AnchorClass::Axis);
+    assert!(axis.line.is_some());
+}
+
+#[test]
+fn a_diameter_across_two_faces_is_refused() {
+    let projection = fixture("revolve-cone-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let cone = face_minted(&projection, 1);
+    let cylinder = face_minted(&projection, 2);
+    resolved(&mut store, &cone);
+    resolved(&mut store, &cylinder);
+    let out = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Diameter,
+        anchor(
+            &cone,
+            AnchorRole::Outline {
+                extreme: Extreme::XMin,
+            },
+        ),
+        Some(anchor(
+            &cylinder,
+            AnchorRole::Outline {
+                extreme: Extreme::XMax,
+            },
+        )),
+        [0.0, -10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(out.status, DimensionStatus::Error);
+    assert_eq!(
+        out.message.as_deref(),
+        Some("diameter across outlines needs two extremes of one cylindrical face")
+    );
+}
+
+#[test]
+fn centre_marks_honour_the_view_bodies() {
+    let projection = fixture("box-hole-front");
+    let (_doc, mut placement) = doc_and_placement(&projection, NamedView::Front);
+    let all = annotate::centre_marks(&placement, Some(&projection), true, true);
+    assert!(!all.is_empty(), "the hole has marks");
+    placement.bodies = Some(vec!["body_other".to_string()]);
+    let filtered = annotate::centre_marks(&placement, Some(&projection), true, true);
+    assert!(
+        filtered.is_empty(),
+        "a mark outside the shown bodies is not drawn"
+    );
 }

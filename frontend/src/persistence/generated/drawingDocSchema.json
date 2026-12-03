@@ -684,7 +684,7 @@
       "additionalProperties": false
     },
     "Tolerance": {
-      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written.",
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written. `symmetric` is one\nnon-negative bound (`+/- value`); `deviation` and `limits` carry two signed\ndeviations from the measured value, and `limits` only changes the spelling\n(value + upper / value + lower instead of +upper / -lower).",
       "oneOf": [
         {
           "type": "object",

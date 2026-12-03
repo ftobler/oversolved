@@ -513,6 +513,52 @@ fn set_view_field_sets_a_base_view_field() {
 }
 
 #[test]
+fn set_view_field_sets_and_clears_centre_marks() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_view_field", "target": "@v1", "field": "centre_marks", "value": "none"}),
+    );
+    let mut expected = base_view_feature("v1", "@s1");
+    expected["base_view"]["centre_marks"] = json!("none");
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+
+    exec_ok(
+        &mut session,
+        json!({"type": "set_view_field", "target": "@v1", "field": "centre_marks", "value": null}),
+    );
+    assert_doc(
+        &session,
+        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+    );
+
+    // A projected view owns its own marks; a base-only field is still refused.
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 40}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_view_field", "target": "@v2", "field": "centre_marks", "value": "marks"}),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_view_field", "target": "@v2", "field": "bodies", "value": ["body-1"]}),
+        ),
+        "a projected view inherits that field from its parent"
+    );
+}
+
+#[test]
 fn set_view_field_source_rebinds_a_base_view() {
     let mut session = session();
     exec_ok(
@@ -1271,6 +1317,16 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
         ),
         "that value is not valid for that field"
     );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "set_dimension_field", "target": "@d1", "field": "tolerance",
+                "value": {"symmetric": {"value": -0.1}}
+            })
+        ),
+        "a tolerance bound must be a finite number"
+    );
 }
 
 #[test]
@@ -1334,4 +1390,34 @@ fn a_dimension_is_a_view_dependent_the_cascade_takes() {
         json!({"type": "delete_feature", "target": "@d1", "cascade": false}),
     );
     assert_eq!(ids(&session), vec!["s1".to_string(), "v1".to_string()]);
+}
+
+#[test]
+fn reattach_refuses_before_writing_an_angle_vertex() {
+    let mut session = session();
+    for mutation in [
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+        json!({
+            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "angle",
+            "a": {"ref": "q1", "role": "whole"},
+            "b": {"ref": "q2", "role": "whole"},
+            "text_at": [10, 10]
+        }),
+    ] {
+        exec_ok(&mut session, mutation);
+    }
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "reattach_anchor", "target": "@d1", "which": "a",
+                "anchor": {"ref": "q9", "role": "vertex"}
+            })
+        ),
+        "an angle dimension needs two line anchors"
+    );
 }

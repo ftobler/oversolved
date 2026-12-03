@@ -1061,7 +1061,7 @@ fn a_dimensioned_view_reports_its_values_and_marks() {
 }
 
 #[test]
-fn a_lost_dimension_reference_reads_red_named() {
+fn a_dimension_without_an_answer_is_grey_and_names_its_view() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
@@ -1161,4 +1161,100 @@ fn a_view_can_turn_its_centre_marks_off() {
         view.dimensions.primitives.is_empty(),
         "no dimension and no mark draws nothing"
     );
+}
+
+#[test]
+fn a_scale_change_moves_the_dimensions_group_but_not_its_value() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let left = edge_query("box-hole-front", 5);
+    let right = edge_query("box-hole-front", 8);
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [20.0, -20.0],
+    ));
+    let resolutions = all_resolved("box-hole-front");
+    let (before, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let view = |deriver: &Deriver| {
+        deriver
+            .model()
+            .views
+            .iter()
+            .find(|view| view.id == "v1")
+            .expect("the view")
+            .clone()
+    };
+    let rev_before = view(&before).dimensions_rev;
+    let value_before = before
+        .model()
+        .dimension_reports
+        .iter()
+        .find(|row| row.id == "d1")
+        .and_then(|row| row.value)
+        .expect("a value");
+
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
+        base_view.scale = Some(Ratio(1, 2));
+    }
+    let (after, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    assert_ne!(
+        view(&after).dimensions_rev,
+        rev_before,
+        "the drawn geometry follows the view scale"
+    );
+    assert_eq!(
+        after
+            .model()
+            .dimension_reports
+            .iter()
+            .find(|row| row.id == "d1")
+            .and_then(|row| row.value),
+        Some(value_before),
+        "a dimension prints the true size at any scale"
+    );
+}
+
+#[test]
+fn renaming_a_dimension_moves_its_group_and_its_message() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::LinearH,
+        anchor("q-lost", AnchorRole::Mid),
+        Some(anchor("q-gone", AnchorRole::Mid)),
+        [20.0, -20.0],
+    ));
+    let resolutions = ResolutionStore::default();
+    let (before, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let rev = |deriver: &Deriver| {
+        deriver
+            .model()
+            .views
+            .iter()
+            .find(|view| view.id == "v1")
+            .expect("the view")
+            .dimensions_rev
+    };
+    let rev_before = rev(&before);
+    if let Some(DrawingFeature::Dimension { label, .. }) = doc.feature_mut("d1") {
+        *label = Some("Width".to_string());
+    }
+    let (after, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    assert_ne!(rev(&after), rev_before, "a rename moves the group");
+    let message = after
+        .model()
+        .statuses
+        .iter()
+        .find(|row| row.id == "d1")
+        .and_then(|row| row.message.clone())
+        .expect("a message");
+    assert!(message.starts_with("Width in "), "{message}");
 }

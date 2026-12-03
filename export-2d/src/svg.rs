@@ -248,16 +248,27 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             at,
             height,
             text: content,
+            angle,
             ..
         } => {
-            // Sheet space is y-up and the group is flipped, so each line is
-            // un-flipped locally and then placed on its baseline.
+            // Sheet space is y-up and the group is flipped once per group, so
+            // each line is un-flipped locally and placed on its baseline. A
+            // positive sheet angle is counter-clockwise, which the flipped
+            // group spells as a negative SVG rotation.
+            let rotation = if *angle == 0.0 {
+                String::new()
+            } else {
+                format!(" rotate({})", number(-angle.to_degrees()))
+            };
+            let below = [angle.sin(), -angle.cos()];
             for (line, body) in content.split('\n').enumerate() {
-                let baseline = at[1] - line as f64 * height * 1.3;
+                let step = line as f64 * height * 1.3;
+                let baseline = [at[0] + below[0] * step, at[1] + below[1] * step];
                 out.push_str(&format!(
-                    "<text x=\"0\" y=\"0\" transform=\"translate({} {}) scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"{}\"",
-                    number(at[0]),
-                    number(baseline),
+                    "<text x=\"0\" y=\"0\" transform=\"translate({} {}){} scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"{}\"",
+                    number(baseline[0]),
+                    number(baseline[1]),
+                    rotation,
                     number(text::font_size(*height))
                 ));
                 pick_attrs(out, style.pick.as_deref(), &style.layer, mode);
@@ -500,6 +511,22 @@ mod tests {
         assert!(!group.contains("<script>"));
         assert!(group.contains("transform=\"translate(5 5) scale(1 -1)\""));
         assert!(group.contains(&format!("font-size=\"{}\"", number(text::font_size(3.5)))));
+    }
+
+    #[test]
+    fn a_rotated_text_carries_the_negative_svg_rotation() {
+        let text = Primitive::Text {
+            at: [5.0, 5.0],
+            height: 3.5,
+            text: "R4".to_string(),
+            angle: std::f64::consts::FRAC_PI_2,
+            style: Style::new(1, "TEXT"),
+        };
+        let group = write_group("annotations:v1", 10.0, &[text], &styles(), Mode::Export);
+        assert!(
+            group.contains("translate(5 5) rotate(-90) scale(1 -1)"),
+            "a vertical sheet text turns clockwise in the flipped group: {group}"
+        );
     }
 
     #[test]

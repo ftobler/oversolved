@@ -259,8 +259,9 @@ fn random_view_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         ViewField::TangentEdges,
         ViewField::Algo,
         ViewField::Bodies,
-    ][(rng.next_u32() % 6) as usize];
-    let value = match rng.next_u32() % 9 {
+        ViewField::CentreMarks,
+    ][(rng.next_u32() % 7) as usize];
+    let value = match rng.next_u32() % 10 {
         0 => ViewFieldValue::Scale(Ratio(1, 3)),
         1 => ViewFieldValue::Scale(Ratio(0, 3)),
         2 => ViewFieldValue::Toggle(rng.next_u32() % 2 == 0),
@@ -271,6 +272,7 @@ fn random_view_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         5 => ViewFieldValue::Algo(HlrAlgo::Poly),
         6 => ViewFieldValue::Bodies(vec!["body-1".to_string()]),
         7 => ViewFieldValue::Clear(Clear),
+        8 => ViewFieldValue::CentreMarks(crate::doc::features::CentreMarks::None),
         _ => ViewFieldValue::Toggle(true),
     };
     DrawingMutation::SetViewField {

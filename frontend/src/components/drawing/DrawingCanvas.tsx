@@ -52,9 +52,11 @@ export interface DrawingCanvasProps {
   // the dimension follows it.
   placingText?: boolean
   onTextMove?: (at: [number, number]) => void
-  // A dimension text drag, the mirror of the view drag.
-  onDimensionDragStart?: (dimensionId: string) => void
-  onDimensionDragMove?: (to: [number, number]) => void
+  // A dimension text drag, the mirror of the view drag. The move reports the
+  // absolute pointer position in sheet millimetres; the page keeps the grab
+  // offset against the text's own start point.
+  onDimensionDragStart?: (dimensionId: string, at: [number, number]) => void
+  onDimensionDragMove?: (at: [number, number]) => void
   onDimensionDragEnd?: (moved: boolean) => void
   // Dimensions whose value is red (error) or grey (pending), keyed by id.
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
@@ -282,15 +284,21 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       const info = pickInfo(pick)
-      if (info?.kind === 'dimension' && info.feature && onDimensionDragStart) {
-        dragRef.current = {
-          kind: 'dimension',
-          viewId: info.feature,
-          startClient: [event.clientX, event.clientY],
-          startSheet: clientToSheet(event.clientX, event.clientY),
-          viewAt: [0, 0],
-          active: false,
-          pointerId: event.pointerId,
+      if (info?.kind === 'dimension') {
+        // A dimension text is never a view drag, even when no drag handler is
+        // wired: it selects its own feature instead.
+        if (info.feature && onDimensionDragStart) {
+          dragRef.current = {
+            kind: 'dimension',
+            viewId: info.feature,
+            startClient: [event.clientX, event.clientY],
+            startSheet: clientToSheet(event.clientX, event.clientY),
+            viewAt: [0, 0],
+            active: false,
+            pointerId: event.pointerId,
+          }
+        } else {
+          onPick(pick, info)
         }
         return
       }
@@ -390,19 +398,21 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!drag.active) {
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
-        if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId)
+        if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
         }
       }
       const sheet = clientToSheet(event.clientX, event.clientY)
-      const to: [number, number] = [
+      if (drag.kind === 'dimension') {
+        onDimensionDragMove?.(sheet)
+        return
+      }
+      onViewDragMove?.([
         drag.viewAt[0] + (sheet[0] - drag.startSheet[0]),
         drag.viewAt[1] + (sheet[1] - drag.startSheet[1]),
-      ]
-      if (drag.kind === 'dimension') onDimensionDragMove?.(to)
-      else onViewDragMove?.(to)
+      ])
       return
     }
     if (placingTextRef.current) {

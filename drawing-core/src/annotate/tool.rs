@@ -77,7 +77,9 @@ pub fn anchor_at_with_geometry(
             ))
         }
         PickTarget::Outline { face, bbox, .. } => {
-            let centre = placement.model_to_sheet(bbox.centre());
+            // The render model's outline bbox is already sheet millimetres
+            // (`bbox_of` runs on the transformed curve), and the click is too.
+            let centre = bbox.centre();
             let dx = click[0] - centre[0];
             let dy = click[1] - centre[1];
             let extreme = if dx.abs() >= dy.abs() {

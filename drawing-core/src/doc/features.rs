@@ -440,7 +440,10 @@ pub struct Anchor {
 }
 
 /// A dimension's tolerance. A tolerance is authored data, so every value is
-/// stored; the standard only decides how it is written.
+/// stored; the standard only decides how it is written. `symmetric` is one
+/// non-negative bound (`+/- value`); `deviation` and `limits` carry two signed
+/// deviations from the measured value, and `limits` only changes the spelling
+/// (value + upper / value + lower instead of +upper / -lower).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -455,7 +458,7 @@ impl Tolerance {
     /// such a value; the validator names a stored one.
     pub fn is_usable(&self) -> bool {
         match self {
-            Self::Symmetric { value } => value.is_finite(),
+            Self::Symmetric { value } => value.is_finite() && *value >= 0.0,
             Self::Deviation { upper, lower } | Self::Limits { upper, lower } => {
                 upper.is_finite() && lower.is_finite()
             }

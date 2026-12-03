@@ -11,7 +11,7 @@
 //! each authored dimension and [`centre_marks`] for a view's derived marks, and
 //! `doc-wasm` calls [`dimension`] again for the MCP measure rows.
 
-mod anchor;
+pub(crate) mod anchor;
 mod draw;
 mod tool;
 mod value;
@@ -84,7 +84,7 @@ pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
     let primitives = if value.status == DimensionStatus::Ok {
         draw::dimension(context, &value)
     } else {
-        Vec::new()
+        draw::placeholder(context)
     };
     DimensionOut {
         primitives,

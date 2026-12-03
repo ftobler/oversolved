@@ -65,6 +65,15 @@
       ],
       "type": "string"
     },
+    "CentreMarks": {
+      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
+      "enum": [
+        "none",
+        "marks",
+        "marks_and_lines"
+      ],
+      "type": "string"
+    },
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
       "type": "null"
@@ -356,7 +365,7 @@
       "type": "string"
     },
     "Tolerance": {
-      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written.",
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written. `symmetric` is one\nnon-negative bound (`+/- value`); `deviation` and `limits` carry two signed\ndeviations from the measured value, and `limits` only changes the spelling\n(value + upper / value + lower instead of +upper / -lower).",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -441,7 +450,8 @@
         "hidden_lines",
         "tangent_edges",
         "algo",
-        "bodies"
+        "bodies",
+        "centre_marks"
       ],
       "type": "string"
     },
@@ -470,6 +480,9 @@
             "type": "string"
           },
           "type": "array"
+        },
+        {
+          "$ref": "#/$defs/CentreMarks"
         },
         {
           "$ref": "#/$defs/Clear"

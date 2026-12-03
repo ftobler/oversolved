@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio, SheetSize, SourceRef,
-    Standard, TangentEdges, ViewOrientation,
+    CentreMarks, DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio,
+    SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -79,6 +79,7 @@ pub enum ViewField {
     TangentEdges,
     Algo,
     Bodies,
+    CentreMarks,
 }
 
 /// A view field's value. A `null` payload clears an optional field; the
@@ -95,6 +96,7 @@ pub enum ViewFieldValue {
     Tangent(TangentEdges),
     Algo(HlrAlgo),
     Bodies(Vec<String>),
+    CentreMarks(CentreMarks),
     Clear(Clear),
 }
 

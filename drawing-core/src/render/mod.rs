@@ -574,6 +574,9 @@ struct NotesInput<'a> {
 #[derive(Serialize)]
 struct DimensionInput<'a> {
     id: &'a str,
+    /// The human label, so a rename moves the group's revision and its
+    /// messages.
+    label: String,
     dimension: &'a crate::doc::features::DimensionDef,
     visible: Option<bool>,
 }
@@ -587,9 +590,12 @@ struct DimensionsInput<'a> {
     projection_rev: Option<u64>,
     generation: Option<&'a str>,
     used_fallback: bool,
+    at: [f64; 2],
+    scale: f64,
     centre_marks: &'static str,
     standard: &'static str,
     unit: &'static str,
+    view_label: String,
     dimensions: Vec<DimensionInput<'a>>,
     /// The resolution answers the anchors read, so a worker answer that
     /// changes a value moves the group's revision.
@@ -624,6 +630,7 @@ fn view_dimension_inputs<'a>(doc: &'a DrawingDoc, view: &str) -> Vec<DimensionIn
                 ..
             } if dimension.view.target() == view => Some(DimensionInput {
                 id,
+                label: doc.label_for(id),
                 dimension,
                 visible: *visible,
             }),
@@ -809,12 +816,15 @@ impl Deriver {
                 projection_rev: slot.map(|slot| slot.content_rev),
                 generation,
                 used_fallback,
+                at: placement.at,
+                scale: placement.scale,
                 centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
                 standard: standard_str(standard),
                 unit: unit_str(
                     doc.length_unit
                         .unwrap_or(crate::doc::features::LengthUnit::Mm),
                 ),
+                view_label: doc.label_for(&placement.id),
                 dimensions: attached_dimensions,
                 answers,
             };

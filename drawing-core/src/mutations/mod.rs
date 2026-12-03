@@ -171,6 +171,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 ViewField::TangentEdges => "set tangent edges".to_string(),
                 ViewField::Algo => "set hidden-line algorithm".to_string(),
                 ViewField::Bodies => "set shown bodies".to_string(),
+                ViewField::CentreMarks => "set centre marks".to_string(),
             },
             Self::AddNote { .. } => "add note".to_string(),
             Self::SetNoteField { field, .. } => match field {

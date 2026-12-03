@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type {
+  CentreMarks,
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
@@ -302,6 +303,17 @@ export function DrawingEditPanel({
             <option value="poly">Polygonal</option>
           </select>
         </label>
+        <label className="drawing-field">
+          <span>Centre marks</span>
+          <select
+            value={view.centre_marks ?? 'marks_and_lines'}
+            onChange={event => execute({ type: 'set_view_field', target, field: 'centre_marks', value: event.target.value as CentreMarks })}
+          >
+            <option value="marks_and_lines">Marks and centre lines</option>
+            <option value="marks">Marks only</option>
+            <option value="none">None</option>
+          </select>
+        </label>
         {parts.length === 0 && <p className="drawing-field-note">No part is available in this workspace.</p>}
       </>
     )))
@@ -332,6 +344,23 @@ export function DrawingEditPanel({
             <option value="hidden">Hidden</option>
             <option value="thin">Thin</option>
             <option value="visible">Visible</option>
+          </select>
+        </label>
+        <label className="drawing-field">
+          <span>Centre marks</span>
+          <select
+            value={view.centre_marks ?? 'inherit'}
+            onChange={event => execute({
+              type: 'set_view_field',
+              target,
+              field: 'centre_marks',
+              value: event.target.value === 'inherit' ? null : event.target.value as CentreMarks,
+            })}
+          >
+            <option value="inherit">Inherit the base view</option>
+            <option value="marks_and_lines">Marks and centre lines</option>
+            <option value="marks">Marks only</option>
+            <option value="none">None</option>
           </select>
         </label>
       </>
@@ -381,9 +410,11 @@ export function DrawingEditPanel({
               <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'a')}>
                 Re-pick A
               </button>
-              <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'b')}>
-                Re-pick B
-              </button>
+              {dimension.b !== undefined && (
+                <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'b')}>
+                  Re-pick B
+                </button>
+              )}
             </div>
           </div>
         )}

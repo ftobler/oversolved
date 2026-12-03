@@ -128,6 +128,9 @@ fn entity(out: &mut String, primitive: &Primitive) {
             pair(out, 42, &number(end));
         }
         Primitive::LwPolyline { points, closed, .. } => {
+            // The DXF writer has no style table, so a filled closed polyline
+            // (a drawing's arrowhead) is written as its outline. The SVG
+            // export is the drawing's filled output; see feature/backlog.md.
             out.push_str("0\nLWPOLYLINE\n");
             pair(out, 8, &style.layer);
             pair(out, 90, &points.len().to_string());

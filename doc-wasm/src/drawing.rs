@@ -438,10 +438,12 @@ impl DrawingEngine {
     }
 
     /// The anchors a predicate matches in one view, ready for `add_dimension`.
+    /// Null when the view is not placed or has no current projection: an empty
+    /// list is an honest no-match, a broken view is not.
     pub fn select_anchors(&mut self, view: &str, predicate_json: &str) -> String {
         self.update_deriver();
         let Ok(predicate) = serde_json::from_str::<AnchorPredicate>(predicate_json) else {
-            return "[]".to_string();
+            return "null".to_string();
         };
         let Some(placement) = self
             .deriver
@@ -451,10 +453,10 @@ impl DrawingEngine {
             .find(|view_model| view_model.id == view)
             .map(|view_model| view_model.placement.clone())
         else {
-            return "[]".to_string();
+            return "null".to_string();
         };
         let Some((_source, _generation, projection)) = self.current_projection(view) else {
-            return "[]".to_string();
+            return "null".to_string();
         };
         let anchors = annotate::select_anchors(&projection, placement.frame, &predicate);
         serde_json::to_string(&anchors).expect("the anchors serialise")
@@ -1142,6 +1144,17 @@ mod dimension_tests {
         let reference = rows[0]["ref"].as_str().expect("a ref");
         assert!(reference.starts_with('?'), "the minted query, not a guess");
         assert_eq!(rows[0]["role"], "whole");
+    }
+
+    #[test]
+    fn select_anchors_refuses_a_view_with_no_projection() {
+        let mut engine = engine();
+        assert_eq!(engine.select_anchors("missing", "{}"), "null");
+        add_view(&mut engine);
+        assert_eq!(engine.select_anchors("v1", "{}"), "null");
+        set_fixture(&mut engine, "box-hole-front");
+        let anchors = engine.select_anchors("v1", &json!({"source": "edge"}).to_string());
+        assert!(anchors.starts_with('['), "{anchors}");
     }
 
     #[test]

@@ -121,12 +121,16 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         )
     });
     if let Some(message) = state_failure(context, &a, b.as_ref()) {
-        let status = if a.state == AnchorState::Pending
-            || b.as_ref().is_some_and(|b| b.state == AnchorState::Pending)
-        {
-            DimensionStatus::Pending
-        } else {
+        // A failure outranks a pending sibling: red, never grey, when any
+        // anchor is ambiguous or lost.
+        let failing = [Some(a.state), b.as_ref().map(|b| b.state)]
+            .into_iter()
+            .flatten()
+            .any(|state| matches!(state, AnchorState::Ambiguous | AnchorState::Unresolved));
+        let status = if failing {
             DimensionStatus::Error
+        } else {
+            DimensionStatus::Pending
         };
         return DimensionValue::failed(status, message);
     }
@@ -159,15 +163,9 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
     };
     let (measurement, model_value) = match outcome {
         Ok(pair) => pair,
-        Err(message) => {
-            return DimensionValue::failed(
-                DimensionStatus::Error,
-                format!(
-                    "{} in {} {message}",
-                    context.dimension_label, context.view_label
-                ),
-            )
-        }
+        // A value refusal is the warning itself, the plan's sentence, so the
+        // status card shows exactly what the rule says.
+        Err(message) => return DimensionValue::failed(DimensionStatus::Error, message),
     };
     let degrees = def.kind == DimKind::Angle;
     let value = if degrees {
@@ -200,7 +198,7 @@ fn state_failure(
     let states = [Some(a.state), b.map(|b| b.state)];
     if states.contains(&Some(AnchorState::Ambiguous)) {
         return Some(format!(
-            "{} in {} has an ambiguous reference: re-pick it",
+            "{} in {} reference is ambiguous: re-pick it",
             context.dimension_label, context.view_label
         ));
     }
@@ -325,6 +323,18 @@ fn radial(
                 def.b.as_ref().map(|anchor| &anchor.role),
                 Some(AnchorRole::Outline { .. })
             ) {
+                // The two extremes must name one cylindrical or conical face;
+                // two faces would measure a gap, not a diameter.
+                let same_face = def
+                    .b
+                    .as_ref()
+                    .is_some_and(|anchor| anchor.r#ref == def.a.r#ref);
+                if !same_face || !is_revolution_face(context.projection, &def.a.r#ref) {
+                    return Err(
+                        "diameter across outlines needs two extremes of one cylindrical face"
+                            .to_string(),
+                    );
+                }
                 let axis = extreme.axis();
                 let value = (b.point[axis] - a.point[axis]).abs();
                 return Ok((
@@ -340,8 +350,8 @@ fn radial(
     }
     let Some(circle) = a.circle else {
         return Err(match def.kind {
-            DimKind::Radius => "needs the circle seen face on in this view".to_string(),
-            _ => "needs a circle or two outline extremes".to_string(),
+            DimKind::Radius => "Radius needs the circle seen face on in this view".to_string(),
+            _ => "Diameter needs a circle or two outline extremes".to_string(),
         });
     };
     let normal = context
@@ -350,7 +360,7 @@ fn radial(
         .unwrap_or([0.0, 0.0, 1.0]);
     if let Some(axis) = a.axis {
         if !parallel(axis, normal) {
-            return Err("needs the circle seen face on in this view".to_string());
+            return Err("Radius needs the circle seen face on in this view".to_string());
         }
     }
     let diameter = def.kind == DimKind::Diameter;
@@ -515,6 +525,24 @@ fn intersection(first: Line2, second: Line2) -> Option<[f64; 2]> {
         first.point[0] + first.dir[0] * t,
         first.point[1] + first.dir[1] * t,
     ])
+}
+
+/// Whether the ref names a cylindrical or conical face of the projection.
+fn is_revolution_face(projection: Option<&crate::projection::Projection>, reference: &str) -> bool {
+    let Some(projection) = projection else {
+        return false;
+    };
+    projection
+        .faces
+        .iter()
+        .find(|face| projection.face_query(face) == Some(reference))
+        .is_some_and(|face| {
+            matches!(
+                face.facts,
+                crate::projection::SurfaceFacts::Cylinder { .. }
+                    | crate::projection::SurfaceFacts::Cone { .. }
+            )
+        })
 }
 
 fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {

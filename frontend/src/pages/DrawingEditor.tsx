@@ -185,8 +185,14 @@ export default function DrawingEditor({
   const dragViewRef = useRef<string | null>(null)
   const dimensionPicksRef = useRef<AnchorPick[]>([])
   const dimensionArmedRef = useRef<ArmedDimension | null>(null)
-  const dimensionTxnRef = useRef<{ txn: string; id: string; view: string } | null>(null)
-  const dimensionDragRef = useRef<{ txn: string; id: string; view: string } | null>(null)
+  const dimensionTxnRef = useRef<{ txn: string; id: string; view: string; kind: DimKind } | null>(null)
+  const dimensionDragRef = useRef<{
+    txn: string
+    id: string
+    view: string
+    origin: [number, number]
+    grab: [number, number]
+  } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
   selectedIdRef.current = selectedId
@@ -425,6 +431,9 @@ export default function DrawingEditor({
   }, [session])
 
   const startDimension = useCallback(() => {
+    // One entry point: any preview, anchor collection or re-pick in flight is
+    // dropped first.
+    cancelDimension()
     if (selectedView === null) return
     closeEdit(true)
     setPlacement(null)
@@ -433,7 +442,7 @@ export default function DrawingEditor({
     dimensionArmedRef.current = null
     setDimensionPlacing(false)
     setDimensionMode(true)
-  }, [selectedView, closeEdit])
+  }, [selectedView, closeEdit, cancelDimension])
 
   const armDimension = useCallback((armed: ArmedDimension) => {
     dimensionArmedRef.current = armed
@@ -445,14 +454,21 @@ export default function DrawingEditor({
   // The first text point opens the preview: one undo entry for the whole
   // gesture, and the kind comes from where the text was dragged.
   const ensureDimensionTxn = useCallback(
-    (at: [number, number]): { txn: string; id: string; view: string } | null => {
+    (at: [number, number]): { txn: string; id: string; view: string; kind: DimKind } | null => {
       if (!session) return null
       const armed = dimensionArmedRef.current
       if (armed === null) return null
-      const existing = dimensionTxnRef.current
-      if (existing !== null) return existing
       const local: [number, number] = [at[0] - armed.origin[0], at[1] - armed.origin[1]]
+      // The kind follows the final text point. A move that changes it replaces
+      // the still-uncommitted preview: nothing was recorded, so the gesture
+      // still banks one entry.
       const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, local)
+      const existing = dimensionTxnRef.current
+      if (existing !== null) {
+        if (existing.kind === kind) return existing
+        session.cancelPreview(existing.txn)
+        dimensionTxnRef.current = null
+      }
       const started = session.beginPreview()
       if (!started.ok || started.id === undefined) {
         setError(started.ok ? 'The dimension could not be placed.' : started.message)
@@ -473,7 +489,7 @@ export default function DrawingEditor({
         setDimensionPlacing(false)
         return null
       }
-      const info = { txn: started.id, id: added.createdIds[0], view: armed.view }
+      const info = { txn: started.id, id: added.createdIds[0], view: armed.view, kind }
       dimensionTxnRef.current = info
       return info
     },
@@ -596,27 +612,37 @@ export default function DrawingEditor({
     })
   }, [session, repick, armDimension])
 
-  const onDimensionDragStart = useCallback((id: string) => {
+  const onDimensionDragStart = useCallback((id: string, at: [number, number]) => {
     if (!session || !doc) return
     const feature = featureById(doc, id)
     if (feature === undefined || feature.kind !== 'dimension') return
+    const view = dimensionView(feature)
+    const origin = session.handle.viewOrigin(view)
+    if (origin === null) return
     closeEdit(true)
     const started = session.beginPreview()
     if (!started.ok || started.id === undefined) return
-    dimensionDragRef.current = { txn: started.id, id, view: dimensionView(feature) }
+    // Keep the grab offset: the pointer can land anywhere on the glyph, and
+    // the text must not jump under it.
+    const textAt = feature.dimension.text_at
+    dimensionDragRef.current = {
+      txn: started.id,
+      id,
+      view,
+      origin,
+      grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
+    }
     setSelectedId(id)
   }, [session, doc, closeEdit])
 
-  const onDimensionDragMove = useCallback((to: [number, number]) => {
+  const onDimensionDragMove = useCallback((at: [number, number]) => {
     if (!session) return
     const drag = dimensionDragRef.current
     if (drag === null) return
-    const origin = session.handle.viewOrigin(drag.view)
-    if (origin === null) return
     session.preview({
       type: 'move_dimension_text',
       target: `@${drag.id}`,
-      to: [to[0] - origin[0], to[1] - origin[1]],
+      to: [at[0] + drag.grab[0] - drag.origin[0], at[1] + drag.grab[1] - drag.origin[1]],
     })
   }, [session])
 
@@ -640,7 +666,12 @@ export default function DrawingEditor({
   }, [engineStatuses])
 
   const cancelEditOrPlacement = useCallback(() => {
-    if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
+    if (
+      dimensionMode
+      || dimensionArmedRef.current !== null
+      || dimensionTxnRef.current !== null
+      || repick !== null
+    ) {
       cancelDimension()
       return
     }
@@ -653,7 +684,7 @@ export default function DrawingEditor({
     closeEdit(false)
     setSelectedId(null)
     setSelectedPick(null)
-  }, [closeEdit, cancelDimension, dimensionMode])
+  }, [closeEdit, cancelDimension, dimensionMode, repick])
 
   // A deleted feature (or a cascade of its descendants) must not stay selected,
   // and a pick that pointed into it must not either.
@@ -689,6 +720,7 @@ export default function DrawingEditor({
 
   const addNote = useCallback(() => {
     if (!doc || sheetId === null) return
+    cancelDimension()
     closeEdit(true)
     const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
     const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
@@ -698,13 +730,14 @@ export default function DrawingEditor({
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit])
+  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
+    cancelDimension()
     closeEdit(true)
     setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit])
+  }, [selectedView, closeEdit, cancelDimension])
 
 
 

@@ -73,6 +73,16 @@ function partText(diameter: number, suppressed = false): string {
   return stringifyYaml({ kind: 'part', features })
 }
 
+function anchorsOf(
+  session: { handle: { selectAnchors: (view: string, predicate: object) => Anchor[] | null } },
+  view: string,
+  predicate: object,
+): Anchor[] {
+  const anchors = session.handle.selectAnchors(view, predicate)
+  if (anchors === null) throw new Error(`the view "${view}" has no projection`)
+  return anchors
+}
+
 function rectangleSketchAnchor(anchors: Anchor[]): Anchor {
   const anchor = anchors[0]
   if (anchor === undefined) throw new Error('the fixture has no matching anchor')
@@ -115,13 +125,13 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
     expect(host.state().errors.size).toBe(0)
 
     const hole = rectangleSketchAnchor(
-      session.handle.selectAnchors('v1', { source: 'circle', radius: 3 }),
+      anchorsOf(session, 'v1', { source: 'circle', radius: 3 }),
     )
     const left = rectangleSketchAnchor(
-      session.handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_min' }),
+      anchorsOf(session, 'v1', { source: 'edge', orientation: 'vertical', extreme: 'x_min' }),
     )
     const right = rectangleSketchAnchor(
-      session.handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_max' }),
+      anchorsOf(session, 'v1', { source: 'edge', orientation: 'vertical', extreme: 'x_max' }),
     )
     host.seedAnchors('v1', [hole.ref, left.ref, right.ref])
     execute({

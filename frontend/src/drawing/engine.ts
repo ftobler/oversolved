@@ -203,7 +203,8 @@ export interface DrawingHandle {
   // What a canvas click anchors to, or null when the pick names no anchor.
   anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
   // The anchors a predicate matches in one view, ready for add_dimension.
-  selectAnchors(view: string, predicate: DrawingAnchorPredicate): Anchor[]
+  // Null when the view is not placed or has no current projection.
+  selectAnchors(view: string, predicate: DrawingAnchorPredicate): Anchor[] | null
   // A view's annotation origin in sheet millimetres, or null when it is not placed.
   viewOrigin(view: string): [number, number] | null
   subscribe(listener: () => void): () => void
@@ -413,7 +414,7 @@ function wrap(
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
     selectAnchors: (view, predicate) =>
-      JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as Anchor[],
+      JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as Anchor[] | null,
     viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,
     subscribe: listener => {
       listeners.add(listener)

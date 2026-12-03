@@ -21,12 +21,24 @@ pub const TITLE: u32 = 8;
 /// An invisible, pickable cell area. It shares the `TITLE` layer and paints
 /// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
 pub const HIT: u32 = 9;
+/// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
+/// gapped exactly where the mark must meet the circle.
+pub const CENTER_MARK: u32 = 10;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
 pub const LAYERS: [&str; 9] = [
     "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
 ];
+
+/// The layer a style id writes on. `CENTER_MARK` shares `CENTER`; every other
+/// id is its own layer index.
+pub fn layer(id: u32) -> &'static str {
+    match id {
+        CENTER_MARK => "CENTER",
+        other => LAYERS[other as usize],
+    }
+}
 
 /// The two view options that change a segment's line class: hidden lines on or
 /// off, and what to do with tangent (smooth, Rg1) edges.
@@ -159,6 +171,7 @@ fn iso_table() -> StyleTable {
         StyleDef::new(FRAME, 0.7, "FRAME"),
         StyleDef::new(TITLE, 0.35, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(CENTER_MARK, 0.25, "CENTER"),
     ])
 }
 
@@ -176,6 +189,7 @@ fn ansi_table() -> StyleTable {
         StyleDef::new(FRAME, 0.6, "FRAME"),
         StyleDef::new(TITLE, 0.3, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(CENTER_MARK, 0.3, "CENTER"),
     ])
 }
 
@@ -236,6 +250,18 @@ mod tests {
         assert_eq!(ansi.get(VISIBLE).expect("visible").width_mm, 0.6);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").width_mm, 0.3);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 1.0]));
+    }
+
+    #[test]
+    fn a_centre_mark_is_solid_on_the_centre_layer() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = table(standard);
+            let mark = table.get(CENTER_MARK).expect("a centre mark style");
+            assert_eq!(mark.layer, "CENTER");
+            assert!(mark.dash.is_none(), "a cross is never gapped");
+            assert!(table.get(CENTER).expect("the centre line").dash.is_some());
+            assert_eq!(layer(CENTER_MARK), "CENTER");
+        }
     }
 
     #[test]

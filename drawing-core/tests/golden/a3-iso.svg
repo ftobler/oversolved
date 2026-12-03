@@ -55,10 +55,10 @@
 <text x="0" y="0" transform="translate(100 135) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">DEBURR ALL EDGES</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
-<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
-<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
-<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
+<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="140" y1="95" x2="140" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>

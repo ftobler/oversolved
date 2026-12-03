@@ -172,16 +172,14 @@ pub(crate) fn reattach_anchor(
 ) -> Result<Applied, Refusal> {
     let id = dimension_id(doc, target)?;
     anchor_is_usable(&anchor)?;
-    let mut kind = DimKind::Aligned;
-    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
-        if which == AnchorSlot::B && dimension.kind == DimKind::Radius {
-            return Err(Refusal::refused("a radius dimension takes one anchor"));
-        }
-        kind = dimension.kind;
-        match which {
-            AnchorSlot::A => dimension.a = anchor.clone(),
-            AnchorSlot::B => dimension.b = Some(anchor.clone()),
-        }
+    // Every rule runs before the write, so a refusal leaves the document (and
+    // its hash) exactly as it was.
+    let kind = match doc.feature(&id) {
+        Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+        _ => return Err(Refusal::refused("that dimension is not in the drawing")),
+    };
+    if which == AnchorSlot::B && kind == DimKind::Radius {
+        return Err(Refusal::refused("a radius dimension takes one anchor"));
     }
     if kind == DimKind::Angle && which == AnchorSlot::A && anchor.role == AnchorRole::Vertex {
         // An angle between two points has no direction; the value engine would
@@ -189,6 +187,12 @@ pub(crate) fn reattach_anchor(
         return Err(Refusal::refused(
             "an angle dimension needs two line anchors",
         ));
+    }
+    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+        match which {
+            AnchorSlot::A => dimension.a = anchor.clone(),
+            AnchorSlot::B => dimension.b = Some(anchor.clone()),
+        }
     }
     let view = dimension_view(doc, &id);
     Ok(Applied {
