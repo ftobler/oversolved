@@ -42,7 +42,7 @@ describeWasm('drawing mutation catalog', () => {
 
   it('has one documented, schematised row per mutation', () => {
     expect(catalog.format).toBe(1)
-    expect(catalog.mutations).toHaveLength(14)
+    expect(catalog.mutations).toHaveLength(18)
     expect(Object.keys(catalog.$defs).length).toBeGreaterThan(0)
     for (const row of catalog.mutations) {
       expect(row.description.length).toBeGreaterThan(0)
@@ -59,12 +59,13 @@ describeWasm('drawing mutation catalog', () => {
       const applied = handle.execute(row.example)
       expect(applied.ok, `${row.type}: ${applied.ok ? '' : applied.message}`).toBe(true)
     }
-    expect(handle.doc().features).toHaveLength(4)
+    expect(handle.doc().features).toHaveLength(5)
     expect(handle.doc().features.map(feature => feature.kind)).toEqual([
       'sheet',
       'sheet',
       'base_view',
       'projected_view',
+      'dimension',
     ])
     handle.dispose()
   })

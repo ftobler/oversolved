@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio, SheetSize, SourceRef,
-    Standard, TangentEdges, ViewOrientation,
+    CentreMarks, DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio,
+    SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -79,6 +79,7 @@ pub enum ViewField {
     TangentEdges,
     Algo,
     Bodies,
+    CentreMarks,
 }
 
 /// A view field's value. A `null` payload clears an optional field; the
@@ -95,6 +96,7 @@ pub enum ViewFieldValue {
     Tangent(TangentEdges),
     Algo(HlrAlgo),
     Bodies(Vec<String>),
+    CentreMarks(CentreMarks),
     Clear(Clear),
 }
 
@@ -189,7 +191,8 @@ fn set_label(feature: &mut DrawingFeature, label: &str) {
         DrawingFeature::Sheet { label: slot, .. }
         | DrawingFeature::BaseView { label: slot, .. }
         | DrawingFeature::ProjectedView { label: slot, .. }
-        | DrawingFeature::Note { label: slot, .. } => *slot = Some(label.to_string()),
+        | DrawingFeature::Note { label: slot, .. }
+        | DrawingFeature::Dimension { label: slot, .. } => *slot = Some(label.to_string()),
     }
 }
 
@@ -209,7 +212,8 @@ pub fn set_feature_visible(
         }
         DrawingFeature::BaseView { visible: slot, .. }
         | DrawingFeature::ProjectedView { visible: slot, .. }
-        | DrawingFeature::Note { visible: slot, .. } => {
+        | DrawingFeature::Note { visible: slot, .. }
+        | DrawingFeature::Dimension { visible: slot, .. } => {
             // A shown feature stores no flag, so the document stays canonical
             // and showing an already shown feature is a dead step.
             *slot = if visible { None } else { Some(false) };
@@ -218,6 +222,8 @@ pub fn set_feature_visible(
     touched.extend(doc.projected_descendants(&id));
     let notes = doc.notes_attached_to(&touched);
     touched.extend(notes);
+    let dimensions = doc.dimensions_of(&touched);
+    touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
         touched,
@@ -279,6 +285,8 @@ pub fn delete_feature(
     removal.extend(dependents_of(doc, &id));
     let notes = doc.notes_attached_to(&removal);
     removal.extend(notes);
+    let dimensions = doc.dimensions_of(&removal);
+    removal.extend(dimensions);
     if !cascade && removal.len() > 1 {
         return Err(Refusal::refused(format!(
             "{label} has {}",
@@ -330,6 +338,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut base_views = 0;
     let mut projected_views = 0;
     let mut notes = 0;
+    let mut dimensions = 0;
     for id in removal {
         if id == target {
             continue;
@@ -338,6 +347,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
             Some(DrawingFeature::BaseView { .. }) => base_views += 1,
             Some(DrawingFeature::ProjectedView { .. }) => projected_views += 1,
             Some(DrawingFeature::Note { .. }) => notes += 1,
+            Some(DrawingFeature::Dimension { .. }) => dimensions += 1,
             _ => {}
         }
     }
@@ -351,6 +361,9 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     }
     if notes > 0 {
         parts.push(plural("note", "notes", notes));
+    }
+    if dimensions > 0 {
+        parts.push(plural("dimension", "dimensions", dimensions));
     }
     join_phrase(parts)
 }

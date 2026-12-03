@@ -220,6 +220,7 @@ fn rip_primitives(out: &mut Vec<Primitive>, input: &FlatExportInput) {
             at,
             height: text_height(model),
             text: "RIP".to_string(),
+            angle: 0.0,
             style: style(RIPS_STYLE, RIPS_LAYER, pick),
         });
     }
@@ -266,6 +267,7 @@ fn note_primitives(out: &mut Vec<Primitive>, input: &FlatExportInput) {
         at: [x, y],
         height,
         text: format!("{} {} flat", input.part_name, input.body_name),
+        angle: 0.0,
         style: style(NOTES_STYLE, NOTES_LAYER, None),
     });
     for (index, row) in input.flat.bend_table.iter().enumerate() {
@@ -275,6 +277,7 @@ fn note_primitives(out: &mut Vec<Primitive>, input: &FlatExportInput) {
             at: [x, y],
             height,
             text: bend_row_text(index, row),
+            angle: 0.0,
             style: style(NOTES_STYLE, NOTES_LAYER, pick),
         });
     }

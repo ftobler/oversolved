@@ -112,11 +112,24 @@ export interface McpExportRequest extends McpDocArguments {
   detail?: AssemblyDetail
 }
 
+export interface DrawingAnchorPredicateInput {
+  view: string
+  source?: 'edge' | 'circle' | 'vertex' | 'outline'
+  visible?: boolean
+  orientation?: 'horizontal' | 'vertical'
+  extreme?: 'x_min' | 'x_max' | 'y_min' | 'y_max'
+  longest?: boolean
+  radius?: number
+}
+
 export interface McpSelectRequest extends McpDocArguments {
-  selector: Selector
+  selector?: Selector
   detail?: SelectDetail
   docId?: string
   files: McpFileRef[]
+  /** A drawing select: the view and its anchor predicate, ready for
+   *  `add_dimension`. */
+  drawing?: DrawingAnchorPredicateInput
 }
 
 export interface McpCompareRequest extends McpDocArguments {
@@ -187,7 +200,7 @@ const KIND_SCHEMA = {
   type: 'string',
   enum: ['part', 'assembly', 'drawing'],
   description: 'The document kind. On run it is used only with neither doc nor docHash: the kind of fresh document '
-    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure and export it may name the kind '
+    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure, export and select it may name the kind '
     + 'when a doc payload is passed.',
 }
 
@@ -609,7 +622,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'verdict makes ok false, and a kernel fault is ok false with an error naming it. Every length is in the '
       + 'document\'s length_unit (mm when absent), named in the reply. '
       + 'A drawing measure takes kind: "drawing" (or a drawing docHash) and sources, and returns the per view rows '
-      + 'above plus each view\'s frame { n, x, y }; dimension rows are not reported yet.',
+      + 'above plus each view\'s frame { n, x, y }, and `dimensions`: one row per dimension with its value, text and status.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -751,15 +764,37 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + '`extreme` compares projections inside the pool the earlier clauses left, so a parallel face of '
       + 'another feature a fraction further along the axis wins; when two features have near-parallel faces, '
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
-      + 'Returns the docHash it ran against. Drawings have no topology picks: select on a drawing is not supported '
-      + 'yet, so this tool refuses a drawing handle. ' + worldFrameSentence(),
+      + 'Returns the docHash it ran against. A drawing select takes kind: "drawing" and sources, and its selector names '
+      + 'a view plus an anchor predicate ({view, source:"edge"|"circle"|"vertex"|"outline", visible, orientation, '
+      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension. ' + worldFrameSentence(),
     inputSchema: {
       type: 'object',
       required: ['selector'],
       properties: {
         doc: DOC_SCHEMA,
         docHash: DOC_HASH_SCHEMA,
-        selector: { $ref: '#/$defs/selector' },
+        kind: KIND_SCHEMA,
+        sources: SOURCES_SCHEMA,
+        selector: {
+          description: 'A part predicate, or for a drawing {view, source, visible, orientation, extreme, longest, radius}.',
+          oneOf: [
+            { $ref: '#/$defs/selector' },
+            {
+              type: 'object',
+              required: ['view'],
+              properties: {
+                view: { type: 'string', description: 'The drawing view to search.' },
+                source: { type: 'string', enum: ['edge', 'circle', 'vertex', 'outline'] },
+                visible: { type: 'boolean' },
+                orientation: { type: 'string', enum: ['horizontal', 'vertical'] },
+                extreme: { type: 'string', enum: ['x_min', 'x_max', 'y_min', 'y_max'] },
+                longest: { type: 'boolean' },
+                radius: { type: 'number' },
+              },
+              additionalProperties: false,
+            },
+          ],
+        },
         detail: SELECT_DETAIL_SCHEMA,
         docId: { type: 'string' },
         files: FILE_LIST_SCHEMA,
@@ -1188,10 +1223,29 @@ function parseExportArgs(raw: unknown): McpExportRequest {
 
 function parseSelectArgs(raw: unknown): McpSelectRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'selector', 'detail', 'docId', 'files'])
+  rejectUnknown(record, ['doc', 'docHash', 'kind', 'sources', 'selector', 'detail', 'docId', 'files'])
   const docArguments = readDocArguments(record, 'exactly-one')
-  const selectorRaw = requiredObject(record.selector, 'selector')
+  const kind = readKind(record.kind)
   const detail = readSelectDetail(record.detail)
+  const sources = readSources(record.sources)
+  if (kind === 'drawing') {
+    const selectorRaw = requiredObject(record.selector, 'selector')
+    rejectUnknown(selectorRaw, ['view', 'source', 'visible', 'orientation', 'extreme', 'longest', 'radius'])
+    const drawing = readDrawingPredicate(selectorRaw)
+    return {
+      ...docArguments,
+      kind,
+      ...(sources !== undefined && { sources }),
+      drawing,
+      ...(detail !== undefined && { detail }),
+      ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
+      files: readFiles(record.files),
+    }
+  }
+  if (record.kind !== undefined) {
+    throw new McpInvalidParams('field "kind" on select must be "drawing"; a part or assembly select takes no kind')
+  }
+  const selectorRaw = requiredObject(record.selector, 'selector')
   let selector: Selector
   try {
     selector = validateSelector(selectorRaw)
@@ -1204,6 +1258,45 @@ function parseSelectArgs(raw: unknown): McpSelectRequest {
     ...(detail !== undefined && { detail }),
     ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
     files: readFiles(record.files),
+  }
+}
+
+function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchorPredicateInput {
+  const view = record.view
+  if (typeof view !== 'string' || view === '') {
+    throw new McpInvalidParams('field "selector.view" must name a view id')
+  }
+  if (record.visible !== undefined && typeof record.visible !== 'boolean') {
+    throw new McpInvalidParams('field "selector.visible" must be a boolean')
+  }
+  const source = optionalString(record.source, 'selector.source')
+  if (source !== undefined && !['edge', 'circle', 'vertex', 'outline'].includes(source)) {
+    throw new McpInvalidParams('field "selector.source" must be "edge", "circle", "vertex" or "outline"')
+  }
+  const orientation = optionalString(record.orientation, 'selector.orientation')
+  if (orientation !== undefined && orientation !== 'horizontal' && orientation !== 'vertical') {
+    throw new McpInvalidParams('field "selector.orientation" must be "horizontal" or "vertical"')
+  }
+  const extreme = optionalString(record.extreme, 'selector.extreme')
+  if (extreme !== undefined && !['x_min', 'x_max', 'y_min', 'y_max'].includes(extreme)) {
+    throw new McpInvalidParams('field "selector.extreme" must be "x_min", "x_max", "y_min" or "y_max"')
+  }
+  const longest = record.longest
+  if (longest !== undefined && typeof longest !== 'boolean') {
+    throw new McpInvalidParams('field "selector.longest" must be a boolean')
+  }
+  const radius = record.radius
+  if (radius !== undefined && (typeof radius !== 'number' || !Number.isFinite(radius))) {
+    throw new McpInvalidParams('field "selector.radius" must be a number')
+  }
+  return {
+    view,
+    ...(source !== undefined && { source: source as DrawingAnchorPredicateInput['source'] }),
+    ...(record.visible === true || record.visible === false ? { visible: record.visible } : {}),
+    ...(orientation !== undefined && { orientation: orientation as 'horizontal' | 'vertical' }),
+    ...(extreme !== undefined && { extreme: extreme as DrawingAnchorPredicateInput['extreme'] }),
+    ...(longest === true || longest === false ? { longest } : {}),
+    ...(radius !== undefined && { radius: radius as number }),
   }
 }
 

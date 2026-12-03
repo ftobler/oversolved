@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type {
+  CentreMarks,
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
@@ -30,6 +31,8 @@ export interface DrawingEditPanelProps {
   onRename: (id: string, currentName: string) => void
   onCommit: () => void
   onCancel: () => void
+  // The red dimension's repair path: start collecting an anchor for slot a/b.
+  onRepick: (dimensionId: string, which: 'a' | 'b') => void
 }
 
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
@@ -42,6 +45,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
+    case 'dimension': return drawingNoteIcon
   }
 }
 
@@ -109,6 +113,7 @@ export function DrawingEditPanel({
   onRename,
   onCommit,
   onCancel,
+  onRepick,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -298,6 +303,17 @@ export function DrawingEditPanel({
             <option value="poly">Polygonal</option>
           </select>
         </label>
+        <label className="drawing-field">
+          <span>Centre marks</span>
+          <select
+            value={view.centre_marks ?? 'marks_and_lines'}
+            onChange={event => execute({ type: 'set_view_field', target, field: 'centre_marks', value: event.target.value as CentreMarks })}
+          >
+            <option value="marks_and_lines">Marks and centre lines</option>
+            <option value="marks">Marks only</option>
+            <option value="none">None</option>
+          </select>
+        </label>
         {parts.length === 0 && <p className="drawing-field-note">No part is available in this workspace.</p>}
       </>
     )))
@@ -330,6 +346,81 @@ export function DrawingEditPanel({
             <option value="visible">Visible</option>
           </select>
         </label>
+        <label className="drawing-field">
+          <span>Centre marks</span>
+          <select
+            value={view.centre_marks ?? 'inherit'}
+            onChange={event => execute({
+              type: 'set_view_field',
+              target,
+              field: 'centre_marks',
+              value: event.target.value === 'inherit' ? null : event.target.value as CentreMarks,
+            })}
+          >
+            <option value="inherit">Inherit the base view</option>
+            <option value="marks_and_lines">Marks and centre lines</option>
+            <option value="marks">Marks only</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+      </>
+    )))
+  }
+
+  if (feature.kind === 'dimension') {
+    const dimension = feature.dimension
+    const row = session.handle.dimensions().find(candidate => candidate.id === feature.id)
+    const status = row?.status === 'ok'
+      ? row.text ?? String(row.value ?? '')
+      : row?.message ?? 'Not measured yet'
+    return header(section('Dimension', (
+      <>
+        <div className="drawing-field">
+          <span>Kind</span>
+          <span className="drawing-readonly">{dimension.kind.replace('_', ' ')}</span>
+        </div>
+        <div className="drawing-field">
+          <span>Value</span>
+          <span className="drawing-readonly">{status}</span>
+        </div>
+        <TextField
+          label="Text"
+          value={dimension.text ?? ''}
+          onChange={value => execute({
+            type: 'set_dimension_field',
+            target,
+            field: 'text',
+            value: value === '' ? null : value,
+          })}
+        />
+        <NumberField
+          label="Decimals"
+          value={dimension.precision ?? 2}
+          onChange={value => execute({
+            type: 'set_dimension_field',
+            target,
+            field: 'precision',
+            value: Math.max(0, Math.round(value)),
+          })}
+        />
+        {row?.status === 'error' && (
+          <div className="drawing-field">
+            <span>Reference</span>
+            <div className="drawing-scale-row">
+              <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'a')}>
+                Re-pick A
+              </button>
+              {dimension.b !== undefined && (
+                <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'b')}>
+                  Re-pick B
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {row?.status === 'error' && (
+          <p className="drawing-field-note">Re-pick A or B, then click the element in the view.</p>
+        )}
       </>
     )))
   }

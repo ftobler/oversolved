@@ -520,6 +520,7 @@ fn text(at: P2, height: f64, text: &str, style_id: u32, pick: Option<String>) ->
         at,
         height,
         text: text.to_string(),
+        angle: 0.0,
         style: Style::new(style_id, style::LAYERS[style_id as usize]).with_pick(pick),
     }
 }

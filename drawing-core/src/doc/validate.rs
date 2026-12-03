@@ -10,7 +10,7 @@
 use doc_core::document::{Diagnostic, Document};
 
 use crate::context::DrawingContext;
-use crate::doc::features::{DrawingFeature, SheetSize, ViewOrientation};
+use crate::doc::features::{DimKind, DrawingFeature, SheetSize, ViewOrientation};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
@@ -142,6 +142,71 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} is projected from something that is not a base view"),
                     )),
                     ChainProblem::Missing | ChainProblem::Base => {}
+                }
+            }
+            DrawingFeature::Dimension { dimension, .. } => {
+                if let Some(finding) = bare_ref(&label, &dimension.view) {
+                    diagnostics.push(finding);
+                }
+                match doc.feature(dimension.view.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} annotates a view that is not in the drawing"),
+                    )),
+                    Some(target) if !target.is_view() => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} annotates a feature that is not a view"),
+                    )),
+                    Some(_) => {}
+                }
+                if dimension.a.r#ref.is_empty() {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-anchor",
+                        format!("{label} has an anchor with no reference"),
+                    ));
+                }
+                if dimension
+                    .b
+                    .as_ref()
+                    .is_some_and(|anchor| anchor.r#ref.is_empty())
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-anchor",
+                        format!("{label} has an anchor with no reference"),
+                    ));
+                }
+                match (dimension.kind, dimension.b.is_some()) {
+                    (DimKind::Angle, false) => diagnostics.push(Diagnostic::new(
+                        "missing-anchor",
+                        format!("{label} needs a second anchor for its angle"),
+                    )),
+                    (DimKind::Radius, true) => diagnostics.push(Diagnostic::new(
+                        "extra-anchor",
+                        format!("{label} is a radius and takes one anchor"),
+                    )),
+                    _ => {}
+                }
+                if !point_is_finite(dimension.text_at) {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a text position that is not finite"),
+                    ));
+                }
+                if dimension.text.as_deref() == Some("") {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-dimension-text",
+                        format!("{label} has an empty text override"),
+                    ));
+                }
+                if let Some(problem) = dimension
+                    .tolerance
+                    .as_ref()
+                    .and_then(|tolerance| tolerance.problem())
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-tolerance",
+                        format!("{label}: {problem}"),
+                    ));
                 }
             }
             DrawingFeature::Note { note, .. } => {

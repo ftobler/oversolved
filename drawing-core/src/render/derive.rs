@@ -4,10 +4,15 @@ use std::collections::HashMap;
 
 use export_2d::{Primitive, Style};
 
-use crate::doc::features::{NoteDef, ProjectionAngle, SheetDef, Standard};
+use crate::annotate::{self, DimensionContext};
+use crate::doc::features::{
+    CentreMarks, DrawingFeature, LengthUnit, NoteDef, ProjectionAngle, SheetDef, Standard,
+};
+use crate::doc::DrawingDoc;
 use crate::layout::{sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
 use crate::projection::{Curve2d, Projection, Segment};
+use crate::resolutions::ResolutionStore;
 use crate::sheet;
 use crate::style;
 
@@ -116,6 +121,7 @@ fn placeholder(placement: &Placement) -> super::DerivedGeometry {
             at: [at[0] - 14.0, at[1] - 1.75],
             height: 3.5,
             text: "PENDING".to_string(),
+            angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
                 .with_pick(Some(pick.clone())),
         },
@@ -372,6 +378,127 @@ fn merge(picks: &mut HashMap<String, super::PickTarget>, key: String, target: su
     }
 }
 
+/// One derived dimension row: what the status card and the MCP measure read.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct DimensionReport {
+    pub id: String,
+    pub view: String,
+    pub kind: &'static str,
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// A view's dimensions and derived centre marks, in one render group.
+#[derive(Clone, Debug)]
+pub struct DerivedDimensions {
+    pub primitives: Vec<Primitive>,
+    pub picks: Vec<(String, super::PickTarget)>,
+    pub reports: Vec<DimensionReport>,
+}
+
+/// The dimensions a view owns, plus its derived centre marks.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn view_dimensions(
+    doc: &DrawingDoc,
+    placement: &Placement,
+    projection: Option<&Projection>,
+    generation: Option<&str>,
+    resolutions: &ResolutionStore,
+    standard: Standard,
+    unit: LengthUnit,
+) -> DerivedDimensions {
+    let mut primitives = Vec::new();
+    let mut picks = Vec::new();
+    let mut reports = Vec::new();
+    let marks = view_centre_marks(doc, &placement.id);
+    if marks.draws_marks() || marks.draws_lines() {
+        primitives.extend(annotate::centre_marks(
+            placement,
+            projection,
+            marks.draws_marks(),
+            marks.draws_lines(),
+        ));
+    }
+    for feature in &doc.features {
+        let DrawingFeature::Dimension {
+            id,
+            visible,
+            dimension,
+            ..
+        } = feature
+        else {
+            continue;
+        };
+        if dimension.view.target() != placement.id || *visible == Some(false) {
+            continue;
+        }
+        let context = DimensionContext {
+            id,
+            def: dimension,
+            projection,
+            generation,
+            source_doc_id: placement.source.doc_id.as_str(),
+            resolutions,
+            placement,
+            standard,
+            unit,
+            dimension_label: sentence(doc.label_for(id)),
+            view_label: sentence(doc.label_for(&placement.id)),
+        };
+        let out = annotate::dimension(&context);
+        primitives.extend(out.primitives);
+        picks.push((
+            format!("d:{id}"),
+            super::PickTarget::Dimension {
+                feature: id.clone(),
+                view: placement.id.clone(),
+            },
+        ));
+        reports.push(DimensionReport {
+            id: id.clone(),
+            view: placement.id.clone(),
+            kind: dimension.kind.as_str(),
+            status: out.status.as_str(),
+            message: out.message,
+            value: out.value,
+            text: out.text,
+        });
+    }
+    DerivedDimensions {
+        primitives,
+        picks,
+        reports,
+    }
+}
+
+/// A message's first word: the label rule's lowercase kind is the start of a
+/// sentence in the status card.
+fn sentence(text: String) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => text,
+    }
+}
+
+/// The centre-mark option a view draws under. A projected view's own choice
+/// layers over its base view's, like hidden lines.
+pub(super) fn view_centre_marks(doc: &DrawingDoc, view: &str) -> CentreMarks {
+    let mut marks = CentreMarks::MarksAndLines;
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.root_base_view(view) {
+        marks = base_view.centre_marks.unwrap_or(CentreMarks::MarksAndLines);
+    }
+    if let Some(DrawingFeature::ProjectedView { projected_view, .. }) = doc.feature(view) {
+        marks = projected_view.centre_marks.unwrap_or(marks);
+    }
+    marks
+}
+
 /// The view-local notes attached to a view, in document order.
 pub(super) fn view_notes(placement: &Placement, notes: &[(&str, &NoteDef)]) -> super::DerivedNotes {
     let mut primitives = Vec::new();
@@ -383,6 +510,7 @@ pub(super) fn view_notes(placement: &Placement, notes: &[(&str, &NoteDef)]) -> s
             at,
             height,
             text: note.text.clone(),
+            angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
                 .with_pick(Some(format!("n:{id}"))),
         });
@@ -434,6 +562,7 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
             at: note.at,
             height: note_height(note),
             text: note.text.clone(),
+            angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
                 .with_pick(Some(format!("n:{note_id}"))),
         });

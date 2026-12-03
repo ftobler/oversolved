@@ -9,9 +9,10 @@ use doc_core::hash::doc_hash_of;
 use super::{assert_doc, default_document, exec_ok, session, session_for};
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    BaseViewDef, DrawingFeature, HlrAlgo, LengthUnit, NoteAttach, NoteDef, Orientation,
-    ProjectedViewDef, ProjectionAngle, Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef,
-    Standard, TangentEdges, TitleBlock, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo, LengthUnit,
+    NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio, SheetDef,
+    SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock, Tolerance,
+    ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -47,6 +48,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            centre_marks: None,
         },
     }
 }
@@ -62,6 +64,7 @@ fn projected(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature 
             offset,
             hidden_lines: None,
             tangent_edges: None,
+            centre_marks: None,
         },
     }
 }
@@ -470,4 +473,43 @@ fn the_default_document_hashes_stably() {
     let second = doc_hash_of(&DrawingDoc::new_default(Standard::Iso));
     assert_eq!(first, second);
     assert_eq!(first.len(), 64);
+}
+
+#[test]
+fn validation_names_a_negative_symmetric_tolerance() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(DrawingFeature::Dimension {
+        id: "d1".to_string(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::LinearH,
+            a: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            },
+            b: Some(Anchor {
+                r#ref: "q2".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            }),
+            text_at: [0.0, -10.0],
+            text: None,
+            precision: None,
+            tolerance: Some(Tolerance::Symmetric { value: -0.1 }),
+        },
+    });
+    assert_eq!(check(&doc), vec!["bad-tolerance".to_string()]);
+    let messages: Vec<String> = doc
+        .validate(&DrawingContext::standard())
+        .into_iter()
+        .map(|diagnostic| diagnostic.message)
+        .collect();
+    assert_eq!(
+        messages,
+        vec!["dimension 1: a symmetric tolerance cannot be negative".to_string()]
+    );
 }

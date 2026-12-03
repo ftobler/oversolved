@@ -1,0 +1,546 @@
+//! Resolving one stored anchor to a point in its view's model 2D frame.
+
+use crate::doc::features::{Anchor, AnchorRole, Extreme};
+use crate::frames::ViewFrame;
+use crate::layout;
+use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
+use crate::resolutions::{anchor_state, ResolutionStore};
+
+/// The three-valued resolution plus "no answer yet". It mirrors
+/// [`crate::resolutions::AnchorState`] without its resolved query, because the
+/// derive only needs what the state means for the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorState {
+    Pending,
+    Resolved,
+    Ambiguous,
+    Unresolved,
+}
+
+/// A projected line: one point and its unit direction in view 2D.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line2 {
+    pub point: [f64; 2],
+    pub dir: [f64; 2],
+}
+
+/// A projected circle or arc.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Circle2 {
+    pub centre: [f64; 2],
+    pub radius: f64,
+}
+
+/// What an element projects to, once its role is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorClass {
+    Point,
+    Line,
+    Circle,
+    Outline,
+    Axis,
+}
+
+impl AnchorClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Point => "point",
+            Self::Line => "line",
+            Self::Circle => "circle",
+            Self::Outline => "outline",
+            Self::Axis => "axis",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnchorGeometry {
+    pub point: [f64; 2],
+    pub line: Option<Line2>,
+    pub circle: Option<Circle2>,
+    /// A line edge's projected ends, for a one-anchor extent.
+    pub span: Option<[[f64; 2]; 2]>,
+    /// A circle's 3D axis, for the face-on test.
+    pub axis: Option<Vec3>,
+    pub class: AnchorClass,
+}
+
+/// One anchor's answer.
+#[derive(Clone, Debug)]
+pub(crate) struct AnchorAnswer {
+    pub state: AnchorState,
+    pub geometry: Option<AnchorGeometry>,
+    /// A sentence the dimension's message falls back to when the state alone
+    /// does not say enough.
+    pub detail: Option<String>,
+}
+
+impl AnchorAnswer {
+    fn failed(state: AnchorState) -> Self {
+        Self {
+            state,
+            geometry: None,
+            detail: None,
+        }
+    }
+
+    fn resolved(geometry: AnchorGeometry) -> Self {
+        Self {
+            state: AnchorState::Resolved,
+            geometry: Some(geometry),
+            detail: None,
+        }
+    }
+
+    fn unresolved(detail: impl Into<String>) -> Self {
+        Self {
+            state: AnchorState::Unresolved,
+            geometry: None,
+            detail: Some(detail.into()),
+        }
+    }
+}
+
+/// Resolve one anchor against one view's projection. `scale` is sheet
+/// millimetres per model unit, used only for the 1e-6 sheet-mm tie rule.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve(
+    anchor: &Anchor,
+    projection: Option<&Projection>,
+    frame: ViewFrame,
+    generation: Option<&str>,
+    source_doc_id: &str,
+    resolutions: &ResolutionStore,
+    scale: f64,
+) -> AnchorAnswer {
+    let state = anchor_state(resolutions, source_doc_id, generation, &anchor.r#ref);
+    let state = match state {
+        crate::resolutions::AnchorState::Pending => AnchorState::Pending,
+        crate::resolutions::AnchorState::Ambiguous => {
+            return AnchorAnswer::failed(AnchorState::Ambiguous)
+        }
+        crate::resolutions::AnchorState::Unresolved => {
+            return AnchorAnswer::failed(AnchorState::Unresolved)
+        }
+        crate::resolutions::AnchorState::Resolved(minted) => {
+            let Some(projection) = projection else {
+                return AnchorAnswer::failed(AnchorState::Pending);
+            };
+            return lookup(projection, frame, &minted, anchor, scale)
+                .unwrap_or_else(|| AnchorAnswer::unresolved("its reference is not in this view"));
+        }
+    };
+    AnchorAnswer::failed(state)
+}
+
+fn lookup(
+    projection: &Projection,
+    frame: ViewFrame,
+    minted: &str,
+    anchor: &Anchor,
+    scale: f64,
+) -> Option<AnchorAnswer> {
+    match &anchor.role {
+        AnchorRole::Vertex => {
+            let vertex = projection
+                .vertices
+                .iter()
+                .find(|row| projection.vertex_query(row) == Some(minted))?;
+            Some(AnchorAnswer::resolved(AnchorGeometry {
+                point: project(frame, vertex.point),
+                line: None,
+                circle: None,
+                span: None,
+                axis: None,
+                class: AnchorClass::Point,
+            }))
+        }
+        AnchorRole::Outline { extreme } => {
+            Some(outline(projection, frame, minted, *extreme, scale))
+        }
+        AnchorRole::Axis => axis(projection, frame, minted),
+        role => {
+            let edge = projection
+                .edges
+                .iter()
+                .find(|row| projection.edge_query(row) == Some(minted))?;
+            edge_geometry(frame, &edge.geom, role)
+        }
+    }
+}
+
+pub(super) fn edge_geometry(
+    frame: ViewFrame,
+    geom: &EdgeGeom,
+    role: &AnchorRole,
+) -> Option<AnchorAnswer> {
+    match geom {
+        EdgeGeom::Line { start, end } => {
+            let p0 = project(frame, *start);
+            let p1 = project(frame, *end);
+            let line = line_between(p0, p1);
+            let point = match role {
+                AnchorRole::Start => p0,
+                AnchorRole::End => p1,
+                _ => midpoint(p0, p1),
+            };
+            Some(AnchorAnswer::resolved(AnchorGeometry {
+                point,
+                line,
+                circle: None,
+                span: Some([p0, p1]),
+                axis: None,
+                class: AnchorClass::Line,
+            }))
+        }
+        EdgeGeom::Circle {
+            center,
+            radius,
+            axis,
+            x_axis,
+            angle_start,
+            angle_end,
+        } => Some(circle_geometry(
+            frame,
+            *center,
+            *radius,
+            *axis,
+            *x_axis,
+            *angle_start,
+            *angle_end,
+            role,
+        )),
+        EdgeGeom::Ellipse { .. } => Some(AnchorAnswer::unresolved(
+            "an ellipse is neither a line nor a circle",
+        )),
+        EdgeGeom::Spline { .. } => Some(AnchorAnswer::unresolved(
+            "a spline has no closed-form dimension",
+        )),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn circle_geometry(
+    frame: ViewFrame,
+    center: Vec3,
+    radius: f64,
+    axis: Vec3,
+    x_axis: Vec3,
+    angle_start: f64,
+    angle_end: f64,
+    role: &AnchorRole,
+) -> AnchorAnswer {
+    let centre = project(frame, center);
+    let y_axis = normalised(cross(axis, x_axis)).unwrap_or([0.0, 1.0, 0.0]);
+    let point_on = |angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        project(
+            frame,
+            [
+                center[0] + radius * (cos * x_axis[0] + sin * y_axis[0]),
+                center[1] + radius * (cos * x_axis[1] + sin * y_axis[1]),
+                center[2] + radius * (cos * x_axis[2] + sin * y_axis[2]),
+            ],
+        )
+    };
+    let sweep = sweep_of(angle_start, angle_end);
+    let point = match role {
+        AnchorRole::Start => point_on(angle_start),
+        AnchorRole::End => point_on(angle_end),
+        AnchorRole::Mid => point_on(angle_start + sweep * 0.5),
+        _ => centre,
+    };
+    AnchorAnswer::resolved(AnchorGeometry {
+        point,
+        line: None,
+        circle: Some(Circle2 { centre, radius }),
+        span: None,
+        axis: Some(axis),
+        class: AnchorClass::Circle,
+    })
+}
+
+fn outline(
+    projection: &Projection,
+    frame: ViewFrame,
+    minted: &str,
+    extreme: Extreme,
+    scale: f64,
+) -> AnchorAnswer {
+    let Some(face_index) = projection
+        .faces
+        .iter()
+        .position(|row| projection.face_query(row) == Some(minted))
+    else {
+        return AnchorAnswer::unresolved("its face is not in this view");
+    };
+    let axis = extreme.axis();
+    let pieces: Vec<&Curve2d> = projection
+        .segments
+        .iter()
+        .filter(|segment| segment.source_kind == 1 && segment.source as usize == face_index)
+        .map(|segment| &segment.curve)
+        .collect();
+    // A curved face's silhouette may have only its visible side drawn: HLR
+    // drops a seam. When the projected axis is parallel to the other view axis,
+    // the face table's radius is the authority for the named extreme.
+    if let SurfaceFacts::Cylinder {
+        origin,
+        axis: face_axis,
+        radius,
+    }
+    | SurfaceFacts::Cone {
+        origin,
+        axis: face_axis,
+        radius,
+        ..
+    } = &projection.faces[face_index].facts
+    {
+        let projected_axis = projected_direction(frame, *face_axis);
+        let other = 1 - axis;
+        if projected_axis[axis].abs() <= 1e-9 && projected_axis[other].abs() > 1e-9 {
+            return silhouette(frame, *origin, *face_axis, *radius, extreme);
+        }
+    }
+    let want_min = extreme.sign() < 0.0;
+    let mut best: Option<(f64, &Curve2d)> = None;
+    let mut tied: Vec<f64> = Vec::new();
+    for curve in &pieces {
+        let bbox = layout::curve_bbox(curve);
+        if !bbox.min[0].is_finite() {
+            continue;
+        }
+        let value = if want_min {
+            bbox.min[axis]
+        } else {
+            bbox.max[axis]
+        };
+        let keep = match best {
+            None => true,
+            Some((other, _)) if want_min => value < other,
+            Some((other, _)) => value > other,
+        };
+        if keep {
+            best = Some((value, curve));
+            tied.clear();
+            tied.push(value);
+        } else if (value - best.expect("a best piece").0).abs() * scale <= 1e-6 {
+            tied.push(value);
+        }
+    }
+    if let Some((_, curve)) = best {
+        if tied.len() > 1 {
+            return AnchorAnswer::failed(AnchorState::Ambiguous);
+        }
+        return AnchorAnswer::resolved(AnchorGeometry {
+            point: curve_extreme(curve, extreme),
+            line: match curve {
+                Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
+                _ => None,
+            },
+            circle: None,
+            span: match curve {
+                Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
+                _ => None,
+            },
+            axis: None,
+            class: AnchorClass::Outline,
+        });
+    }
+    AnchorAnswer::unresolved("its face has no outline in this view")
+}
+
+fn silhouette(
+    frame: ViewFrame,
+    origin: Vec3,
+    axis: Vec3,
+    radius: f64,
+    extreme: Extreme,
+) -> AnchorAnswer {
+    let axis2 = projected_direction(frame, axis);
+    let Some(perpendicular) = normalised2([-axis2[1], axis2[0]]) else {
+        return AnchorAnswer::unresolved("its face is seen face on, with no outline extreme");
+    };
+    let centre = project(frame, origin);
+    let along = perpendicular[extreme.axis()];
+    let sign = if (along >= 0.0) == (extreme.sign() > 0.0) {
+        1.0
+    } else {
+        -1.0
+    };
+    let point = [
+        centre[0] + sign * radius * perpendicular[0],
+        centre[1] + sign * radius * perpendicular[1],
+    ];
+    AnchorAnswer::resolved(AnchorGeometry {
+        point,
+        line: None,
+        circle: None,
+        span: None,
+        axis: None,
+        class: AnchorClass::Outline,
+    })
+}
+
+fn axis(projection: &Projection, frame: ViewFrame, minted: &str) -> Option<AnchorAnswer> {
+    let face = projection
+        .faces
+        .iter()
+        .find(|row| projection.face_query(row) == Some(minted))?;
+    let (origin, axis) = match &face.facts {
+        SurfaceFacts::Cylinder { origin, axis, .. }
+        | SurfaceFacts::Cone { origin, axis, .. }
+        | SurfaceFacts::Sphere { origin, axis, .. }
+        | SurfaceFacts::Torus { origin, axis, .. } => (*origin, *axis),
+        _ => return Some(AnchorAnswer::unresolved("its face has no axis")),
+    };
+    let direction = projected_direction(frame, axis);
+    Some(AnchorAnswer::resolved(AnchorGeometry {
+        point: project(frame, origin),
+        line: normalised2(direction).map(|dir| Line2 {
+            point: project(frame, origin),
+            dir,
+        }),
+        circle: None,
+        span: None,
+        axis: Some(axis),
+        class: AnchorClass::Axis,
+    }))
+}
+
+fn curve_extreme(curve: &Curve2d, extreme: Extreme) -> [f64; 2] {
+    let axis = extreme.axis();
+    let want_min = extreme.sign() < 0.0;
+    let better = |a: f64, b: f64| if want_min { a < b } else { a > b };
+    match curve {
+        Curve2d::Line { p0, p1 } => {
+            if (p0[axis] - p1[axis]).abs() <= 1e-12 {
+                midpoint(*p0, *p1)
+            } else if better(p0[axis], p1[axis]) {
+                *p0
+            } else {
+                *p1
+            }
+        }
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            let sweep = sweep_of(*angle_start, *angle_end);
+            let mut best = [
+                center[0] + radius * angle_start.cos(),
+                center[1] + radius * angle_start.sin(),
+            ];
+            let mut candidates = vec![
+                best,
+                [
+                    center[0] + radius * (angle_start + sweep).cos(),
+                    center[1] + radius * (angle_start + sweep).sin(),
+                ],
+            ];
+            for quarter in 0..4 {
+                let angle = quarter as f64 * std::f64::consts::FRAC_PI_2;
+                let inside =
+                    (angle - angle_start).rem_euclid(std::f64::consts::TAU) <= sweep + 1e-12;
+                if inside {
+                    candidates.push([
+                        center[0] + radius * angle.cos(),
+                        center[1] + radius * angle.sin(),
+                    ]);
+                }
+            }
+            for candidate in candidates {
+                if better(candidate[axis], best[axis]) {
+                    best = candidate;
+                }
+            }
+            best
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            let sweep = sweep_of(*t0, *t1);
+            let mut best = layout::ellipse_point(*center, *a, *b, *rotation, *t0);
+            for step in 0..=64 {
+                let t = *t0 + sweep * step as f64 / 64.0;
+                let point = layout::ellipse_point(*center, *a, *b, *rotation, t);
+                if better(point[axis], best[axis]) {
+                    best = point;
+                }
+            }
+            best
+        }
+        Curve2d::Polyline { points } => {
+            let mut best = points.first().copied().unwrap_or([0.0, 0.0]);
+            for point in points {
+                if better(point[axis], best[axis]) {
+                    best = *point;
+                }
+            }
+            best
+        }
+    }
+}
+
+pub(crate) fn project(frame: ViewFrame, point: Vec3) -> [f64; 2] {
+    [dot(point, frame.x), dot(point, frame.y)]
+}
+
+fn projected_direction(frame: ViewFrame, direction: Vec3) -> [f64; 2] {
+    [dot(direction, frame.x), dot(direction, frame.y)]
+}
+
+fn line_between(p0: [f64; 2], p1: [f64; 2]) -> Option<Line2> {
+    let direction = [p1[0] - p0[0], p1[1] - p0[1]];
+    normalised2(direction).map(|dir| Line2 { point: p0, dir })
+}
+
+fn midpoint(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+}
+
+pub(crate) fn normalised2(vector: [f64; 2]) -> Option<[f64; 2]> {
+    let length = (vector[0] * vector[0] + vector[1] * vector[1]).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        None
+    } else {
+        Some([vector[0] / length, vector[1] / length])
+    }
+}
+
+fn normalised(vector: Vec3) -> Option<Vec3> {
+    let length = dot(vector, vector).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        None
+    } else {
+        Some([vector[0] / length, vector[1] / length, vector[2] / length])
+    }
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sweep_of(start: f64, end: f64) -> f64 {
+    let sweep = (end - start).rem_euclid(std::f64::consts::TAU);
+    if sweep <= 1e-12 {
+        std::f64::consts::TAU
+    } else {
+        sweep
+    }
+}

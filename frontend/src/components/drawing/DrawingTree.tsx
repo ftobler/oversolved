@@ -7,6 +7,8 @@ import {
   bareRef,
   featureById,
   featureLabel,
+  dimensionView,
+  dimensionsOf,
   noteTarget,
   notesOf,
   sheetFeatures,
@@ -49,6 +51,9 @@ function iconFor(feature: DrawingFeature): string {
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
+    // The dimension icon is the note icon: a dimension is a text annotation
+    // whose own glyph set is a later icon family.
+    case 'dimension': return drawingNoteIcon
   }
 }
 
@@ -78,6 +83,7 @@ export function DrawingTree({
   const sheets = useMemo(() => sheetFeatures(doc), [doc])
   const views = useMemo(() => viewFeatures(doc), [doc])
   const notes = useMemo(() => notesOf(doc), [doc])
+  const dimensions = useMemo(() => dimensionsOf(doc), [doc])
 
   const reorder = useRowReorderGesture({
     listRef,
@@ -95,6 +101,8 @@ export function DrawingTree({
 
   const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(view.id) === sheetId)
   const notesOfTarget = (target: string) => notes.filter(note => bareRef(noteTarget(note)) === bareRef(target))
+  const dimensionsOfView = (viewId: string) =>
+    dimensions.filter(dimension => dimensionView(dimension) === bareRef(viewId))
   const childViews = (parentId: string) =>
     views.filter(view => view.kind === 'projected_view' && bareRef(view.projected_view.parent) === bareRef(parentId))
 
@@ -228,6 +236,7 @@ export function DrawingTree({
       children.push(...notesOfTarget(feature.id))
     } else if (feature.kind === 'base_view' || feature.kind === 'projected_view') {
       children.push(...notesOfTarget(feature.id))
+      children.push(...dimensionsOfView(feature.id))
       children.push(...childViews(feature.id))
     }
     return (

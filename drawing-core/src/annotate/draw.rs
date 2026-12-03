@@ -1,0 +1,546 @@
+//! Turning a measured dimension into styled primitives, and a view's derived
+//! centre marks and centre lines.
+//!
+//! The drafting constants and the ISO/ANSI arrowheads live in `style.rs`; this
+//! module only places them. Both standards draw every dimension on the `DIM`
+//! layer, whose fill is the arrowhead ink.
+
+use export_2d::text;
+use export_2d::{Primitive, Style};
+
+use crate::doc::features::Standard;
+use crate::layout::Placement;
+use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
+use crate::style;
+
+use super::anchor::{project, Line2};
+use super::value::Measurement;
+use super::{DimensionContext, DimensionValue, Label};
+
+const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
+
+pub(crate) fn dimension(context: &DimensionContext<'_>, value: &DimensionValue) -> Vec<Primitive> {
+    let Some(measurement) = &value.measurement else {
+        return Vec::new();
+    };
+    let Some(label) = &value.label else {
+        return Vec::new();
+    };
+    let mut pen = Pen::new(context);
+    match measurement {
+        Measurement::TwoPoints { a, b, axis } => pen.two_points(label, *a, *b, *axis),
+        Measurement::LineExtent { span, axis } => {
+            pen.two_points(label, span[0], span[1], Some(*axis))
+        }
+        Measurement::PointLine { point, line } => pen.point_line(label, *point, *line),
+        Measurement::ParallelLines { first, second } => pen.parallel_lines(label, *first, *second),
+        Measurement::Circle {
+            centre,
+            radius,
+            diameter,
+        } => pen.circle(label, *centre, *radius, *diameter),
+        Measurement::Angle {
+            vertex,
+            r1,
+            r2,
+            sweep,
+        } => pen.angle(label, *vertex, *r1, *r2, *sweep),
+    }
+    pen.primitives
+}
+
+struct Pen<'a> {
+    placement: &'a Placement,
+    standard: Standard,
+    text_at: [f64; 2],
+    primitives: Vec<Primitive>,
+    arrows: style::ArrowHead,
+    pick: String,
+}
+
+impl<'a> Pen<'a> {
+    fn new(context: &'a DimensionContext<'_>) -> Self {
+        Self {
+            placement: context.placement,
+            standard: context.standard,
+            text_at: context.def.text_at,
+            primitives: Vec::new(),
+            arrows: style::arrow_head(context.standard),
+            pick: format!("d:{}", context.id),
+        }
+    }
+
+    fn pen_style(&self) -> Style {
+        Style::new(style::DIM, style::LAYERS[style::DIM as usize])
+            .with_pick(Some(self.pick.clone()))
+    }
+
+    fn text_style(&self) -> Style {
+        Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
+            .with_pick(Some(self.pick.clone()))
+    }
+
+    fn line(&mut self, a: [f64; 2], b: [f64; 2]) {
+        self.primitives.push(Primitive::Line {
+            a,
+            b,
+            style: self.pen_style(),
+        });
+    }
+
+    /// A dimension line that ANSI breaks around its text. ISO keeps one line
+    /// and stands the text above it.
+    fn broken_line(&mut self, a: [f64; 2], b: [f64; 2], gap: Option<([f64; 2], f64)>) {
+        let Some((centre, half)) = gap else {
+            self.line(a, b);
+            return;
+        };
+        let Some(direction) = unit([b[0] - a[0], b[1] - a[1]]) else {
+            return;
+        };
+        let along = |point: [f64; 2]| {
+            (point[0] - centre[0]) * direction[0] + (point[1] - centre[1]) * direction[1]
+        };
+        if along(a) < -half {
+            self.line(
+                a,
+                [
+                    centre[0] - direction[0] * half,
+                    centre[1] - direction[1] * half,
+                ],
+            );
+        }
+        if along(b) > half {
+            self.line(
+                [
+                    centre[0] + direction[0] * half,
+                    centre[1] + direction[1] * half,
+                ],
+                b,
+            );
+        }
+    }
+
+    /// A filled arrowhead whose tip is `tip` and which points along `direction`.
+    fn arrow(&mut self, tip: [f64; 2], direction: [f64; 2]) {
+        let Some(direction) = unit(direction) else {
+            return;
+        };
+        let base = [
+            tip[0] - direction[0] * self.arrows.length_mm,
+            tip[1] - direction[1] * self.arrows.length_mm,
+        ];
+        let across = [-direction[1], direction[0]];
+        let half = self.arrows.half_width_mm;
+        self.primitives.push(Primitive::LwPolyline {
+            points: vec![
+                tip,
+                [base[0] + across[0] * half, base[1] + across[1] * half],
+                [base[0] - across[0] * half, base[1] - across[1] * half],
+            ],
+            closed: true,
+            style: self.pen_style(),
+        });
+    }
+
+    /// An extension line from `object` toward `dimension`, 1 mm clear at the
+    /// object and 2 mm past the dimension line.
+    fn extension(&mut self, object: [f64; 2], dimension: [f64; 2]) {
+        let Some(direction) = unit([dimension[0] - object[0], dimension[1] - object[1]]) else {
+            return;
+        };
+        let start = [
+            object[0] + direction[0] * style::EXTENSION_GAP_MM,
+            object[1] + direction[1] * style::EXTENSION_GAP_MM,
+        ];
+        let end = [
+            dimension[0] + direction[0] * style::EXTENSION_OVERSHOOT_MM,
+            dimension[1] + direction[1] * style::EXTENSION_OVERSHOOT_MM,
+        ];
+        self.line(start, end);
+    }
+
+    fn text(&mut self, at: [f64; 2], height: f64, body: &str, angle: f64) {
+        if body.is_empty() {
+            return;
+        }
+        self.primitives.push(Primitive::Text {
+            at,
+            height,
+            text: body.to_string(),
+            angle,
+            style: self.text_style(),
+        });
+    }
+
+    /// The baseline point of a line of dimension text centred on `centre`.
+    /// The half-width runs along the text's own direction, so an aligned
+    /// vertical or diagonal label centres along its line rather than in sheet
+    /// x.
+    fn text_at(&self, centre: [f64; 2], body: &str, angle: f64, above: bool) -> [f64; 2] {
+        let width = text::width(body, style::DIM_TEXT_HEIGHT_MM);
+        let dir = [angle.cos(), angle.sin()];
+        let up = [-angle.sin(), angle.cos()];
+        let shift = if above {
+            style::DIM_TEXT_HEIGHT_MM * 0.5
+        } else {
+            -style::DIM_TEXT_HEIGHT_MM * 0.5
+        };
+        [
+            centre[0] - dir[0] * width * 0.5 + up[0] * shift,
+            centre[1] - dir[1] * width * 0.5 + up[1] * shift,
+        ]
+    }
+
+    /// The ISO reading angle: along the line and never upside down. ANSI keeps
+    /// its text horizontal.
+    fn readable_angle(&self, line: [f64; 2]) -> f64 {
+        if self.standard != Standard::Iso {
+            return 0.0;
+        }
+        let Some(direction) = unit(line) else {
+            return 0.0;
+        };
+        let mut angle = direction[1].atan2(direction[0]);
+        if angle > HALF_PI + 1e-12 {
+            angle -= std::f64::consts::PI;
+        } else if angle <= -HALF_PI {
+            angle += std::f64::consts::PI;
+        }
+        angle
+    }
+
+    fn sheet(&self, point: [f64; 2]) -> [f64; 2] {
+        self.placement.model_to_sheet(point)
+    }
+
+    fn text_point(&self) -> [f64; 2] {
+        self.placement.to_sheet(self.text_at)
+    }
+
+    fn two_points(&mut self, label: &Label, a: [f64; 2], b: [f64; 2], axis: Option<usize>) {
+        let pa = self.sheet(a);
+        let pb = self.sheet(b);
+        let centre = self.text_point();
+        let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
+        // The dimension line is parallel to the measured direction and passes
+        // through the text point; the extension lines run perpendicular.
+        let normal = match axis {
+            Some(0) => [0.0, 1.0],
+            Some(_) => [1.0, 0.0],
+            None => [-direction[1], direction[0]],
+        };
+        let offset = |point: [f64; 2]| {
+            let shift = (centre[0] - point[0]) * normal[0] + (centre[1] - point[1]) * normal[1];
+            [point[0] + normal[0] * shift, point[1] + normal[1] * shift]
+        };
+        let da = offset(pa);
+        let db = offset(pb);
+        self.extension(pa, da);
+        self.extension(pb, db);
+        let gap = (self.standard == Standard::Ansi).then_some((
+            centre,
+            text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) * 0.5 + 1.0,
+        ));
+        self.broken_line(da, db, gap);
+        let outward = if (db[0] - da[0]) * direction[0] + (db[1] - da[1]) * direction[1] >= 0.0 {
+            [-direction[0], -direction[1]]
+        } else {
+            direction
+        };
+        self.arrow(da, outward);
+        self.arrow(db, [-outward[0], -outward[1]]);
+        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
+        let above = self.standard == Standard::Iso;
+        let at = self.text_at(centre, &label.main, angle, above);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, centre, angle);
+    }
+
+    fn point_line(&mut self, label: &Label, point: [f64; 2], line: Line2) {
+        let p = self.sheet(point);
+        let base = self.sheet(line.point);
+        let dir = unit([line.dir[0], line.dir[1]]).unwrap_or([1.0, 0.0]);
+        let normal = [-dir[1], dir[0]];
+        let on_normal =
+            |from: [f64; 2]| (p[0] - from[0]) * normal[0] + (p[1] - from[1]) * normal[1];
+        let foot = [
+            base[0] + normal[0] * on_normal(base),
+            base[1] + normal[1] * on_normal(base),
+        ];
+        let centre = self.text_point();
+        let shift = (centre[0] - foot[0]) * normal[0] + (centre[1] - foot[1]) * normal[1];
+        let da = [foot[0] + normal[0] * shift, foot[1] + normal[1] * shift];
+        let db = [p[0] + normal[0] * shift, p[1] + normal[1] * shift];
+        self.extension(foot, da);
+        self.extension(p, db);
+        self.line(da, db);
+        self.arrow(da, [-normal[0], -normal[1]]);
+        self.arrow(db, normal);
+        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
+        let at = self.text_at(centre, &label.main, angle, true);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, centre, angle);
+    }
+
+    fn parallel_lines(&mut self, label: &Label, first: Line2, second: Line2) {
+        let base = self.sheet(first.point);
+        let other = self.sheet(second.point);
+        let dir = unit([first.dir[0], first.dir[1]]).unwrap_or([1.0, 0.0]);
+        let normal = [-dir[1], dir[0]];
+        let centre = self.text_point();
+        let along = (centre[0] - other[0]) * dir[0] + (centre[1] - other[1]) * dir[1];
+        let second_foot = [other[0] + dir[0] * along, other[1] + dir[1] * along];
+        let first_foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
+        self.line(first_foot, second_foot);
+        self.arrow(first_foot, [-normal[0], -normal[1]]);
+        self.arrow(second_foot, normal);
+        let angle = self.readable_angle(dir);
+        let at = self.text_at(centre, &label.main, angle, true);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, centre, angle);
+    }
+
+    fn circle(&mut self, label: &Label, centre: [f64; 2], radius: f64, diameter: bool) {
+        let c = self.sheet(centre);
+        let r = radius * self.placement.scale;
+        let text = self.text_point();
+        let direction = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
+        if diameter {
+            let p1 = [c[0] - direction[0] * r, c[1] - direction[1] * r];
+            let p2 = [c[0] + direction[0] * r, c[1] + direction[1] * r];
+            self.line(p1, p2);
+            self.arrow(p1, [-direction[0], -direction[1]]);
+            self.arrow(p2, direction);
+            if distance(c, text) > r {
+                self.line(p2, text);
+            }
+        } else {
+            let edge = [c[0] + direction[0] * r, c[1] + direction[1] * r];
+            self.line(c, edge);
+            self.arrow(edge, direction);
+            if distance(c, text) > r {
+                self.line(edge, text);
+            }
+        }
+        let angle = self.readable_angle(direction);
+        let at = self.text_at(text, &label.main, angle, false);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, text, angle);
+    }
+
+    fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
+        let c = self.sheet(vertex);
+        let text = self.text_point();
+        let radius = distance(c, text).max(5.0);
+        let start = r1[1].atan2(r1[0]);
+        let end = start + sweep;
+        let arc_a = [c[0] + radius * start.cos(), c[1] + radius * start.sin()];
+        let arc_b = [c[0] + radius * end.cos(), c[1] + radius * end.sin()];
+        self.primitives.push(Primitive::Arc {
+            centre: c,
+            radius,
+            start_angle: start,
+            end_angle: end,
+            ccw: true,
+            style: self.pen_style(),
+        });
+        // The extension lines run from the vertex a little past the arc.
+        let reach = radius + style::EXTENSION_OVERSHOOT_MM;
+        let a = [c[0] + r1[0] * reach, c[1] + r1[1] * reach];
+        let b = [c[0] + r2[0] * reach, c[1] + r2[1] * reach];
+        self.line(c, a);
+        self.line(c, b);
+        let tangent_start = [-start.sin(), start.cos()];
+        let tangent_end = [-end.sin(), end.cos()];
+        self.arrow(arc_a, [-tangent_start[0], -tangent_start[1]]);
+        self.arrow(arc_b, tangent_end);
+        let angle = self.readable_angle([arc_b[0] - arc_a[0], arc_b[1] - arc_a[1]]);
+        let at = self.text_at(text, &label.main, angle, false);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, text, angle);
+    }
+
+    /// The 0.7-height tolerance or limit text beside the main line: an inline
+    /// symmetric tolerance, or a stacked deviation or limit pair.
+    fn stacked(&mut self, label: &Label, at: [f64; 2], angle: f64) {
+        let small = style::DIM_TEXT_HEIGHT_MM * style::TOLERANCE_TEXT_SCALE;
+        let offset = text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) + 0.5;
+        let dir = [angle.cos(), angle.sin()];
+        let up = [-angle.sin(), angle.cos()];
+        let place = |along: f64, across: f64| {
+            [
+                at[0] + dir[0] * along + up[0] * across,
+                at[1] + dir[1] * along + up[1] * across,
+            ]
+        };
+        if let Some(inline) = &label.suffix {
+            self.text(place(offset, 0.0), small, inline, angle);
+        }
+        if let Some(above) = &label.above {
+            self.text(place(offset, small * 0.2), small, above, angle);
+        }
+        if let Some(below) = &label.below {
+            self.text(place(offset, -small * 1.3), small, below, angle);
+        }
+    }
+}
+
+/// A red or grey dimension still draws its text point, so a broken dimension
+/// is visible and pickable instead of disappearing. The canvas colours it; the
+/// status card carries the sentence.
+pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
+    let text = context
+        .def
+        .text
+        .clone()
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "?".to_string());
+    let at = context.placement.to_sheet(context.def.text_at);
+    let width = text::width(&text, style::DIM_TEXT_HEIGHT_MM);
+    vec![Primitive::Text {
+        at: [at[0] - width * 0.5, at[1]],
+        height: style::DIM_TEXT_HEIGHT_MM,
+        text,
+        angle: 0.0,
+        style: Style::new(style::TEXT, style::layer(style::TEXT))
+            .with_pick(Some(format!("d:{}", context.id))),
+    }]
+}
+
+/// A view's derived centre marks and centre lines. A mark crosses every
+/// circular edge seen face-on; a line follows every cylindrical or conical
+/// face seen side-on, 2 mm past its outline.
+pub(crate) fn centre_marks(
+    placement: &Placement,
+    projection: &Projection,
+    marks: bool,
+    lines: bool,
+) -> Vec<Primitive> {
+    let mark_style = || Style::new(style::CENTER_MARK, style::layer(style::CENTER_MARK));
+    let line_style = || Style::new(style::CENTER, style::layer(style::CENTER));
+    let mut primitives = Vec::new();
+    let normal = projection.frame.dir;
+    if marks {
+        for edge in &projection.edges {
+            let EdgeGeom::Circle {
+                center,
+                radius,
+                axis,
+                ..
+            } = &edge.geom
+            else {
+                continue;
+            };
+            if !parallel(*axis, normal) {
+                continue;
+            }
+            if !body_allowed(projection, edge.body, placement.bodies.as_deref()) {
+                continue;
+            }
+            let c = placement.model_to_sheet(project(placement.frame, *center));
+            let r = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
+            primitives.push(Primitive::Line {
+                a: [c[0] - r, c[1]],
+                b: [c[0] + r, c[1]],
+                style: mark_style(),
+            });
+            primitives.push(Primitive::Line {
+                a: [c[0], c[1] - r],
+                b: [c[0], c[1] + r],
+                style: mark_style(),
+            });
+        }
+    }
+    if lines {
+        for (index, face) in projection.faces.iter().enumerate() {
+            let (origin, axis) = match &face.facts {
+                SurfaceFacts::Cylinder { origin, axis, .. }
+                | SurfaceFacts::Cone { origin, axis, .. } => (*origin, *axis),
+                _ => continue,
+            };
+            if !body_allowed(projection, face.body, placement.bodies.as_deref()) {
+                continue;
+            }
+            let Some(dir) = unit(projected_direction(placement, axis)) else {
+                continue;
+            };
+            let centre = placement.model_to_sheet(project(placement.frame, origin));
+            let mut extent = 0.0_f64;
+            for segment in &projection.segments {
+                if segment.source_kind != 1 || segment.source as usize != index {
+                    continue;
+                }
+                let bbox = crate::layout::curve_bbox(&segment.curve);
+                if !bbox.min[0].is_finite() {
+                    continue;
+                }
+                for corner in [bbox.min, bbox.max] {
+                    let local = placement.model_to_sheet(corner);
+                    extent = extent.max(distance_on(local, centre, dir));
+                }
+            }
+            if extent <= 0.0 {
+                continue;
+            }
+            let reach = extent + style::CENTRE_LINE_OVERSHOOT_MM;
+            primitives.push(Primitive::Line {
+                a: [centre[0] - dir[0] * reach, centre[1] - dir[1] * reach],
+                b: [centre[0] + dir[0] * reach, centre[1] + dir[1] * reach],
+                style: line_style(),
+            });
+        }
+    }
+    primitives
+}
+
+/// A view's `bodies` option keeps an element only when its body is named. A
+/// mark outside the shown bodies would be a floating cross.
+fn body_allowed(projection: &Projection, body: u32, bodies: Option<&[String]>) -> bool {
+    let Some(bodies) = bodies else {
+        return true;
+    };
+    let Some(row) = projection.bodies.get(body as usize) else {
+        return false;
+    };
+    projection
+        .body_id(row)
+        .is_some_and(|id| bodies.iter().any(|wanted| wanted == id))
+}
+
+fn projected_direction(placement: &Placement, axis: [f64; 3]) -> [f64; 2] {
+    let frame = placement.frame;
+    [
+        axis[0] * frame.x[0] + axis[1] * frame.x[1] + axis[2] * frame.x[2],
+        axis[0] * frame.y[0] + axis[1] * frame.y[1] + axis[2] * frame.y[2],
+    ]
+}
+
+fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {
+    let cross = [
+        axis[1] * normal[2] - axis[2] * normal[1],
+        axis[2] * normal[0] - axis[0] * normal[2],
+        axis[0] * normal[1] - axis[1] * normal[0],
+    ];
+    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+}
+
+fn distance_on(point: [f64; 2], origin: [f64; 2], dir: [f64; 2]) -> f64 {
+    ((point[0] - origin[0]) * dir[0] + (point[1] - origin[1]) * dir[1]).abs()
+}
+
+fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {
+    let length = (vector[0] * vector[0] + vector[1] * vector[1]).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        None
+    } else {
+        Some([vector[0] / length, vector[1] / length])
+    }
+}

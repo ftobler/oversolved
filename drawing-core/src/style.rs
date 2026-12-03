@@ -7,7 +7,7 @@
 
 use export_2d::style::{StyleDef, StyleTable};
 
-use crate::doc::features::{Standard, TangentEdges};
+use crate::doc::features::{LengthUnit, Standard, TangentEdges};
 
 pub const VISIBLE: u32 = 0;
 pub const HIDDEN: u32 = 1;
@@ -21,12 +21,24 @@ pub const TITLE: u32 = 8;
 /// An invisible, pickable cell area. It shares the `TITLE` layer and paints
 /// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
 pub const HIT: u32 = 9;
+/// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
+/// gapped exactly where the mark must meet the circle.
+pub const CENTER_MARK: u32 = 10;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
 pub const LAYERS: [&str; 9] = [
     "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
 ];
+
+/// The layer a style id writes on. `CENTER_MARK` shares `CENTER`; every other
+/// id is its own layer index.
+pub fn layer(id: u32) -> &'static str {
+    match id {
+        CENTER_MARK => "CENTER",
+        other => LAYERS[other as usize],
+    }
+}
 
 /// The two view options that change a segment's line class: hidden lines on or
 /// off, and what to do with tangent (smooth, Rg1) edges.
@@ -42,6 +54,66 @@ impl Default for LineOptions {
             hidden_lines: true,
             tangent_edges: TangentEdges::Hidden,
         }
+    }
+}
+
+// ─── Drafting constants ───
+
+// ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
+// 2 mm past its dimension line; clause 5.3 sets the text height to 3.5 mm and
+// the arrowhead to 3 mm. ASME Y14.2-2014 sets the same extension gap and
+// overshoot, and an arrowhead 3 mm long with a 1:3 width-to-length ratio.
+pub const EXTENSION_GAP_MM: f64 = 1.0;
+pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
+pub const DIM_TEXT_HEIGHT_MM: f64 = 3.5;
+/// ISO 129-1 clause 5.3 writes a tolerance and its stacked deviations at 0.7 of
+/// the dimension text height.
+pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
+/// ISO 129-1 clause 8: a centre mark's arms run 2.5 mm past the circle.
+pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
+/// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
+pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
+
+/// A dimension arrowhead's half width, from the standards' length and angle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArrowHead {
+    pub length_mm: f64,
+    pub half_width_mm: f64,
+}
+
+/// ISO 129-1 draws a 3 mm arrowhead at a 15 degree half angle; ASME Y14.2
+/// keeps the 3 mm length and sets a 1:3 width ratio (a 9.46 degree half angle).
+pub fn arrow_head(standard: Standard) -> ArrowHead {
+    match standard {
+        Standard::Iso => ArrowHead {
+            length_mm: 3.0,
+            half_width_mm: 3.0 * 15.0_f64.to_radians().tan(),
+        },
+        Standard::Ansi => ArrowHead {
+            length_mm: 3.0,
+            half_width_mm: 3.0 / 6.0,
+        },
+    }
+}
+
+/// The decimals a dimension value carries when the author stated none.
+///
+/// ISO 129-1 writes a value that is whole in the drawing's unit with no
+/// decimals and any other value with two. ASME Y14.5-2018 states two decimals
+/// for millimetres and three for inches, so an ANSI drawing does not lose the
+/// thousandth an inch dimension needs. `value` is in the drawing's own unit,
+/// the same number the text prints.
+pub fn default_decimals(standard: Standard, unit: LengthUnit, value: f64) -> u8 {
+    match (standard, unit) {
+        (Standard::Iso, _) => {
+            if (value - value.round()).abs() <= 1e-9 {
+                0
+            } else {
+                2
+            }
+        }
+        (Standard::Ansi, LengthUnit::Inch) => 3,
+        (Standard::Ansi, LengthUnit::Mm) => 2,
     }
 }
 
@@ -91,12 +163,15 @@ fn iso_table() -> StyleTable {
         StyleDef::new(HIDDEN, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
         StyleDef::new(THIN, 0.25, "THIN"),
         StyleDef::new(CENTER, 0.25, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
-        StyleDef::new(DIM, 0.25, "DIM"),
+        // The DIM layer's only closed shapes are its arrowheads, so its fill is
+        // the ink the heads are filled with; open lines and text ignore it.
+        StyleDef::new(DIM, 0.25, "DIM").with_fill("#000000"),
         StyleDef::new(TEXT, 0.25, "TEXT"),
         StyleDef::new(HATCH, 0.25, "HATCH"),
         StyleDef::new(FRAME, 0.7, "FRAME"),
         StyleDef::new(TITLE, 0.35, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(CENTER_MARK, 0.25, "CENTER"),
     ])
 }
 
@@ -108,12 +183,13 @@ fn ansi_table() -> StyleTable {
         StyleDef::new(HIDDEN, 0.3, "HIDDEN").with_dash([3.0, 1.0]),
         StyleDef::new(THIN, 0.3, "THIN"),
         StyleDef::new(CENTER, 0.3, "CENTER").with_dash([19.0, 3.0, 3.0, 3.0]),
-        StyleDef::new(DIM, 0.3, "DIM"),
+        StyleDef::new(DIM, 0.3, "DIM").with_fill("#000000"),
         StyleDef::new(TEXT, 0.3, "TEXT"),
         StyleDef::new(HATCH, 0.3, "HATCH"),
         StyleDef::new(FRAME, 0.6, "FRAME"),
         StyleDef::new(TITLE, 0.3, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(CENTER_MARK, 0.3, "CENTER"),
     ])
 }
 
@@ -174,6 +250,18 @@ mod tests {
         assert_eq!(ansi.get(VISIBLE).expect("visible").width_mm, 0.6);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").width_mm, 0.3);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 1.0]));
+    }
+
+    #[test]
+    fn a_centre_mark_is_solid_on_the_centre_layer() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = table(standard);
+            let mark = table.get(CENTER_MARK).expect("a centre mark style");
+            assert_eq!(mark.layer, "CENTER");
+            assert!(mark.dash.is_none(), "a cross is never gapped");
+            assert!(table.get(CENTER).expect("the centre line").dash.is_some());
+            assert_eq!(layer(CENTER_MARK), "CENTER");
+        }
     }
 
     #[test]

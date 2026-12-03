@@ -25,7 +25,7 @@ import { Worker } from 'node:worker_threads'
 import type { PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import { createHeadlessPart } from '@/drive/headlessPart'
-import { emptyDriveDoc, type HeadlessMeasure, type HeadlessCompareResult, type HeadlessAssemblyMeasure, type HeadlessAssemblyCompare, type HeadlessAssemblyRunResult, type HeadlessExport, type HeadlessAssemblyExport } from '@/drive/headlessOps'
+import { emptyDriveDoc, type HeadlessDrawingSelectResult, type HeadlessMeasure, type HeadlessCompareResult, type HeadlessAssemblyMeasure, type HeadlessAssemblyCompare, type HeadlessAssemblyRunResult, type HeadlessExport, type HeadlessAssemblyExport } from '@/drive/headlessOps'
 import type { DrawingRunResult, DrawingMeasureResult, DrawingExportResult, DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { LocalPickMeasure } from '@/kernel/solveLocally'
 import { commandCatalog } from '@/drive/commandCatalog'
@@ -842,7 +842,38 @@ const ops: McpCadOps = {
   },
 
   async select(req) {
-    const part = requirePartDoc(resolveDoc(req, documents), 'select')
+    const resolved = resolveDoc(req, documents)
+    if (!resolved.ok) return { ok: false, error: resolved.error }
+    if (resolved.kind === 'drawing') {
+      if (req.drawing === undefined) {
+        return { ok: false, error: 'a drawing select takes kind "drawing" and a selector naming a view' }
+      }
+      if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
+      const answer = await callKernel<HeadlessDrawingSelectResult>('drawingSelect', {
+        doc: resolved.doc,
+        sources: resolved.sources,
+        view: req.drawing.view,
+        predicate: {
+          ...(req.drawing.source !== undefined && { source: req.drawing.source }),
+          ...(req.drawing.visible !== undefined && { visible: req.drawing.visible }),
+          ...(req.drawing.orientation !== undefined && { orientation: req.drawing.orientation }),
+          ...(req.drawing.extreme !== undefined && { extreme: req.drawing.extreme }),
+          ...(req.drawing.longest !== undefined && { longest: req.drawing.longest }),
+          ...(req.drawing.radius !== undefined && { radius: req.drawing.radius }),
+        },
+      })
+      if (!answer.ok) return answer
+      return {
+        ok: answer.value.ok,
+        kind: 'drawing',
+        docHash: answer.value.docHash,
+        view: answer.value.view,
+        count: answer.value.anchors.length,
+        anchors: answer.value.anchors,
+        ...(answer.value.error !== undefined && { error: answer.value.error }),
+      }
+    }
+    const part = requirePartDoc(resolved, 'select')
     if (!part.ok) return { ok: false, error: part.error }
     try {
       const result = await kernel.call('select', {

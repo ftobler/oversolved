@@ -7,7 +7,14 @@
 // The wasm package is installed once (`installDrawingWasm`) by whichever host
 // loaded it, so this core module stays free of the browser and Node loaders.
 
-import type { DrawingDoc, Standard } from '@/types/generated/drawing'
+import type {
+  Anchor,
+  AnchorRole,
+  DimKind,
+  DrawingDoc,
+  Extreme,
+  Standard,
+} from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
 import type { DocWasm, DrawingWasmEngine } from '@/wasm-kernel/docWasm'
 import { drawingYamlToJson } from './persist'
@@ -86,9 +93,55 @@ export interface DrawingProjectionRequest {
 /** One feature's derive status, before the host adds the workspace's own. */
 export interface DrawingEngineStatus {
   id: string
+  // The stored feature kind; a dimension row's message already names its view.
+  kind: string
   status: string
   message?: string
 }
+
+/** One dimension's derived row: the value and text a measure or a status reads. */
+export interface DrawingDimensionRow {
+  id: string
+  view: string
+  kind: DimKind
+  status: 'ok' | 'pending' | 'error'
+  message?: string
+  value?: number
+  text?: string
+}
+
+/** A fresh pick's answer: where it anchors, in which view, and the source build
+ *  it resolves against (the host seeds its table from these). */
+/** The three distinct `selectAnchors` answers: a match (possibly empty), no
+ *  projection, or an unreadable predicate. */
+export type DrawingAnchorSelection = Anchor[] | { error: string } | null
+
+export interface DrawingAnchorResult {
+  anchor: Anchor
+  view: string
+  source: string
+  generation: string
+  shape?: DrawingAnchorShape
+  // The anchor point in sheet millimetres, when the element projects to one.
+  point?: [number, number]
+  // The view's annotation origin on the sheet, for view-local text points.
+  origin?: [number, number]
+}
+
+/** What a picked element projects to, so a tool can tell a circle from a line. */
+export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'outline' | 'axis'
+
+/** The anchor search an MCP select or the dimension tool runs. */
+export interface DrawingAnchorPredicate {
+  source?: 'edge' | 'circle' | 'vertex' | 'outline'
+  visible?: boolean
+  orientation?: 'horizontal' | 'vertical'
+  extreme?: Extreme
+  longest?: boolean
+  radius?: number
+}
+
+export type { Anchor, AnchorRole }
 
 export interface DrawingEngineGroup {
   key: string
@@ -149,6 +202,16 @@ export interface DrawingHandle {
   render(mode: 'interactive' | 'export'): DrawingEngineGroup[]
   exportSvg(sheet: string): string
   pickInfo(pick: string): DrawingPickInfo | null
+  // Every dimension's value, text and status, in document order.
+  dimensions(): DrawingDimensionRow[]
+  // What a canvas click anchors to, or null when the pick names no anchor.
+  anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
+  // The anchors a predicate matches in one view, ready for add_dimension.
+  // Null when the view is not placed or has no current projection; an error
+  // object when the predicate itself cannot be read.
+  selectAnchors(view: string, predicate: DrawingAnchorPredicate): DrawingAnchorSelection
+  // A view's annotation origin in sheet millimetres, or null when it is not placed.
+  viewOrigin(view: string): [number, number] | null
   subscribe(listener: () => void): () => void
   dispose(): void
 }
@@ -352,6 +415,12 @@ function wrap(
       }
     },
     pickInfo: pick => JSON.parse(engine.pick_info(pick)) as DrawingPickInfo | null,
+    dimensions: () => JSON.parse(engine.dimensions()) as DrawingDimensionRow[],
+    anchorAt: (pick, sheetX, sheetY) =>
+      JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
+    selectAnchors: (view, predicate) =>
+      JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as DrawingAnchorSelection,
+    viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)

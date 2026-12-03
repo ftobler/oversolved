@@ -124,6 +124,7 @@ export const DRAWING_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'backspace',    command: 'delete_selected',    label: 'Delete (alt)',      description: 'Delete the selected drawing row' },
   { key: 'p',            command: 'start_projected_view', label: 'Projected view', description: 'Start placing a view projected from the selected view' },
   { key: 'n',            command: 'start_note',          label: 'Note',             description: 'Add a note to the selected sheet or view' },
+  { key: 'd',            command: 'start_dimension',     label: 'Dimension',        description: 'Dimension an edge, a circle or a face outline in the selected view' },
   { key: 'f',            command: 'fit_sheet',          label: 'Fit sheet',         description: 'Fit the sheet in the drawing canvas' },
   { key: 'escape',       command: 'cancel_edit',        label: 'Cancel',            description: 'Close the open fixture editor or cancel a placement' },
 ]

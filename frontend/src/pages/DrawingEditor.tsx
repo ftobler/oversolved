@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
+import type { Anchor, DimKind, DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import { backendBundle } from '@/adapters/backend'
@@ -18,7 +18,12 @@ import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
 import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
 import { executeCommand } from '@/hooks/commandRegistry'
-import type { DrawingEngineGroup, DrawingEngineStatus, DrawingPickInfo } from '@/drawing/engine'
+import type {
+  DrawingAnchorResult,
+  DrawingEngineGroup,
+  DrawingEngineStatus,
+  DrawingPickInfo,
+} from '@/drawing/engine'
 import { ensureDrawingWasm } from '@/drawing/newDocument'
 import { openDrawingSession, type DrawingSession } from '@/drawing/session'
 import { drawingPreviewPng } from '@/drawing/preview'
@@ -27,6 +32,7 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
+  dimensionView,
   effectiveProjection,
   featureById,
   featureLabel,
@@ -66,6 +72,45 @@ type Placement =
 type PickerState =
   | { kind: 'base' }
   | { kind: 'rebind'; viewId: string; currentDocId: string }
+
+/** One anchor the dimension tool has collected, with its sheet point. */
+interface AnchorPick {
+  anchor: Anchor
+  view: string
+  point?: [number, number]
+  shape?: string
+  origin?: [number, number]
+}
+
+/** Two anchors waiting for the text placement that decides the kind. */
+interface ArmedDimension {
+  view: string
+  a: Anchor
+  b?: Anchor
+  aPoint?: [number, number]
+  bPoint?: [number, number]
+  fixedKind?: DimKind
+  origin: [number, number]
+}
+
+/** The kind a text point names: a perpendicular drag reads linear, a diagonal
+ *  drag reads aligned, the same rule the sketch dimension tool uses. */
+function kindForPlacement(
+  a: [number, number] | undefined,
+  b: [number, number] | undefined,
+  text: [number, number],
+): DimKind {
+  if (a === undefined || b === undefined) return 'aligned'
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const midpoint: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const ox = text[0] - midpoint[0]
+  const oy = text[1] - midpoint[1]
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return Math.abs(oy) >= Math.abs(ox) ? 'linear_h' : 'aligned'
+  }
+  return Math.abs(ox) >= Math.abs(oy) ? 'linear_v' : 'aligned'
+}
 
 const EMPTY_HOST_STATE: ProjectionHostState = {
   revision: 0,
@@ -127,6 +172,9 @@ export default function DrawingEditor({
   const [selectedPick, setSelectedPick] = useState<string | null>(null)
   const [hoveredPick, setHoveredPick] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [dimensionMode, setDimensionMode] = useState(false)
+  const [dimensionPlacing, setDimensionPlacing] = useState(false)
+  const [repick, setRepick] = useState<{ dimension: string; view: string; which: 'a' | 'b' } | null>(null)
   const canvasRef = useRef<DrawingCanvasHandle>(null)
   const docRef = useRef<DrawingDoc | null>(null)
   const savedHashRef = useRef<string | null>(null)
@@ -135,6 +183,16 @@ export default function DrawingEditor({
   const editingIdRef = useRef<string | null>(null)
   const selectedIdRef = useRef<string | null>(null)
   const dragViewRef = useRef<string | null>(null)
+  const dimensionPicksRef = useRef<AnchorPick[]>([])
+  const dimensionArmedRef = useRef<ArmedDimension | null>(null)
+  const dimensionTxnRef = useRef<{ txn: string; id: string; view: string; kind: DimKind } | null>(null)
+  const dimensionDragRef = useRef<{
+    txn: string
+    id: string
+    view: string
+    origin: [number, number]
+    grab: [number, number]
+  } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
   selectedIdRef.current = selectedId
@@ -361,15 +419,273 @@ export default function DrawingEditor({
     setEditingId(id)
   }, [session, closeEdit])
 
+  const cancelDimension = useCallback(() => {
+    const txn = dimensionTxnRef.current
+    if (session && txn) session.cancelPreview(txn.txn)
+    dimensionTxnRef.current = null
+    dimensionArmedRef.current = null
+    dimensionPicksRef.current = []
+    setDimensionPlacing(false)
+    setDimensionMode(false)
+    setRepick(null)
+  }, [session])
+
+  const startDimension = useCallback(() => {
+    // One entry point: any preview, anchor collection or re-pick in flight is
+    // dropped first.
+    cancelDimension()
+    if (selectedView === null) return
+    closeEdit(true)
+    setPlacement(null)
+    setRepick(null)
+    dimensionPicksRef.current = []
+    dimensionArmedRef.current = null
+    setDimensionPlacing(false)
+    setDimensionMode(true)
+  }, [selectedView, closeEdit, cancelDimension])
+
+  const armDimension = useCallback((armed: ArmedDimension) => {
+    dimensionArmedRef.current = armed
+    dimensionPicksRef.current = []
+    setDimensionMode(false)
+    setDimensionPlacing(true)
+  }, [])
+
+  // The first text point opens the preview: one undo entry for the whole
+  // gesture, and the kind comes from where the text was dragged.
+  const ensureDimensionTxn = useCallback(
+    (at: [number, number]): { txn: string; id: string; view: string; kind: DimKind } | null => {
+      if (!session) return null
+      const armed = dimensionArmedRef.current
+      if (armed === null) return null
+      const local: [number, number] = [at[0] - armed.origin[0], at[1] - armed.origin[1]]
+      // The kind follows the final text point. A move that changes it replaces
+      // the still-uncommitted preview: nothing was recorded, so the gesture
+      // still banks one entry. The anchor points are absolute sheet points, so
+      // the deciding point is too; only the stored text is view-local.
+      const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
+      const existing = dimensionTxnRef.current
+      if (existing !== null) {
+        if (existing.kind === kind) return existing
+        session.cancelPreview(existing.txn)
+        dimensionTxnRef.current = null
+      }
+      const started = session.beginPreview()
+      if (!started.ok || started.id === undefined) {
+        setError(started.ok ? 'The dimension could not be placed.' : started.message)
+        return null
+      }
+      const added = session.preview({
+        type: 'add_dimension',
+        view: `@${armed.view}`,
+        kind,
+        a: armed.a,
+        ...(armed.b !== undefined ? { b: armed.b } : {}),
+        text_at: local,
+      })
+      if (!added.ok || added.createdIds[0] === undefined) {
+        session.cancelPreview(started.id)
+        setError(added.ok ? 'The dimension could not be placed.' : added.message)
+        dimensionArmedRef.current = null
+        setDimensionPlacing(false)
+        return null
+      }
+      const info = { txn: started.id, id: added.createdIds[0], view: armed.view, kind }
+      dimensionTxnRef.current = info
+      return info
+    },
+    [session],
+  )
+
+  const onDimensionTextMove = useCallback((at: [number, number]) => {
+    if (!session) return
+    const info = ensureDimensionTxn(at)
+    const armed = dimensionArmedRef.current
+    if (!info || armed === null) return
+    session.preview({
+      type: 'move_dimension_text',
+      target: `@${info.id}`,
+      to: [at[0] - armed.origin[0], at[1] - armed.origin[1]],
+    })
+  }, [session, ensureDimensionTxn])
+
+  const placeDimension = useCallback((at: [number, number]) => {
+    if (!session) return
+    const info = ensureDimensionTxn(at)
+    if (info === null) {
+      cancelDimension()
+      return
+    }
+    const committed = session.commitPreview(info.txn, 'add dimension')
+    dimensionTxnRef.current = null
+    dimensionArmedRef.current = null
+    setDimensionPlacing(false)
+    if (!committed.ok) {
+      setError(committed.message)
+      return
+    }
+    setSelectedId(info.id)
+  }, [session, ensureDimensionTxn, cancelDimension])
+
+  const handleAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
+    if (!session) return
+    if (repick !== null) {
+      if (pick === null) return
+      const result = session.handle.anchorAt(pick, at[0], at[1])
+      if (result === null) {
+        setError('That element cannot be anchored.')
+        return
+      }
+      if (result.view !== repick.view) {
+        setError('Re-pick an element in the dimension own view.')
+        return
+      }
+      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      const done = session.execute({
+        type: 'reattach_anchor',
+        target: `@${repick.dimension}`,
+        which: repick.which,
+        anchor: result.anchor,
+      })
+      if (!done.ok) {
+        setError(done.message)
+        return
+      }
+      setRepick(null)
+      return
+    }
+    const picks = dimensionPicksRef.current
+    if (pick === null) {
+      // An empty click after one line anchor finishes the pick set; a circle
+      // finished on its own.
+      if (picks.length === 1 && picks[0].origin !== undefined) {
+        armDimension({
+          view: picks[0].view,
+          a: picks[0].anchor,
+          aPoint: picks[0].point,
+          fixedKind: 'aligned',
+          origin: picks[0].origin,
+        })
+      } else {
+        dimensionPicksRef.current = []
+        setDimensionMode(false)
+      }
+      return
+    }
+    const result: DrawingAnchorResult | null = session.handle.anchorAt(pick, at[0], at[1])
+    if (result === null || result.origin === undefined) {
+      setError('That element cannot be dimensioned.')
+      return
+    }
+    if (picks.length === 0) {
+      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      if (result.shape === 'circle') {
+        armDimension({
+          view: result.view,
+          a: result.anchor,
+          fixedKind: 'diameter',
+          origin: result.origin,
+        })
+        return
+      }
+      dimensionPicksRef.current = [{
+        anchor: result.anchor,
+        view: result.view,
+        ...(result.point !== undefined && { point: result.point }),
+        ...(result.shape !== undefined && { shape: result.shape }),
+        origin: result.origin,
+      }]
+      return
+    }
+    const first = picks[0]
+    if (result.view !== first.view) {
+      setError('Both anchors of a dimension must be in one view.')
+      return
+    }
+    hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+    armDimension({
+      view: first.view,
+      a: first.anchor,
+      b: result.anchor,
+      ...(first.point !== undefined && { aPoint: first.point }),
+      ...(result.point !== undefined && { bPoint: result.point }),
+      origin: first.origin ?? result.origin,
+    })
+  }, [session, repick, armDimension])
+
+  const onDimensionDragStart = useCallback((id: string, at: [number, number]) => {
+    if (!session || !doc) return
+    const feature = featureById(doc, id)
+    if (feature === undefined || feature.kind !== 'dimension') return
+    const view = dimensionView(feature)
+    const origin = session.handle.viewOrigin(view)
+    if (origin === null) return
+    closeEdit(true)
+    const started = session.beginPreview()
+    if (!started.ok || started.id === undefined) return
+    // Keep the grab offset: the pointer can land anywhere on the glyph, and
+    // the text must not jump under it.
+    const textAt = feature.dimension.text_at
+    dimensionDragRef.current = {
+      txn: started.id,
+      id,
+      view,
+      origin,
+      grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
+    }
+    setSelectedId(id)
+  }, [session, doc, closeEdit])
+
+  const onDimensionDragMove = useCallback((at: [number, number]) => {
+    if (!session) return
+    const drag = dimensionDragRef.current
+    if (drag === null) return
+    session.preview({
+      type: 'move_dimension_text',
+      target: `@${drag.id}`,
+      to: [at[0] + drag.grab[0] - drag.origin[0], at[1] + drag.grab[1] - drag.origin[1]],
+    })
+  }, [session])
+
+  const onDimensionDragEnd = useCallback((moved: boolean) => {
+    if (!session) return
+    const drag = dimensionDragRef.current
+    dimensionDragRef.current = null
+    if (drag === null) return
+    if (moved) session.commitPreview(drag.txn, 'move dimension text')
+    else session.cancelPreview(drag.txn)
+  }, [session])
+
+  const dimensionMarks = useMemo(() => {
+    const marks = new Map<string, 'error' | 'pending'>()
+    for (const row of engineStatuses) {
+      if (row.kind !== 'dimension') continue
+      if (row.status === 'error') marks.set(row.id, 'error')
+      else if (row.status === 'pending') marks.set(row.id, 'pending')
+    }
+    return marks
+  }, [engineStatuses])
+
   const cancelEditOrPlacement = useCallback(() => {
+    if (
+      dimensionMode
+      || dimensionArmedRef.current !== null
+      || dimensionTxnRef.current !== null
+      || repick !== null
+    ) {
+      cancelDimension()
+      return
+    }
     if (placementRef.current !== null) {
       setPlacement(null)
       return
     }
+    setDimensionMode(false)
+    setRepick(null)
     closeEdit(false)
     setSelectedId(null)
     setSelectedPick(null)
-  }, [closeEdit])
+  }, [closeEdit, cancelDimension, dimensionMode, repick])
 
   // A deleted feature (or a cascade of its descendants) must not stay selected,
   // and a pick that pointed into it must not either.
@@ -405,6 +721,7 @@ export default function DrawingEditor({
 
   const addNote = useCallback(() => {
     if (!doc || sheetId === null) return
+    cancelDimension()
     closeEdit(true)
     const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
     const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
@@ -414,13 +731,16 @@ export default function DrawingEditor({
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit])
+  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
+    cancelDimension()
     closeEdit(true)
     setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit])
+  }, [selectedView, closeEdit, cancelDimension])
+
+
 
   const commandContext = useMemo<DrawingCommandContext>(() => ({
     editor: 'drawing',
@@ -437,12 +757,18 @@ export default function DrawingEditor({
     deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
     startProjectedView,
     startNote: addNote,
-  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote])
+    startDimension,
+  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
 
-  const pickPart = useCallback((mode: PickerState) => setPicker(mode), [])
+  const pickPart = useCallback((mode: PickerState) => {
+    // Opening any picker leaves the dimension gesture: a preview must never be
+    // banked by the next, unrelated mutation.
+    cancelDimension()
+    setPicker(mode)
+  }, [cancelDimension])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -458,6 +784,10 @@ export default function DrawingEditor({
   }, [picker, session])
 
   const onPlace = useCallback((at: [number, number]) => {
+    if (dimensionArmedRef.current !== null) {
+      placeDimension(at)
+      return
+    }
     const current = placementRef.current
     if (!current) return
     closeEdit(true)
@@ -492,11 +822,13 @@ export default function DrawingEditor({
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, beginEdit, closeEdit])
+  }, [doc, beginEdit, closeEdit, placeDimension])
 
   const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
     setSelectedPick(pick)
-    const feature = info?.kind === 'note' || info?.kind === 'title' ? info.feature : info?.view
+    const feature = info?.kind === 'note' || info?.kind === 'title' || info?.kind === 'dimension'
+      ? info.feature
+      : info?.view
     if (feature) selectFeature(feature)
   }, [selectFeature])
 
@@ -591,10 +923,12 @@ export default function DrawingEditor({
           onBaseView={() => pickPart({ kind: 'base' })}
           onProjectedView={() => { executeCommand('start_projected_view') }}
           onNote={() => { executeCommand('start_note') }}
+          onDimension={() => { executeCommand('start_dimension') }}
           onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
           onFit={() => canvasRef.current?.fit()}
           canProject={selectedView !== null}
           canNote={sheetId !== null}
+          canDimension={selectedView !== null}
           undoLabel={session.history().undo.at(-1)}
           redoLabel={session.history().redo.at(-1)}
         />
@@ -644,9 +978,22 @@ export default function DrawingEditor({
               onViewDragStart={onViewDragStart}
               onViewDragMove={onViewDragMove}
               onViewDragEnd={onViewDragEnd}
+              onDimensionDragStart={onDimensionDragStart}
+              onDimensionDragMove={onDimensionDragMove}
+              onDimensionDragEnd={onDimensionDragEnd}
+              dimensionMarks={dimensionMarks}
+              onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
+              placingText={dimensionPlacing}
+              onTextMove={onDimensionTextMove}
               ghost={ghost}
               onPlace={onPlace}
-              onEscape={() => setPlacement(null)}
+              onEscape={() => {
+                if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
+                  cancelDimension()
+                  return
+                }
+                setPlacement(null)
+              }}
             />
           </main>
           <aside className="drawing-right">
@@ -656,10 +1003,15 @@ export default function DrawingEditor({
               session={session}
               parts={parts}
               nameOf={nameOf}
-              onPickPart={(viewId, currentDocId) => setPicker({ kind: 'rebind', viewId, currentDocId })}
+              onPickPart={(viewId, currentDocId) => pickPart({ kind: 'rebind', viewId, currentDocId })}
               onRename={(id, name) => setRenameTarget({ id, name })}
               onCommit={() => closeEdit(true)}
               onCancel={() => closeEdit(false)}
+              onRepick={(id, which) => {
+                const feature = doc ? featureById(doc, id) : undefined
+                if (feature === undefined || feature.kind !== 'dimension') return
+                setRepick({ dimension: id, view: dimensionView(feature), which })
+              }}
             />
             <DrawingStatusCard rows={statuses} />
           </aside>

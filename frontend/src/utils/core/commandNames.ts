@@ -114,6 +114,7 @@ export const COMMAND_NAMES = [
   'add_note',
   'start_projected_view',
   'start_note',
+  'start_dimension',
   'export_svg',
   'fit_sheet',
 ] as const

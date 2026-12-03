@@ -109,6 +109,9 @@ pub enum Primitive {
         at: P2,
         height: f64,
         text: String,
+        /// Baseline rotation in sheet radians, counter-clockwise positive. A
+        /// drawing's ISO aligned dimension text uses it; notes leave it zero.
+        angle: f64,
         style: Style,
     },
 }

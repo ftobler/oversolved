@@ -65,6 +65,7 @@ pub(crate) fn add_base_view(
             tangent_edges: None,
             algo: None,
             bodies: None,
+            centre_marks: None,
         },
     });
     Ok(Applied {
@@ -114,6 +115,7 @@ pub(crate) fn add_projected_view(
             offset,
             hidden_lines: None,
             tangent_edges: None,
+            centre_marks: None,
         },
     });
     Ok(Applied {
@@ -177,6 +179,7 @@ enum ViewUpdate {
     TangentEdges(Option<TangentEdges>),
     Algo(Option<HlrAlgo>),
     Bodies(Option<Vec<String>>),
+    CentreMarks(Option<crate::doc::features::CentreMarks>),
 }
 
 pub(crate) fn set_view_field(
@@ -265,6 +268,11 @@ pub(crate) fn set_view_field(
             ViewFieldValue::Clear(_) => ViewUpdate::Bodies(None),
             _ => return Err(value_does_not_fit()),
         },
+        ViewField::CentreMarks => match value {
+            ViewFieldValue::CentreMarks(marks) => ViewUpdate::CentreMarks(Some(*marks)),
+            ViewFieldValue::Clear(_) => ViewUpdate::CentreMarks(None),
+            _ => return Err(value_does_not_fit()),
+        },
     };
     let Some(feature) = doc.feature_mut(&id) else {
         return Err(Refusal::refused("that view is not in the drawing"));
@@ -291,6 +299,9 @@ pub(crate) fn set_view_field(
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Bodies(bodies)) => {
             base_view.bodies = bodies;
         }
+        (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::CentreMarks(marks)) => {
+            base_view.centre_marks = marks;
+        }
         (DrawingFeature::ProjectedView { projected_view, .. }, ViewUpdate::HiddenLines(hidden)) => {
             projected_view.hidden_lines = hidden;
         }
@@ -299,6 +310,9 @@ pub(crate) fn set_view_field(
             ViewUpdate::TangentEdges(tangent),
         ) => {
             projected_view.tangent_edges = tangent;
+        }
+        (DrawingFeature::ProjectedView { projected_view, .. }, ViewUpdate::CentreMarks(marks)) => {
+            projected_view.centre_marks = marks;
         }
         _ => return Err(value_does_not_fit()),
     }
@@ -309,6 +323,9 @@ pub(crate) fn set_view_field(
     }
     let notes = doc.notes_attached_to(&touched);
     touched.extend(notes);
+    // The marks live in a view's dimensions group, so that group moves too.
+    let dimensions = doc.dimensions_of(&touched);
+    touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
         touched,

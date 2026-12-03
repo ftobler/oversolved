@@ -18,10 +18,12 @@ export interface DrawingToolbarProps {
   onBaseView: () => void
   onProjectedView: () => void
   onNote: () => void
+  onDimension: () => void
   onExportSvg: () => void
   onFit: () => void
   canProject: boolean
   canNote: boolean
+  canDimension: boolean
   undoLabel?: string
   redoLabel?: string
   rightContent?: ReactNode
@@ -41,10 +43,12 @@ export default function DrawingToolbar({
   onBaseView,
   onProjectedView,
   onNote,
+  onDimension,
   onExportSvg,
   onFit,
   canProject,
   canNote,
+  canDimension,
   undoLabel,
   redoLabel,
   rightContent,
@@ -115,6 +119,15 @@ export default function DrawingToolbar({
         title={canNote ? 'Note (N)' : 'Add a sheet first'}
         onClick={onNote}
         disabled={!canNote}
+      >
+        <img src={drawingNoteIcon} alt="" />
+      </button>
+      <button
+        className="toolbar-btn"
+        aria-label="Dimension"
+        title={canDimension ? 'Dimension (D)' : 'Select a view to dimension'}
+        onClick={onDimension}
+        disabled={!canDimension}
       >
         <img src={drawingNoteIcon} alt="" />
       </button>

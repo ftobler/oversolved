@@ -23,9 +23,13 @@ import {
   installDrawingWasm,
   newDrawing,
   openDrawing,
+  type DrawingAnchorPredicate,
+  type DrawingDimensionRow,
+  type DrawingEngineStatus,
   type DrawingHandle,
   type DrawingProjectionRequest,
 } from '@/drawing/engine'
+import type { Anchor } from '@/types/generated/drawing'
 import { wrapDrawingSession } from '@/drawing/session'
 import {
   createProjectionHost,
@@ -131,6 +135,8 @@ export interface HeadlessDrawing {
   sources: ReadonlyMap<string, PartDoc>
   run(steps: readonly DrawingScriptStep[]): Promise<DrawingRunResult>
   measure(): Promise<DrawingMeasureResult>
+  refresh(): Promise<void>
+  selectAnchors(view: string, predicate: DrawingAnchorPredicate): Promise<Anchor[]>
   exportSvg(sheet?: string): Promise<DrawingExportResult>
   repro(): DrawingReproPayload | null
   dispose(): void
@@ -157,6 +163,8 @@ export interface DrawingMeasureResult {
   docHash: string
   features: DrawingFeatureRow[]
   views: DrawingMeasureViewRow[]
+  // Every dimension's value, text and status, in document order.
+  dimensions: DrawingDimensionRow[]
 }
 
 export interface DrawingExportResult {
@@ -627,7 +635,7 @@ function measureViewRows(
  *  a grey view the `ok` predicate ignores. */
 export function drawingFeatureRows(
   doc: DrawingDoc,
-  derive: readonly { id: string; status: string; message?: string }[],
+  derive: readonly DrawingEngineStatus[],
   state: ProjectionHostState,
 ): DrawingFeatureRow[] {
   const statuses = drawingStatuses({
@@ -786,7 +794,22 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       docHash: handle.hash(),
       features,
       views: measureViewRows(doc, handle, host),
+      dimensions: handle.dimensions(),
     }
+  }
+
+  const selectAnchors = async (
+    view: string,
+    predicate: DrawingAnchorPredicate,
+  ): Promise<Anchor[]> => {
+    await refresh()
+    const state = host.state()
+    const failure = state.errors.get(view) ?? state.missing.get(view)
+    if (failure !== undefined) throw new Error(failure)
+    const selection = handle.selectAnchors(view, predicate)
+    if (selection === null) throw new Error(`the view "${view}" has no current projection`)
+    if (!Array.isArray(selection)) throw new Error(selection.error)
+    return selection
   }
 
   const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {
@@ -842,6 +865,8 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     sources: options.sources,
     run,
     measure,
+    refresh,
+    selectAnchors,
     exportSvg,
     repro: () => journal.repro(),
     dispose: () => {
@@ -876,6 +901,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       onFit: () => {},
       startProjectedView: () => {},
       startNote: () => {},
+      startDimension: () => {},
       cancelEdit: () => {},
       deleteSelected: () => {},
     }

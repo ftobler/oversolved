@@ -9,6 +9,7 @@
 
 mod derive;
 
+pub use derive::DimensionReport;
 pub use export_2d::svg::Mode as SvgMode;
 
 use std::collections::{HashMap, HashSet};
@@ -109,16 +110,40 @@ pub fn projection_requests(doc: &DrawingDoc) -> Vec<ProjectionRequest> {
         .map(|placement| {
             let frame = request_frame(placement.frame);
             let options = request_options(&placement);
+            let anchors = dimension_anchors(doc, &placement.id);
             ProjectionRequest {
                 key: request_key(&placement.source, frame, options),
                 view: placement.id.clone(),
                 source: placement.source.clone(),
                 frame,
                 options,
-                anchors: Vec::new(),
+                anchors,
             }
         })
         .collect()
+}
+
+/// The opaque anchor queries a view's dimensions name, deduped in order. The
+/// host resolves exactly these against the source build.
+pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<String> {
+    let mut anchors = Vec::new();
+    for feature in &doc.features {
+        let DrawingFeature::Dimension {
+            visible, dimension, ..
+        } = feature
+        else {
+            continue;
+        };
+        if dimension.view.target() != view || *visible == Some(false) {
+            continue;
+        }
+        for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
+            if !anchors.contains(&anchor.r#ref) {
+                anchors.push(anchor.r#ref.clone());
+            }
+        }
+    }
+    anchors
 }
 
 /// Why a projection could not be stored.
@@ -240,6 +265,10 @@ pub enum PickTarget {
         sheet: String,
         field: String,
     },
+    Dimension {
+        feature: String,
+        view: String,
+    },
 }
 
 /// A view's projection state.
@@ -272,13 +301,15 @@ impl ViewStatus {
     }
 }
 
-/// One feature's status row.
+/// One feature's status row. `kind` is the stored feature kind, so a dimension
+/// row's message (which already names its view) is not prefixed a second time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FeatureStatus {
     pub id: String,
+    pub kind: &'static str,
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<&'static str>,
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -312,8 +343,10 @@ pub struct ViewModel {
     pub placement: Placement,
     pub geometry: Arc<DerivedGeometry>,
     pub notes: Arc<DerivedNotes>,
+    pub dimensions: Arc<derive::DerivedDimensions>,
     pub geometry_rev: u64,
     pub notes_rev: u64,
+    pub dimensions_rev: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -321,6 +354,7 @@ pub enum GroupRef {
     Sheet(usize),
     Geometry(usize),
     Notes(usize),
+    Dimensions(usize),
 }
 
 /// The whole derived drawing: views, sheets, the pick registry and statuses.
@@ -332,6 +366,8 @@ pub struct DrawingModel {
     pub groups: Vec<GroupRef>,
     pub picks: HashMap<String, PickTarget>,
     pub statuses: Vec<FeatureStatus>,
+    /// Every view's dimensions in document order, the MCP measure rows.
+    pub dimension_reports: Vec<DimensionReport>,
 }
 
 impl DrawingModel {
@@ -358,6 +394,9 @@ impl DrawingModel {
             PickTarget::Title { sheet, field } => PickInfo::new("title")
                 .feature(sheet.clone())
                 .field(field.clone()),
+            PickTarget::Dimension { feature, view } => PickInfo::new("dimension")
+                .feature(feature.clone())
+                .view(view.clone()),
         };
         serde_json::to_value(info).ok()
     }
@@ -496,6 +535,7 @@ struct CachedText {
 pub struct Deriver {
     geometry: HashMap<String, Cached<DerivedGeometry>>,
     notes: HashMap<String, Cached<DerivedNotes>>,
+    dimensions: HashMap<String, Cached<derive::DerivedDimensions>>,
     sheets: HashMap<String, Cached<SheetModel>>,
     groups: HashMap<String, CachedText>,
     last: DrawingModel,
@@ -529,6 +569,75 @@ struct NotesInput<'a> {
     origin: [f64; 2],
     paper_height: f64,
     notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
+}
+
+#[derive(Serialize)]
+struct DimensionInput<'a> {
+    id: &'a str,
+    /// The human label, so a rename moves the group's revision and its
+    /// messages.
+    label: String,
+    dimension: &'a crate::doc::features::DimensionDef,
+    visible: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct DimensionsInput<'a> {
+    version: &'static str,
+    id: &'a str,
+    origin: [f64; 2],
+    paper_height: f64,
+    projection_rev: Option<u64>,
+    generation: Option<&'a str>,
+    used_fallback: bool,
+    at: [f64; 2],
+    scale: f64,
+    bodies: Option<Vec<String>>,
+    centre_marks: &'static str,
+    standard: &'static str,
+    unit: &'static str,
+    view_label: String,
+    dimensions: Vec<DimensionInput<'a>>,
+    /// The resolution answers the anchors read, so a worker answer that
+    /// changes a value moves the group's revision.
+    answers: Vec<(String, Option<&'a crate::resolutions::ResolutionRow>)>,
+}
+
+fn centre_marks_str(marks: crate::doc::features::CentreMarks) -> &'static str {
+    match marks {
+        crate::doc::features::CentreMarks::None => "none",
+        crate::doc::features::CentreMarks::Marks => "marks",
+        crate::doc::features::CentreMarks::MarksAndLines => "marks_and_lines",
+    }
+}
+
+fn unit_str(unit: crate::doc::features::LengthUnit) -> &'static str {
+    match unit {
+        crate::doc::features::LengthUnit::Mm => "mm",
+        crate::doc::features::LengthUnit::Inch => "inch",
+    }
+}
+
+/// The dimensions attached to one view, with their visibility flags, in
+/// document order.
+fn view_dimension_inputs<'a>(doc: &'a DrawingDoc, view: &str) -> Vec<DimensionInput<'a>> {
+    doc.features
+        .iter()
+        .filter_map(|feature| match feature {
+            DrawingFeature::Dimension {
+                id,
+                visible,
+                dimension,
+                ..
+            } if dimension.view.target() == view => Some(DimensionInput {
+                id,
+                label: doc.label_for(id),
+                dimension,
+                visible: *visible,
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -575,7 +684,7 @@ impl Deriver {
         &mut self,
         doc: &DrawingDoc,
         store: &mut ProjectionStore,
-        _resolutions: &ResolutionStore,
+        resolutions: &ResolutionStore,
     ) {
         let standard = doc.standard;
         let angle = doc.effective_projection();
@@ -682,10 +791,77 @@ impl Deriver {
                 }
             };
 
+            let attached_dimensions = view_dimension_inputs(doc, &placement.id);
+            let generation = if used_fallback {
+                None
+            } else {
+                slot.map(|slot| slot.generation.as_str())
+            };
+            let mut answers: Vec<(String, Option<&crate::resolutions::ResolutionRow>)> = Vec::new();
+            if let Some(generation) = generation {
+                if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
+                    for input in &attached_dimensions {
+                        let mut anchors = vec![&input.dimension.a];
+                        anchors.extend(input.dimension.b.iter());
+                        for anchor in anchors {
+                            answers.push((anchor.r#ref.clone(), table.row(&anchor.r#ref)));
+                        }
+                    }
+                }
+            }
+            let dimensions_input = DimensionsInput {
+                version: RENDER_VERSION,
+                id: &placement.id,
+                origin: placement.origin_on_sheet,
+                paper_height,
+                projection_rev: slot.map(|slot| slot.content_rev),
+                generation,
+                used_fallback,
+                at: placement.at,
+                scale: placement.scale,
+                bodies: placement.bodies.clone(),
+                centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
+                standard: standard_str(standard),
+                unit: unit_str(
+                    doc.length_unit
+                        .unwrap_or(crate::doc::features::LengthUnit::Mm),
+                ),
+                view_label: doc.label_for(&placement.id),
+                dimensions: attached_dimensions,
+                answers,
+            };
+            let dimensions_rev = rev_of(&dimensions_input);
+            let dimensions = match self.dimensions.get(&placement.id) {
+                Some(cached) if cached.rev == dimensions_rev => cached.value.clone(),
+                _ => {
+                    let derived = Arc::new(derive::view_dimensions(
+                        doc,
+                        &placement,
+                        slot.map(|slot| &slot.projection),
+                        generation,
+                        resolutions,
+                        standard,
+                        doc.length_unit
+                            .unwrap_or(crate::doc::features::LengthUnit::Mm),
+                    ));
+                    self.dimensions.insert(
+                        placement.id.clone(),
+                        Cached {
+                            rev: dimensions_rev,
+                            value: derived.clone(),
+                        },
+                    );
+                    derived
+                }
+            };
+
             for (pick, target) in &geometry.picks {
                 merge_pick(&mut picks, pick.clone(), target.clone());
             }
             for (pick, target) in &notes.picks {
+                merge_pick(&mut picks, pick.clone(), target.clone());
+            }
+            for (pick, target) in &dimensions.picks {
                 merge_pick(&mut picks, pick.clone(), target.clone());
             }
             live_views.insert(placement.id.clone());
@@ -697,8 +873,10 @@ impl Deriver {
                 placement,
                 geometry,
                 notes,
+                dimensions,
                 geometry_rev,
                 notes_rev,
+                dimensions_rev,
             });
         }
 
@@ -797,9 +975,10 @@ impl Deriver {
                     if let Some(index) = view_index.get(id.as_str()) {
                         groups.push(GroupRef::Geometry(*index));
                         groups.push(GroupRef::Notes(*index));
+                        groups.push(GroupRef::Dimensions(*index));
                     }
                 }
-                DrawingFeature::Note { .. } => {}
+                DrawingFeature::Note { .. } | DrawingFeature::Dimension { .. } => {}
             }
         }
 
@@ -807,13 +986,20 @@ impl Deriver {
         // document log puts sheets first, so the two passes above already do.
         self.geometry.retain(|key, _| live_views.contains(key));
         self.notes.retain(|key, _| live_views.contains(key));
+        self.dimensions.retain(|key, _| live_views.contains(key));
         self.sheets.retain(|key, _| live_sheets.contains(key));
+
+        let dimension_reports: Vec<DimensionReport> = views
+            .iter()
+            .flat_map(|view| view.dimensions.reports.iter().cloned())
+            .collect();
 
         let mut statuses = Vec::new();
         for feature in &doc.features {
             let status = match feature {
                 DrawingFeature::Sheet { id, .. } => FeatureStatus {
                     id: id.clone(),
+                    kind: "sheet",
                     status: "ok",
                     message: None,
                 },
@@ -825,15 +1011,26 @@ impl Deriver {
                         .unwrap_or(ViewStatus::Ok);
                     FeatureStatus {
                         id: id.clone(),
+                        kind: feature.kind_name(),
                         status: view_status.status_str(),
-                        message: view_status.message(),
+                        message: view_status.message().map(str::to_string),
                     }
                 }
                 DrawingFeature::Note { id, .. } => FeatureStatus {
                     id: id.clone(),
+                    kind: "note",
                     status: "ok",
                     message: None,
                 },
+                DrawingFeature::Dimension { id, .. } => {
+                    let report = dimension_reports.iter().find(|report| report.id == *id);
+                    FeatureStatus {
+                        id: id.clone(),
+                        kind: "dimension",
+                        status: report.map(|report| report.status).unwrap_or("ok"),
+                        message: report.and_then(|report| report.message.clone()),
+                    }
+                }
             };
             statuses.push(status);
         }
@@ -845,6 +1042,7 @@ impl Deriver {
             groups,
             picks,
             statuses,
+            dimension_reports,
         };
     }
 
@@ -927,7 +1125,21 @@ impl Deriver {
                     view.paper_height,
                 ))
             }
+            GroupRef::Dimensions(index) => {
+                let view = self.last.views.get(index)?;
+                Some((
+                    format!("dimensions:{}", view.id),
+                    view.dimensions_rev,
+                    &view.dimensions.primitives,
+                    view.paper_height,
+                ))
+            }
         }
+    }
+
+    /// Every dimension row: value, text and status, in document order.
+    pub fn dimension_json(&self) -> String {
+        serde_json::to_string(&self.last.dimension_reports).expect("the dimension rows serialise")
     }
 
     /// One sheet as a complete standalone SVG.
@@ -949,6 +1161,12 @@ impl Deriver {
                 key: "annotations",
                 primitives: &view.notes.primitives,
             });
+            if !view.dimensions.primitives.is_empty() {
+                groups.push(svg::Group {
+                    key: "dimensions",
+                    primitives: &view.dimensions.primitives,
+                });
+            }
         }
         Some(svg::write_svg(
             sheet.paper,

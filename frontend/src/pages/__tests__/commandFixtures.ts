@@ -125,6 +125,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     onFit: () => {},
     startProjectedView: () => {},
     startNote: () => {},
+    startDimension: () => {},
     cancelEdit: () => {},
     deleteSelected: () => {},
     ...overrides,

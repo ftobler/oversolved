@@ -55,6 +55,9 @@ export interface DrawingCommandContext extends CommandContext {
   // card they open.
   startProjectedView: () => void
   startNote: () => void
+  // The dimension tool: two anchor picks (or one on a circle), then the text
+  // placement gesture.
+  startDimension: () => void
   // The card close or placement cancel Escape runs.
   cancelEdit: () => void
   // The page's one delete path, shared with the Delete key and the row menu.
@@ -370,6 +373,21 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.startNote()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_dimension',
+    label: 'Dimension',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (ctx.selectedView === null) return 'select a view to dimension'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startDimension()
       return okResult()
     },
   }),
