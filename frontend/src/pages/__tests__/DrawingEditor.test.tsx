@@ -501,7 +501,7 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(panel).getByText('Re-pick A')).toBeTruthy()
+    await waitFor(() => expect(within(panel).getByText('Re-pick A')).toBeTruthy())
     expect(within(panel).queryByText('Re-pick B')).toBeNull()
   })
 
