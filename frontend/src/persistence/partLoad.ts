@@ -76,6 +76,112 @@ export function migratePartDocument(docJson: string, fromVersion: number): PartL
   }
 }
 
+/** One refused step, as Rust wrote it. The bridge turns `message` into a
+ *  `MutationRefusal`; a missing package is the same shape with
+ *  `code: "no-document"`. */
+export interface PartMutationFailure {
+  ok: false
+  code: string
+  message: string
+}
+
+export type PartMutationApply = { ok: true; doc: unknown } | PartMutationFailure
+
+/** The read-only facts a ported reducer may consult. */
+export interface PartMutationContext {
+  consumedSketchIds: string[]
+  visibleFeatureIds: string[]
+}
+
+/** Apply one typed mutation to a document text. The document comes back typed
+ *  and re-serialised; the caller reconciles it into its own object. */
+export function applyPartMutation(
+  docJson: string,
+  mutation: unknown,
+  context: PartMutationContext,
+): PartMutationApply {
+  const engineClass = installed?.PartEngine
+  if (!engineClass?.apply) return notLoadedMutation()
+  let text: string
+  try {
+    text = engineClass.apply(docJson, JSON.stringify(mutation), JSON.stringify(context))
+  } catch (error) {
+    return failureFromThrown(error)
+  }
+  try {
+    const value = JSON.parse(text) as { ok?: boolean; code?: string; message?: string }
+    if (value.ok === false) {
+      const message = typeof value.message === 'string' ? value.message : 'the change was refused'
+      return {
+        ok: false,
+        // A payload the Rust enum cannot read is not a reducer disagreement;
+        // the drive validates the step before dispatch, so this is a direct
+        // caller's malformed payload and the parity window cannot compare it.
+        code: message.startsWith('the mutation cannot be read')
+          ? 'unknown-mutation'
+          : typeof value.code === 'string' ? value.code : 'refused',
+        message,
+      }
+    }
+    return { ok: true, doc: value }
+  } catch {
+    return {
+      ok: false,
+      code: 'refused',
+      message: 'the part engine returned a malformed document',
+    }
+  }
+}
+
+/** Whether this package has the Rust idempotence query. */
+export function partMutationIdempotenceInstalled(): boolean {
+  return installed?.PartEngine?.mutation_idempotent !== undefined
+}
+
+/** The Rust no-op classification for one mutation, or null when this build has
+ *  no Rust variant for it (the TypeScript table still owns that row). */
+export function partMutationIdempotence(mutation: unknown): boolean | null {
+  const engineClass = installed?.PartEngine
+  if (!engineClass?.mutation_idempotent) return null
+  try {
+    const answer = engineClass.mutation_idempotent(JSON.stringify(mutation))
+    if (answer === 'true') return true
+    if (answer === 'false') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+function notLoadedMutation(): PartMutationFailure {
+  return {
+    ok: false,
+    code: 'no-document',
+    message: 'the document package is not loaded',
+  }
+}
+
+function failureFromThrown(error: unknown): PartMutationFailure {
+  const text = typeof error === 'string' ? error : error instanceof Error ? error.message : String(error)
+  try {
+    const report = JSON.parse(text) as { code?: string; message?: string }
+    if (typeof report.message === 'string') {
+      return {
+        ok: false,
+        code: typeof report.code === 'string' ? report.code : 'refused',
+        message: report.message,
+      }
+    }
+  } catch {
+    // A wasm trap or a malformed refusal is still a failed step; keep the text.
+  }
+  return {
+    ok: false,
+    code: text.startsWith('the mutation cannot be read') ? 'unknown-mutation' : 'refused',
+    message: text,
+  }
+}
+
 function notLoaded(): PartLoadReport {
   return {
     ok: false,

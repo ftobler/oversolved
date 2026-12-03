@@ -1,0 +1,482 @@
+{
+  "$defs": {
+    "LengthUnit": {
+      "description": "The unit a part document's numbers are written in.",
+      "enum": [
+        "mm",
+        "inch"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One replayable part change, tagged by `type`.\n\nField names are the TypeScript payload's, because the journal and the drive\nexchange that spelling. A field the TypeScript union marks optional is an\n`Option` that serialises by omission.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Rename a part (the `bodyId` field names the stored part).",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "const": "rename_part",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId",
+        "name"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a part colour.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_part_color",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId",
+        "color"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a part transparency.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "transparency": {
+          "default": null,
+          "type": "number"
+        },
+        "type": {
+          "const": "set_part_transparency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a part metalness.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "metalness": {
+          "default": null,
+          "type": "number"
+        },
+        "type": {
+          "const": "set_part_metalness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a part roughness.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "roughness": {
+          "default": null,
+          "type": "number"
+        },
+        "type": {
+          "const": "set_part_roughness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a part transmission.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "transmission": {
+          "default": null,
+          "type": "number"
+        },
+        "type": {
+          "const": "set_part_transmission",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Show or hide a part.",
+      "properties": {
+        "bodyId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_body_visibility",
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "bodyId",
+        "visible"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Move a sketch to another plane.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "plane": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_feature_plane",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "plane"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a sketch feature, optionally on a plane.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "insertAt": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "plane": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_sketch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Delete a feature; dependents stay and report the missing input.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "delete_feature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Show or hide a feature.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_feature_visibility",
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "visible"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a construction plane feature.",
+      "properties": {
+        "before": {
+          "description": "Insert the new plane directly above this feature.",
+          "type": "string"
+        },
+        "definition": true,
+        "featureId": {
+          "type": "string"
+        },
+        "insertAt": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_plane",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set one field of a construction plane definition.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_plane_definition_field",
+          "type": "string"
+        },
+        "value": true
+      },
+      "required": [
+        "type",
+        "featureId",
+        "field",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Rename a feature.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "const": "rename_feature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "label"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Toggle every sketch plane overlay.",
+      "properties": {
+        "type": {
+          "const": "toggle_sketch_plane_visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Toggle every construction plane overlay.",
+      "properties": {
+        "type": {
+          "const": "toggle_plane_visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Move a feature to an absolute index in the log, or directly before or\nafter another feature.",
+      "properties": {
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "toIndex": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "reorder_features",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Reorder one pick field of a feature.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "fromIndex": {
+          "type": "integer"
+        },
+        "toIndex": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "reorder_pick_field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "field",
+        "fromIndex",
+        "toIndex"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Empty one pick field of a feature in a single undo step.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "type": {
+          "const": "clear_pick_field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "field"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Suppress or unsuppress a feature.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "set_feature_suppression",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "suppressed"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set the unit the document's stored numbers are written in.",
+      "properties": {
+        "type": {
+          "const": "set_length_unit",
+          "type": "string"
+        },
+        "unit": {
+          "$ref": "#/$defs/LengthUnit"
+        }
+      },
+      "required": [
+        "type",
+        "unit"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "PartMutation"
+}

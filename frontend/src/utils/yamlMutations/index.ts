@@ -136,16 +136,6 @@ export {
 } from './featureDefs'
 
 export {
-  applyRenamePart,
-  applySetPartVisibility,
-  applySetPartColor,
-  applySetPartTransparency,
-  applySetPartMetalness,
-  applySetPartRoughness,
-  applySetPartTransmission,
-} from './partStyle'
-
-export {
   applyAddSketch,
   applyDeleteFeature,
   applyReorderFeatures,

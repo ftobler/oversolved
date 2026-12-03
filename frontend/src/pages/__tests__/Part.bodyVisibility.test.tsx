@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { applySetPartVisibility } from '@/utils/yamlMutations'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import type { PartDoc } from '@/types/cad'
+
+const applySetPartVisibility = (doc: PartDoc, bodyId: string, visible: boolean) =>
+  applyPortedMutation(doc, { type: 'set_body_visibility', bodyId, visible })
 
 describe('applySetBodyVisibility', () => {
   it('creates part_style holding only the target body when part_style is undefined', () => {

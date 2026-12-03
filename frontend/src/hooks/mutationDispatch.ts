@@ -105,12 +105,6 @@ import {
   applySetTransformField,
   applyAddTransformPart,
   applyRemoveTransformPart,
-  applyRenamePart,
-  applySetPartColor,
-  applySetPartTransparency,
-  applySetPartMetalness,
-  applySetPartRoughness,
-  applySetPartTransmission,
   applyReorderFeatures,
   applyMoveFeatureBefore,
   reorderAnchorIndex,
@@ -137,7 +131,6 @@ import {
   applySetSheetView,
   applyAddSheetMetalEnd,
   applySetSheetMetalEndField,
-  applySetPartVisibility,
   applySetFeatureSuppression,
   applySetLengthUnit,
 } from '@/utils/yamlMutations'
@@ -145,6 +138,8 @@ import { applyRemoveDanglingContent } from '@/utils/yamlMutations/solveResult'
 import { applyFreezeProjection } from '@/utils/yamlMutations/freezeProjection'
 import { MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { selectionAidFor } from '@/drive/selectionAids'
+import { applyWithParity } from './partReducerParity'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 
 type MutationHandlers = {
   [K in Mutation['type']]: (
@@ -356,29 +351,38 @@ export const mutationHandlers: MutationHandlers = {
   set_feature_plane: (next, m) => {
     const plane = resolvedQuery(m.plane)
     if (plane === undefined) throw new Error('set_feature_plane needs a plane')
-    applySetFeaturePlane(next, m.featureId, plane)
+    applyWithParity(next, m, () => applySetFeaturePlane(next, m.featureId, plane))
   },
   add_sketch: (next, m) =>
-    applyAddSketch(next, m.featureId, m.label, resolvedQuery(m.plane)),
+    applyWithParity(next, m, () =>
+      applyAddSketch(next, m.featureId, m.label, resolvedQuery(m.plane))),
   delete_feature: (next, m) =>
-    applyDeleteFeature(next, m.featureId),
+    applyWithParity(next, m, () => applyDeleteFeature(next, m.featureId)),
   set_feature_visibility: (next, m) =>
-    applySetFeatureVisibility(next, m.featureId, m.visible),
+    applyWithParity(next, m, () => applySetFeatureVisibility(next, m.featureId, m.visible)),
   add_plane: (next, m) => {
     const definition = m.definition === undefined ? undefined : resolvedPlaneDefinition(m.definition)
-    applyAddPlane(next, m.featureId, m.label, definition as Record<string, unknown> | undefined)
-    // `before` inserts the new plane directly above a feature, the one-step
-    // fix for a sketch that names a plane defined after it.
-    if (m.before !== undefined) applyMoveFeatureBefore(next, m.featureId, m.before)
+    applyWithParity(next, m, () => {
+      applyAddPlane(next, m.featureId, m.label, definition as Record<string, unknown> | undefined)
+      // `before` inserts the new plane directly above a feature, the one-step
+      // fix for a sketch that names a plane defined after it.
+      if (m.before !== undefined) applyMoveFeatureBefore(next, m.featureId, m.before)
+    })
   },
   set_plane_definition_field: (next, m) =>
-    applySetPlaneDefinitionField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value) as string | number),
+    applyWithParity(next, m, () =>
+      applySetPlaneDefinitionField(
+        next,
+        m.featureId,
+        m.field,
+        resolvedSetterValue(m.type, m.field, m.value) as string | number,
+      )),
   rename_feature: (next, m) =>
-    applyRenameFeature(next, m.featureId, m.label),
-  toggle_sketch_plane_visibility: (next) =>
-    applyToggleSketchPlaneVisibility(next),
-  toggle_plane_visibility: (next) =>
-    applyTogglePlaneVisibility(next),
+    applyWithParity(next, m, () => applyRenameFeature(next, m.featureId, m.label)),
+  toggle_sketch_plane_visibility: (next, m) =>
+    applyWithParity(next, m, () => applyToggleSketchPlaneVisibility(next)),
+  toggle_plane_visibility: (next, m) =>
+    applyWithParity(next, m, () => applyTogglePlaneVisibility(next)),
   add_extrude: (next, m) =>
     applyAddExtrude(next, m.featureId, m.label, m.sketchQuery, m.distance, {
       taper: m.taper,
@@ -537,8 +541,7 @@ export const mutationHandlers: MutationHandlers = {
     applyAddPatternSource(next, m.featureId, m.sourceFeature),
   remove_pattern_source: (next, m) =>
     applyRemovePatternSource(next, m.featureId, m.index),
-  set_body_visibility: (next, m) =>
-    applySetPartVisibility(next, m.bodyId, m.visible),
+  set_body_visibility: (next, m) => applyPortedMutation(next, m),
   add_delete_body: (next, m) =>
     applyAddDeletePart(next, m.featureId, m.bodies, m.label),
   add_delete_body_ref: (next, m) =>
@@ -583,18 +586,12 @@ export const mutationHandlers: MutationHandlers = {
     applyAddTransformPart(next, m.featureId, m.bodyQuery),
   remove_transform_body: (next, m) =>
     applyRemoveTransformPart(next, m.featureId, m.index),
-  rename_part: (next, m) =>
-    applyRenamePart(next, m.bodyId, m.name),
-  set_part_color: (next, m) =>
-    applySetPartColor(next, m.bodyId, m.color),
-  set_part_transparency: (next, m) =>
-    applySetPartTransparency(next, m.bodyId, m.transparency),
-  set_part_metalness: (next, m) =>
-    applySetPartMetalness(next, m.bodyId, m.metalness),
-  set_part_roughness: (next, m) =>
-    applySetPartRoughness(next, m.bodyId, m.roughness),
-  set_part_transmission: (next, m) =>
-    applySetPartTransmission(next, m.bodyId, m.transmission),
+  rename_part: (next, m) => applyPortedMutation(next, m),
+  set_part_color: (next, m) => applyPortedMutation(next, m),
+  set_part_transparency: (next, m) => applyPortedMutation(next, m),
+  set_part_metalness: (next, m) => applyPortedMutation(next, m),
+  set_part_roughness: (next, m) => applyPortedMutation(next, m),
+  set_part_transmission: (next, m) => applyPortedMutation(next, m),
   add_mirror: (next, m) => {
     const { type: _type, featureId, label, insertAt: _insertAt, plane, ...inline } = m
     applyAddMirror(next, featureId, label, {
@@ -669,17 +666,19 @@ export const mutationHandlers: MutationHandlers = {
   set_sheet_metal_end_field: (next, m) =>
     applySetSheetMetalEndField(next, m.featureId, m.field as keyof SheetMetalEndFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
   reorder_features: (next, m) =>
-  {
-    const toIndex = m.toIndex ?? reorderAnchorIndex(next, m)
-    if (toIndex !== null) applyReorderFeatures(next, m.featureId, toIndex)
-  },
+    applyWithParity(next, m, () => {
+      const toIndex = m.toIndex ?? reorderAnchorIndex(next, m)
+      if (toIndex !== null) applyReorderFeatures(next, m.featureId, toIndex)
+    }),
   reorder_pick_field: (next, m) =>
-    applyReorderPickField(next, m.featureId, m.field, m.fromIndex, m.toIndex),
+    applyWithParity(next, m, () =>
+      applyReorderPickField(next, m.featureId, m.field, m.fromIndex, m.toIndex)),
   clear_pick_field: (next, m) =>
-    applyClearPickField(next, m.featureId, m.field),
+    applyWithParity(next, m, () => applyClearPickField(next, m.featureId, m.field)),
   set_feature_suppression: (next, m) =>
-    applySetFeatureSuppression(next, m.featureId, m.suppressed),
-  set_length_unit: (next, m) => applySetLengthUnit(next, m.unit),
+    applyWithParity(next, m, () => applySetFeatureSuppression(next, m.featureId, m.suppressed)),
+  set_length_unit: (next, m) =>
+    applyWithParity(next, m, () => applySetLengthUnit(next, m.unit)),
   remove_dangling_content: (next, m) =>
     applyRemoveDanglingContent(next, m.features),
   // doc.rollback is written by the rollback mirror in handleMutation, which is

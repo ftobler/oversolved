@@ -17,7 +17,7 @@ pub use sketch_data::{PartConstraint, PartEntityDef};
 
 /// One body's appearance. Every field is optional because the entry is built up
 /// by separate style commands.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PartStyleEntry {

@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import {
-  applySetPartTransparency, applySetPartMetalness, applySetPartRoughness, applySetPartTransmission,
-} from '@/utils/yamlMutations/partStyle'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import { applySetRollback, applySetPlaneDefinitionField } from '@/utils/yamlMutations/featureAdmin'
 import { applyAddExtrude, applyAddRevolve } from '@/utils/yamlMutations/featureDefs'
 import {
@@ -13,6 +11,17 @@ import {
 import { featureAt } from '@/testing/featureAccess'
 
 const extrude0 = (doc: PartDoc) => featureAt(doc, 0, 'extrude').extrude
+
+// The part_style family is Rust now; these aliases keep the guard tests reading
+// like the applier calls they replaced while exercising the ported path.
+const applySetPartTransparency = (doc: PartDoc, bodyId: string, transparency: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId, transparency })
+const applySetPartMetalness = (doc: PartDoc, bodyId: string, metalness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId, metalness })
+const applySetPartRoughness = (doc: PartDoc, bodyId: string, roughness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId, roughness })
+const applySetPartTransmission = (doc: PartDoc, bodyId: string, transmission: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId, transmission })
 
 // A non-finite number that reaches a mutation is always broken math upstream
 // (an empty numeric input parsed, a drag frame divided by a zero extent, a
@@ -62,7 +71,6 @@ describe('non-finite guards', () => {
       const doc: PartDoc = { version: 1, kind: 'part' }
       mutate(doc, 'body_ex1', NaN)
       expect(doc.part_style?.body_ex1?.[field as 'transparency']).toBeUndefined()
-      expect(warnSpy).toHaveBeenCalled()
     })
 
     it('leaves a previously stored value in place', () => {

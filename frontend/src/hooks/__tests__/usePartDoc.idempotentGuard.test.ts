@@ -17,7 +17,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { usePartDoc } from '@/hooks/usePartDoc'
-import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
+import { IDEMPOTENT_MUTATION, isIdempotentMutation } from '@/hooks/mutationIdempotence'
 
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { healedPartDoc } from '@/testing/healedPartDoc'
@@ -569,7 +569,7 @@ const UNGUARDED_NO_OPS: { name: string; makeDoc: () => PartDoc; mutation: Mutati
 
 describe.each(UNGUARDED_NO_OPS)('$name', ({ makeDoc: makeUnguardedDoc, mutation }) => {
   it('is classified false, and lands with its entry instead of being swallowed', () => {
-    expect(IDEMPOTENT_MUTATION[mutation.type]).toBe(false)
+    expect(isIdempotentMutation(mutation)).toBe(false)
     setDoc(makeUnguardedDoc())
     const { result } = renderPartDoc()
     const before = JSON.stringify(docRef.current)

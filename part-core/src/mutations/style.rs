@@ -1,0 +1,135 @@
+//! `part_style` setters: a part's display entry, one field at a time.
+//!
+//! A `bodyId` is the stored body key (the drive's `body_ex1` spelling), and the
+//! entry is created lazily. An empty name or colour is ignored, not stored: the
+//! UI dispatches a rename on every change event, and a document carrying an
+//! empty label renders worse than one carrying none.
+
+use serde_json::{Map, Value};
+
+fn entry<'a>(doc: &'a mut Value, body_id: &str) -> &'a mut Map<String, Value> {
+    let root = doc
+        .as_object_mut()
+        .expect("the caller checked the document shape");
+    let style = root
+        .entry("part_style")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let table = style
+        .as_object_mut()
+        .expect("part_style is an object once this applier writes it");
+    table
+        .entry(body_id.to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    table
+        .get_mut(body_id)
+        .and_then(Value::as_object_mut)
+        .expect("the entry above is an object")
+}
+
+pub(crate) fn rename_part(doc: &mut Value, body_id: &str, name: &str) {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    entry(doc, body_id).insert("name".to_string(), Value::String(trimmed.to_string()));
+}
+
+pub(crate) fn set_part_visibility(doc: &mut Value, body_id: &str, visible: bool) {
+    entry(doc, body_id).insert("visible".to_string(), Value::Bool(visible));
+}
+
+pub(crate) fn set_part_color(doc: &mut Value, body_id: &str, color: &str) {
+    let trimmed = color.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    entry(doc, body_id).insert("color".to_string(), Value::String(trimmed.to_string()));
+}
+
+/// A non-finite opacity, metalness, roughness or transmission is not a slider
+/// output; clamping NaN or infinity would still persist an invalid material
+/// value into the document and survive every reload. Refuse the write and leave
+/// any prior value untouched.
+fn clamp(value: f64) -> Option<f64> {
+    value.is_finite().then(|| value.clamp(0.0, 1.0))
+}
+
+fn set_clamped(doc: &mut Value, body_id: &str, field: &str, value: Option<f64>) {
+    // A JSON crossing turns NaN and Infinity into null, so an absent value is
+    // the non-finite refusal the TypeScript applier made before the write.
+    if let Some(clamped) = value.and_then(clamp) {
+        entry(doc, body_id).insert(field.to_string(), Value::from(clamped));
+    }
+}
+
+pub(crate) fn set_part_transparency(doc: &mut Value, body_id: &str, value: Option<f64>) {
+    set_clamped(doc, body_id, "transparency", value);
+}
+
+pub(crate) fn set_part_metalness(doc: &mut Value, body_id: &str, value: Option<f64>) {
+    set_clamped(doc, body_id, "metalness", value);
+}
+
+pub(crate) fn set_part_roughness(doc: &mut Value, body_id: &str, value: Option<f64>) {
+    set_clamped(doc, body_id, "roughness", value);
+}
+
+pub(crate) fn set_part_transmission(doc: &mut Value, body_id: &str, value: Option<f64>) {
+    set_clamped(doc, body_id, "transmission", value);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc() -> Value {
+        json!({
+            "version": 10,
+            "kind": "part",
+            "features": [],
+            "part_style": { "body_1": { "created_by": "extrude_1", "color": "#112233" } }
+        })
+    }
+
+    #[test]
+    fn a_name_is_trimmed_and_the_other_fields_survive() {
+        let mut doc = doc();
+        rename_part(&mut doc, "body_1", "  Bracket  ");
+        let entry = &doc["part_style"]["body_1"];
+        assert_eq!(entry["name"], json!("Bracket"));
+        assert_eq!(entry["created_by"], json!("extrude_1"));
+        assert_eq!(entry["color"], json!("#112233"));
+    }
+
+    #[test]
+    fn an_empty_name_or_colour_writes_nothing() {
+        let mut doc = doc();
+        rename_part(&mut doc, "body_1", "   ");
+        set_part_color(&mut doc, "body_1", "");
+        let entry = &doc["part_style"]["body_1"];
+        assert!(entry.get("name").is_none());
+        assert_eq!(entry["color"], json!("#112233"));
+    }
+
+    #[test]
+    fn a_new_entry_is_created_for_a_part_with_no_style_yet() {
+        let mut doc = doc();
+        set_part_visibility(&mut doc, "body_2", false);
+        assert_eq!(doc["part_style"]["body_2"]["visible"], json!(false));
+    }
+
+    #[test]
+    fn the_numeric_fields_clamp_and_refuse_non_finite_values() {
+        let mut doc = doc();
+        set_part_transparency(&mut doc, "body_1", Some(2.5));
+        set_part_metalness(&mut doc, "body_1", Some(f64::NAN));
+        set_part_roughness(&mut doc, "body_1", Some(-1.0));
+        set_part_transmission(&mut doc, "body_1", Option::<f64>::None);
+        let entry = &doc["part_style"]["body_1"];
+        assert_eq!(entry["transparency"], json!(1.0));
+        assert!(entry.get("metalness").is_none());
+        assert_eq!(entry["roughness"], json!(0.0));
+        assert!(entry.get("transmission").is_none());
+    }
+}

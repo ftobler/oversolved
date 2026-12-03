@@ -140,6 +140,33 @@ impl PartEngine {
             logs,
         })
     }
+
+    /// Apply one typed mutation and return the changed document text. A refused
+    /// step is the `{ok:false, code, message}` envelope the host turns back into
+    /// a `MutationRefusal`; a malformed document or payload is an error.
+    pub fn apply(
+        doc_json: &str,
+        mutation_json: &str,
+        context_json: &str,
+    ) -> Result<String, String> {
+        part_core::mutations::apply_json(doc_json, mutation_json, context_json)
+    }
+
+    /// The Rust `idempotent()` answer for one mutation, used by the TypeScript
+    /// no-op guard while its family table shrinks. `unported` means this build
+    /// has no Rust variant for the payload, so the host keeps its own row.
+    pub fn mutation_idempotent(mutation_json: &str) -> String {
+        match part_core::mutations::parse_mutation(mutation_json) {
+            Ok(mutation) => {
+                if mutation.idempotent() {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                }
+            }
+            Err(_) => "unported".to_string(),
+        }
+    }
 }
 
 // Phase 1's schema parity helpers stay free functions: the part editor never

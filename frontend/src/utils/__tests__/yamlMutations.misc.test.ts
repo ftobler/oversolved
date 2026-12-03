@@ -1,13 +1,28 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { PartDoc } from '@/types/cad'
 import { applyMoveEntity, applySetConstraintValue, applyAddEntity, applyAddProjectedEntity } from '@/utils/yamlMutations/sketch'
-import { applyRenamePart, applySetPartColor, applySetPartTransparency, applySetPartMetalness, applySetPartRoughness, applySetPartTransmission } from '@/utils/yamlMutations/partStyle'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import { applyReorderPickField } from '@/utils/yamlMutations/featureAdmin'
 import { applyAddFillet, applyAddChamfer, applySetFilletField, applySetChamferField } from '@/utils/yamlMutations/featureDefs'
 import { applyAddBoolean, applySetBooleanField } from '@/utils/yamlMutations/featureDefs'
 import { applySetLinearPatternField } from '@/utils/yamlMutations/featureDefs'
 import { randomId, warn, refMatchesEntity, setIdScope, setIdSource } from '@/utils/yamlMutations/helpers'
 import { featureAt } from '@/testing/featureAccess'
+
+// The part_style family is Rust now; these aliases keep the reducer tests
+// reading like the applier calls they replaced while exercising the ported path.
+const applyRenamePart = (doc: PartDoc, bodyId: string, name: string) =>
+  applyPortedMutation(doc, { type: 'rename_part', bodyId, name })
+const applySetPartColor = (doc: PartDoc, bodyId: string, color: string) =>
+  applyPortedMutation(doc, { type: 'set_part_color', bodyId, color })
+const applySetPartTransparency = (doc: PartDoc, bodyId: string, transparency: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transparency', bodyId, transparency })
+const applySetPartMetalness = (doc: PartDoc, bodyId: string, metalness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_metalness', bodyId, metalness })
+const applySetPartRoughness = (doc: PartDoc, bodyId: string, roughness: number) =>
+  applyPortedMutation(doc, { type: 'set_part_roughness', bodyId, roughness })
+const applySetPartTransmission = (doc: PartDoc, bodyId: string, transmission: number) =>
+  applyPortedMutation(doc, { type: 'set_part_transmission', bodyId, transmission })
 
 const pattern0 = (doc: PartDoc) => featureAt(doc, 0, 'linear_pattern').linear_pattern
 const boolean0 = (doc: PartDoc) => featureAt(doc, 0, 'boolean').boolean

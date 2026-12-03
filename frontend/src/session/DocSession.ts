@@ -3,7 +3,7 @@ import type { PartDoc, Mutation, PartFeature, SketchData } from '@/types/cad'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import type { MutationContext } from '@/hooks/mutationDispatch'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
-import { IDEMPOTENT_MUTATION } from '@/hooks/mutationIdempotence'
+import { isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
 import { applySetRollback, setIdScope } from '@/utils/yamlMutations'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
@@ -936,7 +936,7 @@ export class DocSession {
     // the O(touched) slice does not cover.
     if (group) return JSON.stringify(current) === JSON.stringify(next)
     const m = mutations[0]
-    if (IDEMPOTENT_MUTATION[m.type]) {
+    if (isIdempotentMutation(m)) {
       const slice = noOpSliceFor(m, current)
       // GUARD_BYPASS means the slice cannot represent the change (a body-style
       // mutation missing its bodyId), so the mutation always lands.

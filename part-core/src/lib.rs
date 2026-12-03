@@ -15,6 +15,7 @@ pub mod doc;
 pub mod hash;
 pub mod kinds;
 pub mod load;
+pub mod mutations;
 pub mod shared;
 
 #[cfg(test)]

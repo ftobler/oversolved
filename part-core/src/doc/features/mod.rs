@@ -81,6 +81,148 @@ pub enum PartFeature {
     SheetMetalEnd(SheetMetalEndFeature),
 }
 
+macro_rules! feature_dispatch {
+    ($value:expr, $f:ident => $body:expr) => {
+        match $value {
+            PartFeature::Origin($f) => $body,
+            PartFeature::Sketch($f) => $body,
+            PartFeature::Plane($f) => $body,
+            PartFeature::Extrude($f) => $body,
+            PartFeature::Revolve($f) => $body,
+            PartFeature::Sweep($f) => $body,
+            PartFeature::Wrap($f) => $body,
+            PartFeature::Fillet($f) => $body,
+            PartFeature::Chamfer($f) => $body,
+            PartFeature::Shell($f) => $body,
+            PartFeature::MoveFace($f) => $body,
+            PartFeature::DeleteFace($f) => $body,
+            PartFeature::Boolean($f) => $body,
+            PartFeature::LinearPattern($f) => $body,
+            PartFeature::CircularPattern($f) => $body,
+            PartFeature::CurvePattern($f) => $body,
+            PartFeature::InstancePattern($f) => $body,
+            PartFeature::DeleteBody($f) => $body,
+            PartFeature::Hole($f) => $body,
+            PartFeature::Transform($f) => $body,
+            PartFeature::Mirror($f) => $body,
+            PartFeature::Split($f) => $body,
+            PartFeature::Variable($f) => $body,
+            PartFeature::Helix($f) => $body,
+            PartFeature::ImportStep($f) => $body,
+            PartFeature::SheetMetalStart($f) => $body,
+            PartFeature::SheetEdgeFlange($f) => $body,
+            PartFeature::SheetMetalEnd($f) => $body,
+        }
+    };
+}
+
+/// The base fields every feature carries, read or written through one match.
+/// Reducers work on the union, so a `kind` or `label` write does not need its
+/// own arm per payload type.
+impl PartFeature {
+    pub fn id(&self) -> &str {
+        feature_dispatch!(self, f => &f.id)
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Origin(_) => "origin",
+            Self::Sketch(_) => "sketch",
+            Self::Plane(_) => "plane",
+            Self::Extrude(_) => "extrude",
+            Self::Revolve(_) => "revolve",
+            Self::Sweep(_) => "sweep",
+            Self::Wrap(_) => "wrap",
+            Self::Fillet(_) => "fillet",
+            Self::Chamfer(_) => "chamfer",
+            Self::Shell(_) => "shell",
+            Self::MoveFace(_) => "move_face",
+            Self::DeleteFace(_) => "delete_face",
+            Self::Boolean(_) => "boolean",
+            Self::LinearPattern(_) => "linear_pattern",
+            Self::CircularPattern(_) => "circular_pattern",
+            Self::CurvePattern(_) => "curve_pattern",
+            Self::InstancePattern(_) => "instance_pattern",
+            Self::DeleteBody(_) => "delete_body",
+            Self::Hole(_) => "hole",
+            Self::Transform(_) => "transform",
+            Self::Mirror(_) => "mirror",
+            Self::Split(_) => "split",
+            Self::Variable(_) => "variable",
+            Self::Helix(_) => "helix",
+            Self::ImportStep(_) => "import_step",
+            Self::SheetMetalStart(_) => "sheet_metal_start",
+            Self::SheetEdgeFlange(_) => "sheet_edge_flange",
+            Self::SheetMetalEnd(_) => "sheet_metal_end",
+        }
+    }
+
+    pub fn label(&self) -> Option<&str> {
+        feature_dispatch!(self, f => f.label.as_deref())
+    }
+
+    pub fn set_label(&mut self, label: Option<String>) {
+        feature_dispatch!(self, f => f.label = label)
+    }
+
+    /// Absent means visible.
+    pub fn visible(&self) -> Option<bool> {
+        feature_dispatch!(self, f => f.visible)
+    }
+
+    pub fn set_visible(&mut self, visible: Option<bool>) {
+        feature_dispatch!(self, f => f.visible = visible)
+    }
+
+    /// Absent or false means active.
+    pub fn suppressed(&self) -> bool {
+        feature_dispatch!(self, f => f.suppressed == Some(true))
+    }
+
+    pub fn set_suppressed(&mut self, suppressed: bool) {
+        feature_dispatch!(self, f => f.suppressed = if suppressed { Some(true) } else { None })
+    }
+
+    /// The one-shot consume auto-hide stamp; only sketch-class features carry
+    /// it, and the others answer absent so a caller never invents the key.
+    pub fn auto_hidden(&self) -> Option<bool> {
+        match self {
+            Self::Sketch(f) => f.auto_hidden,
+            Self::Helix(f) => f.auto_hidden,
+            _ => None,
+        }
+    }
+
+    pub fn set_auto_hidden(&mut self, hidden: bool) {
+        match self {
+            Self::Sketch(f) => f.auto_hidden = Some(hidden),
+            Self::Helix(f) => f.auto_hidden = Some(hidden),
+            _ => {}
+        }
+    }
+
+    /// A sketch is the only feature the plane, entity and constraint appliers
+    /// edit; `findSketchFeature` is this predicate in TypeScript.
+    pub fn as_sketch(&self) -> Option<&SketchFeature> {
+        match self {
+            Self::Sketch(feature) => Some(feature),
+            _ => None,
+        }
+    }
+
+    pub fn as_sketch_mut(&mut self) -> Option<&mut SketchFeature> {
+        match self {
+            Self::Sketch(feature) => Some(feature),
+            _ => None,
+        }
+    }
+
+    /// Sketch-class geometry: a sketch or a helix, drawn and consumed alike.
+    pub fn is_sketch_class(&self) -> bool {
+        matches!(self, Self::Sketch(_) | Self::Helix(_))
+    }
+}
+
 impl<'de> Deserialize<'de> for PartFeature {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
