@@ -96,7 +96,7 @@ export interface OpenWorkspace {
 
 export interface WorkspaceStore {
   list(opts?: ListOptions): Promise<WorkspaceSummary[]>
-  create(name: string, opts?: { docKind?: string }): Promise<{ workspace: string }>
+  create(name: string, opts?: { docKind?: string; text?: string }): Promise<{ workspace: string }>
   open(workspace: string): Promise<OpenWorkspace>
   close(workspace: string): Promise<void>
   save(workspace: string, tree: WorkspaceTree): Promise<void>
@@ -215,9 +215,10 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   // same uuid, so the tile id and the entry id stay the value every existing
   // route already addresses. The caller may supply a docKind; assembly seeding
   // stays the two-step save the documents page already does.
-  async create(name: string, opts: { docKind?: string } = {}): Promise<{ workspace: string }> {
+  async create(name: string, opts: { docKind?: string; text?: string } = {}): Promise<{ workspace: string }> {
     const workspace = randomUuid()
     const now = Date.now()
+    const text = opts.text ?? ''
     const meta: WorkspaceMetaRecord = {
       workspace,
       name,
@@ -232,9 +233,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       path: pathFor('document', name, () => false),
       kind: 'document',
       name,
-      text: '',
+      text,
       rev: 1,
-      contentHash: hashRecord({ kind: 'document', text: '' }),
+      contentHash: hashRecord({ kind: 'document', text }),
       updatedAt: now,
     }
     if (opts.docKind !== undefined) record.docKind = opts.docKind
@@ -665,7 +666,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       return null
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-    const spec = parsed as Record<string, unknown>
+    const spec = parsed as DocumentSpec
     const carrier = this.carrier(workspace)
     const desired = new Set<string>()
     for (const id of fileIdsInSpec(spec)) {
@@ -738,22 +739,38 @@ function treeRecords(workspace: string, tree: WorkspaceTree, now: number): Works
   return records
 }
 
-// Every part_instance.doc_id a parsed document names, deduped. This is the
-// assembly-to-part half of the edge set; a part document yields none. A dangling
-// id is recorded anyway: an edge is a legal format state (C3's mint branch), and
-// the mutation site owns the outward-link refusal.
-function partDocIdsInSpec(spec: Record<string, unknown>): string[] {
+// A parsed document is untyped JSON at this edge; one alias keeps the loose
+// read in a single place.
+type DocumentSpec = Record<string, unknown>
+
+// Every document id a parsed document references, deduped. An assembly names a
+// part_instance.doc_id; a drawing names a base_view.source.doc_id. This is the
+// document-to-document half of the edge set, and it is read from the text so an
+// edit or undo moves the edges with the content. A dangling id is recorded
+// anyway: an edge is a legal format state (C3's mint branch), and the mutation
+// site owns the outward-link refusal.
+function partDocIdsInSpec(spec: DocumentSpec): string[] {
   const features = spec.features
   if (!Array.isArray(features)) return []
   const ids = new Set<string>()
   for (const f of features) {
     if (!f || typeof f !== 'object') continue
-    const feature = f as Record<string, unknown>
-    if (feature.kind !== 'part_instance') continue
-    const instance = feature.instance
-    if (!instance || typeof instance !== 'object') continue
-    const id = (instance as Record<string, unknown>).doc_id
-    if (typeof id === 'string' && id) ids.add(id)
+    const feature = f as DocumentSpec
+    if (feature.kind === 'part_instance') {
+      const instance = feature.instance
+      if (!instance || typeof instance !== 'object') continue
+      const id = (instance as DocumentSpec).doc_id
+      if (typeof id === 'string' && id) ids.add(id)
+      continue
+    }
+    if (feature.kind === 'base_view') {
+      const view = feature.base_view
+      if (!view || typeof view !== 'object') continue
+      const source = (view as DocumentSpec).source
+      if (!source || typeof source !== 'object') continue
+      const id = (source as DocumentSpec).doc_id
+      if (typeof id === 'string' && id) ids.add(id)
+    }
   }
   return [...ids]
 }

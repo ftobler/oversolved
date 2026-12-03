@@ -1,0 +1,192 @@
+// Read-only helpers over the drawing snapshot: labels, view order and the
+// placement a drag or a projected-view ghost needs. Placement is repeated from
+// Rust's layout rule rather than stored (R2), and it is used only for pointer
+// maths; the canvas never draws it, and the engine's SVG remains the picture.
+
+import type {
+  DrawingDoc,
+  DrawingFeature,
+  ProjectedViewDef,
+  ProjectionAngle,
+  SheetDef,
+  SheetSize,
+  Side,
+  Standard,
+} from '@/types/generated/drawing'
+
+// The drawing-core context's portrait millimetre table. It is repeated here so
+// the canvas can size its page without exporting a whole sheet SVG on every
+// edit; drawing-core remains the authority for what the sheet draws.
+const SHEET_SIZES_MM: ReadonlyArray<[Exclude<SheetSize, { custom: unknown }>, [number, number]]> = [
+  ['A0', [841, 1189]],
+  ['A1', [594, 841]],
+  ['A2', [420, 594]],
+  ['A3', [297, 420]],
+  ['A4', [210, 297]],
+  ['AnsiA', [215.9, 279.4]],
+  ['AnsiB', [279.4, 431.8]],
+  ['AnsiC', [431.8, 558.8]],
+  ['AnsiD', [558.8, 863.6]],
+  ['AnsiE', [863.6, 1117.6]],
+]
+
+/** The sheet's paper in millimetres, already in its drawn orientation. */
+export function paperOf(sheet: SheetDef): [number, number] {
+  let portrait: [number, number]
+  if (typeof sheet.size === 'string') {
+    portrait = SHEET_SIZES_MM.find(([name]) => name === sheet.size)?.[1] ?? [420, 297]
+  } else {
+    portrait = [sheet.size.custom.width, sheet.size.custom.height]
+  }
+  return sheet.orientation === 'portrait' ? portrait : [portrait[1], portrait[0]]
+}
+
+export const SIDE_OPPOSITE: Record<Side, Side> = {
+  left: 'right',
+  right: 'left',
+  above: 'below',
+  below: 'above',
+}
+
+const SIDE_DIRECTION: Record<Side, [number, number]> = {
+  right: [1, 0],
+  left: [-1, 0],
+  above: [0, 1],
+  below: [0, -1],
+}
+
+export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
+  if (doc.projection) return doc.projection
+  return doc.standard === 'ansi' ? 'third_angle' : 'first_angle'
+}
+
+/** The sheet side a stored viewer side appears on. */
+export function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
+  return angle === 'third_angle' ? from : SIDE_OPPOSITE[from]
+}
+
+export function isView(feature: DrawingFeature): boolean {
+  return feature.kind === 'base_view' || feature.kind === 'projected_view'
+}
+
+export function viewFeatures(doc: DrawingDoc): DrawingFeature[] {
+  return doc.features.filter(isView)
+}
+
+export function baseViews(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'base_view' }>[] {
+  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'base_view' }> =>
+    feature.kind === 'base_view')
+}
+
+/** A stored reference's bare id; `@` is the document spelling, not identity. */
+export function bareRef(id: string): string {
+  return id.startsWith('@') ? id.slice(1) : id
+}
+
+export function projectedChildren(doc: DrawingDoc, parentId: string): ProjectedViewDef[] {
+  const parent = bareRef(parentId)
+  return doc.features.flatMap(feature =>
+    feature.kind === 'projected_view' && bareRef(feature.projected_view.parent) === parent
+      ? [feature.projected_view]
+      : [],
+  )
+}
+
+/** The stored `from` the parent already uses, or null. */
+export function takenFrom(doc: DrawingDoc, parentId: string): Set<Side> {
+  const parent = bareRef(parentId)
+  const out = new Set<Side>()
+  for (const feature of doc.features) {
+    if (feature.kind === 'projected_view' && bareRef(feature.projected_view.parent) === parent) {
+      out.add(feature.projected_view.from)
+    }
+  }
+  return out
+}
+
+export function featureKindName(feature: DrawingFeature): string {
+  switch (feature.kind) {
+    case 'sheet': return 'Sheet'
+    case 'base_view': return 'Base view'
+    case 'projected_view': return 'Projected view'
+    case 'note': return 'Note'
+  }
+}
+
+/** A feature's display name: its authored label, else its kind and 1-based
+ *  ordinal among the same kind, the Rust label rule the tree and dialogs read. */
+export function featureLabel(doc: DrawingDoc, feature: DrawingFeature): string {
+  if (typeof feature.label === 'string' && feature.label.trim() !== '') return feature.label
+  const kind = featureKindName(feature)
+  let ordinal = 0
+  for (const other of doc.features) {
+    if (other.kind !== feature.kind) continue
+    ordinal++
+    if (other.id === feature.id) break
+  }
+  return `${kind} ${ordinal}`
+}
+
+export function featureById(doc: DrawingDoc, id: string): DrawingFeature | undefined {
+  const bare = bareRef(id)
+  return doc.features.find(feature => feature.id === bare)
+}
+
+export function sheetFeatures(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'sheet' }>[] {
+  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'sheet' }> =>
+    feature.kind === 'sheet')
+}
+
+export function notesOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'note' }>[] {
+  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'note' }> =>
+    feature.kind === 'note')
+}
+
+/** The note's attachment target id (sheet or view). */
+export function noteTarget(note: Extract<DrawingFeature, { kind: 'note' }>): string {
+  return 'sheet' in note.note.attach ? note.note.attach.sheet : note.note.attach.view
+}
+
+export function noteTargetIsSheet(note: Extract<DrawingFeature, { kind: 'note' }>): boolean {
+  return 'sheet' in note.note.attach
+}
+
+export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
+  const feature = featureById(doc, viewId)
+  if (!feature) return null
+  if (feature.kind === 'base_view') return feature.base_view.source.doc_id
+  if (feature.kind !== 'projected_view') return null
+  return sourceOfView(doc, bareRef(feature.projected_view.parent))
+}
+
+/** Every source doc id a drawing names, deduped. */
+export function sourceDocIds(doc: DrawingDoc): string[] {
+  const ids = new Set<string>()
+  for (const feature of doc.features) {
+    if (feature.kind === 'base_view') ids.add(feature.base_view.source.doc_id)
+  }
+  return [...ids]
+}
+
+/** A view's placement centre in sheet millimetres. A projected view derives
+ *  from its parent and the effective angle; a base view stores it. */
+export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [number, number] | null {
+  if (depth > 64) return null
+  const feature = featureById(doc, viewId)
+  if (!feature) return null
+  if (feature.kind === 'base_view') return feature.base_view.at
+  if (feature.kind !== 'projected_view') return null
+  const parent = viewPlacement(doc, bareRef(feature.projected_view.parent), depth + 1)
+  if (parent === null) return null
+  const angle = effectiveProjection(doc)
+  const side = sheetSideOfFrom(angle, feature.projected_view.from)
+  const direction = SIDE_DIRECTION[side]
+  return [
+    parent[0] + direction[0] * feature.projected_view.offset,
+    parent[1] + direction[1] * feature.projected_view.offset,
+  ]
+}
+
+export function standardLabel(standard: Standard): string {
+  return standard === 'ansi' ? 'ANSI' : 'ISO'
+}

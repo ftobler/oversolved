@@ -137,6 +137,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::SetViewField { field, .. } => match field {
                 ViewField::Scale => "set view scale".to_string(),
                 ViewField::Orientation => "set view orientation".to_string(),
+                ViewField::Source => "set view source".to_string(),
                 ViewField::HiddenLines => "set hidden lines".to_string(),
                 ViewField::TangentEdges => "set tangent edges".to_string(),
                 ViewField::Algo => "set hidden-line algorithm".to_string(),

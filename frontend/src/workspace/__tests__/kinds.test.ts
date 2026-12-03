@@ -15,12 +15,17 @@ describe('document kind interpretation (I6)', () => {
     expect(parseDocKind('kind: [unclosed\n')).toBeUndefined()
   })
 
+  it('interprets a drawing as a known document kind', () => {
+    expect(interpretEntry({ kind: 'document', name: 'Sheet', docKind: 'drawing' }))
+      .toEqual({ ok: true, docKind: 'drawing' })
+  })
+
   it('interpretEntry refuses an unsupported document kind and names the entry', () => {
-    const entry = { kind: 'document' as const, name: 'Bracket', docKind: 'drawing' }
+    const entry = { kind: 'document' as const, name: 'Bracket', docKind: 'sketch' }
     const result = interpretEntry(entry)
-    expect(result).toEqual({ ok: false, reason: 'unsupported-doc-kind', docKind: 'drawing' })
+    expect(result).toEqual({ ok: false, reason: 'unsupported-doc-kind', docKind: 'sketch' })
     if (result.ok) throw new Error('expected a refusal')
-    expect(refusalMessage(entry, result)).toBe("Document 'Bracket' has unsupported kind 'drawing'")
+    expect(refusalMessage(entry, result)).toBe("Document 'Bracket' has unsupported kind 'sketch'")
   })
 
   it('interpretEntry refuses a document with no kind', () => {

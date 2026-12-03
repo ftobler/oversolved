@@ -272,6 +272,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 
 | Command | Label | Shortcut | Undo | Editor |
 |---|---|---|---|---|
+| `add_base_view` | Add base view | - | yes | drawing |
 | `add_circular_pattern` | Add circular pattern | - | yes | sketch/part |
 | `add_curve_pattern` | Add curve pattern | - | yes | sketch/part |
 | `add_delete_face` | Add delete face | - | yes | sketch/part |
@@ -280,7 +281,9 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `add_instance_pattern` | Add instance pattern | - | yes | sketch/part |
 | `add_linear_pattern` | Add linear pattern | - | yes | sketch/part |
 | `add_move_face` | Add move face | - | yes | sketch/part |
+| `add_note` | Add note | `n` | yes | drawing |
 | `add_part` | Add part | - | yes | assembly |
+| `add_projected_view` | Add projected view | `p` | yes | drawing |
 | `add_sheet_edge_flange` | Edge flange | - | yes | sketch/part |
 | `add_sheet_metal_end` | End sheet metal | - | yes | sketch/part |
 | `add_sheet_metal_start` | Convert to sheet metal | - | yes | sketch/part |
@@ -312,14 +315,16 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `apply_tangent` | Apply Tangent | `t` | yes | sketch/part |
 | `apply_vertical` | Apply Vertical | `v` | yes | sketch/part |
 | `cancel_draw` | Cancel | `escape` | no | sketch/part |
-| `cancel_edit` | Cancel edit | `escape` | no | assembly |
+| `cancel_edit` | Cancel edit | `escape` | no | assembly/drawing |
 | `delete_mate` | Delete mate | - | yes | assembly |
 | `delete_part` | Delete part | - | yes | assembly |
 | `delete_selected` | Delete selection | `delete` | yes | any |
 | `duplicate_part` | Duplicate part | - | yes | assembly |
 | `export_assembly` | Export assembly | - | no | assembly |
+| `export_svg` | Export SVG | - | no | drawing |
 | `fillet_corners` | Fillet corners | `shift+f` | yes | sketch/part |
 | `finish_draw` | Finish drawing | `enter` | yes | sketch/part |
+| `fit_sheet` | Fit sheet | `f` | no | drawing |
 | `freeze_projection` | Convert projection to fixed | - | yes | sketch/part |
 | `insert_mate_copy_rotation` | Insert Copy rotation mate | - | yes | assembly |
 | `insert_mate_fixed` | Insert Fixed mate | - | yes | assembly |

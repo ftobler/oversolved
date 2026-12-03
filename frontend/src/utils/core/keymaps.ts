@@ -111,3 +111,22 @@ export const ASSEMBLY_KEYBINDINGS: readonly CoreKeybinding[] = [
 
 export const ASSEMBLY_KEYMAP: Record<string, CommandName> =
   Object.fromEntries(ASSEMBLY_KEYBINDINGS.map(b => [b.key, b.command]))
+
+// Drawing keymap, consulted only while WorkspacePage says the drawing editor is
+// active. It is its own table so `p` (projected view) and `f` (fit) never leak
+// into a part or assembly session; the shared undo/redo/delete keys are listed
+// here so the drawing editor's reach is readable in one place.
+export const DRAWING_KEYBINDINGS: readonly CoreKeybinding[] = [
+  { key: 'ctrl+z',       command: 'undo',               label: 'Undo',              description: 'Undo the last drawing change' },
+  { key: 'ctrl+shift+z', command: 'redo',               label: 'Redo',              description: 'Redo the last undone drawing change' },
+  { key: 'ctrl+y',       command: 'redo',               label: 'Redo (alt)',        description: 'Redo the last undone drawing change' },
+  { key: 'delete',       command: 'delete_selected',    label: 'Delete',            description: 'Delete the selected drawing row' },
+  { key: 'backspace',    command: 'delete_selected',    label: 'Delete (alt)',      description: 'Delete the selected drawing row' },
+  { key: 'p',            command: 'add_projected_view', label: 'Projected view',    description: 'Add a view projected from the selected view' },
+  { key: 'n',            command: 'add_note',           label: 'Note',              description: 'Add a note to the selected sheet or view' },
+  { key: 'f',            command: 'fit_sheet',          label: 'Fit sheet',         description: 'Fit the sheet in the drawing canvas' },
+  { key: 'escape',       command: 'cancel_edit',        label: 'Cancel',            description: 'Close the open fixture editor or cancel a placement' },
+]
+
+export const DRAWING_KEYMAP: Record<string, CommandName> =
+  Object.fromEntries(DRAWING_KEYBINDINGS.map(b => [b.key, b.command]))

@@ -135,13 +135,13 @@ export type SheetFieldValue = SheetSize | Orientation | Ratio;
 
 export type TitleBlockField = "title" | "number" | "revision" | "material" | "drawn_by" | "checked_by" | "date" | "company";
 
-export type ViewField = "scale" | "orientation" | "hidden_lines" | "tangent_edges" | "algo" | "bodies";
+export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies";
 
 /**
  * A view field's value. A `null` payload clears an optional field; the
  * reducer refuses a value that does not fit the named field.
  */
-export type ViewFieldValue = Ratio | boolean | ViewOrientation | TangentEdges | HlrAlgo | Array<string> | Clear;
+export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Clear;
 
 export type NoteField = "text" | "at" | "height";
 

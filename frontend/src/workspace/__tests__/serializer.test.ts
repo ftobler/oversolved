@@ -41,9 +41,9 @@ describe('canonical tree serialization (I4 memory half, I5 shape, I9)', () => {
   })
 
   it('an unknown document kind survives a round-trip unchanged', () => {
-    const tree = treeWith([documentEntry('a', 'Draft', { text: 'kind: drawing\n', docKind: 'drawing' })])
+    const tree = treeWith([documentEntry('a', 'Draft', { text: 'kind: bogus\n', docKind: 'bogus' })])
     const reopened = deserializeTree(serializeTree(tree))
-    expect(reopened.manifest.entries.a.docKind).toBe('drawing')
+    expect(reopened.manifest.entries.a.docKind).toBe('bogus')
     const entry = { ...reopened.manifest.entries.a, id: 'a' }
     expect(interpretEntry({ kind: entry.kind, name: entry.name, docKind: entry.docKind }).ok).toBe(false)
   })

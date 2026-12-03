@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio, SheetSize, Standard,
-    TangentEdges, ViewOrientation,
+    DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio, SheetSize, SourceRef,
+    Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -74,6 +74,7 @@ pub fn title_block_field_name(field: TitleBlockField) -> &'static str {
 pub enum ViewField {
     Scale,
     Orientation,
+    Source,
     HiddenLines,
     TangentEdges,
     Algo,
@@ -90,6 +91,7 @@ pub enum ViewFieldValue {
     Scale(Ratio),
     Toggle(bool),
     Orientation(ViewOrientation),
+    Source(SourceRef),
     Tangent(TangentEdges),
     Algo(HlrAlgo),
     Bodies(Vec<String>),

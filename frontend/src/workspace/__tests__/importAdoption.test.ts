@@ -410,7 +410,7 @@ describe('adoption: a kind-less document payload', () => {
   })
 
   it('leaves a stamped but unsupported kind a file rather than guessing past it', () => {
-    const parsed = readBagTree(bag('sheet.yaml', `kind: drawing\n${EXPORTED_PART}`))
+    const parsed = readBagTree(bag('sheet.yaml', `kind: bogus\n${EXPORTED_PART}`))
     expect(Object.values(parsed.tree.manifest.entries)[0]).toMatchObject({ kind: 'file' })
   })
 

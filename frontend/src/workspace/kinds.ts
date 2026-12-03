@@ -1,7 +1,7 @@
 import { parse as parseYaml } from 'yaml'
 import type { WorkspaceEntry } from './types'
 
-export const KNOWN_DOC_KINDS = ['part', 'assembly'] as const
+export const KNOWN_DOC_KINDS = ['part', 'assembly', 'drawing'] as const
 export type KnownDocKind = (typeof KNOWN_DOC_KINDS)[number]
 
 export type InterpretedEntry =

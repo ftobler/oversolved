@@ -146,7 +146,7 @@ export function objectParams<S extends Record<string, FieldSpec<unknown>>>(shape
 // The base every editor's context extends. `editor` keeps a spec list readable:
 // a part spec cannot be run against an assembly context by accident.
 export interface CommandContext {
-  editor: 'part' | 'assembly'
+  editor: 'part' | 'assembly' | 'drawing'
 }
 
 // The context-free view of a registry: what module-level dispatch and the

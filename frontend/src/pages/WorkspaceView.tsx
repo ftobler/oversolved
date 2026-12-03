@@ -25,6 +25,9 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { confirmDiscardUnsavedChanges, useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { dirtyEntryIds, groupEntries } from '@/components/layout/workspaceTreeModel'
+import { newDrawingText } from '@/drawing/newDocument'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import drawingIcon from '@/assets/icons/drawing.svg'
 import { useWhereUsed } from '@/components/layout/filesSeams'
 import { fileSizeOf, orphanFileIds, referrersOf } from '@/components/layout/filesModel'
 import { dropWorkerFileId } from '@/kernel/worker/workerFiles'
@@ -57,6 +60,7 @@ export default function WorkspaceView() {
   const revision = useSyncExternalStore(subscribeWorkspaceStore, workspaceStoreRevision)
   const navigate = useNavigate()
   const store = getWorkspaceStore()
+  const { preferences } = useUserPreferences()
 
   // Register the durable discard for this workspace view: no document is open
   // here, so only the working copy is reset when it is ahead.
@@ -92,7 +96,7 @@ export default function WorkspaceView() {
     setErrors(prev => ({ workspace: workspaceId, banner: prev.workspace === workspaceId ? prev.banner : null, dialog: message }))
   // The kind of the document being added, fixed by the header button that
   // opened the dialog; null while the dialog is closed.
-  const [addKind, setAddKind] = useState<'part' | 'assembly' | null>(null)
+  const [addKind, setAddKind] = useState<'part' | 'assembly' | 'drawing' | null>(null)
   const [newName, setNewName] = useState('')
   // The document row whose export dialog is open. A file row never lands here:
   // its bytes are the export, so it downloads on the click.
@@ -253,7 +257,11 @@ export default function WorkspaceView() {
   const handleAdd = () => runBusy('add', 'Failed to add the entry', async () => {
     if (!workspaceId || !addKind || !newName.trim()) return
     const id = randomUuid()
-    await store.addEntry(workspaceId, { id, kind: 'document', name: newName.trim(), docKind: addKind, text: '' })
+    // A drawing is born from the Rust default, never from an empty payload: the
+    // engine is the document's only author, and its first sheet is the one the
+    // editor opens. Parts and assemblies still start from the loader's defaults.
+    const text = addKind === 'drawing' ? await newDrawingText(preferences.drawing_standard) : ''
+    await store.addEntry(workspaceId, { id, kind: 'document', name: newName.trim(), docKind: addKind, text })
     setAddKind(null)
     setNewName('')
     const target = `/workspaces/${workspaceId}/entries/${id}`
@@ -529,6 +537,14 @@ export default function WorkspaceView() {
           >
             <span className="material-icons">library_add</span>
           </button>
+          <button
+            className="btn btn-tile-action"
+            title="New drawing"
+            aria-label="New drawing"
+            onClick={() => { setNewName(''); setAddKind('drawing') }}
+          >
+            <img className="toolbar-icon" src={drawingIcon} alt="" />
+          </button>
           {/* The row's replace control's pattern: a label around a visually
               hidden input keeps the picker in the tab order, which
               `display: none` would not. */}
@@ -604,7 +620,7 @@ export default function WorkspaceView() {
 
       <Dialog
         isOpen={addKind !== null}
-        title={addKind === 'assembly' ? 'New Assembly' : 'New Part'}
+        title={addKind === 'assembly' ? 'New Assembly' : addKind === 'drawing' ? 'New Drawing' : 'New Part'}
         onClose={() => { setAddKind(null); setDialogError(null) }}
         onConfirm={() => { void handleAdd() }}
         confirmLabel="Add"
@@ -612,7 +628,7 @@ export default function WorkspaceView() {
       >
         <input
           type="text"
-          placeholder={addKind === 'assembly' ? 'Assembly name' : 'Part name'}
+          placeholder={addKind === 'assembly' ? 'Assembly name' : addKind === 'drawing' ? 'Drawing name' : 'Part name'}
           value={newName}
           onChange={e => setNewName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') void handleAdd() }}

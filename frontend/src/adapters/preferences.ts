@@ -19,9 +19,14 @@ export type DocumentSort = 'alphabetical' | 'date_newest_first' | 'date_oldest_f
 // The workspace browser's two orders. 'date' is today's modified-first view,
 // 'custom' is the tile order the user drags into place.
 export type WorkspaceSort = 'date' | 'custom'
+// The standard a new drawing document is seeded with. ISO is the app default;
+// the choice only decides the new document's projection angle, line widths and
+// title block, never an existing drawing's.
+export type DrawingStandard = 'iso' | 'ansi'
 
 const DOCUMENT_SORTS: ReadonlySet<string> = new Set(['alphabetical', 'date_newest_first', 'date_oldest_first'])
 const WORKSPACE_SORTS: ReadonlySet<string> = new Set(['date', 'custom'])
+const DRAWING_STANDARDS: ReadonlySet<string> = new Set(['iso', 'ansi'])
 
 // A persisted value is untrusted: a stale or corrupted localStorage entry can
 // carry anything, and the read is the only place it can be caught before the
@@ -32,6 +37,10 @@ function isDocumentSort(value: unknown): value is DocumentSort {
 
 function isWorkspaceSort(value: unknown): value is WorkspaceSort {
   return typeof value === 'string' && WORKSPACE_SORTS.has(value)
+}
+
+function isDrawingStandard(value: unknown): value is DrawingStandard {
+  return typeof value === 'string' && DRAWING_STANDARDS.has(value)
 }
 
 // ─── viewer options ───
@@ -86,12 +95,14 @@ export interface UserPreferences {
   // Browser-local, like document_sort: a reordering preference is not document
   // data and carries no undo entry. Defaulting to date keeps today's look.
   workspace_sort: WorkspaceSort
+  drawing_standard: DrawingStandard
   view: ViewPreferences
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
   document_sort: 'date_newest_first',
   workspace_sort: 'date',
+  drawing_standard: 'iso',
   view: { ...DEFAULT_VIEW_PREFERENCES },
 }
 
@@ -208,6 +219,7 @@ export function readLocalPrefs(): UserPreferences {
     return {
       document_sort: isDocumentSort(parsed.document_sort) ? parsed.document_sort : DEFAULT_PREFS.document_sort,
       workspace_sort: isWorkspaceSort(parsed.workspace_sort) ? parsed.workspace_sort : DEFAULT_PREFS.workspace_sort,
+      drawing_standard: isDrawingStandard(parsed.drawing_standard) ? parsed.drawing_standard : DEFAULT_PREFS.drawing_standard,
       view: readView(parsed.view),
     }
   } catch {

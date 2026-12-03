@@ -106,8 +106,12 @@ const RATCHETS: Ratchet[] = [
     // 380: the DVP1 projection codec, its source tables and the resolver read
     // the wire's per-body and per-anchor rows as loose records, the same
     // allowance the worker boundary spends; the minted queries stay strings.
+    // 379: the drawing command payloads, the projection host and the
+    // workspace's document-edge scan each keep one named `Dict` (or
+    // `DocumentSpec`) alias instead of one record per parse, and the store's
+    // edge scan states a path exactly once.
     token: 'Record<string, unknown>',
-    baseline: 380,
+    baseline: 379,
   },
 ]
 

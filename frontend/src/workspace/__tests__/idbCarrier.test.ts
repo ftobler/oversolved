@@ -89,16 +89,16 @@ describe('IdbCarrier', () => {
   })
 
   it('an unknown docKind refuses interpretation but survives byte-identically (I6, I9)', async () => {
-    const text = 'kind: drawing\n# keep me\n'
-    const carrier = await makeCarrier([documentEntry('a', 'Draft', { text, docKind: 'drawing' })])
+    const text = 'kind: bogus\n# keep me\n'
+    const carrier = await makeCarrier([documentEntry('a', 'Draft', { text, docKind: 'bogus' })])
 
     const entry = await carrier.read('a')
-    expect(entry.docKind).toBe('drawing')
+    expect(entry.docKind).toBe('bogus')
     expect(interpretEntry({ kind: entry.kind, name: entry.name, docKind: entry.docKind }).ok).toBe(false)
 
     const first = serializeTree(await carrier.open())
     const reopened = deserializeTree(first)
-    expect(reopened.manifest.entries.a.docKind).toBe('drawing')
+    expect(reopened.manifest.entries.a.docKind).toBe('bogus')
     expect(reopened.contents.get('a')?.text).toBe(text)
     expect(serializeTree(reopened)).toEqual(first)
   })

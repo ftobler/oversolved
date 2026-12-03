@@ -2,12 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { COMMAND_NAMES } from '@/utils/core/commandNames'
 import { PATTERN_KINDS } from '@/types/cad'
 import {
-  KEYMAP, SKETCH_KEYMAP, FEATURE_KEYMAP, ASSEMBLY_KEYMAP,
-  CORE_KEYBINDINGS, ASSEMBLY_KEYBINDINGS,
+  KEYMAP, SKETCH_KEYMAP, FEATURE_KEYMAP, ASSEMBLY_KEYMAP, DRAWING_KEYMAP,
+  CORE_KEYBINDINGS, ASSEMBLY_KEYBINDINGS, DRAWING_KEYBINDINGS,
 } from '@/hooks/commandRegistry'
 import { CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
+import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 import { TOOL_DEFS } from '@/components/Toolbar/tools/toolsConfig'
 
 // The typed command union is only as good as its list. These tests make the
@@ -31,11 +32,13 @@ describe('COMMAND_NAMES', () => {
     expectKnown(Object.values(SKETCH_KEYMAP), 'SKETCH_KEYMAP')
     expectKnown(Object.values(FEATURE_KEYMAP), 'FEATURE_KEYMAP')
     expectKnown(Object.values(ASSEMBLY_KEYMAP), 'ASSEMBLY_KEYMAP')
+    expectKnown(Object.values(DRAWING_KEYMAP), 'DRAWING_KEYMAP')
   })
 
   it('covers every command in the Registry binding tables', () => {
     expectKnown(CORE_KEYBINDINGS.map(b => b.command), 'CORE_KEYBINDINGS')
     expectKnown(ASSEMBLY_KEYBINDINGS.map(b => b.command), 'ASSEMBLY_KEYBINDINGS')
+    expectKnown(DRAWING_KEYBINDINGS.map(b => b.command), 'DRAWING_KEYBINDINGS')
   })
 
   it('covers every registry-derived shortcut command', () => {
@@ -57,16 +60,24 @@ describe('COMMAND_NAMES', () => {
     expectKnown(ASSEMBLY_COMMAND_SPECS.map(s => s.id), 'ASSEMBLY_COMMAND_SPECS')
   })
 
-  // The completeness proof: every name in the union is a spec somewhere, the
-  // three shared names are the only ones carried by both editors, and each
-  // editor's own table has no duplicate ids.
-  it('enumerates every COMMAND_NAMES entry against the two editors', () => {
+  it('covers every id in the drawing editor spec table', () => {
+    expectKnown(DRAWING_COMMAND_SPECS.map(s => s.id), 'DRAWING_COMMAND_SPECS')
+  })
+
+  // The completeness proof: every name in the union is a spec in one of the
+  // three editors, the shared names are the only ones carried by all three,
+  // and each editor's table has no duplicate ids.
+  it('enumerates every COMMAND_NAMES entry against the three editors', () => {
     const partIds = new Set(PART_COMMAND_SPECS.map(s => s.id))
     const assemblyIds = new Set(ASSEMBLY_COMMAND_SPECS.map(s => s.id))
+    const drawingIds = new Set(DRAWING_COMMAND_SPECS.map(s => s.id))
     for (const name of COMMAND_NAMES) {
-      expect(partIds.has(name) || assemblyIds.has(name), `"${name}" has no spec in either editor`).toBe(true)
+      expect(
+        partIds.has(name) || assemblyIds.has(name) || drawingIds.has(name),
+        `"${name}" has no spec in any editor`,
+      ).toBe(true)
     }
-    const shared = [...partIds].filter(id => assemblyIds.has(id))
+    const shared = [...partIds].filter(id => assemblyIds.has(id) && drawingIds.has(id))
     expect(new Set(shared)).toEqual(new Set(['undo', 'redo', 'delete_selected']))
   })
 

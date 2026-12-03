@@ -1,0 +1,130 @@
+import { useState, type ReactNode } from 'react'
+import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useEditorModeStore } from '@/stores/editorModeStore'
+import AppHeader from '@/components/layout/AppHeader'
+import Breadcrumb from '@/components/layout/Breadcrumb'
+import SaveButton from '@/components/layout/SaveButton'
+import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
+import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import exportIcon from '@/assets/icons/icon-download.svg'
+import fitIcon from '@/assets/icons/viewport-reset.svg'
+
+export interface DrawingToolbarProps {
+  docName: string | null
+  onRename: (name: string) => Promise<boolean>
+  handleSave: () => boolean | Promise<boolean>
+  handleClone: () => void
+  onBaseView: () => void
+  onProjectedView: () => void
+  onNote: () => void
+  onExportSvg: () => void
+  onFit: () => void
+  canProject: boolean
+  canNote: boolean
+  undoLabel?: string
+  redoLabel?: string
+  rightContent?: ReactNode
+}
+
+/**
+ * The drawing editor's titlebar: the shared shell and file actions, then the
+ * three placement gestures (base view, projected view, note) and the two view
+ * actions (export, fit). Undo/redo mirror the engine's history, gated on the
+ * drawing editor being the active one exactly as the assembly toolbar is.
+ */
+export default function DrawingToolbar({
+  docName,
+  onRename,
+  handleSave,
+  handleClone,
+  onBaseView,
+  onProjectedView,
+  onNote,
+  onExportSvg,
+  onFit,
+  canProject,
+  canNote,
+  undoLabel,
+  redoLabel,
+  rightContent,
+}: DrawingToolbarProps) {
+  const registry = useCommandRegistry()
+  const ownsDocument = useEditorModeStore(s => s.activeEditor) === 'drawing'
+  const [undoHover, setUndoHover] = useState(false)
+  const [redoHover, setRedoHover] = useState(false)
+  const undoDisabled = !ownsDocument || registry.enabled('undo') !== true
+  const redoDisabled = !ownsDocument || registry.enabled('redo') !== true
+
+  return (
+    <AppHeader hasFileActions rightContent={rightContent} breadcrumb={<Breadcrumb docName={docName} fallbackName="Untitled Drawing" onRename={onRename} />}>
+      <div className="undo-redo-btn-group">
+        <button
+          className="toolbar-btn"
+          aria-label="Undo"
+          onClick={() => { if (ownsDocument) registry.execute('undo') }}
+          disabled={undoDisabled}
+          onMouseEnter={() => setUndoHover(true)}
+          onMouseLeave={() => setUndoHover(false)}
+        >
+          <span className="material-icons-outlined">undo</span>
+        </button>
+        {undoHover && undoLabel && (
+          <div className="undo-redo-tooltip undo-tooltip">
+            <div className="undo-redo-tooltip-header">Undo Ctrl+Z</div>
+            <div className="undo-redo-tooltip-item">{undoLabel}</div>
+          </div>
+        )}
+        <button
+          className="toolbar-btn"
+          aria-label="Redo"
+          onClick={() => { if (ownsDocument) registry.execute('redo') }}
+          disabled={redoDisabled}
+          onMouseEnter={() => setRedoHover(true)}
+          onMouseLeave={() => setRedoHover(false)}
+        >
+          <span className="material-icons-outlined">redo</span>
+        </button>
+        {redoHover && redoLabel && (
+          <div className="undo-redo-tooltip redo-tooltip">
+            <div className="undo-redo-tooltip-header">Redo Ctrl+Shift+Z</div>
+            <div className="undo-redo-tooltip-item">{redoLabel}</div>
+          </div>
+        )}
+      </div>
+      <SaveButton save={handleSave} />
+      <button className="toolbar-btn" aria-label="Clone document" title="Clone document" onClick={handleClone}>
+        <span className="material-icons-outlined">file_copy</span>
+      </button>
+      <div className="app-header-separator" />
+      <button className="toolbar-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
+        <img src={drawingBaseViewIcon} alt="" />
+      </button>
+      <button
+        className="toolbar-btn"
+        aria-label="Projected View"
+        title={canProject ? 'Projected View (P)' : 'Select a view to project from'}
+        onClick={onProjectedView}
+        disabled={!canProject}
+      >
+        <img src={drawingProjectedViewIcon} alt="" />
+      </button>
+      <button
+        className="toolbar-btn"
+        aria-label="Note"
+        title={canNote ? 'Note (N)' : 'Add a sheet first'}
+        onClick={onNote}
+        disabled={!canNote}
+      >
+        <img src={drawingNoteIcon} alt="" />
+      </button>
+      <div className="app-header-separator" />
+      <button className="toolbar-btn" aria-label="Export SVG" title="Export SVG" onClick={onExportSvg}>
+        <img src={exportIcon} alt="" />
+      </button>
+      <button className="toolbar-btn" aria-label="Fit sheet" title="Fit sheet (F)" onClick={onFit}>
+        <img src={fitIcon} alt="" />
+      </button>
+    </AppHeader>
+  )
+}
