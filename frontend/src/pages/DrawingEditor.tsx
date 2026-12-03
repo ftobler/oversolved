@@ -22,7 +22,9 @@ import type { DrawingEngineGroup, DrawingEngineStatus, DrawingPickInfo } from '@
 import { ensureDrawingWasm } from '@/drawing/newDocument'
 import { openDrawingSession, type DrawingSession } from '@/drawing/session'
 import { drawingPreviewPng } from '@/drawing/preview'
-import { createProjectionHost, type ProjectionHost, type ProjectionHostState, type ProjectionProjector } from '@/drawing/projectionHost'
+import { createProjectionHost, type ProjectionHost, type ProjectionHostState, type ProjectionJob, type ProjectionProjector } from '@/drawing/projectionHost'
+import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
+import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
   effectiveProjection,
@@ -70,6 +72,23 @@ const EMPTY_HOST_STATE: ProjectionHostState = {
   errors: new Map(),
   missing: new Map(),
   notes: new Map(),
+}
+
+/** The OCC Worker lane the browser uses. The host itself takes its projector
+ *  and pin by injection so a headless node run can use the same module. */
+function workerProjector(job: ProjectionJob): ReturnType<ProjectionProjector> {
+  return projectViewsViaWorker(
+    job.spec,
+    job.generation,
+    job.frames,
+    job.anchors,
+    job.unitScale,
+    job.files,
+  ).then(reply => reply === null ? null : {
+    projections: reply.projections,
+    resolutions: reply.resolutions,
+    notes: reply.notes,
+  })
 }
 
 /**
@@ -229,7 +248,12 @@ export default function DrawingEditor({
 
   useEffect(() => {
     if (!session) return
-    const host = createProjectionHost({ engine: session.handle, workspace: ws, ...(projector ? { projector } : {}) })
+    const host = createProjectionHost({
+      engine: session.handle,
+      workspace: ws,
+      projector: projector ?? workerProjector,
+      occPinTag: OCC_PIN_TAG,
+    })
     hostRef.current = host
     const unsubscribe = host.subscribe(() => setHostState(host.state()))
     setHostState(host.state())

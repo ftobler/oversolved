@@ -21,20 +21,24 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { Worker } from 'node:worker_threads'
 import type { PartDoc } from '@/types/cad'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { createHeadlessPart } from '@/drive/headlessPart'
 import { emptyDriveDoc, type HeadlessMeasure, type HeadlessCompareResult, type HeadlessAssemblyMeasure, type HeadlessAssemblyCompare, type HeadlessAssemblyRunResult, type HeadlessExport, type HeadlessAssemblyExport } from '@/drive/headlessOps'
+import type { DrawingRunResult, DrawingMeasureResult, DrawingExportResult, DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { LocalPickMeasure } from '@/kernel/solveLocally'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { PART_COMMAND_SPECS } from '@/session/partCommandSpecs'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
-import { createMcpServer, type McpCadOps, type McpToolPayload } from '@/drive/mcpServer'
+import { createMcpServer, type McpCadOps, type McpExportRequest, type McpRunRequest, type McpToolPayload } from '@/drive/mcpServer'
 import { DocHandleStore } from '@/drive/docHandleStore'
 import { shapeAssemblyState, shapeAssemblyExport, shapeAssemblyMeasures, DEFAULT_ASSEMBLY_DETAIL } from '@/drive/assemblyDetail'
-import { assemblyRunReply, FINAL_SOLVE_STEP_ID, replyUnits, requirePartDoc, resolveAssemblyDoc, resolveDoc, runReply, selectReply, type ResolvedDoc, type RunReplySource } from '@/drive/mcpDocRef'
+import { drawingRunReply, drawingMeasureReply, drawingExportReply, DEFAULT_DRAWING_DETAIL } from '@/drive/drawingDetail'
+import { assemblyRunReply, FINAL_SOLVE_STEP_ID, replyUnits, requirePartDoc, resolveAssemblyDoc, resolveDoc, resolveSources, runReply, selectReply, type ResolvedDoc, type RunReplySource } from '@/drive/mcpDocRef'
 import { PART_DOC_SCHEMA_JSON } from '@/persistence/partDocSchema'
 import { ASSEMBLY_DOC_SCHEMA_JSON } from '@/persistence/assemblyDocSchema'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, type AssemblyScriptStep } from '@/drive/headlessAssembly'
 import { buildAssemblyWorkspaceZip } from '@/drive/assemblyWorkspaceZip'
+import { drawingCommandCatalog } from '@/drive/headlessDrawing'
 import { assemblyBareOutNote, assemblyOutIsZip, assemblyOutPath } from '@/drive/assemblyOut'
 import { docHashOf } from '@/drive/docHash'
 import type { ScriptStep, ScriptStepOutcome } from '@/drive/scriptRunner'
@@ -196,6 +200,76 @@ function partRunFailure(
   return { ok: false, error: kernelToolErrorMessage(e) }
 }
 
+type DrawingInput = Extract<ResolvedDoc, { kind: 'drawing' }>
+
+async function drawingRun(
+  req: McpRunRequest,
+  input: { doc: DrawingDoc | null; sources: Record<string, PartDoc>; inputDoc: DrawingDoc | null },
+  out: string | undefined,
+): Promise<McpToolPayload> {
+  const answer = await callKernel<DrawingRunResult>('drawingRun', {
+    doc: input.doc,
+    steps: req.steps as DrawingScriptStep[],
+    sources: input.sources,
+  })
+  if (!answer.ok) return answer
+  const result = answer.value
+  const reply = drawingRunReply(
+    result,
+    req.detail ?? DEFAULT_DRAWING_DETAIL,
+    req.returnDoc === true,
+    documents,
+    input.inputDoc,
+  )
+  if (out === undefined) return reply
+  try {
+    const written = writeDocFile(out, result.doc)
+    return { ...reply, file: written.file, format: written.format }
+  } catch (e) {
+    return { ...reply, ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+async function drawingMeasure(input: DrawingInput): Promise<McpToolPayload> {
+  const answer = await callKernel<DrawingMeasureResult>('drawingMeasure', {
+    doc: input.doc,
+    sources: input.sources,
+  })
+  if (!answer.ok) return answer
+  return drawingMeasureReply(answer.value, documents)
+}
+
+async function drawingExport(
+  req: McpExportRequest,
+  input: DrawingInput,
+  out: string,
+): Promise<McpToolPayload> {
+  if (req.format !== 'svg') {
+    return { ok: false, error: 'a drawing exports format "svg"; STEP and STL are part or assembly formats' }
+  }
+  const answer = await callKernel<DrawingExportResult>('drawingExport', {
+    doc: input.doc,
+    sources: input.sources,
+    ...(req.sheet !== undefined && { sheet: req.sheet }),
+  })
+  if (!answer.ok) return answer
+  const result = answer.value
+  const reply = drawingExportReply(result, documents)
+  if (!result.ok && result.svg === '') return reply
+  try {
+    mkdirSync(path.dirname(out), { recursive: true })
+    writeFileSync(out, result.svg, 'utf8')
+  } catch (e) {
+    return { ...reply, ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+  return {
+    ...reply,
+    file: out,
+    format: 'svg',
+    bytes: Buffer.byteLength(result.svg, 'utf8'),
+  }
+}
+
 const ops: McpCadOps = {
   partDocSchema: () => PART_DOC_SCHEMA_JSON,
   assemblyDocSchema: () => ASSEMBLY_DOC_SCHEMA_JSON,
@@ -203,13 +277,16 @@ const ops: McpCadOps = {
   documentText: (docHash) => {
     const entry = documents.getEntry(docHash)
     if (entry === undefined) return null
-    if (entry.kind === 'part') return JSON.stringify(entry.doc)
+    if (entry.kind === 'part' || entry.kind === 'drawing') return JSON.stringify(entry.doc)
     const parts: Record<string, string> = {}
     for (const [docId, partDoc] of Object.entries(entry.parts)) parts[docId] = docHashOf(partDoc)
     return JSON.stringify({ kind: 'assembly', assembly: entry.doc, parts })
   },
 
   async commands(kind) {
+    if (kind === 'drawing') {
+      return { ok: true, commands: drawingCommandCatalog() }
+    }
     if (kind === 'assembly') {
       // A fresh session supplies the live enabled verdicts; the UI-only
       // commands report their refusal as the verdict string.
@@ -221,6 +298,24 @@ const ops: McpCadOps = {
   },
 
   async run(req) {
+    // A fresh drawing starts from Rust's new_default; it has no document to
+    // resolve, but its sources binding is still resolved here.
+    if (req.doc === undefined && req.docHash === undefined && req.kind === 'drawing') {
+      if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
+      if (req.featureDeltas !== undefined) return { ok: false, error: 'featureDeltas applies only to part documents' }
+      if (req.frames !== undefined) return { ok: false, error: 'frames applies only to part documents' }
+      const binding = resolveSources(req.sources, documents)
+      if (!binding.ok) return { ok: false, error: binding.error }
+      let out: string | undefined
+      if (req.out !== undefined) {
+        try {
+          out = resolveProjectPath(req.out, 'doc')
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        }
+      }
+      return drawingRun(req, { doc: null, sources: binding.parts, inputDoc: null }, out)
+    }
     // A fresh document is the one case resolveDoc does not take: `run` may
     // start from nothing, and the kind chooses which seeded document.
     let resolved: ResolvedDoc
@@ -251,7 +346,15 @@ const ops: McpCadOps = {
     }
     const files = readProjectFiles(req.files)
 
+    if (resolved.kind === 'drawing') {
+      if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
+      if (req.featureDeltas !== undefined) return { ok: false, error: 'featureDeltas applies only to part documents' }
+      if (req.frames !== undefined) return { ok: false, error: 'frames applies only to part documents' }
+      return drawingRun(req, { doc: resolved.doc, sources: resolved.sources, inputDoc: resolved.doc }, out)
+    }
+
     if (resolved.kind === 'part') {
+      if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
       if (out !== undefined && assemblyOutIsZip(out)) {
         return { ok: false, error: 'a workspace zip needs an assembly document; run the assembly instead' }
       }
@@ -288,6 +391,7 @@ const ops: McpCadOps = {
       }
     }
 
+    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
     if (req.featureDeltas !== undefined) {
       return { ok: false, error: 'featureDeltas applies only to part documents' }
     }
@@ -351,6 +455,12 @@ const ops: McpCadOps = {
     const resolved = resolveDoc(req, documents)
     if (!resolved.ok) return { ok: false, error: resolved.error }
     const files = readProjectFiles(req.files)
+    if (resolved.kind === 'drawing') {
+      if (req.between !== undefined) return { ok: false, error: 'a drawing has no topology picks; between is part and assembly only' }
+      if (req.flat !== undefined) return { ok: false, error: 'flat applies to part and assembly bodies only' }
+      return drawingMeasure(resolved)
+    }
+    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
     if (req.between !== undefined) {
       if (req.detail !== undefined) {
         return { ok: false, error: 'detail applies only to an assembly measure without between' }
@@ -503,6 +613,9 @@ const ops: McpCadOps = {
   async compare(req) {
     const resolved = resolveDoc(req, documents)
     if (!resolved.ok) return { ok: false, error: resolved.error }
+    if (resolved.kind === 'drawing') {
+      return { ok: false, error: 'compare runs on a part or assembly; a drawing has no solid to compare' }
+    }
     let reference = req.reference
     if (reference === undefined) {
       if (req.referencePath === undefined) {
@@ -576,6 +689,17 @@ const ops: McpCadOps = {
     const resolved = resolveDoc(req, documents)
     if (!resolved.ok) return { ok: false, error: resolved.error }
     const files = readProjectFiles(req.files)
+    if (resolved.kind === 'drawing') {
+      if (req.body !== undefined) return { ok: false, error: 'a drawing export takes no body; pass sheet for the sheet id' }
+      if (req.face !== undefined) return { ok: false, error: 'field "face" applies to format "dxf_flat" only' }
+      if (req.flat !== undefined) return { ok: false, error: 'field "flat" applies to format "step" only' }
+      if (req.detail !== undefined) return { ok: false, error: 'detail applies only to assembly exports' }
+      return drawingExport(req, resolved, out)
+    }
+    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
+    if (req.format === 'svg') {
+      return { ok: false, error: 'format "svg" is a drawing format; export a drawing document' }
+    }
     // The reply carries the build verdict beside the file: export used to be
     // the one tool with no problem channel, so a part with a failed feature or
     // an assembly with a failed solve exported as a clean `ok: true` (E-2).

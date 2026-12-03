@@ -5,10 +5,13 @@
 
 import { readFileSync } from 'node:fs'
 
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm, newDrawing } from '@/drawing/engine'
+import { installProjectionKernel, oc, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { callTool, createDrawingMcpOps } from './drawingMcpOps'
+import { boxHolePart } from './drawingFixtures'
 
 interface CatalogRow {
   type: string
@@ -63,4 +66,32 @@ describeWasm('drawing mutation catalog', () => {
     ])
     handle.dispose()
   })
+})
+
+const describeReal = wasm && oc && solveBytes ? describe : describe.skip
+
+describeReal('drawing mutation catalog through MCP run', () => {
+  beforeAll(() => {
+    installDrawingWasm(wasm)
+    installProjectionKernel()
+  })
+
+  afterAll(() => {
+    uninstallProjectionKernel()
+  })
+
+  it('runs every example green in one MCP run call', async () => {
+    const { documents, server } = createDrawingMcpOps()
+    const partHash = documents.put(boxHolePart())
+    const payload = await callTool(server, 'run', {
+      kind: 'drawing',
+      sources: { 'part-demo': partHash },
+      steps: catalog.mutations.map(row => ({ mutation: row.example })),
+    })
+    expect(payload.ok).toBe(true)
+    expect(payload.error).toBeUndefined()
+    expect((payload.steps as Array<{ ok: boolean }>).every(step => step.ok)).toBe(true)
+    expect(typeof payload.docHash).toBe('string')
+    expect(payload.views).toHaveLength(1)
+  }, 180_000)
 })

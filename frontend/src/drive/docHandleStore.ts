@@ -18,6 +18,7 @@
 // stored content is exactly the content the handle was minted from.
 
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { docHashOf } from '@/drive/docHash'
 
 /** The number of documents the server keeps alive for docHash chaining. A
@@ -28,6 +29,7 @@ export const DOC_HANDLE_CAPACITY = 256
 export type StoredDoc =
   | { kind: 'part'; doc: PartDoc }
   | { kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, PartDoc> }
+  | { kind: 'drawing'; doc: DrawingDoc }
 
 /** The composite content hash of an assembly and its binding (D2). */
 export function assemblyHandleOf(doc: AssemblyDoc, parts: Record<string, PartDoc>): string {
@@ -72,6 +74,13 @@ export class DocHandleStore {
     return this.remember(hash, { kind: 'part', doc: structuredClone(doc) })
   }
 
+  /** Store a drawing under the Rust engine's own `doc_hash`, which is the
+   *  handle every drawing reply names. A drawing document is authored intent
+   *  only, so there is no binding to fold in. */
+  putDrawing(doc: DrawingDoc, hash: string): string {
+    return this.remember(hash, { kind: 'drawing', doc: structuredClone(doc) })
+  }
+
   /**
    * Store an assembly and its binding. Every part is stored under its own hash
    * first, so the part docs stay readable at their own handles; the assembly is
@@ -107,6 +116,7 @@ export class DocHandleStore {
     this.docs.delete(hash)
     this.docs.set(hash, entry)
     if (entry.kind === 'part') return { kind: 'part', doc: structuredClone(entry.doc) }
+    if (entry.kind === 'drawing') return { kind: 'drawing', doc: structuredClone(entry.doc) }
     const parts: Record<string, PartDoc> = {}
     for (const [docId, partDoc] of Object.entries(entry.parts)) {
       const cloned = structuredClone(partDoc)

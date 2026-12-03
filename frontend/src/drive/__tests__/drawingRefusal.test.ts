@@ -1,0 +1,54 @@
+// @vitest-environment node
+//
+// A refused drawing step reports the Rust message verbatim and leaves the
+// document hash where it was: an unknown field is a parse refusal and a
+// projected view naming no parent is a reducer refusal.
+
+import { beforeAll, describe, expect, it } from 'vitest'
+import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
+import { installDrawingWasm } from '@/drawing/engine'
+import { runDrawing } from '../headlessOps'
+import type { DrawingScriptStep } from '../headlessDrawing'
+
+const docWasm = loadDocWasmNode()
+const describeWasm = docWasm ? describe : describe.skip
+
+const BASE: DrawingScriptStep[] = [
+  { mutation: { type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket' } },
+]
+
+describeWasm('drawing refusal', () => {
+  beforeAll(() => {
+    installDrawingWasm(docWasm)
+  })
+
+  it('refuses an unknown field with the Rust parse message', async () => {
+    const base = await runDrawing({ doc: null, steps: BASE, sources: new Map() })
+    const refused = await runDrawing({
+      doc: base.doc,
+      sources: new Map(),
+      steps: [{
+        mutation: { type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1], bogus: 1 },
+      }],
+    })
+    expect(refused.ok).toBe(false)
+    expect(refused.steps[0]!.ok).toBe(false)
+    expect(refused.steps[0]!.error?.code).toBe('unknown-mutation')
+    expect(refused.steps[0]!.error?.message).toContain('the mutation cannot be read')
+    expect(refused.steps[0]!.error?.message).toContain('bogus')
+    expect(refused.docHash).toBe(base.docHash)
+  })
+
+  it('refuses a projected view with no parent and keeps the hash', async () => {
+    const base = await runDrawing({ doc: null, steps: BASE, sources: new Map() })
+    const refused = await runDrawing({
+      doc: base.doc,
+      sources: new Map(),
+      steps: [{ mutation: { type: 'add_projected_view', parent: '@nope', from: 'above', offset: 10 } }],
+    })
+    expect(refused.ok).toBe(false)
+    expect(refused.steps[0]!.ok).toBe(false)
+    expect(refused.steps[0]!.error?.message).toBe('the parent view is not in the drawing')
+    expect(refused.docHash).toBe(base.docHash)
+  })
+})

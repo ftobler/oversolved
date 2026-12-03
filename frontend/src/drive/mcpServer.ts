@@ -17,11 +17,13 @@
 
 import { PART_DOC_SCHEMA_URI } from '@/persistence/partDocSchema'
 import { ASSEMBLY_DOC_SCHEMA_URI } from '@/persistence/assemblyDocSchema'
+import { DRAWING_DOC_SCHEMA_TEXT, DRAWING_DOC_SCHEMA_URI } from '@/persistence/drawingDocSchema'
 import { MATE_KINDS } from '@/utils/mateKinds'
 import { validateSelector, typeVocabulary, type Selector } from '@/kernel/select'
 import { parseReference, type TranslationReference } from '@/translations/corpus'
 import { MUTATION_CATALOG_URI, mutationCatalogPayload, filterMutationCatalog, catalogFamilyNames, MUTATION_DETAILS, type MutationDetail } from '@/drive/mutationCatalogPayload'
 import { ASSEMBLY_DETAILS, type AssemblyDetail } from '@/drive/assemblyDetail'
+import { DRAWING_MUTATION_CATALOG_TEXT, DRAWING_MUTATION_CATALOG_URI, filterDrawingCatalog } from '@/drive/drawingCatalog'
 import { DOC_HANDLE_CAPACITY } from '@/drive/docHandleStore'
 import {
   worldFrameSentence,
@@ -55,9 +57,12 @@ export interface McpDocArguments {
   doc?: unknown
   docHash?: string
   // Only with neither doc nor docHash: which fresh document to start.
-  kind?: 'part' | 'assembly'
+  kind?: 'part' | 'assembly' | 'drawing'
   // The assembly binding: doc_id -> part docHash or {doc}.
   parts?: Record<string, unknown>
+  // The drawing binding: the doc_id a view's source names -> part docHash or
+  // {doc}.
+  sources?: object
 }
 
 export interface McpRunRequest extends McpDocArguments {
@@ -95,9 +100,11 @@ export interface McpMeasureRequest extends McpDocArguments {
 }
 
 export interface McpExportRequest extends McpDocArguments {
-  format: 'step' | 'stl' | 'dxf_flat'
+  format: 'step' | 'stl' | 'dxf_flat' | 'svg'
   // Where the bytes are written, resolved against the repo root.
   out: string
+  // A drawing export's sheet id; omitted means the first sheet.
+  sheet?: string
   body?: string
   // The fixed face of an untracked body, for a flat export.
   face?: string
@@ -134,7 +141,7 @@ export interface McpToolPayload {
 }
 
 export interface McpCadOps {
-  commands(kind: 'part' | 'assembly'): Promise<McpToolPayload>
+  commands(kind: 'part' | 'assembly' | 'drawing'): Promise<McpToolPayload>
   run(req: McpRunRequest): Promise<McpToolPayload>
   measure(req: McpMeasureRequest): Promise<McpToolPayload>
   compare(req: McpCompareRequest): Promise<McpToolPayload>
@@ -182,8 +189,10 @@ const DOC_HASH_SCHEMA = {
 
 const KIND_SCHEMA = {
   type: 'string',
-  enum: ['part', 'assembly'],
-  description: 'Only with neither doc nor docHash: the kind of fresh document to start (default part).',
+  enum: ['part', 'assembly', 'drawing'],
+  description: 'The document kind. On run it is used only with neither doc nor docHash: the kind of fresh document '
+    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure and export it may name the kind '
+    + 'when a doc payload is passed.',
 }
 
 /** The select reply-size values. Per tool: the assembly tools take
@@ -200,7 +209,8 @@ const DETAIL_SCHEMA = {
     + 'problems, with no perBody table and no one-line summary. changed: adds the poses that moved against the starting document\'s solve (run only), '
     + 'the mate frames of mates this call added, edited or that have a problem, solve.mates only for problem mates, and refused steps in full (accepted '
     + 'steps become stepsAccepted, except one carrying a captured report);a measure has no starting document, so it lists no poses. full: every instance, mate frame and step, plus perBody '
-    + 'for measure.',
+    + 'for measure. Drawings take the same levels: summary collapses accepted steps, changed also lists only views '
+    + 'whose authored feature this call changed, and full lists everything.',
 }
 
 // An export's `detail` shares the level names but not the run/measure key
@@ -226,6 +236,25 @@ const PARTS_SCHEMA = {
   type: 'object',
   description: 'Assembly binding: doc_id -> a part docHash from an earlier reply, or {doc} with the part document inline. '
     + 'An add_step_part step also grows this binding: its part document is bound under `step_<file id>` with the files map.',
+  additionalProperties: {
+    anyOf: [
+      { type: 'string' },
+      {
+        type: 'object',
+        required: ['doc'],
+        properties: { doc: { type: 'object' } },
+        additionalProperties: false,
+      },
+    ],
+  },
+}
+
+// The drawing binding: the doc_id a view's source names, bound exactly as an
+// assembly's parts are. Only parts project in this step.
+const SOURCES_SCHEMA = {
+  type: 'object',
+  description: 'Drawing binding: sources.doc_id -> a part docHash from an earlier reply, or {doc} with the part '
+    + 'document inline. Each base view\'s source.doc_id must be bound.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -437,7 +466,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'commands',
     description: 'List the command registry: id, label, shortcut, undoable, param fields and the enabled verdict. '
-      + 'Pass kind: "assembly" for the assembly editor\'s table; the default is the part table.',
+      + 'Pass kind "assembly" for the assembly editor\'s table or "drawing" for the drawing editor\'s; the default is '
+      + 'the part table.',
     inputSchema: {
       type: 'object',
       properties: { kind: KIND_SCHEMA },
@@ -448,8 +478,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'mutations',
     description: 'List the mutation vocabulary grouped by family (sketch, features, picks, part style, document), '
       + 'with each type\'s summary and fields, plus ready-to-run example scripts. Mutation steps author geometry; '
-      + 'commands act on the current selection. The full catalog is large: pass kind ("part" or "assembly") and/or '
-      + 'family (' + catalogFamilyNames().join(', ') + ') to fetch only that slice; pass type (one name or an array) '
+      + 'commands act on the current selection. The full catalog is large: pass kind ("part", "assembly" or "drawing") '
+      + 'and/or family (' + [...catalogFamilyNames(), 'drawing'].join(', ') + ') to fetch only that slice; pass type (one name or an array) '
       + 'to fetch one row, e.g. type: "add_shell"; pass detail: "index" for {type, summary} only. '
       + 'An unknown family is refused with the valid list, an unknown type with a did-you-mean when a close name exists.',
     inputSchema: {
@@ -531,7 +561,12 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'the final document inside tmp/ or bugreports/. For an assembly, out defaults to the workspace zip (the '
       + 'assembly plus every bound part and file): a path with no extension or ending in .zip writes it, while an '
       + 'explicit .yaml or .json writes the assembly document alone and the reply\'s notes name the part documents '
-      + 'whose part_instance doc_ids then do not resolve there. A part\'s out is YAML or JSON by extension. ',
+      + 'whose part_instance doc_ids then do not resolve there. A part\'s out is YAML or JSON by extension. '
+      + 'For a drawing, pass kind: "drawing", drawing mutation steps, and sources binding every doc_id a view names '
+      + 'to a part docHash (or {doc}); the reply carries per step outcomes, per view { sheet, scale, bbox_mm, '
+      + 'segments: { visible, hidden, thin }, algo, notes } and the drawing docHash. Projections are awaited before '
+      + 'the reply, so no view is left pending. detail: "summary" collapses accepted steps; "changed" also lists only '
+      + 'views whose authored feature this call changed; full (default) lists everything. A drawing out is YAML or JSON.',
     inputSchema: {
       type: 'object',
       required: ['steps'],
@@ -540,7 +575,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         docHash: DOC_HASH_SCHEMA,
         kind: KIND_SCHEMA,
         parts: PARTS_SCHEMA,
-        steps: { type: 'array', items: { type: 'object' }, description: 'Script steps: {command,params} or {mutation}; mutation types: see the `mutations` tool (part and assembly).' },
+        sources: SOURCES_SCHEMA,
+        steps: { type: 'array', items: { type: 'object' }, description: 'Script steps: {command,params} or {mutation}; mutation types: see the `mutations` tool (part, assembly and drawing). A drawing run takes mutation steps only.' },
         returnDoc: { type: 'boolean', description: 'Include the full final document in the reply (default false; the docHash resource serves it either way).' },
         featureDeltas: { type: 'string', enum: ['all'], description: 'Pass "all" to list every built feature; the default lists only features this call changed or touched. A warned feature that built is included under the same rule and carries the warning text, and a sketch or plane the steps touched is listed even when its measure did not move.' },
         frames: { type: 'string', enum: ['all'], description: 'Pass "all" to list every resolved sketch and plane frame; the default lists only frames this call touched or moved.' },
@@ -573,13 +609,17 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'the resolved {origin, axis, start, end, radius, pitch, turns, height, hand} of every helix (axis is '
       + 'the climb direction); a feature with no '
       + 'verdict makes ok false, and a kernel fault is ok false with an error naming it. Every length is in the '
-      + 'document\'s length_unit (mm when absent), named in the reply.',
+      + 'document\'s length_unit (mm when absent), named in the reply. '
+      + 'A drawing measure takes kind: "drawing" (or a drawing docHash) and sources, and returns the per view rows '
+      + 'above plus each view\'s frame { n, x, y }; step 8 adds dimension rows.',
     inputSchema: {
       type: 'object',
       properties: {
         doc: DOC_SCHEMA,
         docHash: DOC_HASH_SCHEMA,
+        kind: KIND_SCHEMA,
         parts: PARTS_SCHEMA,
+        sources: SOURCES_SCHEMA,
         detail: DETAIL_SCHEMA,
         docId: { type: 'string' },
         files: FILE_LIST_SCHEMA,
@@ -663,16 +703,21 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'it stays in features (or in a bound part\'s features), but the file is sound, so it does not make ok false. '
       + 'A part export names length_unit (the document) and file_unit: "mm" (the bytes, since STEP and STL are '
       + 'written in millimetres). '
-      + 'An unknown part id is a tool error naming the live part ids.',
+      + 'An unknown part id is a tool error naming the live part ids. '
+      + 'For a drawing, pass kind: "drawing" (or a drawing docHash), format: "svg", sources and optionally sheet '
+      + '(default the first sheet); the bytes are Rust\'s export SVG, in sheet millimetres.',
     inputSchema: {
       type: 'object',
       required: ['format', 'out'],
       properties: {
         doc: DOC_SCHEMA,
         docHash: DOC_HASH_SCHEMA,
+        kind: KIND_SCHEMA,
         parts: PARTS_SCHEMA,
-        format: { type: 'string', enum: ['step', 'stl', 'dxf_flat'] },
+        sources: SOURCES_SCHEMA,
+        format: { type: 'string', enum: ['step', 'stl', 'dxf_flat', 'svg'] },
         out: { type: 'string', description: 'The file to write; the path must resolve inside tmp/ or bugreports/ (relative paths resolve against the repo root). A missing parent directory is created.' },
+        sheet: { type: 'string', description: 'svg only: the sheet feature id; omitted exports the first sheet.' },
         body: { type: 'string', description: 'Export this single part id (stored as `body`); parts only. An assembly export takes no part and refuses one.' },
         face: { type: 'string', description: 'dxf_flat only: the fixed face of an untracked body, which is recognized on request.' },
         flat: { type: 'boolean', description: 'step only: write the flat solid (laser shops take a STEP blank).' },
@@ -708,7 +753,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + '`extreme` compares projections inside the pool the earlier clauses left, so a parallel face of '
       + 'another feature a fraction further along the axis wins; when two features have near-parallel faces, '
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
-      + 'Returns the docHash it ran against. ' + worldFrameSentence(),
+      + 'Returns the docHash it ran against. Drawings have no topology picks: select on a drawing is step 8 '
+      + '(dimension anchors), so this tool refuses a drawing handle. ' + worldFrameSentence(),
     inputSchema: {
       type: 'object',
       required: ['selector'],
@@ -746,6 +792,18 @@ export const MCP_RESOURCES: readonly { uri: string; name: string; description: s
     uri: MUTATION_CATALOG_URI,
     name: 'mutation-catalog',
     description: 'The mutation vocabulary grouped by family, plus ready-to-run example scripts. Same JSON as the `mutations` tool.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: DRAWING_DOC_SCHEMA_URI,
+    name: 'drawing-document-schema',
+    description: 'JSON Schema for an Oversolved drawing document: a standard, a projection angle, and an ordered feature log of sheets, views and notes.',
+    mimeType: 'application/schema+json',
+  },
+  {
+    uri: DRAWING_MUTATION_CATALOG_URI,
+    name: 'drawing-mutation-catalog',
+    description: 'The drawing mutation vocabulary with each type\'s schema and a runnable example. Same rows the `mutations` tool serves for family "drawing".',
     mimeType: 'application/json',
   },
 ]
@@ -828,31 +886,35 @@ function readFiles(value: unknown): McpFileRef[] {
 // The assembly binding: doc_id -> a part docHash string or {doc}. The value's
 // document is validated by the loader in the op, but the shape is refused here
 // with the path, so a typo is invalid params rather than a tool error.
-function readParts(value: unknown): Record<string, unknown> | undefined {
+function readParts(value: unknown, label = 'parts'): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined
-  const record = asObject(value, 'field "parts"')
+  const record = asObject(value, `field "${label}"`)
   for (const [docId, entry] of Object.entries(record)) {
     if (typeof entry === 'string') continue
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      throw new McpInvalidParams(`field "parts.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
     }
     const fields = Object.keys(entry)
     if (!('doc' in entry)) {
-      throw new McpInvalidParams(`field "parts.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
     }
     for (const key of fields) {
-      if (key !== 'doc') throw new McpInvalidParams(`field "parts.${docId}" has unknown field "${key}"`)
+      if (key !== 'doc') throw new McpInvalidParams(`field "${label}.${docId}" has unknown field "${key}"`)
     }
   }
   return record
 }
 
-function readKind(value: unknown): 'part' | 'assembly' | undefined {
+function readKind(value: unknown): 'part' | 'assembly' | 'drawing' | undefined {
   if (value === undefined) return undefined
-  if (value !== 'part' && value !== 'assembly') {
-    throw new McpInvalidParams('field "kind" must be "part" or "assembly"')
+  if (value !== 'part' && value !== 'assembly' && value !== 'drawing') {
+    throw new McpInvalidParams('field "kind" must be "part", "assembly" or "drawing"')
   }
   return value
+}
+
+function readSources(value: unknown): object | undefined {
+  return readParts(value, 'sources')
 }
 
 function readDetail(value: unknown): AssemblyDetail | undefined {
@@ -940,7 +1002,7 @@ function readDocArguments(
 
 function parseRunArgs(raw: unknown): McpRunRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'steps', 'docId', 'files', 'returnDoc', 'featureDeltas', 'frames', 'out', 'detail'])
+  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'sources', 'steps', 'docId', 'files', 'returnDoc', 'featureDeltas', 'frames', 'out', 'detail'])
   if (!Array.isArray(record.steps)) throw new McpInvalidParams('field "steps" must be an array')
   for (const [index, step] of record.steps.entries()) asObject(step, `field "steps[${index}]"`)
   const returnDoc = optionalBoolean(record.returnDoc, 'returnDoc')
@@ -958,12 +1020,14 @@ function parseRunArgs(raw: unknown): McpRunRequest {
     throw new McpInvalidParams('field "kind" only applies to a fresh document; pass doc or docHash to continue one')
   }
   const parts = readParts(record.parts)
+  const sources = readSources(record.sources)
   const detail = readDetail(record.detail)
   return {
     ...readDocArguments(record, 'run'),
     ...(detail !== undefined && { detail }),
     ...(kind !== undefined && { kind }),
     ...(parts !== undefined && { parts }),
+    ...(sources !== undefined && { sources }),
     steps: record.steps,
     ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
     files: readFiles(record.files),
@@ -976,15 +1040,19 @@ function parseRunArgs(raw: unknown): McpRunRequest {
 
 export function parseMeasureArgs(raw: unknown): McpMeasureRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'parts', 'docId', 'files', 'detail', 'between', 'flat'])
+  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'sources', 'docId', 'files', 'detail', 'between', 'flat'])
   const parts = readParts(record.parts)
+  const sources = readSources(record.sources)
+  const kind = readKind(record.kind)
   const detail = readDetail(record.detail)
   const between = readBetween(record.between)
   const flat = readFlat(record.flat, between !== undefined)
   return {
     ...readDocArguments(record, 'exactly-one'),
+    ...(kind !== undefined && { kind }),
     ...(detail !== undefined && { detail }),
     ...(parts !== undefined && { parts }),
+    ...(sources !== undefined && { sources }),
     ...(between !== undefined && { between }),
     ...(flat !== undefined && { flat }),
     ...(optionalString(record.docId, 'docId') !== undefined && { docId: record.docId as string }),
@@ -1073,16 +1141,21 @@ function parseCompareArgs(raw: unknown): McpCompareRequest {
 
 function parseExportArgs(raw: unknown): McpExportRequest {
   const record = asObject(raw ?? {}, 'arguments')
-  rejectUnknown(record, ['doc', 'docHash', 'parts', 'format', 'out', 'body', 'face', 'flat', 'docId', 'files', 'detail'])
+  rejectUnknown(record, ['doc', 'docHash', 'kind', 'parts', 'sources', 'format', 'out', 'sheet', 'body', 'face', 'flat', 'docId', 'files', 'detail'])
   const docArguments = readDocArguments(record, 'exactly-one')
+  const kind = readKind(record.kind)
   const format = record.format
-  if (format !== 'step' && format !== 'stl' && format !== 'dxf_flat') {
-    throw new McpInvalidParams('field "format" must be "step", "stl" or "dxf_flat"')
+  if (format !== 'step' && format !== 'stl' && format !== 'dxf_flat' && format !== 'svg') {
+    throw new McpInvalidParams('field "format" must be "step", "stl", "dxf_flat" or "svg"')
   }
   const out = record.out
   if (typeof out !== 'string' || out.length === 0) throw new McpInvalidParams('field "out" must be a non-empty string')
   const part = optionalString(record.body, 'body')
   const face = optionalString(record.face, 'face')
+  const sheet = optionalString(record.sheet, 'sheet')
+  if (sheet !== undefined && format !== 'svg') {
+    throw new McpInvalidParams('field "sheet" applies to format "svg" only')
+  }
   if (record.flat !== undefined && typeof record.flat !== 'boolean') {
     throw new McpInvalidParams('field "flat" must be a boolean')
   }
@@ -1096,12 +1169,16 @@ function parseExportArgs(raw: unknown): McpExportRequest {
     throw new McpInvalidParams('pass "body" or "face" for a flat export, not both')
   }
   const parts = readParts(record.parts)
+  const sources = readSources(record.sources)
   const detail = readDetail(record.detail)
   return {
     ...docArguments,
+    ...(kind !== undefined && { kind }),
     ...(parts !== undefined && { parts }),
+    ...(sources !== undefined && { sources }),
     format,
     out,
+    ...(sheet !== undefined && { sheet }),
     ...(part !== undefined && { body: part }),
     ...(face !== undefined && { face }),
     ...(record.flat === true && { flat: true }),
@@ -1146,6 +1223,22 @@ async function callTool(ops: McpCadOps, name: string, args: unknown): Promise<Mc
       const family = optionalString(record.family, 'family')
       const type = readMutationType(record.type)
       const detail = readMutationDetail(record.detail)
+      // The drawing catalog is a separate generated document, so it is served
+      // as its own slice rather than folded into the part/assembly families.
+      if (kind === 'drawing' || family === 'drawing') {
+        if (kind !== undefined && kind !== 'drawing') {
+          throw new McpInvalidParams(`family "drawing" does not belong to kind "${kind}"`)
+        }
+        if (family !== undefined && family !== 'drawing') {
+          throw new McpInvalidParams(`unknown drawing family "${family}"; valid drawing families: drawing`)
+        }
+        const drawing = filterDrawingCatalog({
+          ...(type !== undefined && { type }),
+          ...(detail !== undefined && { detail }),
+        })
+        if (!drawing.ok) throw new McpInvalidParams(drawing.error)
+        return { ok: true, ...drawing.payload }
+      }
       const filtered = filterMutationCatalog(mutationCatalogPayload(), {
         ...(kind && { kind }),
         ...(family && { family }),
@@ -1207,7 +1300,18 @@ export function createMcpServer(ops: McpCadOps): McpServer {
               + 'capture: true to freeze the seeds\' pose (flip/angle, and a fixed mate\'s offset; or set '
               + 'flip: true by hand for face-to-face contact). A rotating capture freezes flip only, so the '
               + 'hinge stays free, and reports the seed roll as captured.roll. Mate kinds: ' + MATE_KINDS.join(', ') + '. The assembly JSON Schema is the resource '
-              + ASSEMBLY_DOC_SCHEMA_URI + '. Plane names are case-sensitive: use '
+              + ASSEMBLY_DOC_SCHEMA_URI + '. '
+              + 'Drawings: a drawing document has standard (iso or ansi), projection (first_angle or third_angle; absent '
+              + 'means the standard default) and length_unit (absent means mm), plus an ordered features log of sheet, '
+              + 'base_view, projected_view and note. Named orientations project to front (n +Z, x +X, y +Y), back, top, '
+              + 'bottom, left, right and iso (n = (1,1,1)/sqrt3); a projected view stores parent, from (the side the '
+              + 'viewer stands on) and offset, and first angle puts it on the opposite sheet side while third angle puts '
+              + 'it on the viewer side. Bind every view source.doc_id with sources: {doc_id: part docHash | {doc}}. Sheet '
+              + 'geometry is millimetres; dimension values follow the drawing length_unit. A drawing run, measure and '
+              + 'export take kind: "drawing"; export writes format "svg" and an optional sheet (default the first). The '
+              + 'drawing JSON Schema is the resource ' + DRAWING_DOC_SCHEMA_URI + ' and its mutation catalog is '
+              + DRAWING_MUTATION_CATALOG_URI + '. select on a drawing returns dimension anchors in step 8. '
+              + 'Plane names are case-sensitive: use '
               + '@builtin_plane_front, @builtin_plane_top, @builtin_plane_right, a bare seeded name (Front, Top, '
               + 'Right) or @<planeId>; an unmatched plane is an error naming the valid planes. '
               + 'Sketches should be fully constrained: dimension against projected geometry (add_projected_entity; its source takes a part query or a {selector} naming one edge, vertex or face; a face source is one live projection whose members follow later edits, construction: true (or toggle_construction on any member) keeps that whole wire out of the profile while it stays dimensionable, and deleting the constraint freezes the derived members with the same flag) '
@@ -1249,7 +1353,7 @@ export function createMcpServer(ops: McpCadOps): McpServer {
             resourceTemplates: [{
               uriTemplate: MCP_DOC_RESOURCE_TEMPLATE,
               name: 'document-by-hash',
-              description: `The full document behind a reply docHash, as JSON (a part document, or an assembly with its parts). Unknown hashes are an invalid-params error naming the ${DOC_HANDLE_CAPACITY}-document bound.`,
+              description: `The full document behind a reply docHash, as JSON (a part document, an assembly with its parts, or a drawing). Unknown hashes are an invalid-params error naming the ${DOC_HANDLE_CAPACITY}-document bound.`,
               mimeType: 'application/json',
             }],
           })
@@ -1271,8 +1375,22 @@ export function createMcpServer(ops: McpCadOps): McpServer {
             }
             return success(id, { contents: [{ uri, mimeType: 'application/json', text }] })
           }
-          if (uri !== PART_DOC_SCHEMA_URI && uri !== ASSEMBLY_DOC_SCHEMA_URI && uri !== MUTATION_CATALOG_URI) {
+          if (uri !== PART_DOC_SCHEMA_URI
+            && uri !== ASSEMBLY_DOC_SCHEMA_URI
+            && uri !== DRAWING_DOC_SCHEMA_URI
+            && uri !== MUTATION_CATALOG_URI
+            && uri !== DRAWING_MUTATION_CATALOG_URI) {
             throw new McpInvalidParams(`unknown resource uri "${uri}"`)
+          }
+          if (uri === DRAWING_DOC_SCHEMA_URI) {
+            return success(id, {
+              contents: [{ uri, mimeType: 'application/schema+json', text: DRAWING_DOC_SCHEMA_TEXT }],
+            })
+          }
+          if (uri === DRAWING_MUTATION_CATALOG_URI) {
+            return success(id, {
+              contents: [{ uri, mimeType: 'application/json', text: DRAWING_MUTATION_CATALOG_TEXT }],
+            })
           }
           if (uri === MUTATION_CATALOG_URI) {
             return success(id, {

@@ -8,6 +8,7 @@
 // binding and yields a new hash.
 
 import type { AssemblyDoc, LengthUnit, PartDoc } from '@/types/cad'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { lengthUnitOf } from '@/utils/lengthUnit'
 import { CURRENT_DOC_VERSION, docLoadErrorMessage, loadAssemblyDoc, loadPartDoc } from '@/persistence/docSchema'
 import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '@/drive/docHandleStore'
@@ -26,6 +27,7 @@ import { shapeAssemblyState, shapeSteps, type AssemblyDetail, type AssemblyDetai
 export type ResolvedDoc =
   | { ok: true; kind: 'part'; doc: PartDoc; docHash: string }
   | { ok: true; kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, PartDoc>; docHash: string }
+  | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, PartDoc>; docHash: string }
   | { ok: false; error: string }
 
 /**
@@ -52,9 +54,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function resolveBinding(
   raw: unknown,
   documents: DocHandleStore,
+  label = 'parts',
 ): { ok: true; parts: Record<string, PartDoc> } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, parts: {} }
-  if (!isRecord(raw)) return { ok: false, error: 'field "parts" must be an object mapping doc_id to a part docHash or {doc}' }
+  if (!isRecord(raw)) return { ok: false, error: `field "${label}" must be an object mapping doc_id to a part docHash or {doc}` }
   const parts: Record<string, PartDoc> = {}
   for (const [docId, value] of Object.entries(raw)) {
     if (typeof value === 'string') {
@@ -62,21 +65,24 @@ function resolveBinding(
       if (!entry) {
         return {
           ok: false,
-          error: `parts.${docId}: unknown part docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass {doc} instead`,
+          error: `${label}.${docId}: unknown part docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass {doc} instead`,
         }
       }
       if (entry.kind === 'assembly') {
-        return { ok: false, error: `parts.${docId}: an assembly cannot be a part; sub-assemblies are not supported` }
+        return { ok: false, error: `${label}.${docId}: an assembly cannot be a part; sub-assemblies are not supported` }
+      }
+      if (entry.kind === 'drawing') {
+        return { ok: false, error: `${label}.${docId}: a drawing cannot be a part source` }
       }
       parts[docId] = entry.doc
       continue
     }
     if (isRecord(value) && value.doc !== undefined) {
       const docHash = docHashOf(value.doc)
-      const loaded = loadPartDoc(value.doc, { name: `parts.${docId}` })
+      const loaded = loadPartDoc(value.doc, { name: `${label}.${docId}` })
       if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
       const strict = partDocStrictProblem(loaded.doc)
-      if (strict !== null) return { ok: false, error: `parts.${docId}: ${strict}` }
+      if (strict !== null) return { ok: false, error: `${label}.${docId}: ${strict}` }
       const doc = stampLoadedDoc(loaded.doc)
       documents.putAs(docHash, doc)
       parts[docId] = doc
@@ -84,7 +90,7 @@ function resolveBinding(
     }
     return {
       ok: false,
-      error: `parts.${docId} must be a part docHash string or an object with a "doc" field`,
+      error: `${label}.${docId} must be a part docHash string or an object with a "doc" field`,
     }
   }
   return { ok: true, parts }
@@ -124,6 +130,71 @@ export function resolveAssemblyDoc(
   return { ok: true, kind: 'assembly', doc, parts: binding.parts, docHash: handle }
 }
 
+/** Resolve a drawing `sources` map on its own, for a fresh run with no document
+ *  to validate against. */
+export function resolveSources(
+  raw: unknown,
+  documents: DocHandleStore,
+): { ok: true; parts: Record<string, PartDoc> } | { ok: false; error: string } {
+  return resolveBinding(raw, documents, 'sources')
+}
+
+function unboundDrawingSources(doc: DrawingDoc, sources: Record<string, PartDoc>): string | null {
+  const bound = new Set(Object.keys(sources))
+  const unbound = new Set<string>()
+  for (const feature of doc.features ?? []) {
+    if (feature.kind !== 'base_view') continue
+    if (feature.base_view.source.kind !== 'part') {
+      return `a drawing view projects a part; assembly sources are not supported in this step (${feature.base_view.source.doc_id})`
+    }
+    if (!bound.has(feature.base_view.source.doc_id)) unbound.add(feature.base_view.source.doc_id)
+  }
+  if (unbound.size === 0) return null
+  return `the drawing references unbound source(s): ${[...unbound].sort().join(', ')}; `
+    + `bound sources: ${[...bound].sort().join(', ') || 'none'}. Bind each doc_id with the call's \`sources\` argument.`
+}
+
+function isDrawingDoc(value: unknown): value is DrawingDoc {
+  return isRecord(value) && value.kind === 'drawing' && Array.isArray(value.features)
+}
+
+/** Resolve a drawing document and its `sources` binding. The handle is the Rust
+ *  engine's `doc_hash`; a full document has none until the op opens it. */
+export function resolveDrawingDoc(req: McpDocArguments, documents: DocHandleStore): ResolvedDoc {
+  if (req.parts !== undefined) {
+    return { ok: false, error: 'field "parts" applies only to an assembly document' }
+  }
+  if (req.docHash !== undefined) {
+    const entry = documents.getEntry(req.docHash)
+    if (!entry) {
+      return {
+        ok: false,
+        error: `unknown docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass doc instead`,
+      }
+    }
+    if (entry.kind !== 'drawing') {
+      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash or kind: "drawing"' }
+    }
+    const binding = resolveBinding(req.sources, documents, 'sources')
+    if (!binding.ok) return binding
+    const unbound = unboundDrawingSources(entry.doc, binding.parts)
+    if (unbound !== null) return { ok: false, error: unbound }
+    return { ok: true, kind: 'drawing', doc: entry.doc, sources: binding.parts, docHash: req.docHash }
+  }
+  if (req.doc === undefined) return { ok: false, error: 'no drawing: pass doc or docHash' }
+  if (!isDrawingDoc(req.doc)) {
+    return { ok: false, error: 'the document is not a drawing (its kind must be "drawing")' }
+  }
+  const binding = resolveBinding(req.sources, documents, 'sources')
+  if (!binding.ok) return binding
+  const doc = req.doc
+  const unbound = unboundDrawingSources(doc, binding.parts)
+  if (unbound !== null) return { ok: false, error: unbound }
+  // The engine validates and hashes the document when the op opens it, so the
+  // handle is minted there and the reply names it.
+  return { ok: true, kind: 'drawing', doc, sources: binding.parts, docHash: '' }
+}
+
 /** Resolve the argument pair, storing a full doc under its content hash. */
 export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): ResolvedDoc {
   if (req.docHash !== undefined) {
@@ -133,6 +204,10 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
         ok: false,
         error: `unknown docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass doc instead`,
       }
+    }
+    if (entry.kind === 'drawing') return resolveDrawingDoc(req, documents)
+    if (req.kind === 'drawing') {
+      return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash or kind: "drawing"' }
     }
     if (entry.kind === 'part') {
       if (req.parts !== undefined) {
@@ -155,6 +230,9 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
     return { ok: true, kind: 'assembly', doc: entry.doc, parts: merged, docHash }
   }
   if (req.doc === undefined) return { ok: false, error: 'no document: pass doc or docHash' }
+  if (req.kind === 'drawing' || (isRecord(req.doc) && req.doc.kind === 'drawing')) {
+    return resolveDrawingDoc(req, documents)
+  }
   const isAssembly = req.kind === 'assembly' || (isRecord(req.doc) && req.doc.kind === 'assembly')
   if (isAssembly) return resolveAssemblyDoc(req.doc, req.parts, documents)
   if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
@@ -374,6 +452,12 @@ export function requirePartDoc(
     return {
       ok: false,
       error: `${tool} runs on a part document; pass the part's docHash (see the assembly's \`parts\`)`,
+    }
+  }
+  if (resolved.kind === 'drawing') {
+    return {
+      ok: false,
+      error: `${tool} runs on a part document; a drawing has no topology picks (drawing anchors are step 8)`,
     }
   }
   return { ok: true, doc: resolved.doc, docHash: resolved.docHash }

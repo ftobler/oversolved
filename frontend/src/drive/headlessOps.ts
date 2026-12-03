@@ -48,6 +48,9 @@ import {
   type MateFrame,
   type MateProblem,
 } from '@/drive/assemblyOutcome'
+import { createHeadlessDrawing, memoryProjectionCache, type DrawingExportResult, type DrawingMeasureResult, type DrawingRunResult, type DrawingScriptStep } from '@/drive/headlessDrawing'
+import type { DrawingDoc, Standard } from '@/types/generated/drawing'
+import type { ProjectionCache } from '@/drawing/projectionHost'
 
 // The app seeds a fresh document with the builtin features (useDocumentState);
 // the headless drivers mirror that so commands that toggle plane/sketch
@@ -1011,5 +1014,88 @@ export async function exportAssemblyHeadless(
       && state.mates.length === 0
       && !state.parts.some(part => part.error !== undefined || part.features.some(blocksExport)),
     ...state,
+  }
+}
+
+// ─── drawing ───
+
+/** One projection cache per process. The host keys it by request, source
+ *  generation and pin, so chained drawing calls share projections without a
+ *  document ever being served from another build. */
+const drawingProjectionCache = memoryProjectionCache()
+
+export interface HeadlessDrawingRunOptions {
+  doc: DrawingDoc | null
+  standard?: Standard
+  steps: readonly DrawingScriptStep[]
+  sources: ReadonlyMap<string, PartDoc>
+  seed?: number
+  cache?: ProjectionCache
+  occPinTag?: string
+}
+
+/** Run a drawing script through the Rust engine and the real projection host. */
+export async function runDrawing(opts: HeadlessDrawingRunOptions): Promise<DrawingRunResult> {
+  const session = createHeadlessDrawing({
+    doc: opts.doc,
+    ...(opts.standard !== undefined && { standard: opts.standard }),
+    sources: opts.sources,
+    ...(opts.seed !== undefined && { seed: opts.seed }),
+    ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    cache: opts.cache ?? drawingProjectionCache,
+  })
+  try {
+    return await session.run(opts.steps)
+  } finally {
+    session.dispose()
+  }
+}
+
+export interface HeadlessDrawingMeasureOptions {
+  sources: ReadonlyMap<string, PartDoc>
+  cache?: ProjectionCache
+  occPinTag?: string
+}
+
+/** Measure a drawing: the per-view rows plus each view's frame. */
+export async function measureDrawing(
+  doc: DrawingDoc,
+  opts: HeadlessDrawingMeasureOptions,
+): Promise<DrawingMeasureResult> {
+  const session = createHeadlessDrawing({
+    doc,
+    sources: opts.sources,
+    ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    cache: opts.cache ?? drawingProjectionCache,
+  })
+  try {
+    return await session.measure()
+  } finally {
+    session.dispose()
+  }
+}
+
+export interface HeadlessDrawingExportOptions {
+  sources: ReadonlyMap<string, PartDoc>
+  sheet?: string
+  cache?: ProjectionCache
+  occPinTag?: string
+}
+
+/** Export one sheet through Rust's SVG writer. */
+export async function exportDrawing(
+  doc: DrawingDoc,
+  opts: HeadlessDrawingExportOptions,
+): Promise<DrawingExportResult> {
+  const session = createHeadlessDrawing({
+    doc,
+    sources: opts.sources,
+    ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    cache: opts.cache ?? drawingProjectionCache,
+  })
+  try {
+    return await session.exportSvg(opts.sheet)
+  } finally {
+    session.dispose()
   }
 }

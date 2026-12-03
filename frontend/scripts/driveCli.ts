@@ -33,14 +33,17 @@ import { loadOcc, resetOcc } from '@/kernel/occ/loadOcc'
 import { loadSolverFresh } from '@/wasm-kernel/loadSolver'
 import { setSketchSolverLoader } from '@/kernel/features/sketch'
 import type { PartDoc } from '@/types/cad'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { docLoadErrorMessage, loadPartDoc } from '@/persistence/docSchema'
 import { createHeadlessPart } from '@/drive/headlessPart'
-import { runHeadless, measureHeadless, compareHeadless, exportHeadless, seedBuiltins, emptyDriveDoc } from '@/drive/headlessOps'
+import { runHeadless, measureHeadless, compareHeadless, exportHeadless, seedBuiltins, emptyDriveDoc, runDrawing, measureDrawing, exportDrawing } from '@/drive/headlessOps'
+import { drawingCommandCatalog, ensureNodeDrawingWasm } from '@/drive/headlessDrawing'
 import { replyUnits, stampLoadedDoc } from '@/drive/mcpDocRef'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { PART_COMMAND_SPECS } from '@/session/partCommandSpecs'
-import { createDriveJournal, type ReproPayload } from '@/drive/journal'
-import { replayJournal } from '@/drive/replay'
+import { createDriveJournal, type DrawingReproPayload, type ReproPayload } from '@/drive/journal'
+import { replayDrawingJournal, replayJournal } from '@/drive/replay'
+import { openDrawing } from '@/drawing/engine'
 import { parseReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
 import { routeKernelStdoutToStderr } from './kernelStdout'
@@ -103,16 +106,18 @@ function parseArgs(argv: string[]): Args {
 }
 
 const USAGE = `usage: drive <run|commands|measure|compare|export|replay> [args] [--flags]
-  run <script.(json|yaml)> [--doc <file>] [--out <doc.(yaml|json)>] [--repro <file>] [--file <id>=<path>] [--doc-id <id>] [--frames all]
-  commands
-  measure <doc.(yaml|json)> [--file <id>=<path>] [--doc-id <id>]
+  run <script.(json|yaml)> [--doc <file>] [--out <doc.(yaml|json)>] [--repro <file>] [--file <id>=<path>] [--doc-id <id>] [--frames all] [--kind part|drawing]
+  commands [--kind part|drawing]
+  measure <doc.(yaml|json)> [--file <id>=<path>] [--doc-id <id>] [--kind part|drawing] [--source <doc_id>=<path>]
   compare <doc.(yaml|json)> <reference.json> [--file <id>=<path>] [--doc-id <id>]
   export <doc.(yaml|json)> --format step|stl [--out <file>] [--body <id>] [--file <id>=<path>]
+  export <drawing.yaml> --kind drawing [--format svg] [--out <file>] [--sheet <id>] [--source <doc_id>=<path>]
   replay <repro.json>
 --out for run writes JSON for a .json path and YAML otherwise, inside tmp/ or bugreports/.
 All --out and --repro paths must resolve inside tmp/ or bugreports/ and are
 checked before the script runs; a missing parent is created.
---file paths resolve against the repo root and must stay inside tmp/, bugreports/ or scratch/.`
+--file paths resolve against the repo root and must stay inside tmp/, bugreports/ or scratch/.
+--source binds a drawing view's source.doc_id to a part document file (repeatable).`
 
 // ─── file helpers ───
 
@@ -131,6 +136,39 @@ function readDoc(file: string): PartDoc {
   const loaded = loadPartDoc(parsed, { name: file })
   if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
   return seedBuiltins(stampLoadedDoc(loaded.doc))
+}
+
+function readDrawingDoc(file: string): DrawingDoc {
+  const parsed = readYamlFile(file)
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${file}: expected a drawing document object`)
+  }
+  if ((parsed as { kind?: unknown }).kind !== 'drawing') {
+    throw new Error(`${file}: expected kind: drawing`)
+  }
+  return parsed as DrawingDoc
+}
+
+function readKind(args: Args): 'part' | 'assembly' | 'drawing' {
+  const kind = args.flags.kind ?? 'part'
+  if (kind !== 'part' && kind !== 'assembly' && kind !== 'drawing') {
+    throw new UsageError('--kind accepts part, assembly or drawing')
+  }
+  return kind
+}
+
+// The drawing source binding: repeated --source <doc_id>=<part doc file>.
+function readSources(args: Args): ReadonlyMap<string, PartDoc> {
+  const entries = args.repeated.source ?? []
+  const sources = new Map<string, PartDoc>()
+  for (const entry of entries) {
+    const eq = entry.indexOf('=')
+    if (eq <= 0 || eq === entry.length - 1) {
+      throw new UsageError(`--source expects <doc_id>=<path>, got "${entry}"`)
+    }
+    sources.set(entry.slice(0, eq), readDoc(entry.slice(eq + 1)))
+  }
+  return sources
 }
 
 function readSteps(file: string): ScriptStep[] {
@@ -176,9 +214,43 @@ function readFiles(args: Args): ReadonlyMap<string, Uint8Array> | undefined {
 
 // ─── commands ───
 
+async function runDrawingCommand(args: Args, scriptFile: string): Promise<number> {
+  const out = args.flags.out === undefined ? null : resolveProjectPath(args.flags.out, 'doc')
+  const reproOut = args.flags.repro === undefined ? null : resolveProjectPath(args.flags.repro, 'doc')
+  const steps = readSteps(scriptFile) as unknown as Parameters<typeof runDrawing>[0]['steps']
+  const doc = args.flags.doc ? readDrawingDoc(args.flags.doc) : null
+  const result = await runDrawing({
+    doc,
+    steps,
+    sources: readSources(args),
+  })
+  let saved: { file: string; format: string } | null = null
+  if (out !== null) saved = writeDocFile(out, result.doc)
+  if (reproOut !== null) {
+    if (!result.repro) throw new Error('run recorded no drawing change; nothing to reproduce')
+    mkdirSync(path.dirname(reproOut), { recursive: true })
+    writeFileSync(reproOut, JSON.stringify(result.repro, null, 1) + '\n')
+  }
+  printJson({
+    ok: result.ok,
+    kind: 'drawing',
+    steps: result.steps,
+    docHash: result.docHash,
+    features: result.features,
+    views: result.views,
+    summary: result.summary,
+    length_unit: result.doc.length_unit ?? 'mm',
+    ...(saved !== null && { file: saved.file, format: saved.format }),
+  })
+  return result.ok ? 0 : 1
+}
+
 async function runCommand(args: Args): Promise<number> {
   const scriptFile = args.positional[0]
   if (!scriptFile) throw new UsageError('run needs a script file')
+  const kind = readKind(args)
+  if (kind === 'drawing') return runDrawingCommand(args, scriptFile)
+  if (kind === 'assembly') throw new UsageError('the CLI runs part scripts; use the MCP server for assemblies')
   // 'all' is the one value the filter option takes, mirroring the MCP argument.
   const frames = args.flags.frames
   if (frames !== undefined && frames !== 'all') throw new UsageError('--frames accepts only "all"')
@@ -231,7 +303,17 @@ async function runCommand(args: Args): Promise<number> {
   return result.ok ? 0 : 1
 }
 
-async function commandsCommand(): Promise<number> {
+async function commandsCommand(args: Args): Promise<number> {
+  const kind = readKind(args)
+  if (kind === 'drawing') {
+    if (!ensureNodeDrawingWasm()) {
+      printJson({ ok: false, error: 'the drawing document package is not available in this build' })
+      return 1
+    }
+    printJson({ ok: true, commands: drawingCommandCatalog() })
+    return 0
+  }
+  if (kind === 'assembly') throw new UsageError('the CLI lists the part and drawing command tables; use the MCP server for assemblies')
   // A fresh seeded session supplies the live enabled verdicts; reading the
   // catalog runs no spec body and starts no solve.
   const part = createHeadlessPart({
@@ -248,6 +330,20 @@ async function commandsCommand(): Promise<number> {
 async function measureCommand(args: Args): Promise<number> {
   const file = args.positional[0]
   if (!file) throw new UsageError('measure needs a document file')
+  const kind = readKind(args)
+  if (kind === 'drawing') {
+    const result = await measureDrawing(readDrawingDoc(file), { sources: readSources(args) })
+    printJson({
+      ok: result.ok,
+      kind: 'drawing',
+      docHash: result.docHash,
+      features: result.features,
+      views: result.views,
+      length_unit: result.doc.length_unit ?? 'mm',
+    })
+    return result.ok ? 0 : 1
+  }
+  if (kind === 'assembly') throw new UsageError('the CLI measures part documents; use the MCP server for assemblies')
   const doc = readDoc(file)
   const measure = await measureHeadless(doc, {
     docId: args.flags['doc-id'] ?? 'cli',
@@ -290,6 +386,48 @@ async function compareCommand(args: Args): Promise<number> {
 async function exportCommand(args: Args): Promise<number> {
   const file = args.positional[0]
   if (!file) throw new UsageError('export needs a document file')
+  const kind = readKind(args)
+  if (kind === 'drawing') {
+    const format = args.flags.format ?? 'svg'
+    if (format !== 'svg') throw new UsageError('a drawing exports --format svg')
+    const out = resolveProjectPath(args.flags.out ?? 'tmp/out.svg', 'doc')
+    const result = await exportDrawing(readDrawingDoc(file), {
+      sources: readSources(args),
+      ...(args.flags.sheet !== undefined && { sheet: args.flags.sheet }),
+    })
+    if (!result.svg) {
+      printJson({
+        ok: false,
+        kind: 'drawing',
+        docHash: result.docHash,
+        sheet: result.sheet,
+        features: result.features,
+        views: result.views,
+        length_unit: result.doc.length_unit ?? 'mm',
+        file_unit: 'mm',
+        ...(result.error !== undefined && { error: result.error }),
+      })
+      return 1
+    }
+    mkdirSync(path.dirname(out), { recursive: true })
+    writeFileSync(out, result.svg, 'utf8')
+    printJson({
+      ok: result.ok,
+      kind: 'drawing',
+      docHash: result.docHash,
+      sheet: result.sheet,
+      features: result.features,
+      views: result.views,
+      length_unit: result.doc.length_unit ?? 'mm',
+      file_unit: 'mm',
+      file: out,
+      format: 'svg',
+      bytes: Buffer.byteLength(result.svg, 'utf8'),
+      ...(result.error !== undefined && { error: result.error }),
+    })
+    return result.ok ? 0 : 1
+  }
+  if (kind === 'assembly') throw new UsageError('the CLI exports part documents; use the MCP server for assemblies')
   const format = args.flags.format
   if (format !== 'step' && format !== 'stl') throw new UsageError('export needs --format step|stl')
   // Resolve the output before the kernel export runs: a path outside tmp/ or
@@ -336,7 +474,22 @@ async function exportCommand(args: Args): Promise<number> {
 async function replayCommand(args: Args): Promise<number> {
   const file = args.positional[0]
   if (!file) throw new UsageError('replay needs a repro file')
-  const repro = readYamlFile(file) as ReproPayload
+  const raw = readYamlFile(file) as { kind?: unknown; journal?: unknown }
+  if (raw?.kind === 'oversolved-drawing-repro') {
+    const repro = raw as DrawingReproPayload
+    if (!Array.isArray(repro.journal)) throw new Error(`${file}: not an oversolved drawing repro payload`)
+    if (!ensureNodeDrawingWasm()) throw new Error('the drawing document package is not available in this build')
+    const opened = openDrawing(JSON.stringify(repro.doc))
+    if (!opened.ok) throw new Error(opened.message)
+    try {
+      const outcome = replayDrawingJournal(repro, opened.handle)
+      printJson(outcome)
+      return outcome.ok ? 0 : 1
+    } finally {
+      opened.handle.dispose()
+    }
+  }
+  const repro = raw as ReproPayload
   if (repro?.kind !== 'oversolved-repro' || !Array.isArray(repro.journal)) {
     throw new Error(`${file}: not an oversolved repro payload`)
   }
@@ -360,7 +513,7 @@ async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2))
   switch (args.command) {
     case 'run': return runCommand(args)
-    case 'commands': return commandsCommand()
+    case 'commands': return commandsCommand(args)
     case 'measure': return measureCommand(args)
     case 'compare': return compareCommand(args)
     case 'export': return exportCommand(args)
