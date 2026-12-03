@@ -3,7 +3,7 @@
 // against the live entries; a drop moves an entry within its group's slots of
 // the one stored list and leaves every other entry where it was.
 import { describe, it, expect } from 'vitest'
-import { entryOrderKey, moveEntryInGroup, sortEntries } from '@/workspace/entryOrder'
+import { entryOrderKey, moveEntryInGroup, readEntryOrderIds, sortEntries } from '@/workspace/entryOrder'
 import type { EntryMeta } from '@/workspace/types'
 
 function entry(id: string, updatedAt?: number, name = id): EntryMeta {
@@ -33,6 +33,11 @@ describe('entry order', () => {
     const entries = [entry('a', 1), entry('b', 2)]
     sortEntries(entries, 'date', [])
     expect(ids(entries)).toEqual(['a', 'b'])
+  })
+
+  it('reads an unreadable order as no order instead of failing the listing', async () => {
+    // This environment has no IndexedDB, the harshest case of an unreadable row.
+    await expect(readEntryOrderIds('ws1')).resolves.toEqual([])
   })
 
   it('moves an entry within its group and leaves the other entries in place', () => {

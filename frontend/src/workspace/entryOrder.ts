@@ -22,8 +22,16 @@ export function entryOrderKey(workspace: string): string {
   return `${KEY_PREFIX}${workspace}`
 }
 
+// Never rejects: it is read beside the entry rows, and a view preference that
+// cannot be read must not fail the whole listing. Unreadable is no order, which
+// is what Custom shows for a workspace never reordered.
 export async function readEntryOrderIds(workspace: string): Promise<string[]> {
-  const record = await idbGetFrom<EntryOrderRecord>(STORE_WORKSPACE_ORDER, entryOrderKey(workspace))
+  let record: EntryOrderRecord | undefined
+  try {
+    record = await idbGetFrom<EntryOrderRecord>(STORE_WORKSPACE_ORDER, entryOrderKey(workspace))
+  } catch {
+    return []
+  }
   // A hand-edited record can carry anything; a malformed one is no order.
   if (!record || !Array.isArray(record.ids)) return []
   return record.ids.filter(id => typeof id === 'string')
