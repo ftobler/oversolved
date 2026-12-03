@@ -31,6 +31,7 @@ SOURCE_TREES = (
     "solver-core",
     "doc-core",
     "drawing-core",
+    "part-core",
     "doc-wasm",
     "oversolved",
     "tests",
