@@ -35,6 +35,10 @@ pub const MAX_ARRAY_CELLS: usize = 100_000;
 pub struct LoadRefusal {
     pub field: String,
     pub message: String,
+    /// The migration warnings the rungs printed before the refusal. A refused
+    /// document can still have been healed, and the old loader printed those
+    /// warnings before the validator spoke.
+    pub logs: Vec<String>,
 }
 
 impl LoadRefusal {
@@ -42,6 +46,7 @@ impl LoadRefusal {
         Self {
             field: field.into(),
             message: message.into(),
+            logs: Vec::new(),
         }
     }
 }
@@ -395,10 +400,7 @@ pub(crate) fn check_reference_operand(value: &Value, field: &str) -> R<()> {
         }
         return each_entry(list, &field, check_finite);
     }
-    check_id(
-        operand.get("entity").unwrap_or(&Value::Null),
-        &format!("{field}.entity"),
-    )?;
+    check_id_opt(operand.get("entity"), &format!("{field}.entity"))?;
     match operand.get("point") {
         Some(Value::Null) | None => Ok(()),
         Some(point) => match point.as_str() {
@@ -424,10 +426,7 @@ pub(crate) fn check_reference_operand_list(value: &Value, field: &str) -> R<()> 
                     other => {
                         return fail(
                             &format!("{entry_field}.role"),
-                            format!(
-                                "must be a role name or code, got {}",
-                                kind_of(other.unwrap_or(&Value::Null))
-                            ),
+                            format!("must be a role name or code, got {}", kind_of_opt(other)),
                         )
                     }
                 }

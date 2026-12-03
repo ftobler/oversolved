@@ -6,9 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::checks::{js_json, js_number, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT};
-use super::eval;
-
+use super::checks::{js_json, js_number, MAX_ARRAY_CELLS};
 const VERTEX_POINT_KEYS: [&str; 10] = [
     "start", "end", "center", "xy", "major1", "major2", "minor1", "minor2", "c1", "c2",
 ];
@@ -20,9 +18,11 @@ pub(crate) fn is_vertex_point_key(key: &str) -> bool {
     if VERTEX_POINT_KEYS.contains(&key) {
         return true;
     }
+    // The canonical spelling only: mathjs-free TypeScript tested `^fit(1|2|...)$`,
+    // so `fit01`, `fit001` and `fit+1` are not point keys.
     match key.strip_prefix("fit") {
         Some(index) => match index.parse::<u32>() {
-            Ok(number) => (1..=MAX_FIT_POINT_KEY).contains(&number),
+            Ok(number) => (1..=MAX_FIT_POINT_KEY).contains(&number) && number.to_string() == index,
             Err(_) => false,
         },
         None => false,
@@ -510,39 +510,21 @@ pub(crate) fn array_cells_problem(x: Option<f64>, y: Option<f64>) -> Option<Stri
     ))
 }
 
-/// The refusal the editor and the loader share for one array count. `other` is
-/// the second direction's count, for the cells cap.
-pub fn array_count_problem(field: &str, value: &Value, other: Option<&Value>) -> Option<String> {
-    let resolved = resolve_number(value)?;
-    if resolved.fract() != 0.0 || resolved < 1.0 {
-        return Some(format!(
-            "must be a whole number of at least 1; 1 keeps only the original, got {}",
-            js_number(resolved)
-        ));
-    }
-    if resolved > MAX_ARRAY_COUNT as f64 {
-        return Some(format!(
-            "must be at most {MAX_ARRAY_COUNT}, got {}",
-            js_number(resolved)
-        ));
-    }
-    if field == "count_2" {
-        return array_cells_problem(resolve_number_opt(other), Some(resolved));
-    }
-    None
-}
+#[cfg(test)]
+mod tests {
+    use super::is_vertex_point_key;
 
-fn resolve_number(value: &Value) -> Option<f64> {
-    match value {
-        Value::Number(_) => value.as_f64().filter(|number| number.is_finite()),
-        Value::String(text) => {
-            let number = eval::eval_expr(text);
-            number.is_finite().then_some(number)
+    #[test]
+    fn only_the_canonical_fit_point_spelling_is_a_point() {
+        for key in [
+            "fit1", "fit9", "fit62", "start", "end", "center", "xy", "major1",
+        ] {
+            assert!(is_vertex_point_key(key), "{key} is a point key");
         }
-        _ => None,
+        for key in [
+            "fit0", "fit01", "fit001", "fit+1", "fit63", "fit", "fit1x", "c1x",
+        ] {
+            assert!(!is_vertex_point_key(key), "{key} is not a point key");
+        }
     }
-}
-
-fn resolve_number_opt(value: Option<&Value>) -> Option<f64> {
-    value.and_then(resolve_number)
 }

@@ -9,11 +9,18 @@
 // the whole load contract is unit-testable without a viewport. It needs the
 // document package installed (the browser entry, a headless run or the vitest
 // setup installs it), and answers a named refusal when it is not.
+//
+// Key order: the gate serialises with serde_json, whose object map is sorted, so
+// a loaded document's keys are alphabetical. A save therefore writes YAML in
+// alphabetical order on its first pass (and two bad fields can be reported in a
+// different order); stableJson and both hashes sort anyway, so no hash, undo
+// or replay identity depends on it.
 
 import { parse as parseYaml } from 'yaml'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { evalExpr } from '@/kernel/evalExpr'
+import { warn } from '@/utils/yamlMutations/helpers'
 import { MAX_ARRAY_COUNT, MAX_ARRAY_CELLS } from '@/utils/core/arrayLimits'
 import { migratePartDocument, openPartDocument } from './partLoad'
 
@@ -84,12 +91,13 @@ export function docVersion(doc: DocRecord): number {
 export function migrate(doc: DocRecord, fromVersion: number): string[] {
   const migrated = migratePartDocument(JSON.stringify(doc), fromVersion)
   if (!migrated.ok) {
+    for (const log of migrated.report.logs ?? []) warn(log)
     throw new Error(`Could not migrate the document: ${migrated.report.message}`)
   }
   const next = JSON.parse(migrated.json) as DocRecord
   for (const key of Object.keys(doc)) delete doc[key]
   Object.assign(doc, next)
-  for (const log of migrated.logs) console.warn(log)
+  for (const log of migrated.logs) warn(log)
   return migrated.migrations
 }
 
@@ -138,19 +146,35 @@ interface WireCopy {
   // document crosses and re-attached after the gate accepts it, so a hostile or
   // merely odd deep value in an ignored key still loads untouched.
   deep: unknown[]
+  // The marker key is unique per load, so a document that happens to carry an
+  // object shaped like a marker cannot be mistaken for one.
+  marker: string
 }
 
 // The Rust gate reads JSON, so the value is copied before it crosses. The copy
 // exists for what JSON cannot carry: `JSON.stringify` recurses (a 100k-deep
-// ignored key would overflow) and a non-finite number becomes `null`. A list
-// past the loader's cap is refused before the copy walks it, which keeps a
-// hostile sparse array from hanging the page instead of being refused. The
-// marker depth stays under `serde_json`'s own recursion limit.
+// ignored key would overflow) and a non-finite number becomes `null`. Only the
+// lists the validator caps are capped here, at the same numbers, so a newer
+// document with a large unknown list still crosses; every other list gets a high
+// guard that catches a sparse billion-entry array without inventing a shape
+// limit an older build should not know. The marker depth stays under
+// `serde_json`'s own recursion limit.
 const MAX_WIRE_DEPTH = 64
-const MAX_WIRE_LIST = MAX_FEATURE_LIST
-// A key no authored document carries, so restoring a marker cannot mistake a
-// real object for one.
-const DEEP_MARKER = '\u0000oversolved-deep-marker-6f2a'
+const MAX_WIRE_LIST = 1_000_000
+const DEEP_MARKER_PREFIX = '\u0000oversolved-deep-marker-'
+
+// The per-load marker nonce: random where the host has a crypto source, a
+// time/counter fallback otherwise. Its only job is to make the marker
+// unguessable by an authored document.
+let wireNonceCounter = 0
+function wireNonce(): string {
+  const crypto = globalThis.crypto
+  if (crypto !== undefined && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  wireNonceCounter += 1
+  return `${Date.now().toString(36)}-${wireNonceCounter}-${Math.random().toString(36).slice(2)}`
+}
 
 class WireRefusal extends Error {
   readonly failure: WireFailure
@@ -167,21 +191,72 @@ function childField(base: string, key: string): string {
   return base === '' ? key : `${base}.${key}`
 }
 
-function toWire(value: unknown): WireCopy | WireFailure {
-  const deep: unknown[] = []
-  try {
-    const copy = copyWire(value, '', 0, deep)
-    return { ok: true, json: JSON.stringify(copy), deep }
-  } catch (error) {
-    if (error instanceof WireRefusal) return error.failure
-    throw error
+// The cap and the refusal sentence of the list under `key`, in the parent's
+// object, or null when the parent does not know that key. These are the
+// validator's own numbers and wording.
+interface ListLimit {
+  max: number
+  message: (length: number) => string
+}
+
+function entriesLimit(max: number): ListLimit {
+  return { max, message: length => `has ${length} entries, the limit is ${max}` }
+}
+
+function listLimitForKey(key: string): ListLimit | null {
+  switch (key) {
+    case 'features':
+      return entriesLimit(MAX_FEATURES)
+    case 'entities':
+    case 'constraints':
+    case 'refs':
+    case 'excluded':
+      return entriesLimit(MAX_FEATURE_LIST)
+    case 'skip':
+      return {
+        max: MAX_ARRAY_COUNT,
+        message: length => `must hold at most ${MAX_ARRAY_COUNT} entries, got ${length}`,
+      }
+    default:
+      return null
   }
 }
 
-function copyWire(value: unknown, field: string, depth: number, deep: unknown[]): unknown {
+function toWire(value: unknown): WireCopy | WireFailure {
+  const deep: unknown[] = []
+  const marker = `${DEEP_MARKER_PREFIX}${wireNonce()}`
+  try {
+    const copy = copyWire(value, '', 0, deep, marker, new Set(), null, false)
+    return { ok: true, json: JSON.stringify(copy), deep, marker }
+  } catch (error) {
+    if (error instanceof WireRefusal) return error.failure
+    // A cycle the ancestor check did not see, a throwing getter or a stack
+    // limit is still a named load failure, never an exception out of the loader.
+    return { ok: false, field: 'document', message: `could not be read: ${errorMessage(error, 'unknown error')}` }
+  }
+}
+
+function listRefusal(field: string, length: number, limit: ListLimit): WireRefusal {
+  return new WireRefusal({
+    ok: false,
+    field: field || 'document',
+    message: limit.message(length),
+  })
+}
+
+function copyWire(
+  value: unknown,
+  field: string,
+  depth: number,
+  deep: unknown[],
+  marker: string,
+  ancestors: Set<object>,
+  listLimit: ListLimit | null,
+  inInitial: boolean,
+): unknown {
   if (depth > MAX_WIRE_DEPTH) {
     deep.push(value)
-    return { [DEEP_MARKER]: deep.length - 1 }
+    return { [marker]: deep.length - 1 }
   }
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string' || value === null) {
     return value
@@ -190,38 +265,72 @@ function copyWire(value: unknown, field: string, depth: number, deep: unknown[])
     throw new WireRefusal({ ok: false, field: field || 'document', message: 'cannot be read as JSON' })
   }
   if (Array.isArray(value)) {
-    if (value.length > MAX_WIRE_LIST) {
+    if (listLimit !== null && value.length > listLimit.max) {
+      throw listRefusal(field, value.length, listLimit)
+    }
+    if (listLimit === null && value.length > MAX_WIRE_LIST) {
+      throw listRefusal(field, value.length, entriesLimit(MAX_WIRE_LIST))
+    }
+    if (ancestors.has(value)) {
       throw new WireRefusal({
         ok: false,
         field: field || 'document',
-        message: `has ${value.length} entries, the limit is ${MAX_WIRE_LIST}`,
+        message: 'is a cycle, which a document cannot carry',
       })
     }
-    return value.map((entry, index) => copyWire(entry, `${field}[${index}]`, depth + 1, deep))
+    ancestors.add(value)
+    const out = value.map((entry, index) =>
+      copyWire(entry, `${field}[${index}]`, depth + 1, deep, marker, ancestors, null, false))
+    ancestors.delete(value)
+    return out
   }
   if (typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (entry === undefined) continue
-      out[key] = copyWire(entry, childField(field, key), depth + 1, deep)
+    if (ancestors.has(value)) {
+      throw new WireRefusal({
+        ok: false,
+        field: field || 'document',
+        message: 'is a cycle, which a document cannot carry',
+      })
     }
+    ancestors.add(value)
+    const record = value as Record<string, unknown>
+    if (inInitial && Object.keys(record).length > MAX_FEATURE_LIST) {
+      throw listRefusal(field, Object.keys(record).length, entriesLimit(MAX_FEATURE_LIST))
+    }
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(record)) {
+      if (entry === undefined) continue
+      // An initial block's values are the per-entity param lists.
+      const childLimit = inInitial ? entriesLimit(MAX_INITIAL_PARAMS) : listLimitForKey(key)
+      out[key] = copyWire(
+        entry,
+        childField(field, key),
+        depth + 1,
+        deep,
+        marker,
+        ancestors,
+        childLimit,
+        key === 'initial',
+      )
+    }
+    ancestors.delete(value)
     return out
   }
   return null
 }
 
-function restoreDeep(value: unknown, deep: unknown[]): unknown {
+function restoreDeep(value: unknown, deep: unknown[], marker: string): unknown {
   if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index++) value[index] = restoreDeep(value[index], deep)
+    for (let index = 0; index < value.length; index++) value[index] = restoreDeep(value[index], deep, marker)
     return value
   }
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>
-    if (typeof record[DEEP_MARKER] === 'number' && Object.keys(record).length === 1) {
-      const index = record[DEEP_MARKER] as number
+    if (typeof record[marker] === 'number' && Object.keys(record).length === 1) {
+      const index = record[marker] as number
       if (Number.isInteger(index) && index >= 0 && index < deep.length) return deep[index]
     }
-    for (const key of Object.keys(record)) record[key] = restoreDeep(record[key], deep)
+    for (const key of Object.keys(record)) record[key] = restoreDeep(record[key], deep, marker)
   }
   return value
 }
@@ -252,6 +361,9 @@ function openDocument<T>(
   }
   const opened = openPartDocument(wire.json, kind)
   if (!opened.ok) {
+    // The rungs ran before the validator refused; the old loader printed their
+    // warnings on the way out (DEV only, through the same helper).
+    emitLogs(opened.report.logs)
     return {
       ok: false,
       error: {
@@ -263,14 +375,20 @@ function openDocument<T>(
     }
   }
   try {
-    const parsed = restoreDeep(JSON.parse(opened.engine.doc_json()), wire.deep)
+    const parsed = restoreDeep(JSON.parse(opened.engine.doc_json()), wire.deep, wire.marker)
     const doc = kind === 'part' ? asPartDoc(parsed) : asAssemblyDoc(parsed)
     const migrations = JSON.parse(opened.engine.migrations_json()) as string[]
-    for (const log of JSON.parse(opened.engine.logs_json()) as string[]) console.warn(log)
+    emitLogs(JSON.parse(opened.engine.logs_json()) as string[])
     return { ok: true, doc: doc as T, migrations }
   } finally {
     opened.engine.free()
   }
+}
+
+// The migration warnings go through the editor's DEV-gated warn, so a production
+// build stays quiet exactly as the TypeScript ladder did.
+function emitLogs(logs: string[] | undefined): void {
+  for (const log of logs ?? []) warn(log)
 }
 
 /** Validate and migrate a parsed part document. */

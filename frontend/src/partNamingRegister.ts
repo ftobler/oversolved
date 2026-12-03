@@ -64,7 +64,6 @@ const WIRE_FILES = [
   'oracle/corpus.ts',
   'testing/robustnessFuzz/chain.ts',
   'testing/robustnessFuzz/recipe.ts',
-  'utils/yamlMigrations.ts',
   'utils/yamlMutations/featureDefs.ts',
 ] as const
 

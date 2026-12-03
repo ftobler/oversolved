@@ -23,6 +23,8 @@ pub struct LoadReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The migration warnings the rungs printed before the refusal.
+    pub logs: Vec<String>,
 }
 
 fn report(
@@ -30,6 +32,7 @@ fn report(
     message: String,
     field: Option<String>,
     diagnostics: Vec<Diagnostic>,
+    logs: Vec<String>,
 ) -> String {
     let report = LoadReport {
         ok: false,
@@ -38,6 +41,7 @@ fn report(
         message: message.clone(),
         field,
         diagnostics,
+        logs,
     };
     serde_json::to_string(&report).expect("a load report always serialises")
 }
@@ -64,6 +68,7 @@ impl PartEngine {
                     format!("unknown document kind {other:?}"),
                     None,
                     Vec::new(),
+                    Vec::new(),
                 ))
             }
         };
@@ -72,6 +77,7 @@ impl PartEngine {
                 "parse",
                 format!("the document cannot be read: {error}"),
                 None,
+                Vec::new(),
                 Vec::new(),
             )
         })?;
@@ -82,6 +88,7 @@ impl PartEngine {
                 message.clone(),
                 Some(refusal.field),
                 vec![Diagnostic::new("refused", message)],
+                refusal.logs,
             )
         })?;
         Ok(Self {
@@ -121,6 +128,7 @@ impl PartEngine {
                 "parse",
                 format!("the document cannot be read: {error}"),
                 None,
+                Vec::new(),
                 Vec::new(),
             )
         })?;

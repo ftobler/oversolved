@@ -60,12 +60,17 @@ const STEPS: [(&str, u32, Step); 12] = [
     ),
 ];
 
+/// True when a document at `from_version` is behind a rung that targets `to`.
+fn is_behind(from_version: f64, to: u32) -> bool {
+    from_version < f64::from(to)
+}
+
 /// Run the ladder from `from_version`; returns the ids of the rungs that changed
 /// something, in run order.
 pub(crate) fn migrate(doc: &mut Value, from_version: f64, logs: &mut Vec<String>) -> Vec<String> {
     let mut applied = Vec::new();
     for (id, to, apply) in STEPS {
-        if from_version >= f64::from(to) {
+        if !is_behind(from_version, to) {
             continue;
         }
         if apply(doc, logs) > 0 {
@@ -80,6 +85,27 @@ pub(crate) fn migrate(doc: &mut Value, from_version: f64, logs: &mut Vec<String>
 #[cfg(test)]
 pub(crate) fn rung_ids() -> Vec<&'static str> {
     STEPS.iter().map(|(id, _, _)| *id).collect()
+}
+
+/// The version a rung brings a document up to, for the fixture's own `to`.
+#[cfg(test)]
+pub(crate) fn rung_version(id: &str) -> Option<u32> {
+    STEPS
+        .iter()
+        .find(|(step_id, _, _)| *step_id == id)
+        .map(|(_, to, _)| *to)
+}
+
+/// The rungs a document at `from_version` runs, in order. The golden test pins
+/// this against a literal table so a moved `to` cannot silently change which
+/// documents a rung heals.
+#[cfg(test)]
+pub(crate) fn rungs_behind(from_version: f64) -> Vec<&'static str> {
+    STEPS
+        .iter()
+        .filter(|(_, to, _)| is_behind(from_version, *to))
+        .map(|(id, _, _)| *id)
+        .collect()
 }
 
 /// Run one rung by id over a value. The golden test drives the same function the
@@ -135,6 +161,9 @@ fn is_migratable_part(doc: &Value) -> bool {
 /// A retired `source_feature` scalar folded into `source_features`, the list a
 /// pattern now carries. A stale scalar beside a real list is dropped.
 fn step_pattern_source_features(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
+    if !is_migratable_part(doc) {
+        return 0;
+    }
     let Some(features) = features_mut(doc) else {
         return 0;
     };
@@ -350,6 +379,9 @@ fn step_instance_pattern_targets(doc: &mut Value, _logs: &mut Vec<String>) -> us
 /// Every non-base flat field moved into its kind's sub-def, where the solver
 /// adapter reads it. Flat wins on conflict; the shadowed value is logged.
 fn step_canonical_feature_params(doc: &mut Value, logs: &mut Vec<String>) -> usize {
+    if !is_migratable_part(doc) {
+        return 0;
+    }
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return 0;
     };
@@ -407,6 +439,9 @@ fn step_canonical_feature_params(doc: &mut Value, logs: &mut Vec<String>) -> usi
 /// A feature-level ref in the legacy `$id` spelling rewritten to the canonical
 /// `@id`, when the bare id names a feature in this document.
 fn step_feature_refs_absolute(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
+    if !is_migratable_part(doc) {
+        return 0;
+    }
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return 0;
     };

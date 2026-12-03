@@ -1,0 +1,164 @@
+{
+  "cases": [
+    {
+      "expr": "2+2",
+      "value": 4
+    },
+    {
+      "expr": "10 / 4",
+      "value": 2.5
+    },
+    {
+      "expr": "2^3",
+      "value": 8
+    },
+    {
+      "expr": "(1 + 2) * 3",
+      "value": 9
+    },
+    {
+      "expr": "154",
+      "value": 154
+    },
+    {
+      "expr": "1.5e2",
+      "value": 150
+    },
+    {
+      "expr": ".5",
+      "value": 0.5
+    },
+    {
+      "expr": "5.",
+      "value": 5
+    },
+    {
+      "expr": "2 pi",
+      "value": 6.283185307179586
+    },
+    {
+      "expr": "2(3)",
+      "value": 6
+    },
+    {
+      "expr": "2(3+4)",
+      "value": 14
+    },
+    {
+      "expr": "(2+3)2",
+      "value": 10
+    },
+    {
+      "expr": "10/2(3)",
+      "value": 15
+    },
+    {
+      "expr": "10/2*3",
+      "value": 15
+    },
+    {
+      "expr": "2(3)^2",
+      "value": 18
+    },
+    {
+      "expr": "-10/2(3)",
+      "value": -15
+    },
+    {
+      "expr": "2 3",
+      "value": null
+    },
+    {
+      "expr": "-5%3",
+      "value": 1
+    },
+    {
+      "expr": "5%-3",
+      "value": -1
+    },
+    {
+      "expr": "mod(-5,3)",
+      "value": 1
+    },
+    {
+      "expr": "log(8)",
+      "value": 2.0794415416798357
+    },
+    {
+      "expr": "log(8,2)",
+      "value": 3
+    },
+    {
+      "expr": "log10(100)",
+      "value": 2
+    },
+    {
+      "expr": "log2(8)",
+      "value": 3
+    },
+    {
+      "expr": "0x10",
+      "value": 16
+    },
+    {
+      "expr": "0b101",
+      "value": 5
+    },
+    {
+      "expr": "0o17",
+      "value": 15
+    },
+    {
+      "expr": "5!",
+      "value": 120
+    },
+    {
+      "expr": "3!!",
+      "value": 720
+    },
+    {
+      "expr": "2^3!",
+      "value": 64
+    },
+    {
+      "expr": "(2+3)(1+2)",
+      "value": 15
+    },
+    {
+      "expr": "2e3",
+      "value": 2000
+    },
+    {
+      "expr": "1/2(3)",
+      "value": 1.5
+    },
+    {
+      "expr": "sqrt(16)",
+      "value": 4
+    },
+    {
+      "expr": "abs(-3)",
+      "value": 3
+    },
+    {
+      "expr": "width * 2",
+      "value": null
+    },
+    {
+      "expr": "1/0",
+      "value": null
+    },
+    {
+      "expr": "2 +",
+      "value": null
+    },
+    {
+      "expr": "",
+      "value": null
+    },
+    {
+      "expr": "sqrt 16",
+      "value": null
+    }
+  ]
+}

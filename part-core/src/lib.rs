@@ -29,9 +29,8 @@ pub use doc::{FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartStyleEntr
 pub use hash::{assembly_authored_hash, authored_hash};
 pub use kinds::LengthUnit;
 pub use load::{
-    array_count_problem, load, DocKind, LoadRefusal, Loaded, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS,
-    MAX_ARRAY_COUNT, MAX_EXPRESSION_LENGTH, MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS,
-    MAX_INITIAL_PARAMS,
+    load, DocKind, LoadRefusal, Loaded, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT,
+    MAX_EXPRESSION_LENGTH, MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
 };
 pub use shared::{NumberOrExpr, Ref, RefOrList, SkipEntry, TrueLiteral};
 

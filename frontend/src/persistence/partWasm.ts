@@ -13,8 +13,14 @@ export function ensurePartLoadWasm(): Promise<boolean> {
   if (partLoadWasmInstalled()) return Promise.resolve(true)
   if (pending) return pending
   pending = loadDocWasm().then(module => {
-    if (module) installPartLoadWasm(module)
-    return module !== null
+    if (module) {
+      installPartLoadWasm(module)
+      return true
+    }
+    // A missing package is a retryable failure: `loadDocWasm` already evicts its
+    // own entry, so dropping this promise lets a later call try again.
+    pending = null
+    return false
   }).catch(() => {
     pending = null
     return false

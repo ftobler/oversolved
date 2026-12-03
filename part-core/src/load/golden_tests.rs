@@ -15,6 +15,7 @@ use super::rungs;
 #[derive(Deserialize)]
 struct Fixture {
     rung: String,
+    to: u32,
     cases: Vec<Case>,
 }
 
@@ -34,16 +35,24 @@ fn fixture_path(rung: &str) -> PathBuf {
         .join(format!("{rung}.json"))
 }
 
+fn read_fixture(rung: &str) -> Fixture {
+    let path = fixture_path(rung);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("no fixture for rung {rung}: {error}"));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path:?}: {error}"))
+}
+
 #[test]
 fn every_rung_matches_its_golden_cases() {
     for rung in rungs::rung_ids() {
-        let path = fixture_path(rung);
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("no fixture for rung {rung}: {error}"));
-        let fixture: Fixture =
-            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path:?}: {error}"));
-        assert_eq!(fixture.rung, rung, "{path:?} names another rung");
-        assert!(!fixture.cases.is_empty(), "{path:?} holds no case");
+        let fixture = read_fixture(rung);
+        assert_eq!(fixture.rung, rung, "{rung}: fixture names another rung");
+        assert_eq!(
+            Some(fixture.to),
+            rungs::rung_version(rung),
+            "{rung}: fixture targets another version"
+        );
+        assert!(!fixture.cases.is_empty(), "{rung}: fixture holds no case");
         for case in fixture.cases {
             let mut doc = case.input.clone();
             let mut logs = Vec::new();
@@ -61,6 +70,110 @@ fn every_rung_matches_its_golden_cases() {
 }
 
 #[test]
+fn every_version_runs_exactly_the_rungs_behind_it() {
+    // The literal table is the contract: a moved `to` or a reordered rung fails
+    // here even when no golden case fires on it.
+    let empty: &[&str] = &[];
+    let expected: &[(u32, &[&str])] = &[
+        (10, empty),
+        (9, &["instance-pattern-targets"]),
+        (8, &["pattern-split", "instance-pattern-targets"]),
+        (
+            7,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+            ],
+        ),
+        (
+            6,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+            ],
+        ),
+        (
+            5,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+                "projection-constraint",
+            ],
+        ),
+        (
+            4,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+                "projection-constraint",
+                "mate-limit-degrees",
+            ],
+        ),
+        (
+            3,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+                "projection-constraint",
+                "mate-limit-degrees",
+                "mate-offset-plus-convention",
+            ],
+        ),
+        (
+            2,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+                "projection-constraint",
+                "mate-limit-degrees",
+                "mate-offset-plus-convention",
+                "canonical-feature-params",
+                "feature-refs-absolute",
+            ],
+        ),
+        (
+            1,
+            &[
+                "pattern-source-features",
+                "pattern-split",
+                "instance-pattern-targets",
+                "line-distance-operand-order",
+                "projection-constraint",
+                "mate-limit-degrees",
+                "mate-offset-plus-convention",
+                "canonical-feature-params",
+                "feature-refs-absolute",
+                "drop-dead-axis-constraints",
+                "plural-body-picks",
+                "drop-redundant-inline-step-payload",
+            ],
+        ),
+    ];
+    for (version, rungs_expected) in expected {
+        assert_eq!(
+            rungs::rungs_behind(f64::from(*version)),
+            *rungs_expected,
+            "version {version} runs the wrong rungs"
+        );
+    }
+    // Version 0 is the unstamped document; it is behind every rung.
+    assert_eq!(rungs::rungs_behind(0.0), rungs::rung_ids());
+    // A future stamp runs nothing.
+    assert!(rungs::rungs_behind(11.0).is_empty());
+}
+
+#[test]
 fn a_rung_run_twice_matches_its_own_output() {
     // The ladder must be stable on its own output for the idempotent rungs; the
     // non-idempotent offset flip stamps the document, which the whole-gate test
@@ -70,8 +183,7 @@ fn a_rung_run_twice_matches_its_own_output() {
         if rung == "mate-offset-plus-convention" {
             continue;
         }
-        let text = std::fs::read_to_string(fixture_path(rung)).expect("fixture");
-        let fixture: Fixture = serde_json::from_str(&text).expect("fixture parses");
+        let fixture = read_fixture(rung);
         for case in fixture.cases {
             let mut doc = case.output.clone();
             let mut logs = Vec::new();

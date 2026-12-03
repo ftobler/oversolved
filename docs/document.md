@@ -96,10 +96,10 @@ features:
 
 Top-level fields: `version` (int, the migration-ladder stamp; the ladder target
 is `CURRENT_DOC_VERSION = 10` in `persistence/docSchema.ts`, and a missing or
-older stamp runs the steps that bring it up), `kind` (string, `"part"`),
-`rollback` (int, an index into `features`; absent means the end of the stack,
-and a rolled-back document reopens where the user left it), `length_unit`
-(`"mm"` or `"inch"`; absent means `mm`), `features` (list),
+older stamp runs the rungs in `part-core::load` that bring it up), `kind`
+(string, `"part"`), `rollback` (int, an index into `features`; absent means the
+end of the stack, and a rolled-back document reopens where the user left it),
+`length_unit` (`"mm"` or `"inch"`; absent means `mm`), `features` (list),
 `part_style` (map from body id to display style, reconciled by the solve),
 `oversolved` (int, a stamp the loader checks is an integer and nothing else
 reads).
@@ -110,11 +110,12 @@ flat and every other param under the field named after its kind
 `entities`, `constraints`, `initial` and `auto_hidden` sit flat on the feature,
 and `import_step`, whose `file_id` and `scale` do. `origin` carries no params.
 A reference from one feature to another feature is absolute, `@<featureId>`; `$`
-is host-local to a sketch's own entities. `persistence/docSchema.ts` folds the
-legacy flat params and the `$id` feature refs onto these canonical forms on
-load; `persistence/partDocSchema.ts` is the hand-written JSON Schema contract
-(kept in step with `types/cad.ts` by the compile-time kind tether and the corpus
-test), served as the MCP resource `oversolved://schema/part-document`.
+is host-local to a sketch's own entities. The document gate (`PartEngine.open`
+in `doc-wasm`, `part-core::load` in Rust) folds the legacy flat params and the
+`$id` feature refs onto these canonical forms on load; the JSON Schema contract
+is generated from the Rust types (`persistence/generated/partDocSchema.json`,
+inlined by `persistence/partDocSchema.ts`), served as the MCP resource
+`oversolved://schema/part-document`.
 
 ## Feature Kinds
 

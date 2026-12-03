@@ -21,7 +21,6 @@ pub use checks::{
     LoadRefusal, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT, MAX_EXPRESSION_LENGTH,
     MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
 };
-pub use tables::array_count_problem;
 
 /// The kind of document a text is opened as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,9 +69,14 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
     if kind == DocKind::Part {
         rungs::normalize_part_value(&mut value);
     }
-    match kind {
-        DocKind::Part => validate::validate_part(&value)?,
-        DocKind::Assembly => validate::validate_assembly(&value)?,
+    let validated = match kind {
+        DocKind::Part => validate::validate_part(&value),
+        DocKind::Assembly => validate::validate_assembly(&value),
+    };
+    if let Err(mut refusal) = validated {
+        // The rungs ran before validation; keep their warnings on the refusal.
+        refusal.logs = logs;
+        return Err(refusal);
     }
     Ok(Loaded {
         doc: value,
@@ -120,5 +124,83 @@ mod tests {
         assert_eq!(doc_version(&json!({ "version": 1.5 })), 0.0);
         assert_eq!(doc_version(&json!({ "version": "9" })), 0.0);
         assert_eq!(doc_version(&json!({ "version": 9 })), 9.0);
+    }
+
+    #[test]
+    fn a_missing_operand_entity_reads_as_undefined() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "c1", "kind": "coincident", "a": { "point": "start" }, "b": "@x" }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("the operand has no entity");
+        assert_eq!(error.field, "features[0].constraints[0].a.entity");
+        assert_eq!(
+            error.message,
+            "must be a non-empty id string, got a undefined"
+        );
+    }
+
+    #[test]
+    fn a_refs_record_without_role_reads_as_undefined() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "c1", "kind": "ngon", "refs": [{ "ref": "$l1" }] }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("the refs record has no role");
+        assert_eq!(error.field, "features[0].constraints[0].refs[0].role");
+        assert_eq!(
+            error.message,
+            "must be a role name or code, got a undefined"
+        );
+    }
+
+    #[test]
+    fn a_non_migratable_document_skips_the_guarded_rungs() {
+        // A bad `transform` row makes the whole document un-migratable, exactly
+        // as the old `migratablePartDoc` gate did; the pattern, flat-param and
+        // feature-ref folds must not run on the sound rows beside it.
+        let bad = json!({
+            "features": [
+                { "id": "a1", "kind": "pattern", "pattern": { "source_feature": "@ex1" } },
+                { "id": "ex1", "kind": "extrude", "distance": 5, "extrude": { "sketch": "$sk1" } },
+                { "id": "sk1", "kind": "sketch" },
+                { "id": "t1", "kind": "transform", "transform": "not-a-record" }
+            ]
+        });
+        let (_, migrations, _) = migrate_only(bad, 0.0);
+        assert_eq!(migrations, Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_guarded_rungs_run_once_the_document_is_migratable() {
+        let sound = json!({
+            "features": [
+                { "id": "a1", "kind": "pattern", "pattern": { "source_feature": "@ex1" } },
+                { "id": "ex1", "kind": "extrude", "distance": 5, "extrude": { "sketch": "$sk1" } },
+                { "id": "sk1", "kind": "sketch" }
+            ]
+        });
+        let (_, migrations, _) = migrate_only(sound, 0.0);
+        for rung in [
+            "pattern-source-features",
+            "canonical-feature-params",
+            "feature-refs-absolute",
+        ] {
+            assert!(migrations.iter().any(|id| id == rung), "{rung} did not run");
+        }
     }
 }

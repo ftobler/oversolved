@@ -17,6 +17,8 @@ export interface PartLoadReport {
   message: string
   field?: string
   diagnostics: Array<{ code: string; message: string }>
+  /// Migration warnings the rungs printed before the refusal.
+  logs?: string[]
 }
 
 export type PartLoadOpen =
@@ -96,6 +98,7 @@ function readReport(error: unknown): PartLoadReport {
         message: report.message,
         ...(typeof report.field === 'string' && { field: report.field }),
         diagnostics: Array.isArray(report.diagnostics) ? report.diagnostics : [],
+        ...(Array.isArray(report.logs) && { logs: report.logs }),
       }
     }
   } catch {
