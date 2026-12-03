@@ -8,6 +8,7 @@
 // it). Nothing in production sets it.
 
 import { parentPort } from 'node:worker_threads'
+import './installDocWasm'
 import { onFeatureStart } from '@/kernel/featureProgress'
 import { bootHeadlessKernel, serveKernel, type KernelPort } from '@/drive/kernelWorker'
 
