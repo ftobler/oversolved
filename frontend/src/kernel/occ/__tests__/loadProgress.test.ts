@@ -7,6 +7,7 @@ import {
   applyOccLoadProgress,
   beginOccLoad,
   getOccLoadProgress,
+  occLoadFraction,
   occLoadPercent,
   reportOccCompiling,
   reportOccDownload,
@@ -15,6 +16,7 @@ import {
   resetOccLoadProgress,
   subscribeOccLoadProgress,
 } from '../loadProgress'
+import type { OccLoadPhase } from '../loadProgress'
 
 beforeEach(resetOccLoadProgress)
 
@@ -82,6 +84,36 @@ describe('occ load progress', () => {
 
     it('caps at 100 when decoded bytes outrun a compressed Content-Length', () => {
       expect(occLoadPercent({ phase: 'downloading', loadedBytes: 200, totalBytes: 100 })).toBe(100)
+    })
+  })
+
+  // The splash's wave height: the whole load as one fraction.
+  describe('fraction', () => {
+    const at = (phase: OccLoadPhase, loadedBytes = 0, totalBytes = 0) =>
+      occLoadFraction({ phase, loadedBytes, totalBytes })
+
+    it('fills monotonically through the phases and completes only at ready', () => {
+      const steps = [
+        at('idle'),
+        at('downloading', 0, 100),
+        at('downloading', 50, 100),
+        at('downloading', 100, 100),
+        at('compiling', 100, 100),
+        at('ready', 100, 100),
+      ]
+      expect(steps[0]).toBe(0)
+      for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThanOrEqual(steps[i - 1])
+      expect(steps[3]).toBeLessThan(1)
+      expect(steps[4]).toBeLessThan(1)
+      expect(steps[5]).toBe(1)
+    })
+
+    it('does not invent a measure without a Content-Length', () => {
+      expect(at('downloading', 5000, 0)).toBe(0)
+    })
+
+    it('keeps the fill a failed load reached', () => {
+      expect(at('failed', 50, 100)).toBe(at('downloading', 50, 100))
     })
   })
 })

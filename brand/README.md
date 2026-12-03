@@ -15,6 +15,16 @@ system rather than copy wholesale.
 - `support.js`, `vendor/react*.js`: the runtime that renders the
   component in a browser; not part of the design.
 
+## In the app
+
+`frontend/src/components/brand/` implements the mark: the "OS" glyphs are
+outlined to a path (`osGlyphs.ts`), so the app ships no Montserrat. The
+letters are a mask with the slash cut out, so the slash always shows the
+surface behind the mark. The header logo is the mark alone, "Colour on
+black", with the "two shutters" reveal on hover. The splash is
+"Loading: triangle wave" as a gauge: the wave's height is the load progress
+and only its teeth's sideways flow runs freely.
+
 ## Viewing
 
 Serve the folder (e.g. `python3 -m http.server`) and open `Brand.dc.html`;

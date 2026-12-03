@@ -410,8 +410,9 @@ describe('phone-width chrome', () => {
     expect(pinned(css, 'display', chain('app-header', 'app-header-left', 'logo'), NARROW)).toBe('none')
     expect(pinned(css, 'min-width', chain('app-header', 'app-header-left'), NARROW)).toBe('0')
     expect(pinned(css, 'min-width', chain('app-header', 'app-header-right'), NARROW)).toBe('0')
-    // Above the breakpoint nothing hides the wordmark and the floors stand.
-    expect(effective(css, 'display', chain('app-header', 'app-header-left', 'logo'), TOP_LEVEL)).toBeNull()
+    // Above the breakpoint nothing hides the wordmark and the floors stand. The
+    // logo lays its mark and name out as a flex row, which is not hiding it.
+    expect(effective(css, 'display', chain('app-header', 'app-header-left', 'logo'), TOP_LEVEL)).not.toBe('none')
     expect(pinned(css, 'min-width', chain('app-header', 'app-header-left'), TOP_LEVEL)).toBe('200px')
     expect(pinned(css, 'min-width', chain('app-header', 'app-header-right'), TOP_LEVEL)).toBe('100px')
   })

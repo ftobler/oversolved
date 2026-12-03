@@ -1,12 +1,11 @@
 import { useSyncExternalStore } from 'react'
-import { Spinner } from '@/components/shared/Spinner'
 import {
   getOccLoadProgress,
-  occLoadPercent,
+  occLoadFraction,
   subscribeOccLoadProgress,
 } from '@/kernel/occ/loadProgress'
 import { useKernelReady } from '@/hooks/useKernelReady'
-import { SPLASH_TITLE_TEXT, useFontReady } from '@/hooks/useFontReady'
+import { BrandLoadingMark } from '@/components/brand/BrandMark'
 import './SplashScreen.css'
 
 // Flip to true to keep the splash mounted regardless of kernel readiness, so
@@ -18,43 +17,29 @@ interface SplashScreenProps {
   debugHold?: boolean
 }
 
+// The splash is the loading mark and one line naming the stage. The mark is
+// the gauge: its wave height is the load's progress. It is drawn, not
+// typeset, so nothing on it waits for a font.
 export default function SplashScreen({ debugHold = SPLASH_DEBUG_HOLD }: SplashScreenProps) {
   const ready = useKernelReady()
   const held = debugHold || SPLASH_DEBUG_HOLD
   const occLoad = useSyncExternalStore(subscribeOccLoadProgress, getOccLoadProgress)
-  // Only the wordmark waits for its face; the spinner and status are visible
-  // from the first paint, so the load never looks stalled.
-  const fontReady = useFontReady()
 
   if (ready && !held) return null
 
-  const percent = occLoadPercent(occLoad)
+  // The label names the stage, never a percentage: the wave already shows how
+  // far the load is.
   const kernelStatus =
-    occLoad.phase === 'idle'
-      ? 'Loading solvers...'
-      : occLoad.phase === 'downloading'
-        ? percent === null
-          ? 'Loading geometry kernel'
-          : `Loading geometry kernel ${percent}%`
-        : occLoad.phase === 'compiling'
-          ? 'Compiling geometry kernel'
-          : 'Loading solvers...'
+    occLoad.phase === 'downloading'
+      ? 'Loading geometry kernel'
+      : occLoad.phase === 'compiling'
+        ? 'Compiling geometry kernel'
+        : 'Loading solvers...'
 
   return (
     <div className="splash-screen" data-testid="splash-screen" role="status">
       <div className="splash-screen-content">
-        <h1
-          className={
-            fontReady ? 'splash-screen-title' : 'splash-screen-title splash-screen-title-pending'
-          }
-        >
-          {SPLASH_TITLE_TEXT}
-        </h1>
-        <div className="md3-spinner-container">
-          <div className="md3-spinner-rotator">
-            <Spinner className="md3-spinner-svg" circleClassName="md3-spinner-path" />
-          </div>
-        </div>
+        <BrandLoadingMark className="splash-screen-loader" progress={occLoadFraction(occLoad)} />
         <p className="splash-screen-status">{kernelStatus}</p>
       </div>
     </div>

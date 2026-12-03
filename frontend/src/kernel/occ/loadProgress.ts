@@ -82,3 +82,31 @@ export function occLoadPercent(progress: OccLoadProgress): number | null {
   if (progress.totalBytes <= 0) return null
   return Math.min(100, Math.floor((progress.loadedBytes / progress.totalBytes) * 100))
 }
+
+// The share of the whole load the download stands for. Compiling reports no
+// progress of its own, so it holds one fixed step past the download, and only
+// `ready` completes the fill.
+const DOWNLOAD_SHARE = 0.85
+const COMPILING_AT = 0.92
+
+/**
+ * The whole load as a fraction in [0, 1], for a gauge that fills: the download
+ * by bytes, then a step for compiling, then 1 at ready. Without a usable
+ * Content-Length the download has no measure, so it stays at 0 rather than
+ * invent one. A failed load keeps the fill it reached.
+ */
+export function occLoadFraction(progress: OccLoadProgress): number {
+  switch (progress.phase) {
+    case 'idle':
+      return 0
+    case 'downloading':
+    case 'failed': {
+      const percent = occLoadPercent(progress)
+      return percent === null ? 0 : (percent / 100) * DOWNLOAD_SHARE
+    }
+    case 'compiling':
+      return COMPILING_AT
+    case 'ready':
+      return 1
+  }
+}

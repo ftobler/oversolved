@@ -204,31 +204,22 @@ button.breadcrumb-name:disabled {
   border-color: #4fc3f7;
 }
 
+/* The logo is the OS mark alone; the product name is its aria-label. Its
+   hover is the mark's own shutter reveal (BrandMark.css), so nothing here
+   dims or recolours it. */
 .logo {
-  font-size: 18px;
-  font-family: var(--sans);
-  font-weight: var(--brand-weight);
-  letter-spacing: var(--brand-tracking);
-  background: var(--brand-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
-  text-decoration: none;
   padding: 8px 0px;
   border-radius: 4px;
-  transition: all 0.2s;
-  border: none;
-  background-color: transparent;
 }
 
-.logo:hover {
-  opacity: 0.8;
-  background: var(--brand-gradient-hover);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  transition: 0.2s;
+/* The logo stands alone now, so it is sized as the header's emblem rather than
+   matched to the breadcrumb's capitals; 22px leaves the header row height
+   unchanged. */
+.logo-mark {
+  height: 22px;
 }
 
 .doc-name {

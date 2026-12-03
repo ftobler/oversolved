@@ -1,0 +1,57 @@
+/* The mark is inline artwork: its box follows the glyphs' aspect, the caller
+   sets the height. */
+.brand-mark {
+  display: block;
+  flex: none;
+  aspect-ratio: 159 / 85;
+  height: 1em;
+  width: auto;
+}
+
+/* The rise is the load progress, set inline by BrandLoadingMark; the
+   transition only eases it between reports, which arrive in steps. */
+.brand-wave-rise {
+  transition: transform 0.4s ease-out;
+}
+
+/* The study's flow: one tooth period (40 user units) per cycle, so its jump
+   back is invisible. */
+.brand-wave-flow {
+  animation: brand-wave-flow 1.6s linear infinite;
+}
+
+@keyframes brand-wave-flow {
+  to {
+    transform: translateX(-40px);
+  }
+}
+
+/* The two shutters. 350 is the study's travel, which clears the glyphs from
+   any point of the slash; the stagger keeps its order, pink first and green
+   after, at a hover's pace instead of its 3 s loop. Leaving the host plays it
+   back in reverse. */
+.brand-shutter {
+  transition: transform 0.45s ease-in-out;
+}
+
+.brand-shutter-green {
+  transition-delay: 0.12s;
+}
+
+.brand-mark-host:hover .brand-shutter,
+.brand-mark-host:focus-visible .brand-shutter {
+  transform: translateX(350px);
+}
+
+/* Without motion the wave still shows the progress, stepping instead of
+   easing, and its teeth stand still. The shutters switch colours at once. */
+@media (prefers-reduced-motion: reduce) {
+  .brand-wave-flow {
+    animation: none;
+  }
+
+  .brand-wave-rise,
+  .brand-shutter {
+    transition: none;
+  }
+}

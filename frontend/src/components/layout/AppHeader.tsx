@@ -9,6 +9,7 @@ import { isEditableTarget } from '@/hooks/commandRegistry'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import BugReportPanel from '@/components/bugReport/BugReportPanel'
+import { BrandMark } from '@/components/brand/BrandMark'
 import '@/components/layout/AppHeader.css'
 
 // The copyright note rides on the logo's tooltip rather than a footer bar: it
@@ -157,8 +158,14 @@ export default function AppHeader({
         >
           <span className="material-icons-outlined">menu</span>
         </Link>
-        <Link to="/" className="logo" title={COPYRIGHT} onClick={guardLink('/')}>
-          Oversolved
+        <Link
+          to="/"
+          className="logo brand-mark-host"
+          title={COPYRIGHT}
+          aria-label="Oversolved"
+          onClick={guardLink('/')}
+        >
+          <BrandMark className="logo-mark" hover />
         </Link>
         {breadcrumb}
         {title && <h2 className="doc-name">{title}</h2>}

@@ -42,4 +42,17 @@ describe('AppHeader burger on the workspace overview', () => {
     wrap('/workspaces')
     expect(screen.getByTitle('Copyright 2026 - Oversolved')).toBeTruthy()
   })
+
+  it('shows the hoverable OS mark alone and keeps the name as its label', () => {
+    wrap('/workspaces/ws/entries/abc')
+    const logo = screen.getByTitle('Copyright 2026 - Oversolved')
+    expect(logo).toHaveClass('brand-mark-host')
+    expect(logo.children).toHaveLength(1)
+    expect(logo.firstElementChild).toHaveAttribute('data-testid', 'brand-mark')
+    expect(logo.querySelector('.brand-shutter')).not.toBeNull()
+    // The mark is aria-hidden, so the visible logo has no text; the label
+    // carries the product name.
+    expect(logo).toHaveTextContent(/^$/)
+    expect(logo).toHaveAccessibleName('Oversolved')
+  })
 })
