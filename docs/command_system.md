@@ -368,6 +368,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `set_tool_spline` | Bezier tool | - | no | sketch/part |
 | `set_tool_split` | Split tool | `shift+s` | no | sketch/part |
 | `set_tool_trim` | Trim tool | `x` | no | sketch/part |
+| `start_dimension` | Dimension | `d` | no | drawing |
 | `start_note` | Note | `n` | no | drawing |
 | `start_projected_view` | Projected view | `p` | no | drawing |
 | `toggle_construction` | Toggle construction | `q` | yes | sketch/part |

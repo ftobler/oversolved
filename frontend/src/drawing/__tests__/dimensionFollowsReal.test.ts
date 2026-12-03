@@ -132,8 +132,7 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
       type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
       a: left, b: right, text_at: [20, -20],
     })
-    const rows = (): Array<{ id: string; status: string; value?: number }> =>
-      session.handle.dimensions()
+    const rows = () => session.handle.dimensions()
     const values = () => Object.fromEntries(rows().map(row => [row.id, row.value]))
     expect(values()).toEqual({ d1: 6, d2: 40 })
     expect(rows().every(row => row.status === 'ok')).toBe(true)
