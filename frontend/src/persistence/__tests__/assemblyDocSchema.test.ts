@@ -111,6 +111,21 @@ describe('assembly document schema', () => {
     expect((mateKind.kind.enum as string[])).toEqual([...MATE_KINDS])
   })
 
+  it('carries the mate number and offset contract', () => {
+    const mate = ((featureBranch('mate').properties as Record<string, JsonSchema>)
+      .mate as JsonSchema).properties as Record<string, JsonSchema>
+    const text = (field: string): string =>
+      ((mate[field] as { description?: string }).description ?? '').replace(/\s+/g, ' ')
+    for (const field of ['angle', 'radius', 'limit_min', 'limit_max']) {
+      expect(text(field), field).toContain('Mate expressions are refused')
+    }
+    expect(text('limit_min')).toContain('One-sided joint bound')
+    expect(text('limit_max')).toContain('Both bounds are inclusive')
+    const offset = text('offset')
+    expect(offset).toContain("B's anchor sits at A's anchor plus the offset")
+    expect(offset).toContain('surface clearance')
+  })
+
   it('is served at its own URI and serialises to JSON', () => {
     expect(ASSEMBLY_DOC_SCHEMA_URI).toBe('oversolved://schema/assembly-document')
     expect(JSON.parse(ASSEMBLY_DOC_SCHEMA_JSON)).toMatchObject({

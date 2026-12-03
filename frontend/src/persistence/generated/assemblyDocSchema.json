@@ -142,7 +142,8 @@
       "additionalProperties": false,
       "properties": {
         "angle": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees. Mate expressions are refused by the solve today; send numbers."
         },
         "flip": {
           "type": "boolean"
@@ -155,16 +156,19 @@
           "type": "string"
         },
         "limit_max": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The other end of the joint range; absent means open. Both bounds are\ninclusive and contribute no constraint while the joint is inside them.\nMate expressions are refused by the solve today; send numbers."
         },
         "limit_min": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "One-sided joint bound: degrees on a rotating hinge (about the same zero\nas `angle`, inside (-180, 180]), millimetres of axial separation on a\nsliding joint. Absent means an open end. Mate expressions are refused by\nthe solve today; send numbers."
         },
         "offset": {
           "$ref": "#/$defs/MateOffset"
         },
         "radius": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Millimetres. Mate expressions are refused by the solve today; send\nnumbers."
         },
         "ratio": {
           "type": "number"
@@ -209,11 +213,11 @@
           "$ref": "#/$defs/MateOffsetVec"
         }
       ],
-      "description": "A mate offset in either authoring form: a bare number or a vector."
+      "description": "A mate offset in either authoring form. A bare number is a signed distance\nalong body A's anchor axis, which is the vector `offset * axis_a` in that\nsame local frame; a vector is in body A's local frame, and a missing\ncomponent is 0. B's anchor sits at A's anchor plus the offset (fixed);\nparallel_plane_distance reads it as the plane separation along A's normal\nand tangential as a surface clearance. Mate expressions are refused by the\nsolve today; send numbers."
     },
     "MateOffsetVec": {
       "additionalProperties": false,
-      "description": "A mate offset authored as a vector in body A's local frame.",
+      "description": "A mate offset authored as a vector in body A's local frame. Components are\nindividually optional; a missing component is 0. Mate expressions are\nrefused by the solve today; send numbers.",
       "properties": {
         "x": {
           "$ref": "#/$defs/NumberOrExpr"

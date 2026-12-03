@@ -49,7 +49,9 @@ pub struct MateRef {
     pub anchor_descriptor: Option<MateAnchorDescriptor>,
 }
 
-/// A mate offset authored as a vector in body A's local frame.
+/// A mate offset authored as a vector in body A's local frame. Components are
+/// individually optional; a missing component is 0. Mate expressions are
+/// refused by the solve today; send numbers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -65,7 +67,13 @@ pub struct MateOffsetVec {
     pub z: Option<NumberOrExpr>,
 }
 
-/// A mate offset in either authoring form: a bare number or a vector.
+/// A mate offset in either authoring form. A bare number is a signed distance
+/// along body A's anchor axis, which is the vector `offset * axis_a` in that
+/// same local frame; a vector is in body A's local frame, and a missing
+/// component is 0. B's anchor sits at A's anchor plus the offset (fixed);
+/// parallel_plane_distance reads it as the plane separation along A's normal
+/// and tangential as a surface clearance. Mate expressions are refused by the
+/// solve today; send numbers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
@@ -95,17 +103,25 @@ pub struct MateFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub offset: Option<MateOffset>,
+    /// Degrees. Mate expressions are refused by the solve today; send numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub angle: Option<NumberOrExpr>,
+    /// Millimetres. Mate expressions are refused by the solve today; send
+    /// numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub radius: Option<NumberOrExpr>,
-    /// One-sided joint ranges, in degrees on a rotating hinge and millimetres
-    /// on a sliding joint.
+    /// One-sided joint bound: degrees on a rotating hinge (about the same zero
+    /// as `angle`, inside (-180, 180]), millimetres of axial separation on a
+    /// sliding joint. Absent means an open end. Mate expressions are refused by
+    /// the solve today; send numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub limit_min: Option<NumberOrExpr>,
+    /// The other end of the joint range; absent means open. Both bounds are
+    /// inclusive and contribute no constraint while the joint is inside them.
+    /// Mate expressions are refused by the solve today; send numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub limit_max: Option<NumberOrExpr>,

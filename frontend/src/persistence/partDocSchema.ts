@@ -35,7 +35,18 @@ function inlineRefs(node: unknown, defs: JsonSchema): unknown {
       if (key !== '$ref') siblings[key] = inlineRefs(value, defs)
     }
     if (Object.keys(siblings).length === 0) return resolved
-    return { ...(isRecord(resolved) ? resolved : {}), ...siblings }
+    const merged: JsonSchema = { ...(isRecord(resolved) ? resolved : {}), ...siblings }
+    // A field keeps its own sentence beside the rule the referenced type
+    // carries: the expression grammar AND the field's blind-sweep note, the
+    // mate's "expressions are refused" note, and so on.
+    const typeDescription = isRecord(resolved) && typeof resolved.description === 'string'
+      ? resolved.description
+      : null
+    if (typeDescription !== null && typeof siblings.description === 'string'
+      && siblings.description !== typeDescription) {
+      merged.description = `${typeDescription} ${siblings.description}`
+    }
+    return merged
   }
   const out: JsonSchema = {}
   for (const [key, value] of Object.entries(node)) {

@@ -39,7 +39,8 @@
       "additionalProperties": false,
       "properties": {
         "clearance": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Signed millimetres, subtract only: the tool grows or shrinks before the\ncut."
         },
         "keep_tools": {
           "type": "boolean"
@@ -112,7 +113,8 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "distance2": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Two-distance only: the leg on the face opposite the reference face."
         },
         "edges": {
           "items": {
@@ -150,7 +152,8 @@
       "additionalProperties": false,
       "properties": {
         "angle": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees: the sweep with equal spacing, the increment without it."
         },
         "axis": {
           "$ref": "#/$defs/Ref"
@@ -266,7 +269,8 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "normal_ref": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "Read in `normal_to` only: a plane, planar face or straight edge."
         },
         "operation": {
           "$ref": "#/$defs/PatternOperation"
@@ -275,7 +279,8 @@
           "$ref": "#/$defs/CurveOrientation"
         },
         "path": {
-          "$ref": "#/$defs/RefOrList"
+          "$ref": "#/$defs/RefOrList",
+          "description": "The path grammar: a chain of sketch curves, or a bare helix."
         },
         "reverse": {
           "type": "boolean"
@@ -508,13 +513,15 @@
       "properties": {
         "depth": {
           "$ref": "#/$defs/NumberOrExpr",
-          "deprecated": true
+          "deprecated": true,
+          "description": "A pre-rename document's spelling of `distance`; the loader settles it."
         },
         "direction": {
           "$ref": "#/$defs/ExtrudeDirection"
         },
         "distance": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Required for a blind sweep and the up-to fallback; a through-all cut\nstores no distance."
         },
         "merge_target": {
           "$ref": "#/$defs/Ref"
@@ -526,19 +533,22 @@
           "$ref": "#/$defs/RefOrList"
         },
         "taper": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees of draft along the sweep."
         },
         "termination": {
           "$ref": "#/$defs/ExtrudeTermination"
         },
         "twist": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Degrees of rotation of the profile about the sweep axis."
         },
         "up_to": {
           "$ref": "#/$defs/Ref"
         },
         "up_to_offset": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Material-signed stop offset for up_to and up_to_next."
         },
         "up_to_start": {
           "$ref": "#/$defs/UpToStart"
@@ -705,7 +715,8 @@
           "$ref": "#/$defs/HelixRadiusMode"
         },
         "reference": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "A cylinder face, circular edge, straight edge or sketch curve."
         },
         "start_angle": {
           "$ref": "#/$defs/NumberOrExpr"
@@ -811,16 +822,20 @@
       ],
       "properties": {
         "cb_depth": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The counterbore step's depth from the mouth."
         },
         "cb_diameter": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The counterbore or countersink's wide diameter at the mouth."
         },
         "cs_angle": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The countersink's included angle in degrees; absent means 90."
         },
         "depth": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Required for a blind hole; a through-all hole stores no depth."
         },
         "depth_mode": {
           "$ref": "#/$defs/HoleDepthMode"
@@ -829,7 +844,8 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "direction": {
-          "$ref": "#/$defs/HoleDirection"
+          "$ref": "#/$defs/HoleDirection",
+          "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse."
         },
         "sketch": {
           "$ref": "#/$defs/Ref"
@@ -841,16 +857,20 @@
           "$ref": "#/$defs/Ref"
         },
         "thread": {
-          "$ref": "#/$defs/ThreadSpec"
+          "$ref": "#/$defs/ThreadSpec",
+          "description": "A cosmetic thread: metadata plus the tapped bores the solve reports."
         },
         "thread_depth": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "How deep the thread is tapped, in document length units."
         },
         "tip": {
-          "$ref": "#/$defs/HoleTip"
+          "$ref": "#/$defs/HoleTip",
+          "description": "A blind hole's bottom; absent means flat."
         },
         "tip_angle": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "The drill point's included angle in degrees."
         }
       },
       "required": [
@@ -898,7 +918,8 @@
           "type": "string"
         },
         "scale": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "A uniform scale, evaluated as a math expression."
         },
         "suppressed": {
           "type": "boolean"
@@ -935,7 +956,8 @@
           "$ref": "#/$defs/InstanceOrientation"
         },
         "reference": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "The point the copies are measured from."
         },
         "reverse_normal": {
           "type": "boolean"
@@ -1061,7 +1083,8 @@
           "$ref": "#/$defs/Ref"
         },
         "direction_mode": {
-          "$ref": "#/$defs/LinearDirectionMode"
+          "$ref": "#/$defs/LinearDirectionMode",
+          "description": "Direction 1: how the step is chosen."
         },
         "direction_query": {
           "$ref": "#/$defs/Ref"
@@ -1076,7 +1099,8 @@
           "$ref": "#/$defs/PatternOperation"
         },
         "pitch": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Direction 1: the spacing along `direction`, in document units."
         },
         "pitch_2": {
           "$ref": "#/$defs/NumberOrExpr"
@@ -1217,7 +1241,8 @@
           "type": "array"
         },
         "subject": {
-          "$ref": "#/$defs/MirrorSubject"
+          "$ref": "#/$defs/MirrorSubject",
+          "description": "What is mirrored; absent means body."
         },
         "target_body": {
           "$ref": "#/$defs/Ref"
@@ -1337,6 +1362,25 @@
     },
     "PartConstraint": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "projection"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "source"
+            ]
+          }
+        }
+      ],
       "description": "One authored constraint. The operand fields are query strings, so they keep\nthe `$` spelling a sketch uses internally.",
       "properties": {
         "a": {
@@ -1352,14 +1396,16 @@
           "$ref": "#/$defs/ConstraintOperand"
         },
         "circle": {
-          "$ref": "#/$defs/ConstraintOperand"
+          "$ref": "#/$defs/ConstraintOperand",
+          "description": "The n-gon's construction circumcircle."
         },
         "construction": {
           "description": "A face projection whose whole wire is construction geometry.",
           "type": "boolean"
         },
         "driven": {
-          "$ref": "#/$defs/TrueLiteral"
+          "$ref": "#/$defs/TrueLiteral",
+          "description": "A reference dimension: it measures solved geometry without driving it."
         },
         "excluded": {
           "description": "Construction tokens the user removed from a projected face wire.",
@@ -1369,7 +1415,8 @@
           "type": "array"
         },
         "hold": {
-          "$ref": "#/$defs/TrueLiteral"
+          "$ref": "#/$defs/TrueLiteral",
+          "description": "A redundant but deliberate geometric driver that rules out another\nbranch of the same constraint set."
         },
         "host": {
           "description": "The id of another constraint in the same sketch, not an entity ref.",
@@ -1451,7 +1498,8 @@
           "type": "boolean"
         },
         "handles": {
-          "$ref": "#/$defs/Handles"
+          "$ref": "#/$defs/Handles",
+          "description": "`fit_spline` only: which end handles the initial params carry."
         },
         "id": {
           "type": "string"
@@ -1669,7 +1717,8 @@
       "additionalProperties": false,
       "properties": {
         "definition": {
-          "$ref": "#/$defs/PlaneDef"
+          "$ref": "#/$defs/PlaneDef",
+          "description": "A builtin reference plane is just `{id, kind}` and carries no definition."
         },
         "id": {
           "type": "string"
@@ -1805,7 +1854,8 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "axis": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "Required at solve time; there is no stored or default axis."
         },
         "direction": {
           "$ref": "#/$defs/RevolveDirection"
@@ -1871,10 +1921,12 @@
       "additionalProperties": false,
       "properties": {
         "angle": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Deflection angle in degrees, never the included angle; absent means 90."
         },
         "direction": {
-          "$ref": "#/$defs/SheetDirection"
+          "$ref": "#/$defs/SheetDirection",
+          "description": "Relative to the A skin: up makes A the bend's inner surface."
         },
         "edges": {
           "description": "Straight outline edges of panels, A or B skin.",
@@ -1884,7 +1936,8 @@
           "type": "array"
         },
         "k": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Per-bend K override, stored under the minted bend id."
         },
         "length": {
           "$ref": "#/$defs/NumberOrExpr"
@@ -1896,7 +1949,8 @@
           "$ref": "#/$defs/SheetFlangePosition"
         },
         "radius": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Defaults to the seed's default radius, else the recognized model's."
         }
       },
       "required": [
@@ -2019,7 +2073,8 @@
           "$ref": "#/$defs/SheetMetalStartFeatureDef"
         },
         "sheet_view": {
-          "$ref": "#/$defs/SheetView"
+          "$ref": "#/$defs/SheetView",
+          "description": "The flat-view toggle; the kernel never reads it."
         },
         "suppressed": {
           "type": "boolean"
@@ -2046,13 +2101,15 @@
           "description": "A face query; it names the body too."
         },
         "k_factor": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Defaults to 0.44 when absent."
         },
         "rips": {
           "$ref": "#/$defs/SheetMetalRipDef"
         },
         "thickness": {
-          "$ref": "#/$defs/NumberOrExpr"
+          "$ref": "#/$defs/NumberOrExpr",
+          "description": "Absent means deduce from the solid at recognition."
         }
       },
       "required": [
@@ -2169,7 +2226,8 @@
           "type": "array"
         },
         "drag_anchor": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "A transient solve-only hint: the entity just dragged."
         },
         "entities": {
           "items": {
@@ -2197,7 +2255,8 @@
           "type": "string"
         },
         "plane": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "A query string naming the sketch plane."
         },
         "suppressed": {
           "type": "boolean"
@@ -2272,7 +2331,8 @@
           "type": "array"
         },
         "keep": {
-          "$ref": "#/$defs/SplitKeep"
+          "$ref": "#/$defs/SplitKeep",
+          "description": "Default `above`, the side the plane's normal points to."
         },
         "plane": {
           "$ref": "#/$defs/Ref"
@@ -2347,7 +2407,8 @@
           "$ref": "#/$defs/RefOrList"
         },
         "transition": {
-          "$ref": "#/$defs/SweepTransition"
+          "$ref": "#/$defs/SweepTransition",
+          "description": "How the profile turns a sharp path corner; absent means mitre."
         }
       },
       "required": [
@@ -2618,7 +2679,8 @@
           "description": "The profile reference or references, all on one sketch plane."
         },
         "target": {
-          "$ref": "#/$defs/Ref"
+          "$ref": "#/$defs/Ref",
+          "description": "The face to wrap onto; required at solve time."
         }
       },
       "required": [
@@ -2646,7 +2708,8 @@
       "const": "part"
     },
     "length_unit": {
-      "$ref": "#/$defs/LengthUnit"
+      "$ref": "#/$defs/LengthUnit",
+      "description": "Millimetres is the default and is written as the absence of the key."
     },
     "oversolved": {
       "minimum": 0,

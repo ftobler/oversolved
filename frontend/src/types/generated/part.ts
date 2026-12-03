@@ -225,7 +225,7 @@ export type PlaneDef = { mode?: PlaneMode, plane?: Ref, offset?: NumberOrExpr, p
  * One sketch entity's identity and the flags every kind shares. The geometry
  * itself lives in the feature's `initial` table.
  */
-export type PartEntityDef = { id: string, kind: string, construction?: boolean, 
+export type PartEntityDef = { id: string, kind: string, construction?: boolean,
 /**
  * `fit_spline` only: which end handles the initial params carry.
  */
@@ -235,47 +235,47 @@ handles?: Handles, };
  * One authored constraint. The operand fields are query strings, so they keep
  * the `$` spelling a sketch uses internally.
  */
-export type PartConstraint = { id: string, kind: string, value?: number, target?: string, a?: string, b?: string, 
+export type PartConstraint = { id: string, kind: string, value?: number, target?: string, a?: string, b?: string,
 /**
  * N-ary refs used by sugar constructions such as `ngon`.
  */
-refs?: Array<string>, 
+refs?: Array<string>,
 /**
  * The n-gon's construction circumcircle.
  */
-circle?: string, line?: string, arc?: string, point?: string, point_a?: string, point_b?: string, 
+circle?: string, line?: string, arc?: string, point?: string, point_a?: string, point_b?: string,
 /**
  * The id of another constraint in the same sketch, not an entity ref.
  */
-host?: string, x?: number, y?: number, axis?: string, 
+host?: string, x?: number, y?: number, axis?: string,
 /**
  * +1 or -1: which side a signed directional dimension measures.
  */
-sign?: number, 
+sign?: number,
 /**
  * Label position, a 2D offset in sketch space.
  */
-pos?: [number, number], 
+pos?: [number, number],
 /**
  * A projection constraint's source pick.
  */
-source?: string, 
+source?: string,
 /**
  * A face projection's derived membership: construction token to member id.
  */
-members?: { [key in string]: string }, 
+members?: { [key in string]: string },
 /**
  * Construction tokens the user removed from a projected face wire.
  */
-excluded?: Array<string>, 
+excluded?: Array<string>,
 /**
  * A face projection whose whole wire is construction geometry.
  */
-construction?: boolean, 
+construction?: boolean,
 /**
  * A reference dimension: it measures solved geometry without driving it.
  */
-driven?: true, 
+driven?: true,
 /**
  * A redundant but deliberate geometric driver that rules out another
  * branch of the same constraint set.
@@ -286,19 +286,19 @@ hold?: true, };
  * One body's appearance. Every field is optional because the entry is built up
  * by separate style commands.
  */
-export type PartStyleEntry = { name?: string, color?: string, visible?: boolean, 
+export type PartStyleEntry = { name?: string, color?: string, visible?: boolean,
 /**
  * 0 to 1, 0 opaque and 1 fully transparent.
  */
-transparency?: number, 
+transparency?: number,
 /**
  * 0 to 1, 0 non-metallic and 1 fully metallic.
  */
-metalness?: number, 
+metalness?: number,
 /**
  * 0 to 1, 0 smooth and 1 rough.
  */
-roughness?: number, 
+roughness?: number,
 /**
  * 0 to 1, 0 opaque and 1 fully transmissive.
  */
@@ -308,64 +308,64 @@ transmission?: number, created_by?: string, };
  * The fields every feature carries. Declared for the generated TypeScript
  * view; each struct repeats them inline.
  */
-export type FeatureBase = { id: string, label?: string, 
+export type FeatureBase = { id: string, label?: string,
 /**
  * Absent means visible.
  */
-visible?: boolean, 
+visible?: boolean,
 /**
  * Absent or false means active.
  */
 suppressed?: boolean, };
 
-export type ExtrudeFeatureDef = { sketch: RefOrList, 
+export type ExtrudeFeatureDef = { sketch: RefOrList,
 /**
  * Required for a blind sweep and the up-to fallback; a through-all cut
  * stores no distance.
  */
-distance?: NumberOrExpr, 
+distance?: NumberOrExpr,
 /**
  * A pre-rename document's spelling of `distance`; the loader settles it.
  */
-depth?: NumberOrExpr, 
+depth?: NumberOrExpr,
 /**
  * Degrees of draft along the sweep.
  */
-taper?: NumberOrExpr, 
+taper?: NumberOrExpr,
 /**
  * Degrees of rotation of the profile about the sweep axis.
  */
-twist?: NumberOrExpr, direction?: ExtrudeDirection, termination?: ExtrudeTermination, up_to?: Ref, 
+twist?: NumberOrExpr, direction?: ExtrudeDirection, termination?: ExtrudeTermination, up_to?: Ref,
 /**
  * Material-signed stop offset for up_to and up_to_next.
  */
 up_to_offset?: NumberOrExpr, up_to_start?: UpToStart, operation?: ExtrudeOperation, merge_target?: Ref, };
 
-export type RevolveFeatureDef = { sketch: RefOrList, angle: NumberOrExpr, direction?: RevolveDirection, 
+export type RevolveFeatureDef = { sketch: RefOrList, angle: NumberOrExpr, direction?: RevolveDirection,
 /**
  * Required at solve time; there is no stored or default axis.
  */
 axis?: Ref, operation?: ExtrudeOperation, merge_target?: Ref, };
 
-export type SweepFeatureDef = { sketch: RefOrList, 
+export type SweepFeatureDef = { sketch: RefOrList,
 /**
  * The spine references: sketch edges that form the path.
  */
-path: RefOrList, 
+path: RefOrList,
 /**
  * How the profile turns a sharp path corner; absent means mitre.
  */
-transition?: SweepTransition, 
+transition?: SweepTransition,
 /**
  * Every resolved outer loop is one section the path pierces.
  */
 multisection?: boolean, operation?: ExtrudeOperation, merge_target?: Ref, };
 
-export type WrapFeatureDef = { 
+export type WrapFeatureDef = {
 /**
  * The profile reference or references, all on one sketch plane.
  */
-sketch: RefOrList, 
+sketch: RefOrList,
 /**
  * The face to wrap onto; required at solve time.
  */
@@ -373,27 +373,27 @@ target?: Ref, height: NumberOrExpr, operation?: ExtrudeOperation, merge_target?:
 
 export type FilletFeatureDef = { edges: Array<Ref>, radius: NumberOrExpr, };
 
-export type ChamferFeatureDef = { edges: Array<Ref>, distance: NumberOrExpr, kind?: ChamferKind, angle?: NumberOrExpr, 
+export type ChamferFeatureDef = { edges: Array<Ref>, distance: NumberOrExpr, kind?: ChamferKind, angle?: NumberOrExpr,
 /**
  * Two-distance only: the leg on the face opposite the reference face.
  */
-distance2?: NumberOrExpr, 
+distance2?: NumberOrExpr,
 /**
  * Angle-distance and two-distance: measure on the edge's other face.
  */
 reverse?: boolean, };
 
-export type ShellFeatureDef = { 
+export type ShellFeatureDef = {
 /**
  * The removed faces; empty for a closed hollow, which names `source_body`.
  */
 faces: Array<Ref>, thickness: NumberOrExpr, direction?: ShellDirection, join?: ShellJoin, source_body?: Ref, };
 
-export type MoveFaceFeatureDef = { 
+export type MoveFaceFeatureDef = {
 /**
  * Faces to move, each along its own outward normal.
  */
-faces: Array<Ref>, 
+faces: Array<Ref>,
 /**
  * Signed along each face's outward normal; positive adds material.
  */
@@ -401,14 +401,14 @@ distance: NumberOrExpr, };
 
 export type DeleteFaceFeatureDef = { faces: Array<Ref>, };
 
-export type BooleanFeatureDef = { operation: BooleanOperation, target: Ref, tools: Array<Ref>, keep_tools?: boolean, 
+export type BooleanFeatureDef = { operation: BooleanOperation, target: Ref, tools: Array<Ref>, keep_tools?: boolean,
 /**
  * Signed millimetres, subtract only: the tool grows or shrinks before the
  * cut.
  */
 clearance?: NumberOrExpr, };
 
-export type DeletePartFeatureDef = { 
+export type DeletePartFeatureDef = {
 /**
  * One reference per body to remove.
  */
@@ -418,96 +418,96 @@ bodies: Array<Ref>, };
  * The thread table metadata, copied at pick time so a later table edit cannot
  * silently re-describe an old document.
  */
-export type ThreadSpec = { 
+export type ThreadSpec = {
 /**
  * The table entry's designation, such as `M6x1`.
  */
 designation: string, nominal: number, pitch: number, };
 
-export type HoleFeatureDef = { sketch: Ref, diameter: NumberOrExpr, depth_mode: HoleDepthMode, 
+export type HoleFeatureDef = { sketch: Ref, diameter: NumberOrExpr, depth_mode: HoleDepthMode,
 /**
  * Required for a blind hole; a through-all hole stores no depth.
  */
-depth?: NumberOrExpr, 
+depth?: NumberOrExpr,
 /**
  * `normal` is the sketch plane's own normal; a face sketch's normal points
  * out of its face, so a hole on a face usually wants reverse.
  */
-direction?: HoleDirection, target?: Ref, style?: HoleStyle, 
+direction?: HoleDirection, target?: Ref, style?: HoleStyle,
 /**
  * The counterbore or countersink's wide diameter at the mouth.
  */
-cb_diameter?: NumberOrExpr, 
+cb_diameter?: NumberOrExpr,
 /**
  * The counterbore step's depth from the mouth.
  */
-cb_depth?: NumberOrExpr, 
+cb_depth?: NumberOrExpr,
 /**
  * The countersink's included angle in degrees; absent means 90.
  */
-cs_angle?: NumberOrExpr, 
+cs_angle?: NumberOrExpr,
 /**
  * A blind hole's bottom; absent means flat.
  */
-tip?: HoleTip, 
+tip?: HoleTip,
 /**
  * The drill point's included angle in degrees.
  */
-tip_angle?: NumberOrExpr, 
+tip_angle?: NumberOrExpr,
 /**
  * A cosmetic thread: metadata plus the tapped bores the solve reports.
  */
-thread?: ThreadSpec, 
+thread?: ThreadSpec,
 /**
  * How deep the thread is tapped, in document length units.
  */
 thread_depth?: NumberOrExpr, };
 
-export type TransformFeatureDef = { 
+export type TransformFeatureDef = {
 /**
  * One reference per body to move; the same transform applies to each.
  */
-bodies: Array<Ref>, operation?: TransformOperation, translation?: [number, number, number], translation_from?: Ref, translation_to?: Ref, rotation_angle?: NumberOrExpr, 
+bodies: Array<Ref>, operation?: TransformOperation, translation?: [number, number, number], translation_from?: Ref, translation_to?: Ref, rotation_angle?: NumberOrExpr,
 /**
  * Extrinsic XYZ degrees, applied X then Y then Z.
  */
 rotation_euler?: [number, number, number], rotation_axis_origin?: [number, number, number], rotation_axis_direction?: [number, number, number], rotation_axis?: Ref, scale?: NumberOrExpr, scale_center?: [number, number, number], scale_center_from?: Ref, };
 
-export type MirrorFeatureDef = { 
+export type MirrorFeatureDef = {
 /**
  * What is mirrored; absent means body.
  */
-subject?: MirrorSubject, body?: Ref, source_features?: Array<Ref>, target_body?: Ref, plane: Ref, 
+subject?: MirrorSubject, body?: Ref, source_features?: Array<Ref>, target_body?: Ref, plane: Ref,
 /**
  * Part subject only: the original always stays.
  */
 keep_original?: boolean, merge?: boolean, };
 
-export type SplitFeatureDef = { 
+export type SplitFeatureDef = {
 /**
  * One reference per body to cut.
  */
-bodies: Array<Ref>, plane: Ref, 
+bodies: Array<Ref>, plane: Ref,
 /**
  * Default `above`, the side the plane's normal points to.
  */
 keep?: SplitKeep, };
 
-export type VariableFeatureDef = { 
+export type VariableFeatureDef = {
 /**
  * A math formula, or a plain number.
  */
-expression: NumberOrExpr, 
+expression: NumberOrExpr,
 /**
  * The cached evaluated result, written by the solver.
  */
-value?: number, 
+value?: number,
 /**
  * An optional display hint, such as `mm` or `deg`.
  */
 unit?: string, };
 
-export type HelixFeatureDef = { 
+export type HelixFeatureDef = {
 /**
  * A cylinder face, circular edge, straight edge or sketch curve.
  */
@@ -517,55 +517,55 @@ reference?: Ref, radius_mode?: HelixRadiusMode, radius?: NumberOrExpr, mode?: He
  * The rows a pattern's source list is stored with. Declared for the generated
  * TypeScript view; each pattern struct carries the same fields inline.
  */
-export type PatternSourceDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, 
+export type PatternSourceDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>,
 /**
  * The pre-multi-source spelling; the loader folds it.
  */
 source_feature?: Ref, target_body?: Ref, };
 
-export type LinearPatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, count?: NumberOrExpr, centered?: boolean, 
+export type LinearPatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, count?: NumberOrExpr, centered?: boolean,
 /**
  * Instances to leave out, as signed indices or `[column, row]` cells.
  */
-skip?: Array<SkipEntry>, 
+skip?: Array<SkipEntry>,
 /**
  * Direction 1: how the step is chosen.
  */
-direction_mode?: LinearDirectionMode, 
+direction_mode?: LinearDirectionMode,
 /**
  * Direction 1: the spacing along `direction`, in document units.
  */
-pitch?: NumberOrExpr, direction?: [NumberOrExpr, NumberOrExpr, NumberOrExpr], direction_query?: Ref, invert?: boolean, 
+pitch?: NumberOrExpr, direction?: [NumberOrExpr, NumberOrExpr, NumberOrExpr], direction_query?: Ref, invert?: boolean,
 /**
  * Direction 2, the retired rectangular mode.
  */
 second_direction?: boolean, count_2?: NumberOrExpr, centered_2?: boolean, direction_2_mode?: LinearDirectionMode, pitch_2?: NumberOrExpr, direction_2?: [NumberOrExpr, NumberOrExpr, NumberOrExpr], direction_2_query?: Ref, invert_2?: boolean, };
 
-export type CircularPatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, count?: NumberOrExpr, centered?: boolean, 
+export type CircularPatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, count?: NumberOrExpr, centered?: boolean,
 /**
  * Whole instance numbers only; a circular pattern has no grid.
  */
-skip?: Array<number>, 
+skip?: Array<number>,
 /**
  * Degrees: the sweep with equal spacing, the increment without it.
  */
 angle?: NumberOrExpr, equal_spacing?: boolean, axis?: Ref, axis_origin?: [number, number, number], axis_direction?: [number, number, number], invert_axis?: boolean, };
 
-export type CurvePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, 
+export type CurvePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref,
 /**
  * The path grammar: a chain of sketch curves, or a bare helix.
  */
-path?: RefOrList, count?: NumberOrExpr, spacing?: CurveSpacing, distance?: NumberOrExpr, reverse?: boolean, orientation?: CurveOrientation, 
+path?: RefOrList, count?: NumberOrExpr, spacing?: CurveSpacing, distance?: NumberOrExpr, reverse?: boolean, orientation?: CurveOrientation,
 /**
  * Read in `normal_to` only: a plane, planar face or straight edge.
  */
 normal_ref?: Ref, skip?: Array<number>, };
 
-export type InstancePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref, 
+export type InstancePatternDef = { subject?: PatternSubject, source_body?: Ref, operation?: PatternOperation, source_features?: Array<Ref>, source_feature?: Ref, target_body?: Ref,
 /**
  * The retired sketch-only form a pre-2026-11 document may store.
  */
-sketch?: Ref, targets?: Array<Ref>, 
+sketch?: Ref, targets?: Array<Ref>,
 /**
  * The point the copies are measured from.
  */
@@ -576,77 +576,77 @@ reference?: Ref, orientation?: InstanceOrientation, reverse_normal?: boolean, sk
  */
 export type SheetMetalRipDef = { targets?: Array<Ref>, gap?: NumberOrExpr, relief?: SheetRipRelief, };
 
-export type SheetMetalStartFeatureDef = { 
+export type SheetMetalStartFeatureDef = {
 /**
  * A face query; it names the body too.
  */
-fixed_face: Ref, 
+fixed_face: Ref,
 /**
  * Absent means deduce from the solid at recognition.
  */
-thickness?: NumberOrExpr, 
+thickness?: NumberOrExpr,
 /**
  * Defaults to 0.44 when absent.
  */
 k_factor?: NumberOrExpr, default_radius?: NumberOrExpr, rips?: SheetMetalRipDef, };
 
-export type SheetEdgeFlangeFeatureDef = { 
+export type SheetEdgeFlangeFeatureDef = {
 /**
  * Straight outline edges of panels, A or B skin.
  */
-edges: Array<Ref>, length: NumberOrExpr, length_ref?: SheetLengthRef, 
+edges: Array<Ref>, length: NumberOrExpr, length_ref?: SheetLengthRef,
 /**
  * Deflection angle in degrees, never the included angle; absent means 90.
  */
-angle?: NumberOrExpr, 
+angle?: NumberOrExpr,
 /**
  * Relative to the A skin: up makes A the bend's inner surface.
  */
-direction?: SheetDirection, 
+direction?: SheetDirection,
 /**
  * Defaults to the seed's default radius, else the recognized model's.
  */
-radius?: NumberOrExpr, 
+radius?: NumberOrExpr,
 /**
  * Per-bend K override, stored under the minted bend id.
  */
 k?: NumberOrExpr, position?: SheetFlangePosition, };
 
-export type SheetMetalEndFeatureDef = { 
+export type SheetMetalEndFeatureDef = {
 /**
  * The start feature whose tracked body this ends.
  */
 start: Ref, flat: SheetMetalEndFlat, };
 
-export type OriginFeature = { id: string, label?: string, 
+export type OriginFeature = { id: string, label?: string,
 /**
  * Absent means visible.
  */
-visible?: boolean, 
+visible?: boolean,
 /**
  * Absent or false means active.
  */
 suppressed?: boolean, kind: OriginFeatureKind, };
 
-export type SketchFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SketchFeatureKind, 
+export type SketchFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SketchFeatureKind,
 /**
  * A query string naming the sketch plane.
  */
-plane?: Ref, entities?: Array<PartEntityDef>, 
+plane?: Ref, entities?: Array<PartEntityDef>,
 /**
  * The solved entity parameters. The write-back owns this table.
  */
-initial?: { [key in string]: Array<number> }, constraints?: Array<PartConstraint>, 
+initial?: { [key in string]: Array<number> }, constraints?: Array<PartConstraint>,
 /**
  * The one-shot consume auto-hide is spent; `visible` alone decides.
  */
-auto_hidden?: boolean, 
+auto_hidden?: boolean,
 /**
  * A transient solve-only hint: the entity just dragged.
  */
 drag_anchor?: Ref, };
 
-export type PlaneFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: PlaneFeatureKind, 
+export type PlaneFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: PlaneFeatureKind,
 /**
  * A builtin reference plane is just `{id, kind}` and carries no definition.
  */
@@ -692,23 +692,23 @@ export type SplitFeature = { id: string, label?: string, visible?: boolean, supp
 
 export type VariableFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: VariableFeatureKind, variable: VariableFeatureDef, };
 
-export type HelixFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: HelixFeatureKind, helix: HelixFeatureDef, 
+export type HelixFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: HelixFeatureKind, helix: HelixFeatureDef,
 /**
  * Showing a consumed helix spends the one-shot hide.
  */
 auto_hidden?: boolean, };
 
-export type ImportStepFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: ImportStepFeatureKind, 
+export type ImportStepFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: ImportStepFeatureKind,
 /**
  * The file registry entry holding this import's STEP bytes.
  */
-file_id: string, 
+file_id: string,
 /**
  * A uniform scale, evaluated as a math expression.
  */
 scale?: NumberOrExpr, };
 
-export type SheetMetalStartFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SheetMetalStartFeatureKind, 
+export type SheetMetalStartFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SheetMetalStartFeatureKind,
 /**
  * The flat-view toggle; the kernel never reads it.
  */
@@ -730,11 +730,11 @@ export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | Extrude
  * The part document. The loader's migration ladder settles the format number;
  * this type only mirrors the stored surface.
  */
-export type PartDoc = { oversolved?: number, version?: number, kind?: string, 
+export type PartDoc = { oversolved?: number, version?: number, kind?: string,
 /**
  * The feature-tree rollback bar position; absent means end of stack.
  */
-rollback?: number, 
+rollback?: number,
 /**
  * Millimetres is the default and is written as the absence of the key.
  */
@@ -749,15 +749,15 @@ export type Transform3D = { tx: number, ty: number, tz: number, qx: number, qy: 
  * The geometric identity of a mate's element, captured when it is first
  * authored.
  */
-export type MateAnchorDescriptor = { 
+export type MateAnchorDescriptor = {
 /**
  * The element's construction token, the strongest cross-edit key.
  */
-geom_hash: string, kind: string, 
+geom_hash: string, kind: string,
 /**
  * The body's creating feature, the tier-2 scope.
  */
-created_by: string, 
+created_by: string,
 /**
  * The anchor point in the part's local frame at capture.
  */
@@ -766,25 +766,50 @@ point: [number, number, number], };
 export type MateRef = { part: string, anchor: string, anchor_descriptor?: MateAnchorDescriptor, };
 
 /**
- * A mate offset authored as a vector in body A's local frame.
+ * A mate offset authored as a vector in body A's local frame. Components are
+ * individually optional; a missing component is 0. Mate expressions are
+ * refused by the solve today; send numbers.
  */
 export type MateOffsetVec = { x?: NumberOrExpr, y?: NumberOrExpr, z?: NumberOrExpr, };
 
 /**
- * A mate offset in either authoring form: a bare number or a vector.
+ * A mate offset in either authoring form. A bare number is a signed distance
+ * along body A's anchor axis, which is the vector `offset * axis_a` in that
+ * same local frame; a vector is in body A's local frame, and a missing
+ * component is 0. B's anchor sits at A's anchor plus the offset (fixed);
+ * parallel_plane_distance reads it as the plane separation along A's normal
+ * and tangential as a surface clearance. Mate expressions are refused by the
+ * solve today; send numbers.
  */
 export type MateOffset = number | string | MateOffsetVec;
 
-export type MateFeatureDef = { kind: MateKind, 
+export type MateFeatureDef = { kind: MateKind,
 /**
  * The user-facing name minted when the mate is appended.
  */
-label?: string, ref_a: MateRef, ref_b: MateRef, flip?: boolean, ratio?: number, offset?: MateOffset, angle?: NumberOrExpr, radius?: NumberOrExpr, 
+label?: string, ref_a: MateRef, ref_b: MateRef, flip?: boolean, ratio?: number, offset?: MateOffset,
 /**
- * One-sided joint ranges, in degrees on a rotating hinge and millimetres
- * on a sliding joint.
+ * Degrees. Mate expressions are refused by the solve today; send numbers.
  */
-limit_min?: NumberOrExpr, limit_max?: NumberOrExpr, };
+angle?: NumberOrExpr,
+/**
+ * Millimetres. Mate expressions are refused by the solve today; send
+ * numbers.
+ */
+radius?: NumberOrExpr,
+/**
+ * One-sided joint bound: degrees on a rotating hinge (about the same zero
+ * as `angle`, inside (-180, 180]), millimetres of axial separation on a
+ * sliding joint. Absent means an open end. Mate expressions are refused by
+ * the solve today; send numbers.
+ */
+limit_min?: NumberOrExpr,
+/**
+ * The other end of the joint range; absent means open. Both bounds are
+ * inclusive and contribute no constraint while the joint is inside them.
+ * Mate expressions are refused by the solve today; send numbers.
+ */
+limit_max?: NumberOrExpr, };
 
 /**
  * A mate feature: its id travels with the payload because the solver keys its
@@ -792,13 +817,13 @@ limit_min?: NumberOrExpr, limit_max?: NumberOrExpr, };
  */
 export type MateFeature = { id: string, mate: MateFeatureDef, };
 
-export type PartInstance = { handle: string, doc_id: string, 
+export type PartInstance = { handle: string, doc_id: string,
 /**
  * The part's rev at placement, kept as provenance only.
  */
 doc_rev: number, transform: Transform3D, visible?: boolean, fixed?: boolean, };
 
-export type AssemblyFeature = { id: string, kind: AssemblyFeatureKind, instance?: PartInstance, mate?: MateFeatureDef, definition?: PlaneDef, 
+export type AssemblyFeature = { id: string, kind: AssemblyFeatureKind, instance?: PartInstance, mate?: MateFeatureDef, definition?: PlaneDef,
 /**
  * Built-in planes only: hidden unless explicitly shown.
  */

@@ -10,7 +10,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use ts_rs::{Config, TS};
 
     use crate::assembly::*;
@@ -230,7 +230,13 @@ mod tests {
             AssemblyFeature,
             AssemblyDoc,
         );
-        out
+        // ts-rs emits a trailing space where a field line ends after a doc
+        // comment; keep the checked-in file free of it.
+        out.lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
     }
 
     /// The raw `schemars` schema plus three documented normalisations: the
@@ -366,6 +372,15 @@ mod tests {
             "if": { "properties": { "subject": { "const": "feature" } }, "required": ["subject"] },
             "else": { "required": ["body"] }
         }]);
+        // A projection constraint always names the pick it holds, or a solve
+        // would have nothing to resolve.
+        let constraint = value
+            .pointer_mut("/$defs/PartConstraint")
+            .expect("the constraint definition exists");
+        constraint["allOf"] = json!([{
+            "if": { "properties": { "kind": { "const": "projection" } }, "required": ["kind"] },
+            "then": { "required": ["source"] }
+        }]);
     }
 
     /// Remove the null branch `schemars` adds for `Option`. Every optional
@@ -389,10 +404,18 @@ mod tests {
                         .cloned()
                         .collect();
                     if kept.len() == 1 {
-                        *value = kept.into_iter().next().expect("one branch remains");
-                        return;
-                    }
-                    if kept.len() != branches.len() {
+                        // Fold the surviving branch into the field's own object
+                        // rather than replacing it: the outer description (and
+                        // any future `deprecated`/`default`) belongs to the
+                        // field, not to the nullable wrapper.
+                        let branch = kept.into_iter().next().expect("one branch remains");
+                        object.remove("anyOf");
+                        if let Some(branch) = branch.as_object() {
+                            for (key, entry) in branch {
+                                object.entry(key.clone()).or_insert_with(|| entry.clone());
+                            }
+                        }
+                    } else if kept.len() != branches.len() {
                         object.insert("anyOf".to_string(), Value::Array(kept));
                     }
                 }
@@ -523,6 +546,121 @@ mod tests {
             "sheet_metal_end",
         ] {
             assert!(kinds.contains(&kind), "no branch for {kind}");
+        }
+    }
+
+    #[test]
+    fn an_optional_ref_field_keeps_its_own_description() {
+        let part = document_schema(true);
+        for (path, needle) in [
+            (
+                "/$defs/ExtrudeFeatureDef/properties/distance",
+                "blind sweep",
+            ),
+            ("/$defs/HoleFeatureDef/properties/thread_depth", "tapped"),
+        ] {
+            let description = part
+                .pointer(&format!("{path}/description"))
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("{path} has no description"));
+            assert!(
+                description.contains(needle),
+                "{path} lost its own sentence: {description}"
+            );
+        }
+        assert!(
+            part.pointer("/$defs/NumberOrExpr/description")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains("label")),
+            "the expression rule lost its variable-label sentence"
+        );
+
+        let assembly = document_schema(false);
+        for (path, needle) in [
+            ("/$defs/MateFeatureDef/properties/limit_min", "One-sided"),
+            ("/$defs/MateFeatureDef/properties/limit_max", "inclusive"),
+            ("/$defs/MateFeatureDef/properties/angle", "refused"),
+            ("/$defs/MateOffset", "plus the offset"),
+        ] {
+            let description = assembly
+                .pointer(&format!("{path}/description"))
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("{path} has no description"));
+            assert!(
+                description.contains(needle),
+                "{path} lost its own sentence: {description}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_projection_constraint_requires_its_source() {
+        let schema = document_schema(true);
+        assert_eq!(
+            schema.pointer("/$defs/PartConstraint/allOf/0/then/required/0"),
+            Some(&Value::String("source".to_string())),
+            "the projection source rule is missing"
+        );
+    }
+
+    #[test]
+    fn legacy_wire_keys_round_trip_but_stay_out_of_the_generated_surface() {
+        let document = json!({
+            "version": 10,
+            "kind": "part",
+            "features": [
+                { "id": "sk", "kind": "sketch", "auto_hidden_by": "owner-1" },
+                {
+                    "id": "rv",
+                    "kind": "revolve",
+                    "revolve": {
+                        "sketch": "@sk",
+                        "angle": 90,
+                        "axis_direction": [0, 0, 1],
+                        "axis_origin": [1, 2, 3]
+                    }
+                },
+                { "id": "sw", "kind": "sweep", "sweep": { "profile": "@sk", "path": "@pa" } },
+                {
+                    "id": "bo",
+                    "kind": "boolean",
+                    "boolean": { "operation": "union", "target": "@b", "tool": "@t" }
+                },
+                {
+                    "id": "mi",
+                    "kind": "mirror",
+                    "mirror": { "body": "@b", "plane": "@p", "operation": "new" }
+                }
+            ]
+        });
+        let parsed: PartDoc = serde_json::from_value(document.clone()).expect("legacy keys parse");
+        let reserialised = serde_json::to_value(&parsed).expect("the document serialises");
+        assert_eq!(
+            doc_core::hash::stable_json(&reserialised),
+            doc_core::hash::stable_json(&document),
+            "a legacy key did not survive the round trip"
+        );
+
+        let typescript = typescript();
+        assert!(
+            !typescript.contains("auto_hidden_by"),
+            "a legacy sketch key entered the generated TypeScript"
+        );
+        let schema = document_schema(true);
+        for (definition, key) in [
+            ("SketchFeature", "auto_hidden_by"),
+            ("RevolveFeatureDef", "axis_direction"),
+            ("RevolveFeatureDef", "axis_origin"),
+            ("SweepFeatureDef", "profile"),
+            ("BooleanFeatureDef", "tool"),
+            ("MirrorFeatureDef", "operation"),
+        ] {
+            assert!(
+                schema
+                    .pointer(&format!("/$defs/{definition}/properties/{key}"))
+                    .is_none(),
+                "{key} entered the {definition} schema"
+            );
         }
     }
 

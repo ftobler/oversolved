@@ -207,7 +207,9 @@ impl schemars::JsonSchema for ConstraintOperand {
 
 /// A field the authored surface requires but an older document may omit in
 /// favour of a legacy spelling. It serialises by omission like `Option`, while
-/// the generated type and schema still present it as required.
+/// the generated type and schema still present it as required. The caller must
+/// carry `#[serde(skip_serializing_if = "Required::is_none")]`; without it a
+/// `None` serialises as a null.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Required<T>(Option<T>);
 

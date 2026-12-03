@@ -154,6 +154,23 @@ type PartEntityDefKeys = Expect<Equal<
   keyof Generated.PartEntityDef,
   'id' | 'kind' | 'construction' | 'handles'
 >>
+type RevolveFeatureDefKeys = Expect<Equal<
+  keyof Generated.RevolveFeatureDef,
+  'sketch' | 'angle' | 'direction' | 'axis' | 'operation' | 'merge_target'
+>>
+type SweepFeatureDefKeys = Expect<Equal<
+  keyof Generated.SweepFeatureDef,
+  'sketch' | 'path' | 'transition' | 'multisection' | 'operation' | 'merge_target'
+>>
+type BooleanFeatureDefKeys = Expect<Equal<
+  keyof Generated.BooleanFeatureDef,
+  'operation' | 'target' | 'tools' | 'keep_tools' | 'clearance'
+>>
+type MirrorFeatureDefKeys = Expect<Equal<
+  keyof Generated.MirrorFeatureDef,
+  | 'subject' | 'body' | 'source_features' | 'target_body' | 'plane'
+  | 'keep_original' | 'merge'
+>>
 type PartConstraintKeys = Expect<Equal<
   keyof Generated.PartConstraint,
   | 'id' | 'kind' | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
@@ -214,5 +231,6 @@ type FeatureAliasHolds = Expect<Equal<Cad.Feature, Generated.PartFeature>>
 export type PartDocTypecheck =
   | ReExportsMatch | PartDocKeys | PartDocOptional | AssemblyDocKeys | AssemblyDocOptional
   | FeatureBaseKeys | FeatureBaseOptional | SketchFeatureKeys | ExtrudeFeatureDefKeys
-  | PartEntityDefKeys | PartConstraintKeys | PlaneDefKeys | MateFeatureDefKeys
+  | PartEntityDefKeys | RevolveFeatureDefKeys | SweepFeatureDefKeys | BooleanFeatureDefKeys
+  | MirrorFeatureDefKeys | PartConstraintKeys | PlaneDefKeys | MateFeatureDefKeys
   | AssemblyFeatureKeys | FeatureKindsHold | FeatureKindHolds | FeatureAliasHolds

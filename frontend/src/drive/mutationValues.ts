@@ -1534,7 +1534,7 @@ function reorderFeatures(raw: RawStep, ctx: ValueContext): ValueViolation | null
 }
 
 // The plane definition modes whose `plane` is a parent ref the solve consumes.
-// PLANE_DEF allows `plane` on every mode, but three_point, line_angle, the face
+// planeDefinitionSchema() allows `plane` on every mode, but three_point, line_angle, the face
 // modes and edge_point ignore it, so a stray value there must keep solving
 // rather than start being refused.
 const PLANE_PARENT_MODES: ReadonlySet<string> = new Set(['offset', 'plane_point', 'origin_rotation'])
@@ -1559,7 +1559,7 @@ function addPlane(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const definition = raw.definition
   if (definition === undefined) return null
   if (!isRecord(definition)) return invalid(`definition must be a plane definition object, got ${json(definition)}`)
-  // PLANE_DEF is the same schema the saved document is held to, so a mode or
+  // planeDefinitionSchema() is the same schema the saved document is held to, so a mode or
   // ref typo is refused here under the same names.
   const problem = schemaValueProblem(definition, planeDefinitionSchema(), 'definition')
   if (problem !== null) return invalid(problem)

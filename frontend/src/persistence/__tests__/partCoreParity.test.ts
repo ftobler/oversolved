@@ -17,6 +17,7 @@ import {
 } from '@/persistence/__fixtures__/historicalDocs'
 import { listOracleCases } from '@/oracle/corpus'
 import { partSpecFromText } from '@/utils/partExport'
+import { authoredHashOf, docHashOf } from '@/drive/docHash'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { pkgNodeExists, PKG_DOC } from '@/wasm-kernel/loadPkgNode'
 import { checkAssemblyDocParity, checkPartDocParity, partParityOps } from '@/wasm-kernel/partParity'
@@ -43,14 +44,16 @@ function partFromCorpus(name: string, spec: Record<string, unknown>): PartDoc {
   return loaded.doc as PartDoc
 }
 
-describeReal('part-core parity', () => {
-  const wasm = partParityOps()
-
+describe('part-core parity coverage', () => {
   it('covers every corpus case the manifest names', () => {
     const labels = new Set(CORPUS.map(entry => entry.label))
     const missing = Object.keys(MANIFEST.cases).filter(name => !labels.has(name))
     expect(missing).toEqual([])
   })
+})
+
+describeReal('part-core parity', () => {
+  const wasm = partParityOps()
 
   it('round-trips every regression corpus document', () => {
     const failures: string[] = []
@@ -114,6 +117,46 @@ describeReal('part-core parity', () => {
       }
     }
     expect(failures).toEqual([])
+  })
+
+  it('pins the authored projection fixture in both hash forms', () => {
+    // `initial`, `part_style`, a projection's `members` and the resolved kind
+    // of a held entity are solver facts; `excluded` is authored. The two rows
+    // differ only in the derived fields, so `doc_hash` moves and
+    // `authored_hash` must not, in both languages.
+    const authored: PartDoc = {
+      version: 10,
+      kind: 'part',
+      features: [{
+        id: 'sk1',
+        kind: 'sketch',
+        plane: '@builtin_plane_front',
+        initial: { l1: [0, 0, 10, 0], p1: [0, 5, 0, 5] },
+        entities: [{ id: 'l1', kind: 'line' }, { id: 'p1', kind: 'line' }],
+        constraints: [
+          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm1' }, excluded: ['tok2'] },
+          { id: 'c2', kind: 'horizontal', a: '$l1' },
+        ],
+      }],
+      part_style: { body_ex1: { color: '#4f8a8b', visible: true } },
+    }
+    const baked: PartDoc = {
+      ...authored,
+      features: [{
+        ...authored.features![0],
+        initial: { l1: [0, 0, 10, 0], p1: [0, 5, 0, 5], p2: [10, 10, 10, 10] },
+        entities: [{ id: 'l1', kind: 'line' }, { id: 'p1', kind: 'circle' }],
+        constraints: [
+          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm2' }, excluded: ['tok2'] },
+          { id: 'c2', kind: 'horizontal', a: '$l1' },
+        ],
+      }],
+      part_style: { body_ex1: { color: '#123456' } },
+    } as PartDoc
+    checkPartDocParity(wasm, 'authored projection', authored)
+    checkPartDocParity(wasm, 'baked projection', baked)
+    expect(docHashOf(authored)).not.toBe(docHashOf(baked))
+    expect(authoredHashOf(authored)).toBe(authoredHashOf(baked))
   })
 
   it('round-trips the empty and current documents', () => {
