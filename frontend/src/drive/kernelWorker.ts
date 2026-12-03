@@ -22,8 +22,10 @@ import type { Selector } from '@/kernel/select'
 import type { TranslationReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
 import { createDriveJournal } from '@/drive/journal'
-import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless } from '@/drive/headlessOps'
+import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless, runDrawing, measureDrawing, exportDrawing } from '@/drive/headlessOps'
 import type { AssemblyScriptStep } from '@/drive/headlessAssembly'
+import type { DrawingScriptStep } from '@/drive/headlessDrawing'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import type { KernelErrorShape, KernelFaultState, KernelHostMessage, KernelRequest } from '@/drive/kernelHost'
 
 /** The headless OCC loader, the nodejs solver builds and the mate solver;
@@ -98,6 +100,17 @@ export interface KernelAssemblyRunArgs extends AssemblyDocArgs {
 export interface KernelAssemblyExportArgs extends AssemblyDocArgs {
   format: 'step' | 'stl'
   bodyId: string | null
+}
+
+interface KernelDrawingArgs {
+  doc: DrawingDoc | null
+  sources: Record<string, PartDoc>
+}
+export interface KernelDrawingRunArgs extends KernelDrawingArgs {
+  steps: DrawingScriptStep[]
+}
+export interface KernelDrawingExportArgs extends KernelDrawingArgs {
+  sheet?: string
 }
 
 async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
@@ -213,6 +226,27 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         format: a.format,
         bodyId: a.bodyId,
         ...(a.files && { files: a.files }),
+      })
+    }
+    case 'drawingRun': {
+      const a = req.args as KernelDrawingRunArgs
+      return runDrawing({
+        doc: a.doc,
+        steps: a.steps,
+        sources: new Map(Object.entries(a.sources)),
+      })
+    }
+    case 'drawingMeasure': {
+      const a = req.args as KernelDrawingArgs
+      if (a.doc === null) throw new Error('a drawing measure needs a document')
+      return measureDrawing(a.doc, { sources: new Map(Object.entries(a.sources)) })
+    }
+    case 'drawingExport': {
+      const a = req.args as KernelDrawingExportArgs
+      if (a.doc === null) throw new Error('a drawing export needs a document')
+      return exportDrawing(a.doc, {
+        sources: new Map(Object.entries(a.sources)),
+        ...(a.sheet !== undefined && { sheet: a.sheet }),
       })
     }
   }

@@ -31,7 +31,7 @@ import { setIdSource, getIdSource } from '@/utils/yamlMutations'
 import { DRIVE_ID_SEED, seededIdSource } from './seededIds'
 import { authoredHashOf, docHashOf } from './docHash'
 import { validateMutation } from './mutationCatalog'
-import type { ReproPayload } from './journal'
+import type { DrawingReproPayload, ReproPayload } from './journal'
 
 // The largest source position a payload may seek to. A session's journal holds
 // at most JOURNAL_CAPACITY entries and one apply mints a few hundred steps at
@@ -68,6 +68,153 @@ export interface ReplaySession {
   getDoc(): PartDoc | null
   execute(mutation: Mutation): Result
   executeGroup(mutations: Mutation[]): Result
+}
+
+/** The drawing engine operations a replay needs. Structural, so the wasm
+ *  handle satisfies it without a cast and a test can pass a small double. */
+export interface DrawingReplayEngine {
+  hash(): string
+  idCursor(): number
+  reseed(seed: number): void
+  execute(mutation: unknown): { ok: boolean; code?: string; message?: string }
+}
+
+export interface DrawingReplayStepResult {
+  index: number
+  ok: boolean
+  expectedBeforeHash: string
+  actualBeforeHash: string
+  expectedHash: string
+  actualHash: string
+  error?: { code: string; message: string }
+}
+
+export interface DrawingReplayOutcome {
+  ok: boolean
+  baselineHash: string
+  expectedBaselineHash: string
+  steps: DrawingReplayStepResult[]
+  finalHash: string
+}
+
+/**
+ * Replay a recorded drawing: each entry's before hash must match the running
+ * engine, its apply must succeed and its after hash must match the recording.
+ * The engine has no solve write-back, so unlike a part replay there is no
+ * settle between entries and no authored/whole-document distinction.
+ */
+export function replayDrawingJournal(
+  repro: DrawingReproPayload,
+  engine: DrawingReplayEngine,
+): DrawingReplayOutcome {
+  const steps: DrawingReplayStepResult[] = []
+  const baselineHash = engine.hash()
+  let ok = baselineHash === repro.docHash
+  if (ok) {
+    for (let index = 0; index < repro.journal.length; index++) {
+      const entry = repro.journal[index]
+      const expectedBefore = entry.docHashBefore
+      const actualBefore = engine.hash()
+      if (actualBefore !== expectedBefore) {
+        steps.push({
+          index,
+          ok: false,
+          expectedBeforeHash: expectedBefore,
+          actualBeforeHash: actualBefore,
+          expectedHash: entry.docHashAfter,
+          actualHash: actualBefore,
+        })
+        ok = false
+        break
+      }
+      // A payload read from disk is external input: a seed outside the uint32
+      // space addresses no generator this engine can install.
+      const seed = entry.seed
+      if (seed !== undefined
+        && (typeof seed !== 'number' || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
+        steps.push({
+          index,
+          ok: false,
+          expectedBeforeHash: expectedBefore,
+          actualBeforeHash: actualBefore,
+          expectedHash: entry.docHashAfter,
+          actualHash: actualBefore,
+          error: { code: 'invalid-seed', message: `entry ${index} seed ${String(seed)} is not a uint32` },
+        })
+        ok = false
+        break
+      }
+      if (seed !== undefined) engine.reseed(seed)
+      const cursor = entry.id_cursor
+      if (!Number.isInteger(cursor) || cursor < 0 || engine.idCursor() !== cursor) {
+        steps.push({
+          index,
+          ok: false,
+          expectedBeforeHash: expectedBefore,
+          actualBeforeHash: actualBefore,
+          expectedHash: entry.docHashAfter,
+          actualHash: actualBefore,
+          error: {
+            code: 'invalid-cursor',
+            message: `entry ${index} starts at id cursor ${String(entry.id_cursor)} but the engine is at ${engine.idCursor()}`,
+          },
+        })
+        ok = false
+        break
+      }
+      let result: { ok: boolean; code?: string; message?: string }
+      try {
+        result = engine.execute(entry.mutation)
+      } catch (e) {
+        steps.push({
+          index,
+          ok: false,
+          expectedBeforeHash: expectedBefore,
+          actualBeforeHash: actualBefore,
+          expectedHash: entry.docHashAfter,
+          actualHash: engine.hash(),
+          error: { code: 'thrown', message: e instanceof Error ? e.message : String(e) },
+        })
+        ok = false
+        break
+      }
+      const actualHash = engine.hash()
+      const expectedCursorAfter = entry.id_cursor_after
+      const actualCursorAfter = engine.idCursor()
+      const cursorOk = expectedCursorAfter === undefined
+        ? true
+        : Number.isInteger(expectedCursorAfter) && expectedCursorAfter >= 0 && actualCursorAfter === expectedCursorAfter
+      const stepOk = result.ok && actualHash === entry.docHashAfter && cursorOk
+      const error = !result.ok
+        ? { code: result.code ?? 'refused', message: result.message ?? 'refused' }
+        : !cursorOk
+          ? {
+              code: 'invalid-cursor-after',
+              message: `entry ${index} ended at id cursor ${actualCursorAfter}, recorded ${String(expectedCursorAfter)}`,
+            }
+          : undefined
+      steps.push({
+        index,
+        ok: stepOk,
+        expectedBeforeHash: expectedBefore,
+        actualBeforeHash: actualBefore,
+        expectedHash: entry.docHashAfter,
+        actualHash,
+        ...(error !== undefined && { error }),
+      })
+      if (!stepOk) {
+        ok = false
+        break
+      }
+    }
+  }
+  return {
+    ok,
+    baselineHash,
+    expectedBaselineHash: repro.docHash,
+    steps,
+    finalHash: engine.hash(),
+  }
 }
 
 export async function replayJournal(

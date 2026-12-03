@@ -18,6 +18,7 @@ import { resetProjectionCacheConnection } from '../projectionCache'
 const PART_TEXT = 'kind: part\nfeatures: []\n'
 const PART_TEXT_2 = 'kind: part\nfeatures: []\n# edited\n'
 const FINGERPRINT = 'projection-test-1'
+const PIN = 'test-pin'
 
 function request(view: string, anchors: string[] = []): DrawingProjectionRequest {
   return {
@@ -69,6 +70,7 @@ class FakeEngine {
 class FakeWorkspace implements ProjectionWorkspace {
   entry: EntryMeta
   text = PART_TEXT
+  present = true
 
   constructor() {
     this.entry = {
@@ -88,7 +90,7 @@ class FakeWorkspace implements ProjectionWorkspace {
   }
 
   async listEntries(): Promise<EntryMeta[]> {
-    return [this.entry]
+    return this.present ? [this.entry] : []
   }
 
   async readEntry(): Promise<WorkspaceEntry> {
@@ -123,7 +125,7 @@ describe('projection host', () => {
   it('batches every view of one source into one job', async () => {
     const engine = new FakeEngine([request('v1'), request('v2')])
     const project = projector()
-    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(project).toHaveBeenCalledTimes(1)
     expect(project.mock.calls[0][0].frames).toHaveLength(2)
@@ -133,7 +135,7 @@ describe('projection host', () => {
   it('sends every view of the source anchors on that one job', async () => {
     const engine = new FakeEngine([request('v1', ['a1', 'shared']), request('v2', ['a2', 'shared'])])
     const project = projector()
-    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     const anchors = project.mock.calls[0][0].anchors as string[]
     expect(new Set(anchors)).toEqual(new Set(['a1', 'a2', 'shared']))
@@ -143,13 +145,13 @@ describe('projection host', () => {
   it('serves a cache hit with no job and restores the stored resolutions', async () => {
     const workspace = new FakeWorkspace()
     const firstEngine = new FakeEngine([request('v1', ['a1']), request('v2', ['a2'])])
-    const first = createProjectionHost({ engine: firstEngine, workspace, projector: projector(), fingerprint: FINGERPRINT })
+    const first = createProjectionHost({ engine: firstEngine, workspace, projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
     await first.refresh()
     expect(firstEngine.projections).toHaveLength(2)
 
     const secondEngine = new FakeEngine([request('v1', ['a1']), request('v2', ['a2'])])
     const project = projector()
-    const second = createProjectionHost({ engine: secondEngine, workspace, projector: project, fingerprint: FINGERPRINT })
+    const second = createProjectionHost({ engine: secondEngine, workspace, projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await second.refresh()
     expect(project).not.toHaveBeenCalled()
     expect(secondEngine.projections).toHaveLength(2)
@@ -160,17 +162,17 @@ describe('projection host', () => {
 
   it('misses the cache when the projection build fingerprint changes', async () => {
     const workspace = new FakeWorkspace()
-    const first = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: projector(), fingerprint: 'one' })
+    const first = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: projector(), fingerprint: 'one', occPinTag: PIN })
     await first.refresh()
     const project = projector()
-    const second = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: project, fingerprint: 'two' })
+    const second = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: project, fingerprint: 'two', occPinTag: PIN })
     await second.refresh()
     expect(project).toHaveBeenCalledTimes(1)
   })
 
   it('stamps projections and resolutions with the same generation', async () => {
     const engine = new FakeEngine([request('v1')])
-    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: projector(), fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(engine.projections).toHaveLength(1)
     expect(engine.resolutions.length).toBeGreaterThan(0)
@@ -182,7 +184,7 @@ describe('projection host', () => {
     const workspace = new FakeWorkspace()
     const engine = new FakeEngine([request('v1')])
     const project = projector()
-    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     workspace.setText(PART_TEXT_2)
     await host.refresh()
@@ -203,7 +205,7 @@ describe('projection host', () => {
         notes: [],
       }
     })
-    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(engine.projections).toHaveLength(0)
     // The next pass sees the new generation and projects it.
@@ -214,7 +216,7 @@ describe('projection host', () => {
   it('turns a failed job into the view error with the kernel message', async () => {
     const engine = new FakeEngine([request('v1')])
     const project = vi.fn(async () => { throw new Error('HLR exploded') })
-    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(host.state().errors.get('v1')).toBe('HLR exploded')
     expect(engine.projections).toHaveLength(0)
@@ -227,7 +229,7 @@ describe('projection host', () => {
     try {
       const engine = new FakeEngine([request('v1')])
       const project = projector()
-      const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT })
+      const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
       await host.refresh()
       expect(project).toHaveBeenCalledTimes(1)
       expect(engine.projections).toHaveLength(1)
@@ -246,12 +248,12 @@ describe('projection host', () => {
       resolutions: [],
       notes: [note],
     }))
-    const first = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: firstProject, fingerprint: FINGERPRINT })
+    const first = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: firstProject, fingerprint: FINGERPRINT, occPinTag: PIN })
     await first.refresh()
     expect(first.state().notes.get('v1')?.code).toBe('hidden-approximated')
 
     const secondProject = projector()
-    const second = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: secondProject, fingerprint: FINGERPRINT })
+    const second = createProjectionHost({ engine: new FakeEngine([request('v1')]), workspace, projector: secondProject, fingerprint: FINGERPRINT, occPinTag: PIN })
     await second.refresh()
     expect(secondProject).not.toHaveBeenCalled()
     expect(second.state().notes.get('v1')).toEqual({
@@ -260,12 +262,31 @@ describe('projection host', () => {
     })
   })
 
+  it('names a never-seen missing source by its doc id', async () => {
+    const workspace = new FakeWorkspace()
+    workspace.present = false
+    const engine = new FakeEngine([request('v1')])
+    const host = createProjectionHost({ engine, workspace, projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    expect(host.state().missing.get('v1')).toBe('part-1')
+  })
+
+  it('keeps the friendly source name once the host has seen it', async () => {
+    const workspace = new FakeWorkspace()
+    const engine = new FakeEngine([request('v1')])
+    const host = createProjectionHost({ engine, workspace, projector: projector(), fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    workspace.present = false
+    await host.refresh()
+    expect(host.state().missing.get('v1')).toBe('Bracket')
+  })
+
   it('names a missing referenced file instead of echoing its id', async () => {
     const workspace = new FakeWorkspace()
     workspace.setText('kind: part\nfeatures:\n  - id: imp1\n    kind: import_step\n    file_id: file-uuid\n')
     const engine = new FakeEngine([request('v1')])
     const project = projector()
-    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(project).not.toHaveBeenCalled()
     const message = host.state().errors.get('v1') ?? ''
@@ -280,13 +301,14 @@ describe('projection host', () => {
       workspace,
       projector: projector(),
       fingerprint: FINGERPRINT,
+      occPinTag: PIN,
     })
     await seeded.refresh()
 
     // Reopen without the anchor: the cache has the bytes but no answer.
     const engine = new FakeEngine([request('v1', ['stale'])])
     const project = projector()
-    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT })
+    const host = createProjectionHost({ engine, workspace, projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
     expect(project).toHaveBeenCalledTimes(1)
     expect(project.mock.calls[0][0].frames).toEqual([])

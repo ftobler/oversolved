@@ -16,15 +16,17 @@ import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
 import { PROJECTION_BUILD_FINGERPRINT } from '@/kernel/drawing/fingerprint'
 import { DVP_VERSION, type ProjectionNote, type ViewFrame } from '@/kernel/drawing/types'
-import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type {
   DrawingProjectionRequest,
   DrawingResolutionRow,
   DrawingResult,
 } from './engine'
-import { OCC_PIN_TAG } from './occPin'
-import { projectionCacheGet, projectionCachePut } from './projectionCache'
+import {
+  projectionCacheGet,
+  projectionCachePut,
+  type ProjectionCacheEntry,
+} from './projectionCache'
 import { ResolutionTableSet } from './resolutionTable'
 import type { DrawingNote } from './status'
 
@@ -65,14 +67,31 @@ export interface ProjectionJobResult {
 
 export type ProjectionProjector = (job: ProjectionJob) => Promise<ProjectionJobResult | null>
 
+/** The two cache calls the host needs. The editor uses IndexedDB; a headless
+ *  run injects an in-memory map so node needs no database. */
+export interface ProjectionCache {
+  get(cacheKey: string): Promise<ProjectionCacheEntry | undefined>
+  put(entry: ProjectionCacheEntry): Promise<void>
+}
+
+const INDEXED_DB_CACHE: ProjectionCache = {
+  get: projectionCacheGet,
+  put: projectionCachePut,
+}
+
 export interface ProjectionHostOptions {
   engine: ProjectionEngine
   workspace: ProjectionWorkspace | null
-  // The real job runs in the OCC Worker; a test injects an in-process one.
-  projector?: ProjectionProjector
+  // The real editor job runs in the OCC Worker; a test or headless run injects
+  // an in-process one.
+  projector: ProjectionProjector
   // Folded into the generation; a test flips it to prove a build change misses.
   fingerprint?: string
-  occPinTag?: string
+  // Part of the cache key: a different kernel build may name or emit the same
+  // geometry differently. The browser reads the pin; a headless caller passes
+  // it, so this module stays importable outside Vite.
+  occPinTag: string
+  cache?: ProjectionCache
 }
 
 export interface ProjectionHostState {
@@ -86,6 +105,9 @@ export interface ProjectionHost {
   refresh(): Promise<void>
   subscribe(listener: () => void): () => void
   state(): ProjectionHostState
+  // The DVP bytes of the last refresh, keyed by view id. A headless report
+  // decodes them for its per-view counts; the editor never reads this.
+  viewProjections(): ReadonlyMap<string, Uint8Array>
   dispose(): void
 }
 
@@ -106,21 +128,6 @@ interface PendingHit {
   cacheKey: string
 }
 
-function workerProjector(job: ProjectionJob): Promise<ProjectionJobResult | null> {
-  return projectViewsViaWorker(
-    job.spec,
-    job.generation,
-    job.frames,
-    job.anchors,
-    job.unitScale,
-    job.files,
-  ).then(reply => reply === null ? null : {
-    projections: reply.projections,
-    resolutions: reply.resolutions,
-    notes: reply.notes,
-  })
-}
-
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message
   return typeof error === 'string' ? error : String(error)
@@ -130,13 +137,15 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   const {
     engine,
     workspace,
-    projector = workerProjector,
+    projector,
     fingerprint = PROJECTION_BUILD_FINGERPRINT,
-    occPinTag = OCC_PIN_TAG,
+    occPinTag,
+    cache = INDEXED_DB_CACHE,
   } = options
 
   const listeners = new Set<() => void>()
   const resolutions = new ResolutionTableSet()
+  let viewProjections = new Map<string, Uint8Array>()
   // The last name a source was seen under. A deleted entry leaves only its id in
   // the drawing, so the status card keeps naming the part by the name the user
   // last saw rather than by a uuid.
@@ -159,7 +168,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   async function readSource(sourceDocId: string, entries: readonly EntryMeta[]): Promise<SourceBuild> {
     const entry = entries.find(row => row.id === sourceDocId)
-    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? '')
+    // A source this host never saw has no display name; the doc id is the only
+    // honest label, and an empty one made a direct/CLI reply read as a generic
+    // "the source part is missing".
+    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
     if (entry.kind !== 'document') throw new Error(`the source '${entry.name}' is not a document`)
     if (entry.docKind !== 'part') throw new Error(`the source '${entry.name}' is not a part`)
     if (!entry.contentHash) throw new Error(`the source '${entry.name}' has no content hash`)
@@ -200,6 +212,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     errors = new Map()
     missing = new Map()
     notes = new Map()
+    // A view that stopped asking (hidden, deleted) must not answer with the
+    // previous refresh's bytes.
+    viewProjections = new Map()
     if (requests.length === 0) {
       notify()
       return
@@ -247,9 +262,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         const cacheKey = cacheKeyFor(request, build.generation)
         // The cache is a derived artefact: a blocked or unavailable database
         // is a miss, never a stuck projection (the Worker still draws it).
-        let cached: Awaited<ReturnType<typeof projectionCacheGet>>
+        let cached: ProjectionCacheEntry | undefined
         try {
-          cached = await projectionCacheGet(cacheKey)
+          cached = await cache.get(cacheKey)
         } catch {
           cached = undefined
         }
@@ -271,6 +286,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           errors.set(request.view, result.message)
           continue
         }
+        viewProjections.set(request.view, cached.bytes)
       }
 
       const anchors = [...allAnchors]
@@ -315,13 +331,14 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               errors.set(miss.request.view, result.message)
               continue
             }
+            viewProjections.set(miss.request.view, reply.projections[index])
             // The note is part of the cached view: reopening a polygonal
             // fallback or a lost silhouette must keep saying so.
             const note = noteByFrame.get(index)
             const drawingNote = note ? { code: note.code, message: note.message } : undefined
             if (drawingNote) notes.set(miss.request.view, drawingNote)
             try {
-              await projectionCachePut({
+              await cache.put({
                 cacheKey: miss.cacheKey,
                 source: sourceDocId,
                 generation: build.generation,
@@ -367,9 +384,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             if (!resolutionResult.ok) throw new Error(resolutionResult.message)
             for (const hit of hits) {
               try {
-                const cached = await projectionCacheGet(hit.cacheKey)
+                const cached = await cache.get(hit.cacheKey)
                 if (cached === undefined) continue
-                await projectionCachePut({ ...cached, resolutions: rows })
+                await cache.put({ ...cached, resolutions: rows })
               } catch {
                 // The resolutions still reached the engine; only the stored
                 // copy is lost.
@@ -404,6 +421,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       return () => listeners.delete(listener)
     },
     state,
+    viewProjections: () => viewProjections,
     dispose() {
       disposed = true
       listeners.clear()

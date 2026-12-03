@@ -18,6 +18,7 @@ import { installDrawingWasm } from '../engine'
 import { newDrawingSession } from '../session'
 import { saveDrawingYaml } from '../persist'
 import { createProjectionHost, type ProjectionJob } from '../projectionHost'
+import { OCC_PIN_TAG } from '../occPin'
 import { resetProjectionCacheConnection } from '../projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { installProjectionKernel, oc, plateWithHole, solveBytes } from '@/kernel/drawing/__tests__/projectTestUtils'
@@ -140,7 +141,7 @@ describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
       }
     }
 
-    const host = createProjectionHost({ engine: session.handle, workspace, projector })
+    const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
     await host.refresh()
     expect(jobs).toBe(1)
     expect(host.state().errors.size).toBe(0)

@@ -89,6 +89,86 @@ export interface ReproPayload {
   journal: JournalEntry[]
 }
 
+/** One recorded drawing change. The drawing engine has no solve write-back, so
+ *  the before and after hashes are the authored document at both edges of the
+ *  apply; the cursor is where the engine's id source stood before it. */
+export interface DrawingJournalEntry {
+  mutation: unknown
+  id_cursor: number
+  // The cursor after the apply. The before value is 0 for every step because
+  // the run reseeds first; the after value is what proves the same number of
+  // ids was minted.
+  id_cursor_after?: number
+  seed?: number
+  docHashBefore: string
+  docHashAfter: string
+}
+
+/** The JSON payload a drawing repro writes. It replays through the same Rust
+ *  engine, one `execute` per entry, with a hash check on each edge. */
+export interface DrawingReproPayload {
+  kind: 'oversolved-drawing-repro'
+  version: 1
+  docHash: string
+  doc: unknown
+  journal: DrawingJournalEntry[]
+}
+
+/**
+ * The headless drawing recorder. Each run step opens a seed (the same
+ * `stepSeedFor` a part run uses), executes one mutation and records the hashes
+ * around it, so a replay can reseed at each entry and verify every boundary.
+ */
+export class DrawingJournal {
+  private entries: DrawingJournalEntry[] = []
+  private stepSeed: number | null = null
+  private baseline: { doc: unknown; docHash: string } | null = null
+
+  /** Capture the document the first replayed entry starts from. A chained call
+   *  records its input document, exactly as the part repro records its
+   *  baseline, so replay starts where the recording did. */
+  beginDocument(doc: unknown, docHash: string): void {
+    if (this.baseline !== null) return
+    this.baseline = { doc: snapshotJson(doc), docHash }
+  }
+
+  beginStep(seed: number): void {
+    this.stepSeed = seed >>> 0
+  }
+
+  record(change: {
+    mutation: unknown
+    idCursor: number
+    idCursorAfter: number
+    beforeHash: string
+    afterHash: string
+  }): void {
+    this.entries.push({
+      mutation: snapshotJson(change.mutation),
+      id_cursor: change.idCursor,
+      id_cursor_after: change.idCursorAfter,
+      ...(this.stepSeed !== null && { seed: this.stepSeed }),
+      docHashBefore: change.beforeHash,
+      docHashAfter: change.afterHash,
+    })
+  }
+
+  size(): number {
+    return this.entries.length
+  }
+
+  repro(): DrawingReproPayload | null {
+    if (this.entries.length === 0 || this.baseline === null) return null
+    return {
+      kind: 'oversolved-drawing-repro',
+      version: 1,
+      docHash: this.baseline.docHash,
+      doc: snapshotJson(this.baseline.doc),
+      journal: this.entries.map(entry => snapshotJson(entry)),
+    }
+  }
+}
+
 /** A detached JSON-shaped copy; falls back through JSON when structuredClone
  *  refuses a value (a repro read back from disk is plain JSON either way). */
 export function snapshotJson<T>(value: T): T {
