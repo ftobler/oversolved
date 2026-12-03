@@ -8,14 +8,10 @@
   width: auto;
 }
 
-/* The rise is the load progress, set inline by BrandLoadingMark; the
-   transition only eases it between reports, which arrive in steps. */
-.brand-wave-rise {
-  transition: transform 0.4s ease-out;
-}
-
-/* The study's flow: one tooth period (40 user units) per cycle, so its jump
-   back is invisible. */
+/* The rise is set inline by BrandLoadingMark every frame, already eased
+   (splashGauge.ts), so it has no transition of its own. The flow is the
+   study's: one tooth period (40 user units) per cycle, so its jump back is
+   invisible. */
 .brand-wave-flow {
   animation: brand-wave-flow 1.6s linear infinite;
 }
@@ -43,14 +39,13 @@
   transform: translateX(350px);
 }
 
-/* Without motion the wave still shows the progress, stepping instead of
-   easing, and its teeth stand still. The shutters switch colours at once. */
+/* Without motion the wave still shows the progress, but its teeth stand
+   still. The shutters switch colours at once. */
 @media (prefers-reduced-motion: reduce) {
   .brand-wave-flow {
     animation: none;
   }
 
-  .brand-wave-rise,
   .brand-shutter {
     transition: none;
   }

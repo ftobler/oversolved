@@ -84,7 +84,7 @@ describe('BrandMark', () => {
     expect(MARK_CSS).toMatch(/\.brand-shutter-green\s*\{\s*transition-delay:\s*0\.\d+s;/)
     expect(MARK_CSS).not.toMatch(/\.brand-shutter-pink\s*\{[^}]*transition-delay/)
     const reduced = MARK_CSS.slice(MARK_CSS.indexOf('prefers-reduced-motion'))
-    expect(reduced).toMatch(/\.brand-wave-rise,\s*\.brand-shutter\s*\{\s*transition:\s*none;/)
+    expect(reduced).toMatch(/\.brand-shutter\s*\{\s*transition:\s*none;/)
     expect(reduced).toMatch(/\.brand-wave-flow\s*\{\s*animation:\s*none;/)
   })
 })
@@ -98,19 +98,20 @@ describe('BrandLoadingMark progress', () => {
   }
 
   it('sets the wave height from the progress and nothing else', () => {
-    // Empty: the tooth tips on the letters' foot, so the letters are grey.
     expect(lift(0)).toBe(`translateY(-${WAVE_LIFT_EMPTY}px)`)
     expect(lift(0.5)).toBe(`translateY(-${(WAVE_LIFT_EMPTY + WAVE_LIFT_FULL) / 2}px)`)
-    // Full: the tooth roots clear the letters' top, so all colour shows.
     expect(lift(1)).toBe(`translateY(-${WAVE_LIFT_FULL}px)`)
-    // The rise has no animation of its own; only the teeth flow freely.
+    // The rise has no animation or transition of its own: the gauge eases it
+    // per frame. Only the teeth flow freely.
     expect(MARK_CSS).not.toMatch(/@keyframes brand-wave-rise/)
-    expect(MARK_CSS).toMatch(/\.brand-wave-rise\s*\{\s*transition:\s*transform/)
+    expect(MARK_CSS).not.toMatch(/\.brand-wave-rise\s*\{/)
   })
 
-  it('maps the full lift range onto the letters', () => {
+  it('shows whole teeth inside the letters when empty and clears them when full', () => {
     // Teeth span y 150 to 170 unlifted; the letters span y 60.5 to 140.5.
-    expect(170 - 20 - WAVE_LIFT_EMPTY).toBeGreaterThanOrEqual(140)
+    const [tipsEmpty, rootsEmpty] = [150 - WAVE_LIFT_EMPTY, 170 - WAVE_LIFT_EMPTY]
+    expect(tipsEmpty).toBeGreaterThanOrEqual(60.5)
+    expect(rootsEmpty).toBeLessThanOrEqual(140.5)
     expect(170 - WAVE_LIFT_FULL).toBeLessThanOrEqual(60.5)
   })
 

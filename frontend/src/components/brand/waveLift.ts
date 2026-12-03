@@ -1,9 +1,9 @@
 // The loading mark's gauge, in the mark's viewBox units. The wave's teeth span
-// y 150 to 170 unlifted and its grey body fills everything above, so it covers
-// the letters (y 60.5 to 140.5) entirely. Lifting it uncovers the colour from
-// the bottom: by WAVE_LIFT_EMPTY the tooth tips sit on the letters' foot, and
-// by WAVE_LIFT_FULL the tooth roots clear their top.
-export const WAVE_LIFT_EMPTY = 10
+// y 150 to 170 unlifted and its grey body fills everything above. At
+// WAVE_LIFT_EMPTY the teeth stand fully inside the letters' foot (y 120 to
+// 140), so the wave reads as a wave from the first frame; by WAVE_LIFT_FULL the
+// tooth roots clear the letters' top (y 60.5), so all the colour shows.
+export const WAVE_LIFT_EMPTY = 30
 export const WAVE_LIFT_FULL = 110
 
 /** The wave's lift for a progress fraction, clamped to [0, 1]. */
