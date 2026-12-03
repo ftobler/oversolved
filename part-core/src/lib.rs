@@ -13,6 +13,7 @@ pub mod assembly;
 pub mod doc;
 pub mod hash;
 pub mod kinds;
+pub mod load;
 pub mod shared;
 
 #[cfg(test)]
@@ -26,6 +27,11 @@ pub use doc::features::{PartFeature, ThreadSpec};
 pub use doc::{FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartStyleEntry, PlaneDef};
 pub use hash::{assembly_authored_hash, authored_hash};
 pub use kinds::LengthUnit;
+pub use load::{
+    array_count_problem, load, DocKind, LoadRefusal, Loaded, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS,
+    MAX_ARRAY_COUNT, MAX_EXPRESSION_LENGTH, MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS,
+    MAX_INITIAL_PARAMS,
+};
 pub use shared::{NumberOrExpr, Ref, RefOrList, SkipEntry, TrueLiteral};
 
 /// Deserialise a part document and return the stable JSON of the typed value.

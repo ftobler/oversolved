@@ -1,0 +1,61 @@
+{
+  "rung": "pattern-source-features",
+  "to": 8,
+  "cases": [
+    {
+      "name": "retired pattern with a singular source: pattern-source-features 1",
+      "input": {
+        "version": 8,
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "a1",
+            "kind": "pattern",
+            "pattern": {
+              "source_feature": "@ex1",
+              "count_x": 4,
+              "count_y": 2,
+              "pitch_x": 15,
+              "pitch_y": 9
+            }
+          }
+        ]
+      },
+      "output": {
+        "version": 8,
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "a1",
+            "kind": "pattern",
+            "pattern": {
+              "count_x": 4,
+              "count_y": 2,
+              "pitch_x": 15,
+              "pitch_y": 9,
+              "source_features": [
+                "@ex1"
+              ]
+            }
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    }
+  ]
+}

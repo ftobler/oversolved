@@ -1,0 +1,56 @@
+{
+  "rung": "instance-pattern-targets",
+  "to": 10,
+  "cases": [
+    {
+      "name": "instance pattern with the retired sketch field: instance-pattern-targets 1",
+      "input": {
+        "features": [
+          {
+            "id": "ip1",
+            "kind": "instance_pattern",
+            "instance_pattern": {
+              "sketch": "@sk1",
+              "targets": [
+                "@sk1",
+                "@e1"
+              ]
+            }
+          },
+          {
+            "id": "ip2",
+            "kind": "instance_pattern",
+            "instance_pattern": {
+              "sketch": "@sk2"
+            }
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "ip1",
+            "kind": "instance_pattern",
+            "instance_pattern": {
+              "targets": [
+                "@sk1",
+                "@e1"
+              ]
+            }
+          },
+          {
+            "id": "ip2",
+            "kind": "instance_pattern",
+            "instance_pattern": {
+              "targets": [
+                "@sk2"
+              ]
+            }
+          }
+        ]
+      },
+      "count": 2,
+      "log": []
+    }
+  ]
+}

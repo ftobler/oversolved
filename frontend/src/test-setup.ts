@@ -26,6 +26,12 @@ setSheetFlatDxfBytes(loadSheetFlatDxf())
 // `vi.mock('@/wasm-kernel/solverWasm', ...)` could intercept. It runs after the
 // test's own resetSketchSolver (which preserves the topology loader), so the
 // Rust path stays wired for the solve.
+const { installPartLoadWasm } = await import('./persistence/partLoad')
+const { loadDocWasmNode } = await import('./wasm-kernel/loadDocWasmNode')
+// The document load gate is Rust now, so every loader suite needs the Node
+// build. A fresh checkout without `just wasm` leaves it uninstalled and the
+// loader reports its own named refusal rather than silently using a TS twin.
+installPartLoadWasm(loadDocWasmNode())
 beforeEach(async () => {
   const [{ setSketchTopology }, { loadTopology }] = await Promise.all([
     import('./kernel/features/sketch'),

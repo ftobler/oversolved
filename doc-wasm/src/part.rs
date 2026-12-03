@@ -1,10 +1,141 @@
-//! The part-schema parity helpers.
+//! The part engine boundary: the phase-2 load gate behind a small handle.
 //!
-//! Phase 1 has no part session: these calls only prove the Rust mirror reads
-//! every document the TypeScript loader produces, round-trips it to the same
-//! stable JSON, and computes the same two hashes. The part editor never loads
-//! this package yet, so the helpers stay free functions with no engine object.
+//! There is no session here yet, so the engine owns only what it loaded: the
+//! migrated document, its hash, what the ladder healed and the warnings it
+//! printed. The host parses `doc_json` once and keeps editing through its own
+//! document object until the part session lands; every open still runs the one
+//! Rust gate.
 
+use serde::Serialize;
+use serde_json::Value;
+
+use doc_core::document::Diagnostic;
+use part_core::{load, DocKind};
+
+/// The thrown open report. A caller can show `message` (and `field`, when the
+/// gate named one) without parsing prose.
+#[derive(Serialize)]
+pub struct LoadReport {
+    pub ok: bool,
+    pub stage: &'static str,
+    pub code: &'static str,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+fn report(
+    stage: &'static str,
+    message: String,
+    field: Option<String>,
+    diagnostics: Vec<Diagnostic>,
+) -> String {
+    let report = LoadReport {
+        ok: false,
+        stage,
+        code: "refused",
+        message: message.clone(),
+        field,
+        diagnostics,
+    };
+    serde_json::to_string(&report).expect("a load report always serialises")
+}
+
+/// One opened part or assembly document, owned by Rust.
+#[derive(Debug)]
+pub struct PartEngine {
+    doc: Value,
+    kind: DocKind,
+    migrations: Vec<String>,
+    logs: Vec<String>,
+}
+
+impl PartEngine {
+    /// Open a document from JSON text. A parse or validation problem is an error
+    /// carrying the `LoadReport` JSON the host shows.
+    pub fn open(doc_json: &str, kind: &str) -> Result<Self, String> {
+        let doc_kind = match kind {
+            "part" => DocKind::Part,
+            "assembly" => DocKind::Assembly,
+            other => {
+                return Err(report(
+                    "parse",
+                    format!("unknown document kind {other:?}"),
+                    None,
+                    Vec::new(),
+                ))
+            }
+        };
+        let value: Value = serde_json::from_str(doc_json).map_err(|error| {
+            report(
+                "parse",
+                format!("the document cannot be read: {error}"),
+                None,
+                Vec::new(),
+            )
+        })?;
+        let loaded = load(value, doc_kind).map_err(|refusal| {
+            let message = refusal.message.clone();
+            report(
+                "validate",
+                message.clone(),
+                Some(refusal.field),
+                vec![Diagnostic::new("refused", message)],
+            )
+        })?;
+        Ok(Self {
+            doc: loaded.doc,
+            kind: doc_kind,
+            migrations: loaded.migrations,
+            logs: loaded.logs,
+        })
+    }
+
+    pub fn doc_json(&self) -> String {
+        serde_json::to_string(&self.doc).expect("a loaded document always serialises")
+    }
+
+    pub fn doc_hash(&self) -> String {
+        doc_core::hash::doc_hash(&self.doc)
+    }
+
+    /// The ids of the rungs that changed something, in run order.
+    pub fn migrations_json(&self) -> String {
+        serde_json::to_string(&self.migrations).expect("a string list always serialises")
+    }
+    /// The migration warnings the TypeScript loader used to print.
+    pub fn logs_json(&self) -> String {
+        serde_json::to_string(&self.logs).expect("a string list always serialises")
+    }
+
+    pub fn kind(&self) -> String {
+        self.kind.as_str().to_string()
+    }
+
+    /// Run the ladder alone from a caller-supplied version, for the TypeScript
+    /// `migrate(doc, fromVersion)` seam. No validation and no every-load cleanup.
+    pub fn migrate(doc_json: &str, from_version: f64) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(doc_json).map_err(|error| {
+            report(
+                "parse",
+                format!("the document cannot be read: {error}"),
+                None,
+                Vec::new(),
+            )
+        })?;
+        let (doc, migrations, logs) = part_core::load::migrate_only(value, from_version);
+        Ok(Self {
+            doc,
+            kind: DocKind::Part,
+            migrations,
+            logs,
+        })
+    }
+}
+
+// Phase 1's schema parity helpers stay free functions: the part editor never
+// needed an engine object for them.
 pub fn round_trip(json: &str) -> Result<String, String> {
     part_core::round_trip_json(json)
 }
@@ -27,4 +158,80 @@ pub fn assembly_doc_hash(json: &str) -> Result<String, String> {
 
 pub fn assembly_authored_hash(json: &str) -> Result<String, String> {
     part_core::assembly_authored_hash_json(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn opens_a_current_part_and_reports_its_hash() {
+        let engine = PartEngine::open(r#"{"version":10,"kind":"part","features":[]}"#, "part")
+            .expect("the document opens");
+        assert_eq!(engine.kind(), "part");
+        assert_eq!(engine.migrations_json(), "[]");
+        let value: Value = serde_json::from_str(&engine.doc_json()).expect("valid JSON");
+        assert_eq!(engine.doc_hash(), doc_core::hash::doc_hash(&value));
+    }
+
+    #[test]
+    fn heals_a_legacy_document_and_lists_the_rung() {
+        let engine = PartEngine::open(
+            r#"{"features":[{"id":"t1","kind":"transform","transform":{"body":"@ex1"}}]}"#,
+            "part",
+        )
+        .expect("the document opens");
+        assert_eq!(engine.migrations_json(), r#"["plural-body-picks"]"#);
+        assert_eq!(
+            engine.doc_json(),
+            r#"{"features":[{"id":"t1","kind":"transform","transform":{"bodies":["@ex1"]}}]}"#
+        );
+    }
+
+    #[test]
+    fn a_refused_document_names_its_field() {
+        let error = PartEngine::open(
+            r#"{"version":1,"kind":"part","features":[{"kind":"sketch"}]}"#,
+            "part",
+        )
+        .expect_err("the feature has no id");
+        let report: Value = serde_json::from_str(&error).expect("the report is JSON");
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(report["stage"], json!("validate"));
+        assert_eq!(report["field"], json!("features[0].id"));
+        assert_eq!(
+            report["message"],
+            json!("must be a non-empty id string, got a undefined")
+        );
+        assert_eq!(report["diagnostics"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn an_unparseable_payload_is_a_parse_stage_report() {
+        let error = PartEngine::open("{", "part").expect_err("the text is not JSON");
+        let report: Value = serde_json::from_str(&error).expect("the report is JSON");
+        assert_eq!(report["stage"], json!("parse"));
+        assert!(
+            report.get("field").is_none(),
+            "a parse report names no field"
+        );
+    }
+
+    #[test]
+    fn an_unknown_kind_is_refused_by_name() {
+        let error = PartEngine::open("{}", "drawing").expect_err("drawing is not a part kind");
+        assert!(error.contains("drawing"), "{error}");
+    }
+
+    #[test]
+    fn an_assembly_opens_through_its_own_checks() {
+        let error = PartEngine::open(
+            r#"{"version":1,"kind":"assembly","features":[{"id":"e1","kind":"extrude"}]}"#,
+            "assembly",
+        )
+        .expect_err("an extrude is not an assembly feature");
+        let report: Value = serde_json::from_str(&error).expect("the report is JSON");
+        assert_eq!(report["field"], json!("features[0].kind"));
+    }
 }

@@ -1,11 +1,11 @@
-// Migration unit tests for doc-ref-canon: the ladder folds the two tolerated
+// Migration tests for doc-ref-canon: the ladder folds the two tolerated
 // spellings onto their canonical one. A feature-level reference to a feature is
 // `@id` (never `$id`, which stays host-local to a sketch's own entities), and
-// every non-base param lives in the feature's kind sub-dict.
+// every non-base param lives in the feature's kind sub-dict. The ladder itself is
+// Rust; these run it through the loader the app uses.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { CURRENT_DOC_VERSION, loadPartDoc, migrate } from '@/persistence/docSchema'
 import { nestedFeatureParams } from '@/kernel/features/shared/featureParams'
-import { canonicalizeFeatureParams, migrateFeatureRefsToAbsolute } from '@/utils/yamlMigrations'
 import type { PartDoc } from '@/types/cad'
 
 type Dict = Record<string, unknown>
@@ -68,10 +68,13 @@ describe('feature refs become absolute', () => {
 
   it('leaves a $id that names no feature in the document untouched', () => {
     const doc: PartDoc = {
-      features: [{ id: 'ex1', kind: 'extrude', extrude: { sketch: '$not_a_feature' } }],
+      features: [{ id: 'ex1', kind: 'extrude', extrude: { sketch: '$not_a_feature', distance: 5 } }],
     } as unknown as PartDoc
-    expect(migrateFeatureRefsToAbsolute(doc)).toBe(0)
-    expect(sub(doc, 0, 'extrude').sketch).toBe('$not_a_feature')
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(sub(result.doc, 0, 'extrude').sketch).toBe('$not_a_feature')
+    expect(result.migrations).not.toContain('feature-refs-absolute')
   })
 
   it('leaves the legacy $sketch.entity sweep-path form untouched', () => {
@@ -81,8 +84,11 @@ describe('feature refs become absolute', () => {
         { id: 'sw1', kind: 'sweep', sweep: { path: '$spine.s1' } },
       ] as unknown as PartDoc['features'],
     }
-    expect(migrateFeatureRefsToAbsolute(doc)).toBe(0)
-    expect(sub(doc, 1, 'sweep').path).toBe('$spine.s1')
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(sub(result.doc, 1, 'sweep').path).toBe('$spine.s1')
+    expect(result.migrations).not.toContain('feature-refs-absolute')
   })
 })
 
@@ -91,9 +97,12 @@ describe('params become nested', () => {
     const doc: PartDoc = {
       features: [{ id: 'ex1', kind: 'extrude', distance: 6, operation: 'new' }],
     } as unknown as PartDoc
-    expect(canonicalizeFeatureParams(doc)).toBe(1)
-    expect(sub(doc, 0, 'extrude')).toEqual({ distance: 6, operation: 'new' })
-    expect((doc.features as unknown as Dict[])[0].distance).toBeUndefined()
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(sub(result.doc, 0, 'extrude')).toEqual({ distance: 6, operation: 'new' })
+    expect((result.doc.features as unknown as Dict[])[0].distance).toBeUndefined()
+    expect(result.migrations).toContain('canonical-feature-params')
   })
 
   it('keeps the flat value on conflict and reports the dropped nested one', () => {
@@ -107,8 +116,10 @@ describe('params become nested', () => {
     const doc: PartDoc = {
       features: [{ id: 'ex1', kind: 'extrude', distance: 6, extrude: { distance: 9 } }],
     } as unknown as PartDoc
-    expect(canonicalizeFeatureParams(doc)).toBe(1)
-    expect(sub(doc, 0, 'extrude').distance).toBe(6)
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(sub(result.doc, 0, 'extrude').distance).toBe(6)
     expect(warn).toHaveBeenCalled()
     const message = warn.mock.calls.map(c => String(c[0])).join('\n')
     expect(message).toContain('extrude.distance')
@@ -118,25 +129,36 @@ describe('params become nested', () => {
     const doc: PartDoc = {
       features: [{ id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'l', kind: 'line' }] }],
     } as unknown as PartDoc
-    expect(canonicalizeFeatureParams(doc)).toBe(0)
-    expect((doc.features as unknown as Dict[])[0].plane).toBe('@builtin_plane_front')
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect((result.doc.features as unknown as Dict[])[0].plane).toBe('@builtin_plane_front')
+    expect(result.migrations).not.toContain('canonical-feature-params')
   })
 
   it('leaves import_step alone: file_id and scale are feature-level by design', () => {
     const doc: PartDoc = {
       features: [{ id: 'is1', kind: 'import_step', file_id: 'f', scale: 2 }],
     } as unknown as PartDoc
-    expect(canonicalizeFeatureParams(doc)).toBe(0)
-    expect((doc.features as unknown as Dict[])[0].scale).toBe(2)
+    const result = loadPartDoc(doc)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect((result.doc.features as unknown as Dict[])[0].scale).toBe(2)
+    expect(result.migrations).not.toContain('canonical-feature-params')
   })
 
   it('is idempotent', () => {
     const doc: PartDoc = {
       features: [{ id: 'ex1', kind: 'extrude', distance: 6, extrude: { direction: 'normal' } }],
     } as unknown as PartDoc
-    expect(canonicalizeFeatureParams(doc)).toBe(1)
-    expect(canonicalizeFeatureParams(doc)).toBe(0)
-    expect(sub(doc, 0, 'extrude')).toEqual({ distance: 6, direction: 'normal' })
+    const first = loadPartDoc(doc)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(sub(first.doc, 0, 'extrude')).toEqual({ distance: 6, direction: 'normal' })
+    const second = loadPartDoc(first.doc)
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    expect(second.migrations).toEqual([])
   })
 })
 

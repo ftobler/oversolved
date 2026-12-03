@@ -1,0 +1,102 @@
+{
+  "rung": "pattern-split",
+  "to": 9,
+  "cases": [
+    {
+      "name": "retired pattern with a singular source: pattern-split 1",
+      "input": {
+        "version": 8,
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "a1",
+            "kind": "pattern",
+            "pattern": {
+              "count_x": 4,
+              "count_y": 2,
+              "pitch_x": 15,
+              "pitch_y": 9,
+              "source_features": [
+                "@ex1"
+              ]
+            }
+          }
+        ]
+      },
+      "output": {
+        "version": 8,
+        "features": [
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          },
+          {
+            "id": "a1",
+            "kind": "linear_pattern",
+            "linear_pattern": {
+              "source_features": [
+                "@ex1"
+              ]
+            }
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "retired circular pattern with a step angle: pattern-split 2",
+      "input": {
+        "features": [
+          {
+            "id": "a1",
+            "kind": "pattern",
+            "pattern": {
+              "source_body": "@ex1",
+              "mode": "circular",
+              "count_x": 6,
+              "step_angle": 30,
+              "skip": [
+                3,
+                [
+                  2,
+                  0
+                ],
+                "x"
+              ]
+            }
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "a1",
+            "kind": "circular_pattern",
+            "circular_pattern": {
+              "source_body": "@ex1",
+              "skip": [
+                3
+              ],
+              "angle": 30,
+              "equal_spacing": false
+            }
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    }
+  ]
+}

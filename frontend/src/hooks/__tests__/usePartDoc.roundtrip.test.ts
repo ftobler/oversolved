@@ -13,9 +13,9 @@ import { act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { usePartDoc } from '@/hooks/usePartDoc'
 
-import { migrateLegacyPartPicks } from '@/utils/yamlMutations'
-import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
+import { healedPartDoc } from '@/testing/healedPartDoc'
+import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 
 const docRef: { current: PartDoc | null } = { current: null }
 const reSolve = vi.fn()
@@ -232,11 +232,7 @@ const legacyTransformDoc = (): PartDoc => ({
   }],
 } as unknown as PartDoc)
 
-const migratedLegacyTransformDoc = (): PartDoc => {
-  const doc = legacyTransformDoc()
-  migrateLegacyPartPicks(doc)
-  return doc
-}
+const migratedLegacyTransformDoc = (): PartDoc => healedPartDoc(legacyTransformDoc())
 
 // The remove-by-index handlers need a non-empty list to splice, while the
 // plain sweepDoc/chamferDoc start empty; these feed the remove round-trips.

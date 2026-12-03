@@ -2,8 +2,6 @@
 
 export { parseTarget, randomId, normalizeRefList, setIdSource, getIdSource, setIdScope, type IdSource } from './helpers'
 
-export { migrateLegacyPartPicks, dropDeadAxisConstraints } from '../yamlMigrations'
-
 export {
   applyMoveVertex,
   applyMoveEntity,

@@ -1,0 +1,324 @@
+{
+  "rung": "drop-dead-axis-constraints",
+  "to": 2,
+  "cases": [
+    {
+      "name": "legacy part: drop-dead-axis-constraints 1",
+      "input": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_dead",
+                "kind": "vertical",
+                "a": "$circ1",
+                "b": "$line1"
+              },
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "body": "@body_ex1",
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "body": "@body_ex1"
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "output": {
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "coincident",
+                "a": "$line1start",
+                "b": "@builtin_origin"
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "transform",
+            "transform": {
+              "body": "@body_ex1",
+              "operation": "new",
+              "translation": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "id": "db1",
+            "kind": "delete_body",
+            "delete_body": {
+              "body": "@body_ex1"
+            }
+          },
+          {
+            "id": "is1",
+            "kind": "import_step",
+            "file_id": "file-abc",
+            "file_data": "AAA="
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "dead axis constraints: drop-dead-axis-constraints 2",
+      "input": {
+        "version": 1,
+        "features": [
+          {
+            "id": "Sketch1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ],
+              "pt1": [
+                1,
+                2
+              ],
+              "pt2": [
+                3,
+                4
+              ],
+              "line1end": [
+                1,
+                1,
+                2,
+                2
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              },
+              {
+                "id": "pt1",
+                "kind": "point"
+              },
+              {
+                "id": "pt2",
+                "kind": "point"
+              },
+              {
+                "id": "line1end",
+                "kind": "line"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_dead",
+                "kind": "vertical",
+                "a": "$circ1",
+                "b": "$line1"
+              },
+              {
+                "id": "c_dead2",
+                "kind": "horizontal",
+                "a": "$circ1",
+                "b": "$pt1"
+              },
+              {
+                "id": "c_dead3",
+                "kind": "vertical",
+                "a": "$line1end",
+                "b": "$pt1"
+              },
+              {
+                "id": "c_ok",
+                "kind": "vertical",
+                "a": "$pt1",
+                "b": "$line1start"
+              },
+              {
+                "id": "c_ok2",
+                "kind": "horizontal",
+                "target": "$line1"
+              },
+              {
+                "id": "c_coin",
+                "kind": "coincident",
+                "a": "$circ1",
+                "b": "$line1"
+              }
+            ]
+          }
+        ]
+      },
+      "output": {
+        "version": 1,
+        "features": [
+          {
+            "id": "Sketch1",
+            "kind": "sketch",
+            "initial": {
+              "line1": [
+                0,
+                0,
+                10,
+                0
+              ],
+              "circ1": [
+                5,
+                5,
+                3
+              ],
+              "pt1": [
+                1,
+                2
+              ],
+              "pt2": [
+                3,
+                4
+              ],
+              "line1end": [
+                1,
+                1,
+                2,
+                2
+              ]
+            },
+            "entities": [
+              {
+                "id": "line1",
+                "kind": "line"
+              },
+              {
+                "id": "circ1",
+                "kind": "circle"
+              },
+              {
+                "id": "pt1",
+                "kind": "point"
+              },
+              {
+                "id": "pt2",
+                "kind": "point"
+              },
+              {
+                "id": "line1end",
+                "kind": "line"
+              }
+            ],
+            "constraints": [
+              {
+                "id": "c_ok",
+                "kind": "vertical",
+                "a": "$pt1",
+                "b": "$line1start"
+              },
+              {
+                "id": "c_ok2",
+                "kind": "horizontal",
+                "target": "$line1"
+              },
+              {
+                "id": "c_coin",
+                "kind": "coincident",
+                "a": "$circ1",
+                "b": "$line1"
+              }
+            ]
+          }
+        ]
+      },
+      "count": 3,
+      "log": []
+    }
+  ]
+}

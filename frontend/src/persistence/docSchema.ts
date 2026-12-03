@@ -1652,3 +1652,7 @@ export function docLoadErrorMessage(error: DocLoadError): string {
   const who = error.docName ? `"${error.docName}"` : 'document'
   return `Could not open ${who} at ${error.field}: ${error.message}`
 }
+
+// Parity-window seam: the ladder golden generator drives each rung alone. The
+// export is deleted with the TypeScript ladder.
+export const MIGRATION_STEPS_FOR_TEST = MIGRATION_STEPS
