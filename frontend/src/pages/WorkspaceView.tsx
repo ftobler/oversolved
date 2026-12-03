@@ -27,7 +27,6 @@ import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { dirtyEntryIds, groupEntries } from '@/components/layout/workspaceTreeModel'
 import { newDrawingText } from '@/drawing/newDocument'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import drawingIcon from '@/assets/icons/drawing.svg'
 import { useWhereUsed } from '@/components/layout/filesSeams'
 import { fileSizeOf, orphanFileIds, referrersOf } from '@/components/layout/filesModel'
 import { dropWorkerFileId } from '@/kernel/worker/workerFiles'
@@ -543,7 +542,10 @@ export default function WorkspaceView() {
             aria-label="New drawing"
             onClick={() => { setNewName(''); setAddKind('drawing') }}
           >
-            <img className="toolbar-icon" src={drawingIcon} alt="" />
+            {/* An icon-font glyph like its neighbours, so it takes the row's
+                colour states; the generated drawing SVG is black and stays
+                black on this dark card. */}
+            <span className="material-icons">image</span>
           </button>
           {/* The row's replace control's pattern: a label around a visually
               hidden input keeps the picker in the tab order, which
