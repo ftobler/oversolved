@@ -1,0 +1,232 @@
+//! Dimension mutations: adding one to a view, moving its text, setting one
+//! field, and re-picking a lost anchor.
+
+use serde::{Deserialize, Serialize};
+
+use doc_core::document::Applied;
+use doc_core::ids::IdSource;
+use doc_core::refusal::Refusal;
+
+use crate::doc::features::{Anchor, AnchorRole, DimKind, DimensionDef, DrawingFeature, Tolerance};
+use crate::doc::DrawingDoc;
+use crate::mutations::family::Clear;
+use crate::mutations::{finite_point, pick_id};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DimensionField {
+    Text,
+    Precision,
+    Tolerance,
+}
+
+/// Which end of the dimension a re-pick repairs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorSlot {
+    A,
+    B,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum DimensionFieldValue {
+    Text(String),
+    Precision(u8),
+    Tolerance(Tolerance),
+    Clear(Clear),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_dimension(
+    doc: &mut DrawingDoc,
+    ids: &mut IdSource,
+    given_id: Option<&str>,
+    view: &str,
+    kind: DimKind,
+    a: Anchor,
+    b: Option<Anchor>,
+    text_at: [f64; 2],
+) -> Result<Applied, Refusal> {
+    let Some(feature) = doc.feature(view) else {
+        return Err(Refusal::refused("that view is not in the drawing"));
+    };
+    if !feature.is_view() {
+        return Err(Refusal::refused("a dimension is added to a view"));
+    }
+    let view = feature.id().to_string();
+    finite_point(text_at, "dimension text position")?;
+    anchor_is_usable(&a)?;
+    if let Some(anchor) = &b {
+        anchor_is_usable(anchor)?;
+        if kind == DimKind::Radius {
+            return Err(Refusal::refused("a radius dimension takes one anchor"));
+        }
+    }
+    if kind == DimKind::Angle && b.is_none() {
+        return Err(Refusal::refused("an angle dimension needs two anchors"));
+    }
+    let id = pick_id(doc, ids, given_id)?;
+    doc.features.push(DrawingFeature::Dimension {
+        id: id.clone(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: crate::doc::refs::Ref::new(&view),
+            kind,
+            a,
+            b,
+            text_at,
+            text: None,
+            precision: None,
+            tolerance: None,
+        },
+    });
+    Ok(Applied {
+        created: vec![id.clone()],
+        touched: vec![id, view],
+    })
+}
+
+pub(crate) fn move_dimension_text(
+    doc: &mut DrawingDoc,
+    target: &str,
+    to: [f64; 2],
+) -> Result<Applied, Refusal> {
+    let id = dimension_id(doc, target)?;
+    finite_point(to, "dimension text position")?;
+    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+        dimension.text_at = to;
+    }
+    let view = dimension_view(doc, &id);
+    Ok(Applied {
+        created: Vec::new(),
+        touched: touched_dimension(id, view),
+    })
+}
+
+pub(crate) fn set_dimension_field(
+    doc: &mut DrawingDoc,
+    target: &str,
+    field: DimensionField,
+    value: &DimensionFieldValue,
+) -> Result<Applied, Refusal> {
+    let id = dimension_id(doc, target)?;
+    match (field, value) {
+        (DimensionField::Text, DimensionFieldValue::Text(text)) => {
+            if text.is_empty() {
+                return Err(Refusal::refused("a dimension text cannot be empty"));
+            }
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.text = Some(text.clone());
+            }
+        }
+        (DimensionField::Text, DimensionFieldValue::Clear(_)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.text = None;
+            }
+        }
+        (DimensionField::Precision, DimensionFieldValue::Precision(precision)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.precision = Some(*precision);
+            }
+        }
+        (DimensionField::Precision, DimensionFieldValue::Clear(_)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.precision = None;
+            }
+        }
+        (DimensionField::Tolerance, DimensionFieldValue::Tolerance(tolerance)) => {
+            if !tolerance.is_usable() {
+                return Err(Refusal::refused(
+                    "a tolerance bound must be a finite number",
+                ));
+            }
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.tolerance = Some(tolerance.clone());
+            }
+        }
+        (DimensionField::Tolerance, DimensionFieldValue::Clear(_)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.tolerance = None;
+            }
+        }
+        _ => return Err(Refusal::refused("that value is not valid for that field")),
+    }
+    let view = dimension_view(doc, &id);
+    Ok(Applied {
+        created: Vec::new(),
+        touched: touched_dimension(id, view),
+    })
+}
+
+pub(crate) fn reattach_anchor(
+    doc: &mut DrawingDoc,
+    target: &str,
+    which: AnchorSlot,
+    anchor: Anchor,
+) -> Result<Applied, Refusal> {
+    let id = dimension_id(doc, target)?;
+    anchor_is_usable(&anchor)?;
+    let mut kind = DimKind::Aligned;
+    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+        if which == AnchorSlot::B && dimension.kind == DimKind::Radius {
+            return Err(Refusal::refused("a radius dimension takes one anchor"));
+        }
+        kind = dimension.kind;
+        match which {
+            AnchorSlot::A => dimension.a = anchor.clone(),
+            AnchorSlot::B => dimension.b = Some(anchor.clone()),
+        }
+    }
+    if kind == DimKind::Angle && which == AnchorSlot::A && anchor.role == AnchorRole::Vertex {
+        // An angle between two points has no direction; the value engine would
+        // only refuse it later, so say so where the pick lands.
+        return Err(Refusal::refused(
+            "an angle dimension needs two line anchors",
+        ));
+    }
+    let view = dimension_view(doc, &id);
+    Ok(Applied {
+        created: Vec::new(),
+        touched: touched_dimension(id, view),
+    })
+}
+
+fn anchor_is_usable(anchor: &Anchor) -> Result<(), Refusal> {
+    if anchor.r#ref.is_empty() {
+        return Err(Refusal::refused("an anchor needs a reference"));
+    }
+    if let Some(instance) = &anchor.instance {
+        if instance.is_empty() {
+            return Err(Refusal::refused("an anchor instance cannot be empty"));
+        }
+    }
+    Ok(())
+}
+
+fn dimension_id(doc: &DrawingDoc, target: &str) -> Result<String, Refusal> {
+    match doc.feature(target) {
+        Some(feature) if feature.is_dimension() => Ok(feature.id().to_string()),
+        Some(_) => Err(Refusal::refused("that target is not a dimension")),
+        None => Err(Refusal::refused("that dimension is not in the drawing")),
+    }
+}
+
+fn dimension_view(doc: &DrawingDoc, id: &str) -> Vec<String> {
+    doc.feature(id)
+        .and_then(|feature| feature.dimension_view())
+        .map(|view| vec![view.target().to_string()])
+        .unwrap_or_default()
+}
+
+/// A dimension's own group and the view's, so a text move redraws both.
+fn touched_dimension(id: String, view: Vec<String>) -> Vec<String> {
+    let mut touched = vec![id];
+    touched.extend(view);
+    touched
+}

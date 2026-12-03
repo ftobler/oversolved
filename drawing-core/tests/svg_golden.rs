@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
-    BaseViewDef, DrawingFeature, NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef,
-    ProjectionAngle, Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock,
-    ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, NamedView,
+    NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio, SheetDef,
+    SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -77,6 +77,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            centre_marks: None,
         },
     }
 }
@@ -92,6 +93,7 @@ fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFea
             offset,
             hidden_lines: None,
             tangent_edges: None,
+            centre_marks: None,
         },
     }
 }
@@ -136,6 +138,14 @@ fn set_sheet(doc: &mut DrawingDoc, size: SheetSize, scale: Ratio) {
 
 /// Build a drawing, install one projection per view and derive it.
 fn derived(doc: &DrawingDoc, fixtures: &[(&str, &str)]) -> (Deriver, ProjectionStore) {
+    derived_with(doc, fixtures, &ResolutionStore::default())
+}
+
+fn derived_with(
+    doc: &DrawingDoc,
+    fixtures: &[(&str, &str)],
+    resolutions: &ResolutionStore,
+) -> (Deriver, ProjectionStore) {
     let requests = projection_requests(doc);
     let mut store = ProjectionStore::default();
     store.note_requests(&requests);
@@ -149,8 +159,80 @@ fn derived(doc: &DrawingDoc, fixtures: &[(&str, &str)]) -> (Deriver, ProjectionS
             .unwrap_or_else(|error| panic!("{}: {error}", request.view));
     }
     let mut deriver = Deriver::new();
-    deriver.update(doc, &mut store, &ResolutionStore::default());
+    deriver.update(doc, &mut store, resolutions);
     (deriver, store)
+}
+
+/// Every edge and face query in a fixture answered as itself, so a dimension's
+/// anchors resolve against the projection the test drew.
+fn all_resolved(name: &str) -> ResolutionStore {
+    use drawing_core::resolutions::{ResolutionRow, ResolutionStatus};
+    let projection = drawing_core::projection::decode(&fixture_bytes(name))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    let mut rows = Vec::new();
+    for edge in &projection.edges {
+        if let Some(query) = projection.edge_query(edge) {
+            rows.push(ResolutionRow {
+                query: query.to_string(),
+                status: ResolutionStatus::Resolved,
+                minted: Some(query.to_string()),
+            });
+        }
+    }
+    for face in &projection.faces {
+        if let Some(query) = projection.face_query(face) {
+            rows.push(ResolutionRow {
+                query: query.to_string(),
+                status: ResolutionStatus::Resolved,
+                minted: Some(query.to_string()),
+            });
+        }
+    }
+    let mut store = ResolutionStore::default();
+    store.merge("part-demo", "generation-1", rows);
+    store
+}
+
+fn anchor(query: &str, role: AnchorRole) -> Anchor {
+    Anchor {
+        r#ref: query.to_string(),
+        instance: None,
+        role,
+    }
+}
+
+fn edge_query(name: &str, index: usize) -> String {
+    let projection = drawing_core::projection::decode(&fixture_bytes(name))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    projection
+        .edge_query(&projection.edges[index])
+        .expect("the edge is named")
+        .to_string()
+}
+
+fn dimension(
+    id: &str,
+    view: &str,
+    kind: DimKind,
+    a: Anchor,
+    b: Option<Anchor>,
+    text_at: [f64; 2],
+) -> DrawingFeature {
+    DrawingFeature::Dimension {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: Ref::new(view),
+            kind,
+            a,
+            b,
+            text_at,
+            text: None,
+            precision: None,
+            tolerance: None,
+        },
+    }
 }
 
 fn normalise(text: &str) -> String {
@@ -873,4 +955,189 @@ fn the_fixture_set_is_complete() {
         DrawingDoc::new_default(Standard::Iso).effective_projection(),
         ProjectionAngle::FirstAngle
     );
+}
+
+/// A dimensioned A3 sheet: a width, a height, a diameter, a radius and the
+/// derived centre marks on one front view.
+fn dimensioned_sheet(standard: Standard) -> String {
+    let mut doc = DrawingDoc::new_default(standard);
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let left = edge_query("box-hole-front", 5);
+    let right = edge_query("box-hole-front", 8);
+    let bottom = edge_query("box-hole-front", 1);
+    let top = edge_query("box-hole-front", 9);
+    let hole = edge_query("box-hole-front", 12);
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [20.0, -20.0],
+    ));
+    doc.features.push(dimension(
+        "d2",
+        "v1",
+        DimKind::LinearV,
+        anchor(&bottom, AnchorRole::Whole),
+        Some(anchor(&top, AnchorRole::Whole)),
+        [-20.0, 15.0],
+    ));
+    doc.features.push(dimension(
+        "d3",
+        "v1",
+        DimKind::Diameter,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [50.0, 20.0],
+    ));
+    doc.features.push(dimension(
+        "d4",
+        "v1",
+        DimKind::Radius,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [-15.0, 25.0],
+    ));
+    let resolutions = all_resolved("box-hole-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    deriver.export_sheet("s1").expect("the sheet exports")
+}
+
+#[test]
+fn the_iso_and_ansi_dimensioned_sheets_have_their_goldens() {
+    compare("a3-dimensions-iso.svg", &dimensioned_sheet(Standard::Iso));
+    compare("a3-dimensions-ansi.svg", &dimensioned_sheet(Standard::Ansi));
+}
+
+#[test]
+fn a_dimensioned_view_reports_its_values_and_marks() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let left = edge_query("box-hole-front", 5);
+    let right = edge_query("box-hole-front", 8);
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [20.0, -20.0],
+    ));
+    let resolutions = all_resolved("box-hole-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let rows: serde_json::Value =
+        serde_json::from_str(&deriver.dimension_json()).expect("the rows are JSON");
+    let row = &rows[0];
+    assert_eq!(row["id"], "d1");
+    assert_eq!(row["status"], "ok");
+    assert_eq!(row["value"], 40.0);
+    assert_eq!(row["text"], "40");
+
+    let statuses: Vec<_> = deriver
+        .model()
+        .statuses
+        .iter()
+        .map(|row| (row.id.as_str(), row.kind, row.status))
+        .collect();
+    assert!(statuses.contains(&("d1", "dimension", "ok")));
+
+    // The centre marks are on the DERIVED group beside the note group.
+    let dimensions = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v1")
+        .expect("the view")
+        .dimensions
+        .clone();
+    assert!(
+        !dimensions.primitives.is_empty(),
+        "the hole has marks and the box has dimensions"
+    );
+}
+
+#[test]
+fn a_lost_dimension_reference_reads_red_named() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::LinearH,
+        anchor("q-lost", AnchorRole::Mid),
+        Some(anchor("q-gone", AnchorRole::Mid)),
+        [20.0, -20.0],
+    ));
+    let resolutions = ResolutionStore::default();
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let rows: serde_json::Value =
+        serde_json::from_str(&deriver.dimension_json()).expect("the rows are JSON");
+    assert_eq!(rows[0]["status"], "pending");
+    let status = deriver
+        .model()
+        .statuses
+        .iter()
+        .find(|row| row.id == "d1")
+        .expect("the dimension status");
+    assert_eq!(status.kind, "dimension");
+    assert_eq!(status.status, "pending");
+    assert_eq!(
+        status.message.as_deref(),
+        Some("Dimension 1 in Base view 1 waits for the projection")
+    );
+    assert!(
+        deriver
+            .model()
+            .views
+            .iter()
+            .find(|view| view.id == "v1")
+            .expect("the view")
+            .dimensions
+            .primitives
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Line { .. })),
+        "the derived centre marks still draw while the dimension waits"
+    );
+}
+
+#[test]
+fn the_outline_extreme_of_a_cylinder_is_its_radius_across() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let projection = drawing_core::projection::decode(&fixture_bytes("cylinder-front"))
+        .expect("the fixture decodes");
+    let cylinder = projection
+        .face_query(&projection.faces[2])
+        .expect("the face is named")
+        .to_string();
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::Diameter,
+        anchor(
+            &cylinder,
+            AnchorRole::Outline {
+                extreme: Extreme::XMin,
+            },
+        ),
+        Some(anchor(
+            &cylinder,
+            AnchorRole::Outline {
+                extreme: Extreme::XMax,
+            },
+        )),
+        [0.0, -10.0],
+    ));
+    let resolutions = all_resolved("cylinder-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "cylinder-front")], &resolutions);
+    let rows: serde_json::Value =
+        serde_json::from_str(&deriver.dimension_json()).expect("the rows are JSON");
+    assert_eq!(rows[0]["value"], 10.0);
+    assert_eq!(rows[0]["text"], "\u{00d8}10");
 }

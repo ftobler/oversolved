@@ -1,5 +1,6 @@
 //! Shared helpers for the drawing document unit tests.
 
+mod annotate;
 mod document;
 mod mutations;
 

@@ -55,6 +55,12 @@
 <text x="0" y="0" transform="translate(100 135) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">DEBURR ALL EDGES</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
+<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
+<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
+<line x1="153.5" y1="180" x2="166.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
+<line x1="160" y1="173.5" x2="160" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
 <line x1="140" y1="95" x2="140" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="180" y1="95" x2="180" y2="85" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="180" y1="95" x2="140" y2="95" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
@@ -62,6 +68,9 @@
 <line x1="156" y1="95" x2="156" y2="85" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="160" y1="107.020002" x2="160" y2="83" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="65" y1="165" x2="55" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
@@ -72,6 +81,9 @@
 <line x1="65" y1="176" x2="55" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="77.020002" y1="180" x2="53" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="319.393398" y1="177.958759" x2="312.32233" y2="173.876276" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
@@ -96,5 +108,8 @@
 <line x1="335.535534" y1="178.57714" x2="328.464466" y2="174.494657" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
+</g>
+<g transform="matrix(1 0 0 -1 0 297)">
+<line x1="342.352796" y1="187.13189" x2="324.732415" y2="176.958759" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="12 2 2 2"/>
 </g>
 </svg>

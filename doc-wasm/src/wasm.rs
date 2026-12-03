@@ -136,6 +136,25 @@ impl DrawingEngine {
     pub fn pick_info(&mut self, pick: &str) -> String {
         self.inner.pick_info(pick)
     }
+
+    pub fn dimensions(&mut self) -> String {
+        self.inner.dimensions()
+    }
+
+    #[wasm_bindgen(js_name = anchor_at)]
+    pub fn anchor_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.inner.anchor_at(pick, sheet_x, sheet_y)
+    }
+
+    #[wasm_bindgen(js_name = view_origin)]
+    pub fn view_origin(&mut self, view: &str) -> String {
+        self.inner.view_origin(view)
+    }
+
+    #[wasm_bindgen(js_name = select_anchors)]
+    pub fn select_anchors(&mut self, view: &str, predicate_json: &str) -> String {
+        self.inner.select_anchors(view, predicate_json)
+    }
 }
 
 /// The live part or assembly document, opened through the load gate. Phase 2

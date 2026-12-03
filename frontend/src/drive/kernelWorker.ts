@@ -22,7 +22,7 @@ import type { Selector } from '@/kernel/select'
 import type { TranslationReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
 import { createDriveJournal } from '@/drive/journal'
-import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless, runDrawing, measureDrawing, exportDrawing } from '@/drive/headlessOps'
+import { runHeadless, measureHeadless, measureBetweenHeadless, compareHeadless, exportHeadless, exportFlatDxfHeadless, exportFlatStepHeadless, selectHeadless, runAssemblyHeadless, measureAssemblyHeadless, measureAssemblyBetweenHeadless, measureAssemblyFlatHeadless, compareAssemblyHeadless, exportAssemblyHeadless, runDrawing, measureDrawing, exportDrawing, selectDrawingAnchors } from '@/drive/headlessOps'
 import type { AssemblyScriptStep } from '@/drive/headlessAssembly'
 import type { DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { DrawingDoc } from '@/types/generated/drawing'
@@ -247,6 +247,18 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       return exportDrawing(a.doc, {
         sources: new Map(Object.entries(a.sources)),
         ...(a.sheet !== undefined && { sheet: a.sheet }),
+      })
+    }
+    case 'drawingSelect': {
+      const a = req.args as {
+        doc: DrawingDoc
+        sources: Record<string, PartDoc>
+        view: string
+        predicate: import('@/drawing/engine').DrawingAnchorPredicate
+      }
+      if (a.doc === null) throw new Error('a drawing select needs a document')
+      return selectDrawingAnchors(a.doc, a.view, a.predicate, {
+        sources: new Map(Object.entries(a.sources)),
       })
     }
   }

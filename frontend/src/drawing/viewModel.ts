@@ -94,6 +94,7 @@ export function featureKindName(feature: DrawingFeature): string {
     case 'base_view': return 'Base view'
     case 'projected_view': return 'Projected view'
     case 'note': return 'Note'
+    case 'dimension': return 'Dimension'
   }
 }
 
@@ -124,6 +125,16 @@ export function sheetFeatures(doc: DrawingDoc): Extract<DrawingFeature, { kind: 
 export function notesOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'note' }>[] {
   return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'note' }> =>
     feature.kind === 'note')
+}
+
+export function dimensionsOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'dimension' }>[] {
+  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'dimension' }> =>
+    feature.kind === 'dimension')
+}
+
+/** The view a dimension annotates. */
+export function dimensionView(dimension: Extract<DrawingFeature, { kind: 'dimension' }>): string {
+  return bareRef(dimension.dimension.view)
 }
 
 /** The note's attachment target id (sheet or view). */

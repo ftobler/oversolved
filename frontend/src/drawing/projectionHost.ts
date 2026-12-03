@@ -103,6 +103,9 @@ export interface ProjectionHostState {
 
 export interface ProjectionHost {
   refresh(): Promise<void>
+  /** Seed the resolution table for a fresh pick: its minted query is current
+   *  for the last build, so the dimension resolves without a Worker trip. */
+  seedAnchors(view: string, anchors: readonly string[]): void
   subscribe(listener: () => void): () => void
   state(): ProjectionHostState
   // The DVP bytes of the last refresh, keyed by view id. A headless report
@@ -145,6 +148,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   const listeners = new Set<() => void>()
   const resolutions = new ResolutionTableSet()
+  // The build each view's projection was last applied under, for a fresh
+  // pick's identity row.
+  const applied = new Map<string, { source: string; generation: string }>()
   let viewProjections = new Map<string, Uint8Array>()
   // The last name a source was seen under. A deleted entry leaves only its id in
   // the drawing, so the status card keeps naming the part by the name the user
@@ -215,6 +221,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     // A view that stopped asking (hidden, deleted) must not answer with the
     // previous refresh's bytes.
     viewProjections = new Map()
+    applied.clear()
     if (requests.length === 0) {
       notify()
       return
@@ -287,6 +294,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           continue
         }
         viewProjections.set(request.view, cached.bytes)
+        applied.set(request.view, { source: sourceDocId, generation: build.generation })
       }
 
       const anchors = [...allAnchors]
@@ -332,6 +340,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               continue
             }
             viewProjections.set(miss.request.view, reply.projections[index])
+            applied.set(miss.request.view, { source: sourceDocId, generation: build.generation })
             // The note is part of the cached view: reopening a polygonal
             // fallback or a lost silhouette must keep saying so.
             const note = noteByFrame.get(index)
@@ -409,6 +418,13 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   }
 
   return {
+    seedAnchors(view, anchors) {
+      const build = applied.get(view)
+      if (build === undefined || anchors.length === 0) return
+      const rows = anchors.map(query => ({ query, status: 'resolved' as const, minted: query }))
+      const merged = resolutions.merge(build.source, build.generation, rows)
+      engine.setResolutions(build.source, build.generation, merged)
+    },
     refresh() {
       pending = true
       if (running === null) {

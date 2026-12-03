@@ -65,6 +65,7 @@ pub(crate) fn add_base_view(
             tangent_edges: None,
             algo: None,
             bodies: None,
+            centre_marks: None,
         },
     });
     Ok(Applied {
@@ -114,6 +115,7 @@ pub(crate) fn add_projected_view(
             offset,
             hidden_lines: None,
             tangent_edges: None,
+            centre_marks: None,
         },
     });
     Ok(Applied {

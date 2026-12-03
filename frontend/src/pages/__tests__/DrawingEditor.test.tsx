@@ -19,6 +19,7 @@ import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
 import type { WorkspaceSession } from '@/workspace/session'
 import { sha256Hex } from '@/kernel/sha256'
+import { decodeDvp } from '@/kernel/drawing/dvpCodec'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
@@ -69,6 +70,30 @@ function drawingYaml(withViews: boolean, source = 'part-1'): string {
   })
   session.execute({
     type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 80,
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+function fixtureEdge(index: number): string {
+  return decodeDvp(fixture).edges[index]!.query
+}
+
+function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [160, 180],
+  })
+  session.execute({
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+    a: { ref: aRef ?? fixtureEdge(5), role: 'mid' },
+    b: { ref: bRef ?? fixtureEdge(8), role: 'mid' },
+    text_at: [20, -20],
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -346,5 +371,85 @@ describe('drawing editor page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Projected view 1')).toBeNull())
     expect(screen.queryByText('Base view 1')).toBeNull()
+  })
+})
+
+describe('drawing dimension tool and card', () => {
+  it('places a dimension in one undo entry', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByText('Base view 1'))
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+
+    await waitForEdges(container)
+    fireEvent.keyDown(window, { key: 'd' })
+    const edges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
+    expect(edges.length).toBeGreaterThan(1)
+    clickEdge(edges[0]!, 100, 100)
+    clickEdge(edges[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
+
+    expect(await screen.findByText('Dimension 1')).toBeTruthy()
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.queryByText('Dimension 1')).toBeNull())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('moves a dimension text as one render group and one undo entry', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await waitFor(() => {
+      expect(container.querySelectorAll('.drawing-visible [data-pick^="d:"]').length).toBeGreaterThan(0)
+    })
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const group = () => container.querySelector('.drawing-visible [data-group-id="dimensions:v1"]')!
+    const rev = () => group().getAttribute('data-group-rev')
+    const viewRev = () => container.querySelector('.drawing-visible [data-group-id="view:v1"]')!.getAttribute('data-group-rev')
+    const before = rev()
+    const viewBefore = viewRev()
+    const pick = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
+
+    fireEvent(pick, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 160, clientY: 100 }))
+
+    await waitFor(() => expect(rev()).not.toBe(before))
+    expect(viewRev()).toBe(viewBefore)
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(rev()).toBe(before))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('offers Re-pick A on a red dimension and restores it from the canvas', async () => {
+    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
+    const { container } = renderEditor()
+    await waitFor(() => expect(screen.getByText('Dimension 1')).toBeTruthy())
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-status-panel')?.textContent ?? '').toContain('lost its reference')
+    })
+
+    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByText('Re-pick A'))
+
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    clickEdge(edge, 100, 100)
+
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-edit-panel')?.textContent ?? '').not.toContain('lost its reference')
+    })
+    expect(within(panel).queryByText('Re-pick A')).toBeNull()
   })
 })

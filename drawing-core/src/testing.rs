@@ -11,14 +11,16 @@ use doc_core::testing::{run_document_fuzz, FuzzDocument, FUZZ_SEEDS, FUZZ_STEPS}
 
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, NamedView, NoteAttach, Orientation, Ratio, SheetSize, Side,
-    SourceKind, SourceRef, Standard, TangentEdges, ViewOrientation,
+    Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
+    Orientation, Ratio, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, Tolerance,
+    ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::mutations::{
-    Clear, DrawingField, DrawingMutation, NoteField, NoteFieldValue, SheetField, SheetFieldValue,
-    TitleBlockField, ViewField, ViewFieldValue,
+    AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField, DrawingMutation,
+    NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
+    ViewFieldValue,
 };
 
 impl FuzzDocument for DrawingDoc {
@@ -33,7 +35,7 @@ impl FuzzDocument for DrawingDoc {
     }
 
     fn random_mutation(doc: &Self, rng: &mut Prng) -> Self::FuzzMutation {
-        match rng.next_u32() % 14 {
+        match rng.next_u32() % 18 {
             0 => random_drawing_field(rng),
             1 => random_add_sheet(rng),
             2 => random_sheet_field(doc, rng),
@@ -53,6 +55,10 @@ impl FuzzDocument for DrawingDoc {
                 visible: rng.next_u32() % 2 == 0,
             },
             12 => random_move_feature(doc, rng),
+            13 => random_add_dimension(doc, rng),
+            14 => random_move_dimension_text(doc, rng),
+            15 => random_set_dimension_field(doc, rng),
+            16 => random_reattach_anchor(doc, rng),
             _ => DrawingMutation::DeleteFeature {
                 target: pick(doc, rng, |_| true),
                 cascade: rng.next_u32() % 2 == 0,
@@ -360,5 +366,105 @@ fn random_label(rng: &mut Prng) -> String {
 fn drawing_fuzz_pinned_seeds() {
     for seed in FUZZ_SEEDS {
         run_document_fuzz::<DrawingDoc>(seed, FUZZ_STEPS);
+    }
+}
+
+fn random_anchor(rng: &mut Prng) -> Anchor {
+    let role = match rng.next_u32() % 8 {
+        0 => AnchorRole::Whole,
+        1 => AnchorRole::Start,
+        2 => AnchorRole::End,
+        3 => AnchorRole::Mid,
+        4 => AnchorRole::Center,
+        5 => AnchorRole::Vertex,
+        6 => AnchorRole::Outline {
+            extreme: if rng.next_u32() % 2 == 0 {
+                Extreme::XMin
+            } else {
+                Extreme::YMax
+            },
+        },
+        _ => AnchorRole::Axis,
+    };
+    Anchor {
+        r#ref: if rng.next_u32() % 8 == 0 {
+            String::new()
+        } else {
+            format!("q{}", rng.next_u32() % 4)
+        },
+        role,
+        instance: None,
+    }
+}
+
+fn random_add_dimension(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    let kind = match rng.next_u32() % 6 {
+        0 => DimKind::LinearH,
+        1 => DimKind::LinearV,
+        2 => DimKind::Aligned,
+        3 => DimKind::Radius,
+        4 => DimKind::Diameter,
+        _ => DimKind::Angle,
+    };
+    let has_b = rng.next_u32() % 4 != 0;
+    DrawingMutation::AddDimension {
+        id: explicit_or_minted(rng),
+        view: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_view())),
+        kind,
+        a: random_anchor(rng),
+        b: has_b.then(|| random_anchor(rng)),
+        text_at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+    }
+}
+
+fn random_move_dimension_text(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    DrawingMutation::MoveDimensionText {
+        target: maybe_missing(
+            rng.next_u32(),
+            pick(doc, rng, |feature| feature.is_dimension()),
+        ),
+        to: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+    }
+}
+
+fn random_set_dimension_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    let field = match rng.next_u32() % 3 {
+        0 => DimensionField::Text,
+        1 => DimensionField::Precision,
+        _ => DimensionField::Tolerance,
+    };
+    let value = match rng.next_u32() % 6 {
+        0 => DimensionFieldValue::Text(random_label(rng)),
+        1 => DimensionFieldValue::Text(String::new()),
+        2 => DimensionFieldValue::Precision(2),
+        3 => DimensionFieldValue::Tolerance(Tolerance::Symmetric { value: 0.1 }),
+        4 => DimensionFieldValue::Tolerance(Tolerance::Limits {
+            upper: 0.1,
+            lower: f64::NAN,
+        }),
+        _ => DimensionFieldValue::Clear(Clear),
+    };
+    DrawingMutation::SetDimensionField {
+        target: maybe_missing(
+            rng.next_u32(),
+            pick(doc, rng, |feature| feature.is_dimension()),
+        ),
+        field,
+        value,
+    }
+}
+
+fn random_reattach_anchor(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    DrawingMutation::ReattachAnchor {
+        target: maybe_missing(
+            rng.next_u32(),
+            pick(doc, rng, |feature| feature.is_dimension()),
+        ),
+        which: if rng.next_u32() % 2 == 0 {
+            AnchorSlot::A
+        } else {
+            AnchorSlot::B
+        },
+        anchor: random_anchor(rng),
     }
 }

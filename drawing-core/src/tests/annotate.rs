@@ -1,0 +1,820 @@
+//! Dimension values, refusals, resolution states, text and anchor selection
+//! over the real `DVP1` fixtures.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use crate::annotate::{
+    self, AnchorPredicate, AnchorSource, AnchorState, AxisOrientation, DimensionContext,
+    DimensionStatus,
+};
+use crate::doc::features::{
+    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, LengthUnit,
+    NamedView, SourceKind, SourceRef, Standard, Tolerance, ViewOrientation,
+};
+use crate::doc::refs::Ref;
+use crate::doc::DrawingDoc;
+use crate::layout::{plan_views, Placement};
+use crate::projection::{decode, Projection};
+use crate::render::PickTarget;
+use crate::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
+
+const SOURCE: &str = "part-demo";
+const GENERATION: &str = "g1";
+
+fn fixture(name: &str) -> Projection {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(format!("{name}.dvp"));
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    decode(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn doc_and_placement(projection: &Projection, named: NamedView) -> (DrawingDoc, Placement) {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(DrawingFeature::BaseView {
+        id: "v1".to_string(),
+        label: Some("Front".to_string()),
+        visible: None,
+        base_view: BaseViewDef {
+            sheet: Ref::new("s1"),
+            source: SourceRef {
+                doc_id: SOURCE.to_string(),
+                kind: SourceKind::Part,
+            },
+            orientation: ViewOrientation::Named { named },
+            scale: None,
+            at: [200.0, 150.0],
+            hidden_lines: None,
+            tangent_edges: None,
+            algo: None,
+            bodies: None,
+            centre_marks: None,
+        },
+    });
+    let mut projections: HashMap<String, &Projection> = HashMap::new();
+    projections.insert("v1".to_string(), projection);
+    let placement = plan_views(&doc, &projections)
+        .into_iter()
+        .find(|placement| placement.id == "v1")
+        .expect("the view is placed");
+    (doc, placement)
+}
+
+fn resolved(store: &mut ResolutionStore, query: &str) {
+    store.merge(
+        SOURCE,
+        GENERATION,
+        [ResolutionRow {
+            query: query.to_string(),
+            status: ResolutionStatus::Resolved,
+            minted: Some(query.to_string()),
+        }],
+    );
+}
+
+fn minted(projection: &Projection, edge: usize) -> String {
+    projection
+        .edge_query(&projection.edges[edge])
+        .expect("the edge is named")
+        .to_string()
+}
+
+fn face_minted(projection: &Projection, face: usize) -> String {
+    projection
+        .face_query(&projection.faces[face])
+        .expect("the face is named")
+        .to_string()
+}
+
+fn anchor(query: &str, role: AnchorRole) -> Anchor {
+    Anchor {
+        r#ref: query.to_string(),
+        role,
+        instance: None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure(
+    projection: &Projection,
+    placement: &Placement,
+    store: &ResolutionStore,
+    kind: DimKind,
+    a: Anchor,
+    b: Option<Anchor>,
+    text_at: [f64; 2],
+    standard: Standard,
+    unit: LengthUnit,
+) -> annotate::DimensionOut {
+    let def = DimensionDef {
+        view: Ref::new("v1"),
+        kind,
+        a,
+        b,
+        text_at,
+        text: None,
+        precision: None,
+        tolerance: None,
+    };
+    let context = DimensionContext {
+        id: "d1",
+        def: &def,
+        projection: Some(projection),
+        generation: Some(GENERATION),
+        source_doc_id: SOURCE,
+        resolutions: store,
+        placement,
+        standard,
+        unit,
+        dimension_label: "Dimension 1".to_string(),
+        view_label: "Front".to_string(),
+    };
+    annotate::dimension(&context)
+}
+
+fn close(actual: Option<f64>, expected: f64) {
+    let actual = actual.expect("a measured value");
+    assert!(
+        (actual - expected).abs() <= 1e-9,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let left = minted(&projection, 5);
+    let right = minted(&projection, 8);
+    let bottom = minted(&projection, 1);
+    for query in [&left, &right, &bottom] {
+        resolved(&mut store, query);
+    }
+    let horizontal = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(horizontal.status, DimensionStatus::Ok);
+    close(horizontal.value, 10.0);
+    assert_eq!(horizontal.text.as_deref(), Some("10"));
+
+    let vertical = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearV,
+        anchor(&left, AnchorRole::Start),
+        Some(anchor(&left, AnchorRole::End)),
+        [-15.0, 10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(vertical.status, DimensionStatus::Ok);
+    close(vertical.value, 20.0);
+
+    // One anchor on a line measures the line's own projected extent.
+    let line = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Aligned,
+        anchor(&bottom, AnchorRole::Whole),
+        None,
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(line.status, DimensionStatus::Ok);
+    close(line.value, 10.0);
+}
+
+#[test]
+fn a_face_on_circle_measures_its_diameter_and_a_side_on_one_refuses() {
+    let projection = fixture("box-hole-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let hole = minted(&projection, 12);
+    resolved(&mut store, &hole);
+    let diameter = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Diameter,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [0.0, 0.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(diameter.status, DimensionStatus::Ok);
+    close(diameter.value, 8.0);
+    assert_eq!(diameter.text.as_deref(), Some("\u{00d8}8"));
+
+    let side = fixture("box-hole-top");
+    let (_doc, placement) = doc_and_placement(&side, NamedView::Top);
+    let mut store = ResolutionStore::default();
+    let circle = minted(&side, 12);
+    resolved(&mut store, &circle);
+    let refused = measure(
+        &side,
+        &placement,
+        &store,
+        DimKind::Radius,
+        anchor(&circle, AnchorRole::Whole),
+        None,
+        [0.0, 0.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(refused.status, DimensionStatus::Error);
+    assert_eq!(
+        refused.message.as_deref(),
+        Some("Dimension 1 in Front needs the circle seen face on in this view")
+    );
+}
+
+#[test]
+fn a_cylinder_diameter_across_its_two_outlines_reads_ten() {
+    let projection = fixture("cylinder-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let cylinder = face_minted(&projection, 2);
+    resolved(&mut store, &cylinder);
+    let diameter = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Diameter,
+        anchor(
+            &cylinder,
+            AnchorRole::Outline {
+                extreme: Extreme::XMin,
+            },
+        ),
+        Some(anchor(
+            &cylinder,
+            AnchorRole::Outline {
+                extreme: Extreme::XMax,
+            },
+        )),
+        [0.0, -10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(diameter.status, DimensionStatus::Ok);
+    close(diameter.value, 10.0);
+}
+
+#[test]
+fn an_angle_between_two_box_edges_reads_ninety_degrees() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let horizontal = minted(&projection, 1);
+    let vertical = minted(&projection, 3);
+    resolved(&mut store, &horizontal);
+    resolved(&mut store, &vertical);
+    let angle = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Angle,
+        anchor(&horizontal, AnchorRole::Whole),
+        Some(anchor(&vertical, AnchorRole::Whole)),
+        [6.0, 6.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(angle.status, DimensionStatus::Ok);
+    close(angle.value, 90.0);
+    assert_eq!(angle.text.as_deref(), Some("90\u{00b0}"));
+}
+
+#[test]
+fn an_inch_plate_in_a_millimetre_drawing_is_25_4_per_inch() {
+    let projection = fixture("inch-plate-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let width = minted(&projection, 1);
+    resolved(&mut store, &width);
+    let value = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Aligned,
+        anchor(&width, AnchorRole::Whole),
+        None,
+        [0.0, -10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(value.status, DimensionStatus::Ok);
+    let value = value.value.expect("the width");
+    assert!((value / 4.0 - 25.4).abs() <= 1e-9, "got {value}");
+
+    // The same plate written in inches keeps its modelled number.
+    let inches = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Aligned,
+        anchor(&width, AnchorRole::Whole),
+        None,
+        [0.0, -10.0],
+        Standard::Iso,
+        LengthUnit::Inch,
+    );
+    close(inches.value, 4.0);
+}
+
+#[test]
+fn an_aligned_dimension_between_two_non_parallel_lines_names_the_angle() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let horizontal = minted(&projection, 1);
+    let vertical = minted(&projection, 3);
+    resolved(&mut store, &horizontal);
+    resolved(&mut store, &vertical);
+    let refused = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Aligned,
+        anchor(&horizontal, AnchorRole::Whole),
+        Some(anchor(&vertical, AnchorRole::Whole)),
+        [10.0, 10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(refused.status, DimensionStatus::Error);
+    let message = refused.message.expect("a warning");
+    assert!(message.contains("90.0 degrees"), "{message}");
+}
+
+#[test]
+fn an_outline_tie_is_ambiguous_never_a_pick() {
+    let projection = fixture("revolve-torus-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let torus = face_minted(&projection, 0);
+    resolved(&mut store, &torus);
+    let refused = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(
+            &torus,
+            AnchorRole::Outline {
+                extreme: Extreme::XMin,
+            },
+        ),
+        Some(anchor(
+            &torus,
+            AnchorRole::Outline {
+                extreme: Extreme::XMax,
+            },
+        )),
+        [0.0, -10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(refused.status, DimensionStatus::Error);
+    assert_eq!(
+        refused.message.as_deref(),
+        Some("Dimension 1 in Front has an ambiguous reference: re-pick it")
+    );
+}
+
+#[test]
+fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let left = minted(&projection, 5);
+    let right = minted(&projection, 8);
+
+    // No row for the query and no table: pending, never a guess.
+    let pending = measure(
+        &projection,
+        &placement,
+        &ResolutionStore::default(),
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(pending.status, DimensionStatus::Pending);
+
+    let mut store = ResolutionStore::default();
+    store.merge(
+        SOURCE,
+        GENERATION,
+        [
+            ResolutionRow {
+                query: left.clone(),
+                status: ResolutionStatus::Resolved,
+                minted: Some(left.clone()),
+            },
+            ResolutionRow {
+                query: right.clone(),
+                status: ResolutionStatus::Unresolved,
+                minted: None,
+            },
+        ],
+    );
+    let lost = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(lost.status, DimensionStatus::Error);
+    assert_eq!(
+        lost.message.as_deref(),
+        Some("Dimension 1 in Front lost its reference")
+    );
+
+    let mut store = ResolutionStore::default();
+    resolved(&mut store, &left);
+    store.merge(
+        SOURCE,
+        GENERATION,
+        [ResolutionRow {
+            query: right.clone(),
+            status: ResolutionStatus::Ambiguous,
+            minted: None,
+        }],
+    );
+    let ambiguous = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(ambiguous.status, DimensionStatus::Error);
+    assert_eq!(
+        ambiguous.message.as_deref(),
+        Some("Dimension 1 in Front has an ambiguous reference: re-pick it")
+    );
+}
+
+#[test]
+fn an_undrawn_element_still_measures() {
+    // Both depth edges project to points and have no HLR segment at all.
+    let projection = fixture("box-front");
+    assert!(
+        !projection
+            .segments
+            .iter()
+            .any(|segment| segment.source == 0 || segment.source == 4),
+        "the fixture no longer has undrawn depth edges"
+    );
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let a = minted(&projection, 0);
+    let b = minted(&projection, 4);
+    resolved(&mut store, &a);
+    resolved(&mut store, &b);
+    let value = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearV,
+        anchor(&a, AnchorRole::Whole),
+        Some(anchor(&b, AnchorRole::Whole)),
+        [-15.0, 10.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(value.status, DimensionStatus::Ok);
+    close(value.value, 20.0);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn text_of(
+    projection: &Projection,
+    placement: &Placement,
+    store: &ResolutionStore,
+    text: Option<&str>,
+    tolerance: Option<Tolerance>,
+    precision: Option<u8>,
+    standard: Standard,
+    unit: LengthUnit,
+) -> annotate::Label {
+    let def = DimensionDef {
+        view: Ref::new("v1"),
+        kind: DimKind::LinearH,
+        a: anchor(&minted(projection, 5), AnchorRole::Mid),
+        b: Some(anchor(&minted(projection, 8), AnchorRole::Mid)),
+        text_at: [5.0, -15.0],
+        text: text.map(str::to_string),
+        precision,
+        tolerance,
+    };
+    let context = DimensionContext {
+        id: "d1",
+        def: &def,
+        projection: Some(projection),
+        generation: Some(GENERATION),
+        source_doc_id: SOURCE,
+        resolutions: store,
+        placement,
+        standard,
+        unit,
+        dimension_label: "Dimension 1".to_string(),
+        view_label: "Front".to_string(),
+    };
+    annotate::dimension(&context)
+        .label
+        .expect("the text is measured")
+}
+
+#[test]
+fn a_text_override_substitutes_the_measured_value() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    for edge in [5, 8] {
+        resolved(&mut store, &minted(&projection, edge));
+    }
+    let label = text_of(
+        &projection,
+        &placement,
+        &store,
+        Some("<> H7"),
+        None,
+        None,
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(label.main, "10 H7");
+}
+
+#[test]
+fn tolerances_format_per_kind_and_the_standard_sets_the_default_precision() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    for edge in [5, 8] {
+        resolved(&mut store, &minted(&projection, edge));
+    }
+    let symmetric = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        Some(Tolerance::Symmetric { value: 0.1 }),
+        None,
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(symmetric.main, "10");
+    assert_eq!(symmetric.suffix.as_deref(), Some("\u{00b1}0.10"));
+
+    let deviation = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        Some(Tolerance::Deviation {
+            upper: 0.1,
+            lower: -0.05,
+        }),
+        None,
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(deviation.above.as_deref(), Some("+0.10"));
+    assert_eq!(deviation.below.as_deref(), Some("-0.05"));
+
+    let limits = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        Some(Tolerance::Limits {
+            upper: 0.1,
+            lower: -0.1,
+        }),
+        None,
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(limits.above.as_deref(), Some("10.10"));
+    assert_eq!(limits.below.as_deref(), Some("9.90"));
+
+    let ansi_mm = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        None,
+        None,
+        Standard::Ansi,
+        LengthUnit::Mm,
+    );
+    assert_eq!(ansi_mm.main, "10.00");
+
+    let iso_tenth = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        None,
+        Some(1),
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(iso_tenth.main, "10.0");
+
+    let ansi_inch = text_of(
+        &projection,
+        &placement,
+        &store,
+        None,
+        None,
+        None,
+        Standard::Ansi,
+        LengthUnit::Inch,
+    );
+    // 10 mm in an inch drawing is 0.394 inches at three decimals.
+    assert_eq!(ansi_inch.main, "0.394");
+}
+
+#[test]
+fn select_anchors_narrows_edges_circles_and_outlines() {
+    let front = fixture("box-front");
+    let horizontal = annotate::select_anchors(
+        &front,
+        crate::frames::ViewFrame::named(NamedView::Front),
+        &AnchorPredicate {
+            source: Some(AnchorSource::Edge),
+            orientation: Some(AxisOrientation::Horizontal),
+            longest: Some(true),
+            ..Default::default()
+        },
+    );
+    assert!(!horizontal.is_empty());
+    // The longest horizontal edges are the two 10 mm bottom edges (front and
+    // back); both are Whole anchors.
+    assert!(!horizontal.is_empty());
+    assert!(horizontal
+        .iter()
+        .all(|anchor| anchor.role == AnchorRole::Whole));
+
+    let circles = annotate::select_anchors(
+        &fixture("box-hole-front"),
+        crate::frames::ViewFrame::named(NamedView::Front),
+        &AnchorPredicate {
+            source: Some(AnchorSource::Circle),
+            radius: Some(4.0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(circles.len(), 2, "the hole's two circular edges");
+
+    let outline = annotate::select_anchors(
+        &fixture("cylinder-front"),
+        crate::frames::ViewFrame::named(NamedView::Front),
+        &AnchorPredicate {
+            source: Some(AnchorSource::Outline),
+            extreme: Some(Extreme::XMin),
+            ..Default::default()
+        },
+    );
+    assert_eq!(outline.len(), 1);
+    assert!(matches!(
+        outline[0].role,
+        AnchorRole::Outline {
+            extreme: Extreme::XMin
+        }
+    ));
+}
+
+#[test]
+fn a_click_names_an_end_its_midpoint_or_a_circle_centre() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let left = minted(&projection, 5);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: left,
+    };
+    let (start, end) = edge_ends(&projection, 5);
+    let start = placement.model_to_sheet(start);
+    let end = placement.model_to_sheet(end);
+    let mid = [(start[0] + end[0]) * 0.5, (start[1] + end[1]) * 0.5];
+    let anchor = annotate::anchor_at(&pick, &placement, &projection, start).expect("an anchor");
+    assert!(
+        matches!(anchor.role, AnchorRole::Start | AnchorRole::End),
+        "{:?}",
+        anchor.role
+    );
+    let anchor = annotate::anchor_at(&pick, &placement, &projection, mid).expect("an anchor");
+    assert_eq!(anchor.role, AnchorRole::Mid);
+
+    let hole = fixture("box-hole-front");
+    let (_doc, hole_placement) = doc_and_placement(&hole, NamedView::Front);
+    let circle = minted(&hole, 12);
+    let circle_pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: circle,
+    };
+    let centre = hole_placement.model_to_sheet(edge_centre(&hole, 12));
+    let anchor =
+        annotate::anchor_at(&circle_pick, &hole_placement, &hole, centre).expect("an anchor");
+    assert_eq!(anchor.role, AnchorRole::Center);
+}
+
+/// An edge's two projected endpoints, in view 2D.
+fn edge_ends(projection: &Projection, edge: usize) -> ([f64; 2], [f64; 2]) {
+    use crate::projection::EdgeGeom;
+    let frame = crate::frames::ViewFrame::named(NamedView::Front);
+    let project = |point: [f64; 3]| {
+        [
+            point[0] * frame.x[0] + point[1] * frame.x[1] + point[2] * frame.x[2],
+            point[0] * frame.y[0] + point[1] * frame.y[1] + point[2] * frame.y[2],
+        ]
+    };
+    match &projection.edges[edge].geom {
+        EdgeGeom::Line { start, end } => (project(*start), project(*end)),
+        _ => ([0.0, 0.0], [0.0, 0.0]),
+    }
+}
+
+fn edge_centre(projection: &Projection, edge: usize) -> [f64; 2] {
+    use crate::projection::EdgeGeom;
+    let frame = crate::frames::ViewFrame::named(NamedView::Front);
+    match &projection.edges[edge].geom {
+        EdgeGeom::Circle { center, .. } => [
+            center[0] * frame.x[0] + center[1] * frame.x[1] + center[2] * frame.x[2],
+            center[0] * frame.y[0] + center[1] * frame.y[1] + center[2] * frame.y[2],
+        ],
+        _ => [0.0, 0.0],
+    }
+}
+
+#[test]
+fn a_pending_generation_is_never_resolved_against_stale_geometry() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let left = minted(&projection, 5);
+    let right = minted(&projection, 8);
+    resolved(&mut store, &left);
+    resolved(&mut store, &right);
+    let def = DimensionDef {
+        view: Ref::new("v1"),
+        kind: DimKind::LinearH,
+        a: anchor(&left, AnchorRole::Mid),
+        b: Some(anchor(&right, AnchorRole::Mid)),
+        text_at: [5.0, -15.0],
+        text: None,
+        precision: None,
+        tolerance: None,
+    };
+    let context = DimensionContext {
+        id: "d1",
+        def: &def,
+        projection: Some(&projection),
+        generation: None,
+        source_doc_id: SOURCE,
+        resolutions: &store,
+        placement: &placement,
+        standard: Standard::Iso,
+        unit: LengthUnit::Mm,
+        dimension_label: "Dimension 1".to_string(),
+        view_label: "Front".to_string(),
+    };
+    let out = annotate::dimension(&context);
+    assert_eq!(out.status, DimensionStatus::Pending);
+    assert!(
+        out.primitives.is_empty(),
+        "a pending dimension draws nothing"
+    );
+    let _ = AnchorState::Pending;
+}

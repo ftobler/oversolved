@@ -1057,3 +1057,281 @@ fn a_sheet_cascade_takes_its_views_and_notes() {
         "the sheet took everything with it"
     );
 }
+
+fn dimension_feature(id: &str, view: &str) -> Value {
+    json!({
+        "kind": "dimension",
+        "id": id,
+        "dimension": {
+            "view": view,
+            "kind": "linear_h",
+            "a": {"ref": "q1", "role": "start"},
+            "b": {"ref": "q2", "role": "end"},
+            "text_at": [0.0, -10.0]
+        }
+    })
+}
+
+fn view_with_dimension() -> super::DrawingSession {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "linear_h",
+            "a": {"ref": "q1", "role": "start"},
+            "b": {"ref": "q2", "role": "end"},
+            "text_at": [0, -10]
+        }),
+    );
+    session
+}
+
+#[test]
+fn add_dimension_appends_one_to_its_view() {
+    let session = view_with_dimension();
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        dimension_feature("d1", "@v1"),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn add_dimension_mints_an_id_and_refuses_a_bad_anchor() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    let applied = exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "view": "@v1", "kind": "radius",
+            "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
+        }),
+    );
+    assert_eq!(applied.created.len(), 1);
+
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@missing", "kind": "linear_h",
+                "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
+            })
+        ),
+        "that view is not in the drawing"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@s1", "kind": "linear_h",
+                "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
+            })
+        ),
+        "a dimension is added to a view"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+                "a": {"ref": "", "role": "whole"}, "text_at": [0, 0]
+            })
+        ),
+        "an anchor needs a reference"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@v1", "kind": "angle",
+                "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
+            })
+        ),
+        "an angle dimension needs two anchors"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@v1", "kind": "radius",
+                "a": {"ref": "q1", "role": "whole"},
+                "b": {"ref": "q2", "role": "end"}, "text_at": [0, 0]
+            })
+        ),
+        "a radius dimension takes one anchor"
+    );
+}
+
+#[test]
+fn move_dimension_text_is_idempotent_and_finite() {
+    let mut session = view_with_dimension();
+    let version = session.version();
+    exec_ok(
+        &mut session,
+        json!({"type": "move_dimension_text", "target": "@d1", "to": [5, -25]}),
+    );
+    assert_eq!(session.version(), version + 1);
+    exec_ok(
+        &mut session,
+        json!({"type": "move_dimension_text", "target": "@d1", "to": [5, -25]}),
+    );
+    assert_eq!(
+        session.version(),
+        version + 1,
+        "an equal move is a dead step"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "move_dimension_text", "target": "@v1", "to": [0, 0]})
+        ),
+        "that target is not a dimension"
+    );
+}
+
+#[test]
+fn set_dimension_field_sets_and_clears_the_three_fields() {
+    let mut session = view_with_dimension();
+    for mutation in [
+        json!({"type": "set_dimension_field", "target": "@d1", "field": "text", "value": "<> H7"}),
+        json!({"type": "set_dimension_field", "target": "@d1", "field": "precision", "value": 3}),
+        json!({
+            "type": "set_dimension_field", "target": "@d1", "field": "tolerance",
+            "value": {"symmetric": {"value": 0.1}}
+        }),
+    ] {
+        exec_ok(&mut session, mutation);
+    }
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        json!({
+            "kind": "dimension",
+            "id": "d1",
+            "dimension": {
+                "view": "@v1",
+                "kind": "linear_h",
+                "a": {"ref": "q1", "role": "start"},
+                "b": {"ref": "q2", "role": "end"},
+                "text_at": [0.0, -10.0],
+                "text": "<> H7",
+                "precision": 3,
+                "tolerance": {"symmetric": {"value": 0.1}}
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+
+    for (field, value) in [
+        ("text", json!(null)),
+        ("precision", json!(null)),
+        ("tolerance", json!(null)),
+    ] {
+        exec_ok(
+            &mut session,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": field, "value": value}),
+        );
+    }
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            dimension_feature("d1", "@v1"),
+        ]),
+    );
+
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "text", "value": ""})
+        ),
+        "a dimension text cannot be empty"
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "text", "value": 2})
+        ),
+        "that value is not valid for that field"
+    );
+}
+
+#[test]
+fn reattach_anchor_replaces_one_end() {
+    let mut session = view_with_dimension();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "reattach_anchor", "target": "@d1", "which": "b",
+            "anchor": {"ref": "q9", "role": {"outline": {"extreme": "x_max"}}}
+        }),
+    );
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        json!({
+            "kind": "dimension",
+            "id": "d1",
+            "dimension": {
+                "view": "@v1",
+                "kind": "linear_h",
+                "a": {"ref": "q1", "role": "start"},
+                "b": {"ref": "q9", "role": {"outline": {"extreme": "x_max"}}},
+                "text_at": [0.0, -10.0]
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "reattach_anchor", "target": "@d1", "which": "a",
+                "anchor": {"ref": "", "role": "start"}
+            })
+        ),
+        "an anchor needs a reference"
+    );
+}
+
+#[test]
+fn a_dimension_is_a_view_dependent_the_cascade_takes() {
+    let mut session = view_with_dimension();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "delete_feature", "target": "@v1", "cascade": false})
+        ),
+        "base view 1 has 1 dimension"
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@v1", "cascade": true}),
+    );
+    assert_eq!(ids(&session), vec!["s1".to_string()]);
+
+    // A dimension on its own deletes without a cascade.
+    let mut session = view_with_dimension();
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@d1", "cascade": false}),
+    );
+    assert_eq!(ids(&session), vec!["s1".to_string(), "v1".to_string()]);
+}

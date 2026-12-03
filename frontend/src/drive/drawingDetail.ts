@@ -86,6 +86,7 @@ export function drawingMeasureReply(
     docHash: result.docHash,
     features: result.features,
     views: result.views as DrawingMeasureViewRow[],
+    dimensions: result.dimensions,
     ...drawingUnit(result.doc),
   }
 }

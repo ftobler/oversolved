@@ -37,6 +37,10 @@ export interface DrawingWasmEngine {
   render(mode: string): string
   export_svg(sheet: string): string
   pick_info(pick: string): string
+  dimensions(): string
+  anchor_at(pick: string, sheetX: number, sheetY: number): string
+  select_anchors(view: string, predicateJson: string): string
+  view_origin(view: string): string
   free(): void
 }
 

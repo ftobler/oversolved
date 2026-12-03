@@ -1,14 +1,128 @@
 {
   "$defs": {
+    "Anchor": {
+      "additionalProperties": false,
+      "description": "One end of a dimension. `instance` names an assembly instance and stays\nunused until step 10; it is stored, so a future pick can fill it without a\nformat change.",
+      "properties": {
+        "instance": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/AnchorRole"
+        }
+      },
+      "required": [
+        "ref",
+        "role"
+      ],
+      "type": "object"
+    },
+    "AnchorRole": {
+      "description": "What part of a resolved element a dimension attaches to. The stored `ref`\nis the opaque minted query, never parsed here (architecture R5); the role\nsays which point of that element the dimension names.",
+      "oneOf": [
+        {
+          "enum": [
+            "whole",
+            "start",
+            "end",
+            "mid",
+            "center",
+            "vertex",
+            "axis"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "outline": {
+              "properties": {
+                "extreme": {
+                  "$ref": "#/$defs/Extreme"
+                }
+              },
+              "required": [
+                "extreme"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "outline"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AnchorSlot": {
+      "description": "Which end of the dimension a re-pick repairs.",
+      "enum": [
+        "a",
+        "b"
+      ],
+      "type": "string"
+    },
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
       "type": "null"
+    },
+    "DimKind": {
+      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal).",
+      "enum": [
+        "linear_h",
+        "linear_v",
+        "aligned",
+        "radius",
+        "diameter",
+        "angle"
+      ],
+      "type": "string"
+    },
+    "DimensionField": {
+      "enum": [
+        "text",
+        "precision",
+        "tolerance"
+      ],
+      "type": "string"
+    },
+    "DimensionFieldValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/Tolerance"
+        },
+        {
+          "$ref": "#/$defs/Clear"
+        }
+      ]
     },
     "DrawingField": {
       "enum": [
         "standard",
         "projection",
         "length_unit"
+      ],
+      "type": "string"
+    },
+    "Extreme": {
+      "description": "Which extreme of a face's projected outline an `Outline` anchor names, in\nthe view's own (x right, y up) frame.",
+      "enum": [
+        "x_min",
+        "x_max",
+        "y_min",
+        "y_max"
       ],
       "type": "string"
     },
@@ -240,6 +354,84 @@
         "company"
       ],
       "type": "string"
+    },
+    "Tolerance": {
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "symmetric": {
+              "properties": {
+                "value": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "symmetric"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "deviation": {
+              "properties": {
+                "lower": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "upper": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "upper",
+                "lower"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "deviation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "limits": {
+              "properties": {
+                "lower": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "upper": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "upper",
+                "lower"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "limits"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ViewField": {
       "enum": [
@@ -787,6 +979,171 @@
         "type": "object"
       },
       "type": "move_feature"
+    },
+    {
+      "description": "Add a dimension to a view from one or two anchors.",
+      "example": {
+        "a": {
+          "ref": "q1",
+          "role": "start"
+        },
+        "b": {
+          "ref": "q2",
+          "role": "end"
+        },
+        "id": "d1",
+        "kind": "linear_h",
+        "text_at": [
+          0,
+          -20
+        ],
+        "type": "add_dimension",
+        "view": "@v2"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/$defs/Anchor"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Anchor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/$defs/DimKind"
+          },
+          "text_at": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "kind",
+          "a",
+          "text_at"
+        ],
+        "type": "object"
+      },
+      "type": "add_dimension"
+    },
+    {
+      "description": "Move a dimension's text to a view-local sheet point.",
+      "example": {
+        "target": "@d1",
+        "to": [
+          0,
+          -25
+        ],
+        "type": "move_dimension_text"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "target",
+          "to"
+        ],
+        "type": "object"
+      },
+      "type": "move_dimension_text"
+    },
+    {
+      "description": "Set one dimension field: its text, precision or tolerance.",
+      "example": {
+        "field": "text",
+        "target": "@d1",
+        "type": "set_dimension_field",
+        "value": "<> H7"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/DimensionField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/DimensionFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_dimension_field"
+    },
+    {
+      "description": "Replace one anchor of a dimension, the repair path for a red dimension.",
+      "example": {
+        "anchor": {
+          "ref": "q3",
+          "role": "end"
+        },
+        "target": "@d1",
+        "type": "reattach_anchor",
+        "which": "b"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "$ref": "#/$defs/Anchor"
+          },
+          "target": {
+            "type": "string"
+          },
+          "which": {
+            "$ref": "#/$defs/AnchorSlot"
+          }
+        },
+        "required": [
+          "target",
+          "which",
+          "anchor"
+        ],
+        "type": "object"
+      },
+      "type": "reattach_anchor"
     },
     {
       "description": "Delete a feature, optionally with the views and notes that depend on it.",

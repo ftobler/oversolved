@@ -64,11 +64,22 @@ export type TangentEdges = "hidden" | "thin" | "visible";
 
 export type HlrAlgo = "exact" | "poly";
 
+/**
+ * Whether a view draws its derived centre marks, and the centre lines beside
+ * them. Absent means both, so a view with no authored choice matches the
+ * default sheet a drafter expects.
+ */
+export type CentreMarks = "marks" | "marks_and_lines";
+
 export type BaseViewDef = { sheet: Ref, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, 
 /**
  * Sheet millimetres, the view centre.
  */
-at: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, };
+at: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
+/**
+ * Absent means marks and centre lines, derived from the projection.
+ */
+centre_marks?: CentreMarks, };
 
 /**
  * Where the viewer stands relative to the parent view. This is the view's
@@ -85,7 +96,11 @@ export type ProjectedViewDef = { parent: Ref, from: Side,
 /**
  * Centre distance from the parent along the derived sheet side, millimetres.
  */
-offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges, };
+offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges, 
+/**
+ * Absent means marks and centre lines, derived from the projection.
+ */
+centre_marks?: CentreMarks, };
 
 export type NoteAttach = { "sheet": Ref } | { "view": Ref };
 
@@ -96,10 +111,56 @@ export type NoteDef = { attach: NoteAttach,
 at: [number, number], text: string, height?: number, };
 
 /**
+ * The dimension kinds. A kind names what is measured, never how it is drawn:
+ * the standard picks the presentation (ISO aligned, ANSI horizontal).
+ */
+export type DimKind = "linear_h" | "linear_v" | "aligned" | "radius" | "diameter" | "angle";
+
+/**
+ * Which extreme of a face's projected outline an `Outline` anchor names, in
+ * the view's own (x right, y up) frame.
+ */
+export type Extreme = "x_min" | "x_max" | "y_min" | "y_max";
+
+/**
+ * What part of a resolved element a dimension attaches to. The stored `ref`
+ * is the opaque minted query, never parsed here (architecture R5); the role
+ * says which point of that element the dimension names.
+ */
+export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis";
+
+/**
+ * One end of a dimension. `instance` names an assembly instance and stays
+ * unused until step 10; it is stored, so a future pick can fill it without a
+ * format change.
+ */
+export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
+
+/**
+ * A dimension's tolerance. A tolerance is authored data, so every value is
+ * stored; the standard only decides how it is written.
+ */
+export type Tolerance = { "symmetric": { value: number, } } | { "deviation": { upper: number, lower: number, } } | { "limits": { upper: number, lower: number, } };
+
+export type DimensionDef = { view: Ref, kind: DimKind, a: Anchor, b?: Anchor, 
+/**
+ * View-local sheet millimetres from the projected model origin.
+ */
+text_at: [number, number], 
+/**
+ * An override for the measured value. `<>` stands for the value.
+ */
+text?: string, 
+/**
+ * Decimals; absent means the standard's default (style.rs).
+ */
+precision?: number, tolerance?: Tolerance, };
+
+/**
  * One entry of the ordered feature log, tagged by `kind` with the base fields
  * flat and the kind's parameters under the kind key.
  */
-export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, };
+export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, };
 
 export type DrawingDoc = { 
 /**
@@ -147,8 +208,17 @@ export type NoteField = "text" | "at" | "height";
 
 export type NoteFieldValue = string | [number, number] | number | Clear;
 
+export type DimensionField = "text" | "precision" | "tolerance";
+
+/**
+ * Which end of the dimension a re-pick repairs.
+ */
+export type AnchorSlot = "a" | "b";
+
+export type DimensionFieldValue = string | number | Tolerance | Clear;
+
 /**
  * One replayable drawing change, tagged by `type`.
  */
-export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "delete_feature", target: string, cascade: boolean, };
+export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
 

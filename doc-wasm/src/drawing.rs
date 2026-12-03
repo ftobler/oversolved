@@ -14,11 +14,12 @@ use doc_core::load;
 use doc_core::refusal::{Refusal, RefusalCode};
 use doc_core::session::{BeginOptions, Session, TransactionKind};
 
+use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
 use drawing_core::doc::features::Standard;
 use drawing_core::doc::DrawingDoc;
 use drawing_core::mutations::DrawingMutation;
-use drawing_core::render::{Deriver, ProjectionStore, SvgMode};
+use drawing_core::render::{projection_requests, Deriver, PickTarget, ProjectionStore, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
@@ -359,6 +360,126 @@ impl DrawingEngine {
         }
     }
 
+    /// Every dimension row: its value, text and status.
+    pub fn dimensions(&mut self) -> String {
+        self.update_deriver();
+        self.deriver.dimension_json()
+    }
+
+    /// What a canvas click on `pick` anchors to. The answer also names the
+    /// view, source and generation a fresh pick resolves against, so the host
+    /// can seed its table and skip a resolve-only Worker trip.
+    pub fn anchor_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.update_deriver();
+        let Some(target) = self.deriver.model().picks.get(pick).cloned() else {
+            return "null".to_string();
+        };
+        let Some(view) = pick_view(&target) else {
+            return "null".to_string();
+        };
+        let Some(placement) = self
+            .deriver
+            .model()
+            .views
+            .iter()
+            .find(|view_model| view_model.id == view)
+            .map(|view_model| view_model.placement.clone())
+        else {
+            return "null".to_string();
+        };
+        let Some((source_doc_id, generation, projection)) = self.current_projection(&view) else {
+            return "null".to_string();
+        };
+        let Some((anchor, geometry)) =
+            annotate::anchor_at_with_geometry(&target, &placement, &projection, [sheet_x, sheet_y])
+        else {
+            return "null".to_string();
+        };
+        let shape = geometry.clone().map(|geometry| geometry.class.as_str());
+        let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
+        // A fresh pick's minted query is current for this projection, so it
+        // resolves without asking the Worker.
+        self.resolutions.merge(
+            &source_doc_id,
+            &generation,
+            [ResolutionRow {
+                query: anchor.r#ref.clone(),
+                status: ResolutionStatus::Resolved,
+                minted: Some(anchor.r#ref.clone()),
+            }],
+        );
+        serde_json::json!({
+            "anchor": anchor,
+            "view": view,
+            "source": source_doc_id,
+            "generation": generation,
+            "shape": shape,
+            "point": point,
+            "origin": placement.origin_on_sheet,
+        })
+        .to_string()
+    }
+
+    /// The sheet point a view's annotation origin sits at, so a text drag can
+    /// convert a sheet point into the view-local position the document stores.
+    pub fn view_origin(&mut self, view: &str) -> String {
+        self.update_deriver();
+        match self
+            .deriver
+            .model()
+            .views
+            .iter()
+            .find(|view_model| view_model.id == view)
+        {
+            Some(view_model) => serde_json::to_string(&view_model.placement.origin_on_sheet)
+                .expect("a point serialises"),
+            None => "null".to_string(),
+        }
+    }
+
+    /// The anchors a predicate matches in one view, ready for `add_dimension`.
+    pub fn select_anchors(&mut self, view: &str, predicate_json: &str) -> String {
+        self.update_deriver();
+        let Ok(predicate) = serde_json::from_str::<AnchorPredicate>(predicate_json) else {
+            return "[]".to_string();
+        };
+        let Some(placement) = self
+            .deriver
+            .model()
+            .views
+            .iter()
+            .find(|view_model| view_model.id == view)
+            .map(|view_model| view_model.placement.clone())
+        else {
+            return "[]".to_string();
+        };
+        let Some((_source, _generation, projection)) = self.current_projection(view) else {
+            return "[]".to_string();
+        };
+        let anchors = annotate::select_anchors(&projection, placement.frame, &predicate);
+        serde_json::to_string(&anchors).expect("the anchors serialise")
+    }
+
+    /// The view's current-key projection and the generation its resolution
+    /// table would carry. A fallback slot is not current, so it is not offered.
+    fn current_projection(
+        &self,
+        view: &str,
+    ) -> Option<(String, String, drawing_core::projection::Projection)> {
+        let request = projection_requests(self.session.doc())
+            .into_iter()
+            .find(|request| request.view == view)?;
+        let slot = self.projections.for_view(view, &request.key)?;
+        if slot.key != request.key {
+            return None;
+        }
+        Some((
+            request.source.doc_id.clone(),
+            slot.generation.clone(),
+            slot.projection.clone(),
+        ))
+    }
+
     fn update_deriver(&mut self) {
         self.deriver
             .update(self.session.doc(), &mut self.projections, &self.resolutions);
@@ -366,6 +487,15 @@ impl DrawingEngine {
 
     pub fn doc(&self) -> &DrawingDoc {
         self.session.doc()
+    }
+}
+
+/// The view a pick belongs to, when the pick is an edge or an outline. A view,
+/// note, title or dimension pick names no anchor of its own.
+fn pick_view(target: &PickTarget) -> Option<String> {
+    match target {
+        PickTarget::Edge { view, .. } | PickTarget::Outline { view, .. } => Some(view.clone()),
+        _ => None,
     }
 }
 
@@ -565,6 +695,7 @@ mod tests {
                     tangent_edges: None,
                     algo: None,
                     bodies: None,
+                    centre_marks: None,
                 },
             });
         let json = serde_json::to_string(&doc).expect("the document serialises");
@@ -952,5 +1083,214 @@ mod tests {
             notes_before,
             "the annotation group's y-flip moved"
         );
+    }
+}
+
+#[cfg(test)]
+mod dimension_tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn engine() -> DrawingEngine {
+        DrawingEngine::new_default("iso", 7).expect("the default drawing opens")
+    }
+
+    fn add_view(engine: &mut DrawingEngine) {
+        let text = engine.execute(
+            &json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"}, "at": [200, 150]
+            })
+            .to_string(),
+        );
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+    }
+
+    fn set_fixture(engine: &mut DrawingEngine, name: &str) {
+        let requests: Value =
+            serde_json::from_str(&engine.projection_requests()).expect("requests JSON");
+        let key = requests
+            .as_array()
+            .expect("an array")
+            .iter()
+            .find(|request| request["view"] == "v1")
+            .map(|request| request["key"].as_str().expect("a key").to_string())
+            .expect("the view request");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../drawing-core/tests/fixtures")
+            .join(format!("{name}.dvp"));
+        let bytes = std::fs::read(&path).expect("the fixture reads");
+        let result: Value = serde_json::from_str(&engine.set_projection(&key, "g1", &bytes))
+            .expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+    }
+
+    #[test]
+    fn select_anchors_answers_ready_made_anchors() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let anchors: Value = serde_json::from_str(&engine.select_anchors(
+            "v1",
+            &json!({"source": "edge", "orientation": "horizontal", "longest": true}).to_string(),
+        ))
+        .expect("the anchors are JSON");
+        let rows = anchors.as_array().expect("a list");
+        assert!(!rows.is_empty());
+        let reference = rows[0]["ref"].as_str().expect("a ref");
+        assert!(reference.starts_with('?'), "the minted query, not a guess");
+        assert_eq!(rows[0]["role"], "whole");
+    }
+
+    #[test]
+    fn a_fresh_pick_resolves_without_a_resolution_table() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let pick = first_edge_pick(&mut engine);
+        let info: Value = serde_json::from_str(&engine.pick_info(&pick)).expect("pick JSON");
+        assert_eq!(info["kind"], "edge");
+        let picked: Value =
+            serde_json::from_str(&engine.anchor_at(&pick, 200.0, 135.0)).expect("anchor JSON");
+        assert_eq!(picked["view"], "v1");
+        assert_eq!(picked["generation"], "g1");
+
+        // The pick seeded the table, so the dimension derives without another
+        // answer arriving from the host.
+        let result: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_dimension", "id": "d1", "view": "@v1",
+                    "kind": "linear_h", "a": picked["anchor"].clone(), "text_at": [20, -20]
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        let rows: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(rows[0]["status"], "ok");
+        assert!(rows[0]["value"].as_f64().is_some(), "{rows}");
+        assert!(rows[0]["text"].as_str().is_some(), "{rows}");
+    }
+
+    #[test]
+    fn a_dimension_with_no_projection_is_grey_and_named() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        let result: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_dimension", "id": "d1", "view": "@v1",
+                    "kind": "linear_h",
+                    "a": {"ref": "q1", "role": "whole"},
+                    "b": {"ref": "q2", "role": "whole"},
+                    "text_at": [20, -20]
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(result["ok"], true);
+        let rows: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(rows[0]["status"], "pending");
+        let status: Value = serde_json::from_str(&engine.derive()).expect("status JSON");
+        let row = status
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == "d1")
+            .expect("the dimension row");
+        assert_eq!(row["kind"], "dimension");
+        assert_eq!(row["status"], "pending");
+        assert!(row["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("waits for the projection")));
+    }
+
+    #[test]
+    fn reattaching_an_anchor_uses_a_fresh_pick() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let picks = edge_picks(&mut engine);
+        let left = picks
+            .iter()
+            .find(|pick| pick.contains("/left@"))
+            .expect("the left edge is drawn")
+            .clone();
+        let right = picks
+            .iter()
+            .find(|pick| pick.contains("/right@"))
+            .expect("the right edge is drawn")
+            .clone();
+        let a: Value = serde_json::from_str(&engine.anchor_at(&left, 180.0, 150.0)).expect("JSON");
+        let b: Value = serde_json::from_str(&engine.anchor_at(&right, 220.0, 150.0)).expect("JSON");
+        let added: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_dimension", "id": "d1", "view": "@v1",
+                    "kind": "linear_h", "a": a["anchor"].clone(), "b": b["anchor"].clone(),
+                    "text_at": [20, -20]
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(added["ok"], true, "{added}");
+        let before: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(before[0]["value"], 40.0);
+
+        // Re-pick B onto the bottom edge: the dimension keeps a value and its
+        // anchors are the new picks, both resolved.
+        let bottom = picks
+            .iter()
+            .find(|pick| pick.contains("/bottom@"))
+            .expect("the bottom edge is drawn")
+            .clone();
+        let replacement: Value =
+            serde_json::from_str(&engine.anchor_at(&bottom, 200.0, 150.0)).expect("JSON");
+        let result: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "reattach_anchor", "target": "@d1", "which": "b",
+                    "anchor": replacement["anchor"].clone()
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        let after: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(after[0]["status"], "ok");
+        assert!(after[0]["value"].as_f64().is_some(), "{after}");
+    }
+
+    /// Every rendered edge pick id, in render order.
+    fn edge_picks(engine: &mut DrawingEngine) -> Vec<String> {
+        let groups: Value = serde_json::from_str(&engine.render("interactive").expect("render"))
+            .expect("render JSON");
+        let mut picks = Vec::new();
+        for group in groups.as_array().expect("groups") {
+            let Some(svg) = group["svg"].as_str() else {
+                continue;
+            };
+            for part in svg.split("data-pick=\"").skip(1) {
+                let value = part.split('"').next().unwrap_or_default();
+                if value.starts_with("e:v1:") && !picks.contains(&value.to_string()) {
+                    picks.push(value.to_string());
+                }
+            }
+        }
+        picks
+    }
+
+    fn first_edge_pick(engine: &mut DrawingEngine) -> String {
+        edge_picks(engine)
+            .into_iter()
+            .next()
+            .expect("a rendered edge")
     }
 }

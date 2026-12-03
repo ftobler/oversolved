@@ -47,6 +47,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            centre_marks: None,
         },
     }
 }
@@ -62,6 +63,7 @@ fn projected(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature 
             offset,
             hidden_lines: None,
             tangent_edges: None,
+            centre_marks: None,
         },
     }
 }

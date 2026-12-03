@@ -37,19 +37,19 @@ function state(overrides: Partial<ProjectionHostState> = {}): ProjectionHostStat
 
 describe('drawing feature rows', () => {
   it('maps a surviving pending row to an error row', () => {
-    const rows = drawingFeatureRows(DOC, [{ id: 'v1', status: 'pending', message: 'projection pending' }], state())
+    const rows = drawingFeatureRows(DOC, [{ id: 'v1', kind: 'base_view', status: 'pending', message: 'projection pending' }], state())
     expect(rows).toEqual([{ id: 'v1', kind: 'base_view', status: 'error', message: 'v1: projection pending' }])
   })
 
   it('names a missing source by doc id', () => {
-    const rows = drawingFeatureRows(DOC, [{ id: 'v1', status: 'pending' }], state({ missing: new Map([['v1', 'part-1']]) }))
+    const rows = drawingFeatureRows(DOC, [{ id: 'v1', kind: 'base_view', status: 'pending' }], state({ missing: new Map([['v1', 'part-1']]) }))
     expect(rows).toHaveLength(1)
     expect(rows[0]!.status).toBe('error')
     expect(rows[0]!.message).toContain('part-1')
   })
 
   it('keeps a host projection error', () => {
-    const rows = drawingFeatureRows(DOC, [{ id: 'v1', status: 'ok' }], state({ errors: new Map([['v1', 'HLR exploded']]) }))
+    const rows = drawingFeatureRows(DOC, [{ id: 'v1', kind: 'base_view', status: 'ok' }], state({ errors: new Map([['v1', 'HLR exploded']]) }))
     expect(rows).toEqual([{ id: 'v1', kind: 'base_view', status: 'error', message: 'v1: HLR exploded' }])
   })
 })

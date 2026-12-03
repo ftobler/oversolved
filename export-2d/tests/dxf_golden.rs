@@ -77,6 +77,7 @@ fn layers() -> Drawing {
                 at: [0.0, -8.0],
                 height: 2.5,
                 text: "BEND 1 UP 90 R2.00".to_string(),
+                angle: 0.0,
                 style: Style::new(5, "NOTES"),
             },
         ],

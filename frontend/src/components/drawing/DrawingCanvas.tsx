@@ -45,6 +45,19 @@ export interface DrawingCanvasProps {
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number]) => void
   onEscape?: () => void
+  // Anchor collection for the dimension tool: a click reports the pick and its
+  // sheet point instead of selecting or dragging.
+  onAnchorPick?: (pick: string | null, at: [number, number]) => void
+  // Text placement: a click reports its point, and a move reports the cursor so
+  // the dimension follows it.
+  placingText?: boolean
+  onTextMove?: (at: [number, number]) => void
+  // A dimension text drag, the mirror of the view drag.
+  onDimensionDragStart?: (dimensionId: string) => void
+  onDimensionDragMove?: (to: [number, number]) => void
+  onDimensionDragEnd?: (moved: boolean) => void
+  // Dimensions whose value is red (error) or grey (pending), keyed by id.
+  dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
 }
 
 interface ViewBox {
@@ -55,6 +68,7 @@ interface ViewBox {
 }
 
 interface DragState {
+  kind: 'view' | 'dimension'
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
@@ -113,6 +127,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     ghost,
     onPlace,
     onEscape,
+    onAnchorPick,
+    placingText,
+    onTextMove,
+    onDimensionDragStart,
+    onDimensionDragMove,
+    onDimensionDragEnd,
+    dimensionMarks,
   },
   ref,
 ) {
@@ -126,10 +147,16 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const pointers = useRef(new Map<number, [number, number]>())
   const pinchRef = useRef<PinchState | null>(null)
   const ghostRef = useRef(ghost)
+  const anchorPickRef = useRef(onAnchorPick)
+  const placingTextRef = useRef(placingText)
+  const textMoveRef = useRef(onTextMove)
 
   useEffect(() => { viewBoxRef.current = viewBox }, [viewBox])
   useEffect(() => { paperRef.current = paper }, [paper])
   useEffect(() => { ghostRef.current = ghost }, [ghost])
+  useEffect(() => { anchorPickRef.current = onAnchorPick }, [onAnchorPick])
+  useEffect(() => { placingTextRef.current = placingText }, [placingText])
+  useEffect(() => { textMoveRef.current = onTextMove }, [onTextMove])
 
   const fit = useCallback(() => {
     setViewBox(fitViewBox(paperRef.current))
@@ -237,6 +264,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // A headless pointer event may omit `button`; treat that as the primary
       // button, which is what a plain click is.
       if (event.button !== undefined && event.button !== 0) return
+      if (anchorPickRef.current) {
+        anchorPickRef.current(pointerPick(event), clientToSheet(event.clientX, event.clientY))
+        return
+      }
+      if (placingTextRef.current) {
+        onPlace?.(clientToSheet(event.clientX, event.clientY))
+        return
+      }
       if (ghostRef.current) {
         onPlace?.(clientToSheet(event.clientX, event.clientY))
         return
@@ -247,6 +282,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       const info = pickInfo(pick)
+      if (info?.kind === 'dimension' && info.feature && onDimensionDragStart) {
+        dragRef.current = {
+          kind: 'dimension',
+          viewId: info.feature,
+          startClient: [event.clientX, event.clientY],
+          startSheet: clientToSheet(event.clientX, event.clientY),
+          viewAt: [0, 0],
+          active: false,
+          pointerId: event.pointerId,
+        }
+        return
+      }
       const view = info?.view
       if (!view || (!onViewDragStart && !onViewDragMove)) {
         onPick(pick, info)
@@ -258,6 +305,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       dragRef.current = {
+        kind: 'view',
         viewId: view,
         startClient: [event.clientX, event.clientY],
         startSheet: clientToSheet(event.clientX, event.clientY),
@@ -342,16 +390,25 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!drag.active) {
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
-        onViewDragStart?.(drag.viewId)
+        if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId)
+        else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
         }
       }
       const sheet = clientToSheet(event.clientX, event.clientY)
-      onViewDragMove?.([
+      const to: [number, number] = [
         drag.viewAt[0] + (sheet[0] - drag.startSheet[0]),
         drag.viewAt[1] + (sheet[1] - drag.startSheet[1]),
-      ])
+      ]
+      if (drag.kind === 'dimension') onDimensionDragMove?.(to)
+      else onViewDragMove?.(to)
+      return
+    }
+    if (placingTextRef.current) {
+      const at = clientToSheet(event.clientX, event.clientY)
+      setCursor(at)
+      textMoveRef.current?.(at)
       return
     }
     if (ghostRef.current) {
@@ -369,7 +426,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (drag && drag.pointerId === event.pointerId) {
       dragRef.current = null
       if (drag.active) {
-        onViewDragEnd?.(true)
+        if (drag.kind === 'dimension') onDimensionDragEnd?.(true)
+        else onViewDragEnd?.(true)
         return
       }
       const pick = pointerPick(event)
@@ -386,7 +444,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const drag = dragRef.current
     if (drag && drag.pointerId === event.pointerId) {
       dragRef.current = null
-      if (drag.active) onViewDragEnd?.(false)
+      if (drag.active) {
+        if (drag.kind === 'dimension') onDimensionDragEnd?.(false)
+        else onViewDragEnd?.(false)
+      }
     }
   }
 
@@ -418,8 +479,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     for (const view of missingViews ?? []) {
       rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #d9342b !important; }`)
     }
+    for (const [id, level] of dimensionMarks ?? []) {
+      const colour = level === 'error' ? '#d9342b' : '#9aa0a6'
+      rules.push(`.drawing-visible [data-pick="d:${cssString(id)}"] { stroke: ${colour} !important; fill: ${colour} !important; }`)
+    }
     return rules.join('\n')
-  }, [hovered, selected, missingViews])
+  }, [hovered, selected, missingViews, dimensionMarks])
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null

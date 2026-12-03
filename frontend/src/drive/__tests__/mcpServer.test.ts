@@ -302,6 +302,42 @@ describe('createMcpServer', () => {
     expect(calls[0].args).toMatchObject({ files: [{ id: 'f1', path: 'box.step' }] })
   })
 
+  it('parses a drawing select into a view and an anchor predicate', async () => {
+    const { ops, calls } = fakeOps()
+    const server = createMcpServer(ops)
+
+    const ok = await request(server, 40, 'tools/call', {
+      name: 'select',
+      arguments: {
+        kind: 'drawing',
+        doc: { oversolved: 1, kind: 'drawing', standard: 'iso', features: [] },
+        sources: {},
+        selector: { view: 'v1', source: 'edge', orientation: 'horizontal', longest: true },
+      },
+    })
+    expect(ok).toMatchObject({ id: 40 })
+    expect(calls[0]).toEqual({
+      tool: 'select',
+      args: expect.objectContaining({
+        kind: 'drawing',
+        drawing: { view: 'v1', source: 'edge', orientation: 'horizontal', longest: true },
+      }),
+    })
+
+    expectError(await request(server, 41, 'tools/call', {
+      name: 'select',
+      arguments: { kind: 'drawing', doc: {}, selector: { source: 'edge' } },
+    }), -32602)
+    expectError(await request(server, 42, 'tools/call', {
+      name: 'select',
+      arguments: { kind: 'drawing', doc: {}, selector: { view: 'v1', frobnicate: 1 } },
+    }), -32602)
+    expectError(await request(server, 43, 'tools/call', {
+      name: 'select',
+      arguments: { kind: 'drawing', doc: {}, selector: { view: 'v1', orientation: 'diagonal' } },
+    }), -32602)
+  })
+
   it('validates the select selector and rejects unknown predicates', async () => {
     const { ops, calls } = fakeOps()
     const server = createMcpServer(ops)

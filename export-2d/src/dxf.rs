@@ -157,12 +157,19 @@ fn entity(out: &mut String, primitive: &Primitive) {
             }
         }
         Primitive::Text {
-            at, height, text, ..
+            at,
+            height,
+            text,
+            angle,
+            ..
         } => {
             out.push_str("0\nTEXT\n");
             pair(out, 8, &style.layer);
             point(out, 10, *at);
             pair(out, 40, &number(*height));
+            if *angle != 0.0 {
+                pair(out, 50, &number(angle.to_degrees()));
+            }
             pair(out, 1, &single_line(text));
         }
     }

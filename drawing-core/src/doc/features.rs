@@ -269,6 +269,11 @@ pub struct BaseViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "Vec<String>"))]
     pub bodies: Option<Vec<String>>,
+    /// Absent means marks and centre lines, derived from the projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CentreMarks"))]
+    pub centre_marks: Option<CentreMarks>,
 }
 
 /// Where the viewer stands relative to the parent view. This is the view's
@@ -314,6 +319,176 @@ pub struct ProjectedViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "TangentEdges"))]
     pub tangent_edges: Option<TangentEdges>,
+    /// Absent means marks and centre lines, derived from the projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "CentreMarks"))]
+    pub centre_marks: Option<CentreMarks>,
+}
+
+/// Whether a view draws its derived centre marks, and the centre lines beside
+/// them. Absent means both, so a view with no authored choice matches the
+/// default sheet a drafter expects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CentreMarks {
+    Marks,
+    MarksAndLines,
+}
+
+impl CentreMarks {
+    pub fn draws_marks(self) -> bool {
+        matches!(self, Self::Marks | Self::MarksAndLines)
+    }
+
+    pub fn draws_lines(self) -> bool {
+        matches!(self, Self::MarksAndLines)
+    }
+}
+
+/// The dimension kinds. A kind names what is measured, never how it is drawn:
+/// the standard picks the presentation (ISO aligned, ANSI horizontal).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DimKind {
+    LinearH,
+    LinearV,
+    Aligned,
+    Radius,
+    Diameter,
+    Angle,
+}
+
+impl DimKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LinearH => "linear_h",
+            Self::LinearV => "linear_v",
+            Self::Aligned => "aligned",
+            Self::Radius => "radius",
+            Self::Diameter => "diameter",
+            Self::Angle => "angle",
+        }
+    }
+}
+
+/// Which extreme of a face's projected outline an `Outline` anchor names, in
+/// the view's own (x right, y up) frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Extreme {
+    XMin,
+    XMax,
+    YMin,
+    YMax,
+}
+
+impl Extreme {
+    /// The sign along the axis this extreme sits at: -1 for a minimum, 1 for a
+    /// maximum.
+    pub fn sign(self) -> f64 {
+        match self {
+            Self::XMin | Self::YMin => -1.0,
+            Self::XMax | Self::YMax => 1.0,
+        }
+    }
+
+    /// 0 for the x axis, 1 for the y axis.
+    pub fn axis(self) -> usize {
+        match self {
+            Self::XMin | Self::XMax => 0,
+            Self::YMin | Self::YMax => 1,
+        }
+    }
+}
+
+/// What part of a resolved element a dimension attaches to. The stored `ref`
+/// is the opaque minted query, never parsed here (architecture R5); the role
+/// says which point of that element the dimension names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorRole {
+    Whole,
+    Start,
+    End,
+    Mid,
+    Center,
+    Vertex,
+    Outline { extreme: Extreme },
+    Axis,
+}
+
+/// One end of a dimension. `instance` names an assembly instance and stays
+/// unused until step 10; it is stored, so a future pick can fill it without a
+/// format change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Anchor {
+    #[serde(rename = "ref")]
+    pub r#ref: String,
+    pub role: AnchorRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub instance: Option<String>,
+}
+
+/// A dimension's tolerance. A tolerance is authored data, so every value is
+/// stored; the standard only decides how it is written.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Tolerance {
+    Symmetric { value: f64 },
+    Deviation { upper: f64, lower: f64 },
+    Limits { upper: f64, lower: f64 },
+}
+
+impl Tolerance {
+    /// Whether any authored bound is not a finite number. A reducer refuses
+    /// such a value; the validator names a stored one.
+    pub fn is_usable(&self) -> bool {
+        match self {
+            Self::Symmetric { value } => value.is_finite(),
+            Self::Deviation { upper, lower } | Self::Limits { upper, lower } => {
+                upper.is_finite() && lower.is_finite()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DimensionDef {
+    pub view: Ref,
+    pub kind: DimKind,
+    pub a: Anchor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Anchor"))]
+    pub b: Option<Anchor>,
+    /// View-local sheet millimetres from the projected model origin.
+    pub text_at: [f64; 2],
+    /// An override for the measured value. `<>` stands for the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub text: Option<String>,
+    /// Decimals; absent means the standard's default (style.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "u8"))]
+    pub precision: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Tolerance"))]
+    pub tolerance: Option<Tolerance>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,6 +584,18 @@ pub enum DrawingFeature {
         visible: Option<bool>,
         note: NoteDef,
     },
+    Dimension {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        dimension: DimensionDef,
+    },
 }
 
 impl DrawingFeature {
@@ -417,7 +604,8 @@ impl DrawingFeature {
             Self::Sheet { id, .. }
             | Self::BaseView { id, .. }
             | Self::ProjectedView { id, .. }
-            | Self::Note { id, .. } => id,
+            | Self::Note { id, .. }
+            | Self::Dimension { id, .. } => id,
         }
     }
 
@@ -426,7 +614,8 @@ impl DrawingFeature {
             Self::Sheet { label, .. }
             | Self::BaseView { label, .. }
             | Self::ProjectedView { label, .. }
-            | Self::Note { label, .. } => label.as_deref(),
+            | Self::Note { label, .. }
+            | Self::Dimension { label, .. } => label.as_deref(),
         }
     }
 
@@ -437,6 +626,7 @@ impl DrawingFeature {
             Self::BaseView { .. } => "base_view",
             Self::ProjectedView { .. } => "projected_view",
             Self::Note { .. } => "note",
+            Self::Dimension { .. } => "dimension",
         }
     }
 
@@ -447,6 +637,7 @@ impl DrawingFeature {
             Self::BaseView { .. } => "base view",
             Self::ProjectedView { .. } => "projected view",
             Self::Note { .. } => "note",
+            Self::Dimension { .. } => "dimension",
         }
     }
 
@@ -456,7 +647,8 @@ impl DrawingFeature {
             Self::Sheet { .. } => None,
             Self::BaseView { visible, .. }
             | Self::ProjectedView { visible, .. }
-            | Self::Note { visible, .. } => *visible,
+            | Self::Note { visible, .. }
+            | Self::Dimension { visible, .. } => *visible,
         }
     }
 
@@ -470,6 +662,18 @@ impl DrawingFeature {
 
     pub fn is_note(&self) -> bool {
         matches!(self, Self::Note { .. })
+    }
+
+    pub fn is_dimension(&self) -> bool {
+        matches!(self, Self::Dimension { .. })
+    }
+
+    /// The view a dimension annotates, if this feature is one.
+    pub fn dimension_view(&self) -> Option<&Ref> {
+        match self {
+            Self::Dimension { dimension, .. } => Some(&dimension.view),
+            _ => None,
+        }
     }
 
     pub fn is_base_view(&self) -> bool {

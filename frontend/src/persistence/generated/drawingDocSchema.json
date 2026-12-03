@@ -38,6 +38,63 @@
     "features"
   ],
   "$defs": {
+    "Anchor": {
+      "description": "One end of a dimension. `instance` names an assembly instance and stays\nunused until step 10; it is stored, so a future pick can fill it without a\nformat change.",
+      "type": "object",
+      "properties": {
+        "instance": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/AnchorRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "role"
+      ]
+    },
+    "AnchorRole": {
+      "description": "What part of a resolved element a dimension attaches to. The stored `ref`\nis the opaque minted query, never parsed here (architecture R5); the role\nsays which point of that element the dimension names.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "whole",
+            "start",
+            "end",
+            "mid",
+            "center",
+            "vertex",
+            "axis"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outline": {
+              "type": "object",
+              "properties": {
+                "extreme": {
+                  "$ref": "#/$defs/Extreme"
+                }
+              },
+              "required": [
+                "extreme"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outline"
+          ]
+        }
+      ]
+    },
     "BaseViewDef": {
       "type": "object",
       "properties": {
@@ -59,6 +116,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "centre_marks": {
+          "description": "Absent means marks and centre lines, derived from the projection.",
+          "$ref": "#/$defs/CentreMarks"
         },
         "hidden_lines": {
           "type": "boolean"
@@ -85,6 +146,74 @@
         "source",
         "orientation",
         "at"
+      ]
+    },
+    "CentreMarks": {
+      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
+      "type": "string",
+      "enum": [
+        "marks",
+        "marks_and_lines"
+      ]
+    },
+    "DimKind": {
+      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal).",
+      "type": "string",
+      "enum": [
+        "linear_h",
+        "linear_v",
+        "aligned",
+        "radius",
+        "diameter",
+        "angle"
+      ]
+    },
+    "DimensionDef": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "b": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "kind": {
+          "$ref": "#/$defs/DimKind"
+        },
+        "precision": {
+          "description": "Decimals; absent means the standard's default (style.rs).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "text": {
+          "description": "An override for the measured value. `<>` stands for the value.",
+          "type": "string"
+        },
+        "text_at": {
+          "description": "View-local sheet millimetres from the projected model origin.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "tolerance": {
+          "$ref": "#/$defs/Tolerance"
+        },
+        "view": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "kind",
+        "a",
+        "text_at"
       ]
     },
     "DrawingFeature": {
@@ -194,6 +323,33 @@
             "id",
             "note"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "$ref": "#/$defs/DimensionDef"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "dimension"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "dimension"
+          ]
         }
       ]
     },
@@ -202,6 +358,16 @@
       "type": "string",
       "enum": [
         "drawing"
+      ]
+    },
+    "Extreme": {
+      "description": "Which extreme of a face's projected outline an `Outline` anchor names, in\nthe view's own (x right, y up) frame.",
+      "type": "string",
+      "enum": [
+        "x_min",
+        "x_max",
+        "y_min",
+        "y_max"
       ]
     },
     "HlrAlgo": {
@@ -301,6 +467,10 @@
       "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its offset. Scale, source and orientation basis are the\nparent's, and its sheet side is derived, so no coordinate can be overruled.",
       "type": "object",
       "properties": {
+        "centre_marks": {
+          "description": "Absent means marks and centre lines, derived from the projection.",
+          "$ref": "#/$defs/CentreMarks"
+        },
         "from": {
           "$ref": "#/$defs/Side"
         },
@@ -511,6 +681,84 @@
         }
       },
       "additionalProperties": false
+    },
+    "Tolerance": {
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "symmetric": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "value"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "symmetric"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "deviation": {
+              "type": "object",
+              "properties": {
+                "lower": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "upper": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "upper",
+                "lower"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "deviation"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "limits": {
+              "type": "object",
+              "properties": {
+                "lower": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "upper": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "upper",
+                "lower"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "limits"
+          ]
+        }
+      ]
     },
     "ViewOrientation": {
       "description": "A view direction: a named orientation, or an explicit direction and up\nvector in model space.",

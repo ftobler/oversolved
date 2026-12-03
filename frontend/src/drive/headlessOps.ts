@@ -49,6 +49,8 @@ import {
   type MateProblem,
 } from '@/drive/assemblyOutcome'
 import { createHeadlessDrawing, memoryProjectionCache, type DrawingExportResult, type DrawingMeasureResult, type DrawingRunResult, type DrawingScriptStep } from '@/drive/headlessDrawing'
+import type { DrawingAnchorPredicate } from '@/drawing/engine'
+import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingDoc, Standard } from '@/types/generated/drawing'
 import type { ProjectionCache, ProjectionProjector } from '@/drawing/projectionHost'
 
@@ -1049,6 +1051,48 @@ export async function runDrawing(opts: HeadlessDrawingRunOptions): Promise<Drawi
   })
   try {
     return await session.run(opts.steps)
+  } finally {
+    session.dispose()
+  }
+}
+
+export interface HeadlessDrawingSelectResult {
+  ok: boolean
+  doc: import('@/types/generated/drawing').DrawingDoc
+  docHash: string
+  view: string
+  anchors: Anchor[]
+  error?: string
+}
+
+/** The anchors a predicate matches in one view of a drawing: MCP `select` on a
+ *  drawing, ready for `add_dimension`. */
+export async function selectDrawingAnchors(
+  doc: import('@/types/generated/drawing').DrawingDoc,
+  view: string,
+  predicate: DrawingAnchorPredicate,
+  opts: HeadlessDrawingMeasureOptions,
+): Promise<HeadlessDrawingSelectResult> {
+  const session = createHeadlessDrawing({
+    doc,
+    sources: opts.sources,
+    ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),
+    cache: opts.cache ?? drawingProjectionCache,
+  })
+  try {
+    const known = session.doc().features.some(feature => feature.id === view)
+    if (!known) {
+      return {
+        ok: false,
+        doc: session.doc(),
+        docHash: session.hash(),
+        view,
+        anchors: [],
+        error: `the drawing has no view "${view}"`,
+      }
+    }
+    const anchors = await session.selectAnchors(view, predicate)
+    return { ok: true, doc: session.doc(), docHash: session.hash(), view, anchors }
   } finally {
     session.dispose()
   }

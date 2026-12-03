@@ -203,6 +203,13 @@ pub fn projection_bbox(projection: &Projection) -> Bbox {
     }
 }
 
+/// The box of one projected curve, in its view's model units.
+pub(crate) fn curve_bbox(curve: &Curve2d) -> Bbox {
+    let mut bbox = Bbox::empty();
+    include_curve(&mut bbox, curve);
+    bbox
+}
+
 fn include_curve(bbox: &mut Bbox, curve: &Curve2d) {
     match curve {
         Curve2d::Line { p0, p1 } => {
@@ -442,6 +449,7 @@ mod tests {
                 tangent_edges: None,
                 algo: None,
                 bodies: None,
+                centre_marks: None,
             },
         }
     }
@@ -457,6 +465,7 @@ mod tests {
                 offset,
                 hidden_lines: None,
                 tangent_edges: None,
+                centre_marks: None,
             },
         }
     }

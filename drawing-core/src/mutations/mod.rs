@@ -5,6 +5,7 @@
 //! produces the whole change or refuses before touching the document, so a
 //! refused step leaves the document and its hash exactly as they were.
 
+mod dimensions;
 mod family;
 mod notes;
 mod sheet;
@@ -19,12 +20,13 @@ use doc_core::refusal::Refusal;
 use crate::doc::features::NoteAttach;
 use crate::doc::DrawingDoc;
 
+pub use dimensions::{AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
     Clear, DrawingField, NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField,
     ViewField, ViewFieldValue,
 };
 
-use crate::doc::features::{Orientation, Ratio, SheetSize};
+use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
 
 /// One replayable drawing change, tagged by `type`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,6 +112,33 @@ pub enum DrawingMutation {
     SetFeatureVisible { target: String, visible: bool },
     /// Move a feature within the ordered list of its own kind.
     MoveFeature { target: String, index: u32 },
+    /// Add a dimension to a view from one or two anchors.
+    AddDimension {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        view: String,
+        kind: DimKind,
+        a: Anchor,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        b: Option<Anchor>,
+        text_at: [f64; 2],
+    },
+    /// Move a dimension's text to a view-local sheet point.
+    MoveDimensionText { target: String, to: [f64; 2] },
+    /// Set one dimension field: its text, precision or tolerance.
+    SetDimensionField {
+        target: String,
+        field: DimensionField,
+        value: DimensionFieldValue,
+    },
+    /// Replace one anchor of a dimension, the repair path for a red dimension.
+    ReattachAnchor {
+        target: String,
+        which: AnchorSlot,
+        anchor: Anchor,
+    },
     /// Delete a feature, optionally with the views and notes that depend on it.
     DeleteFeature { target: String, cascade: bool },
 }
@@ -149,6 +178,14 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 NoteField::At => "move note".to_string(),
                 NoteField::Height => "set note height".to_string(),
             },
+            Self::AddDimension { .. } => "add dimension".to_string(),
+            Self::MoveDimensionText { .. } => "move dimension text".to_string(),
+            Self::SetDimensionField { field, .. } => match field {
+                DimensionField::Text => "set dimension text".to_string(),
+                DimensionField::Precision => "set dimension precision".to_string(),
+                DimensionField::Tolerance => "set dimension tolerance".to_string(),
+            },
+            Self::ReattachAnchor { .. } => "re-pick dimension anchor".to_string(),
             Self::RenameFeature { .. } => "rename feature".to_string(),
             Self::SetFeatureVisible { visible, .. } => {
                 if *visible {
@@ -173,6 +210,9 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::MoveView { .. }
             | Self::SetViewField { .. }
             | Self::SetNoteField { .. }
+            | Self::MoveDimensionText { .. }
+            | Self::SetDimensionField { .. }
+            | Self::ReattachAnchor { .. }
             | Self::RenameFeature { .. }
             | Self::SetFeatureVisible { .. }
             | Self::MoveFeature { .. } => true,
@@ -180,6 +220,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::AddBaseView { .. }
             | Self::AddProjectedView { .. }
             | Self::AddNote { .. }
+            | Self::AddDimension { .. }
             | Self::DeleteFeature { .. } => false,
         }
     }
@@ -249,6 +290,36 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 field,
                 value,
             } => notes::set_note_field(doc, target, *field, value),
+            Self::AddDimension {
+                id,
+                view,
+                kind,
+                a,
+                b,
+                text_at,
+            } => dimensions::add_dimension(
+                doc,
+                ids,
+                id.as_deref(),
+                view,
+                *kind,
+                a.clone(),
+                b.clone(),
+                *text_at,
+            ),
+            Self::MoveDimensionText { target, to } => {
+                dimensions::move_dimension_text(doc, target, *to)
+            }
+            Self::SetDimensionField {
+                target,
+                field,
+                value,
+            } => dimensions::set_dimension_field(doc, target, *field, value),
+            Self::ReattachAnchor {
+                target,
+                which,
+                anchor,
+            } => dimensions::reattach_anchor(doc, target, *which, anchor.clone()),
             Self::RenameFeature { target, label } => family::rename_feature(doc, target, label),
             Self::SetFeatureVisible { target, visible } => {
                 family::set_feature_visible(doc, target, *visible)

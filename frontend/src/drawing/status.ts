@@ -49,6 +49,18 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
   for (const row of input.engine) {
     seen.add(row.id)
     const view = row.id
+    // A dimension row's message already names the dimension and its view, so
+    // it is shown verbatim rather than prefixed a second time.
+    if (row.kind === 'dimension') {
+      if (row.status === 'error' || row.status === 'pending') {
+        rows.push({
+          view,
+          level: row.status === 'error' ? 'error' : 'pending',
+          message: row.message ?? `${input.labelOf(view)} cannot be measured`,
+        })
+      }
+      continue
+    }
     const error = input.errors.get(view)
     if (error !== undefined) {
       rows.push({ view, level: 'error', message: `${input.labelOf(view)}: ${error}` })

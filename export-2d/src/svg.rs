@@ -492,6 +492,7 @@ mod tests {
             at: [5.0, 5.0],
             height: 3.5,
             text: "<script>&\"'".to_string(),
+            angle: 0.0,
             style: Style::new(1, "TEXT"),
         };
         let group = write_group("annotations:v1", 10.0, &[note], &styles(), Mode::Export);

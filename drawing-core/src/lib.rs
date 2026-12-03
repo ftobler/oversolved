@@ -11,6 +11,7 @@
 //! `cargo test` exercises exactly the reducers, validator, ids and hash the
 //! main-thread `doc-wasm` package calls.
 
+pub mod annotate;
 pub mod context;
 pub mod doc;
 pub mod frames;

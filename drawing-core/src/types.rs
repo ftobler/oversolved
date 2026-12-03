@@ -17,8 +17,9 @@ mod tests {
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
     use crate::mutations::{
-        Clear, DrawingField, DrawingMutation, NoteField, NoteFieldValue, SheetField,
-        SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
+        AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField, DrawingMutation,
+        NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
+        ViewFieldValue,
     };
 
     fn repo_path(relative: &str) -> PathBuf {
@@ -87,11 +88,18 @@ mod tests {
             ViewOrientation,
             TangentEdges,
             HlrAlgo,
+            CentreMarks,
             BaseViewDef,
             Side,
             ProjectedViewDef,
             NoteAttach,
             NoteDef,
+            DimKind,
+            Extreme,
+            AnchorRole,
+            Anchor,
+            Tolerance,
+            DimensionDef,
             DrawingFeature,
             DrawingDoc,
             Clear,
@@ -103,6 +111,9 @@ mod tests {
             ViewFieldValue,
             NoteField,
             NoteFieldValue,
+            DimensionField,
+            AnchorSlot,
+            DimensionFieldValue,
             DrawingMutation,
         );
         out
@@ -243,6 +254,35 @@ mod tests {
                 json!({"type": "move_feature", "target": "@n1", "index": 0}),
             ),
             (
+                "add_dimension",
+                json!({
+                    "type": "add_dimension",
+                    "id": "d1",
+                    "view": "@v2",
+                    "kind": "linear_h",
+                    "a": {"ref": "q1", "role": "start"},
+                    "b": {"ref": "q2", "role": "end"},
+                    "text_at": [0, -20]
+                }),
+            ),
+            (
+                "move_dimension_text",
+                json!({"type": "move_dimension_text", "target": "@d1", "to": [0, -25]}),
+            ),
+            (
+                "set_dimension_field",
+                json!({"type": "set_dimension_field", "target": "@d1", "field": "text", "value": "<> H7"}),
+            ),
+            (
+                "reattach_anchor",
+                json!({
+                    "type": "reattach_anchor",
+                    "target": "@d1",
+                    "which": "b",
+                    "anchor": {"ref": "q3", "role": "end"}
+                }),
+            ),
+            (
                 "delete_feature",
                 json!({"type": "delete_feature", "target": "@n1", "cascade": true}),
             ),
@@ -268,7 +308,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 14, "one row per mutation type");
+        assert_eq!(rows.len(), 18, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),
