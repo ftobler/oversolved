@@ -200,7 +200,7 @@ const KIND_SCHEMA = {
   type: 'string',
   enum: ['part', 'assembly', 'drawing'],
   description: 'The document kind. On run it is used only with neither doc nor docHash: the kind of fresh document '
-    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure and export it may name the kind '
+    + 'to start (default part); "drawing" starts one A3 landscape sheet. On measure, export and select it may name the kind '
     + 'when a doc payload is passed.',
 }
 

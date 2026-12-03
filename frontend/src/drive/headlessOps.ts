@@ -1080,7 +1080,8 @@ export async function selectDrawingAnchors(
     cache: opts.cache ?? drawingProjectionCache,
   })
   try {
-    const known = session.doc().features.some(feature => feature.id === view)
+    const known = session.doc().features.some(feature =>
+      feature.id === view && (feature.kind === 'base_view' || feature.kind === 'projected_view'))
     if (!known) {
       return {
         ok: false,

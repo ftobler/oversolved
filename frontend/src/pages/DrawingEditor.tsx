@@ -427,6 +427,7 @@ export default function DrawingEditor({
   const startDimension = useCallback(() => {
     if (selectedView === null) return
     closeEdit(true)
+    setPlacement(null)
     setRepick(null)
     dimensionPicksRef.current = []
     dimensionArmedRef.current = null
