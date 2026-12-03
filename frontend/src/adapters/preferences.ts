@@ -95,6 +95,9 @@ export interface UserPreferences {
   // Browser-local, like document_sort: a reordering preference is not document
   // data and carries no undo entry. Defaulting to date keeps today's look.
   workspace_sort: WorkspaceSort
+  // The same two orders for the entries inside a workspace, one choice for
+  // every workspace; the custom order itself is per workspace (entryOrder.ts).
+  entry_sort: WorkspaceSort
   drawing_standard: DrawingStandard
   view: ViewPreferences
 }
@@ -102,6 +105,7 @@ export interface UserPreferences {
 export const DEFAULT_PREFS: UserPreferences = {
   document_sort: 'date_newest_first',
   workspace_sort: 'date',
+  entry_sort: 'date',
   drawing_standard: 'iso',
   view: { ...DEFAULT_VIEW_PREFERENCES },
 }
@@ -219,6 +223,7 @@ export function readLocalPrefs(): UserPreferences {
     return {
       document_sort: isDocumentSort(parsed.document_sort) ? parsed.document_sort : DEFAULT_PREFS.document_sort,
       workspace_sort: isWorkspaceSort(parsed.workspace_sort) ? parsed.workspace_sort : DEFAULT_PREFS.workspace_sort,
+      entry_sort: isWorkspaceSort(parsed.entry_sort) ? parsed.entry_sort : DEFAULT_PREFS.entry_sort,
       drawing_standard: isDrawingStandard(parsed.drawing_standard) ? parsed.drawing_standard : DEFAULT_PREFS.drawing_standard,
       view: readView(parsed.view),
     }

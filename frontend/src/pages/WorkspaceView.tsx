@@ -27,6 +27,9 @@ import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { dirtyEntryIds, groupEntries } from '@/components/layout/workspaceTreeModel'
 import { newDrawingText } from '@/drawing/newDocument'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { SortToggle } from '@/components/shared/SortToggle'
+import { moveEntryInGroup, readEntryOrderIds, sortEntries, writeEntryOrderIds } from '@/workspace/entryOrder'
+import { previewGroupOrder, useEntryRowDrag } from '@/pages/useEntryRowDrag'
 import { useWhereUsed } from '@/components/layout/filesSeams'
 import { fileSizeOf, orphanFileIds, referrersOf } from '@/components/layout/filesModel'
 import { dropWorkerFileId } from '@/kernel/worker/workerFiles'
@@ -52,6 +55,7 @@ import '@/pages/WorkspaceView.css'
 const EMPTY_ENTRIES: EntryMeta[] = []
 const EMPTY_REVS = new Map<string, number>()
 const EMPTY_KEYS: ReadonlySet<string> = new Set()
+const EMPTY_IDS: string[] = []
 
 export default function WorkspaceView() {
   const { workspaceId } = useParams<{ workspaceId: string }>()
@@ -59,7 +63,8 @@ export default function WorkspaceView() {
   const revision = useSyncExternalStore(subscribeWorkspaceStore, workspaceStoreRevision)
   const navigate = useNavigate()
   const store = getWorkspaceStore()
-  const { preferences } = useUserPreferences()
+  const { preferences, updatePreference } = useUserPreferences()
+  const entrySort = preferences.entry_sort
 
   // Register the durable discard for this workspace view: no document is open
   // here, so only the working copy is reset when it is ahead.
@@ -74,7 +79,9 @@ export default function WorkspaceView() {
   // `null` is "not loaded yet", which is NOT the same as "empty": starting at []
   // painted "This workspace is empty." over a nameless 0-byte card on every open,
   // until two IDB round-trips resolved.
-  const [loaded, setLoaded] = useState<{ workspace: string; entries: EntryMeta[]; savedRevs: Map<string, number>; summary: WorkspaceSummary | null } | null>(null)
+  // `orderIds` is the workspace's stored custom entry order (entryOrder.ts),
+  // read with the rows so the first paint already has it.
+  const [loaded, setLoaded] = useState<{ workspace: string; entries: EntryMeta[]; savedRevs: Map<string, number>; summary: WorkspaceSummary | null; orderIds: string[] } | null>(null)
   // Errors from a verb that owns a dialog belong inside that dialog: the banner
   // renders in the main column, which the open modal covers.
   //
@@ -154,13 +161,14 @@ export default function WorkspaceView() {
     const load = async () => {
       setLoadFailed(false)
       try {
-        const [entries, savedRevs, all] = await Promise.all([
+        const [entries, savedRevs, all, orderIds] = await Promise.all([
           session.listEntries(),
           session.savedRevs(),
           store.list(),
+          readEntryOrderIds(workspaceId),
         ])
         if (cancelled) return
-        setLoaded({ workspace: workspaceId, entries, savedRevs, summary: all.find(row => row.workspace === workspaceId) ?? null })
+        setLoaded({ workspace: workspaceId, entries, savedRevs, summary: all.find(row => row.workspace === workspaceId) ?? null, orderIds })
       } catch (e) {
         if (!cancelled) {
           setErrors({ workspace: workspaceId, banner: errorMessage(e, 'Failed to read this workspace'), dialog: null })
@@ -180,7 +188,22 @@ export default function WorkspaceView() {
   const savedRevs = ready ? loaded.savedRevs : EMPTY_REVS
   const summary = ready ? loaded.summary : null
 
-  const grouped = useMemo(() => groupEntries(entries), [entries])
+  const orderIds = ready ? loaded.orderIds : EMPTY_IDS
+  // Grouping keeps the sorted order, so every group shows in the chosen order.
+  const sorted = useMemo(() => sortEntries(entries, entrySort, orderIds), [entries, entrySort, orderIds])
+  const grouped = useMemo(() => groupEntries(sorted), [sorted])
+
+  // A drop reorders the group's slots in the full custom list and writes it.
+  // The view updates first: the row must not snap back while IDB writes.
+  const rowDrag = useEntryRowDrag((id, groupIds, slot) => {
+    if (!workspaceId || loaded === null || loaded.workspace !== workspaceId) return
+    const full = sortEntries(loaded.entries, 'custom', loaded.orderIds).map(entry => entry.id)
+    const next = moveEntryInGroup(full, groupIds, id, slot)
+    setLoaded({ ...loaded, orderIds: next })
+    writeEntryOrderIds(workspaceId, next).catch(err => {
+      setError(errorMessage(err, 'Failed to reorder entries'))
+    })
+  })
   const dirty = useMemo(() => dirtyEntryIds(entries, savedRevs), [entries, savedRevs])
   const byId = useMemo(() => new Map(entries.map(entry => [entry.id, entry])), [entries])
   const { inverse, ready: scanned } = useWhereUsed(session, entries)
@@ -568,6 +591,17 @@ export default function WorkspaceView() {
             />
             <span className="material-icons">{busy.has('upload') ? 'hourglass_empty' : 'upload'}</span>
           </label>
+          <span className="workspace-entries-sort">
+            <SortToggle
+              value={entrySort}
+              onChange={mode => { void updatePreference('entry_sort', mode) }}
+              label="Entry order"
+              titles={{
+                date: 'Sort by date, most recently changed first',
+                custom: 'Use your own entry order; drag rows to change it',
+              }}
+            />
+          </span>
         </div>
 
         {/* A failed load must not keep the spinner up, and the failure has to
@@ -588,13 +622,23 @@ export default function WorkspaceView() {
 
         {ready && entries.length === 0 && <p className="workspace-entries-empty">This workspace is empty.</p>}
 
-        {ready && groups.map(group => group.entries.length === 0 ? null : (
+        {ready && groups.map(group => {
+          if (group.entries.length === 0) return null
+          const groupIds = group.entries.map(entry => entry.id)
+          const groupById = new Map(group.entries.map(entry => [entry.id, entry]))
+          // While a row is dragged the group shows it at its drop slot.
+          const shown = previewGroupOrder(groupIds, rowDrag.view)
+            .map(id => groupById.get(id))
+            .filter((entry): entry is EntryMeta => entry !== undefined)
+          return (
           <section className="workspace-entry-group" key={group.label}>
             <h3 className="workspace-entry-group-label">{group.label}</h3>
-            <ul className="workspace-entry-list" role="list">
-              {group.entries.map(entry => (
+            <ul className="workspace-entry-list" role="list" onClickCapture={rowDrag.onClickCapture}>
+              {shown.map(entry => (
                 <EntryRow
                   key={entry.id}
+                  onGrab={entrySort === 'custom' ? e => rowDrag.beginDrag(e, entry.id, groupIds) : undefined}
+                  dragging={rowDrag.view?.id === entry.id}
                   entry={entry}
                   workspace={workspaceId ?? ''}
                   dirty={dirty.has(entry.id)}
@@ -617,7 +661,8 @@ export default function WorkspaceView() {
               ))}
             </ul>
           </section>
-        ))}
+          )
+        })}
       </div>
 
       <Dialog

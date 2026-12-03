@@ -10,18 +10,19 @@
 }
 
 .documents-layout {
+  /* The rail's two fills. Active sits halfway between the hover fill and
+     black, so a hovered row reads as one step toward the selected row
+     instead of the reverse. Declared on the layout rather than the rail so
+     the tile action buttons hover in the same active fill. */
+  --sidebar-hover: #101014;
+  --sidebar-active: #08080a;
+
   display: flex;
   flex: 1;
   overflow: hidden;
 }
 
 .documents-sidebar {
-  /* The rail's two fills. Active sits halfway between the hover fill and
-     black, so a hovered row reads as one step toward the selected row
-     instead of the reverse. */
-  --sidebar-hover: #101014;
-  --sidebar-active: #08080a;
-
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -192,31 +193,6 @@
 
 .status.notice {
   color: #66bb6a;
-}
-
-.workspace-sort {
-  display: flex;
-  border: 1px solid #333;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.sort-option {
-  padding: 6px 12px;
-  border: 0;
-  background: transparent;
-  color: #aaa;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.sort-option + .sort-option {
-  border-left: 1px solid #333;
-}
-
-.sort-option.active {
-  background: #2a2a2a;
-  color: #eee;
 }
 
 .sort-hint {
@@ -487,9 +463,11 @@
   color: #888;
 }
 
+/* The selected sidebar row's fill, opaque: a translucent black over the
+   card read darker than the rail it should match. */
 .btn-tile-action:hover,
 .btn-delete-tile:hover {
-  background: rgba(0, 0, 0, 0.8);
+  background: var(--sidebar-active, #08080a);
 }
 
 .btn-tile-action .material-icons,

@@ -117,6 +117,13 @@
   margin-bottom: 4px;
 }
 
+/* The order toggle closes the header row on the right, apart from the add
+   verbs, as the grid page sets it apart from its own. */
+.workspace-entries-sort {
+  display: flex;
+  margin-left: auto;
+}
+
 .workspace-entries-title {
   font-size: 11px;
   font-weight: 600;
@@ -169,6 +176,21 @@
   padding: 0 8px 0 0;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.02);
+}
+
+/* Custom order: the row can be grabbed. A touch pan still scrolls the list
+   until the long press turns it into a drag (useEntryRowDrag). */
+.workspace-entry-row.draggable {
+  cursor: grab;
+}
+
+/* The row being moved, lifted above the others at its drop slot. */
+.workspace-entry-row.dragging {
+  position: relative;
+  z-index: 1;
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
 /* The face carries the row's layout; the row is now just the flex container it

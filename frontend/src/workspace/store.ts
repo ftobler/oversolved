@@ -52,6 +52,7 @@ import {
   removeWorkspaceOrder,
   resolveCustomOrder,
 } from './order'
+import { removeEntryOrder } from './entryOrder'
 
 export interface WorkspaceSummary {
   workspace: string
@@ -401,6 +402,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   async purge(workspace: string): Promise<void> {
     await purgeWorkspaceRows(workspace)
     await removeWorkspaceOrder(workspace)
+    await removeEntryOrder(workspace)
     this.carriers.delete(workspace)
     // Only this app's own rows. A workspace never held a handle to the user's
     // folder or zip, so there is nothing of theirs a purge could reach.

@@ -25,6 +25,7 @@ import { newDrawingText } from '@/drawing/newDocument'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
 import { gridSlotAt, type GridTileRect } from '@/pages/workspaceGridSlot'
+import { SortToggle } from '@/components/shared/SortToggle'
 import '@/pages/Documents.css'
 
 // A press becomes a drag only after the click threshold (or a long press on
@@ -484,24 +485,15 @@ export default function Workspaces() {
               </button>
             )}
           </div>
-          <div className="workspace-sort" role="group" aria-label="Workspace order">
-            <button
-              className={`sort-option ${orderMode === 'date' ? 'active' : ''}`}
-              aria-pressed={orderMode === 'date'}
-              onClick={() => { void updatePreference('workspace_sort', 'date') }}
-              title="Sort by date, most recently changed first"
-            >
-              Date
-            </button>
-            <button
-              className={`sort-option ${orderMode === 'custom' ? 'active' : ''}`}
-              aria-pressed={orderMode === 'custom'}
-              onClick={() => { void updatePreference('workspace_sort', 'custom') }}
-              title="Use your own tile order; drag tiles to change it"
-            >
-              Custom
-            </button>
-          </div>
+          <SortToggle
+            value={orderMode}
+            onChange={mode => { void updatePreference('workspace_sort', mode) }}
+            label="Workspace order"
+            titles={{
+              date: 'Sort by date, most recently changed first',
+              custom: 'Use your own tile order; drag tiles to change it',
+            }}
+          />
           <button
             className="toolbar-btn"
             onClick={() => { setShowCreate(true); setNewKind('part') }}

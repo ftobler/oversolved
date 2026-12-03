@@ -19,9 +19,10 @@ function rulePart(selector: string): string {
   return match![1]
 }
 
+// The fills live on the page layout, so the tile actions can share them.
 function token(name: string): string {
-  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(rulePart('.documents-sidebar'))
-  expect(match, `${name} on .documents-sidebar`).not.toBeNull()
+  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(rulePart('.documents-layout'))
+  expect(match, `${name} on .documents-layout`).not.toBeNull()
   return match![1].trim()
 }
 
@@ -66,6 +67,14 @@ describe('library sidebar style', () => {
     expect(rulePart('.sidebar-item.active:hover')).toMatch(
       /background:\s*var\(--sidebar-active\)/,
     )
+  })
+
+  it('hovers the tile action buttons in the active row fill', () => {
+    // Opaque and the same token: a translucent black over the card read
+    // darker than the rail (user, 2026-12-03).
+    const hover = rulePart('.btn-tile-action:hover,\n.btn-delete-tile:hover')
+    expect(hover).toMatch(/background:\s*var\(--sidebar-active\b/)
+    expect(hover).not.toMatch(/rgba/)
   })
 
   it('drops the rule above the LIBRARY label', () => {

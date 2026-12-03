@@ -1,3 +1,4 @@
+import type { PointerEvent } from 'react'
 import DocTilePreview from '@/components/shared/DocTilePreview'
 import { formatRelativeDate } from '@/utils/core/relativeDate'
 import { formatBytes } from '@/utils/formatBytes'
@@ -25,6 +26,10 @@ interface EntryRowProps {
   onExport: (entry: EntryMeta) => void
   onDelete: (entry: EntryMeta) => void
   onReplace: (entry: EntryMeta, chosen: File) => void
+  // Custom order: a press on the row (not its actions) may become a drag.
+  // Absent in Date order, where the rows do not move.
+  onGrab?: (e: PointerEvent<HTMLLIElement>) => void
+  dragging?: boolean
 }
 
 // The library tile on its side. A document row is activatable (click, Enter,
@@ -34,6 +39,7 @@ export default function EntryRow({
   entry, workspace, dirty, deleting, duplicating, replacing, exporting, usedBy,
   isCover, coverExplicit, onSetCover,
   onOpen, onRename, onDuplicate, onMove, onExport, onDelete, onReplace,
+  onGrab, dragging = false,
 }: EntryRowProps) {
   const openable = entry.kind === 'document'
   const meta = entry.kind === 'file'
@@ -73,7 +79,11 @@ export default function EntryRow({
   )
 
   return (
-    <li className={`workspace-entry-row${openable ? ' openable' : ''}`}>
+    <li
+      className={`workspace-entry-row${openable ? ' openable' : ''}${onGrab ? ' draggable' : ''}${dragging ? ' dragging' : ''}`}
+      data-entry-id={entry.id}
+      onPointerDown={onGrab}
+    >
       {openable ? (
         // The label is the entry's name and nothing else. Without it the
         // button's accessible name is every scrap of text inside it, and the

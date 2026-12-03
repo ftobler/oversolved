@@ -53,6 +53,17 @@ describe('preferences adapter', () => {
       expect(new LocalPreferences().read().workspace_sort).toBe('custom')
     })
 
+    it('keeps the entry order apart from the workspace order, date by default', () => {
+      expect(new LocalPreferences().read().entry_sort).toBe('date')
+
+      localStorage.setItem('oversolved.preferences', JSON.stringify({ entry_sort: 'random' }))
+      expect(new LocalPreferences().read().entry_sort).toBe('date')
+
+      localStorage.setItem('oversolved.preferences', JSON.stringify({ entry_sort: 'custom', workspace_sort: 'date' }))
+      expect(new LocalPreferences().read().entry_sort).toBe('custom')
+      expect(new LocalPreferences().read().workspace_sort).toBe('date')
+    })
+
     it('round-trips through localStorage', async () => {
       // Typed as the port, so the call sites here are the ones the hook makes.
       const adapter: PreferencesAdapter = new LocalPreferences()

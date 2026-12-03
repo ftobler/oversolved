@@ -1,0 +1,81 @@
+/* A track holding two square icon positions and a thumb that slides between
+   them. The thumb sits under the buttons, so the active icon is drawn on it.
+   No outline: the track is told apart by its fill alone. */
+.sort-toggle {
+  --sort-toggle-slot: 30px;
+  --sort-toggle-pad: 3px;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  /* Its own height, centred: a flex row stretches children by default, which
+     grew the track below the slots and left a gap under the thumb. */
+  align-self: center;
+  box-sizing: content-box;
+  height: var(--sort-toggle-slot);
+  padding: var(--sort-toggle-pad);
+  border-radius: 7px;
+  background: #1a1a1a;
+}
+
+.sort-toggle-thumb {
+  position: absolute;
+  top: var(--sort-toggle-pad);
+  left: var(--sort-toggle-pad);
+  width: var(--sort-toggle-slot);
+  height: var(--sort-toggle-slot);
+  border-radius: 5px;
+  background: #3a3a40;
+  transition: transform 0.2s ease;
+}
+
+/* The thumb moves by one slot; the buttons are the slots, so this is exact. */
+.sort-toggle[data-mode='custom'] .sort-toggle-thumb {
+  transform: translateX(var(--sort-toggle-slot));
+}
+
+.sort-toggle-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sort-toggle-slot);
+  height: var(--sort-toggle-slot);
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #777;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.sort-toggle-option:hover {
+  color: #bbb;
+}
+
+.sort-toggle-option.active {
+  color: #fff;
+  cursor: default;
+}
+
+.sort-toggle-option:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: 1px;
+}
+
+/* A glyph box exactly the icon's size: the icon font's inherited line height
+   otherwise makes the box taller than the glyph and pushes it off centre. */
+.sort-toggle-option .material-icons {
+  display: block;
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-toggle-thumb,
+  .sort-toggle-option {
+    transition: none;
+  }
+}
