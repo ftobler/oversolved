@@ -25,6 +25,10 @@ black", with the "two shutters" reveal on hover. The splash is
 "Loading: triangle wave" as a gauge: the wave's height is the load progress
 and only its teeth's sideways flow runs freely.
 
+`os-tile.svg` is the README logo: the one-colour mark, white on a black
+rounded tile, so it reads on light and dark pages alike. Its glyph outline is
+the app's, kept equal by a test.
+
 ## Viewing
 
 Serve the folder (e.g. `python3 -m http.server`) and open `Brand.dc.html`;

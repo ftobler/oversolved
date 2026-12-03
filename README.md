@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/os-tile.svg" width="120" alt="Oversolved logo"></p>
+
 # Oversolved
 
 A mechanical CAD system running entirely in the browser. React frontend,
