@@ -787,7 +787,9 @@ export default function DrawingEditor({
 
   const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
     setSelectedPick(pick)
-    const feature = info?.kind === 'note' || info?.kind === 'title' ? info.feature : info?.view
+    const feature = info?.kind === 'note' || info?.kind === 'title' || info?.kind === 'dimension'
+      ? info.feature
+      : info?.view
     if (feature) selectFeature(feature)
   }, [selectFeature])
 

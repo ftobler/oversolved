@@ -803,6 +803,9 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     predicate: DrawingAnchorPredicate,
   ): Promise<Anchor[]> => {
     await refresh()
+    const state = host.state()
+    const failure = state.errors.get(view) ?? state.missing.get(view)
+    if (failure !== undefined) throw new Error(failure)
     return handle.selectAnchors(view, predicate)
   }
 
