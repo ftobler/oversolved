@@ -78,7 +78,13 @@ const RULES: Rule[] = [
     // kilobytes of license text stays out of the JS every visitor downloads,
     // and so the rendered page and the deployed files cannot diverge. A plain
     // file server answers this one too.
+    // The startup preload of the viewport's environment map, env.hdr from
+    // public/ on the app's own origin: fetched once behind the splash so the
+    // HTTP cache holds it before drei's loader asks (the splash can await a
+    // fetch, not drei's fire-and-forget preload). The same file drei would
+    // request anyway, from the same file server.
     exempt: [
+      'components/Viewport/envMap.ts',
       'kernel/occ/importOccModule.ts',
       'kernel/occ/wasmCompile.ts',
       'pages/hooks/useNotices.ts',
