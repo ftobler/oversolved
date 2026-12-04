@@ -111,6 +111,8 @@ export interface KernelDrawingRunArgs extends KernelDrawingArgs {
 }
 export interface KernelDrawingExportArgs extends KernelDrawingArgs {
   sheet?: string
+  format?: 'svg' | 'pdf' | 'dxf'
+  layers?: readonly string[]
 }
 
 async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
@@ -247,6 +249,8 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       return exportDrawing(a.doc, {
         sources: new Map(Object.entries(a.sources)),
         ...(a.sheet !== undefined && { sheet: a.sheet }),
+        format: a.format ?? 'svg',
+        ...(a.layers !== undefined && { layers: a.layers }),
       })
     }
     case 'drawingSelect': {

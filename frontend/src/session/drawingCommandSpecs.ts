@@ -429,7 +429,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
   }),
   spec({
     id: 'export_svg',
-    label: 'Export SVG',
+    label: 'Export drawing',
     params: valueParam(Field.string()),
     enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
     undoable: false,

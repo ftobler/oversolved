@@ -250,29 +250,46 @@ async function drawingExport(
   input: DrawingInput,
   out: string,
 ): Promise<McpToolPayload> {
-  if (req.format !== 'svg') {
-    return { ok: false, error: 'a drawing exports format "svg"; STEP and STL are part or assembly formats' }
+  if (req.format !== 'svg' && req.format !== 'pdf' && req.format !== 'dxf') {
+    return { ok: false, error: 'a drawing exports format "svg", "pdf" or "dxf"; STEP, STL and a flat DXF are part or assembly formats' }
   }
   const answer = await callKernel<DrawingExportResult>('drawingExport', {
     doc: input.doc,
     sources: input.sources,
+    format: req.format,
     ...(req.sheet !== undefined && { sheet: req.sheet }),
   })
   if (!answer.ok) return answer
   const result = answer.value
   const reply = drawingExportReply(result, documents)
-  if (!result.ok && result.svg === '') return reply
+  if (result.format === 'svg') {
+    if (!result.ok && result.svg === '') return reply
+    try {
+      mkdirSync(path.dirname(out), { recursive: true })
+      writeFileSync(out, result.svg, 'utf8')
+    } catch (e) {
+      return { ...reply, ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+    return {
+      ...reply,
+      file: out,
+      format: 'svg',
+      bytes: Buffer.byteLength(result.svg, 'utf8'),
+    }
+  }
+  const bytes = result.bytes ?? new Uint8Array()
+  if (!result.ok && bytes.length === 0) return reply
   try {
     mkdirSync(path.dirname(out), { recursive: true })
-    writeFileSync(out, result.svg, 'utf8')
+    writeFileSync(out, Buffer.from(bytes))
   } catch (e) {
     return { ...reply, ok: false, error: e instanceof Error ? e.message : String(e) }
   }
   return {
     ...reply,
     file: out,
-    format: 'svg',
-    bytes: Buffer.byteLength(result.svg, 'utf8'),
+    format: result.format,
+    bytes: bytes.length,
   }
 }
 
@@ -711,13 +728,13 @@ const ops: McpCadOps = {
       if (req.files.length > 0) return { ok: false, error: drawingFilesMessage() }
       if (req.body !== undefined) return { ok: false, error: 'a drawing export takes no body; pass sheet for the sheet id' }
       if (req.face !== undefined) return { ok: false, error: 'a drawing export has no fixed face; face is a flat DXF part argument' }
-      if (req.flat !== undefined) return { ok: false, error: 'a drawing export takes no flat option; format "svg" is already the drawing output' }
+      if (req.flat !== undefined) return { ok: false, error: 'a drawing export takes no flat option; format "dxf" is already the drawing output' }
       if (req.detail !== undefined) return { ok: false, error: 'detail applies only to assembly exports' }
       return drawingExport(req, resolved, out)
     }
     if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
-    if (req.format === 'svg') {
-      return { ok: false, error: 'format "svg" is a drawing format; export a drawing document' }
+    if (req.format === 'svg' || req.format === 'pdf' || req.format === 'dxf') {
+      return { ok: false, error: 'formats "svg", "pdf" and "dxf" are drawing formats; export a drawing document' }
     }
     // The reply carries the build verdict beside the file: export used to be
     // the one tool with no problem channel, so a part with a failed feature or

@@ -2,13 +2,14 @@
 //!
 //! The list knows nothing of drawings or sheet metal: a primitive carries its
 //! geometry, a style id, the layer it belongs on and an optional opaque pick id
-//! (the sheet series uses folded-edge UUIDs). The DXF and SVG writers live here;
-//! PDF joins them in the drawings series without changing a primitive.
+//! (the sheet series uses folded-edge UUIDs). The DXF, SVG and PDF writers live
+//! here; each consumes the same list and style table.
 //!
 //! Layers are named by the caller. The sheet flat export uses `OUTLINE`,
 //! `HOLES`, `BEND_UP`, `BEND_DOWN`, `BEND_CENTRE`, `FORMS`, `RIPS` and `NOTES`.
 
 pub mod dxf;
+pub mod pdf;
 pub mod style;
 pub mod svg;
 pub mod text;
@@ -141,6 +142,11 @@ pub struct Drawing {
     /// primitives use, in first-use order"; a caller that wants a fixed layer
     /// set (the sheet flat) states it.
     pub layer_names: Vec<String>,
+    /// The style table the primitives' style ids resolve through. The DXF
+    /// writer reads each layer's linetype and lineweight here and uses a filled
+    /// style to write an arrowhead as `SOLID`; absent means a continuous layer
+    /// with a default hairline.
+    pub styles: Option<crate::style::StyleTable>,
 }
 
 impl Drawing {
@@ -149,6 +155,7 @@ impl Drawing {
             unit,
             primitives,
             layer_names: Vec::new(),
+            styles: None,
         }
     }
 
@@ -163,7 +170,14 @@ impl Drawing {
             unit,
             primitives,
             layer_names: layer_names.into_iter().map(Into::into).collect(),
+            styles: None,
         }
+    }
+
+    /// Attach the style table the primitives' ids were built from.
+    pub fn with_styles(mut self, styles: crate::style::StyleTable) -> Drawing {
+        self.styles = Some(styles);
+        self
     }
 
     /// The layer names in table order.

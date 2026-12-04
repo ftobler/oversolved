@@ -133,6 +133,29 @@ impl DrawingEngine {
             .map_err(|error| JsValue::from_str(&error))
     }
 
+    #[wasm_bindgen(js_name = export_pdf)]
+    pub fn export_pdf(&mut self) -> Result<Vec<u8>, JsValue> {
+        self.inner
+            .export_pdf()
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    #[wasm_bindgen(js_name = export_dxf)]
+    pub fn export_dxf(
+        &mut self,
+        sheet: &str,
+        layers_json: Option<String>,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.inner
+            .export_dxf(sheet, layers_json.as_deref())
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    #[wasm_bindgen(js_name = export_notes)]
+    pub fn export_notes(&self) -> String {
+        self.inner.export_notes()
+    }
+
     pub fn pick_info(&mut self, pick: &str) -> String {
         self.inner.pick_info(pick)
     }

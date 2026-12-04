@@ -96,6 +96,11 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
         setIsOpen(false)
         return
       }
+      if (format === 'svg' || format === 'pdf' || format === 'dxf') {
+        notify('Export failed: a drawing format is not an assembly export', 'error')
+        setIsOpen(false)
+        return
+      }
       const plan = planExport(exportParts, selection, format, fileName)
       if (plan.length === 0) {
         notify('Export failed: no parts selected', 'error')

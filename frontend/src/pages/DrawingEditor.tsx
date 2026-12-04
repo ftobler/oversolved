@@ -13,6 +13,7 @@ import {
   useUnsavedChangesStore,
 } from '@/stores/unsavedChangesStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { useNotify } from '@/contexts/ToastContext'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
@@ -58,6 +59,8 @@ import { DrawingTree } from '@/components/drawing/DrawingTree'
 import { DrawingEditPanel } from '@/components/drawing/DrawingEditPanel'
 import { DrawingStatusCard } from '@/components/drawing/DrawingStatusCard'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
+import ExportDialog from '@/components/dialogs/ExportDialog'
+import type { ExportRequest } from '@/components/dialogs/ExportDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import { ErrorBanner } from '@/components/shared/ErrorBanner'
@@ -155,10 +158,13 @@ export default function DrawingEditor({
   projector?: ProjectionProjector
 }) {
   const navigate = useNavigate()
+  const notify = useNotify()
   const [session, setSession] = useState<DrawingSession | null>(null)
   const [docName, setDocName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportSheetId, setExportSheetId] = useState<string | null>(null)
   const [entries, setEntries] = useState<EntryMeta[]>([])
   const [paper, setPaper] = useState<[number, number]>([420, 297])
   const [groups, setGroups] = useState<DrawingEngineGroup[]>([])
@@ -328,6 +334,12 @@ export default function DrawingEditor({
   }, [session, version, workspaceRev, entries])
 
   const sheetId = doc ? sheetFeatures(doc)[0]?.id ?? null : null
+  const sheetOptions = useMemo(
+    () => doc
+      ? sheetFeatures(doc).map(sheet => ({ id: sheet.id, name: featureLabel(doc, sheet) }))
+      : [],
+    [doc],
+  )
 
   useEffect(() => {
     if (!session || !doc) { setGroups([]); setEngineStatuses([]); return }
@@ -719,15 +731,38 @@ export default function DrawingEditor({
     setDeleteTarget({ id, message: `Delete ${label} with its dependents? ${result.message}` })
   }, [session, closeEdit, doc, labelOf, clearSelectionIfRemoved])
 
-  const exportSvg = useCallback((sheet: string) => {
+  const openExport = useCallback((sheet?: string) => {
+    if (!session) return
+    setExportSheetId(sheet ?? sheetId)
+    setExportOpen(true)
+  }, [session, sheetId])
+
+  const handleExportDownload = useCallback(async (request: ExportRequest) => {
     if (!session) return
     try {
-      const svg = session.handle.exportSvg(sheet)
-      downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${docName || 'drawing'}.svg`)
+      const name = request.fileName
+      if (request.format === 'pdf') {
+        const bytes = session.handle.exportPdf()
+        downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), name)
+        const notes = session.handle.exportNotes()
+        if (notes.length > 0) notify(notes.join(' '), 'warning')
+      } else if (request.format === 'dxf' || request.format === 'svg') {
+        const sheet = request.sheet ?? sheetId
+        if (!sheet) throw new Error('The drawing has no sheet to export.')
+        if (request.format === 'dxf') {
+          const bytes = session.handle.exportDxf(sheet)
+          downloadBlob(new Blob([bytes as BlobPart], { type: 'application/dxf' }), name)
+        } else {
+          const svg = session.handle.exportSvg(sheet)
+          downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), name)
+        }
+      }
+      setExportOpen(false)
     } catch (e) {
       setError(errorMessage(e, 'Failed to export the drawing'))
+      setExportOpen(false)
     }
-  }, [session, docName])
+  }, [session, sheetId, notify])
 
   const addNote = useCallback(() => {
     if (!doc || sheetId === null) return
@@ -761,14 +796,14 @@ export default function DrawingEditor({
     selectedView,
     sheetId,
     fromTaken: (parent, from: Side) => doc ? takenFrom(doc, parent).has(from) : false,
-    onExportSvg: exportSvg,
+    onExportSvg: openExport,
     onFit: () => canvasRef.current?.fit(),
     cancelEdit: cancelEditOrPlacement,
     deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
     startProjectedView,
     startNote: addNote,
     startDimension,
-  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
+  }), [session, doc, parts, selectedId, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1027,6 +1062,16 @@ export default function DrawingEditor({
             <DrawingStatusCard rows={statuses} />
           </aside>
         </div>
+
+        <ExportDialog
+          isOpen={exportOpen}
+          defaultName={docName || 'drawing'}
+          formats={['svg', 'pdf', 'dxf']}
+          sheets={sheetOptions}
+          {...(exportSheetId !== null ? { defaultSheetId: exportSheetId } : {})}
+          onDownload={handleExportDownload}
+          onCancel={() => setExportOpen(false)}
+        />
 
         <AssemblyPartPicker
           isOpen={picker !== null}
