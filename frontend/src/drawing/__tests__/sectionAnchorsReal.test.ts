@@ -48,12 +48,12 @@ function shellSpec(thickness: number): Record<string, unknown> {
 /** The outer top face and the hollow ceiling's face query, from real OCC. */
 async function wallFaces(thickness: number): Promise<{ outer: string; inner: string }> {
   const result = await runEphemeralBuild(shellSpec(thickness), undefined, (built) => {
-    const bodyId = Object.keys(built.response.bodies)[0]
-    const part = (built.response.bodies as Record<string, BodySourcePayload>)[bodyId]
-    const body = built.store[bodyId]
-    if (part === undefined || body.shape === null) throw new Error('the shell body did not build')
-    const solid = built.table.get<never>(body.shape) as never
-    const table = sourceTableForBody(built.oc, built.scope, solid, { ...part, id: bodyId }, 0)
+    const partId = Object.keys(built.response.bodies)[0]
+    const part = (built.response.bodies as Record<string, BodySourcePayload>)[partId]
+    const solved = built.store[partId]
+    if (part === undefined || solved.shape === null) throw new Error('the shell body did not build')
+    const solid = built.table.get<never>(solved.shape) as never
+    const table = sourceTableForBody(built.oc, built.scope, solid, { ...part, id: partId }, 0)
     let outer = ''
     let inner = ''
     table.faceByCanon.forEach((render, canon) => {

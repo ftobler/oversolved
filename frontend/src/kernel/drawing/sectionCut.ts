@@ -402,7 +402,7 @@ export function cutSection(
       }
 
       const bodyIndex = tables.length
-      const bodyRegions: DvpRegion[] = []
+      const partRegions: DvpRegion[] = []
       const required = new Set<number>()
       for (const face of capFaces) {
         for (const loops of readCapFace(oc, scope, face, edgeFaces, axes)) {
@@ -412,13 +412,13 @@ export function cutSection(
               if (render !== undefined && render >= 0) required.add(render)
             }
           }
-          bodyRegions.push({ body: bodyIndex, loops })
+          partRegions.push({ body: bodyIndex, loops })
         }
       }
-      if (bodyRegions.length === 0) continue
+      if (partRegions.length === 0) continue
       shapes.push(cutShape)
       tables.push({ ...cutTable, bodyIndex })
-      regions.push(...bodyRegions)
+      regions.push(...partRegions)
       requiredFaces.push(required)
     }
   }

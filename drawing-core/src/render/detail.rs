@@ -368,9 +368,11 @@ pub(super) fn detail_geometry(
     parent: &Placement,
     parent_geometry: &DerivedGeometry,
 ) -> DerivedGeometry {
-    // The detail's `box_centre` is its circle centre in the parent's model
-    // frame; the parent sheet position is the circle the parent draws.
-    let circle_centre = parent.to_sheet(placement.box_centre);
+    // The detail's `box_centre` is the circle centre in the parent's model
+    // units (the authored centre divided by the parent scale); the circle the
+    // parent draws sits at the authored view-local sheet point, so map it
+    // through the parent's model-to-sheet transform, not its origin offset.
+    let circle_centre = parent.model_to_sheet(placement.box_centre);
     let parent_radius = placement.box_size[0] * parent.scale * 0.5;
     let radius = parent_radius;
     let scale = placement.scale / parent.scale;
@@ -386,6 +388,10 @@ pub(super) fn detail_geometry(
             let prefix = format!("o:{parent_id}:");
             if let Some(rest) = pick.strip_prefix(&prefix) {
                 return format!("o:{detail_id}:{rest}");
+            }
+            let prefix = format!("s:{parent_id}:");
+            if let Some(rest) = pick.strip_prefix(&prefix) {
+                return format!("s:{detail_id}:{rest}");
             }
             pick
         });
@@ -500,7 +506,7 @@ mod tests {
             scale,
             box_centre,
             box_size: [20.0, 10.0],
-            origin_on_sheet: [0.0, 0.0],
+            origin_on_sheet: [at[0] - scale * box_centre[0], at[1] - scale * box_centre[1]],
             options: crate::style::LineOptions::default(),
             algo: HlrAlgo::Exact,
             bodies: None,
@@ -568,11 +574,74 @@ mod tests {
     }
 
     #[test]
-    fn a_detail_circle_radius_is_the_parent_sheet_radius() {
-        // The parent's circle is drawn with the detail's authored radius in
-        // parent sheet millimetres; the detail's own box is scaled from it.
+    fn a_detail_clips_at_the_authored_centre_on_a_scaled_parent() {
+        // The authored centre is parent sheet millimetres; the detail's box
+        // centre is the same point in the parent's model units. A 2:1 parent
+        // with a centre away from the model origin catches a clip that reads
+        // the box centre as sheet millimetres.
+        let parent = placement("v1", [0.0, 0.0], 2.0, [10.0, 0.0]);
+        let mut detail = placement("d1", [100.0, 50.0], 1.0, [5.0, 0.0]);
+        detail.box_size = [5.0, 5.0];
+        // The authored centre [10, 0] is parent sheet [-10, 0]. This piece is
+        // inside the circle there and outside the circle at the model origin.
+        let geometry = DerivedGeometry {
+            primitives: vec![line([-7.0, 0.0], [-6.0, 0.0], "e:v1:q1")],
+            status: ViewStatus::Ok,
+            picks: vec![(
+                "e:v1:q1".to_string(),
+                PickTarget::Edge {
+                    view: "v1".to_string(),
+                    minted: "q1".to_string(),
+                },
+            )],
+        };
+        let out = detail_geometry(&detail, &parent, &geometry);
+        assert_eq!(
+            out.primitives.len(),
+            1,
+            "the piece inside the authored circle survives"
+        );
+        match &out.primitives[0] {
+            Primitive::Line { a, b, .. } => {
+                assert!((a[0] - 101.5).abs() <= 1e-6, "mapped left end: {a:?}");
+                assert!((b[0] - 102.0).abs() <= 1e-6, "mapped right end: {b:?}");
+            }
+            other => panic!("expected the clipped line, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_detail_of_a_section_rewrites_section_edge_picks() {
         let parent = placement("v1", [0.0, 0.0], 1.0, [0.0, 0.0]);
-        let detail = placement("d1", [100.0, 50.0], 5.0, [0.0, 0.0]);
-        assert_eq!(parent.to_sheet(detail.box_centre), [0.0, 0.0]);
+        let detail = placement("d1", [100.0, 50.0], 1.0, [0.0, 0.0]);
+        let geometry = DerivedGeometry {
+            primitives: vec![line([-1.0, 0.0], [1.0, 0.0], "s:v1:wall")],
+            status: ViewStatus::Ok,
+            picks: vec![(
+                "s:v1:wall".to_string(),
+                PickTarget::SectionEdge {
+                    view: "v1".to_string(),
+                    face: "wall".to_string(),
+                },
+            )],
+        };
+        let out = detail_geometry(&detail, &parent, &geometry);
+        assert_eq!(out.primitives.len(), 1);
+        let pick = out.primitives[0].style().pick.as_deref();
+        assert_eq!(pick, Some("s:d1:wall"), "the primitive names the detail");
+        let target = out
+            .picks
+            .iter()
+            .find(|(pick, _)| pick == "s:d1:wall")
+            .map(|(_, target)| target)
+            .expect("the section-edge pick target");
+        assert!(
+            matches!(target, PickTarget::SectionEdge { view, face } if view == "d1" && face == "wall"),
+            "the target names the detail and keeps the face: {target:?}"
+        );
+        assert!(
+            !out.picks.iter().any(|(pick, _)| pick == "s:v1:wall"),
+            "no pick still names the parent section"
+        );
     }
 }

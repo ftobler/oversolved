@@ -445,11 +445,15 @@ pub fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
 pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<Primitive> {
     let text = view_label_text(doc, &placement.id)?;
     // The label sits above the view's picture: `at` is its centre, so the box
-    // half-height reaches its top whatever the projection's box centre is.
+    // half-height reaches its top whatever the projection's box centre is. It
+    // is centred with the base-14 metrics, so a short `A-A` and a long
+    // `B (5:1)` both sit over the view rather than over a fixed offset.
+    let height = 5.0;
     let top = placement.at[1] + placement.box_size[1] * placement.scale * 0.5;
+    let width = export_2d::text::width(&text, height);
     Some(Primitive::Text {
-        at: [placement.at[0] - 10.0, top + 6.0],
-        height: 5.0,
+        at: [placement.at[0] - width * 0.5, top + 6.0],
+        height,
         text,
         angle: 0.0,
         style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),

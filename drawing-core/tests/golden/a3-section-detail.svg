@@ -89,14 +89,14 @@
 <line x1="55" y1="195" x2="55" y2="184" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<text x="0" y="0" transform="translate(40 201) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A</text>
+<text x="0" y="0" transform="translate(44.195682 201) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="330" y1="120" x2="390" y2="120" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="330" y1="180" x2="330" y2="120" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<text x="0" y="0" transform="translate(320 186) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">B (5:1)</text>
+<text x="0" y="0" transform="translate(319.550836 186) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">B (5:1)</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="407.5" y1="195" x2="452.5" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
