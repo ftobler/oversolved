@@ -27,10 +27,10 @@
 import { extractOccErrorMessage, isKernelTrap } from '../errors'
 import type { BuildState } from '../types3d'
 import { repoFromSnapshot } from '../builderSnapshot'
-import { runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
+import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
-import { resolveAnchors } from './resolveAnchors'
+import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
   sourceTableForBody,
   type BodySourcePayload,
@@ -41,8 +41,10 @@ import {
   HLR_OUTLINE,
   HLR_SEWN,
   HLR_VISIBLE,
+  type AssemblyProjectionSource,
   type ProjectionNote,
   type ProjectViewsResult,
+  type RequestAnchor,
   type ViewFrame,
 } from './types'
 
@@ -177,7 +179,7 @@ function projectFrame(
   const faceRowByBodyFace: Int32Array[] = []
 
   tables.forEach((table, bodyIndex) => {
-    bodies.push({ id: table.bodyId, instancePath: null })
+    bodies.push({ id: table.bodyId, instancePath: table.instancePath })
 
     const edgeRows = new Int32Array(table.edges.length).fill(-1)
     table.edges.forEach((geom, edgeIndex) => {
@@ -325,19 +327,87 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
   })
 }
 
+/** Normalise the two anchor spellings the callers use: a bare query (a part
+ *  source) or a query with its assembly instance. */
+function requestAnchors(anchors: readonly (string | RequestAnchor)[]): RequestAnchor[] {
+  return anchors.map(anchor => typeof anchor === 'string' ? { query: anchor } : anchor)
+}
+
+/** A part's render payload for one placed body, or a named refusal. */
+function placedPayload(
+  placed: ReturnType<typeof placeAssemblyParts>[number],
+): BodySourcePayload {
+  const bodies = placed.response.bodies as Record<string, BodySourcePayload | undefined>
+  const payload = bodies[placed.partId]
+  if (payload === undefined) {
+    throw new Error(`projection: body ${placed.partId} of ${placed.handle} has no render payload, so it cannot be projected with identity`)
+  }
+  return { ...payload, id: `${placed.handle}/${placed.partId}` }
+}
+
 /**
  * Build `spec` once and project `frames` over its solid bodies. `anchors` are
  * resolved against the same build, so a projection and its resolution table
  * always describe one generation. Resolves `null` when OCC is unavailable.
+ *
+ * `assembly` switches the source: its parts are built and rigidly placed in one
+ * shared table (the assembly export's `placeAssemblyParts`), then one HLR pass
+ * runs over every placed body so parts hide each other. `unitScale` is 1 for an
+ * assembly (the placement already scales each part to millimetres).
  */
 export async function projectViews(
   spec: Record<string, unknown>,
   files: ReadonlyMap<string, Uint8Array> | undefined,
   frames: readonly ViewFrame[],
-  anchors: readonly string[],
+  anchors: readonly (string | RequestAnchor)[],
   unitScale: number,
+  assembly?: AssemblyProjectionSource,
 ): Promise<ProjectViewsResult | null> {
   validateProjectionRequest(frames, unitScale)
+  const requested = requestAnchors(anchors)
+  if (assembly !== undefined) {
+    if (unitScale !== 1) {
+      throw new Error(`projection: an assembly source is millimetres (unitScale 1, got ${unitScale})`)
+    }
+    if (spec !== null && spec !== undefined && (spec.features as unknown[] | undefined)?.length) {
+      throw new Error('projection: an assembly source carries its parts, not a spec')
+    }
+    const scaffold = { id: 'drawing-assembly', features: [] }
+    return runEphemeralBuild(scaffold, files, (built) => {
+      const placed = placeAssemblyParts(
+        built.oc,
+        built.scope,
+        built.table,
+        assembly.parts.map(part => ({ handle: part.path, spec: part.spec, transform: part.transform })),
+        files,
+      )
+      const tables: BodySourceTable[] = []
+      const solids: OccShape[] = []
+      const sources = new Map<string, InstanceQuerySource>()
+      for (const part of placed) {
+        const payload = placedPayload(part)
+        const index = tables.length
+        tables.push(sourceTableForBody(
+          built.oc,
+          built.scope,
+          part.shape,
+          payload,
+          index,
+          { instancePath: part.handle, sourceSolid: part.source },
+        ))
+        solids.push(part.shape)
+        const bodies = part.response.bodies as Record<string, BodySourcePayload>
+        sources.set(part.handle, {
+          repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
+          bodies,
+        })
+      }
+      const notes: ProjectionNote[] = []
+      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes)
+      const resolutions = resolveAssemblyAnchors(sources, requested)
+      return { projections, resolutions, notes, ms }
+    })
+  }
   return runEphemeralBuild(spec, files, (built) => {
     const bodyResult = built.response.bodies as Record<string, BodySourcePayload | undefined>
     const tables: BodySourceTable[] = []
@@ -357,7 +427,7 @@ export async function projectViews(
     const notes: ProjectionNote[] = []
     const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes)
     const repo = repoFromSnapshot(finalRepoSnapshot(built.response._build_state))
-    const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, anchors)
+    const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, requested.map(anchor => anchor.query))
     return { projections, resolutions, notes, ms }
   })
 }

@@ -137,12 +137,14 @@ export interface ProjectViewsRequest {
   id: number
   kind: 'projectViews'
   spec: Record<string, unknown>
+  // An assembly source carries its placed parts; `spec` is then empty.
+  source?: import('../drawing/types').AssemblyProjectionSource
   // The source generation the host stamps this reply with: its content-hash
   // closure plus `PROJECTION_BUILD_FINGERPRINT`. The host folds the fingerprint
   // in when the projection cache lands (step 6).
   generation: string
   frames: import('../drawing/types').ViewFrame[]
-  anchors: string[]
+  anchors: import('../drawing/types').RequestAnchor[]
   unitScale: number
   files?: FileBytes
 }
@@ -510,8 +512,8 @@ export type AssemblySolveResponse = AssemblySolveOkResponse | AssemblySolveErrRe
  * name the relay without importing the module that hosts the WASM engine.
  */
 export interface RelayService {
-  requestPartDoc(doc_id: string): Promise<Record<string, unknown>>
-  requestBuildBundle(doc_id: string, content_hash: string, spec: Record<string, unknown>): Promise<unknown>
+  requestPartDoc(doc_id: string): Promise<object>
+  requestBuildBundle(doc_id: string, content_hash: string, spec: object): Promise<unknown>
 }
 
 /** The anchor solver worker requests a relayed service from the main thread. */
