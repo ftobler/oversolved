@@ -8,8 +8,10 @@
 
 pub type Vec3 = [f64; 3];
 
-/// The wire's version. Any layout or meaning change bumps it (architecture R12).
-pub const DVP_VERSION: u8 = 1;
+/// The wire's version this build writes. Version 2 adds the section region
+/// table; a version 1 buffer still decodes with no regions. Any layout or
+/// meaning change bumps it again (architecture R12).
+pub const DVP_VERSION: u8 = 2;
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -160,6 +162,33 @@ pub struct Segment {
     pub curve: Curve2d,
 }
 
+/// One curve of a section region's boundary, with the source face whose
+/// intersection with the cut plane made it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionCurve {
+    pub curve: Curve2d,
+    /// The face row index of the body face this cut edge belongs to. An anchor
+    /// names that face's query, so `SectionEdge` finds the cut curve through
+    /// the same identity the rest of the drawing uses.
+    pub face: u32,
+}
+
+/// One closed loop of a section region: the outer boundary or a hole.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionLoop {
+    pub outer: bool,
+    pub curves: Vec<RegionCurve>,
+}
+
+/// A filled region of one body's cut: the material the hatcher fills, with its
+/// holes. Version 1 has none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Region {
+    /// Body row index, the DVP `bodies` table.
+    pub body: u32,
+    pub loops: Vec<RegionLoop>,
+}
+
 /// One decoded `DVP1` buffer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -173,6 +202,8 @@ pub struct Projection {
     pub vertices: Vec<VertexRow>,
     pub faces: Vec<FaceRow>,
     pub segments: Vec<Segment>,
+    /// Section cut regions; empty for a normal view and for version 1.
+    pub regions: Vec<Region>,
     pub hlr_ms: f64,
 }
 

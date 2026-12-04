@@ -65,6 +65,25 @@ export interface DvpSegment {
   params: number[]
 }
 
+export interface DvpRegionCurve {
+  // 0 line, 1 arc, 2 ellipse, 3 polyline, the segment curve namespace.
+  curve: number
+  params: number[]
+  // The face row whose intersection with the cut plane made this curve.
+  face: number
+}
+
+export interface DvpRegionLoop {
+  outer: boolean
+  curves: DvpRegionCurve[]
+}
+
+export interface DvpRegion {
+  // Body row index.
+  body: number
+  loops: DvpRegionLoop[]
+}
+
 export interface DvpProjection {
   unitToMm: number
   frame: DvpFrame
@@ -77,6 +96,8 @@ export interface DvpProjection {
   vertices: DvpVertex[]
   faces: DvpFace[]
   segments: DvpSegment[]
+  // Section cut regions. Absent on a normal view and on a version 1 buffer.
+  regions?: DvpRegion[]
   hlrMs: number
 }
 
@@ -247,6 +268,23 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     for (const v of segment.params) w.f64(v)
   }
 
+  const regions = projection.regions ?? []
+  w.u32(regions.length)
+  for (const region of regions) {
+    w.u32(region.body)
+    w.u32(region.loops.length)
+    for (const loop of region.loops) {
+      w.u8(loop.outer ? 1 : 0)
+      w.u32(loop.curves.length)
+      for (const curve of loop.curves) {
+        w.u8(curve.curve)
+        w.u32(curve.params.length)
+        for (const value of curve.params) w.f64(value)
+        w.u32(curve.face)
+      }
+    }
+  }
+
   w.f64(projection.hlrMs)
   return w.finish()
 }
@@ -335,7 +373,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   for (let i = 0; i < 4; i++) magic += String.fromCharCode(reader.u8())
   if (magic !== DVP_MAGIC) throw new Error(`DVP1: bad magic ${JSON.stringify(magic)}`)
   const version = reader.u8()
-  if (version !== DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
+  // Version 1 is the section-less layout; version 2 adds the region table.
+  if (version !== 1 && version !== DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
   const frame: DvpFrame = {
@@ -394,8 +433,40 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     segments.push({ cls, sourceKind: sourceKind === 1 ? 1 : 0, source, curve, params })
   }
 
+  const regions: DvpRegion[] = []
+  if (version >= 2) {
+    for (let i = 0, n = reader.u32(); i < n; i++) {
+      const body = reader.u32()
+      const loops: DvpRegionLoop[] = []
+      for (let j = 0, m = reader.u32(); j < m; j++) {
+        const outer = reader.u8() !== 0
+        const curves: DvpRegionCurve[] = []
+        for (let k = 0, p = reader.u32(); k < p; k++) {
+          const curve = reader.u8()
+          const count = reader.u32()
+          const params: number[] = []
+          for (let at = 0; at < count; at++) params.push(reader.f64())
+          curves.push({ curve, params, face: reader.u32() })
+        }
+        loops.push({ outer, curves })
+      }
+      regions.push({ body, loops })
+    }
+  }
+
   const hlrMs = reader.f64()
-  return { unitToMm, frame, strings, bodies, edges, vertices, faces, segments, hlrMs }
+  return {
+    unitToMm,
+    frame,
+    strings,
+    bodies,
+    edges,
+    vertices,
+    faces,
+    segments,
+    ...(version >= 2 ? { regions } : {}),
+    hlrMs,
+  }
 }
 
 function three(reader: ByteReader): Vec3 {

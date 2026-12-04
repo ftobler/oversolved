@@ -11,6 +11,8 @@ serde.workspace = true
 serde_json.workspace = true
 doc-core.workspace = true
 export-2d.workspace = true
+# 2D curve math for detail clipping and hatch geometry (R1: no OCC here).
+geom-core.workspace = true
 
 # Build-time generators only, like doc-core: neither reaches the wasm binary or
 # the Rust licence notices. The fuzz feature exposes doc-core's seeded harness

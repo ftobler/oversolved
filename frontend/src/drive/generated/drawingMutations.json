@@ -54,6 +54,24 @@
             "outline"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
+          "properties": {
+            "section_edge": {
+              "properties": {
+                "extreme": {
+                  "$ref": "#/$defs/Extreme"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "section_edge"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -77,6 +95,117 @@
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
       "type": "null"
+    },
+    "DetailField": {
+      "description": "The fields a detail view owns. Its source is its parent's.",
+      "enum": [
+        "parent",
+        "center",
+        "radius",
+        "scale",
+        "sheet",
+        "at",
+        "letter"
+      ],
+      "type": "string"
+    },
+    "DetailFieldValue": {
+      "anyOf": [
+        {
+          "properties": {
+            "parent": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parent"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "sheet": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sheet"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "letter": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "letter"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "center": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "center"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "radius": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "radius"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "scale": {
+              "$ref": "#/$defs/Ratio"
+            }
+          },
+          "required": [
+            "scale"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "at": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Clear"
+        }
+      ],
+      "description": "The detail field values. The string-valued fields carry their own key so an\nuntagged payload cannot confuse a parent id with a letter."
     },
     "DimKind": {
       "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal).",
@@ -139,6 +268,14 @@
       "enum": [
         "exact",
         "poly"
+      ],
+      "type": "string"
+    },
+    "LineOrientation": {
+      "description": "Which way a section line runs across its parent view. A vertical line is a\nconstant x in the parent, so its cut plane is perpendicular to the parent's\nx axis; a horizontal line is the mirror image.",
+      "enum": [
+        "horizontal",
+        "vertical"
       ],
       "type": "string"
     },
@@ -240,6 +377,100 @@
     },
     "Ref": {
       "type": "string"
+    },
+    "SectionField": {
+      "description": "The fields a section view owns. Its scale, source, tangent and algorithm\nare inherited from the parent, so they are not fields here.",
+      "enum": [
+        "line",
+        "from",
+        "letter",
+        "hidden_lines"
+      ],
+      "type": "string"
+    },
+    "SectionFieldValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SectionLine"
+        },
+        {
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/Side"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "letter": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "letter"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/Clear"
+        }
+      ]
+    },
+    "SectionLine": {
+      "description": "Where a section's cut line is in its parent view. `Through` keeps a query\nidentity and follows what it names; `At` is a fixed model coordinate.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "anchor": {
+              "$ref": "#/$defs/Anchor"
+            },
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "type": {
+              "const": "through",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "orientation",
+            "anchor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "position": {
+              "description": "Model units along the parent's perpendicular axis from the\nprojection's box centre.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "at",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "orientation",
+            "position"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SheetField": {
       "description": "The fields a sheet owns. Size, orientation and scale each take a different\nvalue shape, which the untagged value below carries.",
@@ -768,7 +999,205 @@
       "type": "add_projected_view"
     },
     {
-      "description": "Move a view, keeping a projected view on its derived sheet side.",
+      "description": "Add a section view cut through its parent and placed on a sheet side.",
+      "example": {
+        "from": "right",
+        "id": "v3",
+        "line": {
+          "orientation": "vertical",
+          "position": 0,
+          "type": "at"
+        },
+        "offset": 80,
+        "parent": "@v1",
+        "type": "add_section_view"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/Side"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "letter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line": {
+            "$ref": "#/$defs/SectionLine"
+          },
+          "offset": {
+            "format": "double",
+            "type": "number"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "line",
+          "from",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "type": "add_section_view"
+    },
+    {
+      "description": "Set one section field: its line, viewer side, letter or hidden lines.",
+      "example": {
+        "field": "hidden_lines",
+        "target": "@v3",
+        "type": "set_section_field",
+        "value": true
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/SectionField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/SectionFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_section_field"
+    },
+    {
+      "description": "Add a detail view: a circle on its parent, enlarged and placed freely.",
+      "example": {
+        "at": [
+          330,
+          80
+        ],
+        "center": [
+          0,
+          0
+        ],
+        "id": "v4",
+        "parent": "@v3",
+        "radius": 10,
+        "scale": [
+          5,
+          1
+        ],
+        "sheet": "@s1",
+        "type": "add_detail_view"
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "center": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "letter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent": {
+            "type": "string"
+          },
+          "radius": {
+            "format": "double",
+            "type": "number"
+          },
+          "scale": {
+            "$ref": "#/$defs/Ratio"
+          },
+          "sheet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "center",
+          "radius",
+          "scale",
+          "sheet",
+          "at"
+        ],
+        "type": "object"
+      },
+      "type": "add_detail_view"
+    },
+    {
+      "description": "Set one detail field: its parent, circle, scale, sheet, position or\nletter.",
+      "example": {
+        "field": "scale",
+        "target": "@v4",
+        "type": "set_detail_field",
+        "value": {
+          "scale": [
+            2,
+            1
+          ]
+        }
+      },
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/DetailField"
+          },
+          "target": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/DetailFieldValue"
+          }
+        },
+        "required": [
+          "target",
+          "field",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "set_detail_field"
+    },
+    {
+      "description": "Move a view, keeping a projected or section view on its derived sheet\nside.",
       "example": {
         "target": "@v1",
         "to": [

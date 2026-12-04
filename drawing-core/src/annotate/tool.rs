@@ -76,6 +76,23 @@ pub fn anchor_at_with_geometry(
                 geometry,
             ))
         }
+        PickTarget::SectionEdge { face, .. } => {
+            let answer = super::anchor::section_edge(
+                projection,
+                placement.frame,
+                face,
+                None,
+                placement.scale,
+            );
+            Some((
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::SectionEdge { extreme: None },
+                    instance: None,
+                },
+                answer.geometry,
+            ))
+        }
         PickTarget::Outline { face, bbox, .. } => {
             // The render model's outline bbox is already sheet millimetres
             // (`bbox_of` runs on the transformed curve), and the click is too.

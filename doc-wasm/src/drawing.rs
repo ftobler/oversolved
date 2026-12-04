@@ -16,10 +16,10 @@ use doc_core::session::{BeginOptions, Session, TransactionKind};
 
 use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
-use drawing_core::doc::features::Standard;
+use drawing_core::doc::features::{DrawingFeature, Standard};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::mutations::DrawingMutation;
-use drawing_core::render::{projection_requests, Deriver, PickTarget, ProjectionStore, SvgMode};
+use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
@@ -266,7 +266,11 @@ impl DrawingEngine {
     /// Every visible view's projection request, in document order. The engine
     /// learns each key's view here, so `set_projection` can name it.
     pub fn projection_requests(&mut self) -> String {
-        let requests = drawing_core::render::projection_requests(self.session.doc());
+        let requests = drawing_core::render::projection_requests_with_store(
+            self.session.doc(),
+            &self.projections,
+            &self.resolutions,
+        );
         self.projections.note_requests(&requests);
         serde_json::to_string(&requests).expect("the requests serialise")
     }
@@ -469,9 +473,21 @@ impl DrawingEngine {
         &self,
         view: &str,
     ) -> Option<(String, String, drawing_core::projection::Projection)> {
-        let request = projection_requests(self.session.doc())
-            .into_iter()
-            .find(|request| request.view == view)?;
+        // A detail has no projection of its own; it draws its parent's through
+        // its own placement.
+        let source_view = match self.session.doc().feature(view) {
+            Some(DrawingFeature::DetailView { detail_view, .. }) => {
+                detail_view.parent.target().to_string()
+            }
+            _ => view.to_string(),
+        };
+        let request = drawing_core::render::projection_requests_with_store(
+            self.session.doc(),
+            &self.projections,
+            &self.resolutions,
+        )
+        .into_iter()
+        .find(|request| request.view == source_view)?;
         let slot = self.projections.for_view(view, &request.key)?;
         if slot.key != request.key {
             return None;
@@ -497,7 +513,9 @@ impl DrawingEngine {
 /// note, title or dimension pick names no anchor of its own.
 fn pick_view(target: &PickTarget) -> Option<String> {
     match target {
-        PickTarget::Edge { view, .. } | PickTarget::Outline { view, .. } => Some(view.clone()),
+        PickTarget::Edge { view, .. }
+        | PickTarget::Outline { view, .. }
+        | PickTarget::SectionEdge { view, .. } => Some(view.clone()),
         _ => None,
     }
 }

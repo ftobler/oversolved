@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "unit_to_mm": 25.4,
   "frame": {
     "origin": [

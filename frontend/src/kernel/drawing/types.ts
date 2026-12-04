@@ -21,6 +21,14 @@ export interface ViewFrame {
   dir: Vec3
   x_dir: Vec3
   algo?: 'exact' | 'poly'
+  // A section view's cut plane, resolved by Rust to a model point and a
+  // normal pointing toward the viewer. Absent for a normal view.
+  section?: SectionFrame
+}
+
+export interface SectionFrame {
+  origin: Vec3
+  normal: Vec3
 }
 
 /** Three-valued anchor resolution (architecture R5). */
@@ -67,6 +75,7 @@ export const HLR_OUTLINE = 16
 
 // ─── DVP1 ───
 
-/** The projection wire's magic, version and byte order bump (R12). */
+/** The projection wire's magic, version and byte order bump (R12). Version 2
+ *  adds the section region table; version 1 still decodes with no regions. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 1
+export const DVP_VERSION = 2

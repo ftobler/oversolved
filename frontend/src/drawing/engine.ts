@@ -85,7 +85,13 @@ export interface DrawingProjectionRequest {
   key: string
   view: string
   source: { doc_id: string; kind: 'part' | 'assembly' }
-  frame: { origin: [number, number, number]; dir: [number, number, number]; x_dir: [number, number, number] }
+  frame: {
+    origin: [number, number, number]
+    dir: [number, number, number]
+    x_dir: [number, number, number]
+  }
+  // A section view's cut plane, resolved by Rust; absent for a normal view.
+  section?: { origin: [number, number, number]; normal: [number, number, number] }
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
   anchors: string[]
 }

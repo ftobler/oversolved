@@ -100,6 +100,61 @@ pub enum ViewFieldValue {
     Clear(Clear),
 }
 
+/// The fields a section view owns. Its scale, source, tangent and algorithm
+/// are inherited from the parent, so they are not fields here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SectionField {
+    Line,
+    From,
+    Letter,
+    HiddenLines,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum SectionFieldValue {
+    Line(crate::doc::features::SectionLine),
+    From { from: crate::doc::features::Side },
+    Letter { letter: String },
+    Toggle(bool),
+    Clear(Clear),
+}
+
+/// The fields a detail view owns. Its source is its parent's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DetailField {
+    Parent,
+    Center,
+    Radius,
+    Scale,
+    Sheet,
+    At,
+    Letter,
+}
+
+/// The detail field values. The string-valued fields carry their own key so an
+/// untagged payload cannot confuse a parent id with a letter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum DetailFieldValue {
+    Parent { parent: String },
+    Sheet { sheet: String },
+    Letter { letter: String },
+    Center { center: [f64; 2] },
+    Radius { radius: f64 },
+    Scale { scale: Ratio },
+    At { at: [f64; 2] },
+    Clear(Clear),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -191,6 +246,8 @@ fn set_label(feature: &mut DrawingFeature, label: &str) {
         DrawingFeature::Sheet { label: slot, .. }
         | DrawingFeature::BaseView { label: slot, .. }
         | DrawingFeature::ProjectedView { label: slot, .. }
+        | DrawingFeature::SectionView { label: slot, .. }
+        | DrawingFeature::DetailView { label: slot, .. }
         | DrawingFeature::Note { label: slot, .. }
         | DrawingFeature::Dimension { label: slot, .. } => *slot = Some(label.to_string()),
     }
@@ -212,6 +269,8 @@ pub fn set_feature_visible(
         }
         DrawingFeature::BaseView { visible: slot, .. }
         | DrawingFeature::ProjectedView { visible: slot, .. }
+        | DrawingFeature::SectionView { visible: slot, .. }
+        | DrawingFeature::DetailView { visible: slot, .. }
         | DrawingFeature::Note { visible: slot, .. }
         | DrawingFeature::Dimension { visible: slot, .. } => {
             // A shown feature stores no flag, so the document stays canonical
@@ -337,6 +396,8 @@ fn dependents_of(doc: &DrawingDoc, id: &str) -> Vec<String> {
 fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut base_views = 0;
     let mut projected_views = 0;
+    let mut section_views = 0;
+    let mut detail_views = 0;
     let mut notes = 0;
     let mut dimensions = 0;
     for id in removal {
@@ -346,6 +407,8 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
         match doc.feature(id) {
             Some(DrawingFeature::BaseView { .. }) => base_views += 1,
             Some(DrawingFeature::ProjectedView { .. }) => projected_views += 1,
+            Some(DrawingFeature::SectionView { .. }) => section_views += 1,
+            Some(DrawingFeature::DetailView { .. }) => detail_views += 1,
             Some(DrawingFeature::Note { .. }) => notes += 1,
             Some(DrawingFeature::Dimension { .. }) => dimensions += 1,
             _ => {}
@@ -358,6 +421,12 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     }
     if projected_views > 0 {
         parts.push(plural("projected view", "projected views", projected_views));
+    }
+    if section_views > 0 {
+        parts.push(plural("section view", "section views", section_views));
+    }
+    if detail_views > 0 {
+        parts.push(plural("detail view", "detail views", detail_views));
     }
     if notes > 0 {
         parts.push(plural("note", "notes", notes));

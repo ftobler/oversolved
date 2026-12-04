@@ -9,8 +9,8 @@ use std::fmt;
 
 use super::bytes::{Eof, Reader};
 use super::types::{
-    Body, Curve2d, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Segment, SurfaceFacts, Vec3,
-    VertexRow, DVP_MAGIC, DVP_VERSION,
+    Body, Curve2d, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve, RegionLoop,
+    Segment, SurfaceFacts, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
@@ -270,7 +270,10 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         return Err(DecodeError::BadMagic(magic));
     }
     let version = r.u8()?;
-    if version != DVP_VERSION {
+    // Version 1 is the section-less layout every checked-in fixture was
+    // written in; version 2 appends the region table before `hlr_ms`. Both
+    // decode, so an older cached projection keeps drawing.
+    if version != 1 && version != DVP_VERSION {
         return Err(DecodeError::UnknownVersion(version));
     }
     r.take(3)?; // reserved
@@ -365,6 +368,29 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         });
     }
 
+    let region_count = if version >= 2 { r.u32()? as usize } else { 0 };
+    let mut regions = Vec::with_capacity(r.capacity_for(region_count, 8));
+    let mut curve_index = 0;
+    for _ in 0..region_count {
+        let body = r.u32()?;
+        let loop_count = r.u32()? as usize;
+        let mut loops = Vec::with_capacity(r.capacity_for(loop_count, 5));
+        for _ in 0..loop_count {
+            let outer = r.u8()? != 0;
+            let curve_count = r.u32()? as usize;
+            let mut curves = Vec::with_capacity(r.capacity_for(curve_count, 5));
+            for _ in 0..curve_count {
+                let curve_kind = r.u8()?;
+                let curve = read_curve(&mut r, curve_index, curve_kind)?;
+                curve_index += 1;
+                let face = r.u32()?;
+                curves.push(RegionCurve { curve, face });
+            }
+            loops.push(RegionLoop { outer, curves });
+        }
+        regions.push(Region { body, loops });
+    }
+
     let hlr_ms = r.f64()?;
     if r.remaining() != 0 {
         return Err(DecodeError::Trailing {
@@ -384,6 +410,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         vertices,
         faces,
         segments,
+        regions,
         hlr_ms,
     };
     validate(&projection)?;
@@ -461,6 +488,24 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
                 row,
                 index: segment.source,
             });
+        }
+    }
+    for (row, region) in p.regions.iter().enumerate() {
+        if region.body >= bodies {
+            return Err(DecodeError::BadBodyRef {
+                row,
+                body: region.body,
+            });
+        }
+        for loop_ in &region.loops {
+            for curve in &loop_.curves {
+                if curve.face >= faces {
+                    return Err(DecodeError::BadRowRef {
+                        row,
+                        index: curve.face,
+                    });
+                }
+            }
         }
     }
     Ok(())

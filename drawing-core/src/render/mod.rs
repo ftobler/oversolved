@@ -8,6 +8,7 @@
 //! projection bytes did not move.
 
 mod derive;
+mod detail;
 
 pub use derive::DimensionReport;
 pub use export_2d::svg::Mode as SvgMode;
@@ -48,8 +49,20 @@ pub struct ProjectionRequest {
     pub source: SourceRef,
     pub frame: RequestFrameOut,
     pub options: RequestOptions,
+    /// The cut plane of a section view, already resolved to a model point and
+    /// normal; absent for a normal view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<SectionRequest>,
     /// Opaque anchor queries; empty until step 8.
     pub anchors: Vec<String>,
+}
+
+/// A section's cut plane in model units. `normal` points toward the section's
+/// viewer, so the Worker removes the half-space on that side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SectionRequest {
+    pub origin: [f64; 3],
+    pub normal: [f64; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -72,13 +85,20 @@ struct KeyInput<'a> {
     source: &'a SourceRef,
     frame: RequestFrameOut,
     options: RequestOptions,
+    section: Option<SectionRequest>,
 }
 
-fn request_key(source: &SourceRef, frame: RequestFrameOut, options: RequestOptions) -> String {
+fn request_key(
+    source: &SourceRef,
+    frame: RequestFrameOut,
+    options: RequestOptions,
+    section: Option<&SectionRequest>,
+) -> String {
     doc_core::hash::doc_hash_of(&KeyInput {
         source,
         frame,
         options,
+        section: section.copied(),
     })
 }
 
@@ -102,25 +122,128 @@ fn request_frame(frame: ViewFrame) -> RequestFrameOut {
     }
 }
 
-/// Every visible view's request, in document order.
+/// Every visible view's request, in document order, with no cached projection
+/// to resolve a section's `Through` line against. A caller that holds the
+/// projection store uses [`projection_requests_with_store`].
 pub fn projection_requests(doc: &DrawingDoc) -> Vec<ProjectionRequest> {
+    projection_requests_with_store(
+        doc,
+        &ProjectionStore::default(),
+        &ResolutionStore::default(),
+    )
+}
+
+/// Every visible view's request, in document order. A section request carries
+/// its cut plane already resolved to a model point and normal: a `Through`
+/// line reads the parent's projection tables here, so the Worker never has to
+/// interpret an anchor query.
+pub fn projection_requests_with_store(
+    doc: &DrawingDoc,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+) -> Vec<ProjectionRequest> {
     let empty: HashMap<String, &Projection> = HashMap::new();
     plan_views(doc, &empty)
         .into_iter()
+        .filter(|placement| {
+            !doc.feature(&placement.id)
+                .is_some_and(|feature| feature.is_detail_view())
+        })
         .map(|placement| {
             let frame = request_frame(placement.frame);
             let options = request_options(&placement);
-            let anchors = dimension_anchors(doc, &placement.id);
+            let mut anchors = dimension_anchors(doc, &placement.id);
+            if let Some(DrawingFeature::SectionView { section_view, .. }) =
+                doc.feature(&placement.id)
+            {
+                if let crate::doc::features::SectionLine::Through { anchor, .. } =
+                    &section_view.line
+                {
+                    // The host resolves this so the request's plane can be
+                    // built from the parent's next projection.
+                    if !anchors.contains(&anchor.r#ref) {
+                        anchors.push(anchor.r#ref.clone());
+                    }
+                }
+            }
+            let section = section_request(doc, &placement, store, resolutions);
             ProjectionRequest {
-                key: request_key(&placement.source, frame, options),
+                key: request_key(&placement.source, frame, options, section.as_ref()),
                 view: placement.id.clone(),
                 source: placement.source.clone(),
                 frame,
                 options,
+                section,
                 anchors,
             }
         })
         .collect()
+}
+
+/// A section view's cut plane, or `None` for a normal view. `Through` resolves
+/// through the parent's cached projection and the resolution table; until both
+/// are present there is no request, so the section reads pending rather than
+/// drawing an uncut view.
+fn section_request(
+    doc: &DrawingDoc,
+    placement: &Placement,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+) -> Option<SectionRequest> {
+    let feature = doc.feature(&placement.id)?;
+    let DrawingFeature::SectionView { section_view, .. } = feature else {
+        return None;
+    };
+    let parent = match doc.feature(section_view.parent.target())? {
+        DrawingFeature::BaseView { .. } | DrawingFeature::ProjectedView { .. } => {
+            section_view.parent.target().to_string()
+        }
+        _ => return None,
+    };
+    let mut cached: HashMap<String, &Projection> = HashMap::new();
+    for feature in &doc.features {
+        if let Some(slot) = store.latest(feature.id()) {
+            cached.insert(feature.id().to_string(), &slot.projection);
+        }
+    }
+    let parent_placement = plan_views(doc, &cached)
+        .into_iter()
+        .find(|other| other.id == parent)?;
+    // Both line kinds need the parent's projection: `At` reads its box centre,
+    // `Through` its resolved anchor. Until the parent is cached the section
+    // reads pending rather than cutting at an assumed origin.
+    let slot = store.latest(&parent)?;
+    let anchor_model = match &section_view.line {
+        crate::doc::features::SectionLine::Through { anchor, .. } => {
+            let answer = crate::annotate::anchor::resolve(
+                anchor,
+                Some(&slot.projection),
+                parent_placement.frame,
+                Some(slot.generation.as_str()),
+                parent_placement.source.doc_id.as_str(),
+                resolutions,
+                parent_placement.scale,
+            );
+            Some(answer.geometry?.point)
+        }
+        crate::doc::features::SectionLine::At { .. } => None,
+    };
+    let coordinate =
+        crate::section::line_coordinate(&section_view.line, &parent_placement, anchor_model)?;
+    let axis = section_view.line.orientation().position_axis();
+    let along = parent_placement.box_centre[axis];
+    let mut local = [0.0, 0.0];
+    local[axis] = coordinate / parent_placement.scale;
+    local[1 - axis] = along;
+    let origin = [
+        local[0] * parent_placement.frame.x[0] + local[1] * parent_placement.frame.y[0],
+        local[0] * parent_placement.frame.x[1] + local[1] * parent_placement.frame.y[1],
+        local[0] * parent_placement.frame.x[2] + local[1] * parent_placement.frame.y[2],
+    ];
+    Some(SectionRequest {
+        origin,
+        normal: placement.frame.n,
+    })
 }
 
 /// The opaque anchor queries a view's dimensions name, deduped in order. The
@@ -239,6 +362,38 @@ impl ProjectionStore {
             .get(view)
             .and_then(|index| self.slots.get(*index))
     }
+
+    /// The last projection a view stored, whatever its key. A section's
+    /// `Through` line reads the parent this way before the parent's current
+    /// key is known.
+    pub fn latest(&self, view: &str) -> Option<&ProjectionSlot> {
+        self.latest
+            .get(view)
+            .and_then(|index| self.slots.get(*index))
+    }
+
+    /// Store a decoded projection directly, for tests that exercise a
+    /// projection-consuming path without the byte codec.
+    #[cfg(test)]
+    pub(crate) fn insert_decoded(
+        &mut self,
+        view: &str,
+        key: &str,
+        generation: &str,
+        projection: Projection,
+    ) {
+        let slot = ProjectionSlot {
+            key: key.to_string(),
+            view: view.to_string(),
+            generation: generation.to_string(),
+            content_rev: 0,
+            projection,
+        };
+        self.slots.push(slot);
+        let index = self.slots.len() - 1;
+        self.latest.insert(view.to_string(), index);
+        self.key_view.insert(key.to_string(), view.to_string());
+    }
 }
 
 /// What a pick id means. The id itself is opaque to TS; this is the engine's
@@ -254,6 +409,12 @@ pub enum PickTarget {
         face: String,
         index: u32,
         bbox: crate::layout::Bbox,
+    },
+    /// A section cut curve; `face` is the source face whose intersection with
+    /// the cut plane made it.
+    SectionEdge {
+        view: String,
+        face: String,
     },
     View {
         view: String,
@@ -389,6 +550,10 @@ impl DrawingModel {
                     .face(face.clone())
                     .extreme(extreme)
             }
+            PickTarget::SectionEdge { view, face } => PickInfo::new("section_edge")
+                .view(view.clone())
+                .minted(face.clone())
+                .face(face.clone()),
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
@@ -560,6 +725,10 @@ struct GeometryInput<'a> {
     algo: &'static str,
     bodies: Option<Vec<String>>,
     standard: &'static str,
+    /// A detail draws its parent's primitives, so the parent's own geometry
+    /// revision is part of the detail's input.
+    parent_view: Option<&'a str>,
+    parent_geometry_rev: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -569,6 +738,13 @@ struct NotesInput<'a> {
     origin: [f64; 2],
     paper_height: f64,
     notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
+    /// The section lines and detail circles this view's children draw on it.
+    marks: Vec<derive::MarkInput>,
+    /// The view's own label text (`A-A`, `B (5:1)`), when it has one.
+    label: Option<String>,
+    box_size: [f64; 2],
+    scale: f64,
+    standard: &'static str,
 }
 
 #[derive(Serialize)]
@@ -688,7 +864,7 @@ impl Deriver {
     ) {
         let standard = doc.standard;
         let angle = doc.effective_projection();
-        let requests = projection_requests(doc);
+        let requests = projection_requests_with_store(doc, store, resolutions);
         store.note_requests(&requests);
         let key_by_view: HashMap<String, String> = requests
             .into_iter()
@@ -709,11 +885,24 @@ impl Deriver {
         let mut live_views: HashSet<String> = HashSet::new();
         let mut live_sheets: HashSet<String> = HashSet::new();
 
-        for placement in placements {
-            let key = key_by_view.get(&placement.id).cloned().unwrap_or_default();
-            let slot = store.for_view(&placement.id, &key);
+        for placement in &placements {
+            let key = key_by_view
+                .get(&placement.projection_view)
+                .cloned()
+                .unwrap_or_default();
+            let slot = store.for_view(&placement.projection_view, &key);
             let used_fallback = slot.map(|s| s.key != key).unwrap_or(false);
             let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
+            let is_detail = doc
+                .feature(&placement.id)
+                .is_some_and(|feature| feature.is_detail_view());
+            let (parent_view, parent_geometry_rev) = if !is_detail {
+                (None, None)
+            } else {
+                let parent_id = placement.projection_view.clone();
+                let parent_rev = self.geometry.get(&parent_id).map(|cached| cached.rev);
+                (Some(placement.projection_view.clone()), parent_rev)
+            };
             let input = GeometryInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
@@ -729,19 +918,37 @@ impl Deriver {
                 paper_height,
                 hidden: placement.options.hidden_lines,
                 tangent: tangent_str(placement.options.tangent_edges),
-                algo: request_options(&placement).algo,
+                algo: request_options(placement).algo,
                 bodies: placement.bodies.clone(),
                 standard: standard_str(standard),
+                parent_view: parent_view.as_deref(),
+                parent_geometry_rev,
             };
             let geometry_rev = rev_of(&input);
             let geometry = match self.geometry.get(&placement.id) {
                 Some(cached) if cached.rev == geometry_rev => cached.value.clone(),
                 _ => {
-                    let derived = Arc::new(derive::geometry(
-                        &placement,
-                        slot.map(|s| &s.projection),
-                        used_fallback,
-                    ));
+                    let derived = Arc::new(if is_detail {
+                        let parent_geometry = self.geometry.get(&placement.projection_view);
+                        match parent_geometry {
+                            Some(parent_geometry) => {
+                                let parent_placement = placements
+                                    .iter()
+                                    .find(|other| other.id == placement.projection_view);
+                                match parent_placement {
+                                    Some(parent_placement) => detail::detail_geometry(
+                                        placement,
+                                        parent_placement,
+                                        &parent_geometry.value,
+                                    ),
+                                    None => derive::geometry(placement, None, false),
+                                }
+                            }
+                            None => derive::geometry(placement, None, false),
+                        }
+                    } else {
+                        derive::geometry(placement, slot.map(|s| &s.projection), used_fallback)
+                    });
                     self.geometry.insert(
                         placement.id.clone(),
                         Cached {
@@ -768,18 +975,37 @@ impl Deriver {
                     _ => None,
                 })
                 .collect();
+            let (mark_primitives, mark_picks, marks) = derive::view_marks(
+                doc,
+                placement,
+                slot.map(|s| &s.projection),
+                slot.map(|s| s.generation.as_str()),
+                resolutions,
+            );
+            let label = crate::section::view_label(doc, placement);
             let notes_input = NotesInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
                 origin: placement.origin_on_sheet,
                 paper_height,
                 notes: attached.clone(),
+                marks: marks.clone(),
+                label: crate::section::view_label_text(doc, &placement.id),
+                box_size: placement.box_size,
+                scale: placement.scale,
+                standard: standard_str(standard),
             };
             let notes_rev = rev_of(&notes_input);
             let notes = match self.notes.get(&placement.id) {
                 Some(cached) if cached.rev == notes_rev => cached.value.clone(),
                 _ => {
-                    let derived = Arc::new(derive::view_notes(&placement, &attached));
+                    let mut derived = derive::view_notes(placement, &attached);
+                    derived.primitives.extend(mark_primitives);
+                    derived.picks.extend(mark_picks);
+                    if let Some(label) = label {
+                        derived.primitives.push(label);
+                    }
+                    let derived = Arc::new(derived);
                     self.notes.insert(
                         placement.id.clone(),
                         Cached {
@@ -836,7 +1062,7 @@ impl Deriver {
                 _ => {
                     let derived = Arc::new(derive::view_dimensions(
                         doc,
-                        &placement,
+                        placement,
                         slot.map(|slot| &slot.projection),
                         generation,
                         resolutions,
@@ -870,7 +1096,7 @@ impl Deriver {
                 id: placement.id.clone(),
                 sheet: placement.sheet.clone(),
                 paper_height,
-                placement,
+                placement: placement.clone(),
                 geometry,
                 notes,
                 dimensions,
@@ -971,7 +1197,10 @@ impl Deriver {
                         groups.push(GroupRef::Sheet(*index));
                     }
                 }
-                DrawingFeature::BaseView { id, .. } | DrawingFeature::ProjectedView { id, .. } => {
+                DrawingFeature::BaseView { id, .. }
+                | DrawingFeature::ProjectedView { id, .. }
+                | DrawingFeature::SectionView { id, .. }
+                | DrawingFeature::DetailView { id, .. } => {
                     if let Some(index) = view_index.get(id.as_str()) {
                         groups.push(GroupRef::Geometry(*index));
                         groups.push(GroupRef::Notes(*index));
@@ -1003,7 +1232,10 @@ impl Deriver {
                     status: "ok",
                     message: None,
                 },
-                DrawingFeature::BaseView { id, .. } | DrawingFeature::ProjectedView { id, .. } => {
+                DrawingFeature::BaseView { id, .. }
+                | DrawingFeature::ProjectedView { id, .. }
+                | DrawingFeature::SectionView { id, .. }
+                | DrawingFeature::DetailView { id, .. } => {
                     let view_status = views
                         .iter()
                         .find(|view| view.id == *id)
@@ -1194,4 +1426,220 @@ fn sheet_paper_height(doc: &DrawingDoc, sheet_id: &str) -> Option<f64> {
         return None;
     };
     sheet::paper_of(sheet, &crate::context::DrawingContext::standard()).map(|paper| paper[1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::features::{
+        Anchor, AnchorRole, BaseViewDef, DrawingFeature, NamedView, SectionLine, SectionViewDef,
+        Side, SourceKind, SourceRef, ViewOrientation,
+    };
+    use crate::doc::refs::Ref;
+    use crate::projection::{Body, Curve2d, FaceRow, Frame, Projection, Segment, SurfaceFacts};
+    use crate::resolutions::{ResolutionRow, ResolutionStatus};
+
+    fn projection(axis_origin: [f64; 3]) -> Projection {
+        Projection {
+            version: crate::projection::DVP_VERSION,
+            unit_to_mm: 1.0,
+            frame: Frame {
+                origin: [0.0, 0.0, 0.0],
+                dir: [0.0, 0.0, -1.0],
+                x_dir: [1.0, 0.0, 0.0],
+            },
+            strings: vec!["body".to_string(), "q-axis".to_string()],
+            bodies: vec![Body {
+                id: 0,
+                instance_path: None,
+            }],
+            edges: Vec::new(),
+            vertices: Vec::new(),
+            faces: vec![FaceRow {
+                body: 0,
+                query: 1,
+                facts: SurfaceFacts::Cylinder {
+                    origin: axis_origin,
+                    axis: [0.0, 0.0, 1.0],
+                    radius: 4.0,
+                },
+            }],
+            segments: vec![
+                Segment {
+                    class: 1,
+                    source_kind: 1,
+                    source: 0,
+                    curve: Curve2d::Line {
+                        p0: [0.0, 0.0],
+                        p1: [40.0, 0.0],
+                    },
+                },
+                Segment {
+                    class: 1,
+                    source_kind: 1,
+                    source: 0,
+                    curve: Curve2d::Line {
+                        p0: [40.0, 0.0],
+                        p1: [40.0, 30.0],
+                    },
+                },
+                Segment {
+                    class: 1,
+                    source_kind: 1,
+                    source: 0,
+                    curve: Curve2d::Line {
+                        p0: [40.0, 30.0],
+                        p1: [0.0, 30.0],
+                    },
+                },
+                Segment {
+                    class: 1,
+                    source_kind: 1,
+                    source: 0,
+                    curve: Curve2d::Line {
+                        p0: [0.0, 30.0],
+                        p1: [0.0, 0.0],
+                    },
+                },
+            ],
+            regions: Vec::new(),
+            hlr_ms: 0.0,
+        }
+    }
+
+    fn drawing(line: SectionLine) -> DrawingDoc {
+        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        doc.features.push(DrawingFeature::BaseView {
+            id: "v1".to_string(),
+            label: None,
+            visible: None,
+            base_view: BaseViewDef {
+                sheet: Ref::new("s1"),
+                source: SourceRef {
+                    doc_id: "part-demo".to_string(),
+                    kind: SourceKind::Part,
+                },
+                orientation: ViewOrientation::Named {
+                    named: NamedView::Front,
+                },
+                scale: None,
+                at: [100.0, 100.0],
+                hidden_lines: None,
+                tangent_edges: None,
+                algo: None,
+                bodies: None,
+                centre_marks: None,
+            },
+        });
+        doc.features.push(DrawingFeature::SectionView {
+            id: "v2".to_string(),
+            label: None,
+            visible: None,
+            section_view: SectionViewDef {
+                parent: Ref::new("v1"),
+                line,
+                from: Side::Right,
+                offset: 60.0,
+                letter: Some("A".to_string()),
+                hidden_lines: None,
+            },
+        });
+        doc
+    }
+
+    fn through() -> SectionLine {
+        SectionLine::Through {
+            orientation: crate::doc::features::LineOrientation::Vertical,
+            anchor: Anchor {
+                r#ref: "q-axis".to_string(),
+                role: AnchorRole::Axis,
+                instance: None,
+            },
+        }
+    }
+
+    fn resolutions() -> ResolutionStore {
+        let mut store = ResolutionStore::default();
+        store.merge(
+            "part-demo",
+            "g1",
+            [ResolutionRow {
+                query: "q-axis".to_string(),
+                status: ResolutionStatus::Resolved,
+                minted: Some("q-axis".to_string()),
+            }],
+        );
+        store
+    }
+
+    fn section_origin(doc: &DrawingDoc, projection: Projection) -> [f64; 3] {
+        let resolutions = resolutions();
+        let mut store = ProjectionStore::default();
+        store.insert_decoded("v1", "parent-key", "g1", projection);
+        let requests = projection_requests_with_store(doc, &store, &resolutions);
+        requests
+            .into_iter()
+            .find(|request| request.view == "v2")
+            .and_then(|request| request.section)
+            .expect("the section request")
+            .origin
+    }
+
+    #[test]
+    fn a_through_line_follows_its_anchor_and_an_at_line_stays() {
+        let doc = drawing(through());
+        let first = section_origin(&doc, projection([20.0, 15.0, 0.0]));
+        assert!((first[0] - 20.0).abs() <= 1e-9, "{first:?}");
+        let moved = section_origin(&doc, projection([24.0, 18.0, 0.0]));
+        assert!(
+            (moved[0] - 24.0).abs() <= 1e-9,
+            "the plane follows: {moved:?}"
+        );
+
+        let fixed = SectionLine::At {
+            orientation: crate::doc::features::LineOrientation::Vertical,
+            position: 0.0,
+        };
+        let doc = drawing(fixed);
+        let first = section_origin(&doc, projection([20.0, 15.0, 0.0]));
+        let moved = section_origin(&doc, projection([24.0, 18.0, 0.0]));
+        assert!((first[0] - 20.0).abs() <= 1e-9, "{first:?}");
+        assert!(
+            (moved[0] - 20.0).abs() <= 1e-9,
+            "the plane stays: {moved:?}"
+        );
+    }
+
+    #[test]
+    fn a_section_request_carries_the_viewer_normal_and_no_detail_request() {
+        let mut doc = drawing(through());
+        let resolutions = resolutions();
+        let mut store = ProjectionStore::default();
+        store.insert_decoded("v1", "parent-key", "g1", projection([20.0, 15.0, 0.0]));
+        doc.features.push(DrawingFeature::DetailView {
+            id: "d1".to_string(),
+            label: None,
+            visible: None,
+            detail_view: crate::doc::features::DetailViewDef {
+                parent: Ref::new("v1"),
+                center: [0.0, 0.0],
+                radius: 10.0,
+                scale: crate::doc::features::Ratio(5, 1),
+                sheet: Ref::new("s1"),
+                at: [300.0, 100.0],
+                letter: Some("B".to_string()),
+            },
+        });
+        let requests = projection_requests_with_store(&doc, &store, &resolutions);
+        assert!(!requests.iter().any(|request| request.view == "d1"));
+        let section = requests
+            .iter()
+            .find(|request| request.view == "v2")
+            .expect("the section");
+        assert_eq!(
+            section.section.expect("a cut plane").normal,
+            [1.0, 0.0, 0.0]
+        );
+        assert!(section.anchors.contains(&"q-axis".to_string()));
+    }
 }

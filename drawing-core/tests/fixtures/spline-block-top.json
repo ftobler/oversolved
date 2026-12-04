@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "unit_to_mm": 1,
   "frame": {
     "origin": [
@@ -32,8 +32,7 @@
     "?15,4,9,a,b;@u|v_9c55af6a79325815@ex1@body_ex1@sk1/chord@sk1/spline:vertex",
     "?15,4,9,a,7;@u|u_73e1c54d1c0f56fd@ex1@body_ex1@sk1/chord@cls_yn:flatface",
     "?15,4,9,a,b,7;@u|u_6090dce1ef9fda04@ex1@body_ex1@sk1/chord@sk1/spline@cls_zn:flatface",
-    "?15,4,9,a,b,7;@u|u_3d5209dc438a4d94@ex1@body_ex1@sk1/chord@sk1/spline@cls_zp:flatface",
-    "?15,4,9,b;@u|u_629911951904dfcd@ex1@body_ex1@sk1/spline:face"
+    "?15,4,9,a,b,7;@u|u_3d5209dc438a4d94@ex1@body_ex1@sk1/chord@sk1/spline@cls_zp:flatface"
   ],
   "bodies": [
     {
@@ -843,22 +842,6 @@
         0,
         0,
         1
-      ],
-      "frame": null
-    },
-    {
-      "body": 0,
-      "query": "?15,4,9,b;@u|u_629911951904dfcd@ex1@body_ex1@sk1/spline:face",
-      "surface": "face",
-      "centroid": [
-        5,
-        2.804788966841878,
-        2.5
-      ],
-      "normal": [
-        0,
-        1,
-        0
       ],
       "frame": null
     }

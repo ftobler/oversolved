@@ -7,12 +7,14 @@ import {
   bareRef,
   featureById,
   featureLabel,
+  isView,
   dimensionView,
   dimensionsOf,
   noteTarget,
   notesOf,
   sheetFeatures,
   viewFeatures,
+  viewParent,
 } from '@/drawing/viewModel'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import RightClickMenu from '@/components/dialogs/RightClickMenu'
@@ -50,6 +52,8 @@ function iconFor(feature: DrawingFeature): string {
     case 'sheet': return drawingSheetIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
+    case 'section_view': return drawingProjectedViewIcon
+    case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
     // The dimension icon is the note icon: a dimension is a text annotation
     // whose own glyph set is a later icon family.
@@ -95,8 +99,9 @@ export function DrawingTree({
     const feature = featureById(doc, viewId)
     if (!feature) return null
     if (feature.kind === 'base_view') return bareRef(feature.base_view.sheet)
-    if (feature.kind === 'projected_view') return sheetOfView(bareRef(feature.projected_view.parent))
-    return null
+    if (feature.kind === 'detail_view') return bareRef(feature.detail_view.sheet)
+    const parent = viewParent(feature)
+    return parent === null ? null : sheetOfView(bareRef(parent))
   }
 
   const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(view.id) === sheetId)
@@ -104,7 +109,10 @@ export function DrawingTree({
   const dimensionsOfView = (viewId: string) =>
     dimensions.filter(dimension => dimensionView(dimension) === bareRef(viewId))
   const childViews = (parentId: string) =>
-    views.filter(view => view.kind === 'projected_view' && bareRef(view.projected_view.parent) === bareRef(parentId))
+    views.filter(view => {
+      const parent = viewParent(view)
+      return parent !== null && bareRef(parent) === bareRef(parentId)
+    })
 
   const openMenu = (event: ReactMouseEvent, id: string) => {
     event.stopPropagation()
@@ -146,7 +154,7 @@ export function DrawingTree({
     const selected = selectedId === id
     const editing = editingId === id
     const status = statusOfView(statuses, id)
-    const missing = feature.kind === 'base_view' || feature.kind === 'projected_view'
+    const missing = isView(feature)
       ? missingViewIds?.has(id) ?? false
       : false
     const mark = missing ? { level: 'error' as const, message: 'the source part is missing' } : statusMark(status)
@@ -234,7 +242,7 @@ export function DrawingTree({
     if (feature.kind === 'sheet') {
       children.push(...viewsOfSheet(feature.id).filter(view => view.kind === 'base_view'))
       children.push(...notesOfTarget(feature.id))
-    } else if (feature.kind === 'base_view' || feature.kind === 'projected_view') {
+    } else if (feature.kind !== 'note' && feature.kind !== 'dimension') {
       children.push(...notesOfTarget(feature.id))
       children.push(...dimensionsOfView(feature.id))
       children.push(...childViews(feature.id))

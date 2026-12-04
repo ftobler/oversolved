@@ -102,6 +102,70 @@ offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges,
  */
 centre_marks?: CentreMarks, };
 
+/**
+ * Which way a section line runs across its parent view. A vertical line is a
+ * constant x in the parent, so its cut plane is perpendicular to the parent's
+ * x axis; a horizontal line is the mirror image.
+ */
+export type LineOrientation = "horizontal" | "vertical";
+
+/**
+ * Where a section's cut line is in its parent view. `Through` keeps a query
+ * identity and follows what it names; `At` is a fixed model coordinate.
+ */
+export type SectionLine = { "type": "through", orientation: LineOrientation, anchor: Anchor, } | { "type": "at", orientation: LineOrientation, 
+/**
+ * Model units along the parent's perpendicular axis from the
+ * projection's box centre.
+ */
+position: number, };
+
+/**
+ * A section view: a parent view, a cut line in it, where the viewer stands to
+ * look at the cut, and its offset from the parent. Scale, source, tangent and
+ * algorithm are inherited; the plane contains the line and the parent's view
+ * normal, and the material between the viewer and that plane is removed.
+ */
+export type SectionViewDef = { parent: Ref, line: SectionLine, from: Side, 
+/**
+ * Centre distance from the parent along the derived sheet side, millimetres.
+ */
+offset: number, 
+/**
+ * Absent means the next free letter in log order (A, B, ... skipping I, O,
+ * Q). An add resolves and stores the letter, so a deleted view's letter is
+ * free for the next new one and never reshuffles the ones already placed.
+ */
+letter?: string, 
+/**
+ * Absent means false: ISO practice draws a section without hidden lines.
+ */
+hidden_lines?: boolean, };
+
+/**
+ * A detail view: a circle on its parent, drawn again enlarged and placed
+ * freely. It has no projection of its own, so scale and position are the
+ * whole of its placement.
+ */
+export type DetailViewDef = { parent: Ref, 
+/**
+ * View-local sheet millimetres from the parent's projected model origin.
+ */
+center: [number, number], 
+/**
+ * Sheet millimetres in the parent, greater than zero.
+ */
+radius: number, scale: Ratio, sheet: Ref, 
+/**
+ * Sheet millimetres, the detail's own centre.
+ */
+at: [number, number], 
+/**
+ * Absent means the next free letter in log order (A, B, ... skipping I, O,
+ * Q), the same sequence sections use.
+ */
+letter?: string, };
+
 export type NoteAttach = { "sheet": Ref } | { "view": Ref };
 
 export type NoteDef = { attach: NoteAttach, 
@@ -127,7 +191,7 @@ export type Extreme = "x_min" | "x_max" | "y_min" | "y_max";
  * is the opaque minted query, never parsed here (architecture R5); the role
  * says which point of that element the dimension names.
  */
-export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis";
+export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": { extreme?: Extreme, } };
 
 /**
  * One end of a dimension. `instance` names an assembly instance and stays
@@ -163,7 +227,7 @@ precision?: number, tolerance?: Tolerance, };
  * One entry of the ordered feature log, tagged by `kind` with the base fields
  * flat and the kind's parameters under the kind key.
  */
-export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, };
+export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "section_view", id: string, label?: string, visible?: boolean, section_view: SectionViewDef, } | { "kind": "detail_view", id: string, label?: string, visible?: boolean, detail_view: DetailViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, };
 
 export type DrawingDoc = { 
 /**
@@ -207,6 +271,25 @@ export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "t
  */
 export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | CentreMarks | Clear;
 
+/**
+ * The fields a section view owns. Its scale, source, tangent and algorithm
+ * are inherited from the parent, so they are not fields here.
+ */
+export type SectionField = "line" | "from" | "letter" | "hidden_lines";
+
+export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | boolean | Clear;
+
+/**
+ * The fields a detail view owns. Its source is its parent's.
+ */
+export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "at" | "letter";
+
+/**
+ * The detail field values. The string-valued fields carry their own key so an
+ * untagged payload cannot confuse a parent id with a letter.
+ */
+export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | Clear;
+
 export type NoteField = "text" | "at" | "height";
 
 export type NoteFieldValue = string | [number, number] | number | Clear;
@@ -223,5 +306,5 @@ export type DimensionFieldValue = string | number | Tolerance | Clear;
 /**
  * One replayable drawing change, tagged by `type`.
  */
-export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
+export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
 

@@ -326,6 +326,122 @@ pub struct ProjectedViewDef {
     pub centre_marks: Option<CentreMarks>,
 }
 
+/// Which way a section line runs across its parent view. A vertical line is a
+/// constant x in the parent, so its cut plane is perpendicular to the parent's
+/// x axis; a horizontal line is the mirror image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LineOrientation {
+    Horizontal,
+    Vertical,
+}
+
+impl LineOrientation {
+    /// The parent view's in-plane axis the line's position is measured along:
+    /// 0 is x, 1 is y. A vertical line is at a constant x, a horizontal one at
+    /// a constant y.
+    pub fn position_axis(self) -> usize {
+        match self {
+            Self::Vertical => 0,
+            Self::Horizontal => 1,
+        }
+    }
+
+    /// Whether a viewer side is perpendicular to this line, i.e. the side the
+    /// cut plane's normal can point to.
+    pub fn matches_side(self, side: Side) -> bool {
+        match self {
+            Self::Vertical => matches!(side, Side::Left | Side::Right),
+            Self::Horizontal => matches!(side, Side::Above | Side::Below),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Vertical => "vertical",
+            Self::Horizontal => "horizontal",
+        }
+    }
+}
+
+/// Where a section's cut line is in its parent view. `Through` keeps a query
+/// identity and follows what it names; `At` is a fixed model coordinate.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SectionLine {
+    Through {
+        orientation: LineOrientation,
+        anchor: Anchor,
+    },
+    At {
+        orientation: LineOrientation,
+        /// Model units along the parent's perpendicular axis from the
+        /// projection's box centre.
+        position: f64,
+    },
+}
+
+impl SectionLine {
+    pub fn orientation(&self) -> LineOrientation {
+        match self {
+            Self::Through { orientation, .. } | Self::At { orientation, .. } => *orientation,
+        }
+    }
+}
+
+/// A section view: a parent view, a cut line in it, where the viewer stands to
+/// look at the cut, and its offset from the parent. Scale, source, tangent and
+/// algorithm are inherited; the plane contains the line and the parent's view
+/// normal, and the material between the viewer and that plane is removed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionViewDef {
+    pub parent: Ref,
+    pub line: SectionLine,
+    pub from: Side,
+    /// Centre distance from the parent along the derived sheet side, millimetres.
+    pub offset: f64,
+    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
+    /// Q). An add resolves and stores the letter, so a deleted view's letter is
+    /// free for the next new one and never reshuffles the ones already placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub letter: Option<String>,
+    /// Absent means false: ISO practice draws a section without hidden lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "bool"))]
+    pub hidden_lines: Option<bool>,
+}
+
+/// A detail view: a circle on its parent, drawn again enlarged and placed
+/// freely. It has no projection of its own, so scale and position are the
+/// whole of its placement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DetailViewDef {
+    pub parent: Ref,
+    /// View-local sheet millimetres from the parent's projected model origin.
+    pub center: [f64; 2],
+    /// Sheet millimetres in the parent, greater than zero.
+    pub radius: f64,
+    pub scale: Ratio,
+    pub sheet: Ref,
+    /// Sheet millimetres, the detail's own centre.
+    pub at: [f64; 2],
+    /// Absent means the next free letter in log order (A, B, ... skipping I, O,
+    /// Q), the same sequence sections use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub letter: Option<String>,
+}
+
 /// Whether a view draws its derived centre marks, and the centre lines beside
 /// them. Absent means both, so a view with no authored choice matches the
 /// default sheet a drafter expects.
@@ -419,8 +535,19 @@ pub enum AnchorRole {
     Mid,
     Center,
     Vertex,
-    Outline { extreme: Extreme },
+    Outline {
+        extreme: Extreme,
+    },
     Axis,
+    /// The cut curve of a face in a section view. The anchor's `ref` names the
+    /// face; a face cut into several curves is ambiguous until an `extreme`
+    /// names the side, the outline rule of step 8.
+    SectionEdge {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "Extreme"))]
+        extreme: Option<Extreme>,
+    },
 }
 
 /// One end of a dimension. `instance` names an assembly instance and stays
@@ -589,6 +716,30 @@ pub enum DrawingFeature {
         visible: Option<bool>,
         projected_view: ProjectedViewDef,
     },
+    SectionView {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        section_view: SectionViewDef,
+    },
+    DetailView {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        detail_view: DetailViewDef,
+    },
     Note {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,6 +772,8 @@ impl DrawingFeature {
             Self::Sheet { id, .. }
             | Self::BaseView { id, .. }
             | Self::ProjectedView { id, .. }
+            | Self::SectionView { id, .. }
+            | Self::DetailView { id, .. }
             | Self::Note { id, .. }
             | Self::Dimension { id, .. } => id,
         }
@@ -631,6 +784,8 @@ impl DrawingFeature {
             Self::Sheet { label, .. }
             | Self::BaseView { label, .. }
             | Self::ProjectedView { label, .. }
+            | Self::SectionView { label, .. }
+            | Self::DetailView { label, .. }
             | Self::Note { label, .. }
             | Self::Dimension { label, .. } => label.as_deref(),
         }
@@ -642,6 +797,8 @@ impl DrawingFeature {
             Self::Sheet { .. } => "sheet",
             Self::BaseView { .. } => "base_view",
             Self::ProjectedView { .. } => "projected_view",
+            Self::SectionView { .. } => "section_view",
+            Self::DetailView { .. } => "detail_view",
             Self::Note { .. } => "note",
             Self::Dimension { .. } => "dimension",
         }
@@ -653,6 +810,8 @@ impl DrawingFeature {
             Self::Sheet { .. } => "sheet",
             Self::BaseView { .. } => "base view",
             Self::ProjectedView { .. } => "projected view",
+            Self::SectionView { .. } => "section view",
+            Self::DetailView { .. } => "detail view",
             Self::Note { .. } => "note",
             Self::Dimension { .. } => "dimension",
         }
@@ -664,6 +823,8 @@ impl DrawingFeature {
             Self::Sheet { .. } => None,
             Self::BaseView { visible, .. }
             | Self::ProjectedView { visible, .. }
+            | Self::SectionView { visible, .. }
+            | Self::DetailView { visible, .. }
             | Self::Note { visible, .. }
             | Self::Dimension { visible, .. } => *visible,
         }
@@ -674,7 +835,32 @@ impl DrawingFeature {
     }
 
     pub fn is_view(&self) -> bool {
-        matches!(self, Self::BaseView { .. } | Self::ProjectedView { .. })
+        matches!(
+            self,
+            Self::BaseView { .. }
+                | Self::ProjectedView { .. }
+                | Self::SectionView { .. }
+                | Self::DetailView { .. }
+        )
+    }
+
+    /// The view's parent, for every view kind that has one. A base view has
+    /// none.
+    pub fn view_parent(&self) -> Option<&Ref> {
+        match self {
+            Self::ProjectedView { projected_view, .. } => Some(&projected_view.parent),
+            Self::SectionView { section_view, .. } => Some(&section_view.parent),
+            Self::DetailView { detail_view, .. } => Some(&detail_view.parent),
+            _ => None,
+        }
+    }
+
+    pub fn is_section_view(&self) -> bool {
+        matches!(self, Self::SectionView { .. })
+    }
+
+    pub fn is_detail_view(&self) -> bool {
+        matches!(self, Self::DetailView { .. })
     }
 
     pub fn is_note(&self) -> bool {

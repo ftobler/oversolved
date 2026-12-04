@@ -1,0 +1,648 @@
+//! Section drawing: ISO 128-50 hatching, the parent's section line and the
+//! section view's own label.
+//!
+//! The cut itself is OCC work in the Worker. What crosses into Rust is the
+//! region table of the `DVP1` buffer: closed loops in the section view's 2D
+//! frame, each edge naming the source face that made it. That is plain data,
+//! so the hatcher and the `SectionEdge` anchor are pure 2D over it.
+
+use export_2d::{Primitive, Style};
+
+use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side, Standard};
+use crate::doc::DrawingDoc;
+use crate::layout::Placement;
+use crate::projection::{Curve2d, Projection, Region};
+use crate::style;
+
+/// ISO 128-50 thin hatch lines: 2.5 mm apart in sheet millimetres, so the
+/// spacing does not follow the view's scale.
+pub const HATCH_SPACING_MM: f64 = 2.5;
+/// The two ISO hatch directions. Adjacent bodies alternate between them so two
+/// parts that touch in the cut stay distinguishable.
+pub const HATCH_ANGLE_MM: [f64; 2] = [45.0, 135.0];
+
+/// The interval a hatch line is drawn over: its two sheet endpoints.
+type Span = [[f64; 2]; 2];
+
+/// A flattened section loop in sheet millimetres, its points in order.
+fn loop_polygon(curves: &[crate::projection::RegionCurve], placement: &Placement) -> Vec<[f64; 2]> {
+    let mut points = Vec::new();
+    for curve in curves {
+        for point in curve_points(&curve.curve, placement) {
+            if points.last().is_none_or(|last: &[f64; 2]| {
+                (last[0] - point[0]).abs() > 1e-9 || (last[1] - point[1]).abs() > 1e-9
+            }) {
+                points.push(point);
+            }
+        }
+    }
+    if points.len() >= 2 && points.first() != points.last() {
+        if let Some(first) = points.first().copied() {
+            points.push(first);
+        }
+    }
+    points
+}
+
+fn curve_points(curve: &Curve2d, placement: &Placement) -> Vec<[f64; 2]> {
+    match curve {
+        Curve2d::Line { p0, p1 } => {
+            vec![placement.model_to_sheet(*p0), placement.model_to_sheet(*p1)]
+        }
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            let sweep = sweep_of(*angle_start, *angle_end);
+            let samples = ((sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).max(2);
+            let centre = placement.model_to_sheet(*center);
+            let r = radius * placement.scale;
+            (0..=samples)
+                .map(|step| {
+                    let angle = angle_start + sweep * step as f64 / samples as f64;
+                    [centre[0] + r * angle.cos(), centre[1] + r * angle.sin()]
+                })
+                .collect()
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => {
+            let sweep = sweep_of(*t0, *t1);
+            let samples = ((sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).max(2);
+            let centre = placement.model_to_sheet(*center);
+            let (sin_r, cos_r) = rotation.sin_cos();
+            (0..=samples)
+                .map(|step| {
+                    let t = t0 + sweep * step as f64 / samples as f64;
+                    let (sin_t, cos_t) = t.sin_cos();
+                    let ax = a * placement.scale * cos_t;
+                    let by = b * placement.scale * sin_t;
+                    [
+                        centre[0] + ax * cos_r - by * sin_r,
+                        centre[1] + ax * sin_r + by * cos_r,
+                    ]
+                })
+                .collect()
+        }
+        Curve2d::Polyline { points } => points
+            .iter()
+            .map(|point| placement.model_to_sheet(*point))
+            .collect(),
+    }
+}
+
+fn sweep_of(start: f64, end: f64) -> f64 {
+    let sweep = (end - start).rem_euclid(std::f64::consts::TAU);
+    if sweep <= 1e-12 {
+        std::f64::consts::TAU
+    } else {
+        sweep
+    }
+}
+
+/// The hatch line spans of one region: even-odd crossings of every loop edge at
+/// one offset, so a hole leaves its interior empty without a second rule.
+fn region_spans(loops: &[Vec<[f64; 2]>], angle_deg: f64, spacing: f64) -> Vec<Span> {
+    if loops.is_empty() || !spacing.is_finite() || spacing <= 0.0 {
+        return Vec::new();
+    }
+    let angle = angle_deg.to_radians();
+    let (sin_a, cos_a) = angle.sin_cos();
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for loop_ in loops {
+        for point in loop_ {
+            let y = -point[0] * sin_a + point[1] * cos_a;
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    }
+    if !min_y.is_finite() || !max_y.is_finite() || max_y <= min_y {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    // Start at the first line inside the box; the loop's edges decide the
+    // pairing, so a hatch line exactly on a horizontal edge is harmless.
+    let first = (min_y / spacing).ceil() * spacing;
+    let mut y = first;
+    while y <= max_y + 1e-9 {
+        let mut crossings: Vec<f64> = Vec::new();
+        for loop_ in loops {
+            for edge in loop_.windows(2) {
+                let a = edge[0];
+                let b = edge[1];
+                let ya = -a[0] * sin_a + a[1] * cos_a;
+                let yb = -b[0] * sin_a + b[1] * cos_a;
+                // A half-open edge test counts a vertex that sits exactly on
+                // the line once, so a hatch line grazing a corner still pairs.
+                if (ya <= y && yb > y) || (yb <= y && ya > y) {
+                    let t = (y - ya) / (yb - ya);
+                    let px = a[0] + t * (b[0] - a[0]);
+                    let py = a[1] + t * (b[1] - a[1]);
+                    // The crossing's coordinate along the hatch line, not its
+                    // sheet x: the line is horizontal in the rotated frame.
+                    crossings.push(px * cos_a + py * sin_a);
+                }
+            }
+        }
+        crossings.sort_by(|a, b| a.total_cmp(b));
+        for pair in crossings.chunks_exact(2) {
+            if pair[1] - pair[0] <= 1e-9 {
+                continue;
+            }
+            let point = |x: f64| [x * cos_a - y * sin_a, x * sin_a + y * cos_a];
+            spans.push([point(pair[0]), point(pair[1])]);
+        }
+        y += spacing;
+    }
+    spans
+}
+
+/// The hatch primitives of every region, styled `HATCH`. Bodies alternate 45 /
+/// 135 degrees and then widen their spacing, keyed by body row order so the
+/// picture is deterministic.
+pub fn hatch(regions: &[Region], placement: &Placement) -> Vec<Primitive> {
+    let mut out = Vec::new();
+    for region in regions {
+        let loops: Vec<Vec<[f64; 2]>> = region
+            .loops
+            .iter()
+            .map(|loop_| loop_polygon(&loop_.curves, placement))
+            .filter(|points| points.len() >= 3)
+            .collect();
+        let slot = region.body as usize;
+        let angle = HATCH_ANGLE_MM[slot % HATCH_ANGLE_MM.len()];
+        let spacing = HATCH_SPACING_MM * (1.0 + (slot / HATCH_ANGLE_MM.len()) as f64);
+        let style = Style::new(style::HATCH, style::LAYERS[style::HATCH as usize]);
+        for [a, b] in region_spans(&loops, angle, spacing) {
+            out.push(Primitive::Line {
+                a,
+                b,
+                style: style.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// The region boundary pieces, drawn thin on the `THIN` layer and carry the
+/// `s:` pick that makes a cut curve a `SectionEdge` anchor. They sit under the
+/// hatcher and beside HLR's own visible edges, which draw the same boundary.
+pub fn region_outlines(
+    regions: &[Region],
+    placement: &Placement,
+    projection: &Projection,
+) -> (Vec<Primitive>, Vec<(String, crate::render::PickTarget)>) {
+    let mut primitives = Vec::new();
+    let mut picks = Vec::new();
+    for region in regions {
+        for loop_ in &region.loops {
+            for curve in &loop_.curves {
+                let face = projection.faces.get(curve.face as usize);
+                let Some(face) = face else {
+                    continue;
+                };
+                let Some(query) = projection.face_query(face) else {
+                    continue;
+                };
+                let pick = format!("s:{}:{}", placement.id, query);
+                let style = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize])
+                    .with_pick(Some(pick.clone()));
+                if let Some(primitive) = curve_primitive(&curve.curve, placement, style) {
+                    primitives.push(primitive);
+                }
+                if !picks.iter().any(|(seen, _): &(String, _)| seen == &pick) {
+                    picks.push((
+                        pick,
+                        crate::render::PickTarget::SectionEdge {
+                            view: placement.id.clone(),
+                            face: query.to_string(),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    (primitives, picks)
+}
+
+fn curve_primitive(curve: &Curve2d, placement: &Placement, style: Style) -> Option<Primitive> {
+    match curve {
+        Curve2d::Line { p0, p1 } => Some(Primitive::Line {
+            a: placement.model_to_sheet(*p0),
+            b: placement.model_to_sheet(*p1),
+            style,
+        }),
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => {
+            let centre = placement.model_to_sheet(*center);
+            let r = radius * placement.scale;
+            let sweep = sweep_of(*angle_start, *angle_end);
+            if sweep >= std::f64::consts::TAU - 1e-9 {
+                Some(Primitive::Circle {
+                    centre,
+                    radius: r,
+                    style,
+                })
+            } else {
+                Some(Primitive::Arc {
+                    centre,
+                    radius: r,
+                    start_angle: *angle_start,
+                    end_angle: *angle_start + sweep,
+                    ccw: true,
+                    style,
+                })
+            }
+        }
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => Some(Primitive::EllipseArc {
+            centre: placement.model_to_sheet(*center),
+            a: a * placement.scale,
+            b: b * placement.scale,
+            rotation: *rotation,
+            start_angle: *t0,
+            end_angle: *t1,
+            style,
+        }),
+        Curve2d::Polyline { points } => {
+            if points.len() < 2 {
+                return None;
+            }
+            Some(Primitive::LwPolyline {
+                points: points
+                    .iter()
+                    .map(|point| placement.model_to_sheet(*point))
+                    .collect(),
+                closed: false,
+                style,
+            })
+        }
+    }
+}
+
+/// Where a section's cut line sits in the parent's view-local coordinates,
+/// along the line's perpendicular axis, in sheet millimetres from the parent's
+/// annotation origin. `None` when a `Through` anchor has no answer yet.
+pub fn line_coordinate(
+    section_line: &SectionLine,
+    parent: &Placement,
+    anchor_model: Option<[f64; 2]>,
+) -> Option<f64> {
+    let axis = section_line.orientation().position_axis();
+    match section_line {
+        SectionLine::At { position, .. } => {
+            Some(parent.scale * (parent.box_centre[axis] + position))
+        }
+        SectionLine::Through { .. } => anchor_model.map(|point| parent.scale * point[axis]),
+    }
+}
+
+/// The parent's section line for one section: thick end strokes, a chain-thin
+/// middle, arrows at both ends in the viewing direction, and the letter at
+/// each arrow. The line spans the parent's box plus the ISO overshoot.
+pub fn section_line_primitives(
+    letter: &str,
+    orientation: LineOrientation,
+    coordinate: f64,
+    from: Side,
+    parent: &Placement,
+    standard: Standard,
+) -> Vec<Primitive> {
+    // The line runs across the whole parent picture, so its extent is the
+    // parent's own box on the line's axis, in view-local sheet millimetres.
+    let (axis, across) = match orientation {
+        LineOrientation::Vertical => (0, 1),
+        LineOrientation::Horizontal => (1, 0),
+    };
+    let half = parent.box_size[across] * parent.scale * 0.5;
+    let centre = parent.scale * parent.box_centre[across];
+    let overshoot = 5.0;
+    let start = centre - half - overshoot;
+    let end = centre + half + overshoot;
+    let line_point = |along: f64| {
+        let mut local = [0.0, 0.0];
+        local[axis] = coordinate;
+        local[across] = along;
+        parent.to_sheet(local)
+    };
+    let a = line_point(start);
+    let b = line_point(end);
+    let thick = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize]);
+    let thin = Style::new(style::CENTER, style::LAYERS[style::CENTER as usize]);
+    let mut out = vec![Primitive::Line { a, b, style: thin }];
+    // The two end strokes are the thick, "cut here" part of ISO 128-40 type J.
+    let end_len = 6.0_f64.min((end - start) * 0.2);
+    for (along, sign) in [(start, 1.0), (end, -1.0)] {
+        out.push(Primitive::Line {
+            a: line_point(along),
+            b: line_point(along + sign * end_len),
+            style: thick.clone(),
+        });
+    }
+    // The arrows point the way the viewer looks: away from the viewer's side.
+    let [dir_x, dir_y] = from.sheet_vector();
+    let direction = [-dir_x, -dir_y];
+    let arrow = style::arrow_head(standard);
+    for along in [start, end] {
+        let tip = line_point(along);
+        let base = [
+            tip[0] - direction[0] * arrow.length_mm,
+            tip[1] - direction[1] * arrow.length_mm,
+        ];
+        let normal = [-direction[1], direction[0]];
+        let left = [
+            base[0] + normal[0] * arrow.half_width_mm,
+            base[1] + normal[1] * arrow.half_width_mm,
+        ];
+        let right = [
+            base[0] - normal[0] * arrow.half_width_mm,
+            base[1] - normal[1] * arrow.half_width_mm,
+        ];
+        out.push(Primitive::LwPolyline {
+            points: vec![tip, left, right],
+            closed: true,
+            style: Style::new(style::DIM, style::LAYERS[style::DIM as usize]),
+        });
+        let text_at = [
+            tip[0] + direction[0] * 6.0 + normal[0] * 4.0,
+            tip[1] + direction[1] * 6.0 + normal[1] * 4.0,
+        ];
+        out.push(Primitive::Text {
+            at: text_at,
+            height: 5.0,
+            text: letter.to_string(),
+            angle: 0.0,
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+        });
+    }
+    out
+}
+
+/// The parent's detail circle and letter: a thin circle at the authored centre
+/// and radius, and the detail's letter just outside it.
+pub fn detail_mark_primitives(
+    letter: &str,
+    center: [f64; 2],
+    radius: f64,
+    parent: &Placement,
+) -> Vec<Primitive> {
+    let centre = parent.to_sheet(center);
+    vec![
+        Primitive::Circle {
+            centre,
+            radius,
+            style: Style::new(style::THIN, style::LAYERS[style::THIN as usize]),
+        },
+        Primitive::Text {
+            at: [centre[0] + radius + 2.0, centre[1] + radius * 0.5],
+            height: 5.0,
+            text: letter.to_string(),
+            angle: 0.0,
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+        },
+    ]
+}
+
+/// The label text above a section or detail view: `A-A` for a section,
+/// `B (5:1)` for a detail.
+pub fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
+    let feature = doc.feature(id)?;
+    match feature {
+        DrawingFeature::SectionView { .. } => {
+            let letter = doc.view_letter(id)?;
+            Some(format!("{letter}-{letter}"))
+        }
+        DrawingFeature::DetailView { detail_view, .. } => {
+            let letter = doc.view_letter(id)?;
+            Some(format!(
+                "{letter} ({}:{})",
+                detail_view.scale.0, detail_view.scale.1
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The label above a section or detail view.
+pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<Primitive> {
+    let text = view_label_text(doc, &placement.id)?;
+    // The label sits above the view's picture: `at` is its centre, so the box
+    // half-height reaches its top whatever the projection's box centre is.
+    let top = placement.at[1] + placement.box_size[1] * placement.scale * 0.5;
+    Some(Primitive::Text {
+        at: [placement.at[0] - 10.0, top + 6.0],
+        height: 5.0,
+        text,
+        angle: 0.0,
+        style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::features::{HlrAlgo, SourceKind, SourceRef};
+    use crate::layout::Placement;
+    use crate::projection::{RegionCurve, RegionLoop};
+    use crate::style::LineOptions;
+
+    fn placement() -> Placement {
+        Placement {
+            id: "v1".to_string(),
+            projection_view: "v1".to_string(),
+            sheet: "s1".to_string(),
+            source: SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: SourceKind::Part,
+            },
+            frame: crate::frames::ViewFrame::named(crate::doc::features::NamedView::Front),
+            at: [5.0, 10.0],
+            scale: 1.0,
+            box_centre: [5.0, 10.0],
+            box_size: [10.0, 20.0],
+            origin_on_sheet: [0.0, 0.0],
+            options: LineOptions::default(),
+            algo: HlrAlgo::Exact,
+            bodies: None,
+        }
+    }
+
+    fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> RegionLoop {
+        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let curves = (0..4)
+            .map(|index| RegionCurve {
+                curve: Curve2d::Line {
+                    p0: corners[index],
+                    p1: corners[(index + 1) % 4],
+                },
+                face: 0,
+            })
+            .collect();
+        RegionLoop {
+            outer: true,
+            curves,
+        }
+    }
+
+    fn hole(x0: f64, y0: f64, x1: f64, y1: f64) -> RegionLoop {
+        let mut loop_ = rectangle(x0, y0, x1, y1);
+        loop_.outer = false;
+        loop_
+    }
+
+    fn region(body: u32, loops: Vec<RegionLoop>) -> Region {
+        Region { body, loops }
+    }
+
+    fn line_of(primitive: &Primitive) -> ([f64; 2], [f64; 2]) {
+        match primitive {
+            Primitive::Line { a, b, .. } => (*a, *b),
+            other => panic!("expected a hatch line, got {other:?}"),
+        }
+    }
+
+    fn inside_hole(point: [f64; 2]) -> bool {
+        point[0] > 2.0 && point[0] < 4.0 && point[1] > 5.0 && point[1] < 7.0
+    }
+
+    #[test]
+    fn a_ten_by_twenty_region_has_the_expected_line_count_at_2_5_mm() {
+        let out = hatch(
+            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+            &placement(),
+        );
+        assert_eq!(out.len(), 8, "10 x 20 at 45 degrees, 2.5 mm apart");
+        for primitive in &out {
+            let (a, b) = line_of(primitive);
+            let dx = b[0] - a[0];
+            let dy = b[1] - a[1];
+            assert!(
+                (dx.abs() - dy.abs()).abs() <= 1e-9,
+                "a 45 degree hatch line"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hole_leaves_its_interior_empty() {
+        let with_hole = hatch(
+            &[region(
+                0,
+                vec![rectangle(0.0, 0.0, 10.0, 20.0), hole(2.0, 5.0, 4.0, 7.0)],
+            )],
+            &placement(),
+        );
+        let solid = hatch(
+            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+            &placement(),
+        );
+        let length = |primitives: &[Primitive]| {
+            primitives
+                .iter()
+                .map(|primitive| {
+                    let (a, b) = line_of(primitive);
+                    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+                })
+                .sum::<f64>()
+        };
+        assert!(
+            length(&with_hole) < length(&solid) - 1.0,
+            "the hole removes hatch length"
+        );
+        for primitive in &with_hole {
+            let (a, b) = line_of(primitive);
+            for step in 0..=20 {
+                let t = step as f64 / 20.0;
+                let point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                assert!(
+                    !inside_hole(point),
+                    "a hatch line crosses the hole at {point:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn adjacent_bodies_alternate_direction_and_then_spacing() {
+        let first = hatch(
+            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+            &placement(),
+        );
+        let second = hatch(
+            &[region(1, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+            &placement(),
+        );
+        let third = hatch(
+            &[region(2, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+            &placement(),
+        );
+        let slope = |primitive: &Primitive| {
+            let (a, b) = line_of(primitive);
+            (b[1] - a[1]) / (b[0] - a[0])
+        };
+        assert!(
+            first.iter().all(|primitive| slope(primitive) > 0.0),
+            "body 0 is 45"
+        );
+        assert!(
+            second.iter().all(|primitive| slope(primitive) < 0.0),
+            "body 1 is 135"
+        );
+        assert!(
+            third.iter().all(|primitive| slope(primitive) > 0.0),
+            "body 2 is 45"
+        );
+        assert!(
+            third.len() < first.len(),
+            "the third body widens its spacing: {} vs {}",
+            third.len(),
+            first.len()
+        );
+    }
+
+    #[test]
+    fn the_parent_line_spans_the_box_and_carries_arrows_and_letters() {
+        let placement = placement();
+        let out = section_line_primitives(
+            "A",
+            LineOrientation::Vertical,
+            5.0,
+            Side::Right,
+            &placement,
+            Standard::Iso,
+        );
+        let lines: Vec<([f64; 2], [f64; 2])> = out
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Line { a, b, .. } => Some((*a, *b)),
+                _ => None,
+            })
+            .collect();
+        assert!(lines.len() >= 3, "a chain line with two thick ends");
+        assert!(lines.iter().any(|(a, b)| a[0] == 5.0 && b[0] == 5.0));
+        assert!(out
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::Text { text, .. } if text == "A")));
+        assert!(out
+            .iter()
+            .any(|primitive| matches!(primitive, Primitive::LwPolyline { .. })));
+    }
+}

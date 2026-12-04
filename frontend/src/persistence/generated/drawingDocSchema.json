@@ -92,6 +92,24 @@
           "required": [
             "outline"
           ]
+        },
+        {
+          "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
+          "type": "object",
+          "properties": {
+            "section_edge": {
+              "type": "object",
+              "properties": {
+                "extreme": {
+                  "$ref": "#/$defs/Extreme"
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "section_edge"
+          ]
         }
       ]
     },
@@ -155,6 +173,59 @@
         "none",
         "marks",
         "marks_and_lines"
+      ]
+    },
+    "DetailViewDef": {
+      "description": "A detail view: a circle on its parent, drawn again enlarged and placed\nfreely. It has no projection of its own, so scale and position are the\nwhole of its placement.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Sheet millimetres, the detail's own centre.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "center": {
+          "description": "View-local sheet millimetres from the parent's projected model origin.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "letter": {
+          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ), the same sequence sections use.",
+          "type": "string"
+        },
+        "parent": {
+          "$ref": "#/$defs/Ref"
+        },
+        "radius": {
+          "description": "Sheet millimetres in the parent, greater than zero.",
+          "type": "number",
+          "format": "double"
+        },
+        "scale": {
+          "$ref": "#/$defs/Ratio"
+        },
+        "sheet": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "center",
+        "radius",
+        "scale",
+        "sheet",
+        "at"
       ]
     },
     "DimKind": {
@@ -306,6 +377,60 @@
             },
             "kind": {
               "type": "string",
+              "const": "section_view"
+            },
+            "label": {
+              "type": "string"
+            },
+            "section_view": {
+              "$ref": "#/$defs/SectionViewDef"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "section_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "detail_view": {
+              "$ref": "#/$defs/DetailViewDef"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "detail_view"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "detail_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
               "const": "note"
             },
             "label": {
@@ -384,6 +509,14 @@
       "enum": [
         "mm",
         "inch"
+      ]
+    },
+    "LineOrientation": {
+      "description": "Which way a section line runs across its parent view. A vertical line is a\nconstant x in the parent, so its cut plane is perpendicular to the parent's\nx axis; a horizontal line is the mirror image.",
+      "type": "string",
+      "enum": [
+        "horizontal",
+        "vertical"
       ]
     },
     "NamedView": {
@@ -525,6 +658,90 @@
     },
     "Ref": {
       "type": "string"
+    },
+    "SectionLine": {
+      "description": "Where a section's cut line is in its parent view. `Through` keeps a query\nidentity and follows what it names; `At` is a fixed model coordinate.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "$ref": "#/$defs/Anchor"
+            },
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "type": {
+              "type": "string",
+              "const": "through"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "orientation",
+            "anchor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "position": {
+              "description": "Model units along the parent's perpendicular axis from the\nprojection's box centre.",
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "at"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "orientation",
+            "position"
+          ]
+        }
+      ]
+    },
+    "SectionViewDef": {
+      "description": "A section view: a parent view, a cut line in it, where the viewer stands to\nlook at the cut, and its offset from the parent. Scale, source, tangent and\nalgorithm are inherited; the plane contains the line and the parent's view\nnormal, and the material between the viewer and that plane is removed.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Side"
+        },
+        "hidden_lines": {
+          "description": "Absent means false: ISO practice draws a section without hidden lines.",
+          "type": "boolean"
+        },
+        "letter": {
+          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ). An add resolves and stores the letter, so a deleted view's letter is\nfree for the next new one and never reshuffles the ones already placed.",
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/$defs/SectionLine"
+        },
+        "offset": {
+          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
+          "type": "number",
+          "format": "double"
+        },
+        "parent": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "line",
+        "from",
+        "offset"
+      ]
     },
     "SheetDef": {
       "type": "object",
