@@ -10,13 +10,14 @@
 mod derive;
 
 pub use derive::DimensionReport;
+pub use export_2d::pdf::PdfExport;
 pub use export_2d::svg::Mode as SvgMode;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use export_2d::{svg, Primitive};
+use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -1175,6 +1176,52 @@ impl Deriver {
             SvgMode::Export,
         ))
     }
+
+    /// Every sheet as a PDF page in document order. `title` goes to the info
+    /// dictionary; the engine reads it from the first sheet's title block.
+    pub fn export_pdf(&self, title: &str) -> Option<PdfExport> {
+        let standard = self.last.standard?;
+        let styles = style::table(standard);
+        let pages: Vec<pdf::Page> = self
+            .last
+            .sheets
+            .iter()
+            .map(|sheet| pdf::Page {
+                label: sheet.id.clone(),
+                size_mm: sheet.paper,
+                primitives: sheet_primitives(&self.last, sheet),
+            })
+            .collect();
+        Some(pdf::write_pdf(&pages, &styles, title))
+    }
+
+    /// One sheet as AC1015 DXF in paper millimetres. `layers` keeps only the
+    /// named layers when a caller needs a profile importable round trip.
+    pub fn export_dxf(&self, sheet_id: &str, layers: Option<&[String]>) -> Option<Vec<u8>> {
+        let standard = self.last.standard?;
+        let styles = style::table(standard);
+        let sheet = self.last.sheets.iter().find(|sheet| sheet.id == sheet_id)?;
+        let drawing = Drawing::with_layers(
+            Unit::Millimetre,
+            sheet_primitives(&self.last, sheet),
+            style::LAYERS,
+        )
+        .with_styles(styles);
+        Some(dxf::write_dxf_filtered(&drawing, layers).into_bytes())
+    }
+}
+
+/// Every primitive of one sheet in draw order: the sheet frame and title block,
+/// then each view's geometry, notes and dimensions.
+fn sheet_primitives(model: &DrawingModel, sheet: &SheetModel) -> Vec<Primitive> {
+    let mut out = Vec::new();
+    out.extend(sheet.primitives.iter().cloned());
+    for view in model.views.iter().filter(|view| view.sheet == sheet.id) {
+        out.extend(view.geometry.primitives.iter().cloned());
+        out.extend(view.notes.primitives.iter().cloned());
+        out.extend(view.dimensions.primitives.iter().cloned());
+    }
+    out
 }
 
 fn merge_pick(picks: &mut HashMap<String, PickTarget>, key: String, target: PickTarget) {

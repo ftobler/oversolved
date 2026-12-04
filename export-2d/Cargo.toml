@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The neutral 2D primitive list, style table, Helvetica metrics and the DXF/SVG writers shared by the sheet metal flat export and drawings."
+description = "The neutral 2D primitive list, style table, Helvetica metrics and the DXF/SVG/PDF writers shared by the sheet metal flat export and drawings."
 
 [lib]
 # rlib only. Compiled into `sketch-solver` (the sheet metal flat DXF) and, when
