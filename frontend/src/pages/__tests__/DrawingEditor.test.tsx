@@ -23,6 +23,7 @@ import { decodeDvp } from '@/kernel/drawing/dvpCodec'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 const backend = vi.hoisted(() => ({
   content: '',
@@ -142,11 +143,13 @@ function installSession(partId = 'part-1'): void {
 
 function renderEditor(): ReturnType<typeof render> {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 

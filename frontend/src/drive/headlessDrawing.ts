@@ -138,6 +138,8 @@ export interface HeadlessDrawing {
   refresh(): Promise<void>
   selectAnchors(view: string, predicate: DrawingAnchorPredicate): Promise<Anchor[]>
   exportSvg(sheet?: string): Promise<DrawingExportResult>
+  exportPdf(): Promise<DrawingExportResult>
+  exportDxf(sheet?: string, layers?: readonly string[]): Promise<DrawingExportResult>
   repro(): DrawingReproPayload | null
   dispose(): void
 }
@@ -172,7 +174,14 @@ export interface DrawingExportResult {
   doc: DrawingDoc
   docHash: string
   sheet: string
+  // `svg` for the SVG file, `pdf` for a multi-sheet PDF, `dxf` for one sheet.
+  format: 'svg' | 'pdf' | 'dxf'
+  // The SVG text for `format: 'svg'`; empty for the two byte formats.
   svg: string
+  // The written bytes for `pdf` and `dxf`.
+  bytes?: Uint8Array
+  // Non-fatal substitutions (a PDF text character outside WinAnsi).
+  notes?: string[]
   features: DrawingFeatureRow[]
   views: DrawingViewRow[]
   error?: string
@@ -812,19 +821,37 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     return selection
   }
 
-  const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {
+  const exportContext = async (): Promise<{
+    doc: DrawingDoc
+    features: DrawingFeatureRow[]
+    views: DrawingViewRow[]
+    ok: boolean
+  }> => {
     await refresh()
     const doc = handle.doc()
     const derive = handle.derive()
     const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
-    const sheetId = sheet ?? doc.features.find(isSheet)?.id ?? ''
+    const failedProjection = views.some(row => row.notes.some(note => note.level === 'error'))
+    return {
+      doc,
+      features,
+      views,
+      ok: !failedProjection && !features.some(row => row.status === 'error' || row.status === 'missing'),
+    }
+  }
+
+  const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    const fallback = doc.features.find(isSheet)?.id ?? ''
+    const sheetId = sheet ?? fallback
     if (sheetId === '') {
       return {
         ok: false,
         doc,
         docHash: handle.hash(),
         sheet: '',
+        format: 'svg',
         svg: '',
         features,
         views,
@@ -840,21 +867,101 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
         doc,
         docHash: handle.hash(),
         sheet: sheetId,
+        format: 'svg',
         svg: '',
         features,
         views,
         error: e instanceof Error ? e.message : String(e),
       }
     }
-    const failedProjection = views.some(row => row.notes.some(note => note.level === 'error'))
     return {
-      ok: !failedProjection && !features.some(row => row.status === 'error' || row.status === 'missing'),
+      ok,
       doc,
       docHash: handle.hash(),
       sheet: sheetId,
+      format: 'svg',
       svg,
       features,
       views,
+    }
+  }
+
+  const exportPdf = async (): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    try {
+      const bytes = handle.exportPdf()
+      const notes = handle.exportNotes()
+      return {
+        ok,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'pdf',
+        svg: '',
+        bytes,
+        ...(notes.length > 0 && { notes }),
+        features,
+        views,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'pdf',
+        svg: '',
+        features,
+        views,
+        error: e instanceof Error ? e.message : String(e),
+      }
+    }
+  }
+
+  const exportDxf = async (
+    sheet?: string,
+    layers?: readonly string[],
+  ): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    const sheetId = sheet ?? doc.features.find(isSheet)?.id ?? ''
+    if (sheetId === '') {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'dxf',
+        svg: '',
+        features,
+        views,
+        error: 'the drawing has no sheet to export',
+      }
+    }
+    try {
+      const bytes = handle.exportDxf(sheetId, layers)
+      return {
+        ok,
+        doc,
+        docHash: handle.hash(),
+        sheet: sheetId,
+        format: 'dxf',
+        svg: '',
+        bytes,
+        features,
+        views,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: sheetId,
+        format: 'dxf',
+        svg: '',
+        features,
+        views,
+        error: e instanceof Error ? e.message : String(e),
+      }
     }
   }
 
@@ -868,6 +975,8 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     refresh,
     selectAnchors,
     exportSvg,
+    exportPdf,
+    exportDxf,
     repro: () => journal.repro(),
     dispose: () => {
       if (disposed) return

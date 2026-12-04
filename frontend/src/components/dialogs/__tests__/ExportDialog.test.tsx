@@ -459,3 +459,88 @@ describe('ExportDialog length unit', () => {
     expect(unitRadio('in').checked).toBe(true)
   })
 })
+
+// A drawing offers its own vector formats; the parts controls never apply and a
+// single sheet still names itself so the caller does not have to infer it.
+describe('ExportDialog drawing formats', () => {
+  const SHEETS = [
+    { id: 's1', name: 'Sheet 1' },
+    { id: 's2', name: 'Sheet 2' },
+  ]
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('offers SVG, PDF and DXF without part, bundle or unit controls', () => {
+    render(
+      <ExportDialog
+        isOpen
+        defaultName="bracket"
+        formats={['svg', 'pdf', 'dxf']}
+        sheets={SHEETS}
+        documentUnit="mm"
+        onDownload={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(screen.getByRole('tab', { name: 'SVG' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'PDF' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'DXF' })).toBeInTheDocument()
+    expect(screen.queryByText('All Parts')).toBeNull()
+    expect(screen.queryByText('Length unit')).toBeNull()
+    expect(screen.getByLabelText('Sheet 1')).toBeInTheDocument()
+  })
+
+  it('sends the chosen sheet with SVG and DXF, and none with PDF', async () => {
+    const onDownload = vi.fn()
+    render(
+      <ExportDialog
+        isOpen
+        defaultName="bracket"
+        formats={['svg', 'pdf', 'dxf']}
+        sheets={SHEETS}
+        defaultSheetId="s2"
+        onDownload={onDownload}
+        onCancel={vi.fn()}
+      />
+    )
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    })
+    expect(onDownload.mock.calls[0][0]).toMatchObject({
+      format: 'svg', fileName: 'bracket.svg', sheet: 's2',
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: 'DXF' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    })
+    expect(onDownload.mock.calls[1][0]).toMatchObject({
+      format: 'dxf', fileName: 'bracket.dxf', sheet: 's2',
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }))
+    expect(screen.getByText(/every sheet/i)).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    })
+    expect(onDownload.mock.calls[2][0].format).toBe('pdf')
+    expect(onDownload.mock.calls[2][0].sheet).toBeUndefined()
+  })
+
+  it('holds Download down when a drawing has no sheet', () => {
+    render(
+      <ExportDialog
+        isOpen
+        defaultName="bracket"
+        formats={['svg']}
+        sheets={[]}
+        onDownload={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
+  })
+})

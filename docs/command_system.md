@@ -323,7 +323,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `delete_selected` | Delete selection | `delete` | yes | any |
 | `duplicate_part` | Duplicate part | - | yes | assembly |
 | `export_assembly` | Export assembly | - | no | assembly |
-| `export_svg` | Export SVG | - | no | drawing |
+| `export_svg` | Export drawing | - | no | drawing |
 | `fillet_corners` | Fillet corners | `shift+f` | yes | sketch/part |
 | `finish_draw` | Finish drawing | `enter` | yes | sketch/part |
 | `fit_sheet` | Fit sheet | `f` | no | drawing |

@@ -201,6 +201,11 @@ export interface DrawingHandle {
   derive(): DrawingEngineStatus[]
   render(mode: 'interactive' | 'export'): DrawingEngineGroup[]
   exportSvg(sheet: string): string
+  exportPdf(): Uint8Array
+  // One sheet as DXF; `layers` keeps only the named layers.
+  exportDxf(sheet: string, layers?: readonly string[]): Uint8Array
+  // The notes of the last vector export (PDF WinAnsi substitutions).
+  exportNotes(): string[]
   pickInfo(pick: string): DrawingPickInfo | null
   // Every dimension's value, text and status, in document order.
   dimensions(): DrawingDimensionRow[]
@@ -410,6 +415,27 @@ function wrap(
     exportSvg: sheet => {
       try {
         return engine.export_svg(sheet)
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportPdf: () => {
+      try {
+        return engine.export_pdf()
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportDxf: (sheet, layers) => {
+      try {
+        return engine.export_dxf(sheet, layers === undefined ? undefined : JSON.stringify(layers))
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportNotes: () => {
+      try {
+        return JSON.parse(engine.export_notes()) as string[]
       } catch (error) {
         throw new Error(thrownText(error))
       }

@@ -113,7 +113,7 @@ const USAGE = `usage: drive <run|commands|measure|compare|export|replay> [args] 
   measure <doc.(yaml|json)> [--file <id>=<path>] [--doc-id <id>] [--kind part|drawing] [--source <doc_id>=<path>]
   compare <doc.(yaml|json)> <reference.json> [--file <id>=<path>] [--doc-id <id>]
   export <doc.(yaml|json)> --format step|stl [--out <file>] [--body <id>] [--file <id>=<path>]
-  export <drawing.yaml> --kind drawing [--format svg] [--out <file>] [--sheet <id>] [--source <doc_id>=<path>]
+  export <drawing.yaml> --kind drawing [--format svg|pdf|dxf] [--out <file>] [--sheet <id>] [--source <doc_id>=<path>]
   replay <repro.json>
 --out for run writes JSON for a .json path and YAML otherwise, inside tmp/ or bugreports/.
 All --out and --repro paths must resolve inside tmp/ or bugreports/ and are
@@ -391,41 +391,45 @@ async function exportCommand(args: Args): Promise<number> {
   const kind = readKind(args)
   if (kind === 'drawing') {
     const format = args.flags.format ?? 'svg'
-    if (format !== 'svg') throw new UsageError('a drawing exports --format svg')
-    const out = resolveProjectPath(args.flags.out ?? 'tmp/out.svg', 'doc')
+    if (format !== 'svg' && format !== 'pdf' && format !== 'dxf') {
+      throw new UsageError('a drawing exports --format svg, pdf or dxf')
+    }
+    if (format === 'pdf' && args.flags.sheet !== undefined) {
+      throw new UsageError('a PDF exports every sheet; --sheet applies to svg or dxf')
+    }
+    const out = resolveProjectPath(args.flags.out ?? `tmp/out.${format}`, 'doc')
     const result = await exportDrawing(readDrawingDoc(file), {
       sources: readSources(args),
+      format,
       ...(args.flags.sheet !== undefined && { sheet: args.flags.sheet }),
     })
-    if (!result.svg) {
-      printJson({
-        ok: false,
-        kind: 'drawing',
-        docHash: result.docHash,
-        sheet: result.sheet,
-        features: result.features,
-        views: result.views,
-        length_unit: result.doc.length_unit ?? 'mm',
-        file_unit: 'mm',
-        ...(result.error !== undefined && { error: result.error }),
-      })
-      return 1
-    }
-    mkdirSync(path.dirname(out), { recursive: true })
-    writeFileSync(out, result.svg, 'utf8')
-    printJson({
+    const base = {
       ok: result.ok,
       kind: 'drawing',
       docHash: result.docHash,
-      sheet: result.sheet,
+      format,
+      ...(result.sheet !== '' && { sheet: result.sheet }),
       features: result.features,
       views: result.views,
       length_unit: result.doc.length_unit ?? 'mm',
-      file_unit: 'mm',
-      file: out,
-      format: 'svg',
-      bytes: Buffer.byteLength(result.svg, 'utf8'),
+      file_unit: format === 'pdf' ? 'pt' : 'mm',
+      ...(result.notes !== undefined && result.notes.length > 0 && { notes: result.notes }),
       ...(result.error !== undefined && { error: result.error }),
+    }
+    const bytes = format === 'svg'
+      ? Buffer.byteLength(result.svg, 'utf8')
+      : result.bytes?.length ?? 0
+    if (format === 'svg' ? result.svg === '' : bytes === 0) {
+      printJson({ ...base, ok: false })
+      return 1
+    }
+    mkdirSync(path.dirname(out), { recursive: true })
+    if (format === 'svg') writeFileSync(out, result.svg, 'utf8')
+    else writeFileSync(out, Buffer.from(result.bytes ?? new Uint8Array()))
+    printJson({
+      ...base,
+      file: out,
+      bytes,
     })
     return result.ok ? 0 : 1
   }

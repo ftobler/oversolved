@@ -36,6 +36,9 @@ export interface DrawingWasmEngine {
   derive(): string
   render(mode: string): string
   export_svg(sheet: string): string
+  export_pdf(): Uint8Array
+  export_dxf(sheet: string, layersJson?: string): Uint8Array
+  export_notes(): string
   pick_info(pick: string): string
   dimensions(): string
   anchor_at(pick: string, sheetX: number, sheetY: number): string

@@ -100,11 +100,14 @@ export function drawingExportReply(
     ok: result.ok,
     kind: 'drawing',
     docHash: result.docHash,
-    sheet: result.sheet,
+    format: result.format,
+    ...(result.sheet !== '' && { sheet: result.sheet }),
     features: result.features,
     views: result.views,
     ...drawingUnit(result.doc),
-    file_unit: 'mm',
+    // SVG and DXF are paper millimetres; a PDF page is points.
+    file_unit: result.format === 'pdf' ? 'pt' : 'mm',
+    ...(result.notes !== undefined && result.notes.length > 0 && { notes: result.notes }),
     ...(result.error !== undefined && { error: result.error }),
   }
 }

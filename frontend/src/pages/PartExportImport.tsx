@@ -158,6 +158,11 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         }
         return
       }
+      if (format === 'svg' || format === 'pdf' || format === 'dxf') {
+        notify('Export failed: a drawing format is not a part export', 'error')
+        setExportDialogOpen(false)
+        return
+      }
       // Export runs entirely in the WASM kernel (the same builder that solves the
       // doc). The Worker rebuilds the document, resolves the export shape (the
       // chosen bodies, or the compound of the whole part), and serialises it to

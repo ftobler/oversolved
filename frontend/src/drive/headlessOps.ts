@@ -1126,11 +1126,15 @@ export async function measureDrawing(
 export interface HeadlessDrawingExportOptions {
   sources: ReadonlyMap<string, PartDoc>
   sheet?: string
+  // `svg` (default), `pdf` (all sheets) or `dxf` (one sheet).
+  format?: 'svg' | 'pdf' | 'dxf'
+  // DXF only: keep just these layers.
+  layers?: readonly string[]
   cache?: ProjectionCache
   occPinTag?: string
 }
 
-/** Export one sheet through Rust's SVG writer. */
+/** Export a drawing through Rust's SVG, PDF or DXF writer. */
 export async function exportDrawing(
   doc: DrawingDoc,
   opts: HeadlessDrawingExportOptions,
@@ -1142,7 +1146,14 @@ export async function exportDrawing(
     cache: opts.cache ?? drawingProjectionCache,
   })
   try {
-    return await session.exportSvg(opts.sheet)
+    switch (opts.format ?? 'svg') {
+      case 'pdf':
+        return await session.exportPdf()
+      case 'dxf':
+        return await session.exportDxf(opts.sheet, opts.layers)
+      case 'svg':
+        return await session.exportSvg(opts.sheet)
+    }
   } finally {
     session.dispose()
   }

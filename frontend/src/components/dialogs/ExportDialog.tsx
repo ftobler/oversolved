@@ -21,7 +21,7 @@ import {
 } from '@/utils/exportSelection'
 import '@/components/dialogs/ExportDialog.css'
 
-export type ExportFormat = 'step' | 'stl' | 'yaml' | 'dxf_flat'
+export type ExportFormat = 'step' | 'stl' | 'yaml' | 'dxf_flat' | 'svg' | 'pdf' | 'dxf'
 
 /** Everything the user chose, handed to the caller in one object. */
 export interface ExportRequest {
@@ -38,6 +38,8 @@ export interface ExportRequest {
   // The body a flat DXF names. Only a sheet part offers the format; the dialog
   // shows a picker when the part has several bodies.
   sheetPartId?: string
+  // The sheet an SVG or DXF drawing export names. PDF exports every sheet.
+  sheet?: string
 }
 
 export interface ExportDialogProps {
@@ -86,6 +88,16 @@ export interface ExportDialogProps {
    * ended (frozen or final) is listed; an untracked body has no flat.
    */
   sheetParts?: readonly ExportSheetPart[]
+  // A drawing's sheets, in document order. The SVG and DXF tabs offer the
+  // picker; PDF exports every sheet and shows a note instead.
+  sheets?: readonly ExportSheetOption[]
+  // The sheet a drawing caller starts on: usually the one selected in the editor.
+  defaultSheetId?: string
+}
+
+export interface ExportSheetOption {
+  id: string
+  name: string
 }
 
 export interface ExportSheetPart {
@@ -95,8 +107,12 @@ export interface ExportSheetPart {
 }
 
 const ALL_FORMATS: readonly ExportFormat[] = ['step', 'stl', 'yaml']
-const FORMAT_LABEL: Record<ExportFormat, string> = { step: 'STEP', stl: 'STL', yaml: 'YAML', dxf_flat: 'DXF flat' }
-const FORMAT_EXTENSION: Record<ExportFormat, string> = { step: 'step', stl: 'stl', yaml: 'yaml', dxf_flat: 'dxf' }
+const FORMAT_LABEL: Record<ExportFormat, string> = {
+  step: 'STEP', stl: 'STL', yaml: 'YAML', dxf_flat: 'DXF flat', svg: 'SVG', pdf: 'PDF', dxf: 'DXF',
+}
+const FORMAT_EXTENSION: Record<ExportFormat, string> = {
+  step: 'step', stl: 'stl', yaml: 'yaml', dxf_flat: 'dxf', svg: 'svg', pdf: 'pdf', dxf: 'dxf',
+}
 const PRESET_LABEL: Record<TessellationPreset, string> = { fine: 'Fine', normal: 'Normal', coarse: 'Coarse' }
 const BUNDLE_LABEL: Record<ExportBundle, string> = { consolidated: 'One file', zip: 'ZIP archive' }
 
@@ -111,6 +127,8 @@ export default function ExportDialog({
   formats = ALL_FORMATS,
   documentUnit,
   sheetParts = [],
+  sheets = [],
+  defaultSheetId,
 }: ExportDialogProps) {
   const [picked, setFormat] = useState<ExportFormat>(formats[0])
   // Derived rather than reset in an effect: one mounted dialog serves callers
@@ -122,6 +140,7 @@ export default function ExportDialog({
   const [unit, setUnit] = useState<LengthUnit>(lengthUnitOf(documentUnit))
   const [fileName, setFileName] = useState(() => defaultExportFileName(defaultName, FORMAT_EXTENSION[format]))
   const [sheetPartId, setSheetPartId] = useState<string>(() => sheetParts[0]?.id ?? '')
+  const [sheetId, setSheetId] = useState<string>(() => defaultSheetId ?? sheets[0]?.id ?? '')
   const [isExporting, setIsExporting] = useState(false)
   // Starts false, not `isOpen`: a caller that mounts the dialog already open
   // must still take the opening snapshot once, like one that opens it later.
@@ -149,9 +168,12 @@ export default function ExportDialog({
       setSheetPartId(
         sheetParts.find(part => ids.includes(part.id))?.id ?? sheetParts[0]?.id ?? '',
       )
+      setSheetId(
+        sheets.find(sheet => sheet.id === defaultSheetId)?.id ?? sheets[0]?.id ?? '',
+      )
     }
     wasOpen.current = isOpen
-  }, [isOpen, defaultName, format, defaultScope, selectedPartIds, documentUnit, sheetParts])
+  }, [isOpen, defaultName, format, defaultScope, selectedPartIds, documentUnit, sheetParts, sheets, defaultSheetId])
 
   // Read the captured ids, never the live prop: once the modal is up, the
   // document selection behind it is no longer the user's answer to this
@@ -162,8 +184,9 @@ export default function ExportDialog({
     ? parts.filter(part => selectedIdSet.has(part.id)).map(part => part.id)
     : []
   const isFlat = format === 'dxf_flat'
-  const showScope = !isFlat && format !== 'yaml' && !!parts && parts.length > 1
-  const showBundle = !isFlat && format !== 'yaml' && !!parts && parts.length > 1
+  const isDrawing = format === 'svg' || format === 'pdf' || format === 'dxf'
+  const showScope = !isFlat && !isDrawing && format !== 'yaml' && !!parts && parts.length > 1
+  const showBundle = !isFlat && !isDrawing && format !== 'yaml' && !!parts && parts.length > 1
   const selectedCount = validSelectedIds.length
   // Even when the caller offers only one part (so the scope controls are
   // hidden), a body context-menu export still starts on its explicit target.
@@ -174,6 +197,7 @@ export default function ExportDialog({
   const bundle: ExportBundle = showBundle ? selection.bundle : 'consolidated'
 
   const sheetPart = sheetParts.find(part => part.id === sheetPartId) ?? sheetParts[0]
+  const sheet = sheets.find(option => option.id === sheetId) ?? sheets[0]
   // The flat file names its body: `<part>-<body>-flat.dxf`. Recomputing it on a
   // format or body change keeps the download from claiming the wrong part, while
   // the user's own edit survives until the next change.
@@ -215,7 +239,7 @@ export default function ExportDialog({
     tabRefs.current[next]?.focus()
   }
 
-  const requestSelection: ExportSelection = format === 'yaml' || isFlat
+  const requestSelection: ExportSelection = format === 'yaml' || isFlat || isDrawing
     ? { ...DEFAULT_EXPORT_SELECTION }
     : {
         scope,
@@ -223,8 +247,9 @@ export default function ExportDialog({
         selectedIds: scope === 'selected' ? validSelectedIds : [],
       }
   // YAML carries the whole document, unit included, so a unit pick has no place
-  // in that request; callers without a document offer nothing to apply.
-  const requestUnit = documentUnit === undefined || format === 'yaml' ? undefined : unit
+  // in that request; callers without a document offer nothing to apply. A
+  // drawing is paper millimetres whatever the document's length unit is.
+  const requestUnit = documentUnit === undefined || format === 'yaml' || isDrawing ? undefined : unit
 
   // The worker rebuild + tessellation + STEP/STL serialisation can take seconds on
   // a heavy body. Freeze the whole dialog for the duration: there is no way to
@@ -244,6 +269,7 @@ export default function ExportDialog({
         // absent property is not the same as one picked as millimetres.
         ...(requestUnit !== undefined ? { documentUnit: requestUnit } : {}),
         ...(isFlat && sheetPart !== undefined ? { sheetPartId: sheetPart.id } : {}),
+        ...(isDrawing && format !== 'pdf' && sheet !== undefined ? { sheet: sheet.id } : {}),
       }
       await onDownload(request)
     } catch (e) {
@@ -266,7 +292,9 @@ export default function ExportDialog({
   // last guard rather than a normal path.
   const nothingToExport = isFlat
     ? sheetParts.length === 0
-    : showScope && !exportHasOutput(parts!, requestSelection)
+    : isDrawing
+      ? sheets.length === 0
+      : showScope && !exportHasOutput(parts!, requestSelection)
 
   return (
     <Dialog
@@ -341,6 +369,40 @@ export default function ExportDialog({
               when this file is written.
             </p>
           </div>
+        ) : isDrawing ? (
+          format === 'pdf' ? (
+            <p className="export-dialog-note">
+              PDF exports every sheet as its own page, in sheet order, with Helvetica text.
+            </p>
+          ) : (
+            <div className="export-dialog-section">
+              <span className="export-dialog-label">Sheet</span>
+              {sheets.length > 1 ? (
+                <div className="export-dialog-choices">
+                  {sheets.map(option => (
+                    <label className="export-dialog-choice" key={option.id}>
+                      <input
+                        type="radio"
+                        name="export-sheet"
+                        value={option.id}
+                        checked={sheet?.id === option.id}
+                        disabled={isExporting}
+                        onChange={() => setSheetId(option.id)}
+                      />
+                      <span>{option.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="export-dialog-note">{sheet?.name ?? 'no sheet'}</p>
+              )}
+              <p className="export-dialog-hint">
+                {format === 'svg'
+                  ? 'The sheet as a standalone SVG, 1:1 paper millimetres.'
+                  : 'AC1015 DXF, 1:1 paper millimetres, one file per sheet; every style layer is a DXF layer.'}
+              </p>
+            </div>
+          )
         ) : format === 'yaml' ? (
           <p className="export-dialog-note">
             {documentUnit === undefined
