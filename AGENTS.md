@@ -143,14 +143,20 @@ are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
 ## Webview
 The `webview` MCP server (`oversolved/webview.py`, registered in `.mcp.json`)
 drives a headless Chromium against the running dev server: `open_page`,
-`click`, `screenshot`, `console_errors`. Use it to look at a UI change in the
+`screenshot` (whole page or one element), `click`, `console_errors`, and for
+CSS debugging `inspect` (computed styles, box, and what covers it), `hover`,
+`type_text`, `scroll` and `set_viewport`. Use it to look at a UI change in the
 real app, not as a substitute for tests.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.
 - Ask the user before using the webview, unless they granted it for the task
   at hand. Permission covers that task only, not later ones.
-- Point it at `http://localhost:5173/` (the dev server) only.
+- Local machine only. `open_page` declines any host outside `_ALLOWED_HOSTS`
+  in `webview.py` (localhost). That fence exists because the webview once
+  switched a real lamp on a LAN device. Agents never widen it, edit it, or
+  route around it (another browser, a probe script, a redirect); a refusal
+  goes back to the user as a question.
 - One-time machine setup, in order: the Python packages (`mcp`, `playwright`)
   come with the dev extra, `.venv/bin/python -m pip install -e ".[dev]"`
   (a venv older than that extra needs it rerun); then the browser,
