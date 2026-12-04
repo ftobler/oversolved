@@ -12,8 +12,9 @@ version = "0.1.0"
 # The version developers and CI run, not a support promise.
 requires-python = ">=3.13"
 # The app is browser-only (IndexedDB + WASM); no Python runs at runtime. What
-# is left of the package is build-time icon generation, whose only dependency
-# (pycairo) belongs to the dev extra alongside the lint/type/test gates.
+# is left of the package is dev tooling: build-time icon generation (pycairo)
+# and the webview MCP server (mcp, playwright). Their dependencies belong to the
+# dev extra alongside the lint/type/test gates.
 dependencies = []
 
 [project.optional-dependencies]
@@ -27,6 +28,12 @@ dev = [
     "flake8<9",
     "ruff>=0.6,<1",
     "pycairo>=1.25,<2",
+    # The webview MCP server (oversolved/webview.py), written against the mcp
+    # 2.x mcp.server.mcpserver API. The Python package does not bring the browser:
+    # `playwright install chromium` and its system libraries are a separate
+    # per-machine step (AGENTS.md, "Webview").
+    "mcp>=2.3,<3",
+    "playwright>=1.50,<2",
 ]
 # The translation reference runner executes CadQuery scripts to produce the
 # committed reference.json files. It is not part of [dev]: CI installs [dev] in

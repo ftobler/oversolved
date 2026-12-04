@@ -8,6 +8,10 @@
           "--import=./frontend/scripts/driveCli.register.mjs",
           "frontend/scripts/mcpServer.ts"
         ]
+      },
+      "webview": {
+        "command": ".venv/bin/python",
+        "args": ["oversolved/webview.py"]
       }
     }
   }

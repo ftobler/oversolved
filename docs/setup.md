@@ -48,7 +48,9 @@ cd frontend && npm install
 ```
 
 The package declares no runtime dependencies. Everything Python needs lives in
-the `[dev]` extra, so `pip install -e .` on its own installs nothing.
+the `[dev]` extra, so `pip install -e .` on its own installs nothing. That
+includes `mcp` and `playwright` for the optional webview MCP server; its
+browser and system libraries are a separate step (AGENTS.md, "Webview").
 
 ## Machine budget
 

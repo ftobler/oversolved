@@ -8,7 +8,7 @@ There is no server and no database process.
 ## Structure
 - `frontend/` - React app, the whole product (must `cd frontend` before running frontend commands)
 - `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `sheet-core/`, `export-2d/`, `doc-core/`, `drawing-core/`, `part-core/`, `doc-wasm/` - Rust workspace (solvers and the document engine), built to WASM
-- `oversolved/` - build-time icon generation only (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher)
+- `oversolved/` - dev tooling only: build-time icon generation (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher) and the webview MCP server (`webview.py`, see "Webview")
 - `tests/` - pytest suite for the Python tooling and the docs/config invariants
 - `lint.py` - the project's own comment-style and file-hygiene linter
 - `external/oversolved-occt` - gitignored checkout of the OCCT build repo (see "OCCT build repo")
@@ -139,6 +139,25 @@ just occt-diff                    # used-not-bound and listed-not-released
 A capability bump (a class the kernel needs) is a branch there plus a repin
 here; agents stop before its merge and tag, which are the user's. The steps
 are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
+
+## Webview
+The `webview` MCP server (`oversolved/webview.py`, registered in `.mcp.json`)
+drives a headless Chromium against the running dev server: `open_page`,
+`click`, `screenshot`, `console_errors`. Use it to look at a UI change in the
+real app, not as a substitute for tests.
+
+- Agents never start the dev server. The user runs `just dev`; if it is not
+  up, ask for it instead of launching it.
+- Ask the user before using the webview, unless they granted it for the task
+  at hand. Permission covers that task only, not later ones.
+- Point it at `http://localhost:5173/` (the dev server) only.
+- One-time machine setup, in order: the Python packages (`mcp`, `playwright`)
+  come with the dev extra, `.venv/bin/python -m pip install -e ".[dev]"`
+  (a venv older than that extra needs it rerun); then the browser,
+  `.venv/bin/playwright install chromium`; then its system libraries,
+  `sudo .venv/bin/playwright install-deps chromium` (the user's step; it
+  needs root). Without the libraries every call fails, and the error names
+  the missing one.
 
 ## Branch flow
 - `dev` takes every change, merged often. Gitea runs the long suite on every push and PR, so no snapshot branch is needed to reach it; a green `dev` is later merged to `main`. Agents never merge or push to `fuzz` or `main`.
