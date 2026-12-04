@@ -246,12 +246,6 @@ impl DrawingDoc {
         next(&mut used)
     }
 
-    /// Whether a view draws hidden lines by default: sections default to off,
-    /// everything else on.
-    pub fn view_hidden_default(&self, id: &str) -> bool {
-        !matches!(self.feature(id), Some(DrawingFeature::SectionView { .. }))
-    }
-
     /// A view's sheet position, derived down its projected chain to the base
     /// view's authored centre. None when the chain is broken or cyclic; the
     /// validator reports that state, so reducers can refuse it.

@@ -269,6 +269,8 @@ pub(crate) fn set_section_field(
         *section_view = next;
     }
     let mut touched = vec![id];
+    let descendants = doc.projected_descendants(&touched[0]);
+    touched.extend(descendants);
     let notes = doc.notes_attached_to(&touched);
     touched.extend(notes);
     let dimensions = doc.dimensions_of(&touched);

@@ -135,7 +135,7 @@ export interface DrawingAnchorResult {
 }
 
 /** What a picked element projects to, so a tool can tell a circle from a line. */
-export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'outline' | 'axis'
+export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'outline' | 'axis' | 'section_edge'
 
 /** The anchor search an MCP select or the dimension tool runs. */
 export interface DrawingAnchorPredicate {
