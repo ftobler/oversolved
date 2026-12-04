@@ -22,7 +22,7 @@ import { markFeatureProgress } from '../../featureProgress'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
-import { splitPatternDef } from '@/utils/core/patternSplit'
+import { splitPatternDef } from '@/testing/patternSplit'
 
 // The mark is recorded, not redirected: the real functions still run, so the
 // builder's own bookkeeping is unchanged for every other case in this file.

@@ -17,7 +17,7 @@ import { volumeForMeasure } from '../../occ/volume'
 import type { OccShape } from '../../occ/occTypes'
 import { oc, solveBytes, extrudeTestHarness } from '../extrudeRealSupport'
 import { WRAP_AXIS_PERPENDICULAR } from '../wrapMath'
-import { splitPatternDef } from '@/utils/core/patternSplit'
+import { splitPatternDef } from '@/testing/patternSplit'
 
 type Dict = Record<string, unknown>
 

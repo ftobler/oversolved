@@ -46,28 +46,6 @@ export const IDEMPOTENT_MUTATION = {
   // entities to one sketch, which the whole-feature slice already covers.
   import_dxf: true,
 
-  // The set_*_field family, one entry per feature kind. A repeated commit of an
-  // in-progress drag or a blur-on-unchanged-input lands here.
-  set_extrude_field: true,
-  set_revolve_field: true,
-  set_sweep_field: true,
-  set_wrap_field: true,
-  set_fillet_field: true,
-  set_chamfer_field: true,
-  set_shell_field: true,
-  set_move_face_field: true,
-  set_boolean_field: true,
-  set_linear_pattern_field: true,
-  set_circular_pattern_field: true,
-  set_curve_pattern_field: true,
-  set_instance_pattern_field: true,
-  set_hole_field: true,
-  set_transform_field: true,
-  set_mirror_field: true,
-  set_split_field: true,
-  set_variable_field: true,
-  set_helix_field: true,
-
   // Constraint writes: the value, the drag position or the sign may be identical.
   set_constraint_value: true,
   set_constraint_pos: true,
@@ -78,32 +56,10 @@ export const IDEMPOTENT_MUTATION = {
   // when the key is absent.
   set_rollback: true,
 
-  // Removals by index or key, which can name something already gone: a splice
-  // past the end and a filter that matches nothing both leave the feature
-  // identical, and noOpSliceFor already slices the whole touched feature, so the
-  // compare is O(feature) and covers each of these for free.
   // remove_dangling_content is the solve-derived cleanup, so its targets come from
   // the last solve and a stale-targets dispatch leaves a byte-identical doc;
   // noOpSliceFor reads the features its payload names, so it is O(touched) there.
   remove_dangling_content: true,
-  remove_extrude_profile: true,
-  remove_revolve_profile: true,
-  remove_sweep_profile: true,
-  remove_sweep_path: true,
-  remove_curve_pattern_path: true,
-  remove_instance_pattern_target: true,
-  remove_fillet_edge: true,
-  remove_chamfer_edge: true,
-  remove_sheet_edge_flange_edge: true,
-  remove_shell_face: true,
-  remove_move_face_ref: true,
-  remove_delete_face_ref: true,
-  remove_boolean_tool: true,
-  remove_delete_body_ref: true,
-  remove_transform_body: true,
-  remove_split_body: true,
-  remove_pattern_source: true,
-  remove_mirror_source: true,
 
   // ─── Deliberately excluded ───
 
@@ -162,72 +118,10 @@ export const IDEMPOTENT_MUTATION = {
   // slice could prove.
   freeze_projection: false,
 
-  // Feature creation: each pushes a new row under an id the caller minted, so it
-  // is never a value no-op.
-  add_import_step: false,
-  add_extrude: false,
-  add_revolve: false,
-  add_sweep: false,
-  add_wrap: false,
-  add_fillet: false,
-  add_chamfer: false,
-  add_shell: false,
-  add_move_face: false,
-  add_delete_face: false,
-  add_boolean: false,
-  add_pattern: false,
-  add_linear_pattern: false,
-  add_circular_pattern: false,
-  add_curve_pattern: false,
-  add_instance_pattern: false,
-  add_delete_body: false,
-  add_hole: false,
-  add_transform: false,
-  add_mirror: false,
-  add_split: false,
-  add_variable: false,
-  add_helix: false,
-  add_sheet_edge_flange: false,
-
-  // The add_* toggle family (add_*_profile, add_sweep_path, add_*_edge,
-  // add_boolean_tool, add_delete_body_ref, add_transform_body,
-  // add_pattern_source): re-applying an
-  // already-listed entry TOGGLES it back out, which is a real change, so a guard
-  // would swallow the user's own click. It is the mirror image of the remove_*
-  // block above.
-  add_extrude_profile: false,
-  add_revolve_profile: false,
-  add_sweep_profile: false,
-  add_sweep_path: false,
-  add_curve_pattern_path: false,
-  add_instance_pattern_target: false,
-  add_fillet_edge: false,
-  add_chamfer_edge: false,
-  add_sheet_edge_flange_edge: false,
-  add_shell_face: false,
-  add_move_face_ref: false,
-  add_delete_face_ref: false,
-  add_boolean_tool: false,
-  add_delete_body_ref: false,
-  add_transform_body: false,
-  add_split_body: false,
-  add_pattern_source: false,
-  add_mirror_source: false,
-
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.
   edit_session: false,
   preview_commit: false,
-  // A creator that lands a feature and a setter whose value may already be the
-  // stored one. The creator is total by construction (a repeated add would
-  // rebuild the same row); the view toggle can legally write what it already
-  // holds.
-  add_sheet_metal_start: false,
-  set_sheet_metal_start_field: true,
-  set_sheet_edge_flange_field: true,
-  set_sheet_view: true,
-  add_sheet_metal_end: false,
-  set_sheet_metal_end_field: true,
 } satisfies Partial<Record<Mutation['type'], boolean>>
 
 // The payload shapes usePartDoc's noOpSliceFor can read a mutation's target

@@ -1,4 +1,4 @@
-import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput, SheetMetalStartFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef } from '@/types/cad'
+import type { PartDoc, Mutation, SelectorRef, PlaneDef, PlaneDefInput, PickInput } from '@/types/cad'
 import { isFaceProjectionSource } from '@/kernel/features/projectionMembers'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
 import {
@@ -32,91 +32,6 @@ import {
   applySetConstraintSign,
   applySetConstraintDriven,
   applyToggleConstruction,
-  applyAddExtrude,
-  applySetExtrudeField,
-  applyAddExtrudeProfile,
-  applyRemoveExtrudeProfile,
-  applyAddRevolve,
-  applySetRevolveField,
-  applyAddRevolveProfile,
-  applyRemoveRevolveProfile,
-  applyAddWrap,
-  applySetWrapField,
-  applyAddSweep,
-  applySetSweepField,
-  applyAddSweepProfile,
-  applyRemoveSweepProfile,
-  applyAddSweepPath,
-  applyRemoveSweepPath,
-  applyAddImportStep,
-  applyAddFillet,
-  applyAddChamfer,
-  applySetFilletField,
-  applySetChamferField,
-  applyAddFilletEdge,
-  applyRemoveFilletEdge,
-  applyAddChamferEdge,
-  applyRemoveChamferEdge,
-  applyAddShell,
-  applySetShellField,
-  applyAddShellFace,
-  applyRemoveShellFace,
-  applyAddMoveFace,
-  applySetMoveFaceField,
-  applyAddMoveFaceRef,
-  applyRemoveMoveFaceRef,
-  applyAddDeleteFace,
-  applyAddDeleteFaceRef,
-  applyRemoveDeleteFaceRef,
-  applyAddBoolean,
-  applySetBooleanField,
-  applyAddBooleanTool,
-  applyRemoveBooleanTool,
-  applyAddLinearPattern,
-  applySetLinearPatternField,
-  applyAddCircularPattern,
-  applySetCircularPatternField,
-  applyAddCurvePattern,
-  applySetCurvePatternField,
-  applyAddCurvePatternPath,
-  applyRemoveCurvePatternPath,
-  applyAddInstancePattern,
-  applySetInstancePatternField,
-  applyAddInstancePatternTarget,
-  applyRemoveInstancePatternTarget,
-  applyAddPattern,
-  applyAddPatternSource,
-  applyRemovePatternSource,
-  applyAddDeletePart,
-  applyAddDeletePartRef,
-  applyRemoveDeletePartRef,
-  applyAddHole,
-  applySetHoleField,
-  applyAddTransform,
-  applySetTransformField,
-  applyAddTransformPart,
-  applyRemoveTransformPart,
-  applyAddMirror,
-  applySetMirrorField,
-  applyAddMirrorSource,
-  applyRemoveMirrorSource,
-  applyAddSplit,
-  applySetSplitField,
-  applyAddSplitPart,
-  applyRemoveSplitPart,
-  applyAddVariable,
-  applySetVariableField,
-  applyAddHelix,
-  applySetHelixField,
-  applyAddSheetMetalStart,
-  applySetSheetMetalStartField,
-  applyAddSheetEdgeFlange,
-  applySetSheetEdgeFlangeField,
-  applyAddSheetEdgeFlangeEdge,
-  applyRemoveSheetEdgeFlangeEdge,
-  applySetSheetView,
-  applyAddSheetMetalEnd,
-  applySetSheetMetalEndField,
 } from '@/utils/yamlMutations'
 import { applyRemoveDanglingContent } from '@/utils/yamlMutations/solveResult'
 import { applyFreezeProjection } from '@/utils/yamlMutations/freezeProjection'
@@ -210,6 +125,138 @@ function resolvedPlaneDefinition(definition: PlaneDefInput): PlaneDef {
 const UNRESOLVED_PROJECTION_KIND =
   'add_projected_entity reached the applier without a kind; a string source must name one, '
   + 'and the drive fills it only from a {selector} source it resolved'
+
+/** The feature-definition family: every mutation whose reducer builds a
+ *  feature's own payload or edits a field or pick list inside it. The Rust
+ *  reducer owns them (`part-core/src/mutations/defs.rs`). */
+const DEFS_MUTATION_TYPES = [
+  'add_extrude', 'set_extrude_field', 'add_extrude_profile', 'remove_extrude_profile',
+  'add_revolve', 'set_revolve_field', 'add_revolve_profile', 'remove_revolve_profile',
+  'add_wrap', 'set_wrap_field',
+  'add_sweep', 'set_sweep_field', 'add_sweep_profile', 'remove_sweep_profile', 'add_sweep_path', 'remove_sweep_path',
+  'add_import_step',
+  'add_fillet', 'add_chamfer', 'set_fillet_field', 'set_chamfer_field',
+  'add_fillet_edge', 'remove_fillet_edge', 'add_chamfer_edge', 'remove_chamfer_edge',
+  'add_shell', 'set_shell_field', 'add_shell_face', 'remove_shell_face',
+  'add_move_face', 'set_move_face_field', 'add_move_face_ref', 'remove_move_face_ref',
+  'add_delete_face', 'add_delete_face_ref', 'remove_delete_face_ref',
+  'add_boolean', 'set_boolean_field', 'add_boolean_tool', 'remove_boolean_tool',
+  'add_linear_pattern', 'set_linear_pattern_field', 'add_circular_pattern', 'set_circular_pattern_field',
+  'add_curve_pattern', 'set_curve_pattern_field', 'add_curve_pattern_path', 'remove_curve_pattern_path',
+  'add_instance_pattern', 'set_instance_pattern_field', 'add_instance_pattern_target', 'remove_instance_pattern_target',
+  'add_pattern', 'add_pattern_source', 'remove_pattern_source',
+  'add_delete_body', 'add_delete_body_ref', 'remove_delete_body_ref',
+  'add_hole', 'set_hole_field',
+  'add_transform', 'set_transform_field', 'add_transform_body', 'remove_transform_body',
+  'add_mirror', 'set_mirror_field', 'add_mirror_source', 'remove_mirror_source',
+  'add_split', 'set_split_field', 'add_split_body', 'remove_split_body',
+  'add_variable', 'set_variable_field',
+  'add_helix', 'set_helix_field',
+  'add_sheet_metal_start', 'set_sheet_metal_start_field',
+  'add_sheet_edge_flange', 'set_sheet_edge_flange_field', 'add_sheet_edge_flange_edge', 'remove_sheet_edge_flange_edge',
+  'set_sheet_view', 'add_sheet_metal_end', 'set_sheet_metal_end_field',
+] as const satisfies readonly Mutation['type'][]
+
+type DefsMutation = Extract<Mutation, { type: (typeof DEFS_MUTATION_TYPES)[number] }>
+
+// A pick that the payload carries as optional: undefined stays undefined, and
+// anything else must already be the stored string.
+const optionalPick = (value: PickInput | null | undefined): string | null | undefined =>
+  value === undefined ? undefined : resolvedPick(value as PickInput)
+
+/**
+ * The payload the Rust reducer reads for one feature-definition mutation. The
+ * drive resolves every `{selector}` before the session; this is the loud guard
+ * for an internal caller that skipped it, and it keeps the old dispatch's
+ * spelling rules: a pick list given as null is no list at all.
+ */
+export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
+  switch (m.type) {
+    case 'add_extrude':
+      return { ...m, up_to: m.up_to === null || m.up_to === undefined ? m.up_to : resolvedPick(m.up_to) }
+    case 'add_revolve':
+      return { ...m, axis: resolvedQuery(m.axis) as string }
+    case 'add_wrap':
+      return { ...m, target: optionalPick(m.target) as string | undefined }
+    case 'add_fillet':
+    case 'add_chamfer':
+      return { ...m, edges: resolvedQueries(m.edges) }
+    case 'add_shell':
+    case 'add_move_face':
+    case 'add_delete_face':
+      return { ...m, faces: resolvedQueries(m.faces ?? undefined) }
+    case 'add_fillet_edge':
+    case 'add_chamfer_edge':
+    case 'add_sheet_edge_flange_edge':
+      return { ...m, edgeQuery: resolvedPick(m.edgeQuery) }
+    case 'add_shell_face':
+    case 'add_move_face_ref':
+    case 'add_delete_face_ref':
+      return { ...m, faceQuery: resolvedPick(m.faceQuery) }
+    case 'add_instance_pattern_target':
+      return { ...m, targetQuery: resolvedPick(m.targetQuery) }
+    case 'add_linear_pattern':
+      return {
+        ...m,
+        direction_query: optionalPick(m.direction_query) as string | undefined,
+        direction_2_query: optionalPick(m.direction_2_query) as string | undefined,
+      }
+    case 'add_circular_pattern':
+      return { ...m, axis: optionalPick(m.axis) as string | undefined }
+    case 'add_curve_pattern':
+      return { ...m, normal_ref: optionalPick(m.normal_ref) as string | undefined }
+    case 'add_instance_pattern':
+      return { ...m, targets: resolvedQueries(m.targets ?? undefined) }
+    case 'add_transform':
+      return {
+        ...m,
+        rotation_axis: optionalPick(m.rotation_axis) as string | undefined,
+        translation_from: optionalPick(m.translation_from) as string | undefined,
+        translation_to: optionalPick(m.translation_to) as string | undefined,
+        scale_center_from: optionalPick(m.scale_center_from) as string | undefined,
+      }
+    case 'add_mirror':
+    case 'add_split':
+      return { ...m, plane: optionalPick(m.plane) as string | undefined }
+    case 'add_helix':
+      return { ...m, reference: optionalPick(m.reference) as string | undefined }
+    case 'add_sheet_metal_start':
+      return { ...m, fixed_face: optionalPick(m.fixed_face) as string | undefined }
+    case 'add_sheet_edge_flange':
+      return { ...m, edges: m.edges === undefined ? undefined : resolvedQueries(m.edges ?? undefined) }
+    // These setters store a pick the drive may have named with a selector.
+    case 'set_extrude_field':
+    case 'set_revolve_field':
+    case 'set_wrap_field':
+    case 'set_fillet_field':
+    case 'set_chamfer_field':
+    case 'set_shell_field':
+    case 'set_move_face_field':
+    case 'set_linear_pattern_field':
+    case 'set_circular_pattern_field':
+    case 'set_curve_pattern_field':
+    case 'set_instance_pattern_field':
+    case 'set_transform_field':
+    case 'set_mirror_field':
+    case 'set_split_field':
+    case 'set_helix_field':
+    case 'set_sheet_metal_start_field':
+    case 'set_sheet_edge_flange_field':
+    case 'set_sheet_metal_end_field':
+      return { ...m, value: resolvedSetterValue(m.type, m.field, m.value) } as DefsMutation
+    default:
+      return m
+  }
+}
+
+type DefsType = (typeof DEFS_MUTATION_TYPES)[number]
+
+const DEFS_HANDLERS = Object.fromEntries(
+  DEFS_MUTATION_TYPES.map((type) => [
+    type,
+    (next: PartDoc, m: DefsMutation) => applyPortedMutation(next, resolvedDefsMutation(m)),
+  ]),
+) as { [K in DefsType]: (next: PartDoc, m: Extract<Mutation, { type: K }>) => void }
 
 function sameMemberMap(a: Record<string, string>, b: Record<string, string>): boolean {
   const aKeys = Object.keys(a)
@@ -354,288 +401,16 @@ export const mutationHandlers: MutationHandlers = {
   rename_feature: (next, m) => applyPortedMutation(next, m),
   toggle_sketch_plane_visibility: (next, m) => applyPortedMutation(next, m),
   toggle_plane_visibility: (next, m) => applyPortedMutation(next, m),
-  add_extrude: (next, m) =>
-    applyAddExtrude(next, m.featureId, m.label, m.sketchQuery, m.distance, {
-      taper: m.taper,
-      twist: m.twist,
-      direction: m.direction,
-      termination: m.termination,
-      up_to: m.up_to === null || m.up_to === undefined ? m.up_to : resolvedPick(m.up_to),
-      up_to_offset: m.up_to_offset,
-      up_to_start: m.up_to_start,
-      operation: m.operation,
-      merge_target: m.merge_target,
-    }),
-  set_extrude_field: (next, m) =>
-    applySetExtrudeField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_extrude_profile: (next, m) =>
-    applyAddExtrudeProfile(next, m.featureId, m.sketchQuery),
-  remove_extrude_profile: (next, m) =>
-    applyRemoveExtrudeProfile(next, m.featureId, m.index),
-  add_revolve: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, sketchQuery, angle, axis, ...inline } = m
-    // The editor's add row seeds no axis (the pick comes later), so undefined
-    // stays undefined; a selector is refused because the drive resolves one.
-    applyAddRevolve(next, featureId, label, sketchQuery, angle, resolvedQuery(axis) as string, inline)
-  },
-  set_revolve_field: (next, m) =>
-    applySetRevolveField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_revolve_profile: (next, m) =>
-    applyAddRevolveProfile(next, m.featureId, m.sketchQuery),
-  remove_revolve_profile: (next, m) =>
-    applyRemoveRevolveProfile(next, m.featureId, m.index),
-  add_wrap: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, sketchQuery, target, ...inline } = m
-    applyAddWrap(next, featureId, label, sketchQuery, {
-      ...inline,
-      target: target === undefined ? undefined : resolvedPick(target),
-    })
-  },
-  set_wrap_field: (next, m) =>
-    applySetWrapField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_sweep: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, sketchQuery, pathQuery, ...inline } = m
-    applyAddSweep(next, featureId, label, sketchQuery, pathQuery, inline)
-  },
-  set_sweep_field: (next, m) =>
-    applySetSweepField(next, m.featureId, m.field, m.value),
-  add_sweep_profile: (next, m) =>
-    applyAddSweepProfile(next, m.featureId, m.sketchQuery),
-  remove_sweep_profile: (next, m) =>
-    applyRemoveSweepProfile(next, m.featureId, m.index),
-  add_sweep_path: (next, m) =>
-    applyAddSweepPath(next, m.featureId, m.pathQuery),
-  remove_sweep_path: (next, m) =>
-    applyRemoveSweepPath(next, m.featureId, m.index),
-  add_import_step: (next, m) =>
-    applyAddImportStep(next, m.featureId, m.fileId, m.label, m.scale),
-  add_fillet: (next, m) =>
-    applyAddFillet(next, m.featureId, m.label, resolvedQueries(m.edges), m.radius),
-  add_chamfer: (next, m) =>
-    applyAddChamfer(next, m.featureId, m.label, resolvedQueries(m.edges), m.distance, m.kind, m.distance2, m.angle, m.reverse),
-  set_fillet_field: (next, m) =>
-    applySetFilletField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  set_chamfer_field: (next, m) =>
-    applySetChamferField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_fillet_edge: (next, m) =>
-    applyAddFilletEdge(next, m.featureId, resolvedPick(m.edgeQuery)),
-  remove_fillet_edge: (next, m) =>
-    applyRemoveFilletEdge(next, m.featureId, m.index),
-  add_chamfer_edge: (next, m) =>
-    applyAddChamferEdge(next, m.featureId, resolvedPick(m.edgeQuery)),
-  remove_chamfer_edge: (next, m) =>
-    applyRemoveChamferEdge(next, m.featureId, m.index),
-  add_shell: (next, m) =>
-    applyAddShell(next, m.featureId, m.label, resolvedQueries(m.faces), m.thickness, m.direction, m.join),
-  set_shell_field: (next, m) =>
-    applySetShellField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_shell_face: (next, m) =>
-    applyAddShellFace(next, m.featureId, resolvedPick(m.faceQuery)),
-  remove_shell_face: (next, m) =>
-    applyRemoveShellFace(next, m.featureId, m.index),
-  add_move_face: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, faces, ...inline } = m
-    applyAddMoveFace(next, featureId, label, { ...inline, faces: resolvedQueries(faces) })
-  },
-  set_move_face_field: (next, m) =>
-    applySetMoveFaceField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_move_face_ref: (next, m) =>
-    applyAddMoveFaceRef(next, m.featureId, resolvedPick(m.faceQuery)),
-  remove_move_face_ref: (next, m) =>
-    applyRemoveMoveFaceRef(next, m.featureId, m.index),
-  add_delete_face: (next, m) =>
-    applyAddDeleteFace(next, m.featureId, m.label, resolvedQueries(m.faces)),
-  add_delete_face_ref: (next, m) =>
-    applyAddDeleteFaceRef(next, m.featureId, resolvedPick(m.faceQuery)),
-  remove_delete_face_ref: (next, m) =>
-    applyRemoveDeleteFaceRef(next, m.featureId, m.index),
-  add_boolean: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, ...inline } = m
-    applyAddBoolean(next, featureId, label, inline)
-  },
-  set_boolean_field: (next, m) =>
-    applySetBooleanField(next, m.featureId, m.field, m.value),
-  add_boolean_tool: (next, m) =>
-    applyAddBooleanTool(next, m.featureId, m.tool),
-  remove_boolean_tool: (next, m) =>
-    applyRemoveBooleanTool(next, m.featureId, m.tool),
-  add_linear_pattern: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, direction_query, direction_2_query, ...inline } = m
-    applyAddLinearPattern(next, featureId, label, {
-      ...inline,
-      direction_query: direction_query === undefined ? undefined : resolvedPick(direction_query),
-      direction_2_query: direction_2_query === undefined ? undefined : resolvedPick(direction_2_query),
-    })
-  },
-  set_linear_pattern_field: (next, m) =>
-    applySetLinearPatternField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_circular_pattern: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, axis, ...inline } = m
-    applyAddCircularPattern(next, featureId, label, {
-      ...inline,
-      axis: axis === undefined ? undefined : resolvedPick(axis),
-    })
-  },
-  set_circular_pattern_field: (next, m) =>
-    applySetCircularPatternField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_curve_pattern: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, pathQuery, normal_ref, ...inline } = m
-    applyAddCurvePattern(next, featureId, label, pathQuery, {
-      ...inline,
-      normal_ref: normal_ref === undefined ? undefined : resolvedPick(normal_ref),
-    })
-  },
-  set_curve_pattern_field: (next, m) =>
-    applySetCurvePatternField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_curve_pattern_path: (next, m) =>
-    applyAddCurvePatternPath(next, m.featureId, m.pathQuery),
-  remove_curve_pattern_path: (next, m) =>
-    applyRemoveCurvePatternPath(next, m.featureId, m.index),
-  add_instance_pattern: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, targets, ...inline } = m
-    applyAddInstancePattern(next, featureId, label, { ...inline, targets: resolvedQueries(targets) })
-  },
-  set_instance_pattern_field: (next, m) =>
-    applySetInstancePatternField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_instance_pattern_target: (next, m) =>
-    applyAddInstancePatternTarget(next, m.featureId, resolvedPick(m.targetQuery)),
-  remove_instance_pattern_target: (next, m) =>
-    applyRemoveInstancePatternTarget(next, m.featureId, m.index),
-  // The retired alias, translated by the applier through the loader's own
-  // split. Nothing in the app emits it; the drive also translates it up front
-  // so the step reply can carry the deprecation note.
-  add_pattern: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, ...inline } = m
-    applyAddPattern(next, featureId, label, inline)
-  },
-  add_pattern_source: (next, m) =>
-    applyAddPatternSource(next, m.featureId, m.sourceFeature),
-  remove_pattern_source: (next, m) =>
-    applyRemovePatternSource(next, m.featureId, m.index),
   set_body_visibility: (next, m) => applyPortedMutation(next, m),
-  add_delete_body: (next, m) =>
-    applyAddDeletePart(next, m.featureId, m.bodies, m.label),
-  add_delete_body_ref: (next, m) =>
-    applyAddDeletePartRef(next, m.featureId, m.bodyQuery),
-  remove_delete_body_ref: (next, m) =>
-    applyRemoveDeletePartRef(next, m.featureId, m.index),
-  add_hole: (next, m) =>
-    applyAddHole(next, m.featureId, m.label, {
-      sketch: m.sketch,
-      diameter: m.diameter,
-      depth_mode: m.depth_mode,
-      depth: m.depth,
-      direction: m.direction,
-      target: m.target,
-      style: m.style,
-      cb_diameter: m.cb_diameter,
-      cb_depth: m.cb_depth,
-      cs_angle: m.cs_angle,
-      tip: m.tip,
-      tip_angle: m.tip_angle,
-      thread: m.thread,
-      thread_depth: m.thread_depth,
-    }),
-  set_hole_field: (next, m) =>
-    applySetHoleField(next, m.featureId, m.field, m.value),
-  add_transform: (next, m) => {
-    const {
-      type: _type, featureId, label, insertAt: _insertAt, rotation_axis,
-      translation_from, translation_to, scale_center_from, ...inline
-    } = m
-    applyAddTransform(next, featureId, label, {
-      ...inline,
-      rotation_axis: rotation_axis === undefined ? undefined : resolvedPick(rotation_axis),
-      translation_from: translation_from === undefined ? undefined : resolvedPick(translation_from),
-      translation_to: translation_to === undefined ? undefined : resolvedPick(translation_to),
-      scale_center_from: scale_center_from === undefined ? undefined : resolvedPick(scale_center_from),
-    })
-  },
-  set_transform_field: (next, m) =>
-    applySetTransformField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_transform_body: (next, m) =>
-    applyAddTransformPart(next, m.featureId, m.bodyQuery),
-  remove_transform_body: (next, m) =>
-    applyRemoveTransformPart(next, m.featureId, m.index),
   rename_part: (next, m) => applyPortedMutation(next, m),
   set_part_color: (next, m) => applyPortedMutation(next, m),
   set_part_transparency: (next, m) => applyPortedMutation(next, m),
   set_part_metalness: (next, m) => applyPortedMutation(next, m),
   set_part_roughness: (next, m) => applyPortedMutation(next, m),
   set_part_transmission: (next, m) => applyPortedMutation(next, m),
-  add_mirror: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, plane, ...inline } = m
-    applyAddMirror(next, featureId, label, {
-      ...inline,
-      plane: plane === undefined ? undefined : resolvedPick(plane),
-    })
-  },
-  set_mirror_field: (next, m) =>
-    applySetMirrorField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  // Its own toggle pair, not the pattern's: a mirror stores its sources under
-  // its own sub-dict, so reusing add_pattern_source would edit no mirror.
-  add_mirror_source: (next, m) =>
-    applyAddMirrorSource(next, m.featureId, m.sourceFeature),
-  remove_mirror_source: (next, m) =>
-    applyRemoveMirrorSource(next, m.featureId, m.index),
-  add_split: (next, m) =>
-    applyAddSplit(
-      next, m.featureId, m.label, m.bodies,
-      m.plane === undefined ? undefined : resolvedPick(m.plane), m.keep,
-    ),
-  set_split_field: (next, m) =>
-    applySetSplitField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_split_body: (next, m) =>
-    applyAddSplitPart(next, m.featureId, m.bodyQuery),
-  remove_split_body: (next, m) =>
-    applyRemoveSplitPart(next, m.featureId, m.index),
-  add_variable: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, ...inline } = m
-    applyAddVariable(next, featureId, label, inline)
-  },
-  set_variable_field: (next, m) =>
-    applySetVariableField(next, m.featureId, m.field, m.value),
-  add_helix: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, reference, ...inline } = m
-    applyAddHelix(next, featureId, label, {
-      ...inline,
-      reference: reference === undefined ? undefined : resolvedPick(reference),
-    })
-  },
-  set_helix_field: (next, m) =>
-    applySetHelixField(next, m.featureId, m.field, resolvedSetterValue(m.type, m.field, m.value)),
-  add_sheet_metal_start: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, fixed_face, ...inline } = m
-    applyAddSheetMetalStart(next, featureId, label, {
-      ...inline,
-      ...(fixed_face !== undefined && { fixed_face: resolvedPick(fixed_face) }),
-    })
-  },
-  set_sheet_metal_start_field: (next, m) =>
-    applySetSheetMetalStartField(next, m.featureId, m.field as keyof SheetMetalStartFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
-  add_sheet_edge_flange: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, edges, ...inline } = m
-    applyAddSheetEdgeFlange(next, featureId, label, {
-      ...inline,
-      ...(edges !== undefined && { edges: resolvedQueries(edges) }),
-    })
-  },
-  set_sheet_edge_flange_field: (next, m) =>
-    applySetSheetEdgeFlangeField(next, m.featureId, m.field as keyof SheetEdgeFlangeFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
-  add_sheet_edge_flange_edge: (next, m) =>
-    applyAddSheetEdgeFlangeEdge(next, m.featureId, resolvedPick(m.edgeQuery)),
-  remove_sheet_edge_flange_edge: (next, m) =>
-    applyRemoveSheetEdgeFlangeEdge(next, m.featureId, m.index),
-  set_sheet_view: (next, m) => applySetSheetView(next, m.featureId, m.view),
-  add_sheet_metal_end: (next, m) => {
-    const { type: _type, featureId, label, insertAt: _insertAt, start, flat } = m
-    applyAddSheetMetalEnd(next, featureId, label, {
-      ...(start !== undefined && { start }),
-      ...(flat !== undefined && { flat }),
-    })
-  },
-  set_sheet_metal_end_field: (next, m) =>
-    applySetSheetMetalEndField(next, m.featureId, m.field as keyof SheetMetalEndFeatureDef, resolvedSetterValue(m.type, m.field, m.value)),
+  // The feature-definition family is the Rust reducer: each entry resolves its
+  // picks and forwards the payload.
+  ...DEFS_HANDLERS,
   reorder_features: (next, m) => applyPortedMutation(next, m),
   reorder_pick_field: (next, m) => applyPortedMutation(next, m),
   clear_pick_field: (next, m) => applyPortedMutation(next, m),

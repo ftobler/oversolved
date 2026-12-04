@@ -4,9 +4,9 @@
 // ladder exists for. Before the union, every mutation guard probed the payload
 // itself (`if (!feature?.array)`), so that shape warned and no-opped. The union
 // moved the guard onto `kind`, which is stricter than the record it reads; these
-// pin that the missing payload still warns and no-ops instead of throwing into
-// the undo path.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// pin that the missing payload still no-ops instead of throwing into the undo
+// path. The Rust reducers keep the TypeScript warning's dev-only effect: none.
+import { describe, expect, it } from 'vitest'
 import type { PartDoc, PartFeature } from '@/types/cad'
 import {
   applyAddBooleanTool,
@@ -24,30 +24,27 @@ const kindOnly = (kind: string): PartFeature => ({ id: 'x1', kind }) as unknown 
 
 const docWith = (feature: PartFeature): PartDoc => ({ features: [feature] })
 
-const expectWarnNoThrow = (run: () => void): void => {
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-  expect(run).not.toThrow()
-  expect(warnSpy).toHaveBeenCalled()
+const expectNoOpNoThrow = (kind: string, run: (doc: PartDoc) => void): void => {
+  const doc = docWith(kindOnly(kind))
+  const before = JSON.stringify(doc)
+  expect(() => run(doc)).not.toThrow()
+  expect(JSON.stringify(doc)).toBe(before)
 }
 
 describe('mutations tolerate a kind without its payload', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
+  it('boolean tool toggles no-op', () => {
+    expectNoOpNoThrow('boolean', (doc) => applyAddBooleanTool(doc, 'x1', '@b1'))
+    expectNoOpNoThrow('boolean', (doc) => applyRemoveBooleanTool(doc, 'x1', '@b1'))
   })
 
-  it('boolean tool toggles warn', () => {
-    expectWarnNoThrow(() => applyAddBooleanTool(docWith(kindOnly('boolean')), 'x1', '@b1'))
-    expectWarnNoThrow(() => applyRemoveBooleanTool(docWith(kindOnly('boolean')), 'x1', '@b1'))
+  it('pattern field setters no-op', () => {
+    expectNoOpNoThrow('linear_pattern', (doc) => applySetLinearPatternField(doc, 'x1', 'count', 3))
+    expectNoOpNoThrow('circular_pattern', (doc) => applySetCircularPatternField(doc, 'x1', 'angle', 180))
   })
 
-  it('pattern field setters warn', () => {
-    expectWarnNoThrow(() => applySetLinearPatternField(docWith(kindOnly('linear_pattern')), 'x1', 'count', 3))
-    expectWarnNoThrow(() => applySetCircularPatternField(docWith(kindOnly('circular_pattern')), 'x1', 'angle', 180))
-  })
-
-  it('hole field and sketch setters warn', () => {
-    expectWarnNoThrow(() => applySetHoleField(docWith(kindOnly('hole')), 'x1', 'diameter', 6))
-    expectWarnNoThrow(() => applySetHoleSketch(docWith(kindOnly('hole')), 'x1', '@sk1'))
+  it('hole field and sketch setters no-op', () => {
+    expectNoOpNoThrow('hole', (doc) => applySetHoleField(doc, 'x1', 'diameter', 6))
+    expectNoOpNoThrow('hole', (doc) => applySetHoleSketch(doc, 'x1', '@sk1'))
   })
 
   it('pick-field reorder is a no-op', () => {

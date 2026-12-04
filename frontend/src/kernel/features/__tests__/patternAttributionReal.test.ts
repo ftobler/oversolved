@@ -19,7 +19,7 @@ import { selectByPredicate } from '../../select'
 import { solidToEdges } from '../../occ/tessellation'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
-import { splitPatternDef } from '@/utils/core/patternSplit'
+import { splitPatternDef } from '@/testing/patternSplit'
 import type { PartResult, EdgeData } from '@/types/cad'
 
 const oc = await loadOcc()

@@ -28,8 +28,9 @@ export function stepImportLimitError(sizeBytes: number): string | null {
  * (Origin + three planes, matching what a blank document gets on first open)
  * plus a single `import_step` feature carrying only the registry file id.
  * Stamped like any current document, so the loader does not migrate it back
- * through the ladder on first open. Pure so it is testable without a File or
- * store, and shared by workspace adoption and the assembly's import gesture.
+ * through the ladder on first open. Needs no File or store, so it is shared by
+ * workspace adoption and the assembly's import gesture; the import row comes
+ * from the Rust reducer, so a browser caller awaits `ensurePartLoadWasm` first.
  */
 export function buildStepDoc(
   fileId: string,

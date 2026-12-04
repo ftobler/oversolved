@@ -17,8 +17,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { usePartDoc } from '@/hooks/usePartDoc'
-import { IDEMPOTENT_MUTATION, isIdempotentMutation } from '@/hooks/mutationIdempotence'
+import { isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { applyPortedMutation } from '@/session/partMutationBridge'
+import { partMutationIdempotence } from '@/persistence/partLoad'
 
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { healedPartDoc } from '@/testing/healedPartDoc'
@@ -587,9 +588,25 @@ describe.each(UNGUARDED_NO_OPS)('$name', ({ makeDoc: makeUnguardedDoc, mutation 
   })
 })
 
+// The toggles are Rust-owned now, so the classification is asked of the
+// engine through the same entry the guard uses. Every payload is complete:
+// one Rust cannot parse would fall back to the TypeScript mirror table, and
+// the test would no longer pin Rust's answer.
 it('the add_* toggle families are classified false, so a re-pick is never swallowed', () => {
-  for (const type of ['add_fillet_edge', 'add_chamfer_edge', 'add_boolean_tool', 'add_extrude_profile', 'add_revolve_profile', 'add_sweep_profile', 'add_sweep_path', 'add_delete_body_ref', 'add_transform_body'] as const) {
-    expect(IDEMPOTENT_MUTATION[type], `${type} must stay unguarded`).toBe(false)
+  const toggles: Mutation[] = [
+    { type: 'add_fillet_edge', featureId: 'f1', edgeQuery: '$e1' },
+    { type: 'add_chamfer_edge', featureId: 'f1', edgeQuery: '$e1' },
+    { type: 'add_boolean_tool', featureId: 'f1', tool: '@b1' },
+    { type: 'add_extrude_profile', featureId: 'f1', sketchQuery: '@sk1' },
+    { type: 'add_revolve_profile', featureId: 'f1', sketchQuery: '@sk1' },
+    { type: 'add_sweep_profile', featureId: 'f1', sketchQuery: '@sk1' },
+    { type: 'add_sweep_path', featureId: 'f1', pathQuery: '@sk2' },
+    { type: 'add_delete_body_ref', featureId: 'f1', bodyQuery: '@b1' },
+    { type: 'add_transform_body', featureId: 'f1', bodyQuery: '@b1' },
+  ]
+  for (const mutation of toggles) {
+    expect(partMutationIdempotence(mutation), `${mutation.type} must parse in Rust`).not.toBeNull()
+    expect(isIdempotentMutation(mutation), `${mutation.type} must stay unguarded`).toBe(false)
   }
 })
 

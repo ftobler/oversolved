@@ -175,9 +175,8 @@ export function isPatternKind(kind: string | undefined): kind is PatternKind {
   return kind !== undefined && (PATTERN_KINDS as readonly string[]).includes(kind)
 }
 
-/** The payload bag a pattern feature stores its own fields in. Spelled locally
- *  rather than reusing `FieldBag`, because the types layer must not import from
- *  utils; the bag stays opaque here, and the appliers give its keys meaning. */
+/** The payload bag a pattern feature stores its own fields in. The bag stays
+ *  opaque here; the Rust reducers and the kernel leaves give its keys meaning. */
 export type PatternSubBag = { [key: string]: unknown }
 
 /** The sub-definition a pattern feature stores its own fields in, or null for
@@ -195,7 +194,7 @@ export function patternSubOf(feature: PartFeature | undefined): PatternSubBag | 
 
 // The retired single `pattern` kind, kept only so the drive's one-release
 // `add_pattern` alias can name the payload it accepts and the loader migration
-// can name the row it rewrites (utils/core/patternSplit.ts). Nothing authors it:
+// can name the row it rewrites (part-core/src/load/rungs.rs). Nothing authors it:
 // the app writes `linear_pattern`, `circular_pattern`, `curve_pattern` or
 // `instance_pattern`. It is not a document type any more, so it stays here.
 export type LegacyPatternDef = PatternSourceDef & {
@@ -1140,7 +1139,7 @@ export type Mutation =
   | { type: 'add_instance_pattern_target'; featureId: string; targetQuery: PickInput }
   | { type: 'remove_instance_pattern_target'; featureId: string; index: number }
   // One release only: the drive translates a legacy `add_pattern` payload
-  // through the loader's own split (utils/core/patternSplit.ts) and replies with
+  // through the loader's own split (part-core/src/load/rungs.rs) and replies with
   // a deprecation note. Nothing in the app emits it, and no catalog example
   // offers it.
   | ({ type: 'add_pattern'; featureId: string; label?: string } & Partial<LegacyPatternDef> & FeatureInsertion)

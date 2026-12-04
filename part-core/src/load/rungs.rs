@@ -237,8 +237,9 @@ fn pick(from: &Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
 }
 
 /// The retired single `pattern` kind split into the linear or circular kind it
-/// means.
-fn split_pattern_def(legacy: &Map<String, Value>) -> (String, Map<String, Value>) {
+/// means. The `add_pattern` alias reducer calls it too, so an aliased row and a
+/// migrated one are the same bytes.
+pub(crate) fn split_pattern_def(legacy: &Map<String, Value>) -> (String, Map<String, Value>) {
     let mut def = pick(legacy, &SOURCE_FIELDS);
     let mode = legacy
         .get("mode")

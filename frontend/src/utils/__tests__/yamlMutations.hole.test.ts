@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   applyAddHole,
   applySetHoleField,
@@ -98,29 +98,23 @@ describe('hole setters', () => {
     expect(hole0(doc)?.sketch).toBe('@sk1')
   })
 
-  // The file's diagnostic convention (applySetSubFeatureField and friends): a
-  // missing sub-object warns instead of returning silently.
+  // A missing sub-object is a silent no-op: the TypeScript reducer's warning
+  // was dev-console only, and the Rust reducer keeps that observable effect.
   describe('on a feature without a hole sub-object', () => {
     function holelessDoc(): PartDoc {
       return { features: [{ id: 'h2', kind: 'extrude', extrude: { sketch: [], distance: 1 } }] }
     }
 
-    it('applySetHoleField warns', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    it('applySetHoleField leaves the document as it was', () => {
       const doc = holelessDoc()
       applySetHoleField(doc, 'h2', 'diameter', 5)
-      expect(warnSpy).toHaveBeenCalled()
-      expect(warnSpy.mock.calls[0][0]).toContain('has no hole')
-      warnSpy.mockRestore()
+      expect(doc).toEqual(holelessDoc())
     })
 
-    it('applySetHoleSketch warns', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    it('applySetHoleSketch leaves the document as it was', () => {
       const doc = holelessDoc()
       applySetHoleSketch(doc, 'h2', '@sk1')
-      expect(warnSpy).toHaveBeenCalled()
-      expect(warnSpy.mock.calls[0][0]).toContain('has no hole')
-      warnSpy.mockRestore()
+      expect(doc).toEqual(holelessDoc())
     })
   })
 })

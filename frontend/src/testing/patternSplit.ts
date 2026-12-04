@@ -1,7 +1,8 @@
-// The one translation from the retired single `pattern` kind to the two kinds
-// that replaced it. The loader's version-9 step and the drive's one-release
-// `add_pattern` alias both call in here, so a document written by the alias and
-// one loaded from an old file land byte-for-byte the same row.
+// A test-side mirror of the translation from the retired single `pattern` kind
+// to the two kinds that replaced it. Production runs the Rust original
+// (`split_pattern_def` in part-core/src/load/rungs.rs) for both the loader's
+// version-9 step and the one-release `add_pattern` alias; the kernel suites use
+// this copy to author pattern rows from the legacy shape without a document load.
 //
 // The feature id, and therefore every `@<id>` ref, a boolean's `@<patternId>`
 // expansion and a face query naming the feature, is untouched. The instance

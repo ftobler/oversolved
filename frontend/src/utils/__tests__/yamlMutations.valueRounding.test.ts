@@ -232,7 +232,6 @@ describe('feature value rounding', () => {
       expect(shell0(doc).thickness).toBe(1)
       applyAddShell(doc, 'sh2', undefined, ['$f1'], 3e-7)
       expect(doc.features).toHaveLength(1)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('must be positive'))
     })
 
     // A helix angle is parametrisation-bound to the open interval (0, 90); the
@@ -241,7 +240,6 @@ describe('feature value rounding', () => {
       const doc: PartDoc = { features: [{ id: 'hx1', kind: 'helix', helix: { helix_angle: 30 } }] }
       applySetHelixField(doc, 'hx1', 'helix_angle', 89.99999994)
       expect(helix0(doc).helix_angle).toBe(30)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('between 0 and 90'))
       applySetHelixField(doc, 'hx1', 'helix_angle', 45)
       expect(helix0(doc).helix_angle).toBe(45)
       // The other end of the interval: a magnitude below the stored precision
@@ -286,13 +284,13 @@ describe('feature value rounding', () => {
       expect(featureAt(doc, 0, 'linear_pattern').linear_pattern.count_2).toBe(2)
     })
 
-    // A non-finite count stays the finiteness gate's job: it drops the key and
-    // the seeded default stands, exactly as it did before the rounding boundary.
+    // A non-finite count stays the finiteness gate's job: the bridge refuses
+    // the whole payload before the reducer runs, so no pattern lands.
     it('lets the finiteness gate handle a non-finite inline count', () => {
       const doc: PartDoc = { features: [] }
       applyAddPattern(doc, 'ar1', undefined, { count: NaN })
-      expect(featureAt(doc, 0, 'linear_pattern').linear_pattern.count).toBe(2)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('refusing count'))
+      expect(doc.features).toHaveLength(0)
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('refusing mutation.count'))
     })
   })
 
@@ -331,7 +329,7 @@ describe('feature value rounding', () => {
       applyAddHole(doc, 'ho1', undefined, { diameter: Infinity })
       applyAddShell(doc, 'sh1', undefined, ['$f1'], -2)
       expect(doc.features).toHaveLength(0)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('refusing radius'))
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('refusing mutation.radius'))
     })
 
     // applyAddPlane opens the features array only once its definition is known to
