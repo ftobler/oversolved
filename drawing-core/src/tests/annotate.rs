@@ -50,6 +50,7 @@ fn doc_and_placement(projection: &Projection, named: NamedView) -> (DrawingDoc, 
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances: None,
             centre_marks: None,
         },
     });
@@ -70,6 +71,8 @@ fn resolved(store: &mut ResolutionStore, query: &str) {
             query: query.to_string(),
             status: ResolutionStatus::Resolved,
             minted: Some(query.to_string()),
+            instance: None,
+            message: None,
         }],
     );
 }
@@ -427,11 +430,15 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
                 query: left.clone(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(left.clone()),
+                instance: None,
+                message: None,
             },
             ResolutionRow {
                 query: right.clone(),
                 status: ResolutionStatus::Unresolved,
                 minted: None,
+                instance: None,
+                message: None,
             },
         ],
     );
@@ -461,6 +468,8 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
             query: right.clone(),
             status: ResolutionStatus::Ambiguous,
             minted: None,
+            instance: None,
+            message: None,
         }],
     );
     let ambiguous = measure(
@@ -722,6 +731,7 @@ fn a_click_names_an_end_its_midpoint_or_a_circle_centre() {
     let pick = PickTarget::Edge {
         view: "v1".to_string(),
         minted: left,
+        instance: None,
     };
     let (start, end) = edge_ends(&projection, 5);
     let start = placement.model_to_sheet(start);
@@ -742,6 +752,7 @@ fn a_click_names_an_end_its_midpoint_or_a_circle_centre() {
     let circle_pick = PickTarget::Edge {
         view: "v1".to_string(),
         minted: circle,
+        instance: None,
     };
     let centre = hole_placement.model_to_sheet(edge_centre(&hole, 12));
     let anchor =
@@ -838,6 +849,7 @@ fn an_outline_click_names_the_side_it_landed_on() {
             min: [170.0, 140.0],
             max: [190.0, 160.0],
         },
+        instance: None,
     };
     let cases = [
         ([175.0, 150.0], Extreme::XMin),
@@ -868,6 +880,8 @@ fn a_pending_and_an_unresolved_anchor_is_red() {
             query: right.clone(),
             status: ResolutionStatus::Unresolved,
             minted: None,
+            instance: None,
+            message: None,
         }],
     );
     let out = measure(

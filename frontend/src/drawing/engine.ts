@@ -93,7 +93,7 @@ export interface DrawingProjectionRequest {
   // A section view's cut plane, resolved by Rust; absent for a normal view.
   section?: { origin: [number, number, number]; normal: [number, number, number] }
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
-  anchors: string[]
+  anchors: import('@/kernel/drawing/types').RequestAnchor[]
 }
 
 /** One feature's derive status, before the host adds the workspace's own. */
@@ -145,6 +145,7 @@ export interface DrawingAnchorPredicate {
   extreme?: Extreme
   longest?: boolean
   radius?: number
+  instance?: string
 }
 
 export type { Anchor, AnchorRole }
@@ -160,6 +161,10 @@ export interface DrawingResolutionRow {
   query: string
   status: 'resolved' | 'ambiguous' | 'unresolved'
   minted?: string
+  // The assembly instance path the query belongs to; absent for a part source.
+  instance?: string
+  // A host sentence for an unresolved row (a lost instance's label).
+  message?: string
 }
 
 /** The opaque answer for one pick id; only the fields a pick kind carries are
@@ -172,6 +177,7 @@ export interface DrawingPickInfo {
   extreme?: string | null
   feature?: string
   field?: string
+  instance?: string
 }
 
 export interface DrawingSnapshot {
@@ -207,6 +213,11 @@ export interface DrawingHandle {
   derive(): DrawingEngineStatus[]
   render(mode: 'interactive' | 'export'): DrawingEngineGroup[]
   exportSvg(sheet: string): string
+  exportPdf(): Uint8Array
+  // One sheet as DXF; `layers` keeps only the named layers.
+  exportDxf(sheet: string, layers?: readonly string[]): Uint8Array
+  // The notes of the last vector export (PDF WinAnsi substitutions).
+  exportNotes(): string[]
   pickInfo(pick: string): DrawingPickInfo | null
   // Every dimension's value, text and status, in document order.
   dimensions(): DrawingDimensionRow[]
@@ -416,6 +427,27 @@ function wrap(
     exportSvg: sheet => {
       try {
         return engine.export_svg(sheet)
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportPdf: () => {
+      try {
+        return engine.export_pdf()
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportDxf: (sheet, layers) => {
+      try {
+        return engine.export_dxf(sheet, layers === undefined ? undefined : JSON.stringify(layers))
+      } catch (error) {
+        throw new Error(thrownText(error))
+      }
+    },
+    exportNotes: () => {
+      try {
+        return JSON.parse(engine.export_notes()) as string[]
       } catch (error) {
         throw new Error(thrownText(error))
       }

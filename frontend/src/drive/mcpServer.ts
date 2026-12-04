@@ -96,10 +96,10 @@ export interface McpMeasureRequest extends McpDocArguments {
 }
 
 export interface McpExportRequest extends McpDocArguments {
-  format: 'step' | 'stl' | 'dxf_flat' | 'svg'
+  format: 'step' | 'stl' | 'dxf_flat' | 'svg' | 'pdf' | 'dxf'
   // Where the bytes are written, resolved against the repo root.
   out: string
-  // A drawing export's sheet id; omitted means the first sheet.
+  // A drawing export's sheet id (svg and dxf); omitted means the first sheet.
   sheet?: string
   body?: string
   // The fixed face of an untracked body, for a flat export.
@@ -120,6 +120,7 @@ export interface DrawingAnchorPredicateInput {
   extreme?: 'x_min' | 'x_max' | 'y_min' | 'y_max'
   longest?: boolean
   radius?: number
+  instance?: string
 }
 
 export interface McpSelectRequest extends McpDocArguments {
@@ -260,11 +261,12 @@ const PARTS_SCHEMA = {
 }
 
 // The drawing binding: the doc_id a view's source names, bound exactly as an
-// assembly's parts are. Only parts project in this step.
+// assembly's parts are. An assembly docHash carries its part binding with it.
 const SOURCES_SCHEMA = {
   type: 'object',
-  description: 'Drawing binding: sources.doc_id -> a part docHash from an earlier reply, or {doc} with the part '
-    + 'document inline. Each base view\'s source.doc_id must be bound.',
+  description: 'Drawing binding: sources.doc_id -> a part or assembly docHash from an earlier reply, or {doc} with '
+    + 'the part (or assembly) document inline. An assembly docHash carries the part binding the assembly run minted. '
+    + 'Each base view\'s source.doc_id must be bound with the matching kind.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -715,8 +717,10 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'A part export names length_unit (the document) and file_unit: "mm" (the bytes, since STEP and STL are '
       + 'written in millimetres). '
       + 'An unknown part id is a tool error naming the live part ids. '
-      + 'For a drawing, pass kind: "drawing" (or a drawing docHash), format: "svg", sources and optionally sheet '
-      + '(default the first sheet); the bytes are Rust\'s export SVG, in sheet millimetres.',
+      + 'For a drawing, pass kind: "drawing" (or a drawing docHash), format "svg", "pdf" or "dxf", and sources. '
+      + 'SVG and DXF take an optional sheet (default the first sheet) and are written in sheet millimetres at 1:1; '
+      + 'PDF writes every sheet as its own page, in sheet order. A drawing reply names the file unit (mm, or pt for PDF). '
+      + 'A PDF note names any text character WinAnsi had to write as "?".',
     inputSchema: {
       type: 'object',
       required: ['format', 'out'],
@@ -726,9 +730,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         kind: KIND_SCHEMA,
         parts: PARTS_SCHEMA,
         sources: SOURCES_SCHEMA,
-        format: { type: 'string', enum: ['step', 'stl', 'dxf_flat', 'svg'] },
+        format: { type: 'string', enum: ['step', 'stl', 'dxf_flat', 'svg', 'pdf', 'dxf'] },
         out: { type: 'string', description: 'The file to write; the path must resolve inside tmp/ or bugreports/ (relative paths resolve against the repo root). A missing parent directory is created.' },
-        sheet: { type: 'string', description: 'svg only: the sheet feature id; omitted exports the first sheet.' },
+        sheet: { type: 'string', description: 'svg and dxf only: the sheet feature id; omitted exports the first sheet. PDF always exports every sheet.' },
         body: { type: 'string', description: 'Export this single part id (stored as `body`); parts only. An assembly export takes no part and refuses one.' },
         face: { type: 'string', description: 'dxf_flat only: the fixed face of an untracked body, which is recognized on request.' },
         flat: { type: 'boolean', description: 'step only: write the flat solid (laser shops take a STEP blank).' },
@@ -776,7 +780,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         kind: KIND_SCHEMA,
         sources: SOURCES_SCHEMA,
         selector: {
-          description: 'A part predicate, or for a drawing {view, source, visible, orientation, extreme, longest, radius}.',
+          description: 'A part predicate, or for a drawing {view, source, visible, orientation, extreme, longest, radius, instance}.',
           oneOf: [
             { $ref: '#/$defs/selector' },
             {
@@ -790,6 +794,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
                 extreme: { type: 'string', enum: ['x_min', 'x_max', 'y_min', 'y_max'] },
                 longest: { type: 'boolean' },
                 radius: { type: 'number' },
+                instance: { type: 'string', description: 'An assembly instance handle path (top/child/...).' },
               },
               additionalProperties: false,
             },
@@ -1178,16 +1183,25 @@ function parseExportArgs(raw: unknown): McpExportRequest {
   const docArguments = readDocArguments(record, 'exactly-one')
   const kind = readKind(record.kind)
   const format = record.format
-  if (format !== 'step' && format !== 'stl' && format !== 'dxf_flat' && format !== 'svg') {
-    throw new McpInvalidParams('field "format" must be "step", "stl", "dxf_flat" or "svg"')
+  if (
+    format !== 'step' &&
+    format !== 'stl' &&
+    format !== 'dxf_flat' &&
+    format !== 'svg' &&
+    format !== 'pdf' &&
+    format !== 'dxf'
+  ) {
+    throw new McpInvalidParams(
+      'field "format" must be "step", "stl", "dxf_flat", "svg", "pdf" or "dxf"',
+    )
   }
   const out = record.out
   if (typeof out !== 'string' || out.length === 0) throw new McpInvalidParams('field "out" must be a non-empty string')
   const part = optionalString(record.body, 'body')
   const face = optionalString(record.face, 'face')
   const sheet = optionalString(record.sheet, 'sheet')
-  if (sheet !== undefined && format !== 'svg') {
-    throw new McpInvalidParams('field "sheet" applies to format "svg" only')
+  if (sheet !== undefined && format !== 'svg' && format !== 'dxf') {
+    throw new McpInvalidParams('field "sheet" applies to format "svg" or "dxf" only')
   }
   if (record.flat !== undefined && typeof record.flat !== 'boolean') {
     throw new McpInvalidParams('field "flat" must be a boolean')
@@ -1230,7 +1244,7 @@ function parseSelectArgs(raw: unknown): McpSelectRequest {
   const sources = readSources(record.sources)
   if (kind === 'drawing') {
     const selectorRaw = requiredObject(record.selector, 'selector')
-    rejectUnknown(selectorRaw, ['view', 'source', 'visible', 'orientation', 'extreme', 'longest', 'radius'])
+    rejectUnknown(selectorRaw, ['view', 'source', 'visible', 'orientation', 'extreme', 'longest', 'radius', 'instance'])
     const drawing = readDrawingPredicate(selectorRaw)
     return {
       ...docArguments,
@@ -1289,6 +1303,7 @@ function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchor
   if (radius !== undefined && (typeof radius !== 'number' || !Number.isFinite(radius))) {
     throw new McpInvalidParams('field "selector.radius" must be a number')
   }
+  const instance = optionalString(record.instance, 'selector.instance')
   return {
     view,
     ...(source !== undefined && { source: source as DrawingAnchorPredicateInput['source'] }),
@@ -1297,6 +1312,7 @@ function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchor
     ...(extreme !== undefined && { extreme: extreme as DrawingAnchorPredicateInput['extreme'] }),
     ...(longest === true || longest === false ? { longest } : {}),
     ...(radius !== undefined && { radius: radius as number }),
+    ...(instance !== undefined && { instance }),
   }
 }
 

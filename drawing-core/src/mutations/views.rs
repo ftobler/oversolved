@@ -33,6 +33,7 @@ pub(crate) fn add_base_view(
     orientation: ViewOrientation,
     scale: Option<Ratio>,
     at: [f64; 2],
+    instances: Option<Vec<String>>,
 ) -> Result<Applied, Refusal> {
     match doc.feature(sheet) {
         None => return Err(Refusal::refused("the sheet is not in the drawing")),
@@ -68,6 +69,7 @@ pub(crate) fn add_base_view(
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances,
             centre_marks: None,
         },
     });
@@ -495,6 +497,7 @@ enum ViewUpdate {
     TangentEdges(Option<TangentEdges>),
     Algo(Option<HlrAlgo>),
     Bodies(Option<Vec<String>>),
+    Instances(Option<Vec<String>>),
     CentreMarks(Option<crate::doc::features::CentreMarks>),
 }
 
@@ -527,6 +530,7 @@ pub(crate) fn set_view_field(
             | ViewField::Source
             | ViewField::Algo
             | ViewField::Bodies
+            | ViewField::Instances
     );
     if base_only && !base {
         return Err(Refusal::refused(
@@ -589,6 +593,11 @@ pub(crate) fn set_view_field(
             ViewFieldValue::Clear(_) => ViewUpdate::Bodies(None),
             _ => return Err(value_does_not_fit()),
         },
+        ViewField::Instances => match value {
+            ViewFieldValue::Instances(instances) => ViewUpdate::Instances(Some(instances.clone())),
+            ViewFieldValue::Clear(_) => ViewUpdate::Instances(None),
+            _ => return Err(value_does_not_fit()),
+        },
         ViewField::CentreMarks => match value {
             ViewFieldValue::CentreMarks(marks) => ViewUpdate::CentreMarks(Some(*marks)),
             ViewFieldValue::Clear(_) => ViewUpdate::CentreMarks(None),
@@ -619,6 +628,9 @@ pub(crate) fn set_view_field(
         }
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Bodies(bodies)) => {
             base_view.bodies = bodies;
+        }
+        (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Instances(instances)) => {
+            base_view.instances = instances;
         }
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::CentreMarks(marks)) => {
             base_view.centre_marks = marks;

@@ -26,7 +26,7 @@ const REQUEST: ProjectViewsRequest = {
   spec: { id: 'part' },
   generation: 'gen-1',
   frames: [],
-  anchors: ['?q'],
+  anchors: [{ query: '?q' }],
   unitScale: 1,
 }
 
@@ -162,7 +162,7 @@ describe('projectViewsViaWorker', () => {
     const fake = new FakeWorker()
     setSolverWorkerForTest(() => fake)
     try {
-      const pending = projectViewsViaWorker({ id: 'part' }, 'gen-2', [], ['?q'], 25.4)
+      const pending = projectViewsViaWorker({ id: 'part' }, 'gen-2', [], [{ query: '?q' }], 25.4)
       expect(fake.posted).toHaveLength(1)
       const request = fake.posted[0]
       expect(request).toMatchObject({ kind: 'projectViews', generation: 'gen-2', unitScale: 25.4 })

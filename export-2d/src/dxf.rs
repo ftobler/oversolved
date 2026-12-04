@@ -2,180 +2,654 @@
 //!
 //! R2000 from the first line, never R12: SPLINE, ELLIPSE and LWPOLYLINE only
 //! exist from R2000 on, and the sheet metal flat needs SPLINE for a sampled
-//! contour. The writer is pure: a `Drawing` in, UTF-8 DXF text out. It writes a
-//! header, one LAYER table and the ENTITIES section, and nothing else, so a
-//! golden file is readable and a diff names the primitive that moved.
+//! contour. The writer is pure: a `Drawing` in, UTF-8 DXF text out.
+//!
+//! The section list is the AC1015 reference's minimal reader set: HEADER,
+//! CLASSES, TABLES (VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID, DIMSTYLE,
+//! BLOCK_RECORD), BLOCKS, ENTITIES and OBJECTS, with unique hex handles and a
+//! `$HANDSEED` past the last one. Checked against the AC1015 reference, the
+//! only addition to the plan's list is an entity-level code 6 when a style's
+//! dash differs from its layer's linetype: a solid centre mark shares the
+//! CENTER layer, which is dashed, so without the override it would print
+//! dashed. Filled triangles are written as SOLID, as the plan asks.
+//!
+//! One drawing is one file. A drawing sheet is model geometry at 1:1 paper
+//! millimetres; the sheet metal flat passes its own document unit.
 
-use crate::{Drawing, Primitive, Unit, P2};
+use std::collections::HashMap;
+
+use crate::style::StyleDef;
+use crate::{Drawing, Primitive, Style, Unit, P2};
 
 /// The DXF text for one drawing, ASCII with the entity order preserved.
 pub fn write_dxf(drawing: &Drawing) -> String {
-    let mut out = String::new();
-    header(&mut out, drawing.unit);
-    tables(&mut out, drawing);
-    out.push_str("0\nSECTION\n2\nENTITIES\n");
-    for primitive in &drawing.primitives {
-        entity(&mut out, primitive);
+    write_dxf_filtered(drawing, None)
+}
+
+/// The DXF text for one drawing, optionally keeping only the named layers.
+///
+/// The filter is a writer-level one: a caller that will read the file back
+/// through a profile importer can hand it only the layer the importer accepts,
+/// instead of exporting annotation entities it would refuse. A null filter
+/// keeps every layer.
+pub fn write_dxf_filtered(drawing: &Drawing, layers: Option<&[String]>) -> String {
+    let filtered;
+    let drawing = match layers {
+        Some(names) => {
+            filtered = restrict_layers(drawing, names);
+            &filtered
+        }
+        None => drawing,
+    };
+    Writer::new(drawing).write()
+}
+
+fn restrict_layers(drawing: &Drawing, names: &[String]) -> Drawing {
+    let keep = |layer: &str| names.iter().any(|name| name.eq_ignore_ascii_case(layer));
+    let mut out = drawing.clone();
+    out.primitives
+        .retain(|primitive| keep(&primitive.style().layer));
+    out.layer_names.retain(|name| keep(name));
+    if let Some(styles) = &drawing.styles {
+        out.styles = Some(crate::style::StyleTable::new(
+            styles.defs().iter().filter(|def| keep(&def.layer)).cloned(),
+        ));
     }
-    out.push_str("0\nENDSEC\n0\nEOF\n");
     out
 }
 
-fn header(out: &mut String, unit: Unit) {
-    out.push_str("0\nSECTION\n2\nHEADER\n");
-    pair(out, 9, "$ACADVER");
-    pair(out, 1, "AC1015");
-    pair(out, 9, "$INSUNITS");
-    pair(out, 70, &unit.insunits().to_string());
-    out.push_str("0\nENDSEC\n");
+struct Writer<'a> {
+    drawing: &'a Drawing,
+    next: u64,
+    tables: String,
+    blocks: String,
+    entities: String,
+    objects: String,
+    model_record: String,
+    paper_record: String,
+    layer_linetype: HashMap<String, String>,
 }
 
-fn tables(out: &mut String, drawing: &Drawing) {
-    let layers = drawing.layers();
-    out.push_str("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n");
-    pair(out, 70, &layers.len().to_string());
-    for layer in layers {
-        out.push_str("0\nLAYER\n");
-        pair(out, 2, layer);
-        // Layer flags 0 (not frozen, not locked) and colour 7 (white/black by
-        // background). A layer's names carry the meaning; the writer does not
-        // invent colours the sheet series never authored.
+impl<'a> Writer<'a> {
+    fn new(drawing: &'a Drawing) -> Self {
+        Writer {
+            drawing,
+            next: 0x10,
+            tables: String::new(),
+            blocks: String::new(),
+            entities: String::new(),
+            objects: String::new(),
+            model_record: String::new(),
+            paper_record: String::new(),
+            layer_linetype: HashMap::new(),
+        }
+    }
+
+    fn handle(&mut self) -> String {
+        let handle = format!("{:X}", self.next);
+        self.next += 1;
+        handle
+    }
+
+    fn write(mut self) -> String {
+        self.build_tables();
+        self.build_blocks();
+        self.build_entities();
+        self.build_objects();
+
+        let mut out = String::new();
+        out.push_str("0\nSECTION\n2\nHEADER\n");
+        pair(&mut out, 9, "$ACADVER");
+        pair(&mut out, 1, "AC1015");
+        pair(&mut out, 9, "$HANDSEED");
+        pair(&mut out, 5, &format!("{:X}", self.next));
+        pair(&mut out, 9, "$INSUNITS");
+        pair(&mut out, 70, &self.drawing.unit.insunits().to_string());
+        // $MEASUREMENT: 1 metric, 0 imperial. $INSUNITS is the actual unit; this
+        // is the drafting convention a reader falls back to.
+        pair(&mut out, 9, "$MEASUREMENT");
+        pair(
+            &mut out,
+            70,
+            if self.drawing.unit == Unit::Millimetre {
+                "1"
+            } else {
+                "0"
+            },
+        );
+        out.push_str("0\nENDSEC\n");
+        out.push_str("0\nSECTION\n2\nCLASSES\n0\nENDSEC\n");
+        out.push_str(&self.tables);
+        out.push_str(&self.blocks);
+        out.push_str(&self.entities);
+        out.push_str(&self.objects);
+        out.push_str("0\nEOF\n");
+        out
+    }
+
+    fn layer_names(&self) -> Vec<String> {
+        let mut out = vec!["0".to_string()];
+        if let Some(styles) = &self.drawing.styles {
+            for layer in styles.layers() {
+                push_layer(&mut out, &layer);
+            }
+        }
+        for layer in self.drawing.layers() {
+            push_layer(&mut out, layer);
+        }
+        out
+    }
+
+    fn layer_style(&self, layer: &str) -> StyleDef {
+        if let Some(styles) = &self.drawing.styles {
+            let mut fallback = None;
+            for def in styles.defs() {
+                if !def.layer.eq_ignore_ascii_case(layer) {
+                    continue;
+                }
+                if def.dash.is_some() {
+                    return def.clone();
+                }
+                if fallback.is_none() {
+                    fallback = Some(def.clone());
+                }
+            }
+            if let Some(def) = fallback {
+                return def;
+            }
+        }
+        StyleDef::new(0, 0.25, layer)
+    }
+
+    fn dashed_linetypes(&self) -> Vec<(&'static str, Vec<f64>)> {
+        let mut out: Vec<(&'static str, Vec<f64>)> = Vec::new();
+        if let Some(styles) = &self.drawing.styles {
+            for def in styles.defs() {
+                let Some(dash) = &def.dash else {
+                    continue;
+                };
+                let name = linetype_name(def);
+                if !out.iter().any(|(known, _)| *known == name) {
+                    out.push((name, dash.clone()));
+                }
+            }
+        }
+        // DASHED first, then CENTER, so the table order is stable even when a
+        // caller declared its styles the other way round.
+        out.sort_by_key(|(name, _)| if *name == "CENTER" { 1 } else { 0 });
+        out
+    }
+
+    fn build_tables(&mut self) {
+        let mut out = String::from("0\nSECTION\n2\nTABLES\n");
+        let layers = self.layer_names();
+        let linetypes = self.dashed_linetypes();
+
+        // VPORT: one *Active viewport. The view is a generic A3 window; the
+        // model itself is 1:1 paper millimetres, which is what a drawing's DXF
+        // consumer reads.
+        let vport_table = self.table(&mut out, "VPORT", 1, false);
+        self.record(&mut out, "VPORT", &vport_table, "AcDbViewportTableRecord");
+        pair(&mut out, 2, "*Active");
+        pair(&mut out, 70, "0");
+        pair(&mut out, 10, "0");
+        pair(&mut out, 20, "0");
+        pair(&mut out, 11, "1");
+        pair(&mut out, 21, "1");
+        pair(&mut out, 12, "210");
+        pair(&mut out, 22, "148.5");
+        pair(&mut out, 13, "0");
+        pair(&mut out, 23, "0");
+        pair(&mut out, 14, "10");
+        pair(&mut out, 24, "10");
+        pair(&mut out, 15, "10");
+        pair(&mut out, 25, "10");
+        pair(&mut out, 16, "0");
+        pair(&mut out, 26, "0");
+        pair(&mut out, 36, "1");
+        pair(&mut out, 17, "0");
+        pair(&mut out, 27, "0");
+        pair(&mut out, 37, "0");
+        pair(&mut out, 40, "297");
+        pair(&mut out, 41, "1.414141414141414");
+        pair(&mut out, 42, "50");
+        pair(&mut out, 43, "0");
+        pair(&mut out, 44, "0");
+        pair(&mut out, 50, "0");
+        pair(&mut out, 51, "0");
+        pair(&mut out, 71, "0");
+        pair(&mut out, 72, "100");
+        pair(&mut out, 73, "1");
+        pair(&mut out, 74, "3");
+        pair(&mut out, 75, "0");
+        pair(&mut out, 76, "0");
+        pair(&mut out, 77, "0");
+        pair(&mut out, 78, "0");
+        pair(&mut out, 281, "0");
+        out.push_str("0\nENDTAB\n");
+
+        let count = 3 + linetypes.len();
+        let ltype_table = self.table(&mut out, "LTYPE", count, false);
+        for name in ["ByBlock", "ByLayer", "Continuous"] {
+            self.write_linetype(&mut out, &ltype_table, name, &[]);
+        }
+        for (name, dash) in &linetypes {
+            self.write_linetype(&mut out, &ltype_table, name, dash);
+        }
+        out.push_str("0\nENDTAB\n");
+
+        let layer_table = self.table(&mut out, "LAYER", layers.len(), false);
+        for layer in &layers {
+            let def = self.layer_style(layer);
+            let linetype = linetype_name(&def).to_string();
+            self.layer_linetype.insert(layer.clone(), linetype.clone());
+            self.record(&mut out, "LAYER", &layer_table, "AcDbLayerTableRecord");
+            pair(&mut out, 2, layer);
+            // Flags 0 (not frozen, not locked) and colour 7 (white on a dark
+            // sheet, black on paper). The layer names carry the meaning.
+            pair(&mut out, 70, "0");
+            pair(&mut out, 62, "7");
+            pair(&mut out, 6, &linetype);
+            pair(&mut out, 370, &lineweight(def.width_mm));
+        }
+        out.push_str("0\nENDTAB\n");
+
+        let style_table = self.table(&mut out, "STYLE", 1, false);
+        self.record(&mut out, "STYLE", &style_table, "AcDbTextStyleTableRecord");
+        pair(&mut out, 2, "Standard");
+        pair(&mut out, 70, "0");
+        pair(&mut out, 40, "0");
+        pair(&mut out, 41, "1");
+        pair(&mut out, 50, "0");
+        pair(&mut out, 71, "0");
+        pair(&mut out, 42, "2.5");
+        // The shape font, not a TrueType file: no font is embedded or fetched.
+        pair(&mut out, 3, "txt");
+        pair(&mut out, 4, "");
+        out.push_str("0\nENDTAB\n");
+
+        self.table(&mut out, "VIEW", 0, false);
+        out.push_str("0\nENDTAB\n");
+        self.table(&mut out, "UCS", 0, false);
+        out.push_str("0\nENDTAB\n");
+
+        let appid_table = self.table(&mut out, "APPID", 1, false);
+        self.record(&mut out, "APPID", &appid_table, "AcDbRegAppTableRecord");
+        pair(&mut out, 2, "ACAD");
+        pair(&mut out, 70, "0");
+        out.push_str("0\nENDTAB\n");
+
+        let dimstyle_table = self.table(&mut out, "DIMSTYLE", 1, true);
+        // DIMSTYLE records carry their handle on code 105, unlike every other
+        // symbol table record (DXF reference, DIMSTYLE table).
+        let dimstyle_handle = self.handle();
+        out.push_str(&format!(
+            "0\nDIMSTYLE\n105\n{dimstyle_handle}\n330\n{dimstyle_table}\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n"
+        ));
+        pair(&mut out, 2, "Standard");
+        pair(&mut out, 70, "0");
+        out.push_str("0\nENDTAB\n");
+
+        let block_table = self.table(&mut out, "BLOCK_RECORD", 2, false);
+        let model = self.record(
+            &mut out,
+            "BLOCK_RECORD",
+            &block_table,
+            "AcDbBlockTableRecord",
+        );
+        pair(&mut out, 2, "*Model_Space");
+        pair(&mut out, 70, "0");
+        pair(&mut out, 280, "1");
+        pair(&mut out, 281, "0");
+        let paper = self.record(
+            &mut out,
+            "BLOCK_RECORD",
+            &block_table,
+            "AcDbBlockTableRecord",
+        );
+        pair(&mut out, 2, "*Paper_Space");
+        pair(&mut out, 70, "0");
+        pair(&mut out, 280, "1");
+        pair(&mut out, 281, "0");
+        out.push_str("0\nENDTAB\n");
+        out.push_str("0\nENDSEC\n");
+        self.model_record = model;
+        self.paper_record = paper;
+        self.tables = out;
+    }
+
+    /// The handle of one table, with its `100 AcDbSymbolTable` marker and its
+    /// owner handle. The record count is the number of records written.
+    fn table(&mut self, out: &mut String, name: &str, count: usize, dimstyle: bool) -> String {
+        let handle = self.handle();
+        out.push_str(&format!(
+            "0\nTABLE\n2\n{name}\n5\n{handle}\n330\n0\n100\nAcDbSymbolTable\n70\n{count}\n"
+        ));
+        if dimstyle {
+            out.push_str("100\nAcDbDimStyleTable\n71\n0\n");
+        }
+        handle
+    }
+
+    fn record(&mut self, out: &mut String, kind: &str, table: &str, subclass: &str) -> String {
+        let handle = self.handle();
+        out.push_str(&format!(
+            "0\n{kind}\n5\n{handle}\n330\n{table}\n100\nAcDbSymbolTableRecord\n100\n{subclass}\n"
+        ));
+        handle
+    }
+
+    fn write_linetype(&mut self, out: &mut String, table: &str, name: &str, dash: &[f64]) {
+        self.record(out, "LTYPE", table, "AcDbLinetypeTableRecord");
+        pair(out, 2, name);
         pair(out, 70, "0");
-        pair(out, 62, "7");
-        pair(out, 6, "CONTINUOUS");
+        pair(out, 3, if dash.is_empty() { "Solid line" } else { "" });
+        pair(out, 72, "65");
+        pair(out, 73, &dash.len().to_string());
+        let total: f64 = dash.iter().sum();
+        pair(out, 40, &number(total));
+        for (index, value) in dash.iter().enumerate() {
+            // Alternate ink and gap; a gap is a negative pattern element.
+            let signed = if index % 2 == 0 { *value } else { -*value };
+            pair(out, 49, &number(signed));
+            pair(out, 74, "0");
+        }
     }
-    out.push_str("0\nENDTAB\n0\nENDSEC\n");
+
+    fn build_blocks(&mut self) {
+        let mut out = String::from("0\nSECTION\n2\nBLOCKS\n");
+        let model = self.model_record.clone();
+        let paper = self.paper_record.clone();
+        self.write_block(&mut out, "*Model_Space", &model);
+        self.write_block(&mut out, "*Paper_Space", &paper);
+        out.push_str("0\nENDSEC\n");
+        self.blocks = out;
+    }
+
+    fn write_block(&mut self, out: &mut String, name: &str, record: &str) {
+        let begin = self.handle();
+        out.push_str(&format!(
+            "0\nBLOCK\n5\n{begin}\n330\n{record}\n100\nAcDbEntity\n8\n0\n100\nAcDbBlockBegin\n"
+        ));
+        pair(out, 2, name);
+        pair(out, 70, "0");
+        pair(out, 10, "0");
+        pair(out, 20, "0");
+        pair(out, 30, "0");
+        pair(out, 3, name);
+        pair(out, 1, "");
+        let end = self.handle();
+        out.push_str(&format!(
+            "0\nENDBLK\n5\n{end}\n330\n{record}\n100\nAcDbEntity\n8\n0\n100\nAcDbBlockEnd\n"
+        ));
+    }
+
+    fn build_entities(&mut self) {
+        let mut out = String::from("0\nSECTION\n2\nENTITIES\n");
+        for primitive in &self.drawing.primitives {
+            self.write_entity(&mut out, primitive);
+        }
+        out.push_str("0\nENDSEC\n");
+        self.entities = out;
+    }
+
+    fn write_entity(&mut self, out: &mut String, primitive: &Primitive) {
+        let style = primitive.style().clone();
+        let def = match &self.drawing.styles {
+            Some(styles) => styles.resolve(style.id, &style.layer),
+            None => StyleDef::new(style.id, 0.25, style.layer.clone()),
+        };
+        let fill = def.fill.as_deref().filter(|value| *value != "none");
+        // A zero-width unfilled shape is the title block's invisible hit area:
+        // it exists for the canvas, never for paper.
+        if def.width_mm == 0.0 && fill.is_none() {
+            return;
+        }
+        match primitive {
+            Primitive::Line { a, b, .. } => {
+                self.entity_start(out, "LINE", &style, &def, "AcDbLine");
+                point(out, 10, *a);
+                point(out, 11, *b);
+            }
+            Primitive::Arc {
+                centre,
+                radius,
+                start_angle,
+                end_angle,
+                ccw,
+                ..
+            } => {
+                if !radius.is_finite() || *radius <= 0.0 {
+                    return;
+                }
+                self.entity_start(out, "ARC", &style, &def, "AcDbCircle");
+                point(out, 10, *centre);
+                pair(out, 40, &number(*radius));
+                out.push_str("100\nAcDbArc\n");
+                // DXF arcs always run counter-clockwise from code 50 to 51, so
+                // a clockwise primitive is written with its ends swapped.
+                let (start, end) = if *ccw {
+                    (*start_angle, *end_angle)
+                } else {
+                    (*end_angle, *start_angle)
+                };
+                pair(out, 50, &degrees(start));
+                pair(out, 51, &degrees(end));
+            }
+            Primitive::Circle { centre, radius, .. } => {
+                self.entity_start(out, "CIRCLE", &style, &def, "AcDbCircle");
+                point(out, 10, *centre);
+                pair(out, 40, &number(*radius));
+            }
+            Primitive::EllipseArc {
+                centre,
+                a,
+                b,
+                rotation,
+                start_angle,
+                end_angle,
+                ..
+            } => {
+                if !a.is_finite() || !b.is_finite() || *a <= 0.0 || *b <= 0.0 {
+                    return;
+                }
+                self.entity_start(out, "ELLIPSE", &style, &def, "AcDbEllipse");
+                point(out, 10, *centre);
+                // ELLIPSE names its major axis vector and the minor/major ratio.
+                // When `b` is the longer semi-axis the major vector turns with it
+                // and the parameter runs the other way, so the arc is re-based.
+                let (major, ratio, start, end) = if a >= b {
+                    (
+                        [a * rotation.cos(), a * rotation.sin()],
+                        b / a,
+                        *start_angle,
+                        *end_angle,
+                    )
+                } else {
+                    (
+                        [-b * rotation.sin(), b * rotation.cos()],
+                        a / b,
+                        std::f64::consts::FRAC_PI_2 - end_angle,
+                        std::f64::consts::FRAC_PI_2 - start_angle,
+                    )
+                };
+                pair(out, 11, &number(major[0]));
+                pair(out, 21, &number(major[1]));
+                pair(out, 31, "0");
+                pair(out, 40, &number(ratio));
+                pair(out, 41, &number(start));
+                pair(out, 42, &number(end));
+            }
+            Primitive::LwPolyline { points, closed, .. } => {
+                if points.len() >= 3 && *closed && fill.is_some() {
+                    self.write_solid(out, &style, &def, points);
+                } else {
+                    self.entity_start(out, "LWPOLYLINE", &style, &def, "AcDbPolyline");
+                    pair(out, 90, &points.len().to_string());
+                    pair(out, 70, if *closed { "1" } else { "0" });
+                    for point in points {
+                        // An LWPOLYLINE vertex is 2D: it has 10/20, not the 30
+                        // elevation a LINE or a SPLINE pole carries.
+                        point_2d(out, 10, *point);
+                    }
+                }
+            }
+            Primitive::Spline { poles, knots, .. } => {
+                self.entity_start(out, "SPLINE", &style, &def, "AcDbSpline");
+                // Planar spline, cubic, no fit points: the poles are the control
+                // points and the knots are already the clamped vector.
+                pair(out, 70, "8");
+                pair(out, 71, "3");
+                let knots = clamped_knots(knots);
+                pair(out, 72, &knots.len().to_string());
+                pair(out, 73, &poles.len().to_string());
+                pair(out, 74, "0");
+                for knot in &knots {
+                    pair(out, 40, &number(*knot));
+                }
+                for pole in poles {
+                    point(out, 10, *pole);
+                }
+            }
+            Primitive::Text {
+                at,
+                height,
+                text,
+                angle,
+                ..
+            } => {
+                self.entity_start(out, "TEXT", &style, &def, "AcDbText");
+                point(out, 10, *at);
+                pair(out, 40, &number(*height));
+                pair(out, 1, &single_line(text));
+                pair(out, 50, &degrees(*angle));
+                pair(out, 7, "Standard");
+                // 72/73 are horizontal and vertical alignment: left and
+                // baseline, matching the SVG writer's baseline placement.
+                pair(out, 72, "0");
+                point(out, 11, *at);
+                pair(out, 73, "0");
+            }
+        }
+    }
+
+    fn write_solid(&mut self, out: &mut String, style: &Style, def: &StyleDef, points: &[P2]) {
+        // SOLID shares TRACE's subclass marker in the AC1015 reference.
+        self.entity_start(out, "SOLID", style, def, "AcDbTrace");
+        // SOLID takes four corners; a triangle repeats its last. A quad lists
+        // its opposite corners as 0, 1, 3, 2 so the fill does not bow-tie.
+        let quad = if points.len() >= 4 {
+            [points[0], points[1], points[3], points[2]]
+        } else {
+            [points[0], points[1], points[2], points[2]]
+        };
+        for (index, point) in quad.iter().enumerate() {
+            let code = 10 + index as u16;
+            pair(out, code, &number(point[0]));
+            pair(out, code + 10, &number(point[1]));
+            pair(out, code + 20, "0");
+        }
+    }
+
+    fn entity_start(
+        &mut self,
+        out: &mut String,
+        kind: &str,
+        style: &Style,
+        def: &StyleDef,
+        subclass: &str,
+    ) {
+        let handle = self.handle();
+        out.push_str(&format!(
+            "0\n{kind}\n5\n{handle}\n330\n{}\n100\nAcDbEntity\n8\n{}\n",
+            self.model_record, style.layer
+        ));
+        let layer_linetype = self
+            .layer_linetype
+            .get(&style.layer)
+            .cloned()
+            .unwrap_or_else(|| "Continuous".to_string());
+        let entity_linetype = linetype_name(def);
+        if entity_linetype != layer_linetype {
+            pair(out, 6, entity_linetype);
+        }
+        out.push_str("100\n");
+        out.push_str(subclass);
+        out.push('\n');
+    }
+
+    fn build_objects(&mut self) {
+        let root = self.handle();
+        let group = self.handle();
+        let layouts = self.handle();
+        let model_layout = self.handle();
+        let paper_layout = self.handle();
+
+        let mut out = String::new();
+        out.push_str(&format!(
+            "0\nSECTION\n2\nOBJECTS\n0\nDICTIONARY\n5\n{root}\n330\n0\n100\nAcDbDictionary\n281\n1\n3\nACAD_GROUP\n350\n{group}\n3\nACAD_LAYOUT\n350\n{layouts}\n"
+        ));
+        out.push_str(&format!(
+            "0\nDICTIONARY\n5\n{group}\n330\n{root}\n100\nAcDbDictionary\n281\n1\n"
+        ));
+        out.push_str(&format!(
+            "0\nDICTIONARY\n5\n{layouts}\n330\n{root}\n100\nAcDbDictionary\n281\n1\n3\nModel\n350\n{model_layout}\n3\nLayout1\n350\n{paper_layout}\n"
+        ));
+        let model_record = self.model_record.clone();
+        let paper_record = self.paper_record.clone();
+        self.write_layout(&mut out, &model_layout, &layouts, "Model", 1, &model_record);
+        self.write_layout(
+            &mut out,
+            &paper_layout,
+            &layouts,
+            "Layout1",
+            0,
+            &paper_record,
+        );
+        out.push_str("0\nENDSEC\n");
+        self.objects = out;
+    }
+
+    fn write_layout(
+        &mut self,
+        out: &mut String,
+        handle: &str,
+        owner: &str,
+        name: &str,
+        layout_type: u16,
+        record: &str,
+    ) {
+        out.push_str(&format!(
+            "0\nLAYOUT\n5\n{handle}\n330\n{owner}\n100\nAcDbPlotSettings\n1\n\n2\nnone_device\n4\nISO_A3_(420.00_x_297.00_MM)\n6\n\n40\n0\n41\n0\n42\n0\n43\n0\n44\n0\n45\n0\n46\n0\n47\n0\n48\n0\n49\n0\n140\n0\n141\n0\n142\n1\n143\n1\n70\n0\n72\n1\n73\n0\n74\n5\n7\n\n75\n16\n76\n0\n77\n2\n78\n300\n147\n1\n148\n0\n149\n0\n100\nAcDbLayout\n1\n{name}\n70\n{layout_type}\n71\n0\n10\n0\n20\n0\n11\n420\n21\n297\n12\n0\n22\n0\n14\n0\n24\n0\n15\n0\n25\n0\n146\n0\n13\n0\n23\n0\n16\n1\n26\n1\n36\n1\n17\n0\n27\n0\n37\n0\n76\n0\n330\n{record}\n"
+        ));
+    }
 }
 
-fn entity(out: &mut String, primitive: &Primitive) {
-    let style = primitive.style();
-    match primitive {
-        Primitive::Line { a, b, .. } => {
-            out.push_str("0\nLINE\n");
-            pair(out, 8, &style.layer);
-            point(out, 10, *a);
-            point(out, 11, *b);
-        }
-        Primitive::Arc {
-            centre,
-            radius,
-            start_angle,
-            end_angle,
-            ccw,
-            ..
-        } => {
-            if !radius.is_finite() || *radius <= 0.0 {
-                return;
-            }
-            out.push_str("0\nARC\n");
-            pair(out, 8, &style.layer);
-            point(out, 10, *centre);
-            pair(out, 40, &number(*radius));
-            // DXF arcs always run counter-clockwise from code 50 to 51, so a
-            // clockwise flat arc is written with its ends swapped.
-            let (start, end) = if *ccw {
-                (*start_angle, *end_angle)
-            } else {
-                (*end_angle, *start_angle)
-            };
-            pair(out, 50, &number(start.to_degrees()));
-            pair(out, 51, &number(end.to_degrees()));
-        }
-        Primitive::Circle { centre, radius, .. } => {
-            out.push_str("0\nCIRCLE\n");
-            pair(out, 8, &style.layer);
-            point(out, 10, *centre);
-            pair(out, 40, &number(*radius));
-        }
-        Primitive::EllipseArc {
-            centre,
-            a,
-            b,
-            rotation,
-            start_angle,
-            end_angle,
-            ..
-        } => {
-            if !a.is_finite() || !b.is_finite() || *a <= 0.0 || *b <= 0.0 {
-                return;
-            }
-            out.push_str("0\nELLIPSE\n");
-            pair(out, 8, &style.layer);
-            point(out, 10, *centre);
-            // ELLIPSE names its major axis vector and the minor/major ratio.
-            // When `b` is the longer semi-axis the major vector turns with it
-            // and the parameter runs the other way, so the arc is re-based.
-            let (major, ratio, start, end) = if a >= b {
-                (
-                    [a * rotation.cos(), a * rotation.sin()],
-                    b / a,
-                    *start_angle,
-                    *end_angle,
-                )
-            } else {
-                (
-                    [-b * rotation.sin(), b * rotation.cos()],
-                    a / b,
-                    std::f64::consts::FRAC_PI_2 - end_angle,
-                    std::f64::consts::FRAC_PI_2 - start_angle,
-                )
-            };
-            pair(out, 11, &number(major[0]));
-            pair(out, 21, &number(major[1]));
-            pair(out, 31, "0");
-            pair(out, 40, &number(ratio));
-            pair(out, 41, &number(start));
-            pair(out, 42, &number(end));
-        }
-        Primitive::LwPolyline { points, closed, .. } => {
-            // The DXF writer has no style table, so a filled closed polyline
-            // (a drawing's arrowhead) is written as its outline. The SVG
-            // export is the drawing's filled output; see feature/backlog.md.
-            out.push_str("0\nLWPOLYLINE\n");
-            pair(out, 8, &style.layer);
-            pair(out, 90, &points.len().to_string());
-            pair(out, 70, if *closed { "1" } else { "0" });
-            for p in points {
-                // An LWPOLYLINE vertex is 2D: it has 10/20, not the 30 elevation
-                // a LINE or a SPLINE pole carries.
-                point_2d(out, 10, *p);
-            }
-        }
-        Primitive::Spline { poles, knots, .. } => {
-            out.push_str("0\nSPLINE\n");
-            pair(out, 8, &style.layer);
-            // Planar spline, cubic, no fit points: the poles are the control
-            // points and the knots are already the clamped vector.
-            pair(out, 70, "8");
-            pair(out, 71, "3");
-            let knots = clamped_knots(knots);
-            pair(out, 72, &knots.len().to_string());
-            pair(out, 73, &poles.len().to_string());
-            pair(out, 74, "0");
-            for knot in &knots {
-                pair(out, 40, &number(*knot));
-            }
-            for p in poles {
-                point(out, 10, *p);
-            }
-        }
-        Primitive::Text {
-            at,
-            height,
-            text,
-            angle,
-            ..
-        } => {
-            out.push_str("0\nTEXT\n");
-            pair(out, 8, &style.layer);
-            point(out, 10, *at);
-            pair(out, 40, &number(*height));
-            if *angle != 0.0 {
-                pair(out, 50, &number(angle.to_degrees()));
-            }
-            pair(out, 1, &single_line(text));
-        }
+fn push_layer(out: &mut Vec<String>, layer: &str) {
+    if !out.iter().any(|known| known.eq_ignore_ascii_case(layer)) {
+        out.push(layer.to_string());
     }
+}
+
+/// A layer or entity linetype name. A solid style is Continuous; a dashed one
+/// names the pattern the style table carries for the drawing's two dash layers.
+fn linetype_name(def: &StyleDef) -> &'static str {
+    match &def.dash {
+        None => "Continuous",
+        Some(_) if def.layer.eq_ignore_ascii_case("CENTER") => "CENTER",
+        Some(_) => "DASHED",
+    }
+}
+
+/// DXF lineweight in hundredths of a millimetre, the valid R2000 table values.
+fn lineweight(width_mm: f64) -> String {
+    let value = (width_mm * 100.0).round() as i64;
+    if value <= 0 {
+        return "0".to_string();
+    }
+    // Values such as 0.35 mm round to 35, which is a valid table entry; clamp
+    // the rest into the table's 0..211 range rather than inventing a code.
+    value.min(211).to_string()
 }
 
 /// The clamped cubic knot vector of a Bezier-chain spline: multiplicity 4 at
@@ -205,6 +679,12 @@ fn single_line(text: &str) -> String {
 fn number(value: f64) -> String {
     let v = if value == 0.0 { 0.0 } else { value };
     format!("{v}")
+}
+
+/// A radians angle in DXF degrees, with the binary conversion noise rounded
+/// away so a 30 degree text writes `30`, not `30.000000000000004`.
+fn degrees(angle: f64) -> String {
+    number((angle.to_degrees() * 1e9).round() / 1e9)
 }
 
 fn pair(out: &mut String, code: u16, value: &str) {

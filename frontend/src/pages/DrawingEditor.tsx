@@ -13,6 +13,7 @@ import {
   useUnsavedChangesStore,
 } from '@/stores/unsavedChangesStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { useNotify } from '@/contexts/ToastContext'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
@@ -58,6 +59,8 @@ import { DrawingTree } from '@/components/drawing/DrawingTree'
 import { DrawingEditPanel } from '@/components/drawing/DrawingEditPanel'
 import { DrawingStatusCard } from '@/components/drawing/DrawingStatusCard'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
+import ExportDialog from '@/components/dialogs/ExportDialog'
+import type { ExportRequest } from '@/components/dialogs/ExportDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import { ErrorBanner } from '@/components/shared/ErrorBanner'
@@ -129,6 +132,7 @@ function workerProjector(job: ProjectionJob): ReturnType<ProjectionProjector> {
     job.anchors,
     job.unitScale,
     job.files,
+    job.source,
   ).then(reply => reply === null ? null : {
     projections: reply.projections,
     resolutions: reply.resolutions,
@@ -154,10 +158,13 @@ export default function DrawingEditor({
   projector?: ProjectionProjector
 }) {
   const navigate = useNavigate()
+  const notify = useNotify()
   const [session, setSession] = useState<DrawingSession | null>(null)
   const [docName, setDocName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportSheetId, setExportSheetId] = useState<string | null>(null)
   const [entries, setEntries] = useState<EntryMeta[]>([])
   const [paper, setPaper] = useState<[number, number]>([420, 297])
   const [groups, setGroups] = useState<DrawingEngineGroup[]>([])
@@ -327,6 +334,12 @@ export default function DrawingEditor({
   }, [session, version, workspaceRev, entries])
 
   const sheetId = doc ? sheetFeatures(doc)[0]?.id ?? null : null
+  const sheetOptions = useMemo(
+    () => doc
+      ? sheetFeatures(doc).map(sheet => ({ id: sheet.id, name: featureLabel(doc, sheet) }))
+      : [],
+    [doc],
+  )
 
   useEffect(() => {
     if (!session || !doc) { setGroups([]); setEngineStatuses([]); return }
@@ -348,7 +361,7 @@ export default function DrawingEditor({
 
   const parts = useMemo<DrawingPartChoice[]>(() =>
     entries
-      .filter(entry => entry.kind === 'document' && entry.docKind === 'part')
+      .filter(entry => entry.kind === 'document' && (entry.docKind === 'part' || entry.docKind === 'assembly'))
       .map(entry => ({ id: entry.id, name: entry.name })), [entries])
 
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
@@ -540,7 +553,10 @@ export default function DrawingEditor({
         setError('Re-pick an element in the dimension own view.')
         return
       }
-      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      hostRef.current?.seedAnchors(result.view, [{
+        query: result.anchor.ref,
+        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+      }])
       const done = session.execute({
         type: 'reattach_anchor',
         target: `@${repick.dimension}`,
@@ -578,7 +594,10 @@ export default function DrawingEditor({
       return
     }
     if (picks.length === 0) {
-      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      hostRef.current?.seedAnchors(result.view, [{
+        query: result.anchor.ref,
+        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+      }])
       if (result.shape === 'circle') {
         armDimension({
           view: result.view,
@@ -602,7 +621,10 @@ export default function DrawingEditor({
       setError('Both anchors of a dimension must be in one view.')
       return
     }
-    hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+    hostRef.current?.seedAnchors(result.view, [{
+      query: result.anchor.ref,
+      ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+    }])
     armDimension({
       view: first.view,
       a: first.anchor,
@@ -709,15 +731,38 @@ export default function DrawingEditor({
     setDeleteTarget({ id, message: `Delete ${label} with its dependents? ${result.message}` })
   }, [session, closeEdit, doc, labelOf, clearSelectionIfRemoved])
 
-  const exportSvg = useCallback((sheet: string) => {
+  const openExport = useCallback((sheet?: string) => {
+    if (!session) return
+    setExportSheetId(sheet ?? sheetId)
+    setExportOpen(true)
+  }, [session, sheetId])
+
+  const handleExportDownload = useCallback(async (request: ExportRequest) => {
     if (!session) return
     try {
-      const svg = session.handle.exportSvg(sheet)
-      downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${docName || 'drawing'}.svg`)
+      const name = request.fileName
+      if (request.format === 'pdf') {
+        const bytes = session.handle.exportPdf()
+        downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), name)
+        const notes = session.handle.exportNotes()
+        if (notes.length > 0) notify(notes.join(' '), 'warning')
+      } else if (request.format === 'dxf' || request.format === 'svg') {
+        const sheet = request.sheet ?? sheetId
+        if (!sheet) throw new Error('The drawing has no sheet to export.')
+        if (request.format === 'dxf') {
+          const bytes = session.handle.exportDxf(sheet)
+          downloadBlob(new Blob([bytes as BlobPart], { type: 'application/dxf' }), name)
+        } else {
+          const svg = session.handle.exportSvg(sheet)
+          downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), name)
+        }
+      }
+      setExportOpen(false)
     } catch (e) {
       setError(errorMessage(e, 'Failed to export the drawing'))
+      setExportOpen(false)
     }
-  }, [session, docName])
+  }, [session, sheetId, notify])
 
   const addNote = useCallback(() => {
     if (!doc || sheetId === null) return
@@ -751,14 +796,14 @@ export default function DrawingEditor({
     selectedView,
     sheetId,
     fromTaken: (parent, from: Side) => doc ? takenFrom(doc, parent).has(from) : false,
-    onExportSvg: exportSvg,
+    onExportSvg: openExport,
     onFit: () => canvasRef.current?.fit(),
     cancelEdit: cancelEditOrPlacement,
     deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
     startProjectedView,
     startNote: addNote,
     startDimension,
-  }), [session, doc, parts, selectedId, selectedView, sheetId, exportSvg, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
+  }), [session, doc, parts, selectedId, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -774,14 +819,15 @@ export default function DrawingEditor({
     const current = picker
     setPicker(null)
     if (!current) return
+    const kind = entries.find(entry => entry.id === docId)?.docKind === 'assembly' ? 'assembly' : 'part'
     if (current.kind === 'base') {
-      setPlacement({ kind: 'base', source: { doc_id: docId, kind: 'part' } })
+      setPlacement({ kind: 'base', source: { doc_id: docId, kind } })
       return
     }
     if (!session) return
-    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind: 'part' } })
+    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind } })
     if (!result.ok) setError(result.message)
-  }, [picker, session])
+  }, [entries, picker, session])
 
   const onPlace = useCallback((at: [number, number]) => {
     if (dimensionArmedRef.current !== null) {
@@ -1017,6 +1063,16 @@ export default function DrawingEditor({
           </aside>
         </div>
 
+        <ExportDialog
+          isOpen={exportOpen}
+          defaultName={docName || 'drawing'}
+          formats={['svg', 'pdf', 'dxf']}
+          sheets={sheetOptions}
+          {...(exportSheetId !== null ? { defaultSheetId: exportSheetId } : {})}
+          onDownload={handleExportDownload}
+          onCancel={() => setExportOpen(false)}
+        />
+
         <AssemblyPartPicker
           isOpen={picker !== null}
           {...(pickerMode ? { mode: pickerMode } : {})}
@@ -1024,7 +1080,7 @@ export default function DrawingEditor({
           session={ws as WorkspaceSession | null}
           entries={entries}
           refreshing={refreshing}
-          sourceKinds={['part']}
+          sourceKinds={['part', 'assembly']}
           onRefresh={() => { /* the workspace revision subscription refreshes */ }}
           onClose={() => setPicker(null)}
           onPick={onPickerPick}

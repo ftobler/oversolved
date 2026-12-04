@@ -11,11 +11,34 @@
 
 import { sha256Hex } from '@/kernel/sha256'
 import { partBundleKey } from '@/workspace/contentHash'
-import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
+import { docLoadErrorMessage, loadAssemblyDocText, loadPartDocText } from '@/persistence/docSchema'
 import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
 import { PROJECTION_BUILD_FINGERPRINT } from '@/kernel/drawing/fingerprint'
-import { DVP_VERSION, type ProjectionNote, type ViewFrame } from '@/kernel/drawing/types'
+import {
+  DVP_VERSION,
+  type AssemblyProjectionSource,
+  type ProjectionNote,
+  type RequestAnchor,
+  type ViewFrame,
+} from '@/kernel/drawing/types'
+import type { AssemblyDoc, PartDoc } from '@/types/cad'
+import {
+  assemblyContentKey,
+  assemblyPoses,
+  type AssemblyPoseResult,
+  type AssemblyPoseSource,
+} from './assemblyPoses'
+import { anchorKey } from './resolutionTable'
+import type { CompositeSolvePayload } from '@/kernel/assemblyComposite'
+import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
+import {
+  clearRelayHandlers,
+  setRelayHandlers,
+  solveAssemblyViaWorker,
+} from '@/kernel/worker/anchorSolverClient'
+import type { MateSpec } from '@/kernel/solveAssembly'
+import type { PartInputSpec } from '@/kernel/worker/solverProtocol'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type {
   DrawingProjectionRequest,
@@ -53,9 +76,11 @@ export interface ProjectionJob {
   sourceDocId: string
   generation: string
   spec: Dict
+  // Set for an assembly source; `spec` is then empty.
+  source?: AssemblyProjectionSource
   files?: Record<string, Uint8Array>
   frames: ViewFrame[]
-  anchors: string[]
+  anchors: RequestAnchor[]
   unitScale: number
 }
 
@@ -92,6 +117,14 @@ export interface ProjectionHostOptions {
   // it, so this module stays importable outside Vite.
   occPinTag: string
   cache?: ProjectionCache
+  // Test seam: an in-process assembly solve instead of the anchor Worker. A
+  // headless run also injects this (it owns the binding in its own worker).
+  assemblySolve?: (
+    docId: string,
+    parts: PartInputSpec[],
+    mates: MateSpec[],
+    hashes: Record<string, string>,
+  ) => Promise<CompositeSolvePayload | null>
 }
 
 export interface ProjectionHostState {
@@ -105,7 +138,7 @@ export interface ProjectionHost {
   refresh(): Promise<void>
   /** Seed the resolution table for a fresh pick: its minted query is current
    *  for the last build, so the dimension resolves without a Worker trip. */
-  seedAnchors(view: string, anchors: readonly string[]): void
+  seedAnchors(view: string, anchors: readonly (string | RequestAnchor)[]): void
   subscribe(listener: () => void): () => void
   state(): ProjectionHostState
   // The DVP bytes of the last refresh, keyed by view id. A headless report
@@ -117,8 +150,12 @@ export interface ProjectionHost {
 interface SourceBuild {
   generation: string
   spec: Dict
+  source?: AssemblyProjectionSource
   files?: Record<string, Uint8Array>
   unitScale: number
+  // An assembly source's labels and yellow note, when one was produced.
+  labels?: ReadonlyMap<string, string>
+  note?: string
 }
 
 interface PendingMiss {
@@ -144,6 +181,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     fingerprint = PROJECTION_BUILD_FINGERPRINT,
     occPinTag,
     cache = INDEXED_DB_CACHE,
+    assemblySolve,
   } = options
 
   const listeners = new Set<() => void>()
@@ -156,6 +194,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   // the drawing, so the status card keeps naming the part by the name the user
   // last saw rather than by a uuid.
   const knownNames = new Map<string, string>()
+  // The last display label each assembly instance path resolved to, so a
+  // deleted instance's anchors still read "Bracket (2)" rather than a handle.
+  const knownInstanceLabels = new Map<string, string>()
   let errors = new Map<string, string>()
   let missing = new Map<string, string>()
   let notes = new Map<string, DrawingNote>()
@@ -172,19 +213,14 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   const state = (): ProjectionHostState => ({ revision, errors, missing, notes })
 
-  async function readSource(sourceDocId: string, entries: readonly EntryMeta[]): Promise<SourceBuild> {
-    const entry = entries.find(row => row.id === sourceDocId)
-    // A source this host never saw has no display name; the doc id is the only
-    // honest label, and an empty one made a direct/CLI reply read as a generic
-    // "the source part is missing".
-    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
-    if (entry.kind !== 'document') throw new Error(`the source '${entry.name}' is not a document`)
-    if (entry.docKind !== 'part') throw new Error(`the source '${entry.name}' is not a part`)
-    if (!entry.contentHash) throw new Error(`the source '${entry.name}' has no content hash`)
-    const record = await workspace!.readEntry(sourceDocId)
+  async function partBuild(
+    entry: EntryMeta,
+    entries: readonly EntryMeta[],
+  ): Promise<{ spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }> {
+    const record = await workspace!.readEntry(entry.id)
     const loaded = loadPartDocText(record.text ?? '', { name: record.name })
     if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
-    const spec: Dict = { ...loaded.doc, id: sourceDocId }
+    const spec = { ...loaded.doc, id: entry.id }
     const fileIds = fileIdsInSpec(spec).sort()
     const fileHashes: string[] = []
     const files: Record<string, Uint8Array> = {}
@@ -199,14 +235,173 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       fileHashes.push(fileEntry.contentHash)
       files[id] = bytes
     }
-    const closure = partBundleKey(entry.contentHash, fileHashes)
+    return { spec, fileHashes, files: fileIds.length > 0 ? files : undefined }
+  }
+
+  /** The relay the anchor Worker needs while a drawing solves an assembly. The
+   *  drawing page owns this client slot (an assembly editor is a different
+   *  page), so the handlers live for the duration of the pose walk. */
+  async function withRelay<T>(entries: readonly EntryMeta[], fn: () => Promise<T>): Promise<T> {
+    setRelayHandlers({
+      partDocContent: async (docId) => {
+        const entry = entries.find(row => row.id === docId)
+        if (!entry) throw new Error(`the part '${docId}' is not in the workspace`)
+        const record = await workspace!.readEntry(docId)
+        const loaded = loadPartDocText(record.text ?? '', { name: record.name })
+        if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+        return loaded.doc
+      },
+      buildBundle: async (docId, contentHash, spec) => {
+        const ids = fileIdsInSpec(spec)
+        let files: Record<string, Uint8Array> | undefined
+        if (ids.length > 0) {
+          files = {}
+          for (const id of ids) {
+            const bytes = await workspace!.resolveFile(id)
+            if (bytes) files[id] = bytes
+          }
+        }
+        return buildBundleViaWorker({ ...spec, id: docId }, docId, contentHash, files)
+      },
+    })
+    try {
+      return await fn()
+    } finally {
+      clearRelayHandlers()
+    }
+  }
+
+  interface AssemblyInput {
+    doc: AssemblyDoc
+    source: AssemblyPoseSource
+    partBuilds: Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }>
+  }
+
+  async function loadAssemblyInput(
+    entry: EntryMeta,
+    entries: readonly EntryMeta[],
+  ): Promise<AssemblyInput> {
+    const record = await workspace!.readEntry(entry.id)
+    const loaded = loadAssemblyDocText(record.text ?? '', { name: record.name })
+    if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
+    const doc = loaded.doc
+    const partDocs = new Map<string, PartDoc>()
+    const childDocs = new Map<string, AssemblyDoc>()
+    const partBuilds = new Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }>()
+
+    const source: AssemblyPoseSource = {
+      entry: (docId) => {
+        const row = entries.find(candidate => candidate.id === docId)
+        if (!row?.contentHash) return null
+        if (row.docKind === 'assembly') {
+          return { kind: 'assembly', contentHash: row.contentHash }
+        }
+        const build = partBuilds.get(docId)
+        return { kind: 'part', contentHash: row.contentHash, fileHashes: build?.fileHashes }
+      },
+      readAssembly: async (docId) => {
+        if (childDocs.has(docId)) return childDocs.get(docId) ?? null
+        const row = entries.find(candidate => candidate.id === docId)
+        if (!row || row.docKind !== 'assembly') return null
+        try {
+          const text = await workspace!.readEntry(docId)
+          const child = loadAssemblyDocText(text.text ?? '', { name: text.name })
+          const parsed = child.ok ? child.doc : null
+          if (parsed) childDocs.set(docId, parsed)
+          return parsed
+        } catch {
+          return null
+        }
+      },
+      partDoc: (docId) => partDocs.get(docId),
+      nameOf: (docId) => entries.find(candidate => candidate.id === docId)?.name ?? docId,
+    }
+
+    // Read every part doc the walk will ask for before solving, so the relay
+    // and the pose source answer from one consistent snapshot. A nested
+    // sub-assembly is read once and its own instances walked here.
+    const loadTree = async (current: AssemblyDoc, depth: number): Promise<void> => {
+      if (depth > 32) throw new Error('the assembly nests deeper than the solve ceiling')
+      for (const inst of (current.features ?? []).flatMap((feature) => (
+        feature.kind === 'part_instance' && feature.instance ? [feature.instance] : []
+      ))) {
+        const row = entries.find(candidate => candidate.id === inst.doc_id)
+        if (!row) continue
+        if (row.docKind === 'assembly') {
+          if (childDocs.has(inst.doc_id)) continue
+          const child = await source.readAssembly(inst.doc_id)
+          if (child) await loadTree(child, depth + 1)
+          continue
+        }
+        if (partDocs.has(inst.doc_id)) continue
+        const build = await partBuild(row, entries)
+        partBuilds.set(inst.doc_id, build)
+        partDocs.set(inst.doc_id, build.spec)
+      }
+    }
+    await loadTree(doc, 0)
+    return { doc, source, partBuilds }
+  }
+
+  async function readAssemblySource(entry: EntryMeta, entries: readonly EntryMeta[]): Promise<SourceBuild> {
+    const { doc, source, partBuilds } = await loadAssemblyInput(entry, entries)
+    const solve = assemblySolve ?? (async (docId, parts, mates, hashes) => {
+      const answer = await solveAssemblyViaWorker(docId, parts, hashes, mates, false)
+      return answer ? answer.payload as CompositeSolvePayload : null
+    })
+    const run = () => assemblyPoses(entry.id, doc, { source, solve })
+    const poses: AssemblyPoseResult = assemblySolve
+      ? await run()
+      : await withRelay(entries, run)
+
+    for (const [path, label] of poses.labels) knownInstanceLabels.set(path, label)
+    const files: Record<string, Uint8Array> = {}
+    for (const build of partBuilds.values()) Object.assign(files, build.files ?? {})
+    knownNames.set(entry.id, entry.name)
+    return {
+      generation: sha256Hex([poses.key, fingerprint].join('|')),
+      spec: {},
+      source: { kind: 'assembly', parts: poses.parts },
+      files: Object.keys(files).length > 0 ? files : undefined,
+      unitScale: 1,
+      labels: poses.labels,
+      ...(poses.note !== undefined && { note: poses.note }),
+    }
+  }
+
+  async function readSource(sourceDocId: string, entries: readonly EntryMeta[]): Promise<SourceBuild> {
+    const entry = entries.find(row => row.id === sourceDocId)
+    // A source this host never saw has no display name; the doc id is the only
+    // honest label, and an empty one made a direct/CLI reply read as a generic
+    // "the source part is missing".
+    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
+    if (entry.kind !== 'document') throw new Error(`the source '${entry.name}' is not a document`)
+    if (!entry.contentHash) throw new Error(`the source '${entry.name}' has no content hash`)
+    if (entry.docKind === 'assembly') return readAssemblySource(entry, entries)
+    if (entry.docKind !== 'part') throw new Error(`the source '${entry.name}' is not a part`)
+    const built = await partBuild(entry, entries)
+    const closure = partBundleKey(entry.contentHash, built.fileHashes)
     knownNames.set(sourceDocId, entry.name)
     return {
       generation: sha256Hex([closure, fingerprint].join('|')),
-      spec,
-      files: fileIds.length > 0 ? files : undefined,
-      unitScale: partToAssemblyScale(loaded.doc),
+      spec: built.spec,
+      files: built.files,
+      unitScale: partToAssemblyScale(built.spec),
     }
+  }
+
+  /** The current generation of a source without solving it. A race check after
+   *  a job needs only the closure key, so an assembly is not solved twice. */
+  async function sourceGeneration(sourceDocId: string, entries: readonly EntryMeta[]): Promise<string> {
+    const entry = entries.find(row => row.id === sourceDocId)
+    if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
+    if (entry.kind !== 'document' || !entry.contentHash) {
+      throw new Error(`the source '${entry.name}' is not a document with a content hash`)
+    }
+    if (entry.docKind !== 'assembly') return (await readSource(sourceDocId, entries)).generation
+    const { doc, source } = await loadAssemblyInput(entry, entries)
+    const key = await assemblyContentKey(entry.id, doc, source)
+    return sha256Hex([key, fingerprint].join('|'))
   }
 
   function cacheKeyFor(request: DrawingProjectionRequest, generation: string): string {
@@ -262,11 +457,36 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         continue
       }
 
+      if (build.note !== undefined) {
+        for (const request of sourceRequests) {
+          notes.set(request.view, { code: 'assembly-unsolved', message: build.note })
+        }
+      }
       const misses: PendingMiss[] = []
       const hits: PendingHit[] = []
-      const allAnchors = new Set<string>()
+      const anchorMap = new Map<string, RequestAnchor>()
       for (const request of sourceRequests) {
-        for (const anchor of request.anchors) allAnchors.add(anchor)
+        for (const anchor of request.anchors) anchorMap.set(anchorKey(anchor), anchor)
+      }
+      // An anchor whose instance is no longer in the solved assembly is answered
+      // here, where the host still knows the label it last saw.
+      const lostRows: DrawingResolutionRow[] = []
+      const anchors: RequestAnchor[] = []
+      for (const anchor of anchorMap.values()) {
+        if (anchor.instance !== undefined && build.labels !== undefined && !build.labels.has(anchor.instance)) {
+          lostRows.push({
+            query: anchor.query,
+            instance: anchor.instance,
+            status: 'unresolved',
+            message: knownInstanceLabels.get(anchor.instance) ?? anchor.instance,
+          })
+          continue
+        }
+        anchors.push(anchor)
+      }
+      if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
+
+      for (const request of sourceRequests) {
         const cacheKey = cacheKeyFor(request, build.generation)
         // The cache is a derived artefact: a blocked or unavailable database
         // is a miss, never a stuck projection (the Worker still draws it).
@@ -283,6 +503,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         hits.push({ request, cacheKey })
         if (cached.note) notes.set(request.view, cached.note)
         resolutions.merge(sourceDocId, build.generation, cached.resolutions)
+        if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
         const rows = resolutions.rows(sourceDocId, build.generation)
         const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
         if (!resolutionResult.ok) {
@@ -298,13 +519,13 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         applied.set(request.view, { source: sourceDocId, generation: build.generation })
       }
 
-      const anchors = [...allAnchors]
       if (misses.length > 0) {
         try {
           const reply = await projector({
             sourceDocId,
             generation: build.generation,
             spec: build.spec,
+            ...(build.source !== undefined && { source: build.source }),
             files: build.files,
             frames: misses.map(miss => ({
               ...miss.request.frame,
@@ -319,18 +540,21 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           // A source edited while the job ran must never be applied under the
           // old generation: the view would show geometry the workspace no
           // longer holds and its anchors would answer against stale naming.
-          let current: SourceBuild
+          let currentGeneration: string
           try {
             const nowEntries = await workspace.listEntries()
-            current = await readSource(sourceDocId, nowEntries)
+            currentGeneration = await sourceGeneration(sourceDocId, nowEntries)
           } catch {
             continue
           }
-          if (current.generation !== build.generation) continue
+          if (currentGeneration !== build.generation) continue
           if (reply.projections.length !== misses.length) {
             throw new Error(`the projection returned ${reply.projections.length} views for ${misses.length}`)
           }
-          const rows = resolutions.merge(sourceDocId, build.generation, reply.resolutions)
+          resolutions.merge(sourceDocId, build.generation, reply.resolutions)
+          const rows = lostRows.length > 0
+            ? resolutions.merge(sourceDocId, build.generation, lostRows)
+            : resolutions.rows(sourceDocId, build.generation)
           const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
           if (!resolutionResult.ok) throw new Error(resolutionResult.message)
           const noteByFrame = new Map(reply.notes.map(note => [note.frame, note]))
@@ -375,6 +599,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               sourceDocId,
               generation: build.generation,
               spec: build.spec,
+              ...(build.source !== undefined && { source: build.source }),
               files: build.files,
               frames: [],
               anchors: awaiting,
@@ -382,15 +607,18 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             })
             if (reply === null) throw new Error('the projection worker is unavailable')
             if (disposed) continue
-            let current: SourceBuild
+            let currentGeneration: string
             try {
               const nowEntries = await workspace.listEntries()
-              current = await readSource(sourceDocId, nowEntries)
+              currentGeneration = await sourceGeneration(sourceDocId, nowEntries)
             } catch {
               continue
             }
-            if (current.generation !== build.generation) continue
-            const rows = resolutions.merge(sourceDocId, build.generation, reply.resolutions)
+            if (currentGeneration !== build.generation) continue
+            resolutions.merge(sourceDocId, build.generation, reply.resolutions)
+            const rows = lostRows.length > 0
+              ? resolutions.merge(sourceDocId, build.generation, lostRows)
+              : resolutions.rows(sourceDocId, build.generation)
             const resolutionResult = engine.setResolutions(sourceDocId, build.generation, rows)
             if (!resolutionResult.ok) throw new Error(resolutionResult.message)
             for (const hit of hits) {
@@ -432,7 +660,15 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     seedAnchors(view, anchors) {
       const build = applied.get(view)
       if (build === undefined || anchors.length === 0) return
-      const rows = anchors.map(query => ({ query, status: 'resolved' as const, minted: query }))
+      const rows = anchors.map((anchor) => {
+        const request = typeof anchor === 'string' ? { query: anchor } : anchor
+        return {
+          query: request.query,
+          ...(request.instance !== undefined && { instance: request.instance }),
+          status: 'resolved' as const,
+          minted: request.query,
+        }
+      })
       const merged = resolutions.merge(build.source, build.generation, rows)
       engine.setResolutions(build.source, build.generation, merged)
     },

@@ -316,7 +316,7 @@ export function DrawingEditPanel({
             <option value="none">None</option>
           </select>
         </label>
-        {parts.length === 0 && <p className="drawing-field-note">No part is available in this workspace.</p>}
+        {parts.length === 0 && <p className="drawing-field-note">No part or assembly is available in this workspace.</p>}
       </>
     )))
   }

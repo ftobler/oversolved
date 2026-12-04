@@ -68,6 +68,10 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         scale: Option<Ratio>,
         at: [f64; 2],
+        /// Assembly instance handle paths to narrow this view to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        instances: Option<Vec<String>>,
     },
     /// Add a projected view beside or below its parent.
     AddProjectedView {
@@ -230,6 +234,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 ViewField::TangentEdges => "set tangent edges".to_string(),
                 ViewField::Algo => "set hidden-line algorithm".to_string(),
                 ViewField::Bodies => "set shown bodies".to_string(),
+                ViewField::Instances => "set shown instances".to_string(),
                 ViewField::CentreMarks => "set centre marks".to_string(),
             },
             Self::AddNote { .. } => "add note".to_string(),
@@ -320,6 +325,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 orientation,
                 scale,
                 at,
+                instances,
             } => views::add_base_view(
                 doc,
                 ids,
@@ -329,6 +335,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 orientation.clone(),
                 *scale,
                 *at,
+                instances.clone(),
             ),
             Self::AddProjectedView {
                 id,

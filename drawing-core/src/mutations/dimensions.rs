@@ -7,7 +7,9 @@ use doc_core::document::Applied;
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::{Anchor, AnchorRole, DimKind, DimensionDef, DrawingFeature, Tolerance};
+use crate::doc::features::{
+    Anchor, AnchorRole, DimKind, DimensionDef, DrawingFeature, SourceKind, Tolerance,
+};
 use crate::doc::DrawingDoc;
 use crate::mutations::family::Clear;
 use crate::mutations::{finite_point, pick_id};
@@ -60,9 +62,9 @@ pub(crate) fn add_dimension(
     }
     let view = feature.id().to_string();
     finite_point(text_at, "dimension text position")?;
-    anchor_is_usable(&a)?;
+    anchor_is_usable(doc, &view, &a)?;
     if let Some(anchor) = &b {
-        anchor_is_usable(anchor)?;
+        anchor_is_usable(doc, &view, anchor)?;
         if kind == DimKind::Radius {
             return Err(Refusal::refused("a radius dimension takes one anchor"));
         }
@@ -169,7 +171,11 @@ pub(crate) fn reattach_anchor(
     anchor: Anchor,
 ) -> Result<Applied, Refusal> {
     let id = dimension_id(doc, target)?;
-    anchor_is_usable(&anchor)?;
+    let view = dimension_view(doc, &id)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    anchor_is_usable(doc, &view, &anchor)?;
     // Every rule runs before the write, so a refusal leaves the document (and
     // its hash) exactly as it was.
     let kind = match doc.feature(&id) {
@@ -200,7 +206,7 @@ pub(crate) fn reattach_anchor(
     })
 }
 
-fn anchor_is_usable(anchor: &Anchor) -> Result<(), Refusal> {
+fn anchor_is_usable(doc: &DrawingDoc, view: &str, anchor: &Anchor) -> Result<(), Refusal> {
     if anchor.r#ref.is_empty() {
         return Err(Refusal::refused("an anchor needs a reference"));
     }
@@ -208,6 +214,16 @@ fn anchor_is_usable(anchor: &Anchor) -> Result<(), Refusal> {
         if instance.is_empty() {
             return Err(Refusal::refused("an anchor instance cannot be empty"));
         }
+    }
+    let assembly_view = matches!(
+        doc.root_base_view(view),
+        Some(DrawingFeature::BaseView { base_view, .. })
+            if base_view.source.kind == SourceKind::Assembly
+    );
+    if assembly_view && anchor.instance.is_none() {
+        return Err(Refusal::refused(
+            "an anchor in an assembly view needs an instance",
+        ));
     }
     Ok(())
 }

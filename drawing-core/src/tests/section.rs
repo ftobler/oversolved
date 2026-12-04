@@ -260,9 +260,9 @@ fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
         hlr_ms: 0.0,
     };
     let frame = ViewFrame::named(NamedView::Front);
-    let ambiguous = section_edge(&projection, frame, "wall", None, 1.0);
+    let ambiguous = section_edge(&projection, frame, "wall", None, 1.0, None);
     assert_eq!(ambiguous.state, AnchorState::Ambiguous);
-    let picked = section_edge(&projection, frame, "wall", Some(Extreme::YMax), 1.0);
+    let picked = section_edge(&projection, frame, "wall", Some(Extreme::YMax), 1.0, None);
     assert_eq!(picked.state, AnchorState::Resolved);
     assert!((picked.geometry.expect("a point").point[1] - 10.0).abs() <= 1e-9);
 }

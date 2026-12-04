@@ -80,6 +80,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances: None,
             centre_marks: None,
         },
     }
@@ -243,6 +244,8 @@ fn all_resolved(name: &str) -> ResolutionStore {
                 query: query.to_string(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(query.to_string()),
+                instance: None,
+                message: None,
             });
         }
     }
@@ -252,6 +255,8 @@ fn all_resolved(name: &str) -> ResolutionStore {
                 query: query.to_string(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(query.to_string()),
+                instance: None,
+                message: None,
             });
         }
     }
@@ -1026,7 +1031,7 @@ fn the_fixture_set_is_complete() {
 
 /// A dimensioned A3 sheet: a width, a height, a diameter, a radius and the
 /// derived centre marks on one front view.
-fn dimensioned_sheet(standard: Standard) -> String {
+fn dimensioned_drawing(standard: Standard) -> (DrawingDoc, Deriver) {
     let mut doc = DrawingDoc::new_default(standard);
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
     doc.features
@@ -1070,6 +1075,11 @@ fn dimensioned_sheet(standard: Standard) -> String {
     ));
     let resolutions = all_resolved("box-hole-front");
     let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    (doc, deriver)
+}
+
+fn dimensioned_sheet(standard: Standard) -> String {
+    let (_doc, deriver) = dimensioned_drawing(standard);
     deriver.export_sheet("s1").expect("the sheet exports")
 }
 
@@ -1220,6 +1230,45 @@ fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
             );
         }
     }
+}
+
+#[test]
+fn the_dimensioned_sheet_writes_pdf_and_dxf() {
+    let (doc, deriver) = dimensioned_drawing(Standard::Iso);
+    let title = match doc.features.first() {
+        Some(DrawingFeature::Sheet { sheet, .. }) => sheet.title_block.title.clone(),
+        _ => panic!("the default drawing has a sheet"),
+    };
+    let pdf = deriver.export_pdf(&title).expect("the PDF exports");
+    let text = String::from_utf8(pdf.bytes).expect("the PDF is ASCII");
+    assert!(text.starts_with("%PDF-1.4\n"));
+    assert!(text.contains("/Title (A&B Bracket)"));
+    assert!(text.contains("/Producer (Oversolved)"));
+    assert!(pdf.notes.is_empty(), "the A3 text is WinAnsi-clean");
+
+    let dxf = deriver.export_dxf("s1", None).expect("the DXF exports");
+    let dxf = String::from_utf8(dxf).expect("the DXF is UTF-8");
+    assert!(dxf.contains("$ACADVER\n1\nAC1015\n"));
+    assert!(dxf.contains("2\nVISIBLE\n"));
+    assert!(dxf.contains("2\nHIDDEN\n"));
+    assert!(dxf.contains("2\nCENTER\n"));
+    assert!(dxf.contains("2\nDIM\n"));
+    assert!(dxf.contains("0\nSOLID\n"), "the arrowheads are filled");
+    assert!(dxf.contains("0\nTEXT\n"), "the dimension text prints");
+    assert!(dxf.contains("2\nDASHED\n"), "the hidden layer is dashed");
+}
+
+#[test]
+fn the_drafted_sheet_exports_only_its_visible_layer_for_a_profiled_round_trip() {
+    let (_doc, deriver) = dimensioned_drawing(Standard::Iso);
+    let dxf = deriver
+        .export_dxf("s1", Some(&["VISIBLE".to_string()]))
+        .expect("the DXF exports");
+    let text = String::from_utf8(dxf).expect("the DXF is UTF-8");
+    assert!(!text.contains("0\nSOLID\n"));
+    assert!(!text.contains("0\nELLIPSE\n"));
+    assert!(!text.contains("0\nTEXT\n"));
+    assert!(!text.contains("2\nHIDDEN\n"));
 }
 
 #[test]

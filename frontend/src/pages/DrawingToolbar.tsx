@@ -132,7 +132,7 @@ export default function DrawingToolbar({
         <img src={drawingNoteIcon} alt="" />
       </button>
       <div className="app-header-separator" />
-      <button className="toolbar-btn" aria-label="Export SVG" title="Export SVG" onClick={onExportSvg}>
+      <button className="toolbar-btn" aria-label="Export" title="Export" onClick={onExportSvg}>
         <img src={exportIcon} alt="" />
       </button>
       <button className="toolbar-btn" aria-label="Fit sheet" title="Fit sheet (F)" onClick={onFit}>

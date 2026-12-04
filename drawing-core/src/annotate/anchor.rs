@@ -115,14 +115,23 @@ pub(crate) fn resolve(
     resolutions: &ResolutionStore,
     scale: f64,
 ) -> AnchorAnswer {
-    let state = anchor_state(resolutions, source_doc_id, generation, &anchor.r#ref);
+    let state = anchor_state(
+        resolutions,
+        source_doc_id,
+        generation,
+        &anchor.r#ref,
+        anchor.instance.as_deref(),
+    );
     let state = match state {
         crate::resolutions::AnchorState::Pending => AnchorState::Pending,
         crate::resolutions::AnchorState::Ambiguous => {
             return AnchorAnswer::failed(AnchorState::Ambiguous)
         }
-        crate::resolutions::AnchorState::Unresolved => {
-            return AnchorAnswer::failed(AnchorState::Unresolved)
+        crate::resolutions::AnchorState::Unresolved(detail) => {
+            return match detail {
+                Some(detail) => AnchorAnswer::unresolved(detail),
+                None => AnchorAnswer::failed(AnchorState::Unresolved),
+            }
         }
         crate::resolutions::AnchorState::Resolved(minted) => {
             let Some(projection) = projection else {
@@ -142,12 +151,13 @@ fn lookup(
     anchor: &Anchor,
     scale: f64,
 ) -> Option<AnchorAnswer> {
+    let on_instance =
+        |body: u32| projection.body_matches_instance(body, anchor.instance.as_deref());
     match &anchor.role {
         AnchorRole::Vertex => {
-            let vertex = projection
-                .vertices
-                .iter()
-                .find(|row| projection.vertex_query(row) == Some(minted))?;
+            let vertex = projection.vertices.iter().find(|row| {
+                on_instance(row.body) && projection.vertex_query(row) == Some(minted)
+            })?;
             Some(AnchorAnswer::resolved(AnchorGeometry {
                 point: project(frame, vertex.point),
                 line: None,
@@ -157,18 +167,28 @@ fn lookup(
                 class: AnchorClass::Point,
             }))
         }
-        AnchorRole::Outline { extreme } => {
-            Some(outline(projection, frame, minted, *extreme, scale))
-        }
-        AnchorRole::Axis => axis(projection, frame, minted),
-        AnchorRole::SectionEdge { extreme } => {
-            Some(section_edge(projection, frame, minted, *extreme, scale))
-        }
+        AnchorRole::Outline { extreme } => Some(outline(
+            projection,
+            frame,
+            minted,
+            *extreme,
+            scale,
+            anchor.instance.as_deref(),
+        )),
+        AnchorRole::Axis => axis(projection, frame, minted, anchor.instance.as_deref()),
+        AnchorRole::SectionEdge { extreme } => Some(section_edge(
+            projection,
+            frame,
+            minted,
+            *extreme,
+            scale,
+            anchor.instance.as_deref(),
+        )),
         role => {
             let edge = projection
                 .edges
                 .iter()
-                .find(|row| projection.edge_query(row) == Some(minted))?;
+                .find(|row| on_instance(row.body) && projection.edge_query(row) == Some(minted))?;
             edge_geometry(frame, &edge.geom, role)
         }
     }
@@ -271,12 +291,12 @@ fn outline(
     minted: &str,
     extreme: Extreme,
     scale: f64,
+    instance: Option<&str>,
 ) -> AnchorAnswer {
-    let Some(face_index) = projection
-        .faces
-        .iter()
-        .position(|row| projection.face_query(row) == Some(minted))
-    else {
+    let Some(face_index) = projection.faces.iter().position(|row| {
+        projection.body_matches_instance(row.body, instance)
+            && projection.face_query(row) == Some(minted)
+    }) else {
         return AnchorAnswer::unresolved("its face is not in this view");
     };
     let axis = extreme.axis();
@@ -389,19 +409,19 @@ fn silhouette(
 
 /// A section cut curve: the region loop edges of one source face. A face cut
 /// into several pieces is ambiguous until an extreme names which one, the
-/// outline rule of step 8.
+/// outline rule of step 8. An assembly section names the instance it means.
 pub(crate) fn section_edge(
     projection: &Projection,
     _frame: ViewFrame,
     minted: &str,
     extreme: Option<Extreme>,
     scale: f64,
+    instance: Option<&str>,
 ) -> AnchorAnswer {
-    let Some(face_index) = projection
-        .faces
-        .iter()
-        .position(|row| projection.face_query(row) == Some(minted))
-    else {
+    let Some(face_index) = projection.faces.iter().position(|row| {
+        projection.body_matches_instance(row.body, instance)
+            && projection.face_query(row) == Some(minted)
+    }) else {
         return AnchorAnswer::unresolved("its face is not in this view");
     };
     let pieces: Vec<&Curve2d> = projection
@@ -484,11 +504,16 @@ pub(crate) fn section_edge(
     })
 }
 
-fn axis(projection: &Projection, frame: ViewFrame, minted: &str) -> Option<AnchorAnswer> {
-    let face = projection
-        .faces
-        .iter()
-        .find(|row| projection.face_query(row) == Some(minted))?;
+fn axis(
+    projection: &Projection,
+    frame: ViewFrame,
+    minted: &str,
+    instance: Option<&str>,
+) -> Option<AnchorAnswer> {
+    let face = projection.faces.iter().find(|row| {
+        projection.body_matches_instance(row.body, instance)
+            && projection.face_query(row) == Some(minted)
+    })?;
     let (origin, axis) = match &face.facts {
         SurfaceFacts::Cylinder { origin, axis, .. }
         | SurfaceFacts::Cone { origin, axis, .. }

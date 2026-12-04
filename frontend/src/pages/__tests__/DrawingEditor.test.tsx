@@ -23,6 +23,7 @@ import { decodeDvp } from '@/kernel/drawing/dvpCodec'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 const backend = vi.hoisted(() => ({
   content: '',
@@ -51,7 +52,12 @@ const fixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtu
 
 const projector: ProjectionProjector = async (job: ProjectionJob) => ({
   projections: job.frames.map(() => new Uint8Array(fixture)),
-  resolutions: job.anchors.map(query => ({ query, status: 'resolved' as const, minted: query })),
+  resolutions: job.anchors.map(anchor => ({
+    ...(anchor.instance !== undefined && { instance: anchor.instance }),
+    query: anchor.query,
+    status: 'resolved' as const,
+    minted: anchor.query,
+  })),
   notes: [],
 })
 
@@ -142,11 +148,13 @@ function installSession(partId = 'part-1'): void {
 
 function renderEditor(): ReturnType<typeof render> {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 

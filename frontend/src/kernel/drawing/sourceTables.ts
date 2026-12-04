@@ -17,6 +17,7 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape } from '../occ/occTypes'
 import { canonicalEdges, canonicalFaces } from '../occ/partNames'
 import { readFaceFacts, type FaceFact } from '../occ/faceFacts'
+import { readSolidVertices } from '../occ/primitives'
 import { renderEdgeRows, renderFaceRows } from '../occ/tessellation'
 import type { EdgeData } from '../../types/cad'
 import type { Vec3 } from './types'
@@ -30,6 +31,8 @@ export interface BodySourceTable {
   bodyId: string
   // Position in the request's body list (the helper's `segShape`).
   bodyIndex: number
+  // The assembly instance handle path this body was placed at, null for a part.
+  instancePath: string | null
   // Canonical edge index -> body render edge index, -1 for a degenerated edge.
   edgeByCanon: Int32Array
   // Canonical face index -> body render face index.
@@ -84,61 +87,133 @@ export function assertSourceRowsNamed(bodyId: string, part: BodySourcePayload): 
  * a body with no minted queries cannot be projected with identity, and
  * guessing a query from geometry is forbidden (R4).
  */
+export interface SourceTableOptions {
+  // The assembly instance handle path, when the body was placed.
+  instancePath?: string | null
+  // The part's local body. When set, `solid` is the placed copy: geometry and
+  // facts come from the placed body, while queries come from the local payload
+  // through the canonical index both shapes share.
+  sourceSolid?: OccShape
+}
+
+function canonToRender(rows: readonly { canon: number }[], canonicalCount: number, label: string): Int32Array {
+  const byCanon = new Int32Array(canonicalCount).fill(-1)
+  rows.forEach((row, index) => {
+    if (row.canon >= byCanon.length) {
+      throw new Error(`${label} canon ${row.canon} is outside ${byCanon.length}`)
+    }
+    byCanon[row.canon] = index
+  })
+  return byCanon
+}
+
+function renderToCanon(rows: readonly { canon: number }[]): Int32Array {
+  const out = new Int32Array(rows.length)
+  rows.forEach((row, index) => { out[index] = row.canon })
+  return out
+}
+
+/**
+ * Build the maps for one body. Throws when a body's render payload is missing:
+ * a body with no minted queries cannot be projected with identity, and
+ * guessing a query from geometry is forbidden (R4).
+ *
+ * A placed assembly body keeps the part's local queries but reads its geometry
+ * (and analytic face facts, vertices) off the world-space copy, so every DVP
+ * table value is in the frame the HLR ran in.
+ */
 export function sourceTableForBody(
   oc: OccModule,
   scope: DisposeScope,
   solid: OccShape,
   part: BodySourcePayload,
   bodyIndex: number,
+  options: SourceTableOptions = {},
 ): BodySourceTable {
   assertSourceRowsNamed(part.id, part)
-  const edges = part.edges ?? []
-  const edgeQueries = part.edge_queries ?? []
-  if (edges.length !== edgeQueries.length) {
-    throw new Error(`projection: body ${part.id} has ${edges.length} edges but ${edgeQueries.length} edge queries`)
+  const sourceEdges = part.edges ?? []
+  const sourceEdgeQueries = part.edge_queries ?? []
+  if (sourceEdges.length !== sourceEdgeQueries.length) {
+    throw new Error(`projection: body ${part.id} has ${sourceEdges.length} edges but ${sourceEdgeQueries.length} edge queries`)
   }
-  const faceQueries = part.mesh?.face_queries ?? []
-  if (faceQueries.length === 0) {
+  const sourceFaceQueries = part.mesh?.face_queries ?? []
+  if (sourceFaceQueries.length === 0) {
     throw new Error(`projection: body ${part.id} has no face queries; it cannot be projected with identity`)
   }
-  const vertices = part.vertices ?? []
+  const sourceVertices = part.vertices ?? []
   const vertexQueries = part.vertex_queries ?? []
-  if (vertices.length !== vertexQueries.length) {
-    throw new Error(`projection: body ${part.id} has ${vertices.length} vertices but ${vertexQueries.length} vertex queries`)
+  if (sourceVertices.length !== vertexQueries.length) {
+    throw new Error(`projection: body ${part.id} has ${sourceVertices.length} vertices but ${vertexQueries.length} vertex queries`)
   }
 
-  const edgeRows = renderEdgeRows(oc, scope, solid)
-  if (edgeRows.length !== edges.length) {
-    throw new Error(`projection: body ${part.id} reads ${edgeRows.length} edge rows for ${edges.length} render edges`)
+  const sourceSolid = options.sourceSolid ?? solid
+  const geometryEdgeRows = renderEdgeRows(oc, scope, solid)
+  const sourceEdgeRows = sourceSolid === solid ? geometryEdgeRows : renderEdgeRows(oc, scope, sourceSolid)
+  const edgeByCanon = canonToRender(
+    geometryEdgeRows,
+    canonicalEdges(oc, scope, solid).length,
+    `projection: body ${part.id} edge`,
+  )
+  const sourceEdgeByCanon = sourceSolid === solid
+    ? edgeByCanon
+    : canonToRender(
+      sourceEdgeRows,
+      canonicalEdges(oc, scope, sourceSolid).length,
+      `projection: body ${part.id} source edge`,
+    )
+  const geometryEdgeCanon = renderToCanon(geometryEdgeRows)
+  const edges = geometryEdgeRows.map(row => row.ed)
+  const edgeQueries = geometryEdgeRows.map((_row, index) => {
+    const sourceRow = sourceEdgeByCanon[geometryEdgeCanon[index]]
+    if (sourceRow < 0) return ''
+    return sourceEdgeQueries[sourceRow] ?? ''
+  })
+  // Hidden edge indices are source render indices; carry them to the placed
+  // render order through the canonical index.
+  const hiddenEdges = new Set<number>()
+  for (const sourceIndex of part.hidden_edges ?? []) {
+    const canon = sourceEdgeRows[sourceIndex]?.canon
+    if (canon === undefined) continue
+    const placed = edgeByCanon[canon]
+    if (placed >= 0) hiddenEdges.add(placed)
   }
-  const edgeByCanon = new Int32Array(canonicalEdges(oc, scope, solid).length).fill(-1)
-  edgeRows.forEach((row, index) => {
-    if (row.canon >= edgeByCanon.length) {
-      throw new Error(`projection: body ${part.id} edge canon ${row.canon} is outside ${edgeByCanon.length}`)
-    }
-    edgeByCanon[row.canon] = index
+
+  const geometryFaceRows = renderFaceRows(oc, scope, solid)
+  const sourceFaceRows = sourceSolid === solid ? geometryFaceRows : renderFaceRows(oc, scope, sourceSolid)
+  const faceByCanon = canonToRender(
+    geometryFaceRows,
+    canonicalFaces(oc, scope, solid).length,
+    `projection: body ${part.id} face`,
+  )
+  const sourceFaceByCanon = sourceSolid === solid
+    ? faceByCanon
+    : canonToRender(
+      sourceFaceRows,
+      canonicalFaces(oc, scope, sourceSolid).length,
+      `projection: body ${part.id} source face`,
+    )
+  const geometryFaceCanon = renderToCanon(geometryFaceRows)
+  const faceQueries = geometryFaceRows.map((_row, index) => {
+    const sourceRow = sourceFaceByCanon[geometryFaceCanon[index]]
+    if (sourceRow < 0) return ''
+    return sourceFaceQueries[sourceRow] ?? ''
   })
 
-  const faceRows = renderFaceRows(oc, scope, solid)
-  if (faceRows.length !== faceQueries.length) {
-    throw new Error(`projection: body ${part.id} reads ${faceRows.length} face rows for ${faceQueries.length} face queries`)
-  }
-  const faceByCanon = new Int32Array(canonicalFaces(oc, scope, solid).length).fill(-1)
-  faceRows.forEach((row, index) => {
-    if (row.canon >= faceByCanon.length) {
-      throw new Error(`projection: body ${part.id} face canon ${row.canon} is outside ${faceByCanon.length}`)
-    }
-    faceByCanon[row.canon] = index
-  })
+  // Vertices are canonical order on both sides; a placed body is read from its
+  // own shape so the DVP points are world coordinates.
+  const vertices = sourceSolid === solid && part.vertices !== undefined
+    ? sourceVertices
+    : readSolidVertices(oc, scope, solid)
 
   return {
     bodyId: part.id,
     bodyIndex,
+    instancePath: options.instancePath ?? null,
     edgeByCanon,
     faceByCanon,
     edges,
     edgeQueries,
-    hiddenEdges: new Set(part.hidden_edges ?? []),
+    hiddenEdges,
     vertices,
     vertexQueries,
     hiddenVertices: new Set(part.hidden_vertices ?? []),

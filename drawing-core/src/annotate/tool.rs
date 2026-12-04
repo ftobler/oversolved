@@ -35,11 +35,13 @@ pub fn anchor_at_with_geometry(
     click: [f64; 2],
 ) -> Option<(Anchor, Option<super::anchor::AnchorGeometry>)> {
     match pick {
-        PickTarget::Edge { minted, .. } => {
-            let edge = projection
-                .edges
-                .iter()
-                .find(|row| projection.edge_query(row) == Some(minted))?;
+        PickTarget::Edge {
+            minted, instance, ..
+        } => {
+            let edge = projection.edges.iter().find(|row| {
+                projection.body_matches_instance(row.body, instance.as_deref())
+                    && projection.edge_query(row) == Some(minted)
+            })?;
             let role = match &edge.geom {
                 EdgeGeom::Line { start, end } => {
                     let a = placement.model_to_sheet(project(placement.frame, *start));
@@ -71,29 +73,35 @@ pub fn anchor_at_with_geometry(
                 Anchor {
                     r#ref: minted.clone(),
                     role,
-                    instance: None,
+                    instance: instance.clone(),
                 },
                 geometry,
             ))
         }
-        PickTarget::SectionEdge { face, .. } => {
+        PickTarget::SectionEdge { face, instance, .. } => {
             let answer = super::anchor::section_edge(
                 projection,
                 placement.frame,
                 face,
                 None,
                 placement.scale,
+                instance.as_deref(),
             );
             Some((
                 Anchor {
                     r#ref: face.clone(),
                     role: AnchorRole::SectionEdge { extreme: None },
-                    instance: None,
+                    instance: instance.clone(),
                 },
                 answer.geometry,
             ))
         }
-        PickTarget::Outline { face, bbox, .. } => {
+        PickTarget::Outline {
+            face,
+            bbox,
+            instance,
+            ..
+        } => {
             // The render model's outline bbox is already sheet millimetres
             // (`bbox_of` runs on the transformed curve), and the click is too.
             let centre = bbox.centre();
@@ -114,7 +122,7 @@ pub fn anchor_at_with_geometry(
                 Anchor {
                     r#ref: face.clone(),
                     role: AnchorRole::Outline { extreme },
-                    instance: None,
+                    instance: instance.clone(),
                 },
                 None,
             ))
@@ -157,6 +165,9 @@ pub struct AnchorPredicate {
     pub longest: Option<bool>,
     #[serde(default)]
     pub radius: Option<f64>,
+    /// Narrow to one assembly instance handle path.
+    #[serde(default)]
+    pub instance: Option<String>,
 }
 
 /// The anchors a predicate matches, in projection table order. `longest` and
@@ -178,6 +189,20 @@ pub fn select_anchors(
         })
     };
     let wanted_visible = predicate.visible;
+    let instance_ok = |body: u32| {
+        predicate
+            .instance
+            .as_deref()
+            .map(|wanted| projection.body_matches_instance(body, Some(wanted)))
+            .unwrap_or(true)
+    };
+    let instance_of = |body: u32| {
+        projection
+            .bodies
+            .get(body as usize)
+            .and_then(|row| projection.body_instance_path(row))
+            .map(str::to_string)
+    };
     let mut matched: Vec<(Anchor, f64, [f64; 2])> = Vec::new();
     match predicate.source {
         Some(AnchorSource::Vertex) | None => {
@@ -185,6 +210,9 @@ pub fn select_anchors(
             // test does not narrow it; the edge predicates do.
             if predicate.orientation.is_none() && predicate.radius.is_none() {
                 for vertex in &projection.vertices {
+                    if !instance_ok(vertex.body) {
+                        continue;
+                    }
                     let Some(query) = projection.vertex_query(vertex) else {
                         continue;
                     };
@@ -192,7 +220,7 @@ pub fn select_anchors(
                         Anchor {
                             r#ref: query.to_string(),
                             role: AnchorRole::Vertex,
-                            instance: None,
+                            instance: instance_of(vertex.body),
                         },
                         0.0,
                         project(frame, vertex.point),
@@ -207,6 +235,9 @@ pub fn select_anchors(
         Some(AnchorSource::Edge) | Some(AnchorSource::Circle) | None
     ) {
         for (index, edge) in projection.edges.iter().enumerate() {
+            if !instance_ok(edge.body) {
+                continue;
+            }
             let is_circle = matches!(edge.geom, EdgeGeom::Circle { .. });
             let is_line = matches!(edge.geom, EdgeGeom::Line { .. });
             match predicate.source {
@@ -259,7 +290,7 @@ pub fn select_anchors(
                 Anchor {
                     r#ref: query.to_string(),
                     role: AnchorRole::Whole,
-                    instance: None,
+                    instance: instance_of(edge.body),
                 },
                 length,
                 geometry.point,
@@ -269,6 +300,9 @@ pub fn select_anchors(
     if predicate.source == Some(AnchorSource::Outline) {
         let extreme = predicate.extreme.unwrap_or(Extreme::XMin);
         for (index, face) in projection.faces.iter().enumerate() {
+            if !instance_ok(face.body) {
+                continue;
+            }
             let pieces: Vec<&crate::projection::Curve2d> = projection
                 .segments
                 .iter()
@@ -314,7 +348,7 @@ pub fn select_anchors(
                 Anchor {
                     r#ref: query.to_string(),
                     role: AnchorRole::Outline { extreme },
-                    instance: None,
+                    instance: instance_of(face.body),
                 },
                 value.abs(),
                 [0.0, 0.0],

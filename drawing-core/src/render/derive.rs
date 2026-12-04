@@ -36,10 +36,15 @@ pub(super) fn geometry(
         let Some(style_id) = style::segment_style(segment.class, placement.options) else {
             continue;
         };
-        if !body_allowed(projection, segment, placement.bodies.as_deref()) {
+        if !body_allowed(
+            projection,
+            segment,
+            placement.bodies.as_deref(),
+            placement.instances.as_deref(),
+        ) {
             continue;
         }
-        let Some((pick, _)) = segment_pick(placement, projection, segment, &mut outline_index)
+        let Some((pick, _, _)) = segment_pick(placement, projection, segment, &mut outline_index)
         else {
             continue;
         };
@@ -147,11 +152,16 @@ fn placeholder(placement: &Placement) -> super::DerivedGeometry {
     }
 }
 
-fn body_allowed(projection: &Projection, segment: &Segment, bodies: Option<&[String]>) -> bool {
-    let Some(bodies) = bodies else {
+fn body_allowed(
+    projection: &Projection,
+    segment: &Segment,
+    bodies: Option<&[String]>,
+    instances: Option<&[String]>,
+) -> bool {
+    if bodies.is_none() && instances.is_none() {
         return true;
-    };
-    let body = if segment.source_kind == 0 {
+    }
+    let body_index = if segment.source_kind == 0 {
         projection
             .edges
             .get(segment.source as usize)
@@ -162,13 +172,31 @@ fn body_allowed(projection: &Projection, segment: &Segment, bodies: Option<&[Str
             .get(segment.source as usize)
             .map(|face| face.body)
     };
-    let Some(body) = body.and_then(|index| projection.bodies.get(index as usize)) else {
+    let Some(body_index) = body_index else {
         return false;
     };
-    projection
-        .body_id(body)
-        .map(|id| bodies.iter().any(|wanted| wanted == id))
-        .unwrap_or(false)
+    let Some(body) = projection.bodies.get(body_index as usize) else {
+        return false;
+    };
+    if let Some(bodies) = bodies {
+        let named = projection
+            .body_id(body)
+            .map(|id| bodies.iter().any(|wanted| wanted == id))
+            .unwrap_or(false);
+        if !named {
+            return false;
+        }
+    }
+    if let Some(instances) = instances {
+        let allowed = projection
+            .body_instance_path(body)
+            .map(|path| instances.iter().any(|wanted| wanted == path))
+            .unwrap_or(false);
+        if !allowed {
+            return false;
+        }
+    }
+    true
 }
 
 /// The pick id for one source segment: every piece of an edge shares its edge
@@ -178,21 +206,35 @@ fn segment_pick(
     projection: &Projection,
     segment: &Segment,
     outline_index: &mut HashMap<String, u32>,
-) -> Option<(String, Option<String>)> {
+) -> Option<(String, Option<String>, Option<String>)> {
     if segment.source_kind == 0 {
         let edge = projection.edges.get(segment.source as usize)?;
         let minted = projection.edge_query(edge)?;
-        Some((
-            format!("e:{}:{}", placement.id, minted),
-            Some(minted.to_string()),
-        ))
+        let instance = projection
+            .bodies
+            .get(edge.body as usize)
+            .and_then(|body| projection.body_instance_path(body))
+            .map(str::to_string);
+        let pick = match &instance {
+            Some(path) => format!("e:{}:{}:{}", placement.id, path, minted),
+            None => format!("e:{}:{}", placement.id, minted),
+        };
+        Some((pick, Some(minted.to_string()), instance))
     } else {
         let face = projection.faces.get(segment.source as usize)?;
         let query = projection.face_query(face)?;
+        let instance = projection
+            .bodies
+            .get(face.body as usize)
+            .and_then(|body| projection.body_instance_path(body))
+            .map(str::to_string);
         let index = outline_index.entry(query.to_string()).or_insert(0);
-        let pick = format!("o:{}:{}:{}", placement.id, query, *index);
+        let pick = match &instance {
+            Some(path) => format!("o:{}:{}:{}:{}", placement.id, path, query, *index),
+            None => format!("o:{}:{}:{}", placement.id, query, *index),
+        };
         *index += 1;
-        Some((pick, Some(query.to_string())))
+        Some((pick, Some(query.to_string()), instance))
     }
 }
 
@@ -353,20 +395,38 @@ fn bbox_of(shape: &Shape) -> Bbox {
 /// directly, so those arms do not exist to drift.
 fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
     if let Some(rest) = pick.strip_prefix("e:") {
-        let (view, minted) = rest.split_once(':')?;
+        let (view, rest) = rest.split_once(':')?;
+        // A minted query starts with '?'; an assembly pick puts the instance
+        // path before it, and a handle path never contains ':'.
+        let (instance, minted) = match rest.strip_prefix('?') {
+            Some(_) => (None, rest),
+            None => {
+                let (instance, minted) = rest.split_once(':')?;
+                (Some(instance.to_string()), minted)
+            }
+        };
         return Some(super::PickTarget::Edge {
             view: view.to_string(),
             minted: minted.to_string(),
+            instance,
         });
     }
     if let Some(rest) = pick.strip_prefix("o:") {
         let (view, rest) = rest.split_once(':')?;
-        let (face, index) = rest.rsplit_once(':')?;
+        let (head, index) = rest.rsplit_once(':')?;
+        let (instance, face) = match head.strip_prefix('?') {
+            Some(_) => (None, head),
+            None => {
+                let (instance, face) = head.split_once(':')?;
+                (Some(instance.to_string()), face)
+            }
+        };
         return Some(super::PickTarget::Outline {
             view: view.to_string(),
             face: face.to_string(),
             index: index.parse().ok()?,
             bbox,
+            instance,
         });
     }
     None

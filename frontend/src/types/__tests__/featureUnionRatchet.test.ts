@@ -117,8 +117,11 @@ const RATCHETS: Ratchet[] = [
     // `PlaneDefInput` instead of a loose record (the Rust reducer owns its
     // parse); the part mutation catalog reads the generated schema's branches
     // with one named shape.
+    // 373: the assembly solve relay hands a part document as an object across
+    // the worker boundary, so its two request slots name no loose record; the
+    // drawing assembly spec reuses `BuildSpec`.
     token: 'Record<string, unknown>',
-    baseline: 375,
+    baseline: 373,
   },
 ]
 

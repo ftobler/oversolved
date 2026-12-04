@@ -126,6 +126,7 @@ function sourceTableForCutShape(
   return {
     bodyId: original.bodyId,
     bodyIndex,
+    instancePath: original.instancePath,
     edgeByCanon,
     faceByCanon,
     edges,

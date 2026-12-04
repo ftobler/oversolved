@@ -12,7 +12,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { DrawingDoc, DrawingFeature, Ratio, Standard, TangentEdges } from '@/types/generated/drawing'
-import type { PartDoc } from '@/types/cad'
+import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { docHashOf } from '@/drive/docHash'
 import { stepSeedFor } from '@/drive/seededIds'
@@ -48,6 +48,15 @@ import {
 } from '@/drawing/projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '@/kernel/drawing/dvpCodec'
+import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
+import { getMateSolver } from '@/drive/headlessAssembly'
+import { solveLocally } from '@/kernel/solveLocally'
+import { partSolvePayload } from '@/drive/solveWriteBack'
+import { scaleBundleToMillimetres, toPartBundle, type PartBundle } from '@/kernel/partBundle'
+import { partToAssemblyScale } from '@/utils/lengthUnit'
+import type { CompositeSolvePayload } from '@/kernel/assemblyComposite'
+import type { MateSpec } from '@/kernel/solveAssembly'
+import type { PartInputSpec } from '@/kernel/worker/solverProtocol'
 import type { CommandCatalogEntry } from '@/drive/commandCatalog'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { DRAWING_COMMAND_SPECS, type DrawingCommandContext } from '@/session/drawingCommandSpecs'
@@ -113,11 +122,22 @@ export type DrawingScriptStep =
   | { mutation: object; continueOnError?: boolean }
   | { command: string; params?: unknown; continueOnError?: boolean }
 
+/** An assembly bound as one drawing source: its document and the part binding
+ *  the projection host reads through the same workspace. */
+export interface AssemblySourceDoc {
+  kind: 'assembly'
+  doc: AssemblyDoc
+  parts: ReadonlyMap<string, PartDoc>
+}
+
+/** A drawing source: a part, or an assembly with its bound parts. */
+export type DrawingSourceDoc = PartDoc | AssemblySourceDoc
+
 export interface HeadlessDrawingOptions {
   // Null opens `new_default(standard)`.
   doc: DrawingDoc | null
   standard?: Standard
-  sources: ReadonlyMap<string, PartDoc>
+  sources: ReadonlyMap<string, DrawingSourceDoc>
   // The engine's id seed for construction; every step reseeds anyway.
   seed?: number
   // The projection cache shared across calls; defaults to a fresh memory one.
@@ -132,12 +152,14 @@ export interface HeadlessDrawing {
   handle: DrawingHandle
   doc(): DrawingDoc
   hash(): string
-  sources: ReadonlyMap<string, PartDoc>
+  sources: ReadonlyMap<string, DrawingSourceDoc>
   run(steps: readonly DrawingScriptStep[]): Promise<DrawingRunResult>
   measure(): Promise<DrawingMeasureResult>
   refresh(): Promise<void>
   selectAnchors(view: string, predicate: DrawingAnchorPredicate): Promise<Anchor[]>
   exportSvg(sheet?: string): Promise<DrawingExportResult>
+  exportPdf(): Promise<DrawingExportResult>
+  exportDxf(sheet?: string, layers?: readonly string[]): Promise<DrawingExportResult>
   repro(): DrawingReproPayload | null
   dispose(): void
 }
@@ -172,7 +194,14 @@ export interface DrawingExportResult {
   doc: DrawingDoc
   docHash: string
   sheet: string
+  // `svg` for the SVG file, `pdf` for a multi-sheet PDF, `dxf` for one sheet.
+  format: 'svg' | 'pdf' | 'dxf'
+  // The SVG text for `format: 'svg'`; empty for the two byte formats.
   svg: string
+  // The written bytes for `pdf` and `dxf`.
+  bytes?: Uint8Array
+  // Non-fatal substitutions (a PDF text character outside WinAnsi).
+  notes?: string[]
   features: DrawingFeatureRow[]
   views: DrawingViewRow[]
   error?: string
@@ -285,21 +314,31 @@ class SourceWorkspace implements ProjectionWorkspace {
   private readonly entries: EntryMeta[]
   private readonly text: Map<string, string>
 
-  constructor(sources: ReadonlyMap<string, PartDoc>) {
+  constructor(sources: ReadonlyMap<string, DrawingSourceDoc>) {
     this.entries = []
     this.text = new Map()
-    for (const [docId, doc] of sources) {
-      const text = JSON.stringify(doc)
+    const add = (id: string, docKind: 'part' | 'assembly', doc: PartDoc | AssemblyDoc): void => {
+      if (this.text.has(id)) return
       this.entries.push({
-        id: docId,
-        path: `documents/${docId}.json`,
+        id,
+        path: `documents/${id}.json`,
         kind: 'document',
-        name: docId,
-        docKind: 'part',
+        name: id,
+        docKind,
         rev: 1,
         contentHash: docHashOf(doc),
       })
-      this.text.set(docId, text)
+      this.text.set(id, JSON.stringify(doc))
+    }
+    for (const [docId, source] of sources) {
+      if ('doc' in source) {
+        add(docId, 'assembly', source.doc)
+        // The binding's parts are separate workspace entries, exactly as the
+        // editor's workspace holds them.
+        for (const [partId, partDoc] of source.parts) add(partId, 'part', partDoc)
+      } else {
+        add(docId, 'part', source)
+      }
     }
   }
 
@@ -318,10 +357,66 @@ class SourceWorkspace implements ProjectionWorkspace {
   }
 }
 
+/**
+ * The headless assembly solve the drawing host injects. The binding travels in
+ * the sources map; a sub-assembly's rigid bundle already rides its instance
+ * spec, so only the leaf parts are built here (OCC is present in the kernel
+ * worker). A build failure stays the solve's own named row.
+ */
+function assemblySolveFor(
+  sources: ReadonlyMap<string, DrawingSourceDoc>,
+): (docId: string, parts: PartInputSpec[], mates: MateSpec[], hashes: Record<string, string>) => Promise<CompositeSolvePayload | null> {
+  const partDocs = new Map<string, PartDoc>()
+  for (const [sourceDocId, source] of sources) {
+    if ('doc' in source) {
+      for (const [docId, doc] of source.parts) partDocs.set(docId, doc)
+    } else {
+      partDocs.set(sourceDocId, source)
+    }
+  }
+  const bundles = new Map<string, PartBundle>()
+  return async (_docId, parts, mates, hashes) => {
+    const relay = {
+      requestPartDoc: async (docId: string) => {
+        const doc = partDocs.get(docId)
+        if (doc === undefined) throw new Error(`the part '${docId}' is not bound`)
+        return doc
+      },
+      requestBuildBundle: async (docId: string, contentHash: string) => {
+        const key = `${docId}\u0000${contentHash}`
+        const cached = bundles.get(key)
+        if (cached) return cached
+        const doc = partDocs.get(docId)
+        if (doc === undefined) throw new Error(`the part '${docId}' is not bound`)
+        const payload = partSolvePayload(doc, docId)
+        const response = await solveLocally(payload, {
+          rollbackPosition: payload.rollback_position,
+        })
+        if (!response) throw new Error('local solver unavailable (OCC.js is not provisioned)')
+        const bundle = scaleBundleToMillimetres(
+          toPartBundle(docId, docHashOf(doc), response.bodies as never, doc.part_style, response.sheets),
+          partToAssemblyScale(doc),
+        )
+        bundles.set(key, bundle)
+        return bundle
+      },
+    }
+    const response: AssemblyBuildResponse = await solveAssembly(parts, hashes, mates, relay, getMateSolver())
+    return {
+      transforms: response.transforms,
+      bodies: response.bodies,
+      anchors: response.anchors,
+      ...(response.anchorDescriptors !== undefined && { anchorDescriptors: response.anchorDescriptors }),
+      ...(response.leaves !== undefined && { leaves: response.leaves }),
+      ...(response.status !== undefined && { status: response.status }),
+    }
+  }
+}
+
 function projectorFor(): ProjectionProjector {
   return async (job: ProjectionJob) => {
     const files = job.files ? new Map<string, Uint8Array>(Object.entries(job.files)) : undefined
-    const reply = await projectViews(job.spec, files, job.frames, job.anchors, job.unitScale)
+    const reply = await projectViews(job.spec, files, job.frames, job.anchors, job.unitScale, job.source)
     return reply === null ? null : {
       projections: reply.projections,
       resolutions: reply.resolutions,
@@ -573,7 +668,9 @@ function viewNotes(
   const note = state.notes.get(view)
   if (note !== undefined) {
     notes.push({
-      level: note.code === 'hidden-approximated' || note.code === 'seam-silhouette' ? 'warning' : 'note',
+      level: note.code === 'hidden-approximated' || note.code === 'seam-silhouette' || note.code === 'assembly-unsolved'
+        ? 'warning'
+        : 'note',
       code: note.code,
       message: note.message,
     })
@@ -698,6 +795,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     engine: handle,
     workspace: new SourceWorkspace(options.sources),
     projector: options.projector ?? projectorFor(),
+    assemblySolve: assemblySolveFor(options.sources),
     occPinTag: options.occPinTag ?? defaultOccPinTag(),
     cache: options.cache ?? memoryProjectionCache(),
   })
@@ -812,19 +910,37 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     return selection
   }
 
-  const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {
+  const exportContext = async (): Promise<{
+    doc: DrawingDoc
+    features: DrawingFeatureRow[]
+    views: DrawingViewRow[]
+    ok: boolean
+  }> => {
     await refresh()
     const doc = handle.doc()
     const derive = handle.derive()
     const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
-    const sheetId = sheet ?? doc.features.find(isSheet)?.id ?? ''
+    const failedProjection = views.some(row => row.notes.some(note => note.level === 'error'))
+    return {
+      doc,
+      features,
+      views,
+      ok: !failedProjection && !features.some(row => row.status === 'error' || row.status === 'missing'),
+    }
+  }
+
+  const exportSvg = async (sheet?: string): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    const fallback = doc.features.find(isSheet)?.id ?? ''
+    const sheetId = sheet ?? fallback
     if (sheetId === '') {
       return {
         ok: false,
         doc,
         docHash: handle.hash(),
         sheet: '',
+        format: 'svg',
         svg: '',
         features,
         views,
@@ -840,21 +956,101 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
         doc,
         docHash: handle.hash(),
         sheet: sheetId,
+        format: 'svg',
         svg: '',
         features,
         views,
         error: e instanceof Error ? e.message : String(e),
       }
     }
-    const failedProjection = views.some(row => row.notes.some(note => note.level === 'error'))
     return {
-      ok: !failedProjection && !features.some(row => row.status === 'error' || row.status === 'missing'),
+      ok,
       doc,
       docHash: handle.hash(),
       sheet: sheetId,
+      format: 'svg',
       svg,
       features,
       views,
+    }
+  }
+
+  const exportPdf = async (): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    try {
+      const bytes = handle.exportPdf()
+      const notes = handle.exportNotes()
+      return {
+        ok,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'pdf',
+        svg: '',
+        bytes,
+        ...(notes.length > 0 && { notes }),
+        features,
+        views,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'pdf',
+        svg: '',
+        features,
+        views,
+        error: e instanceof Error ? e.message : String(e),
+      }
+    }
+  }
+
+  const exportDxf = async (
+    sheet?: string,
+    layers?: readonly string[],
+  ): Promise<DrawingExportResult> => {
+    const { doc, features, views, ok } = await exportContext()
+    const sheetId = sheet ?? doc.features.find(isSheet)?.id ?? ''
+    if (sheetId === '') {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: '',
+        format: 'dxf',
+        svg: '',
+        features,
+        views,
+        error: 'the drawing has no sheet to export',
+      }
+    }
+    try {
+      const bytes = handle.exportDxf(sheetId, layers)
+      return {
+        ok,
+        doc,
+        docHash: handle.hash(),
+        sheet: sheetId,
+        format: 'dxf',
+        svg: '',
+        bytes,
+        features,
+        views,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        doc,
+        docHash: handle.hash(),
+        sheet: sheetId,
+        format: 'dxf',
+        svg: '',
+        features,
+        views,
+        error: e instanceof Error ? e.message : String(e),
+      }
     }
   }
 
@@ -868,6 +1064,8 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     refresh,
     selectAnchors,
     exportSvg,
+    exportPdf,
+    exportDxf,
     repro: () => journal.repro(),
     dispose: () => {
       if (disposed) return

@@ -212,7 +212,15 @@ pub fn region_outlines(
                 let Some(query) = projection.face_query(face) else {
                     continue;
                 };
-                let pick = format!("s:{}:{}", placement.id, query);
+                let instance = projection
+                    .bodies
+                    .get(face.body as usize)
+                    .and_then(|body| projection.body_instance_path(body))
+                    .map(str::to_string);
+                let pick = match &instance {
+                    Some(path) => format!("s:{}:{}:{}", placement.id, path, query),
+                    None => format!("s:{}:{}", placement.id, query),
+                };
                 let style = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize])
                     .with_pick(Some(pick.clone()));
                 if let Some(primitive) = curve_primitive(&curve.curve, placement, style) {
@@ -224,6 +232,7 @@ pub fn region_outlines(
                         crate::render::PickTarget::SectionEdge {
                             view: placement.id.clone(),
                             face: query.to_string(),
+                            instance,
                         },
                     ));
                 }
@@ -486,6 +495,7 @@ mod tests {
             options: LineOptions::default(),
             algo: HlrAlgo::Exact,
             bodies: None,
+            instances: None,
         }
     }
 

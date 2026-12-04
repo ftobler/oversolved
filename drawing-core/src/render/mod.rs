@@ -11,13 +11,14 @@ mod derive;
 mod detail;
 
 pub use derive::DimensionReport;
+pub use export_2d::pdf::PdfExport;
 pub use export_2d::svg::Mode as SvgMode;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use export_2d::{svg, Primitive};
+use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -53,8 +54,17 @@ pub struct ProjectionRequest {
     /// normal; absent for a normal view.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<SectionRequest>,
-    /// Opaque anchor queries; empty until step 8.
-    pub anchors: Vec<String>,
+    /// Opaque anchor queries plus the assembly instance each names.
+    pub anchors: Vec<RequestAnchor>,
+}
+
+/// One anchor a view's dimensions name. `instance` is the assembly handle path
+/// for an assembly source, absent for a part source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RequestAnchor {
+    pub query: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
 }
 
 /// A section's cut plane in model units. `normal` points toward the section's
@@ -161,8 +171,12 @@ pub fn projection_requests_with_store(
                 {
                     // The host resolves this so the request's plane can be
                     // built from the parent's next projection.
-                    if !anchors.contains(&anchor.r#ref) {
-                        anchors.push(anchor.r#ref.clone());
+                    let wanted = RequestAnchor {
+                        query: anchor.r#ref.clone(),
+                        instance: anchor.instance.clone(),
+                    };
+                    if !anchors.contains(&wanted) {
+                        anchors.push(wanted);
                     }
                 }
             }
@@ -248,8 +262,8 @@ fn section_request(
 
 /// The opaque anchor queries a view's dimensions name, deduped in order. The
 /// host resolves exactly these against the source build.
-pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<String> {
-    let mut anchors = Vec::new();
+pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
+    let mut anchors: Vec<RequestAnchor> = Vec::new();
     for feature in &doc.features {
         let DrawingFeature::Dimension {
             visible, dimension, ..
@@ -261,8 +275,12 @@ pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<String> {
             continue;
         }
         for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
-            if !anchors.contains(&anchor.r#ref) {
-                anchors.push(anchor.r#ref.clone());
+            let wanted = RequestAnchor {
+                query: anchor.r#ref.clone(),
+                instance: anchor.instance.clone(),
+            };
+            if !anchors.contains(&wanted) {
+                anchors.push(wanted);
             }
         }
     }
@@ -403,18 +421,21 @@ pub enum PickTarget {
     Edge {
         view: String,
         minted: String,
+        instance: Option<String>,
     },
     Outline {
         view: String,
         face: String,
         index: u32,
         bbox: crate::layout::Bbox,
+        instance: Option<String>,
     },
     /// A section cut curve; `face` is the source face whose intersection with
-    /// the cut plane made it.
+    /// the cut plane made it, and `instance` names the assembly instance.
     SectionEdge {
         view: String,
         face: String,
+        instance: Option<String>,
     },
     View {
         view: String,
@@ -537,11 +558,20 @@ impl DrawingModel {
     pub fn pick_info(&self, pick: &str) -> Option<Value> {
         let target = self.picks.get(pick)?;
         let info = match target {
-            PickTarget::Edge { view, minted } => PickInfo::new("edge")
+            PickTarget::Edge {
+                view,
+                minted,
+                instance,
+            } => PickInfo::new("edge")
                 .view(view.clone())
-                .minted(minted.clone()),
+                .minted(minted.clone())
+                .instance(instance.clone()),
             PickTarget::Outline {
-                view, face, bbox, ..
+                view,
+                face,
+                bbox,
+                instance,
+                ..
             } => {
                 let extreme = self.outline_extreme(view, face, *bbox);
                 PickInfo::new("outline")
@@ -549,11 +579,17 @@ impl DrawingModel {
                     .minted(face.clone())
                     .face(face.clone())
                     .extreme(extreme)
+                    .instance(instance.clone())
             }
-            PickTarget::SectionEdge { view, face } => PickInfo::new("section_edge")
+            PickTarget::SectionEdge {
+                view,
+                face,
+                instance,
+            } => PickInfo::new("section_edge")
                 .view(view.clone())
                 .minted(face.clone())
-                .face(face.clone()),
+                .face(face.clone())
+                .instance(instance.clone()),
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
@@ -627,6 +663,8 @@ struct PickInfo {
     feature: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     field: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance: Option<String>,
 }
 
 impl PickInfo {
@@ -639,6 +677,7 @@ impl PickInfo {
             extreme: None,
             feature: None,
             field: None,
+            instance: None,
         }
     }
 
@@ -669,6 +708,11 @@ impl PickInfo {
 
     fn field(mut self, value: impl Into<String>) -> Self {
         self.field = Some(value.into());
+        self
+    }
+
+    fn instance(mut self, value: Option<String>) -> Self {
+        self.instance = value;
         self
     }
 }
@@ -724,6 +768,7 @@ struct GeometryInput<'a> {
     tangent: &'static str,
     algo: &'static str,
     bodies: Option<Vec<String>>,
+    instances: Option<Vec<String>>,
     standard: &'static str,
     /// A detail draws its parent's primitives, so the parent's own geometry
     /// revision is part of the detail's input.
@@ -769,6 +814,7 @@ struct DimensionsInput<'a> {
     at: [f64; 2],
     scale: f64,
     bodies: Option<Vec<String>>,
+    instances: Option<Vec<String>>,
     centre_marks: &'static str,
     standard: &'static str,
     unit: &'static str,
@@ -920,6 +966,7 @@ impl Deriver {
                 tangent: tangent_str(placement.options.tangent_edges),
                 algo: request_options(placement).algo,
                 bodies: placement.bodies.clone(),
+                instances: placement.instances.clone(),
                 standard: standard_str(standard),
                 parent_view: parent_view.as_deref(),
                 parent_geometry_rev,
@@ -1030,7 +1077,10 @@ impl Deriver {
                         let mut anchors = vec![&input.dimension.a];
                         anchors.extend(input.dimension.b.iter());
                         for anchor in anchors {
-                            answers.push((anchor.r#ref.clone(), table.row(&anchor.r#ref)));
+                            answers.push((
+                                anchor.r#ref.clone(),
+                                table.row(&anchor.r#ref, anchor.instance.as_deref()),
+                            ));
                         }
                     }
                 }
@@ -1046,6 +1096,7 @@ impl Deriver {
                 at: placement.at,
                 scale: placement.scale,
                 bodies: placement.bodies.clone(),
+                instances: placement.instances.clone(),
                 centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
                 standard: standard_str(standard),
                 unit: unit_str(
@@ -1407,6 +1458,52 @@ impl Deriver {
             SvgMode::Export,
         ))
     }
+
+    /// Every sheet as a PDF page in document order. `title` goes to the info
+    /// dictionary; the engine reads it from the first sheet's title block.
+    pub fn export_pdf(&self, title: &str) -> Option<PdfExport> {
+        let standard = self.last.standard?;
+        let styles = style::table(standard);
+        let pages: Vec<pdf::Page> = self
+            .last
+            .sheets
+            .iter()
+            .map(|sheet| pdf::Page {
+                label: sheet.id.clone(),
+                size_mm: sheet.paper,
+                primitives: sheet_primitives(&self.last, sheet),
+            })
+            .collect();
+        Some(pdf::write_pdf(&pages, &styles, title))
+    }
+
+    /// One sheet as AC1015 DXF in paper millimetres. `layers` keeps only the
+    /// named layers when a caller needs a profile importable round trip.
+    pub fn export_dxf(&self, sheet_id: &str, layers: Option<&[String]>) -> Option<Vec<u8>> {
+        let standard = self.last.standard?;
+        let styles = style::table(standard);
+        let sheet = self.last.sheets.iter().find(|sheet| sheet.id == sheet_id)?;
+        let drawing = Drawing::with_layers(
+            Unit::Millimetre,
+            sheet_primitives(&self.last, sheet),
+            style::LAYERS,
+        )
+        .with_styles(styles);
+        Some(dxf::write_dxf_filtered(&drawing, layers).into_bytes())
+    }
+}
+
+/// Every primitive of one sheet in draw order: the sheet frame and title block,
+/// then each view's geometry, notes and dimensions.
+fn sheet_primitives(model: &DrawingModel, sheet: &SheetModel) -> Vec<Primitive> {
+    let mut out = Vec::new();
+    out.extend(sheet.primitives.iter().cloned());
+    for view in model.views.iter().filter(|view| view.sheet == sheet.id) {
+        out.extend(view.geometry.primitives.iter().cloned());
+        out.extend(view.notes.primitives.iter().cloned());
+        out.extend(view.dimensions.primitives.iter().cloned());
+    }
+    out
 }
 
 fn merge_pick(picks: &mut HashMap<String, PickTarget>, key: String, target: PickTarget) {
@@ -1529,6 +1626,7 @@ mod tests {
                 algo: None,
                 bodies: None,
                 centre_marks: None,
+                instances: None,
             },
         });
         doc.features.push(DrawingFeature::SectionView {
@@ -1567,6 +1665,8 @@ mod tests {
                 query: "q-axis".to_string(),
                 status: ResolutionStatus::Resolved,
                 minted: Some("q-axis".to_string()),
+                instance: None,
+                message: None,
             }],
         );
         store
@@ -1640,6 +1740,9 @@ mod tests {
             section.section.expect("a cut plane").normal,
             [1.0, 0.0, 0.0]
         );
-        assert!(section.anchors.contains(&"q-axis".to_string()));
+        assert!(section.anchors.contains(&RequestAnchor {
+            query: "q-axis".to_string(),
+            instance: None,
+        }));
     }
 }

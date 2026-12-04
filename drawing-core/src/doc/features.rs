@@ -269,6 +269,12 @@ pub struct BaseViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "Vec<String>"))]
     pub bodies: Option<Vec<String>>,
+    /// Assembly instance handle paths (`top/child/...`) this view narrows to.
+    /// Absent draws every visible instance, matching the assembly viewport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Vec<String>"))]
+    pub instances: Option<Vec<String>>,
     /// Absent means marks and centre lines, derived from the projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

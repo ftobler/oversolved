@@ -173,6 +173,7 @@ fn derive_bench() {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances: None,
             centre_marks: None,
         },
     });

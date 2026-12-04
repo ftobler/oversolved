@@ -682,6 +682,7 @@
         "tangent_edges",
         "algo",
         "bodies",
+        "instances",
         "centre_marks"
       ],
       "type": "string"
@@ -705,6 +706,12 @@
         },
         {
           "$ref": "#/$defs/HlrAlgo"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         {
           "items": {
@@ -927,6 +934,16 @@
           "id": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "instances": {
+            "description": "Assembly instance handle paths to narrow this view to.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },

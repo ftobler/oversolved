@@ -35,15 +35,40 @@ export interface SectionFrame {
 export type AnchorStatus = 'resolved' | 'ambiguous' | 'unresolved'
 
 /**
+ * One opaque query to resolve, plus the assembly instance path it belongs to.
+ * A part source omits `instance`; a part placed twice resolves once per path.
+ */
+export interface RequestAnchor {
+  query: string
+  instance?: string
+}
+
+/**
  * One stored anchor query answered against the built part. `minted` is the
  * resolved element's current query string in the projection's source table, so
  * Rust can match it by string equality alone (R5: Rust never parses a query).
- * Present only on `resolved`.
+ * Present only on `resolved`. `instance` scopes the answer when the query is
+ * part-local; `message` lets the host name a lost instance.
  */
 export interface AnchorResolution {
   query: string
+  instance?: string
   status: AnchorStatus
   minted?: string
+  message?: string
+}
+
+/** One placed body of an assembly source: its handle path and solved pose. */
+export interface AssemblyProjectionPart {
+  path: string
+  spec: import('../builder').BuildSpec
+  transform: import('../../types/cad').Transform3D
+}
+
+/** An assembly source: parts already flattened to leaves at world poses. */
+export interface AssemblyProjectionSource {
+  kind: 'assembly'
+  parts: AssemblyProjectionPart[]
 }
 
 /**
@@ -53,7 +78,7 @@ export interface AnchorResolution {
  */
 export interface ProjectionNote {
   frame: number
-  code: 'hidden-approximated' | 'seam-silhouette'
+  code: 'hidden-approximated' | 'seam-silhouette' | 'assembly-unsolved'
   message: string
 }
 

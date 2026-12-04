@@ -417,17 +417,30 @@ pub(super) fn detail_geometry(
     let mut picks: Vec<(String, PickTarget)> = Vec::new();
     for (_pick, target) in &parent_geometry.picks {
         let renamed = match target {
-            PickTarget::Edge { minted, .. } => (
-                format!("e:{}:{}", placement.id, minted),
+            PickTarget::Edge {
+                minted, instance, ..
+            } => (
+                match instance {
+                    Some(path) => format!("e:{}:{}:{}", placement.id, path, minted),
+                    None => format!("e:{}:{}", placement.id, minted),
+                },
                 PickTarget::Edge {
                     view: placement.id.clone(),
                     minted: minted.clone(),
+                    instance: instance.clone(),
                 },
             ),
             PickTarget::Outline {
-                face, index, bbox, ..
+                face,
+                index,
+                bbox,
+                instance,
+                ..
             } => (
-                format!("o:{}:{}:{}", placement.id, face, index),
+                match instance {
+                    Some(path) => format!("o:{}:{}:{}:{}", placement.id, path, face, index),
+                    None => format!("o:{}:{}:{}", placement.id, face, index),
+                },
                 PickTarget::Outline {
                     view: placement.id.clone(),
                     face: face.clone(),
@@ -445,13 +458,18 @@ pub(super) fn detail_geometry(
                             placement.at[1] + (bbox.max[1] - circle_centre[1]) * scale,
                         ],
                     },
+                    instance: instance.clone(),
                 },
             ),
-            PickTarget::SectionEdge { face, .. } => (
-                format!("s:{}:{}", placement.id, face),
+            PickTarget::SectionEdge { face, instance, .. } => (
+                match instance {
+                    Some(path) => format!("s:{}:{}:{}", placement.id, path, face),
+                    None => format!("s:{}:{}", placement.id, face),
+                },
                 PickTarget::SectionEdge {
                     view: placement.id.clone(),
                     face: face.clone(),
+                    instance: instance.clone(),
                 },
             ),
             PickTarget::View { .. } => (
@@ -510,6 +528,7 @@ mod tests {
             options: crate::style::LineOptions::default(),
             algo: HlrAlgo::Exact,
             bodies: None,
+            instances: None,
         }
     }
 
@@ -539,6 +558,7 @@ mod tests {
                     PickTarget::Edge {
                         view: "v1".to_string(),
                         minted: "q1".to_string(),
+                        instance: None,
                     },
                 ),
                 (
@@ -546,6 +566,7 @@ mod tests {
                     PickTarget::Edge {
                         view: "v1".to_string(),
                         minted: "q2".to_string(),
+                        instance: None,
                     },
                 ),
             ],
@@ -592,6 +613,7 @@ mod tests {
                 PickTarget::Edge {
                     view: "v1".to_string(),
                     minted: "q1".to_string(),
+                    instance: None,
                 },
             )],
         };
@@ -622,6 +644,7 @@ mod tests {
                 PickTarget::SectionEdge {
                     view: "v1".to_string(),
                     face: "wall".to_string(),
+                    instance: None,
                 },
             )],
         };
@@ -636,7 +659,7 @@ mod tests {
             .map(|(_, target)| target)
             .expect("the section-edge pick target");
         assert!(
-            matches!(target, PickTarget::SectionEdge { view, face } if view == "d1" && face == "wall"),
+            matches!(target, PickTarget::SectionEdge { view, face, .. } if view == "d1" && face == "wall"),
             "the target names the detail and keeps the face: {target:?}"
         );
         assert!(

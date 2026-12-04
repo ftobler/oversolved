@@ -12,7 +12,7 @@
 
 import type { Repository } from '../queryRepository'
 import { AmbiguousQueryError } from '../queryCoerce'
-import type { AnchorResolution } from './types'
+import type { AnchorResolution, RequestAnchor } from './types'
 import type { BodySourcePayload } from './sourceTables'
 
 /** The element fields a resolved repository payload names. */
@@ -66,19 +66,54 @@ export function resolveAnchors(
   bodies: Readonly<Record<string, BodySourcePayload>>,
   queries: readonly string[],
 ): AnchorResolution[] {
-  return queries.map((query): AnchorResolution => {
-    let element: unknown
-    try {
-      element = repo.query(query, null)
-    } catch (e) {
-      return e instanceof AmbiguousQueryError
-        ? { query, status: 'ambiguous' }
-        : { query, status: 'unresolved' }
+  return queries.map((query): AnchorResolution => resolveOne(repo, bodies, query))
+}
+
+function resolveOne(
+  repo: Repository,
+  bodies: Readonly<Record<string, BodySourcePayload>>,
+  query: string,
+): AnchorResolution {
+  let element: unknown
+  try {
+    element = repo.query(query, null)
+  } catch (e) {
+    return e instanceof AmbiguousQueryError
+      ? { query, status: 'ambiguous' }
+      : { query, status: 'unresolved' }
+  }
+  if (element === null || typeof element !== 'object') return { query, status: 'unresolved' }
+  const minted = mintedQuery(bodies, element as ResolvedElement)
+  return minted === null
+    ? { query, status: 'unresolved' }
+    : { query, status: 'resolved', minted }
+}
+
+/** One instance's part build: the repository and render payloads its anchors
+ *  resolve against. */
+export interface InstanceQuerySource {
+  repo: Repository
+  bodies: Readonly<Record<string, BodySourcePayload>>
+}
+
+/**
+ * Resolve every anchor against the part its `instance` names. A query is
+ * part-local, so two placements of one part each get their own row; an anchor
+ * whose instance is not in the solved assembly reads unresolved and the host
+ * names it (the Worker cannot: the label lives in the workspace).
+ */
+export function resolveAssemblyAnchors(
+  sources: ReadonlyMap<string, InstanceQuerySource>,
+  anchors: readonly RequestAnchor[],
+): AnchorResolution[] {
+  return anchors.map((anchor): AnchorResolution => {
+    if (anchor.instance === undefined) {
+      return { query: anchor.query, status: 'unresolved' }
     }
-    if (element === null || typeof element !== 'object') return { query, status: 'unresolved' }
-    const minted = mintedQuery(bodies, element as ResolvedElement)
-    return minted === null
-      ? { query, status: 'unresolved' }
-      : { query, status: 'resolved', minted }
+    const source = sources.get(anchor.instance)
+    if (source === undefined) {
+      return { query: anchor.query, instance: anchor.instance, status: 'unresolved' }
+    }
+    return { ...resolveOne(source.repo, source.bodies, anchor.query), instance: anchor.instance }
   })
 }

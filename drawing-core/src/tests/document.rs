@@ -48,6 +48,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances: None,
             centre_marks: None,
         },
     }

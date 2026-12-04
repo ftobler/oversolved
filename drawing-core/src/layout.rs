@@ -78,6 +78,7 @@ pub struct Placement {
     pub options: LineOptions,
     pub algo: HlrAlgo,
     pub bodies: Option<Vec<String>>,
+    pub instances: Option<Vec<String>>,
 }
 
 impl Placement {
@@ -129,7 +130,7 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         let box_size = bbox.map(Bbox::size).unwrap_or([0.0, 0.0]);
         let scale = unit_to_mm * ratio.0 as f64 / ratio.1 as f64;
         let origin_on_sheet = [at[0] - scale * box_centre[0], at[1] - scale * box_centre[1]];
-        let (options, algo, bodies) = view_options(doc, feature.id());
+        let (options, algo, bodies, instances) = view_options(doc, feature.id());
         plan.push(Placement {
             id: feature.id().to_string(),
             projection_view: feature.id().to_string(),
@@ -144,6 +145,7 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
             options,
             algo,
             bodies,
+            instances,
         });
     }
 
@@ -192,6 +194,7 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
             options: parent.options,
             algo: parent.algo,
             bodies: parent.bodies.clone(),
+            instances: parent.instances.clone(),
         });
     }
 
@@ -440,17 +443,26 @@ pub(crate) fn view_is_visible(doc: &DrawingDoc, id: &str) -> bool {
 
 /// The base view's options, with the projected view's own hidden and tangent
 /// choices layered on top. Scale, source and algorithm are the base view's.
-fn view_options(doc: &DrawingDoc, id: &str) -> (LineOptions, HlrAlgo, Option<Vec<String>>) {
-    let (mut hidden, mut tangent, mut algo, mut bodies) =
-        (true, TangentEdges::Hidden, HlrAlgo::Exact, None);
+fn view_options(
+    doc: &DrawingDoc,
+    id: &str,
+) -> (
+    LineOptions,
+    HlrAlgo,
+    Option<Vec<String>>,
+    Option<Vec<String>>,
+) {
+    let (mut hidden, mut tangent, mut algo, mut bodies, mut instances) =
+        (true, TangentEdges::Hidden, HlrAlgo::Exact, None, None);
     let Some(root) = doc.root_base_view(id) else {
-        return (LineOptions::default(), algo, bodies);
+        return (LineOptions::default(), algo, bodies, instances);
     };
     if let DrawingFeature::BaseView { base_view, .. } = root {
         hidden = base_view.hidden_lines.unwrap_or(true);
         tangent = base_view.tangent_edges.unwrap_or(TangentEdges::Hidden);
         algo = base_view.algo.unwrap_or(HlrAlgo::Exact);
         bodies = base_view.bodies.clone();
+        instances = base_view.instances.clone();
     }
     if let Some(DrawingFeature::ProjectedView { projected_view, .. }) = doc.feature(id) {
         hidden = projected_view.hidden_lines.unwrap_or(hidden);
@@ -468,6 +480,7 @@ fn view_options(doc: &DrawingDoc, id: &str) -> (LineOptions, HlrAlgo, Option<Vec
         },
         algo,
         bodies,
+        instances,
     )
 }
 
@@ -546,6 +559,7 @@ mod tests {
                 tangent_edges: None,
                 algo: None,
                 bodies: None,
+                instances: None,
                 centre_marks: None,
             },
         }

@@ -30,6 +30,10 @@ pub struct DrawingEngine {
     projections: ProjectionStore,
     resolutions: ResolutionStore,
     deriver: Deriver,
+    /// The notes of the last vector export: a PDF's outside-WinAnsi
+    /// substitutions. The bytes and the note cross the boundary separately
+    /// because wasm returns a byte array, not a record.
+    export_notes: Vec<String>,
 }
 
 /// The thrown open report. A caller can show `message` and inspect `diagnostics`
@@ -109,6 +113,7 @@ impl DrawingEngine {
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
             deriver: Deriver::new(),
+            export_notes: Vec::new(),
         })
     }
 
@@ -134,6 +139,7 @@ impl DrawingEngine {
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
             deriver: Deriver::new(),
+            export_notes: Vec::new(),
         })
     }
 
@@ -350,9 +356,51 @@ impl DrawingEngine {
     /// One sheet as a complete standalone SVG.
     pub fn export_svg(&mut self, sheet: &str) -> Result<String, String> {
         self.update_deriver();
+        self.export_notes.clear();
         self.deriver
             .export_sheet(sheet)
             .ok_or_else(|| format!("unknown sheet \"{sheet}\""))
+    }
+
+    /// Every sheet as PDF pages, in sheet order.
+    pub fn export_pdf(&mut self) -> Result<Vec<u8>, String> {
+        self.update_deriver();
+        let title = pdf_title(self.session.doc());
+        let export = self
+            .deriver
+            .export_pdf(&title)
+            .ok_or_else(|| "the drawing has no sheet to export".to_string())?;
+        self.export_notes = export.notes;
+        Ok(export.bytes)
+    }
+
+    /// One sheet as AC1015 DXF. `layers_json` is an optional JSON array of
+    /// layer names, so a round trip through the profile importer can ask for
+    /// just the layer it understands.
+    pub fn export_dxf(
+        &mut self,
+        sheet: &str,
+        layers_json: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
+        self.update_deriver();
+        let layers: Option<Vec<String>> = match layers_json {
+            Some(text) if !text.is_empty() => Some(
+                serde_json::from_str(text)
+                    .map_err(|error| format!("the export layer filter cannot be read: {error}"))?,
+            ),
+            _ => None,
+        };
+        let bytes = self
+            .deriver
+            .export_dxf(sheet, layers.as_deref())
+            .ok_or_else(|| format!("unknown sheet \"{sheet}\""))?;
+        self.export_notes.clear();
+        Ok(bytes)
+    }
+
+    /// The notes of the last vector export, as a JSON array.
+    pub fn export_notes(&self) -> String {
+        serde_json::to_string(&self.export_notes).expect("the export notes serialise")
     }
 
     /// The engine's answer for one opaque pick id. An unknown id is JSON null.
@@ -410,6 +458,8 @@ impl DrawingEngine {
                 query: anchor.r#ref.clone(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(anchor.r#ref.clone()),
+                instance: anchor.instance.clone(),
+                message: None,
             }],
         );
         serde_json::json!({
@@ -518,6 +568,19 @@ fn pick_view(target: &PickTarget) -> Option<String> {
         | PickTarget::SectionEdge { view, .. } => Some(view.clone()),
         _ => None,
     }
+}
+
+/// The first sheet's title block title, the PDF info dictionary's Title.
+fn pdf_title(doc: &DrawingDoc) -> String {
+    doc.features
+        .iter()
+        .find_map(|feature| match feature {
+            drawing_core::doc::features::DrawingFeature::Sheet { sheet, .. } => {
+                Some(sheet.title_block.title.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// The four-byte little-endian seed the JS side sends as a `Uint8Array`. A
@@ -716,6 +779,7 @@ mod tests {
                     tangent_edges: None,
                     algo: None,
                     bodies: None,
+                    instances: None,
                     centre_marks: None,
                 },
             });
@@ -917,6 +981,62 @@ mod tests {
         let error = engine.export_svg("nope").expect_err("the sheet is unknown");
         assert!(error.contains("unknown sheet"));
         assert!(engine.render("glow").is_err());
+    }
+
+    #[test]
+    fn a_fixture_sheet_exports_pdf_and_dxf() {
+        let mut engine = engine();
+        execute(&mut engine, add_base_view());
+        set_fixture(&mut engine, "v1", "box-front", "g1");
+        let pdf = engine.export_pdf().expect("the PDF exports");
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+        let notes: Value = serde_json::from_str(&engine.export_notes()).expect("notes JSON");
+        assert_eq!(notes, serde_json::json!([]));
+
+        let dxf = engine.export_dxf("s1", None).expect("the DXF exports");
+        let text = String::from_utf8(dxf).expect("the DXF is UTF-8");
+        assert!(text.contains("$ACADVER\n1\nAC1015\n"));
+        assert!(text.contains("2\nVISIBLE\n"));
+
+        let filtered = engine
+            .export_dxf("s1", Some("[\"VISIBLE\"]"))
+            .expect("the filtered DXF exports");
+        let filtered = String::from_utf8(filtered).expect("the DXF is UTF-8");
+        assert!(!filtered.contains("2\nHIDDEN\n"));
+
+        let error = engine
+            .export_dxf("nope", None)
+            .expect_err("the sheet is unknown");
+        assert!(error.contains("unknown sheet"));
+    }
+
+    #[test]
+    fn a_pdf_text_outside_winansi_is_named_in_the_export_notes() {
+        let mut engine = engine();
+        let result: Value = serde_json::from_str(
+            &engine.execute(
+                &serde_json::json!({
+                    "type": "add_note",
+                    "id": "n1",
+                    "attach": { "sheet": "@s1" },
+                    "at": [10.0, 10.0],
+                    "text": "DIA \u{2300}"
+                })
+                .to_string(),
+            ),
+        )
+        .expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        let pdf = engine.export_pdf().expect("the PDF exports");
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+        let notes: Value = serde_json::from_str(&engine.export_notes()).expect("notes JSON");
+        let notes = notes.as_array().expect("an array of notes");
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.as_str().is_some_and(|text| text.contains("U+2300"))),
+            "{notes:?}"
+        );
     }
 
     #[test]
@@ -1146,6 +1266,29 @@ mod dimension_tests {
         let result: Value = serde_json::from_str(&engine.set_projection(&key, "g1", &bytes))
             .expect("the result is JSON");
         assert_eq!(result["ok"], true, "{result}");
+    }
+
+    #[test]
+    fn pick_info_names_an_assembly_instance() {
+        let mut engine = engine();
+        let text = engine.execute(
+            &json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@s1",
+                "source": {"doc_id": "asm-demo", "kind": "assembly"},
+                "orientation": {"named": "front"}, "at": [200, 150]
+            })
+            .to_string(),
+        );
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        set_fixture(&mut engine, "two-boxes-assembly-front");
+        let pick = first_edge_pick(&mut engine);
+        let info: Value = serde_json::from_str(&engine.pick_info(&pick)).expect("pick JSON");
+        assert_eq!(info["kind"], "edge");
+        assert!(matches!(
+            info["instance"].as_str(),
+            Some("near") | Some("far")
+        ));
     }
 
     #[test]
