@@ -91,8 +91,21 @@ async function holeAxisQuery(spec: Record<string, unknown>): Promise<string> {
   return result
 }
 
-function plateText(x: number, y: number): string {
+/** `plateWithHole` with its free point pinned, so the fixture is fully constrained. */
+function constrainedPlate(): Record<string, unknown> {
   const spec = plateWithHole(10)
+  const features = (spec.features as Array<Record<string, unknown>>).map(feature => {
+    if (feature.kind !== 'sketch' || feature.id !== 'skHole') return feature
+    return {
+      ...feature,
+      constraints: [{ id: 'hole-fix', kind: 'fixed', target: { entity: 'hole' } }],
+    }
+  })
+  return { ...spec, features }
+}
+
+function plateText(x: number, y: number): string {
+  const spec = constrainedPlate()
   const features = (spec.features as Array<Record<string, unknown>>).map(feature => {
     if (feature.kind !== 'sketch' || feature.id !== 'skHole') return feature
     const initial = feature.initial as Record<string, unknown>
@@ -145,7 +158,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
   })
 
   it('cuts through the hole axis into two hatched regions', async () => {
-    const result = await projectViews(plateWithHole(10), undefined, [FRAMES.front, SECTION], [], 1)
+    const result = await projectViews(constrainedPlate(), undefined, [FRAMES.front, SECTION], [], 1)
     expect(result).not.toBeNull()
     const projections = result!.projections
     expect(projections.length).toBe(2)
@@ -208,7 +221,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
 
   it('a Through line follows the hole and an At line stays', async () => {
     if (!docWasm) return
-    const hole = await holeAxisQuery(plateWithHole(10))
+    const hole = await holeAxisQuery(constrainedPlate())
     const workspace = new MemoryWorkspace(plateText(20, 15))
     const opened = newDrawingSession('iso', { seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
