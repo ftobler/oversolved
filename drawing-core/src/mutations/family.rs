@@ -79,6 +79,7 @@ pub enum ViewField {
     TangentEdges,
     Algo,
     Bodies,
+    Instances,
     CentreMarks,
 }
 
@@ -96,6 +97,7 @@ pub enum ViewFieldValue {
     Tangent(TangentEdges),
     Algo(HlrAlgo),
     Bodies(Vec<String>),
+    Instances(Vec<String>),
     CentreMarks(CentreMarks),
     Clear(Clear),
 }

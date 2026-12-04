@@ -10,7 +10,7 @@
 use doc_core::document::{Diagnostic, Document};
 
 use crate::context::DrawingContext;
-use crate::doc::features::{DimKind, DrawingFeature, SheetSize, ViewOrientation};
+use crate::doc::features::{DimKind, DrawingFeature, SheetSize, SourceKind, ViewOrientation};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
@@ -174,6 +174,26 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         "empty-anchor",
                         format!("{label} has an anchor with no reference"),
                     ));
+                }
+                let assembly_view = matches!(
+                    doc.root_base_view(dimension.view.target()),
+                    Some(DrawingFeature::BaseView { base_view, .. })
+                        if base_view.source.kind == SourceKind::Assembly
+                );
+                for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
+                    match &anchor.instance {
+                        None if assembly_view => diagnostics.push(Diagnostic::new(
+                            "missing-instance",
+                            format!(
+                                "{label} has an anchor without an instance in an assembly view"
+                            ),
+                        )),
+                        Some(instance) if instance.is_empty() => diagnostics.push(Diagnostic::new(
+                            "empty-instance",
+                            format!("{label} has an anchor with an empty instance"),
+                        )),
+                        _ => {}
+                    }
                 }
                 match (dimension.kind, dimension.b.is_some()) {
                     (DimKind::Angle, false) => diagnostics.push(Diagnostic::new(

@@ -221,6 +221,7 @@ fn random_add_base_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         orientation,
         scale,
         at: [(rng.next_u32() % 400) as f64, (rng.next_u32() % 300) as f64],
+        instances: None,
     }
 }
 

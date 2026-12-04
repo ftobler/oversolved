@@ -182,6 +182,23 @@ impl Projection {
         self.strings.get(body.id as usize).map(String::as_str)
     }
 
+    /// Resolve a body row's assembly instance path, when the source is an
+    /// assembly.
+    pub fn body_instance_path(&self, body: &Body) -> Option<&str> {
+        body.instance_path
+            .and_then(|index| self.strings.get(index as usize))
+            .map(String::as_str)
+    }
+
+    /// Whether a row's body belongs to the anchor's instance path. A part
+    /// source has no instance path on either side; an assembly anchor names one.
+    pub fn body_matches_instance(&self, body: u32, instance: Option<&str>) -> bool {
+        self.bodies
+            .get(body as usize)
+            .map(|row| self.body_instance_path(row) == instance)
+            .unwrap_or(false)
+    }
+
     /// Resolve an edge row's minted query.
     pub fn edge_query(&self, edge: &EdgeRow) -> Option<&str> {
         self.strings.get(edge.query as usize).map(String::as_str)

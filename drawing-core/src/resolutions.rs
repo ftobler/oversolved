@@ -17,7 +17,9 @@ pub enum ResolutionStatus {
 }
 
 /// One answer. `minted` is the element's current minted query and is present
-/// only for a resolved answer.
+/// only for a resolved answer. `instance` scopes the row to one assembly
+/// instance path, so a part placed twice keeps one answer per placement; an
+/// unresolved row may carry `message`, the host's label for a lost instance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolutionRow {
@@ -25,6 +27,10 @@ pub struct ResolutionRow {
     pub status: ResolutionStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// One source build's answers, merged from every job that resolved against it.
@@ -36,8 +42,10 @@ pub struct ResolutionTable {
 }
 
 impl ResolutionTable {
-    pub fn row(&self, query: &str) -> Option<&ResolutionRow> {
-        self.rows.iter().find(|row| row.query == query)
+    pub fn row(&self, query: &str, instance: Option<&str>) -> Option<&ResolutionRow> {
+        self.rows
+            .iter()
+            .find(|row| row.query == query && row.instance.as_deref() == instance)
     }
 }
 
@@ -74,7 +82,11 @@ impl ResolutionStore {
         };
         let mut merged = 0;
         for row in rows {
-            match table.rows.iter_mut().find(|r| r.query == row.query) {
+            match table
+                .rows
+                .iter_mut()
+                .find(|r| r.query == row.query && r.instance == row.instance)
+            {
                 Some(existing) => *existing = row,
                 None => table.rows.push(row),
             }
@@ -97,7 +109,9 @@ pub enum AnchorState {
     Pending,
     Resolved(String),
     Ambiguous,
-    Unresolved,
+    /// The anchor is lost; the optional sentence is the host's detail (a lost
+    /// assembly instance's label, for example).
+    Unresolved(Option<String>),
 }
 
 /// The generation rule: an anchor resolves only when its view's projection and
@@ -108,6 +122,7 @@ pub fn anchor_state(
     source_doc_id: &str,
     projection_generation: Option<&str>,
     query: &str,
+    instance: Option<&str>,
 ) -> AnchorState {
     let Some(generation) = projection_generation else {
         return AnchorState::Pending;
@@ -115,7 +130,7 @@ pub fn anchor_state(
     let Some(table) = store.table(source_doc_id, generation) else {
         return AnchorState::Pending;
     };
-    match table.row(query) {
+    match table.row(query, instance) {
         Some(ResolutionRow {
             status: ResolutionStatus::Resolved,
             minted: Some(minted),
@@ -125,15 +140,16 @@ pub fn anchor_state(
             status: ResolutionStatus::Resolved,
             minted: None,
             ..
-        }) => AnchorState::Unresolved,
+        }) => AnchorState::Unresolved(None),
         Some(ResolutionRow {
             status: ResolutionStatus::Ambiguous,
             ..
         }) => AnchorState::Ambiguous,
         Some(ResolutionRow {
             status: ResolutionStatus::Unresolved,
+            message,
             ..
-        }) => AnchorState::Unresolved,
+        }) => AnchorState::Unresolved(message.clone()),
         None => AnchorState::Pending,
     }
 }
@@ -147,6 +163,8 @@ mod tests {
             query: query.to_string(),
             status,
             minted: minted.map(str::to_string),
+            instance: None,
+            message: None,
         }
     }
 
@@ -159,11 +177,11 @@ mod tests {
             [row("q1", ResolutionStatus::Resolved, Some("minted-1"))],
         );
         assert_eq!(
-            anchor_state(&store, "part-1", Some("g1"), "q1"),
+            anchor_state(&store, "part-1", Some("g1"), "q1", None),
             AnchorState::Pending
         );
         assert_eq!(
-            anchor_state(&store, "part-1", None, "q1"),
+            anchor_state(&store, "part-1", None, "q1", None),
             AnchorState::Pending
         );
     }
@@ -177,7 +195,7 @@ mod tests {
             [row("q1", ResolutionStatus::Resolved, Some("minted-1"))],
         );
         assert_eq!(
-            anchor_state(&store, "part-1", Some("g1"), "q1"),
+            anchor_state(&store, "part-1", Some("g1"), "q1", None),
             AnchorState::Resolved("minted-1".to_string())
         );
     }
@@ -191,7 +209,7 @@ mod tests {
             [row("q1", ResolutionStatus::Resolved, Some("m1"))],
         );
         assert_eq!(
-            anchor_state(&store, "part-1", Some("g1"), "q2"),
+            anchor_state(&store, "part-1", Some("g1"), "q2", None),
             AnchorState::Pending
         );
     }
@@ -208,12 +226,12 @@ mod tests {
             ],
         );
         assert_eq!(
-            anchor_state(&store, "part-1", Some("g1"), "a"),
+            anchor_state(&store, "part-1", Some("g1"), "a", None),
             AnchorState::Ambiguous
         );
         assert_eq!(
-            anchor_state(&store, "part-1", Some("g1"), "u"),
-            AnchorState::Unresolved
+            anchor_state(&store, "part-1", Some("g1"), "u", None),
+            AnchorState::Unresolved(None)
         );
     }
 
@@ -241,6 +259,9 @@ mod tests {
         assert!(store.table("part-1", "g2").is_none());
         let table = store.table("part-1", "g1").expect("the table remains");
         assert_eq!(table.rows.len(), 2);
-        assert_eq!(table.row("a").expect("a").minted.as_deref(), Some("m-a2"));
+        assert_eq!(
+            table.row("a", None).expect("a").minted.as_deref(),
+            Some("m-a2")
+        );
     }
 }
