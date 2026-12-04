@@ -61,6 +61,9 @@ impl Bbox {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
     pub id: String,
+    /// The view whose projection this placement draws: itself, or the parent
+    /// for a detail view (which has no projection of its own).
+    pub projection_view: String,
     pub sheet: String,
     pub source: SourceRef,
     pub frame: ViewFrame,
@@ -100,7 +103,7 @@ impl Placement {
 pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) -> Vec<Placement> {
     let mut plan = Vec::new();
     for feature in &doc.features {
-        if !feature.is_view() || !view_is_visible(doc, feature.id()) {
+        if !feature.is_view() || feature.is_detail_view() || !view_is_visible(doc, feature.id()) {
             continue;
         }
         let Some((frame, at)) = pose(doc, feature.id()) else {
@@ -117,6 +120,8 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
             Some(DrawingFeature::Sheet { sheet, .. }) => sheet.scale,
             _ => continue,
         };
+        // A section view inherits its parent's ratio; only a base view can
+        // author one, so the root's choice reaches every derived view.
         let ratio = base_view.scale.unwrap_or(sheet_scale);
         let projection = projections.get(feature.id()).copied();
         let unit_to_mm = projection.map(|p| p.unit_to_mm).unwrap_or(1.0);
@@ -128,6 +133,7 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         let (options, algo, bodies, instances) = view_options(doc, feature.id());
         plan.push(Placement {
             id: feature.id().to_string(),
+            projection_view: feature.id().to_string(),
             sheet: sheet_id,
             source: base_view.source.clone(),
             frame,
@@ -140,6 +146,55 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
             algo,
             bodies,
             instances,
+        });
+    }
+
+    // A detail view draws its parent's projection through its own scale and
+    // circle. It is placed freely, so its `at` is authored; everywhere else
+    // follows from the parent's placement.
+    for feature in &doc.features {
+        let DrawingFeature::DetailView { detail_view, .. } = feature else {
+            continue;
+        };
+        if !view_is_visible(doc, feature.id()) {
+            continue;
+        }
+        let Some(parent) = plan
+            .iter()
+            .find(|placement| placement.id == detail_view.parent.target())
+        else {
+            continue;
+        };
+        let parent = parent.clone();
+        let scale = parent.scale * detail_view.scale.0 as f64
+            / detail_view.scale.1 as f64
+            / parent_ratio(doc, &parent.id);
+        let box_centre = [
+            detail_view.center[0] / parent.scale,
+            detail_view.center[1] / parent.scale,
+        ];
+        // The detail's box is its own circle: model units that the parent
+        // scale turns back into the authored parent-sheet radius, and the
+        // detail scale turns into the enlarged circle it draws.
+        let diameter = 2.0 * detail_view.radius / parent.scale;
+        let box_size = [diameter, diameter];
+        let at = detail_view.at;
+        let origin_on_sheet = [at[0] - scale * box_centre[0], at[1] - scale * box_centre[1]];
+        plan.push(Placement {
+            id: feature.id().to_string(),
+            projection_view: parent.id.clone(),
+            sheet: detail_view.sheet.target().to_string(),
+            source: parent.source.clone(),
+            frame: parent.frame,
+            at,
+            scale,
+            box_centre,
+            box_size,
+            origin_on_sheet,
+            options: parent.options,
+            algo: parent.algo,
+            bodies: parent.bodies.clone(),
+            instances: parent.instances.clone(),
         });
     }
 
@@ -321,8 +376,47 @@ fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
                 ],
             ))
         }
+        DrawingFeature::SectionView { section_view, .. } => {
+            let (parent_frame, parent_at) = pose(doc, section_view.parent.target())?;
+            let frame = ViewFrame::projected(parent_frame, section_view.from);
+            let [dx, dy] = doc.section_sheet_direction(section_view);
+            Some((
+                frame,
+                [
+                    parent_at[0] + dx * section_view.offset,
+                    parent_at[1] + dy * section_view.offset,
+                ],
+            ))
+        }
+        // A detail's own centre is authored; its frame follows its parent and
+        // is filled in from the parent's full placement.
+        DrawingFeature::DetailView { detail_view, .. } => {
+            let (frame, _) = pose(doc, detail_view.parent.target())?;
+            Some((frame, detail_view.at))
+        }
         _ => None,
     }
+}
+
+/// The effective ratio a view draws at: the base view's authored ratio, else
+/// the sheet's. A detail divides by this to turn its own ratio into a scale.
+fn parent_ratio(doc: &DrawingDoc, view: &str) -> f64 {
+    let ratio = doc
+        .root_base_view(view)
+        .and_then(|root| match root {
+            DrawingFeature::BaseView { base_view, .. } => Some(base_view.scale),
+            _ => None,
+        })
+        .flatten()
+        .or_else(|| {
+            let sheet = doc.view_sheet(view)?;
+            match doc.feature(&sheet) {
+                Some(DrawingFeature::Sheet { sheet, .. }) => Some(sheet.scale),
+                _ => None,
+            }
+        })
+        .unwrap_or(crate::doc::features::Ratio::ONE_TO_ONE);
+    ratio.0 as f64 / ratio.1 as f64
 }
 
 /// A view is drawn only when it and every projected ancestor are visible.
@@ -340,11 +434,9 @@ pub(crate) fn view_is_visible(doc: &DrawingDoc, id: &str) -> bool {
         if feature.visible() == Some(false) {
             return false;
         }
-        match feature {
-            DrawingFeature::ProjectedView { projected_view, .. } => {
-                current = projected_view.parent.target();
-            }
-            _ => return true,
+        match feature.view_parent() {
+            Some(parent) => current = parent.target(),
+            None => return true,
         }
     }
 }
@@ -375,6 +467,11 @@ fn view_options(
     if let Some(DrawingFeature::ProjectedView { projected_view, .. }) = doc.feature(id) {
         hidden = projected_view.hidden_lines.unwrap_or(hidden);
         tangent = projected_view.tangent_edges.unwrap_or(tangent);
+    }
+    if let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature(id) {
+        // A section inherits the parent's tangent treatment but defaults its
+        // own hidden lines off, the ISO practice for a cut view.
+        hidden = section_view.hidden_lines.unwrap_or(false);
     }
     (
         LineOptions {
@@ -416,6 +513,7 @@ pub(crate) fn synthetic_projection(unit_to_mm: f64, segments: Vec<Curve2d>) -> P
                 curve,
             })
             .collect(),
+        regions: Vec::new(),
         hlr_ms: 0.0,
     }
 }

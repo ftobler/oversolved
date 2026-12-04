@@ -410,6 +410,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   async function runOnce(): Promise<void> {
     const requests = engine.projectionRequests()
+    const asked = new Set(requests.map(request => request.key))
     errors = new Map()
     missing = new Map()
     notes = new Map()
@@ -529,6 +530,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             frames: misses.map(miss => ({
               ...miss.request.frame,
               ...(miss.request.options.algo === 'poly' ? { algo: 'poly' as const } : {}),
+              ...(miss.request.section ? { section: miss.request.section } : {}),
             })),
             anchors,
             unitScale: build.unitScale,
@@ -634,6 +636,15 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           }
         }
       }
+    }
+    // A section's cut plane is resolved from its parent's projection, so its
+    // request only appears after the parent's bytes are stored. One more pass
+    // in the same refresh keeps a headless run from leaving the section
+    // pending; a request that keeps appearing would mean a moving key, which
+    // the `asked` guard stops from spinning.
+    if (!disposed) {
+      const next = engine.projectionRequests()
+      if (next.some(request => !asked.has(request.key))) pending = true
     }
     notify()
   }

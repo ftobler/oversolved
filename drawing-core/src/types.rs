@@ -17,9 +17,9 @@ mod tests {
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
     use crate::mutations::{
-        AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField, DrawingMutation,
-        NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
-        ViewFieldValue,
+        AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField, DimensionFieldValue,
+        DrawingField, DrawingMutation, NoteField, NoteFieldValue, SectionField, SectionFieldValue,
+        SheetField, SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
     };
 
     fn repo_path(relative: &str) -> PathBuf {
@@ -92,6 +92,10 @@ mod tests {
             BaseViewDef,
             Side,
             ProjectedViewDef,
+            LineOrientation,
+            SectionLine,
+            SectionViewDef,
+            DetailViewDef,
             NoteAttach,
             NoteDef,
             DimKind,
@@ -109,6 +113,10 @@ mod tests {
             TitleBlockField,
             ViewField,
             ViewFieldValue,
+            SectionField,
+            SectionFieldValue,
+            DetailField,
+            DetailFieldValue,
             NoteField,
             NoteFieldValue,
             DimensionField,
@@ -220,6 +228,38 @@ mod tests {
                 json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 90}),
             ),
             (
+                "add_section_view",
+                json!({
+                    "type": "add_section_view",
+                    "id": "v3",
+                    "parent": "@v1",
+                    "line": {"type": "at", "orientation": "vertical", "position": 0},
+                    "from": "right",
+                    "offset": 80
+                }),
+            ),
+            (
+                "set_section_field",
+                json!({"type": "set_section_field", "target": "@v3", "field": "hidden_lines", "value": true}),
+            ),
+            (
+                "add_detail_view",
+                json!({
+                    "type": "add_detail_view",
+                    "id": "v4",
+                    "parent": "@v3",
+                    "center": [0, 0],
+                    "radius": 10,
+                    "scale": [5, 1],
+                    "sheet": "@s1",
+                    "at": [330, 80]
+                }),
+            ),
+            (
+                "set_detail_field",
+                json!({"type": "set_detail_field", "target": "@v4", "field": "scale", "value": {"scale": [2, 1]}}),
+            ),
+            (
                 "move_view",
                 json!({"type": "move_view", "target": "@v1", "to": [150, 160]}),
             ),
@@ -308,7 +348,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 18, "one row per mutation type");
+        assert_eq!(rows.len(), 22, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),

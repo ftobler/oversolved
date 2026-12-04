@@ -64,7 +64,10 @@ function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
 }
 
 export function isView(feature: DrawingFeature): boolean {
-  return feature.kind === 'base_view' || feature.kind === 'projected_view'
+  return feature.kind === 'base_view'
+    || feature.kind === 'projected_view'
+    || feature.kind === 'section_view'
+    || feature.kind === 'detail_view'
 }
 
 export function viewFeatures(doc: DrawingDoc): DrawingFeature[] {
@@ -93,6 +96,8 @@ export function featureKindName(feature: DrawingFeature): string {
     case 'sheet': return 'Sheet'
     case 'base_view': return 'Base view'
     case 'projected_view': return 'Projected view'
+    case 'section_view': return 'Section view'
+    case 'detail_view': return 'Detail view'
     case 'note': return 'Note'
     case 'dimension': return 'Dimension'
   }
@@ -146,12 +151,21 @@ export function noteTargetIsSheet(note: Extract<DrawingFeature, { kind: 'note' }
   return 'sheet' in note.note.attach
 }
 
+export function viewParent(feature: DrawingFeature): string | null {
+  switch (feature.kind) {
+    case 'projected_view': return feature.projected_view.parent
+    case 'section_view': return feature.section_view.parent
+    case 'detail_view': return feature.detail_view.parent
+    default: return null
+  }
+}
+
 export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
   const feature = featureById(doc, viewId)
   if (!feature) return null
   if (feature.kind === 'base_view') return feature.base_view.source.doc_id
-  if (feature.kind !== 'projected_view') return null
-  return sourceOfView(doc, bareRef(feature.projected_view.parent))
+  const parent = viewParent(feature)
+  return parent === null ? null : sourceOfView(doc, bareRef(parent))
 }
 
 /** True when `id` is `ancestor` or one of its projected descendants. */
@@ -161,8 +175,10 @@ export function isFeatureOrDescendant(doc: DrawingDoc, id: string, ancestor: str
   for (let depth = 0; depth < 64 && current !== null; depth++) {
     if (current === target) return true
     const feature = featureById(doc, current)
-    if (!feature || feature.kind !== 'projected_view') return false
-    current = bareRef(feature.projected_view.parent)
+    if (!feature) return false
+    const parent = viewParent(feature)
+    if (parent === null) return false
+    current = bareRef(parent)
   }
   return false
 }
@@ -174,15 +190,29 @@ export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [numb
   const feature = featureById(doc, viewId)
   if (!feature) return null
   if (feature.kind === 'base_view') return feature.base_view.at
-  if (feature.kind !== 'projected_view') return null
-  const parent = viewPlacement(doc, bareRef(feature.projected_view.parent), depth + 1)
+  if (feature.kind === 'detail_view') return feature.detail_view.at
+  let from: Side
+  let parentId: string
+  let offset: number
+  if (feature.kind === 'projected_view') {
+    from = feature.projected_view.from
+    parentId = feature.projected_view.parent
+    offset = feature.projected_view.offset
+  } else if (feature.kind === 'section_view') {
+    from = feature.section_view.from
+    parentId = feature.section_view.parent
+    offset = feature.section_view.offset
+  } else {
+    return null
+  }
+  const parent = viewPlacement(doc, bareRef(parentId), depth + 1)
   if (parent === null) return null
   const angle = effectiveProjection(doc)
-  const side = sheetSideOfFrom(angle, feature.projected_view.from)
+  const side = sheetSideOfFrom(angle, from)
   const direction = SIDE_DIRECTION[side]
   return [
-    parent[0] + direction[0] * feature.projected_view.offset,
-    parent[1] + direction[1] * feature.projected_view.offset,
+    parent[0] + direction[0] * offset,
+    parent[1] + direction[1] * offset,
   ]
 }
 

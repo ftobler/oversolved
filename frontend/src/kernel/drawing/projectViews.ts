@@ -30,13 +30,24 @@ import { repoFromSnapshot } from '../builderSnapshot'
 import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
+import type { KernelPrecision } from '../precision'
 import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
   sourceTableForBody,
   type BodySourcePayload,
   type BodySourceTable,
 } from './sourceTables'
-import { encodeDvp, type DvpBody, type DvpEdge, type DvpFace, type DvpProjection, type DvpSegment, type DvpVertex } from './dvpCodec'
+import { cutSection, type SectionCut } from './sectionCut'
+import {
+  encodeDvp,
+  type DvpBody,
+  type DvpEdge,
+  type DvpFace,
+  type DvpProjection,
+  type DvpRegion,
+  type DvpSegment,
+  type DvpVertex,
+} from './dvpCodec'
 import {
   HLR_OUTLINE,
   HLR_SEWN,
@@ -134,9 +145,10 @@ function canonByRender(table: BodySourceTable): Int32Array {
 }
 
 /**
- * Build the DVP tables (one set for every frame) and the per-frame segments.
- * The tables are the same for each view: every non-hidden edge, vertex and
- * analytic face of every body, plus any face that owns an outline in any view.
+ * Project every frame from one built source. A normal frame shares the source
+ * bodies and their tables; a section frame first cuts each body to its plane
+ * (the OCC half-space cut) and encodes against the cut tables and region
+ * table, so the section view's HLR sees only the material it keeps.
  */
 function projectFrame(
   built: EphemeralBuild,
@@ -145,30 +157,59 @@ function projectFrame(
   frames: readonly ViewFrame[],
   unitScale: number,
   notes: ProjectionNote[],
+  parts: readonly { imported?: boolean; precision?: KernelPrecision | null }[],
 ): { projections: Uint8Array[]; ms: number } {
-  const raws: HlrRaw[] = []
   let ms = 0
-  frames.forEach((frame, index) => {
-    const raw = runFrame(built, solids, frame, notes, index)
-    raws.push(raw)
+  const projections = frames.map((frame, index) => {
+    let frameTables = tables
+    let frameShapes = solids
+    let extraFaces: Set<number>[] = []
+    let regions: DvpRegion[] = []
+    if (frame.section !== undefined) {
+      const cut: SectionCut = cutSection(built.oc, built.scope, tables, solids, frame, parts)
+      frameTables = cut.tables
+      frameShapes = cut.shapes
+      extraFaces = cut.requiredFaces
+      regions = cut.regions
+    }
+    const raw = runFrame(built, frameShapes, frame, notes, index)
     ms += raw.ms
+    return encodeFrame(raw, frameTables, frame, unitScale, extraFaces, regions, notes, index)
   })
+  return { projections, ms }
+}
 
-  // Which faces own an outline in any view: the helper names a silhouette by
+/**
+ * Build one frame's DVP tables and segments. A section frame supplies its own
+ * cut shapes and tables, so each frame is encoded on its own: normal views
+ * share the original body set, a section view its cut one.
+ */
+function encodeFrame(
+  raw: HlrRaw,
+  tables: readonly BodySourceTable[],
+  frame: ViewFrame,
+  unitScale: number,
+  extraFaces: readonly Set<number>[],
+  regions: readonly DvpRegion[],
+  notes: ProjectionNote[],
+  frameIndex: number,
+): Uint8Array {
+  // Which faces own an outline in this view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
   const outlineFaces = tables.map(() => new Set<number>())
-  for (const raw of raws) {
-    for (let i = 0; i < raw.segClass.length; i++) {
-      if (raw.segSourceKind[i] !== 1) continue
-      const table = tables[raw.segShape[i]]
-      if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
-      const face = table.faceByCanon[raw.segSource[i]]
-      if (face === undefined || face < 0) {
-        throw new Error(`HLR: segment ${i} names canonical face ${raw.segSource[i]} outside body ${table.bodyId}`)
-      }
-      outlineFaces[table.bodyIndex].add(face)
+  for (let i = 0; i < raw.segClass.length; i++) {
+    if (raw.segSourceKind[i] !== 1) continue
+    const table = tables[raw.segShape[i]]
+    if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
+    const face = table.faceByCanon[raw.segSource[i]]
+    if (face === undefined || face < 0) {
+      throw new Error(`HLR: segment ${i} names canonical face ${raw.segSource[i]} outside body ${table.bodyId}`)
     }
+    outlineFaces[table.bodyIndex].add(face)
   }
+  extraFaces.forEach((faces, body) => {
+    for (const face of faces) outlineFaces[body]?.add(face)
+  })
 
   const bodies: DvpBody[] = []
   const edges: DvpEdge[] = []
@@ -220,72 +261,97 @@ function projectFrame(
     faceRowByBodyFace.push(faceRows)
   })
 
-  const projections = raws.map((raw, frameIndex) => {
-    const segments: DvpSegment[] = []
-    const silhouette: SilhouettePiece[] = []
-    let otherVisible = 0
-    for (let i = 0; i < raw.segClass.length; i++) {
-      const table = tables[raw.segShape[i]]
-      if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
-      const cls = raw.segClass[i]
-      const srcKind = raw.segSourceKind[i]
-      const source = raw.segSource[i]
-      const isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
-      let row: number
-      if (srcKind === 0) {
-        const edge = table.edgeByCanon[source]
-        if (edge === undefined || edge < 0) continue  // a degenerated edge is counted, never emitted
-        if (table.hiddenEdges.has(edge)) {
-          // R7: a periodic face's seam is display-only in the viewport, and the
-          // view must drop it by the same rule. A silhouette that OCCT reports
-          // as this seam edge drops with it, so a side view of a periodic face
-          // can lose one of its two lateral silhouettes. Relabelling it as the
-          // owning face's outline is backlog work: it first needs a proof that
-          // an axial view of the face gains no false radial line.
-          if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
-          continue
-        }
-        row = edgeRowByBodyEdge[table.bodyIndex][edge]
-        if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
-      } else if (srcKind === 1) {
-        const face = table.faceByCanon[source]
-        if (face === undefined || face < 0) {
-          throw new Error(`projection: body ${table.bodyId} canonical face ${source} is outside the body`)
-        }
-        row = faceRowByBodyFace[table.bodyIndex][face]
-        if (row < 0) throw new Error(`projection: body ${table.bodyId} outline face ${face} has no DVP row`)
-      } else {
-        throw new Error(`HLR: segment ${i} has unknown source kind ${srcKind}`)
+  const segments: DvpSegment[] = []
+  const silhouette: SilhouettePiece[] = []
+  let otherVisible = 0
+  for (let i = 0; i < raw.segClass.length; i++) {
+    const table = tables[raw.segShape[i]]
+    if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
+    const cls = raw.segClass[i]
+    const srcKind = raw.segSourceKind[i]
+    const source = raw.segSource[i]
+    const isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
+    let row: number
+    if (srcKind === 0) {
+      const edge = table.edgeByCanon[source]
+      if (edge === undefined || edge < 0) continue  // a degenerated edge is counted, never emitted
+      if (table.edgeQueries[edge].startsWith('section:')) {
+        // A cut edge has no authored part identity. The region table draws it
+        // with a `SectionEdge` face pick instead, so the HLR edge copy is not
+        // emitted at all (no anonymous pick can be stored).
+        continue
       }
-      if (isSilhouetteClass) silhouette.push({ cls, dropped: false })
-      else if ((cls & HLR_VISIBLE) !== 0) otherVisible++
-      const start = raw.segParamStart[i]
-      const end = raw.segParamStart[i + 1]
-      segments.push({
-        cls,
-        sourceKind: srcKind === 1 ? 1 : 0,
-        source: row,
-        curve: raw.segCurve[i],
-        params: Array.from(raw.params.subarray(start, end)),
-      })
+      if (table.hiddenEdges.has(edge)) {
+        // R7: a periodic face's seam is display-only in the viewport, and the
+        // view must drop it by the same rule. A silhouette that OCCT reports
+        // as this seam edge drops with it, so a side view of a periodic face
+        // can lose one of its two lateral silhouettes. Relabelling it as the
+        // owning face's outline is backlog work: it first needs a proof that
+        // an axial view of the face gains no false radial line.
+        if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
+        continue
+      }
+      row = edgeRowByBodyEdge[table.bodyIndex][edge]
+      if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
+    } else if (srcKind === 1) {
+      const face = table.faceByCanon[source]
+      if (face === undefined || face < 0) {
+        throw new Error(`projection: body ${table.bodyId} canonical face ${source} is outside the body`)
+      }
+      row = faceRowByBodyFace[table.bodyIndex][face]
+      if (row < 0) throw new Error(`projection: body ${table.bodyId} outline face ${face} has no DVP row`)
+    } else {
+      throw new Error(`HLR: segment ${i} has unknown source kind ${srcKind}`)
     }
-    const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
-    if (seamNote !== null) notes.push(seamNote)
+    if (isSilhouetteClass) silhouette.push({ cls, dropped: false })
+    else if ((cls & HLR_VISIBLE) !== 0) otherVisible++
+    const start = raw.segParamStart[i]
+    const end = raw.segParamStart[i + 1]
+    segments.push({
+      cls,
+      sourceKind: srcKind === 1 ? 1 : 0,
+      source: row,
+      curve: raw.segCurve[i],
+      params: Array.from(raw.params.subarray(start, end)),
+    })
+  }
+  const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
+  if (seamNote !== null) notes.push(seamNote)
 
-    const projection: DvpProjection = {
-      unitToMm: unitScale,
-      frame: { origin: frames[frameIndex].origin, dir: frames[frameIndex].dir, x_dir: frames[frameIndex].x_dir },
-      bodies,
-      edges,
-      vertices,
-      faces,
-      segments,
-      hlrMs: raw.ms,
+  // The region table names face rows, so the canonical cut-face index is
+  // mapped through the cut table's own render row here.
+  const mappedRegions: DvpRegion[] = regions.map((region) => {
+    const table = tables[region.body]
+    if (table === undefined) throw new Error(`section: region body ${region.body} has no DVP row`)
+    return {
+      body: region.body,
+      loops: region.loops.map((loop) => ({
+        outer: loop.outer,
+        curves: loop.curves.map((curve) => {
+          const face = table.faceByCanon[curve.face]
+          if (face === undefined || face < 0) {
+            throw new Error(`section: canonical face ${curve.face} is outside body ${table.bodyId}`)
+          }
+          const row = faceRowByBodyFace[table.bodyIndex][face]
+          if (row < 0) throw new Error(`section: cut face ${face} has no DVP row`)
+          return { curve: curve.curve, params: curve.params, face: row }
+        }),
+      })),
     }
-    return encodeDvp(projection)
   })
 
-  return { projections, ms }
+  const projection: DvpProjection = {
+    unitToMm: unitScale,
+    frame: { origin: frame.origin, dir: frame.dir, x_dir: frame.x_dir },
+    bodies,
+    edges,
+    vertices,
+    faces,
+    segments,
+    ...(mappedRegions.length > 0 ? { regions: mappedRegions } : {}),
+    hlrMs: raw.ms,
+  }
+  return encodeDvp(projection)
 }
 
 function dot(a: readonly number[], b: readonly number[]): number {
@@ -323,6 +389,16 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
     const tilt = dot(frame.dir, frame.x_dir)
     if (Math.abs(tilt) > 1e-9) {
       throw new Error(`projection: frame ${index} x_dir is not perpendicular to dir (dot ${tilt})`)
+    }
+    if (frame.section !== undefined) {
+      const { origin, normal } = frame.section
+      if (!origin.every(Number.isFinite)) {
+        throw new Error(`projection: frame ${index} section origin is not a finite vector`)
+      }
+      const normalLength = length(normal)
+      if (!normal.every(Number.isFinite) || Math.abs(normalLength - 1) > 1e-9) {
+        throw new Error(`projection: frame ${index} section normal is not a unit vector (${normalLength})`)
+      }
     }
   })
 }
@@ -383,6 +459,7 @@ export async function projectViews(
       )
       const tables: BodySourceTable[] = []
       const solids: OccShape[] = []
+      const parts: { imported?: boolean; precision?: KernelPrecision | null }[] = []
       const sources = new Map<string, InstanceQuerySource>()
       for (const part of placed) {
         const payload = placedPayload(part)
@@ -396,6 +473,7 @@ export async function projectViews(
           { instancePath: part.handle, sourceSolid: part.source },
         ))
         solids.push(part.shape)
+        parts.push({})
         const bodies = part.response.bodies as Record<string, BodySourcePayload>
         sources.set(part.handle, {
           repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
@@ -403,7 +481,7 @@ export async function projectViews(
         })
       }
       const notes: ProjectionNote[] = []
-      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes)
+      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts)
       const resolutions = resolveAssemblyAnchors(sources, requested)
       return { projections, resolutions, notes, ms }
     })
@@ -412,6 +490,7 @@ export async function projectViews(
     const bodyResult = built.response.bodies as Record<string, BodySourcePayload | undefined>
     const tables: BodySourceTable[] = []
     const solids: OccShape[] = []
+    const parts: { imported?: boolean; precision?: KernelPrecision | null }[] = []
     for (const [bodyId, body] of Object.entries(built.store)) {
       if (body.shape === null) continue
       const part = bodyResult[bodyId]
@@ -422,10 +501,11 @@ export async function projectViews(
       const index = tables.length
       tables.push(sourceTableForBody(built.oc, built.scope, solid, { ...part, id: bodyId }, index))
       solids.push(solid)
+      parts.push(part as { imported?: boolean; precision?: KernelPrecision | null })
     }
 
     const notes: ProjectionNote[] = []
-    const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes)
+    const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts)
     const repo = repoFromSnapshot(finalRepoSnapshot(built.response._build_state))
     const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, requested.map(anchor => anchor.query))
     return { projections, resolutions, notes, ms }

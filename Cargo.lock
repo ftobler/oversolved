@@ -63,6 +63,7 @@ version = "0.0.0"
 dependencies = [
  "doc-core",
  "export-2d",
+ "geom-core",
  "schemars",
  "serde",
  "serde_json",

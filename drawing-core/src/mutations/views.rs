@@ -9,11 +9,14 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    BaseViewDef, DrawingFeature, HlrAlgo, ProjectedViewDef, Ratio, Side, SourceRef, TangentEdges,
-    ViewOrientation,
+    BaseViewDef, DetailViewDef, DrawingFeature, HlrAlgo, ProjectedViewDef, Ratio, SectionLine,
+    SectionViewDef, Side, SourceRef, TangentEdges, ViewOrientation,
 };
+use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
-use crate::mutations::family::{ViewField, ViewFieldValue};
+use crate::mutations::family::{
+    DetailField, DetailFieldValue, SectionField, SectionFieldValue, ViewField, ViewFieldValue,
+};
 use crate::mutations::{finite_point, pick_id, ratio_must_be_valid};
 
 /// A projected view dragged across its parent stops just short of it rather
@@ -126,9 +129,307 @@ pub(crate) fn add_projected_view(
     })
 }
 
+/// A section's line must name a real cut across its parent, and its viewer
+/// side must be perpendicular to the line: a vertical line is looked at from
+/// the left or right, a horizontal one from above or below.
+fn section_line_usable(line: &SectionLine, from: Side) -> Result<(), Refusal> {
+    if !line.orientation().matches_side(from) {
+        return Err(Refusal::refused(
+            "a vertical section line is viewed from the left or right, a horizontal one from above or below",
+        ));
+    }
+    match line {
+        SectionLine::Through { anchor, .. } => {
+            if anchor.r#ref.is_empty() {
+                return Err(Refusal::refused("the section line needs an anchor"));
+            }
+        }
+        SectionLine::At { position, .. } => {
+            if !position.is_finite() {
+                return Err(Refusal::refused(
+                    "the section line position must be a finite number",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A drafting letter is one or more characters; two live sections or details
+/// cannot share one, because the label would name two places.
+fn letter_usable(doc: &DrawingDoc, id: &str, letter: &str) -> Result<(), Refusal> {
+    if letter.trim().is_empty() {
+        return Err(Refusal::refused("a letter cannot be empty"));
+    }
+    let taken = doc.features.iter().any(|feature| {
+        if feature.id() == id {
+            return false;
+        }
+        let other = match feature {
+            DrawingFeature::SectionView { section_view, .. } => section_view.letter.as_deref(),
+            DrawingFeature::DetailView { detail_view, .. } => detail_view.letter.as_deref(),
+            _ => None,
+        };
+        other == Some(letter)
+    });
+    if taken {
+        return Err(Refusal::refused(
+            "that letter is already used by another view",
+        ));
+    }
+    Ok(())
+}
+
+fn stored_letter(doc: &DrawingDoc, given: Option<&str>) -> Result<String, Refusal> {
+    match given {
+        Some(letter) => {
+            letter_usable(doc, "", letter)?;
+            Ok(letter.to_string())
+        }
+        None => Ok(doc.next_free_letter()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_section_view(
+    doc: &mut DrawingDoc,
+    ids: &mut IdSource,
+    given_id: Option<&str>,
+    parent: &str,
+    line: SectionLine,
+    from: Side,
+    offset: f64,
+    letter: Option<&str>,
+) -> Result<Applied, Refusal> {
+    match doc.feature(parent) {
+        None => return Err(Refusal::refused("the parent view is not in the drawing")),
+        Some(feature) if !(feature.is_base_view() || feature.is_projected_view()) => {
+            return Err(Refusal::refused(
+                "a section view is cut through a base or projected view",
+            ));
+        }
+        Some(_) => {}
+    }
+    if !offset.is_finite() || offset <= 0.0 {
+        return Err(Refusal::refused("the offset must be greater than zero"));
+    }
+    section_line_usable(&line, from)?;
+    let letter = stored_letter(doc, letter)?;
+    let id = pick_id(doc, ids, given_id)?;
+    doc.features.push(DrawingFeature::SectionView {
+        id: id.clone(),
+        label: None,
+        visible: None,
+        section_view: SectionViewDef {
+            parent: Ref::new(parent),
+            line,
+            from,
+            offset,
+            letter: Some(letter),
+            hidden_lines: None,
+        },
+    });
+    Ok(Applied {
+        created: vec![id.clone()],
+        touched: vec![id],
+    })
+}
+
+pub(crate) fn set_section_field(
+    doc: &mut DrawingDoc,
+    target: &str,
+    field: SectionField,
+    value: &SectionFieldValue,
+) -> Result<Applied, Refusal> {
+    let Some(feature) = doc.feature(target) else {
+        return Err(Refusal::refused("that view is not in the drawing"));
+    };
+    let id = feature.id().to_string();
+    let DrawingFeature::SectionView { section_view, .. } = feature else {
+        return Err(Refusal::refused("that target is not a section view"));
+    };
+    let mut next = section_view.clone();
+    match (field, value) {
+        (SectionField::Line, SectionFieldValue::Line(line)) => next.line = line.clone(),
+        (SectionField::From, SectionFieldValue::From { from }) => next.from = *from,
+        (SectionField::Letter, SectionFieldValue::Letter { letter }) => {
+            letter_usable(doc, &id, letter)?;
+            next.letter = Some(letter.clone());
+        }
+        (SectionField::Letter, SectionFieldValue::Clear(_)) => next.letter = None,
+        (SectionField::HiddenLines, SectionFieldValue::Toggle(hidden)) => {
+            next.hidden_lines = Some(*hidden)
+        }
+        (SectionField::HiddenLines, SectionFieldValue::Clear(_)) => next.hidden_lines = None,
+        _ => return Err(value_does_not_fit()),
+    }
+    section_line_usable(&next.line, next.from)?;
+    if let Some(letter) = &next.letter {
+        letter_usable(doc, &id, letter)?;
+    }
+    if let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature_mut(&id) {
+        *section_view = next;
+    }
+    let mut touched = vec![id];
+    let descendants = doc.projected_descendants(&touched[0]);
+    touched.extend(descendants);
+    let notes = doc.notes_attached_to(&touched);
+    touched.extend(notes);
+    let dimensions = doc.dimensions_of(&touched);
+    touched.extend(dimensions);
+    Ok(Applied {
+        created: Vec::new(),
+        touched,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_detail_view(
+    doc: &mut DrawingDoc,
+    ids: &mut IdSource,
+    given_id: Option<&str>,
+    parent: &str,
+    center: [f64; 2],
+    radius: f64,
+    scale: Ratio,
+    sheet: &str,
+    at: [f64; 2],
+    letter: Option<&str>,
+) -> Result<Applied, Refusal> {
+    match doc.feature(parent) {
+        None => return Err(Refusal::refused("the parent view is not in the drawing")),
+        Some(feature) if feature.is_detail_view() => {
+            return Err(Refusal::refused(
+                "a detail view cannot enlarge another detail view",
+            ));
+        }
+        Some(feature) if !feature.is_view() => {
+            return Err(Refusal::refused("the parent is not a view"));
+        }
+        Some(_) => {}
+    }
+    match doc.feature(sheet) {
+        None => return Err(Refusal::refused("the sheet is not in the drawing")),
+        Some(feature) if !feature.is_sheet() => {
+            return Err(Refusal::refused("the target is not a sheet"));
+        }
+        Some(_) => {}
+    }
+    if !radius.is_finite() || radius <= 0.0 {
+        return Err(Refusal::refused(
+            "the detail radius must be greater than zero",
+        ));
+    }
+    ratio_must_be_valid(scale)?;
+    finite_point(center, "detail centre")?;
+    finite_point(at, "view position")?;
+    let letter = stored_letter(doc, letter)?;
+    let id = pick_id(doc, ids, given_id)?;
+    doc.features.push(DrawingFeature::DetailView {
+        id: id.clone(),
+        label: None,
+        visible: None,
+        detail_view: DetailViewDef {
+            parent: Ref::new(parent),
+            center,
+            radius,
+            scale,
+            sheet: Ref::new(sheet),
+            at,
+            letter: Some(letter),
+        },
+    });
+    Ok(Applied {
+        created: vec![id.clone()],
+        touched: vec![id],
+    })
+}
+
+pub(crate) fn set_detail_field(
+    doc: &mut DrawingDoc,
+    target: &str,
+    field: DetailField,
+    value: &DetailFieldValue,
+) -> Result<Applied, Refusal> {
+    let Some(feature) = doc.feature(target) else {
+        return Err(Refusal::refused("that view is not in the drawing"));
+    };
+    let id = feature.id().to_string();
+    let DrawingFeature::DetailView { detail_view, .. } = feature else {
+        return Err(Refusal::refused("that target is not a detail view"));
+    };
+    let mut next = detail_view.clone();
+    match (field, value) {
+        (DetailField::Parent, DetailFieldValue::Parent { parent }) => {
+            match doc.feature(parent) {
+                None => return Err(Refusal::refused("the parent view is not in the drawing")),
+                Some(target) if target.is_detail_view() || !target.is_view() => {
+                    return Err(Refusal::refused(
+                        "a detail view enlarges a base, projected or section view",
+                    ));
+                }
+                Some(_) => {}
+            }
+            next.parent = Ref::new(parent);
+        }
+        (DetailField::Center, DetailFieldValue::Center { center }) => {
+            finite_point(*center, "detail centre")?;
+            next.center = *center;
+        }
+        (DetailField::Radius, DetailFieldValue::Radius { radius }) => {
+            if !radius.is_finite() || *radius <= 0.0 {
+                return Err(Refusal::refused(
+                    "the detail radius must be greater than zero",
+                ));
+            }
+            next.radius = *radius;
+        }
+        (DetailField::Scale, DetailFieldValue::Scale { scale }) => {
+            ratio_must_be_valid(*scale)?;
+            next.scale = *scale;
+        }
+        (DetailField::Sheet, DetailFieldValue::Sheet { sheet }) => {
+            match doc.feature(sheet) {
+                None => return Err(Refusal::refused("the sheet is not in the drawing")),
+                Some(target) if !target.is_sheet() => {
+                    return Err(Refusal::refused("the target is not a sheet"));
+                }
+                Some(_) => {}
+            }
+            next.sheet = Ref::new(sheet);
+        }
+        (DetailField::At, DetailFieldValue::At { at }) => {
+            finite_point(*at, "view position")?;
+            next.at = *at;
+        }
+        (DetailField::Letter, DetailFieldValue::Letter { letter }) => {
+            letter_usable(doc, &id, letter)?;
+            next.letter = Some(letter.clone());
+        }
+        (DetailField::Letter, DetailFieldValue::Clear(_)) => next.letter = None,
+        _ => return Err(value_does_not_fit()),
+    }
+    if let Some(letter) = &next.letter {
+        letter_usable(doc, &id, letter)?;
+    }
+    if let Some(DrawingFeature::DetailView { detail_view, .. }) = doc.feature_mut(&id) {
+        *detail_view = next;
+    }
+    let mut touched = vec![id];
+    let notes = doc.notes_attached_to(&touched);
+    touched.extend(notes);
+    let dimensions = doc.dimensions_of(&touched);
+    touched.extend(dimensions);
+    Ok(Applied {
+        created: Vec::new(),
+        touched,
+    })
+}
+
 enum MovePlan {
     Base,
     Offset(f64),
+    Free,
 }
 
 pub(crate) fn move_view(
@@ -151,6 +452,15 @@ pub(crate) fn move_view(
             let along = (to[0] - parent[0]) * dx + (to[1] - parent[1]) * dy;
             MovePlan::Offset(along.max(MIN_PROJECTED_OFFSET))
         }
+        DrawingFeature::SectionView { section_view, .. } => {
+            let parent = doc
+                .view_position(section_view.parent.target())
+                .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?;
+            let [dx, dy] = doc.section_sheet_direction(section_view);
+            let along = (to[0] - parent[0]) * dx + (to[1] - parent[1]) * dy;
+            MovePlan::Offset(along.max(MIN_PROJECTED_OFFSET))
+        }
+        DrawingFeature::DetailView { .. } => MovePlan::Free,
         _ => return Err(Refusal::refused("that target is not a view")),
     };
     match (doc.feature_mut(&id), plan) {
@@ -159,6 +469,12 @@ pub(crate) fn move_view(
         }
         (Some(DrawingFeature::ProjectedView { projected_view, .. }), MovePlan::Offset(offset)) => {
             projected_view.offset = offset;
+        }
+        (Some(DrawingFeature::SectionView { section_view, .. }), MovePlan::Offset(offset)) => {
+            section_view.offset = offset;
+        }
+        (Some(DrawingFeature::DetailView { detail_view, .. }), MovePlan::Free) => {
+            detail_view.at = to;
         }
         _ => return Err(Refusal::refused("that target is not a view")),
     }
@@ -198,6 +514,11 @@ pub(crate) fn set_view_field(
     let base = feature.is_base_view();
     if !feature.is_view() {
         return Err(Refusal::refused("that target is not a view"));
+    }
+    if !feature.is_base_view() && !feature.is_projected_view() {
+        return Err(Refusal::refused(
+            "a section or detail view is edited through its own field mutation",
+        ));
     }
     // The kind check comes before the value: a projected view asked for a
     // base-only field is refused for the inheritance rule whatever value it

@@ -1,0 +1,672 @@
+{
+  "version": 2,
+  "unit_to_mm": 1,
+  "frame": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "dir": [
+      -1,
+      0,
+      0
+    ],
+    "x_dir": [
+      0,
+      0,
+      -1
+    ]
+  },
+  "strings": [
+    "body_ex1",
+    "?15,4,9,9,b,7,7;@u|e_9cc5e0e181099253@ex1@body_ex1@sk1/left@sk1/bottom@cls_xn@cls_yn:straightedge",
+    "section:body_ex1:edge:0",
+    "section:body_ex1:edge:2",
+    "?15,4,9,9,7,7;@u|e_bb075ed50b15bf1f@ex1@body_ex1@sk1/left@cls_xn@cls_zn:straightedge",
+    "?15,4,9,9,8,7,7;@u|e_2a45636be3f3c69d@ex1@body_ex1@sk1/left@sk1/top@cls_xn@cls_yp:straightedge",
+    "?15,4,9,9,7,7;@u|e_bbdf0b243a74b8bd@ex1@body_ex1@sk1/left@cls_xn@cls_zp:straightedge",
+    "section:body_ex1:edge:1",
+    "section:body_ex1:edge:8",
+    "section:body_ex1:edge:9",
+    "section:body_ex1:edge:10",
+    "section:body_ex1:edge:17",
+    "section:body_ex1:edge:5",
+    "section:body_ex1:edge:6",
+    "section:body_ex1:edge:12",
+    "section:body_ex1:edge:13",
+    "section:body_ex1:edge:16",
+    "section:body_ex1:edge:7",
+    "section:body_ex1:edge:14",
+    "?15,4,9,9,7;@u|u_0a3cb58fde38f980@ex1@body_ex1@sk1/left@cls_xn:flatface",
+    "?15,4,9,b,7;@u|u_0ce0f28b16d188e9@ex1@body_ex1@sk1/bottom@cls_yn:flatface",
+    "?15,4,9,b,9,a,8,7;@u|u_ea749c6b12b20492@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@cls_zn:flatface",
+    "?15,4,9,b,9,a,8,7;@u|u_5209b20ec32846e1@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@cls_zp:flatface",
+    "?15,4,9,8,7;@u|u_932d212db340bde9@ex1@body_ex1@sk1/top@cls_yp:flatface",
+    "section:body_ex1:cap:2",
+    "section:body_ex1:cap:6",
+    "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface"
+  ],
+  "bodies": [
+    {
+      "id": "body_ex1",
+      "instance_path": null
+    }
+  ],
+  "edges": [
+    {
+      "body": 0,
+      "query": "?15,4,9,9,b,7,7;@u|e_9cc5e0e181099253@ex1@body_ex1@sk1/left@sk1/bottom@cls_xn@cls_yn:straightedge",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          0,
+          0,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:0",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:2",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          0,
+          10
+        ],
+        "end": [
+          20.000000000000007,
+          0,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,9,7,7;@u|e_bb075ed50b15bf1f@ex1@body_ex1@sk1/left@cls_xn@cls_zn:straightedge",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          30,
+          0
+        ],
+        "end": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,9,8,7,7;@u|e_2a45636be3f3c69d@ex1@body_ex1@sk1/left@sk1/top@cls_xn@cls_yp:straightedge",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          30,
+          0
+        ],
+        "end": [
+          0,
+          30,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,9,7,7;@u|e_bbdf0b243a74b8bd@ex1@body_ex1@sk1/left@cls_xn@cls_zp:straightedge",
+      "geom": {
+        "kind": "line",
+        "start": [
+          0,
+          30,
+          10
+        ],
+        "end": [
+          0,
+          0,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:1",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          0,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          0,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:8",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          11,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:9",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          11,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          11,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:10",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          11,
+          10
+        ],
+        "end": [
+          20.000000000000007,
+          0,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:17",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          19,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          19,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:5",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          30,
+          0
+        ],
+        "end": [
+          0,
+          30,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:6",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          30,
+          0
+        ],
+        "end": [
+          20.000000000000007,
+          19,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:12",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          30,
+          10
+        ],
+        "end": [
+          0,
+          30,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:13",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          30,
+          10
+        ],
+        "end": [
+          20.000000000000007,
+          19,
+          10
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:16",
+      "geom": {
+        "kind": "line",
+        "start": [
+          20.000000000000007,
+          30,
+          10
+        ],
+        "end": [
+          20.000000000000007,
+          30,
+          0
+        ]
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:7",
+      "geom": {
+        "kind": "arc",
+        "center": [
+          20,
+          15,
+          0
+        ],
+        "radius": 4,
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ],
+        "angle_start": 1.5707963267948948,
+        "angle_end": 4.7123889803846915
+      }
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:edge:14",
+      "geom": {
+        "kind": "arc",
+        "center": [
+          20,
+          15,
+          10
+        ],
+        "radius": 4,
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ],
+        "angle_start": 1.5707963267948948,
+        "angle_end": 4.7123889803846915
+      }
+    }
+  ],
+  "vertices": [],
+  "faces": [
+    {
+      "body": 0,
+      "query": "?15,4,9,9,7;@u|u_0a3cb58fde38f980@ex1@body_ex1@sk1/left@cls_xn:flatface",
+      "surface": "flatface",
+      "centroid": [
+        0,
+        15,
+        5
+      ],
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,b,7;@u|u_0ce0f28b16d188e9@ex1@body_ex1@sk1/bottom@cls_yn:flatface",
+      "surface": "flatface",
+      "centroid": [
+        10.000000000000004,
+        0,
+        5
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,b,9,a,8,7;@u|u_ea749c6b12b20492@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@cls_zn:flatface",
+      "surface": "flatface",
+      "centroid": [
+        9.637027953085195,
+        14.999999999999998,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        -1
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,b,9,a,8,7;@u|u_5209b20ec32846e1@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@cls_zp:flatface",
+      "surface": "flatface",
+      "centroid": [
+        9.637027953085195,
+        14.999999999999998,
+        10
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,4,9,8,7;@u|u_932d212db340bde9@ex1@body_ex1@sk1/top@cls_yp:flatface",
+      "surface": "flatface",
+      "centroid": [
+        10.000000000000004,
+        30,
+        5
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:cap:2",
+      "surface": "flatface",
+      "centroid": [
+        20.000000000000004,
+        5.5,
+        5
+      ],
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "section:body_ex1:cap:6",
+      "surface": "flatface",
+      "centroid": [
+        20.000000000000004,
+        24.499999999999996,
+        5
+      ],
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "frame": null
+    },
+    {
+      "body": 0,
+      "query": "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface",
+      "surface": "cylinderface",
+      "centroid": [
+        0,
+        0,
+        0
+      ],
+      "normal": null,
+      "frame": {
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "origin": [
+          20,
+          15,
+          -0.010001
+        ],
+        "radius": 4
+      }
+    }
+  ],
+  "segments": [
+    {
+      "class": 2,
+      "source_kind": 0,
+      "source": 0,
+      "curve": 0,
+      "params": [
+        0,
+        0,
+        -10,
+        0
+      ]
+    },
+    {
+      "class": 2,
+      "source_kind": 0,
+      "source": 3,
+      "curve": 0,
+      "params": [
+        0,
+        30,
+        0,
+        0
+      ]
+    },
+    {
+      "class": 2,
+      "source_kind": 0,
+      "source": 5,
+      "curve": 0,
+      "params": [
+        -10,
+        30,
+        -10,
+        0
+      ]
+    },
+    {
+      "class": 2,
+      "source_kind": 0,
+      "source": 4,
+      "curve": 0,
+      "params": [
+        0,
+        30,
+        -10,
+        30
+      ]
+    }
+  ],
+  "regions": [
+    {
+      "body": 0,
+      "loops": [
+        {
+          "outer": true,
+          "curves": [
+            {
+              "curve": 0,
+              "params": [
+                0,
+                11,
+                0,
+                0
+              ],
+              "face": 2
+            },
+            {
+              "curve": 0,
+              "params": [
+                0,
+                11,
+                -10,
+                11
+              ],
+              "face": 7
+            },
+            {
+              "curve": 0,
+              "params": [
+                -10,
+                11,
+                -10,
+                0
+              ],
+              "face": 3
+            },
+            {
+              "curve": 0,
+              "params": [
+                0,
+                0,
+                -10,
+                0
+              ],
+              "face": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "body": 0,
+      "loops": [
+        {
+          "outer": true,
+          "curves": [
+            {
+              "curve": 0,
+              "params": [
+                -10,
+                30,
+                0,
+                30
+              ],
+              "face": 4
+            },
+            {
+              "curve": 0,
+              "params": [
+                -10,
+                30,
+                -10,
+                19
+              ],
+              "face": 3
+            },
+            {
+              "curve": 0,
+              "params": [
+                0,
+                19,
+                -10,
+                19
+              ],
+              "face": 7
+            },
+            {
+              "curve": 0,
+              "params": [
+                0,
+                30,
+                0,
+                19
+              ],
+              "face": 2
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "hlr_ms": 0
+}

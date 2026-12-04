@@ -39,6 +39,7 @@ pub enum AnchorClass {
     Circle,
     Outline,
     Axis,
+    SectionEdge,
 }
 
 impl AnchorClass {
@@ -49,6 +50,7 @@ impl AnchorClass {
             Self::Circle => "circle",
             Self::Outline => "outline",
             Self::Axis => "axis",
+            Self::SectionEdge => "section_edge",
         }
     }
 }
@@ -174,6 +176,14 @@ fn lookup(
             anchor.instance.as_deref(),
         )),
         AnchorRole::Axis => axis(projection, frame, minted, anchor.instance.as_deref()),
+        AnchorRole::SectionEdge { extreme } => Some(section_edge(
+            projection,
+            frame,
+            minted,
+            *extreme,
+            scale,
+            anchor.instance.as_deref(),
+        )),
         role => {
             let edge = projection
                 .edges
@@ -394,6 +404,103 @@ fn silhouette(
         span: None,
         axis: None,
         class: AnchorClass::Outline,
+    })
+}
+
+/// A section cut curve: the region loop edges of one source face. A face cut
+/// into several pieces is ambiguous until an extreme names which one, the
+/// outline rule of step 8. An assembly section names the instance it means.
+pub(crate) fn section_edge(
+    projection: &Projection,
+    _frame: ViewFrame,
+    minted: &str,
+    extreme: Option<Extreme>,
+    scale: f64,
+    instance: Option<&str>,
+) -> AnchorAnswer {
+    let Some(face_index) = projection.faces.iter().position(|row| {
+        projection.body_matches_instance(row.body, instance)
+            && projection.face_query(row) == Some(minted)
+    }) else {
+        return AnchorAnswer::unresolved("its face is not in this view");
+    };
+    let pieces: Vec<&Curve2d> = projection
+        .regions
+        .iter()
+        .flat_map(|region| region.loops.iter())
+        .flat_map(|loop_| loop_.curves.iter())
+        .filter(|curve| curve.face as usize == face_index)
+        .map(|curve| &curve.curve)
+        .collect();
+    if pieces.is_empty() {
+        return AnchorAnswer::unresolved("its face is not cut in this section");
+    }
+    let chosen = match extreme {
+        None if pieces.len() == 1 => pieces[0],
+        None => return AnchorAnswer::failed(AnchorState::Ambiguous),
+        Some(extreme) => {
+            let axis = extreme.axis();
+            let want_min = extreme.sign() < 0.0;
+            let value = |curve: &Curve2d| {
+                let bbox = layout::curve_bbox(curve);
+                if want_min {
+                    bbox.min[axis]
+                } else {
+                    bbox.max[axis]
+                }
+            };
+            let best = pieces.iter().map(|curve| value(curve)).fold(
+                if want_min {
+                    f64::INFINITY
+                } else {
+                    f64::NEG_INFINITY
+                },
+                |seen, value| {
+                    if want_min {
+                        seen.min(value)
+                    } else {
+                        seen.max(value)
+                    }
+                },
+            );
+            let tied: Vec<&&Curve2d> = pieces
+                .iter()
+                .filter(|curve| (value(curve) - best).abs() * scale <= 1e-6)
+                .collect();
+            if tied.len() > 1 {
+                return AnchorAnswer::failed(AnchorState::Ambiguous);
+            }
+            tied[0]
+        }
+    };
+    let chosen: &Curve2d = chosen;
+    let point = match extreme {
+        Some(extreme) => curve_extreme(chosen, extreme),
+        None => match chosen {
+            Curve2d::Line { p0, p1 } => midpoint(*p0, *p1),
+            Curve2d::Arc { center, .. } | Curve2d::Ellipse { center, .. } => *center,
+            Curve2d::Polyline { points } => points.first().copied().unwrap_or([0.0, 0.0]),
+        },
+    };
+    AnchorAnswer::resolved(AnchorGeometry {
+        point,
+        line: match chosen {
+            Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
+            _ => None,
+        },
+        circle: match chosen {
+            Curve2d::Arc { center, radius, .. } => Some(Circle2 {
+                centre: *center,
+                radius: *radius,
+            }),
+            _ => None,
+        },
+        span: match chosen {
+            Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
+            _ => None,
+        },
+        axis: None,
+        class: AnchorClass::SectionEdge,
     })
 }
 

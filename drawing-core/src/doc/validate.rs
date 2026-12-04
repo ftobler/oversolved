@@ -144,6 +144,120 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     ChainProblem::Missing | ChainProblem::Base => {}
                 }
             }
+            DrawingFeature::SectionView { section_view, .. } => {
+                if let Some(finding) = bare_ref(&label, &section_view.parent) {
+                    diagnostics.push(finding);
+                }
+                match doc.feature(section_view.parent.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} references a parent view that is not in the drawing"),
+                    )),
+                    Some(target) if !(target.is_base_view() || target.is_projected_view()) => {
+                        diagnostics.push(Diagnostic::new(
+                            "wrong-kind-ref",
+                            format!("{label} is cut through a feature that is not a base or projected view"),
+                        ))
+                    }
+                    Some(_) => {}
+                }
+                if !section_view.offset.is_finite() || section_view.offset <= 0.0 {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-offset",
+                        format!("{label} has an offset that is not greater than zero"),
+                    ));
+                }
+                if !section_view
+                    .line
+                    .orientation()
+                    .matches_side(section_view.from)
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "section-line-side",
+                        format!("{label} has a viewer side that does not face its section line"),
+                    ));
+                }
+                match &section_view.line {
+                    crate::doc::features::SectionLine::Through { anchor, .. } => {
+                        if anchor.r#ref.is_empty() {
+                            diagnostics.push(Diagnostic::new(
+                                "empty-anchor",
+                                format!("{label} has a section line with no anchor"),
+                            ));
+                        }
+                    }
+                    crate::doc::features::SectionLine::At { position, .. } => {
+                        if !position.is_finite() {
+                            diagnostics.push(Diagnostic::new(
+                                "not-finite",
+                                format!("{label} has a section line position that is not finite"),
+                            ));
+                        }
+                    }
+                }
+                if section_view.letter.as_deref() == Some("") {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-letter",
+                        format!("{label} has an empty letter"),
+                    ));
+                }
+            }
+            DrawingFeature::DetailView { detail_view, .. } => {
+                if let Some(finding) = bare_ref(&label, &detail_view.parent) {
+                    diagnostics.push(finding);
+                }
+                match doc.feature(detail_view.parent.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} references a parent view that is not in the drawing"),
+                    )),
+                    Some(target) if target.is_detail_view() || !target.is_view() => {
+                        diagnostics.push(Diagnostic::new(
+                            "wrong-kind-ref",
+                            format!("{label} enlarges a feature that is not a base, projected or section view"),
+                        ))
+                    }
+                    Some(_) => {}
+                }
+                if let Some(finding) = bare_ref(&label, &detail_view.sheet) {
+                    diagnostics.push(finding);
+                }
+                match doc.feature(detail_view.sheet.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} references a sheet that is not in the drawing"),
+                    )),
+                    Some(target) if !target.is_sheet() => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} references a feature that is not a sheet"),
+                    )),
+                    Some(_) => {}
+                }
+                if !detail_view.radius.is_finite() || detail_view.radius <= 0.0 {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-radius",
+                        format!("{label} has a radius that is not greater than zero"),
+                    ));
+                }
+                if !detail_view.scale.is_valid() {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-ratio",
+                        format!("{label} has a scale with a zero part"),
+                    ));
+                }
+                if !point_is_finite(detail_view.center) || !point_is_finite(detail_view.at) {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a position that is not finite"),
+                    ));
+                }
+                if detail_view.letter.as_deref() == Some("") {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-letter",
+                        format!("{label} has an empty letter"),
+                    ));
+                }
+            }
             DrawingFeature::Dimension { dimension, .. } => {
                 if let Some(finding) = bare_ref(&label, &dimension.view) {
                     diagnostics.push(finding);
@@ -283,7 +397,30 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
     }
 
     duplicate_sides(doc, &mut diagnostics);
+    duplicate_letters(doc, &mut diagnostics);
     diagnostics
+}
+
+fn duplicate_letters(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {
+    let mut seen: Vec<&str> = Vec::new();
+    for feature in &doc.features {
+        let letter = match feature {
+            DrawingFeature::SectionView { section_view, .. } => section_view.letter.as_deref(),
+            DrawingFeature::DetailView { detail_view, .. } => detail_view.letter.as_deref(),
+            _ => None,
+        };
+        let Some(letter) = letter else {
+            continue;
+        };
+        if seen.contains(&letter) {
+            diagnostics.push(Diagnostic::new(
+                "duplicate-letter",
+                format!("two views share the letter {letter}"),
+            ));
+        } else {
+            seen.push(letter);
+        }
+    }
 }
 
 fn point_is_finite(point: [f64; 2]) -> bool {
@@ -319,10 +456,10 @@ fn chain_problem(doc: &DrawingDoc, id: &str) -> ChainProblem {
         };
         match feature {
             DrawingFeature::BaseView { .. } => return ChainProblem::Base,
-            DrawingFeature::ProjectedView { projected_view, .. } => {
-                current = projected_view.parent.target().to_string();
-            }
-            _ => return ChainProblem::Root,
+            _ => match feature.view_parent() {
+                Some(parent) => current = parent.target().to_string(),
+                None => return ChainProblem::Root,
+            },
         }
     }
 }

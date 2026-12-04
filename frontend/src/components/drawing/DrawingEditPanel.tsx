@@ -44,6 +44,8 @@ function iconFor(feature: DrawingFeature): string {
     case 'sheet': return drawingSheetIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
+    case 'section_view': return drawingProjectedViewIcon
+    case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
     case 'dimension': return drawingNoteIcon
   }
@@ -363,6 +365,97 @@ export function DrawingEditPanel({
             <option value="none">None</option>
           </select>
         </label>
+      </>
+    )))
+  }
+
+  if (feature.kind === 'section_view') {
+    const view = feature.section_view
+    const orientation = view.line.orientation
+    return header(section('Section view', (
+      <>
+        <div className="drawing-field">
+          <span>Parent</span>
+          <span className="drawing-readonly">{featureKindNameById(doc, view.parent)}</span>
+        </div>
+        <div className="drawing-field">
+          <span>Line</span>
+          <span className="drawing-readonly">{orientation}</span>
+        </div>
+        <label className="drawing-field">
+          <span>From</span>
+          <select
+            value={view.from}
+            onChange={event => execute({ type: 'set_section_field', target, field: 'from', value: { from: event.target.value as Side } })}
+          >
+            {(['left', 'right', 'above', 'below'] as const).map(side => (
+              <option key={side} value={side}>{side}</option>
+            ))}
+          </select>
+        </label>
+        <TextField
+          label="Letter"
+          value={view.letter ?? ''}
+          onChange={value => execute({
+            type: 'set_section_field',
+            target,
+            field: 'letter',
+            value: value === '' ? null : { letter: value },
+          })}
+        />
+        <label className="drawing-field drawing-check">
+          <input
+            type="checkbox"
+            checked={view.hidden_lines === true}
+            onChange={event => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: event.target.checked })}
+          />
+          <span>Hidden lines</span>
+        </label>
+      </>
+    )))
+  }
+
+  if (feature.kind === 'detail_view') {
+    const view = feature.detail_view
+    return header(section('Detail view', (
+      <>
+        <div className="drawing-field">
+          <span>Parent</span>
+          <span className="drawing-readonly">{featureKindNameById(doc, view.parent)}</span>
+        </div>
+        <NumberField
+          label="Radius"
+          value={view.radius}
+          onChange={value => execute({ type: 'set_detail_field', target, field: 'radius', value: { radius: value } })}
+        />
+        <ScaleFields
+          label="Scale"
+          value={view.scale}
+          allowSheet={false}
+          onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
+        />
+        <div className="drawing-scale-row">
+          <NumberField
+            label="X"
+            value={view.at[0]}
+            onChange={x => execute({ type: 'set_detail_field', target, field: 'at', value: { at: [x, view.at[1]] } })}
+          />
+          <NumberField
+            label="Y"
+            value={view.at[1]}
+            onChange={y => execute({ type: 'set_detail_field', target, field: 'at', value: { at: [view.at[0], y] } })}
+          />
+        </div>
+        <TextField
+          label="Letter"
+          value={view.letter ?? ''}
+          onChange={value => execute({
+            type: 'set_detail_field',
+            target,
+            field: 'letter',
+            value: value === '' ? null : { letter: value },
+          })}
+        />
       </>
     )))
   }

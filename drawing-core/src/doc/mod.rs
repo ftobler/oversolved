@@ -10,7 +10,8 @@ use doc_core::document::{Diagnostic, Document, Rung};
 
 use crate::context::DrawingContext;
 use features::{
-    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SheetSize, Standard,
+    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SectionViewDef,
+    SheetSize, Standard,
 };
 use refs::Ref;
 
@@ -18,6 +19,20 @@ use refs::Ref;
 /// `DrawingDoc::new_default` takes no id source, and so a catalog example can
 /// name the sheet it adds to.
 pub const DEFAULT_SHEET_ID: &str = "s1";
+
+/// The drafting letter sequence. I, O and Q are skipped because they read as
+/// digits or as each other at drawing size (ISO 128-40 practice).
+const LETTERS: [&str; 23] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P", "R", "S", "T", "U", "V",
+    "W", "X", "Y", "Z",
+];
+
+fn letter_name(index: usize) -> String {
+    match LETTERS.get(index) {
+        Some(letter) => (*letter).to_string(),
+        None => format!("Z{}", index - LETTERS.len() + 1),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
@@ -136,6 +151,101 @@ impl DrawingDoc {
         [x * sign, y * sign]
     }
 
+    /// The section view's sheet side: the mirror rule of a projected view,
+    /// keyed on the section's own viewer side.
+    pub fn section_sheet_direction(&self, view: &SectionViewDef) -> [f64; 2] {
+        let sign = match self.effective_projection() {
+            ProjectionAngle::FirstAngle => -1.0,
+            ProjectionAngle::ThirdAngle => 1.0,
+        };
+        let [x, y] = view.from.sheet_vector();
+        [x * sign, y * sign]
+    }
+
+    /// The next free drafting letter in log order, skipping I, O and Q. Both
+    /// the sections and the details draw from this one sequence.
+    pub fn next_free_letter(&self) -> String {
+        // Read the effective letter, so a hand-authored view that stores none
+        // still reserves the letter the derive would give it.
+        let used: Vec<String> = self
+            .features
+            .iter()
+            .filter_map(|feature| self.view_letter(feature.id()))
+            .collect();
+        let mut index = 0;
+        loop {
+            let candidate = letter_name(index);
+            if !used.iter().any(|seen| seen == &candidate) {
+                return candidate;
+            }
+            index += 1;
+        }
+    }
+
+    /// A view's effective drafting letter: its stored one, else the next free
+    /// in log order (a hand-authored document may store none).
+    pub fn view_letter(&self, id: &str) -> Option<String> {
+        let feature = self.feature(id)?;
+        match feature {
+            DrawingFeature::SectionView { section_view, .. } => section_view
+                .letter
+                .clone()
+                .or_else(|| Some(self.letter_at(id, feature))),
+            DrawingFeature::DetailView { detail_view, .. } => detail_view
+                .letter
+                .clone()
+                .or_else(|| Some(self.letter_at(id, feature))),
+            _ => None,
+        }
+    }
+
+    /// The letter a view would take when the document stores none, assigned by
+    /// walking the log in order: a stored letter reserves itself, an unlettered
+    /// section or detail takes the next free one. This reproduces what an add
+    /// would have stored without mutating the document.
+    fn letter_at(&self, id: &str, _feature: &DrawingFeature) -> String {
+        // An explicit letter reserves itself before any unlettered view takes
+        // the next free one, so a hand-written document cannot hand one out
+        // twice.
+        let mut used: Vec<String> = Vec::new();
+        for other in &self.features {
+            let stored = match other {
+                DrawingFeature::SectionView { section_view, .. } => section_view.letter.clone(),
+                DrawingFeature::DetailView { detail_view, .. } => detail_view.letter.clone(),
+                _ => continue,
+            };
+            if let Some(letter) = stored {
+                used.push(letter);
+            }
+        }
+        let next = |used: &mut Vec<String>| {
+            let mut index = 0;
+            loop {
+                let candidate = letter_name(index);
+                if !used.iter().any(|seen| seen == &candidate) {
+                    used.push(candidate.clone());
+                    return candidate;
+                }
+                index += 1;
+            }
+        };
+        for other in &self.features {
+            let stored = match other {
+                DrawingFeature::SectionView { section_view, .. } => section_view.letter.clone(),
+                DrawingFeature::DetailView { detail_view, .. } => detail_view.letter.clone(),
+                _ => continue,
+            };
+            if stored.is_some() {
+                continue;
+            }
+            let assigned = next(&mut used);
+            if other.id() == id {
+                return assigned;
+            }
+        }
+        next(&mut used)
+    }
+
     /// A view's sheet position, derived down its projected chain to the base
     /// view's authored centre. None when the chain is broken or cyclic; the
     /// validator reports that state, so reducers can refuse it.
@@ -158,6 +268,15 @@ impl DrawingDoc {
                     offset[1] += dy * projected_view.offset;
                     current = projected_view.parent.clone();
                 }
+                DrawingFeature::SectionView { section_view, .. } => {
+                    let [dx, dy] = self.section_sheet_direction(section_view);
+                    offset[0] += dx * section_view.offset;
+                    offset[1] += dy * section_view.offset;
+                    current = section_view.parent.clone();
+                }
+                // A detail is placed freely and owns its sheet position, so it
+                // is the end of its own placement chain.
+                DrawingFeature::DetailView { detail_view, .. } => return Some(detail_view.at),
                 _ => return None,
             }
         }
@@ -185,15 +304,13 @@ impl DrawingDoc {
             let Some(feature) = self.feature(current.target()) else {
                 return false;
             };
-            match feature {
-                DrawingFeature::ProjectedView { projected_view, .. } => {
-                    if projected_view.parent.target() == ancestor {
-                        return true;
-                    }
-                    current = projected_view.parent.clone();
-                }
-                _ => return false,
+            let Some(parent) = feature.view_parent() else {
+                return false;
+            };
+            if parent.target() == ancestor {
+                return true;
             }
+            current = parent.clone();
         }
     }
 
@@ -234,19 +351,20 @@ impl DrawingDoc {
             }
             visited.push(current.target().to_string());
             let feature = self.feature(current.target())?;
-            match feature {
-                DrawingFeature::BaseView { .. } => return Some(feature),
-                DrawingFeature::ProjectedView { projected_view, .. } => {
-                    current = projected_view.parent.clone();
-                }
-                _ => return None,
+            if let DrawingFeature::BaseView { .. } = feature {
+                return Some(feature);
             }
+            current = feature.view_parent()?.clone();
         }
     }
 
-    /// The sheet a view ultimately belongs to: its own for a base view, the
-    /// root base view's for a projected one.
+    /// The sheet a view ultimately belongs to: its own for a base view or a
+    /// freely placed detail, the root base view's for a projected or section
+    /// view.
     pub fn view_sheet(&self, id: &str) -> Option<String> {
+        if let Some(DrawingFeature::DetailView { detail_view, .. }) = self.feature(id) {
+            return Some(detail_view.sheet.target().to_string());
+        }
         let root = self.root_base_view(id)?;
         match root {
             DrawingFeature::BaseView { base_view, .. } => {

@@ -78,6 +78,24 @@ pub fn anchor_at_with_geometry(
                 geometry,
             ))
         }
+        PickTarget::SectionEdge { face, instance, .. } => {
+            let answer = super::anchor::section_edge(
+                projection,
+                placement.frame,
+                face,
+                None,
+                placement.scale,
+                instance.as_deref(),
+            );
+            Some((
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::SectionEdge { extreme: None },
+                    instance: instance.clone(),
+                },
+                answer.geometry,
+            ))
+        }
         PickTarget::Outline {
             face,
             bbox,

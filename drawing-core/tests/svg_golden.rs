@@ -10,13 +10,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, CentreMarks, DimKind, DimensionDef, DrawingFeature, Extreme,
-    NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio,
-    SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, CentreMarks, DetailViewDef, DimKind, DimensionDef,
+    DrawingFeature, Extreme, LineOrientation, NamedView, NoteAttach, NoteDef, Orientation,
+    ProjectedViewDef, ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize,
+    Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
-use drawing_core::render::{projection_requests, Deriver, ProjectionStore};
+use drawing_core::render::{
+    projection_requests, projection_requests_with_store, Deriver, ProjectionStore,
+};
 use drawing_core::resolutions::ResolutionStore;
 use drawing_core::sheet::{self, Margins, Rect};
 use drawing_core::style;
@@ -99,6 +102,56 @@ fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFea
     }
 }
 
+fn section_view(
+    id: &str,
+    parent: &str,
+    orientation: LineOrientation,
+    position: f64,
+    from: Side,
+    offset: f64,
+) -> DrawingFeature {
+    DrawingFeature::SectionView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        section_view: SectionViewDef {
+            parent: Ref::new(parent),
+            line: SectionLine::At {
+                orientation,
+                position,
+            },
+            from,
+            offset,
+            letter: None,
+            hidden_lines: None,
+        },
+    }
+}
+
+fn detail_view(
+    id: &str,
+    parent: &str,
+    center: [f64; 2],
+    radius: f64,
+    scale: Ratio,
+    at: [f64; 2],
+) -> DrawingFeature {
+    DrawingFeature::DetailView {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        detail_view: DetailViewDef {
+            parent: Ref::new(parent),
+            center,
+            radius,
+            scale,
+            sheet: Ref::new("s1"),
+            at,
+            letter: None,
+        },
+    }
+}
+
 fn note(id: &str, attach: NoteAttach, at: [f64; 2], text: &str) -> DrawingFeature {
     DrawingFeature::Note {
         id: id.to_string(),
@@ -147,17 +200,31 @@ fn derived_with(
     fixtures: &[(&str, &str)],
     resolutions: &ResolutionStore,
 ) -> (Deriver, ProjectionStore) {
-    let requests = projection_requests(doc);
-    let mut store = ProjectionStore::default();
-    store.note_requests(&requests);
     let wanted: HashMap<&str, &str> = fixtures.iter().copied().collect();
-    for request in &requests {
-        let Some(stem) = wanted.get(request.view.as_str()) else {
-            continue;
-        };
-        store
-            .insert(&request.key, "generation-1", &fixture_bytes(stem))
-            .unwrap_or_else(|error| panic!("{}: {error}", request.view));
+    let mut store = ProjectionStore::default();
+    let mut inserted: Vec<String> = Vec::new();
+    // A section request only exists once its parent's projection is stored, so
+    // ask again after each pass; this is the host's own two-pass shape.
+    loop {
+        let requests = projection_requests_with_store(doc, &store, resolutions);
+        store.note_requests(&requests);
+        let mut progressed = false;
+        for request in &requests {
+            let Some(stem) = wanted.get(request.view.as_str()) else {
+                continue;
+            };
+            if inserted.contains(&request.view) {
+                continue;
+            }
+            store
+                .insert(&request.key, "generation-1", &fixture_bytes(stem))
+                .unwrap_or_else(|error| panic!("{}: {error}", request.view));
+            inserted.push(request.view.clone());
+            progressed = true;
+        }
+        if !progressed {
+            break;
+        }
     }
     let mut deriver = Deriver::new();
     deriver.update(doc, &mut store, resolutions);
@@ -1020,6 +1087,149 @@ fn dimensioned_sheet(standard: Standard) -> String {
 fn the_iso_and_ansi_dimensioned_sheets_have_their_goldens() {
     compare("a3-dimensions-iso.svg", &dimensioned_sheet(Standard::Iso));
     compare("a3-dimensions-ansi.svg", &dimensioned_sheet(Standard::Ansi));
+}
+
+fn section_detail_sheet() -> String {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [140.0, 180.0], NamedView::Front));
+    doc.features.push(section_view(
+        "v2",
+        "v1",
+        LineOrientation::Vertical,
+        0.0,
+        Side::Right,
+        90.0,
+    ));
+    doc.features.push(detail_view(
+        "d1",
+        "v1",
+        [0.0, 0.0],
+        12.0,
+        Ratio(5, 1),
+        [330.0, 120.0],
+    ));
+    let (deriver, _store) = derived(
+        &doc,
+        &[("v1", "box-hole-front"), ("v2", "box-hole-section")],
+    );
+    deriver.export_sheet("s1").expect("the sheet exports")
+}
+
+#[test]
+fn the_section_and_detail_sheet_has_its_golden() {
+    compare("a3-section-detail.svg", &section_detail_sheet());
+}
+
+#[test]
+fn the_section_view_hatches_both_sides_of_the_hole() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [140.0, 180.0], NamedView::Front));
+    doc.features.push(section_view(
+        "v2",
+        "v1",
+        LineOrientation::Vertical,
+        0.0,
+        Side::Right,
+        90.0,
+    ));
+    let (deriver, _store) = derived(
+        &doc,
+        &[("v1", "box-hole-front"), ("v2", "box-hole-section")],
+    );
+    let hatches = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v2")
+        .expect("the section")
+        .geometry
+        .primitives
+        .iter()
+        .filter(|primitive| primitive.style().id == style::HATCH)
+        .count();
+    assert!(hatches >= 4, "two regions are hatched: {hatches} lines");
+    let svg = deriver.export_sheet("s1").expect("exports");
+    assert!(svg.contains("A-A"), "the section label");
+}
+
+#[test]
+fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [140.0, 180.0], NamedView::Front));
+    doc.features.push(detail_view(
+        "dv1",
+        "v1",
+        [0.0, 0.0],
+        12.0,
+        Ratio(5, 1),
+        [330.0, 120.0],
+    ));
+    let hole = edge_query("box-hole-front", 12);
+    doc.features.push(dimension(
+        "d1",
+        "v1",
+        DimKind::Diameter,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [20.0, 20.0],
+    ));
+    doc.features.push(dimension(
+        "d2",
+        "dv1",
+        DimKind::Diameter,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [0.0, 20.0],
+    ));
+    let resolutions = all_resolved("box-hole-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let rows: serde_json::Value =
+        serde_json::from_str(&deriver.dimension_json()).expect("the rows are JSON");
+    let parent = &rows[0];
+    let detail = &rows[1];
+    assert_eq!(parent["status"], "ok", "{rows}");
+    assert_eq!(detail["status"], "ok", "{rows}");
+    assert_eq!(
+        detail["value"], parent["value"],
+        "a detail prints the model value"
+    );
+    assert_eq!(detail["text"], parent["text"]);
+    assert!(
+        deriver
+            .export_sheet("s1")
+            .expect("exports")
+            .contains("A (5:1)"),
+        "the detail label names its own scale"
+    );
+
+    // The detail's pieces are the parent's picture clipped to the circle and
+    // enlarged about its centre: nothing drawn lies outside the 5:1 circle.
+    let detail = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "dv1")
+        .expect("the detail view");
+    assert!(!detail.geometry.primitives.is_empty());
+    for primitive in &detail.geometry.primitives {
+        let Some((min, max)) = primitive_bounds(primitive) else {
+            continue;
+        };
+        for corner in [min, [min[0], max[1]], [max[0], min[1]], max] {
+            let distance = ((corner[0] - detail.placement.at[0]).powi(2)
+                + (corner[1] - detail.placement.at[1]).powi(2))
+            .sqrt();
+            assert!(
+                distance <= 60.0 + 1e-6,
+                "{corner:?} is outside the detail circle"
+            );
+        }
+    }
 }
 
 #[test]

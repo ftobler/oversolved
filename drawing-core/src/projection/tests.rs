@@ -547,6 +547,8 @@ impl TestProjection {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
+        // Version 2's region table: this encoder writes a section-less view.
+        out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0.0f64.to_le_bytes());
         out
     }
@@ -670,6 +672,78 @@ fn fixtures_cover_the_curves_and_surfaces() {
 }
 
 // ─── Decoder refusals ───
+
+#[test]
+fn a_version_two_region_table_decodes() {
+    let mut wire = TestProjection::default();
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 0,
+        params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+    });
+    let mut bytes = wire.encode();
+    // Replace the empty region table and the trailing hlr_ms with one region.
+    let tail = bytes.split_off(bytes.len() - 12);
+    let hlr = &tail[4..];
+    bytes.extend_from_slice(&1u32.to_le_bytes()); // one region
+    bytes.extend_from_slice(&0u32.to_le_bytes()); // body 0
+    bytes.extend_from_slice(&1u32.to_le_bytes()); // one loop
+    bytes.push(1); // outer
+    bytes.extend_from_slice(&1u32.to_le_bytes()); // one curve
+    bytes.push(0); // line
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    for value in [0.0f64, 0.0, 1.0, 0.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&0u32.to_le_bytes()); // face row 0
+    bytes.extend_from_slice(hlr);
+    let decoded = decode(&bytes).expect("a version 2 buffer decodes");
+    assert_eq!(decoded.version, 2);
+    assert_eq!(decoded.regions.len(), 1);
+    assert_eq!(decoded.regions[0].body, 0);
+    assert!(decoded.regions[0].loops[0].outer);
+    assert_eq!(decoded.regions[0].loops[0].curves[0].face, 0);
+    assert_eq!(
+        decoded.regions[0].loops[0].curves[0].curve,
+        crate::projection::Curve2d::Line {
+            p0: [0.0, 0.0],
+            p1: [1.0, 0.0],
+        }
+    );
+}
+
+#[test]
+fn a_version_one_buffer_still_decodes_without_regions() {
+    // The checked-in fixtures move with the wire version, so take a version 2
+    // buffer whose region table is empty and strip the table: that is exactly
+    // the version 1 layout, and it must keep decoding.
+    let bytes = std::fs::read(fixture_dir().join("box-front.dvp")).expect("the fixture reads");
+    assert_eq!(bytes[4], super::types::DVP_VERSION);
+    let mut v1 = bytes[..bytes.len() - 12].to_vec();
+    v1[4] = 1;
+    v1.extend_from_slice(&bytes[bytes.len() - 8..]);
+    let decoded = decode(&v1).expect("a version 1 buffer decodes");
+    assert_eq!(decoded.version, 1);
+    assert!(decoded.regions.is_empty());
+}
+
+#[test]
+fn the_section_fixture_carries_two_regions() {
+    let bytes = std::fs::read(fixture_dir().join("box-hole-section.dvp"))
+        .expect("the section fixture reads");
+    let decoded = decode(&bytes).expect("the section fixture decodes");
+    assert_eq!(decoded.version, 2);
+    assert_eq!(decoded.regions.len(), 2, "the hole gap splits the material");
+    for region in &decoded.regions {
+        assert!(!region.loops.is_empty());
+        for loop_ in &region.loops {
+            for curve in &loop_.curves {
+                assert!((curve.face as usize) < decoded.faces.len());
+            }
+        }
+    }
+}
 
 #[test]
 fn unknown_version_refuses_by_name() {

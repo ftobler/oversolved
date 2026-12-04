@@ -22,8 +22,8 @@ use crate::doc::DrawingDoc;
 
 pub use dimensions::{AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
-    Clear, DrawingField, NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField,
-    ViewField, ViewFieldValue,
+    Clear, DetailField, DetailFieldValue, DrawingField, NoteField, NoteFieldValue, SectionField,
+    SectionFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
 };
 
 use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
@@ -82,7 +82,49 @@ pub enum DrawingMutation {
         from: crate::doc::features::Side,
         offset: f64,
     },
-    /// Move a view, keeping a projected view on its derived sheet side.
+    /// Add a section view cut through its parent and placed on a sheet side.
+    AddSectionView {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        parent: String,
+        line: crate::doc::features::SectionLine,
+        from: crate::doc::features::Side,
+        offset: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        letter: Option<String>,
+    },
+    /// Set one section field: its line, viewer side, letter or hidden lines.
+    SetSectionField {
+        target: String,
+        field: SectionField,
+        value: SectionFieldValue,
+    },
+    /// Add a detail view: a circle on its parent, enlarged and placed freely.
+    AddDetailView {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        parent: String,
+        center: [f64; 2],
+        radius: f64,
+        scale: Ratio,
+        sheet: String,
+        at: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        letter: Option<String>,
+    },
+    /// Set one detail field: its parent, circle, scale, sheet, position or
+    /// letter.
+    SetDetailField {
+        target: String,
+        field: DetailField,
+        value: DetailFieldValue,
+    },
+    /// Move a view, keeping a projected or section view on its derived sheet
+    /// side.
     MoveView { target: String, to: [f64; 2] },
     /// Set one view field: scale, orientation, hidden lines, tangent edges,
     /// hidden-line algorithm or the body list.
@@ -166,6 +208,23 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             }
             Self::AddBaseView { .. } => "add base view".to_string(),
             Self::AddProjectedView { .. } => "add projected view".to_string(),
+            Self::AddSectionView { .. } => "add section view".to_string(),
+            Self::SetSectionField { field, .. } => match field {
+                SectionField::Line => "set section line".to_string(),
+                SectionField::From => "set section side".to_string(),
+                SectionField::Letter => "set section letter".to_string(),
+                SectionField::HiddenLines => "set hidden lines".to_string(),
+            },
+            Self::AddDetailView { .. } => "add detail view".to_string(),
+            Self::SetDetailField { field, .. } => match field {
+                DetailField::Parent => "set detail parent".to_string(),
+                DetailField::Center => "move detail circle".to_string(),
+                DetailField::Radius => "set detail radius".to_string(),
+                DetailField::Scale => "set detail scale".to_string(),
+                DetailField::Sheet => "set detail sheet".to_string(),
+                DetailField::At => "move detail".to_string(),
+                DetailField::Letter => "set detail letter".to_string(),
+            },
             Self::MoveView { .. } => "move view".to_string(),
             Self::SetViewField { field, .. } => match field {
                 ViewField::Scale => "set view scale".to_string(),
@@ -215,6 +274,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::SetTitleBlockField { .. }
             | Self::MoveView { .. }
             | Self::SetViewField { .. }
+            | Self::SetSectionField { .. }
+            | Self::SetDetailField { .. }
             | Self::SetNoteField { .. }
             | Self::MoveDimensionText { .. }
             | Self::SetDimensionField { .. }
@@ -225,6 +286,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::AddSheet { .. }
             | Self::AddBaseView { .. }
             | Self::AddProjectedView { .. }
+            | Self::AddSectionView { .. }
+            | Self::AddDetailView { .. }
             | Self::AddNote { .. }
             | Self::AddDimension { .. }
             | Self::DeleteFeature { .. } => false,
@@ -280,6 +343,54 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 from,
                 offset,
             } => views::add_projected_view(doc, ids, id.as_deref(), parent, *from, *offset),
+            Self::AddSectionView {
+                id,
+                parent,
+                line,
+                from,
+                offset,
+                letter,
+            } => views::add_section_view(
+                doc,
+                ids,
+                id.as_deref(),
+                parent,
+                line.clone(),
+                *from,
+                *offset,
+                letter.as_deref(),
+            ),
+            Self::SetSectionField {
+                target,
+                field,
+                value,
+            } => views::set_section_field(doc, target, *field, value),
+            Self::AddDetailView {
+                id,
+                parent,
+                center,
+                radius,
+                scale,
+                sheet,
+                at,
+                letter,
+            } => views::add_detail_view(
+                doc,
+                ids,
+                id.as_deref(),
+                parent,
+                *center,
+                *radius,
+                *scale,
+                sheet,
+                *at,
+                letter.as_deref(),
+            ),
+            Self::SetDetailField {
+                target,
+                field,
+                value,
+            } => views::set_detail_field(doc, target, *field, value),
             Self::MoveView { target, to } => views::move_view(doc, target, *to),
             Self::SetViewField {
                 target,

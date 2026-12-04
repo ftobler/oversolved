@@ -21,6 +21,7 @@ mod precedence;
 pub mod projection;
 pub mod render;
 pub mod resolutions;
+pub mod section;
 pub mod sheet;
 pub mod style;
 

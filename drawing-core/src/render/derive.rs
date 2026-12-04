@@ -25,6 +25,12 @@ pub(super) fn geometry(
         return placeholder(placement);
     };
     let mut shapes: Vec<StyledShape> = Vec::new();
+    // A section's regions fill before the projected lines draw over them, so
+    // the outline is never buried under its own hatch.
+    let mut section_primitives = crate::section::hatch(&projection.regions, placement);
+    let (outline_primitives, outline_picks) =
+        crate::section::region_outlines(&projection.regions, placement, projection);
+    section_primitives.extend(outline_primitives);
     let mut outline_index: HashMap<String, u32> = HashMap::new();
     for (order, segment) in projection.segments.iter().enumerate() {
         let Some(style_id) = style::segment_style(segment.class, placement.options) else {
@@ -59,8 +65,11 @@ pub(super) fn geometry(
     all.append(&mut trimmed);
     all.sort_by_key(|shape| shape.order);
 
-    let mut primitives = Vec::new();
+    let mut primitives = section_primitives;
     let mut picks: HashMap<String, super::PickTarget> = HashMap::new();
+    for (pick, target) in outline_picks {
+        picks.insert(pick, target);
+    }
     for item in all {
         if let Some(primitive) = primitive_for(&item) {
             primitives.push(primitive);
@@ -557,6 +566,120 @@ pub(super) fn view_centre_marks(doc: &DrawingDoc, view: &str) -> CentreMarks {
         marks = projected_view.centre_marks.unwrap_or(marks);
     }
     marks
+}
+
+/// One section or detail mark on a parent's annotation group, serialised into
+/// the group's rev input so a moved line or circle replaces the group.
+#[derive(Clone, Debug, serde::Serialize)]
+pub(super) struct MarkInput {
+    pub id: String,
+    pub kind: &'static str,
+    pub letter: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coordinate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::doc::features::Side>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+}
+
+/// The section lines and detail circles a parent draws, plus the label the
+/// view itself carries. The primitive list and the rev input come from the
+/// same walk, so a moving anchor moves the group's revision too.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn view_marks(
+    doc: &DrawingDoc,
+    placement: &Placement,
+    projection: Option<&Projection>,
+    generation: Option<&str>,
+    resolutions: &ResolutionStore,
+) -> (
+    Vec<Primitive>,
+    Vec<(String, super::PickTarget)>,
+    Vec<MarkInput>,
+) {
+    let mut primitives = Vec::new();
+    let mut marks = Vec::new();
+    for feature in &doc.features {
+        if feature.visible() == Some(false) {
+            continue;
+        }
+        match feature {
+            DrawingFeature::SectionView {
+                id, section_view, ..
+            } if section_view.parent.target() == placement.id.as_str() => {
+                let letter = doc.view_letter(id).unwrap_or_else(|| "?".to_string());
+                let anchor_model = match &section_view.line {
+                    crate::doc::features::SectionLine::Through { anchor, .. } => projection
+                        .and_then(|projection| {
+                            crate::annotate::anchor::resolve(
+                                anchor,
+                                Some(projection),
+                                placement.frame,
+                                generation,
+                                placement.source.doc_id.as_str(),
+                                resolutions,
+                                placement.scale,
+                            )
+                            .geometry
+                            .map(|geometry| geometry.point)
+                        }),
+                    crate::doc::features::SectionLine::At { .. } => None,
+                };
+                let coordinate = if projection.is_none() {
+                    // A pending parent has no box centre to measure an `At`
+                    // line from; drawing a guessed one would be worse than
+                    // waiting.
+                    None
+                } else {
+                    crate::section::line_coordinate(&section_view.line, placement, anchor_model)
+                };
+                if let Some(coordinate) = coordinate {
+                    primitives.extend(crate::section::section_line_primitives(
+                        &letter,
+                        section_view.line.orientation(),
+                        coordinate,
+                        section_view.from,
+                        placement,
+                        doc.standard,
+                    ));
+                }
+                marks.push(MarkInput {
+                    id: id.clone(),
+                    kind: "section",
+                    letter,
+                    coordinate,
+                    from: Some(section_view.from),
+                    center: None,
+                    radius: None,
+                });
+            }
+            DrawingFeature::DetailView {
+                id, detail_view, ..
+            } if detail_view.parent.target() == placement.id.as_str() => {
+                let letter = doc.view_letter(id).unwrap_or_else(|| "?".to_string());
+                primitives.extend(crate::section::detail_mark_primitives(
+                    &letter,
+                    detail_view.center,
+                    detail_view.radius,
+                    placement,
+                ));
+                marks.push(MarkInput {
+                    id: id.clone(),
+                    kind: "detail",
+                    letter,
+                    coordinate: None,
+                    from: None,
+                    center: Some(detail_view.center),
+                    radius: Some(detail_view.radius),
+                });
+            }
+            _ => {}
+        }
+    }
+    (primitives, Vec::new(), marks)
 }
 
 /// The view-local notes attached to a view, in document order.
