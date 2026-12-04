@@ -123,8 +123,10 @@ const RATCHETS: Ratchet[] = [
     // 368: the feature-definition reducers moved to part-core; the adapters in
     // featureDefs.ts hand one payload record to the bridge, so the reducers'
     // own field bags left with them.
+    // 367: patternSplit.ts moved to testing/ (its production callers are Rust
+    // now), so its `Dict` alias left the counted tree.
     token: 'Record<string, unknown>',
-    baseline: 368,
+    baseline: 367,
   },
 ]
 
