@@ -48,8 +48,17 @@ pub struct ProjectionRequest {
     pub source: SourceRef,
     pub frame: RequestFrameOut,
     pub options: RequestOptions,
-    /// Opaque anchor queries; empty until step 8.
-    pub anchors: Vec<String>,
+    /// Opaque anchor queries plus the assembly instance each names.
+    pub anchors: Vec<RequestAnchor>,
+}
+
+/// One anchor a view's dimensions name. `instance` is the assembly handle path
+/// for an assembly source, absent for a part source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RequestAnchor {
+    pub query: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -125,8 +134,8 @@ pub fn projection_requests(doc: &DrawingDoc) -> Vec<ProjectionRequest> {
 
 /// The opaque anchor queries a view's dimensions name, deduped in order. The
 /// host resolves exactly these against the source build.
-pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<String> {
-    let mut anchors = Vec::new();
+pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
+    let mut anchors: Vec<RequestAnchor> = Vec::new();
     for feature in &doc.features {
         let DrawingFeature::Dimension {
             visible, dimension, ..
@@ -138,8 +147,12 @@ pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<String> {
             continue;
         }
         for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
-            if !anchors.contains(&anchor.r#ref) {
-                anchors.push(anchor.r#ref.clone());
+            let wanted = RequestAnchor {
+                query: anchor.r#ref.clone(),
+                instance: anchor.instance.clone(),
+            };
+            if !anchors.contains(&wanted) {
+                anchors.push(wanted);
             }
         }
     }
@@ -248,12 +261,14 @@ pub enum PickTarget {
     Edge {
         view: String,
         minted: String,
+        instance: Option<String>,
     },
     Outline {
         view: String,
         face: String,
         index: u32,
         bbox: crate::layout::Bbox,
+        instance: Option<String>,
     },
     View {
         view: String,
@@ -376,11 +391,20 @@ impl DrawingModel {
     pub fn pick_info(&self, pick: &str) -> Option<Value> {
         let target = self.picks.get(pick)?;
         let info = match target {
-            PickTarget::Edge { view, minted } => PickInfo::new("edge")
+            PickTarget::Edge {
+                view,
+                minted,
+                instance,
+            } => PickInfo::new("edge")
                 .view(view.clone())
-                .minted(minted.clone()),
+                .minted(minted.clone())
+                .instance(instance.clone()),
             PickTarget::Outline {
-                view, face, bbox, ..
+                view,
+                face,
+                bbox,
+                instance,
+                ..
             } => {
                 let extreme = self.outline_extreme(view, face, *bbox);
                 PickInfo::new("outline")
@@ -388,6 +412,7 @@ impl DrawingModel {
                     .minted(face.clone())
                     .face(face.clone())
                     .extreme(extreme)
+                    .instance(instance.clone())
             }
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
@@ -462,6 +487,8 @@ struct PickInfo {
     feature: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     field: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance: Option<String>,
 }
 
 impl PickInfo {
@@ -474,6 +501,7 @@ impl PickInfo {
             extreme: None,
             feature: None,
             field: None,
+            instance: None,
         }
     }
 
@@ -504,6 +532,11 @@ impl PickInfo {
 
     fn field(mut self, value: impl Into<String>) -> Self {
         self.field = Some(value.into());
+        self
+    }
+
+    fn instance(mut self, value: Option<String>) -> Self {
+        self.instance = value;
         self
     }
 }
@@ -559,6 +592,7 @@ struct GeometryInput<'a> {
     tangent: &'static str,
     algo: &'static str,
     bodies: Option<Vec<String>>,
+    instances: Option<Vec<String>>,
     standard: &'static str,
 }
 
@@ -593,6 +627,7 @@ struct DimensionsInput<'a> {
     at: [f64; 2],
     scale: f64,
     bodies: Option<Vec<String>>,
+    instances: Option<Vec<String>>,
     centre_marks: &'static str,
     standard: &'static str,
     unit: &'static str,
@@ -731,6 +766,7 @@ impl Deriver {
                 tangent: tangent_str(placement.options.tangent_edges),
                 algo: request_options(&placement).algo,
                 bodies: placement.bodies.clone(),
+                instances: placement.instances.clone(),
                 standard: standard_str(standard),
             };
             let geometry_rev = rev_of(&input);
@@ -804,7 +840,10 @@ impl Deriver {
                         let mut anchors = vec![&input.dimension.a];
                         anchors.extend(input.dimension.b.iter());
                         for anchor in anchors {
-                            answers.push((anchor.r#ref.clone(), table.row(&anchor.r#ref)));
+                            answers.push((
+                                anchor.r#ref.clone(),
+                                table.row(&anchor.r#ref, anchor.instance.as_deref()),
+                            ));
                         }
                     }
                 }
@@ -820,6 +859,7 @@ impl Deriver {
                 at: placement.at,
                 scale: placement.scale,
                 bodies: placement.bodies.clone(),
+                instances: placement.instances.clone(),
                 centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
                 standard: standard_str(standard),
                 unit: unit_str(

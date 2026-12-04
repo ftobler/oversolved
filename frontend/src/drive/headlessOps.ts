@@ -1030,7 +1030,7 @@ export interface HeadlessDrawingRunOptions {
   doc: DrawingDoc | null
   standard?: Standard
   steps: readonly DrawingScriptStep[]
-  sources: ReadonlyMap<string, PartDoc>
+  sources: ReadonlyMap<string, import('./headlessDrawing').DrawingSourceDoc>
   seed?: number
   cache?: ProjectionCache
   occPinTag?: string
@@ -1100,7 +1100,7 @@ export async function selectDrawingAnchors(
 }
 
 export interface HeadlessDrawingMeasureOptions {
-  sources: ReadonlyMap<string, PartDoc>
+  sources: ReadonlyMap<string, import('./headlessDrawing').DrawingSourceDoc>
   cache?: ProjectionCache
   occPinTag?: string
 }
@@ -1124,7 +1124,7 @@ export async function measureDrawing(
 }
 
 export interface HeadlessDrawingExportOptions {
-  sources: ReadonlyMap<string, PartDoc>
+  sources: ReadonlyMap<string, import('./headlessDrawing').DrawingSourceDoc>
   sheet?: string
   cache?: ProjectionCache
   occPinTag?: string

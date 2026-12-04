@@ -124,6 +124,13 @@
         "hidden_lines": {
           "type": "boolean"
         },
+        "instances": {
+          "description": "Assembly instance handle paths (`top/child/...`) this view narrows to.\nAbsent draws every visible instance, matching the assembly viewport.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "orientation": {
           "$ref": "#/$defs/ViewOrientation"
         },

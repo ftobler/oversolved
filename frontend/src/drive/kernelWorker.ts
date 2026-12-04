@@ -104,7 +104,7 @@ export interface KernelAssemblyExportArgs extends AssemblyDocArgs {
 
 interface KernelDrawingArgs {
   doc: DrawingDoc | null
-  sources: Record<string, PartDoc>
+  sources: Record<string, import('./headlessDrawing').DrawingSourceDoc>
 }
 export interface KernelDrawingRunArgs extends KernelDrawingArgs {
   steps: DrawingScriptStep[]
@@ -252,7 +252,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
     case 'drawingSelect': {
       const a = req.args as {
         doc: DrawingDoc
-        sources: Record<string, PartDoc>
+        sources: Record<string, import('./headlessDrawing').DrawingSourceDoc>
         view: string
         predicate: import('@/drawing/engine').DrawingAnchorPredicate
       }

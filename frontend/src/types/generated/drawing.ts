@@ -77,6 +77,11 @@ export type BaseViewDef = { sheet: Ref, source: SourceRef, orientation: ViewOrie
  */
 at: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
 /**
+ * Assembly instance handle paths (`top/child/...`) this view narrows to.
+ * Absent draws every visible instance, matching the assembly viewport.
+ */
+instances?: Array<string>, 
+/**
  * Absent means marks and centre lines, derived from the projection.
  */
 centre_marks?: CentreMarks, };
@@ -199,13 +204,13 @@ export type SheetFieldValue = SheetSize | Orientation | Ratio;
 
 export type TitleBlockField = "title" | "number" | "revision" | "material" | "drawn_by" | "checked_by" | "date" | "company";
 
-export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "centre_marks";
+export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "instances" | "centre_marks";
 
 /**
  * A view field's value. A `null` payload clears an optional field; the
  * reducer refuses a value that does not fit the named field.
  */
-export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | CentreMarks | Clear;
+export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Array<string> | CentreMarks | Clear;
 
 export type NoteField = "text" | "at" | "height";
 
@@ -223,5 +228,9 @@ export type DimensionFieldValue = string | number | Tolerance | Clear;
 /**
  * One replayable drawing change, tagged by `type`.
  */
-export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
+export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], 
+/**
+ * Assembly instance handle paths to narrow this view to.
+ */
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
 

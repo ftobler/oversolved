@@ -634,6 +634,18 @@ fn every_value_equals_the_json_twin() {
 }
 
 #[test]
+fn the_assembly_fixture_carries_two_instance_paths() {
+    let projection =
+        decode(&fixture_bytes("two-boxes-assembly-front")).expect("the assembly fixture decodes");
+    let paths: Vec<&str> = projection
+        .bodies
+        .iter()
+        .filter_map(|body| projection.body_instance_path(body))
+        .collect();
+    assert_eq!(paths, vec!["near", "far"]);
+}
+
+#[test]
 fn fixtures_cover_the_curves_and_surfaces() {
     let mut curves = std::collections::BTreeSet::new();
     let mut surfaces = std::collections::BTreeSet::new();

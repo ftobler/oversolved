@@ -51,7 +51,12 @@ const fixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtu
 
 const projector: ProjectionProjector = async (job: ProjectionJob) => ({
   projections: job.frames.map(() => new Uint8Array(fixture)),
-  resolutions: job.anchors.map(query => ({ query, status: 'resolved' as const, minted: query })),
+  resolutions: job.anchors.map(anchor => ({
+    ...(anchor.instance !== undefined && { instance: anchor.instance }),
+    query: anchor.query,
+    status: 'resolved' as const,
+    minted: anchor.query,
+  })),
   notes: [],
 })
 

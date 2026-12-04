@@ -206,8 +206,7 @@ fn state_failure(
         let detail = [Some(a.detail.as_deref()), b.map(|b| b.detail.as_deref())]
             .into_iter()
             .flatten()
-            .next()
-            .flatten();
+            .find_map(|detail| detail);
         return Some(match detail {
             Some(detail) => format!(
                 "{} in {} lost its reference: {detail}",

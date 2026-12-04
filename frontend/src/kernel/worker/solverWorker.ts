@@ -356,7 +356,7 @@ export async function handleProjectViewsRequest(
   files?: ReadonlyMap<string, Uint8Array>,
 ): Promise<ProjectViewsResponse> {
   try {
-    const result = await project(req.spec, files, req.frames, req.anchors, req.unitScale)
+    const result = await project(req.spec, files, req.frames, req.anchors, req.unitScale, req.source)
     if (result === null) {
       return { id: req.id, ok: false, error: 'OCC.js unavailable' }
     }

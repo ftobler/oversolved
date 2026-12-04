@@ -324,7 +324,7 @@ const ops: McpCadOps = {
           return { ok: false, error: 'a workspace zip needs an assembly document; run the assembly instead' }
         }
       }
-      return drawingRun(req, { doc: null, sources: binding.parts, inputDoc: null }, out)
+      return drawingRun(req, { doc: null, sources: binding.sources, inputDoc: null }, out)
     }
     // A fresh document is the one case resolveDoc does not take: `run` may
     // start from nothing, and the kind chooses which seeded document.
@@ -860,6 +860,7 @@ const ops: McpCadOps = {
           ...(req.drawing.extreme !== undefined && { extreme: req.drawing.extreme }),
           ...(req.drawing.longest !== undefined && { longest: req.drawing.longest }),
           ...(req.drawing.radius !== undefined && { radius: req.drawing.radius }),
+          ...(req.drawing.instance !== undefined && { instance: req.drawing.instance }),
         },
       })
       if (!answer.ok) return answer

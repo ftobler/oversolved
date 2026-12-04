@@ -170,7 +170,7 @@ export function validateIncremental(
 // ─── Build orchestration ───
 
 /** The document a build takes: the solve payload, still an untyped clone here. */
-type BuildSpec = Record<string, unknown>
+export type BuildSpec = Record<string, unknown>
 
 /** What `buildSteps` yields after each feature's checkpoint is stored. */
 export interface BuildStep {

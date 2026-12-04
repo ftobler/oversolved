@@ -1152,6 +1152,40 @@ fn add_dimension_appends_one_to_its_view() {
 }
 
 #[test]
+fn an_assembly_view_anchor_needs_an_instance() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "assembly-demo", "kind": "assembly"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+                "a": {"ref": "q1", "role": "start"},
+                "b": {"ref": "q2", "role": "end"}, "text_at": [0, -10]
+            })
+        ),
+        "an anchor in an assembly view needs an instance"
+    );
+    let applied = exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+            "a": {"ref": "q1", "role": "start", "instance": "top"},
+            "b": {"ref": "q2", "role": "end", "instance": "top/child"},
+            "text_at": [0, -10]
+        }),
+    );
+    assert_eq!(applied.created.len(), 1);
+}
+
+#[test]
 fn add_dimension_mints_an_id_and_refuses_a_bad_anchor() {
     let mut session = session();
     exec_ok(

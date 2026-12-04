@@ -77,6 +77,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
             tangent_edges: None,
             algo: None,
             bodies: None,
+            instances: None,
             centre_marks: None,
         },
     }
@@ -176,6 +177,8 @@ fn all_resolved(name: &str) -> ResolutionStore {
                 query: query.to_string(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(query.to_string()),
+                instance: None,
+                message: None,
             });
         }
     }
@@ -185,6 +188,8 @@ fn all_resolved(name: &str) -> ResolutionStore {
                 query: query.to_string(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(query.to_string()),
+                instance: None,
+                message: None,
             });
         }
     }

@@ -9,6 +9,7 @@
 
 import type { AssemblyDoc, LengthUnit, PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
+import type { DrawingSourceDoc } from '@/drive/headlessDrawing'
 import { lengthUnitOf } from '@/utils/lengthUnit'
 import { CURRENT_DOC_VERSION, docLoadErrorMessage, loadAssemblyDoc, loadPartDoc } from '@/persistence/docSchema'
 import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '@/drive/docHandleStore'
@@ -27,7 +28,7 @@ import { shapeAssemblyState, shapeSteps, type AssemblyDetail, type AssemblyDetai
 export type ResolvedDoc =
   | { ok: true; kind: 'part'; doc: PartDoc; docHash: string }
   | { ok: true; kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, PartDoc>; docHash: string }
-  | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, PartDoc>; docHash: string }
+  | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, DrawingSourceDoc>; docHash: string }
   | { ok: false; error: string }
 
 /**
@@ -130,24 +131,85 @@ export function resolveAssemblyDoc(
   return { ok: true, kind: 'assembly', doc, parts: binding.parts, docHash: handle }
 }
 
-/** Resolve a drawing `sources` map on its own, for a fresh run with no document
- *  to validate against. */
+/**
+ * Resolve a drawing `sources` map: a part docHash/`{doc}`, or an assembly
+ * docHash with the part binding the assembly run minted. A drawing view of an
+ * assembly reads the assembly and its parts through the same workspace the
+ * projection host uses.
+ */
 export function resolveSources(
   raw: unknown,
   documents: DocHandleStore,
-): { ok: true; parts: Record<string, PartDoc> } | { ok: false; error: string } {
-  return resolveBinding(raw, documents, 'sources')
+): { ok: true; sources: Record<string, DrawingSourceDoc> } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, sources: {} }
+  if (!isRecord(raw)) return { ok: false, error: 'field "sources" must be an object mapping doc_id to a part or assembly docHash' }
+  const sources: Record<string, DrawingSourceDoc> = {}
+  for (const [docId, value] of Object.entries(raw)) {
+    if (typeof value === 'string') {
+      const entry = documents.getEntry(value)
+      if (!entry) {
+        return {
+          ok: false,
+          error: `sources.${docId}: unknown docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass {doc} instead`,
+        }
+      }
+      if (entry.kind === 'drawing') {
+        return { ok: false, error: `sources.${docId}: a drawing cannot be a part source` }
+      }
+      if (entry.kind === 'assembly') {
+        sources[docId] = { kind: 'assembly', doc: entry.doc, parts: new Map(Object.entries(entry.parts)) }
+        continue
+      }
+      sources[docId] = entry.doc
+      continue
+    }
+    if (isRecord(value) && value.doc !== undefined) {
+      if (isRecord(value.doc) && value.doc.kind === 'assembly') {
+        const loaded = loadAssemblyDoc(value.doc, { name: `sources.${docId}` })
+        if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
+        const strict = assemblyDocStrictProblem(loaded.doc)
+        if (strict !== null) return { ok: false, error: `sources.${docId}: ${strict}` }
+        sources[docId] = { kind: 'assembly', doc: stampLoadedAssemblyDoc(loaded.doc), parts: new Map() }
+        continue
+      }
+      const docHash = docHashOf(value.doc)
+      const loaded = loadPartDoc(value.doc, { name: `sources.${docId}` })
+      if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
+      const strict = partDocStrictProblem(loaded.doc)
+      if (strict !== null) return { ok: false, error: `sources.${docId}: ${strict}` }
+      const doc = stampLoadedDoc(loaded.doc)
+      documents.putAs(docHash, doc)
+      sources[docId] = doc
+      continue
+    }
+    return {
+      ok: false,
+      error: `sources.${docId} must be a part or assembly docHash string or an object with a "doc" field`,
+    }
+  }
+  return { ok: true, sources }
 }
 
-function unboundDrawingSources(doc: DrawingDoc, sources: Record<string, PartDoc>): string | null {
+function unboundDrawingSources(doc: DrawingDoc, sources: Record<string, DrawingSourceDoc>): string | null {
   const bound = new Set(Object.keys(sources))
   const unbound = new Set<string>()
   for (const feature of doc.features ?? []) {
     if (feature.kind !== 'base_view') continue
-    if (feature.base_view.source.kind !== 'part') {
-      return `a drawing view projects a part; assembly sources are not supported in this step (${feature.base_view.source.doc_id})`
+    const source = feature.base_view.source
+    if (!bound.has(source.doc_id)) {
+      unbound.add(source.doc_id)
+      continue
     }
-    if (!bound.has(feature.base_view.source.doc_id)) unbound.add(feature.base_view.source.doc_id)
+    const boundSource = sources[source.doc_id]
+    if (source.kind === 'assembly') {
+      if (!('doc' in boundSource)) {
+        return `sources.${source.doc_id} is a part, but the view projects an assembly`
+      }
+      const problem = unboundProblem(boundSource.doc, Object.fromEntries(boundSource.parts))
+      if (problem !== null) return `sources.${source.doc_id}: ${problem}`
+    } else if ('doc' in boundSource) {
+      return `sources.${source.doc_id} is an assembly, but the view projects a part`
+    }
   }
   if (unbound.size === 0) return null
   return `the drawing references unbound source(s): ${[...unbound].sort().join(', ')}; `
@@ -175,24 +237,24 @@ export function resolveDrawingDoc(req: McpDocArguments, documents: DocHandleStor
     if (entry.kind !== 'drawing') {
       return { ok: false, error: 'the docHash names a part or assembly; pass a drawing docHash' }
     }
-    const binding = resolveBinding(req.sources, documents, 'sources')
+    const binding = resolveSources(req.sources, documents)
     if (!binding.ok) return binding
-    const unbound = unboundDrawingSources(entry.doc, binding.parts)
+    const unbound = unboundDrawingSources(entry.doc, binding.sources)
     if (unbound !== null) return { ok: false, error: unbound }
-    return { ok: true, kind: 'drawing', doc: entry.doc, sources: binding.parts, docHash: req.docHash }
+    return { ok: true, kind: 'drawing', doc: entry.doc, sources: binding.sources, docHash: req.docHash }
   }
   if (req.doc === undefined) return { ok: false, error: 'no drawing: pass doc or docHash' }
   if (!isDrawingDoc(req.doc)) {
     return { ok: false, error: 'the document is not a drawing (its kind must be "drawing")' }
   }
-  const binding = resolveBinding(req.sources, documents, 'sources')
+  const binding = resolveSources(req.sources, documents)
   if (!binding.ok) return binding
   const doc = req.doc
-  const unbound = unboundDrawingSources(doc, binding.parts)
+  const unbound = unboundDrawingSources(doc, binding.sources)
   if (unbound !== null) return { ok: false, error: unbound }
   // The engine validates and hashes the document when the op opens it, so the
   // handle is minted there and the reply names it.
-  return { ok: true, kind: 'drawing', doc, sources: binding.parts, docHash: '' }
+  return { ok: true, kind: 'drawing', doc, sources: binding.sources, docHash: '' }
 }
 
 /** Resolve the argument pair, storing a full doc under its content hash. */

@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url'
 import { projectViews } from '../projectViews'
 import { decodeDvp, encodeDvp, type DvpProjection } from '../dvpCodec'
 import { DVP_VERSION } from '../types'
-import { FOUR_VIEWS, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
+import { boxDoc, FOUR_VIEWS, FRAMES, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
+import { makeTransform } from '@/utils/transform3d'
 
 const FIXTURE_DIR = fileURLToPath(new URL('../../../../../drawing-core/tests/fixtures/', import.meta.url))
 const UPDATE = process.env.DVP_UPDATE === '1'
@@ -103,4 +104,34 @@ describe.skipIf(!oc || !solveBytes)('DVP1 golden fixtures (real OCC)', () => {
 
     expect(failures, failures.join('\n')).toEqual([])
   }, 600_000)
+
+  it('writes or drift-checks the assembly body-path fixture', async () => {
+    const parts = [
+      { path: 'near', spec: { ...boxDoc(10, 10, 10), id: 'part-a' }, transform: makeTransform([0, 0, 0], [0, 0, 0, 1]) },
+      { path: 'far', spec: { ...boxDoc(10, 10, 10), id: 'part-b' }, transform: makeTransform([0, 0, 10], [0, 0, 0, 1]) },
+    ]
+    const result = await projectViews({}, undefined, [FRAMES.front], [], 1, { kind: 'assembly', parts })
+    expect(result, 'two-boxes-assembly: OCC unavailable').not.toBeNull()
+    const decoded = normalise(decodeDvp(result!.projections[0]))
+    expect(decoded.bodies.map(body => body.instancePath)).toEqual(['near', 'far'])
+    const dvpPath = `${FIXTURE_DIR}two-boxes-assembly-front.dvp`
+    const jsonPath = `${FIXTURE_DIR}two-boxes-assembly-front.json`
+    const dvpBytes = encodeDvp(decoded)
+    const json = twinJson(decoded)
+    if (UPDATE) {
+      writeFileSync(dvpPath, dvpBytes)
+      writeFileSync(jsonPath, json)
+      return
+    }
+    const oldDvp = existsSync(dvpPath) ? readFileSync(dvpPath) : null
+    const oldJson = existsSync(jsonPath) ? readFileSync(jsonPath, 'utf8') : null
+    const failures: string[] = []
+    if (oldDvp === null || !Buffer.from(dvpBytes).equals(oldDvp)) {
+      failures.push('two-boxes-assembly-front.dvp differs (run just drawing-fixtures)')
+    }
+    if (oldJson === null || oldJson !== json) {
+      failures.push('two-boxes-assembly-front.json differs (run just drawing-fixtures)')
+    }
+    expect(failures, failures.join('\n')).toEqual([])
+  }, 180_000)
 })

@@ -440,12 +440,13 @@ export function projectViewsViaWorker(
   spec: Record<string, unknown>,
   generation: string,
   frames: import('../drawing/types').ViewFrame[],
-  anchors: string[],
+  anchors: import('../drawing/types').RequestAnchor[],
   unitScale: number,
   files?: FileBytes,
+  source?: import('../drawing/types').AssemblyProjectionSource,
 ): Promise<ProjectViewsReply | null> {
   return sendRequest(
-    (id) => ({ id, kind: 'projectViews', spec, generation, frames, anchors, unitScale, files: fileDelta(files) }),
+    (id) => ({ id, kind: 'projectViews', spec, generation, frames, anchors, unitScale, files: fileDelta(files), ...(source !== undefined && { source }) }),
     (res) => {
       const reply = res as ProjectViewsOkResponse
       return {

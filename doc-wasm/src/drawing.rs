@@ -406,6 +406,8 @@ impl DrawingEngine {
                 query: anchor.r#ref.clone(),
                 status: ResolutionStatus::Resolved,
                 minted: Some(anchor.r#ref.clone()),
+                instance: anchor.instance.clone(),
+                message: None,
             }],
         );
         serde_json::json!({
@@ -698,6 +700,7 @@ mod tests {
                     tangent_edges: None,
                     algo: None,
                     bodies: None,
+                    instances: None,
                     centre_marks: None,
                 },
             });
@@ -1128,6 +1131,29 @@ mod dimension_tests {
         let result: Value = serde_json::from_str(&engine.set_projection(&key, "g1", &bytes))
             .expect("the result is JSON");
         assert_eq!(result["ok"], true, "{result}");
+    }
+
+    #[test]
+    fn pick_info_names_an_assembly_instance() {
+        let mut engine = engine();
+        let text = engine.execute(
+            &json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@s1",
+                "source": {"doc_id": "asm-demo", "kind": "assembly"},
+                "orientation": {"named": "front"}, "at": [200, 150]
+            })
+            .to_string(),
+        );
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        set_fixture(&mut engine, "two-boxes-assembly-front");
+        let pick = first_edge_pick(&mut engine);
+        let info: Value = serde_json::from_str(&engine.pick_info(&pick)).expect("pick JSON");
+        assert_eq!(info["kind"], "edge");
+        assert!(matches!(
+            info["instance"].as_str(),
+            Some("near") | Some("far")
+        ));
     }
 
     #[test]

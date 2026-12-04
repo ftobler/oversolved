@@ -1742,6 +1742,10 @@ export interface AssemblyPlacedPart {
   handle: string
   partId: string
   shape: OccShape
+  // The part-local body and the build response it came from, for callers that
+  // need the local queries behind the placed geometry (the drawing projection).
+  source: OccShape
+  response: BuildResponse
 }
 
 // A test-only count of how many part specs placeAssemblyParts actually built.
@@ -1768,14 +1772,14 @@ export function resetAssemblyBuildCountForTest(): void {
  * The dedupe is keyed on `spec.id`, which the drive's partSolvePayload stamps
  * with the part's doc_id. A spec without an id is built per instance.
  */
-function placeAssemblyParts(
+export function placeAssemblyParts(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
   instances: readonly { handle: string; spec: Record<string, unknown>; transform: Transform3D }[],
   files?: ReadonlyMap<string, Uint8Array>,
 ): AssemblyPlacedPart[] {
-  const built = new Map<string, { partId: string; shape: OccShape }[]>()
+  const built = new Map<string, { partId: string; shape: OccShape; response: BuildResponse }[]>()
   const placed: AssemblyPlacedPart[] = []
   for (const instance of instances) {
     const key = typeof instance.spec.id === 'string' ? instance.spec.id : null
@@ -1788,7 +1792,7 @@ function placeAssemblyParts(
       parts = []
       for (const [bodyId, body] of Object.entries(lastCp?.body_store_snapshot ?? {})) {
         if (body.shape == null) continue
-        parts.push({ partId: bodyId, shape: table.get<OccShape>(body.shape) })
+        parts.push({ partId: bodyId, shape: table.get<OccShape>(body.shape), response })
       }
       if (key !== null) built.set(key, parts)
     }
@@ -1803,6 +1807,8 @@ function placeAssemblyParts(
         handle: instance.handle,
         partId: part.partId,
         shape: scope.track(transformCopy(oc, scope, part.shape, placement)),
+        source: part.shape,
+        response: part.response,
       })
     }
   }
