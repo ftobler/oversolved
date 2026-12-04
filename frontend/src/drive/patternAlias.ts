@@ -1,5 +1,5 @@
-// The one-release aliases. The appliers already translate the legacy payloads
-// (the retired `add_pattern` through the loader's split, utils/core/patternSplit.ts;
+// The one-release aliases. The Rust reducers already translate the legacy payloads
+// (the retired `add_pattern` through the loader's split, part-core/src/load/rungs.rs;
 // the instance pattern's `sketch` into its leading target), so the document a
 // step lands is the row a migrated file loads as. This module is only the
 // drive's side of the aliases: the note a step reply carries, kept in one place

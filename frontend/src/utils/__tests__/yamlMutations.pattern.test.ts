@@ -46,11 +46,14 @@ describe('Pattern mutations', () => {
       expect(linear0(doc)).not.toHaveProperty('source_feature')
     })
 
-    it('drops an unknown inline key such as the retired include_source', () => {
+    // The payload is read with the drive's own strictness: an unknown key such
+    // as the retired include_source is refused by name and nothing lands.
+    it('refuses an unknown inline key such as the retired include_source', () => {
       const doc = makeDoc()
-      applyAddLinearPattern(doc, 'pt1', undefined, { count: 3, include_source: false } as never)
-      expect(linear0(doc).count).toBe(3)
-      expect(linear0(doc)).not.toHaveProperty('include_source')
+      const before = JSON.stringify(doc)
+      expect(() => applyAddLinearPattern(doc, 'pt1', undefined, { count: 3, include_source: false } as never))
+        .toThrow(/unknown field `include_source`/)
+      expect(JSON.stringify(doc)).toBe(before)
     })
 
     it('seeds both directions only when the second is on', () => {
@@ -251,11 +254,12 @@ describe('Pattern mutations', () => {
       expect(circular0(stepped)).toMatchObject({ angle: 30, equal_spacing: false })
     })
 
-    it('drops an unknown inline key such as include_source', () => {
+    it('refuses an unknown inline key such as include_source', () => {
       const doc = makeDoc()
-      applyAddPattern(doc, 'pt1', undefined, { count: 3, include_source: false } as never)
-      expect(linear0(doc).count).toBe(3)
-      expect(linear0(doc)).not.toHaveProperty('include_source')
+      const before = JSON.stringify(doc)
+      expect(() => applyAddPattern(doc, 'pt1', undefined, { count: 3, include_source: false } as never))
+        .toThrow(/unknown field `include_source`/)
+      expect(JSON.stringify(doc)).toBe(before)
     })
 
     it('lands a document the loader reopens unchanged', () => {

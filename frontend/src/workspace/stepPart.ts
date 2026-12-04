@@ -24,6 +24,7 @@ import { addReference } from './refs'
 import { hashRecord } from './contentHash'
 import { getWorkspaceStore, type WorkspaceStore } from './store'
 import { buildStepContent } from '@/persistence/stepImport'
+import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { uniqueStem } from '@/workspace/secureFilename'
 import { stemOf } from './import'
 import type { StepImportMode } from './stepImportMode'
@@ -247,6 +248,8 @@ async function ensureStepPart(
   if (existing !== undefined) {
     return { id: existing, name: ctx.tree.manifest.entries[existing]?.name ?? requestedName, fileId }
   }
+  // The fresh document's import_step row comes from the Rust reducer.
+  await ensurePartLoadWasm()
   const name = uniqueDocumentName(requestedName, ctx.tree, 'part')
   const id = randomUuid()
   addEntry(ctx.tree, {

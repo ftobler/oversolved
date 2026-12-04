@@ -10,7 +10,7 @@ import type { PartSolid } from '../../types3d'
 import type { Repository } from '../../query'
 import { solveLinearPattern } from '../linearPattern'
 import { solveCircularPattern } from '../circularPattern'
-import { splitPatternDef } from '@/utils/core/patternSplit'
+import { splitPatternDef } from '@/testing/patternSplit'
 
 type Dict = Record<string, unknown>
 

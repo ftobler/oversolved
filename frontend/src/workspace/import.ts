@@ -15,6 +15,7 @@ import { addReference, canonicalizeReferences } from './refs'
 import { deserializeTree } from './serializer'
 import { readZipFiles } from './zipCarrier'
 import { buildStepContent } from '@/persistence/stepImport'
+import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { randomId } from '@/utils/yamlMutations'
 import { randomUuid } from '@/utils/randomUuid'
 import { KNOWN_DOC_KINDS, inferDocKind, parseDocKind, type KnownDocKind } from './kinds'
@@ -632,6 +633,9 @@ export async function importBag(
   opts: ImportOptions = {},
   store: WorkspaceStore = getWorkspaceStore(),
 ): Promise<ImportResult> {
+  // A loose STEP file becomes a part document built by the Rust reducer, so the
+  // document package must be in before the synchronous tree read.
+  await ensurePartLoadWasm()
   const imported = readBagTree(bag)
   return opts.into !== undefined
     ? joinWorkspace(opts.into, imported, store)

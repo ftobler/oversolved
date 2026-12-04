@@ -186,18 +186,20 @@ fn is_identifier(name: &str) -> bool {
 const RESERVED: &[&str] = &["pi", "e", "i", "Infinity", "NaN", "true", "false", "null"];
 
 /// Replace invalid identifier characters with `_`; prefix a leading digit;
-/// fall back to `var`. Shared by the rename refusal's suggestion.
-fn sanitize_identifier(text: &str) -> String {
-    let cleaned: String = text
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '$' {
-                c
-            } else {
-                '_'
+/// fall back to `var`. Shared by the rename refusal's suggestion and the
+/// variable add. The TypeScript regex replaces UTF-16 code units, so a
+/// character outside the BMP becomes two underscores there and here.
+pub(crate) fn sanitize_identifier(text: &str) -> String {
+    let mut cleaned = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '$' {
+            cleaned.push(c);
+        } else {
+            for _ in 0..c.len_utf16() {
+                cleaned.push('_');
             }
-        })
-        .collect();
+        }
+    }
     if !cleaned
         .chars()
         .any(|c| c.is_ascii_alphanumeric() || c == '$')

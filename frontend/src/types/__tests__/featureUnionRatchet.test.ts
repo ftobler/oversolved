@@ -120,8 +120,11 @@ const RATCHETS: Ratchet[] = [
     // 373: the assembly solve relay hands a part document as an object across
     // the worker boundary, so its two request slots name no loose record; the
     // drawing assembly spec reuses `BuildSpec`.
+    // 368: the feature-definition reducers moved to part-core; the adapters in
+    // featureDefs.ts hand one payload record to the bridge, so the reducers'
+    // own field bags left with them.
     token: 'Record<string, unknown>',
-    baseline: 373,
+    baseline: 368,
   },
 ]
 

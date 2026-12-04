@@ -603,8 +603,9 @@ fn sub_mut<'a>(feature: &'a mut Value, key: &str) -> Option<&'a mut Map<String, 
 
 /// Materialize the multi-source list a pattern mutation indexes: a legacy row
 /// carries the singular `source_feature`, which is seeded into the list and then
-/// dropped so a pick edit cannot silently lose the source.
-fn ensure_pattern_sources(
+/// dropped so a pick edit cannot silently lose the source. The source chips in
+/// the defs family edit through the same list.
+pub(crate) fn ensure_pattern_sources(
     sub: &mut Map<String, Value>,
     with_legacy: bool,
 ) -> Option<&mut Vec<Value>> {

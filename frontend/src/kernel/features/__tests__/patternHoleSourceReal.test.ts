@@ -25,7 +25,7 @@ import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
 import { leakedIds } from '@/testing/warningText'
 import type { ThreadDisplayData } from '@/types/cad'
-import { splitPatternDef } from '@/utils/core/patternSplit'
+import { splitPatternDef } from '@/testing/patternSplit'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()

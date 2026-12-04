@@ -8,11 +8,11 @@
 //! TypeScript document boundary used to perform.
 
 pub mod checks;
-mod eval;
+pub(crate) mod eval;
 #[cfg(test)]
 mod golden_tests;
-mod rungs;
-mod tables;
+pub(crate) mod rungs;
+pub(crate) mod tables;
 mod validate;
 
 use serde_json::Value;

@@ -45,10 +45,13 @@ describe('applyAddMoveFace inline fields', () => {
     expect(faces).toEqual(['?f1'])
   })
 
-  it('drops an unknown inline key', () => {
+  // The payload is read strictly, as the drive reads it: an unknown key is
+  // refused by name and nothing lands.
+  it('refuses an unknown inline key', () => {
     const doc = emptyDoc()
-    applyAddMoveFace(doc, 'mf1', undefined, { faces: ['?f1'], bogus: 1 } as never)
-    expect(featureAt(doc, 0, 'move_face').move_face).toEqual({ faces: ['?f1'], distance: 5 })
+    expect(() => applyAddMoveFace(doc, 'mf1', undefined, { faces: ['?f1'], bogus: 1 } as never))
+      .toThrow(/unknown field `bogus`/)
+    expect(doc).toEqual(emptyDoc())
   })
 
   it('passes the payload through the dispatch table', () => {
@@ -83,10 +86,11 @@ describe('applyAddVariable inline expression', () => {
     expect(featureAt(doc, 0, 'variable').variable).toEqual({ expression: 40, value: 40, unit: 'mm' })
   })
 
-  it('drops an unknown inline key', () => {
+  it('refuses an unknown inline key', () => {
     const doc = emptyDoc()
-    applyAddVariable(doc, 'v1', 'w', { expression: '40', bogus: 'x' } as never)
-    expect(featureAt(doc, 0, 'variable').variable).toEqual({ expression: '40' })
+    expect(() => applyAddVariable(doc, 'v1', 'w', { expression: '40', bogus: 'x' } as never))
+      .toThrow(/unknown field `bogus`/)
+    expect(doc).toEqual(emptyDoc())
   })
 
   it('passes the payload through the dispatch table', () => {
@@ -147,21 +151,11 @@ describe('applyAddHelix inline fields', () => {
     expect(doc.features).toHaveLength(0)
   })
 
-  it('drops an unknown inline key', () => {
+  it('refuses an unknown inline key', () => {
     const doc = emptyDoc()
-    applyAddHelix(doc, 'hx1', undefined, { turns: 8, bogus: 1 } as never)
-    expect(featureAt(doc, 0, 'helix').helix).toEqual({
-      radius_mode: 'derived',
-      mode: 'pitch_turns',
-      pitch: 1,
-      turns: 8,
-      height: 5,
-      helix_angle: 5,
-      offset: 0,
-      start_angle: 0,
-      hand: 'right',
-      direction: 'normal',
-    })
+    expect(() => applyAddHelix(doc, 'hx1', undefined, { turns: 8, bogus: 1 } as never))
+      .toThrow(/unknown field `bogus`/)
+    expect(doc).toEqual(emptyDoc())
   })
 
   it('passes the payload through the dispatch table', () => {

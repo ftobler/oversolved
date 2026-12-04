@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
 import {
   applyAddSplit,
@@ -58,15 +58,12 @@ describe('applyAddSplit', () => {
     expect(featureAt(doc, 1, 'split').split).toMatchObject({ keep: 'both' })
   })
 
-  it('refuses an unknown keep value by name instead of storing it', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  // The drive refuses the value by name before dispatch; the reducer only has
+  // to keep a direct caller's unknown keep out of the document.
+  it('drops an add with an unknown keep value instead of storing it', () => {
     const doc: PartDoc = {}
     applyAddSplit(doc, 'sp1', undefined, ['@ex1'], '@pl1', 'top' as never)
-    expect(warnSpy).toHaveBeenCalledWith(
-      'applyAddSplit: unknown keep value "top"; use one of "above", "below", "both"',
-    )
     expect(doc.features ?? []).toHaveLength(0)
-    warnSpy.mockRestore()
   })
 })
 
@@ -87,16 +84,7 @@ describe('applySetSplitField', () => {
     expect(split0(doc)).not.toHaveProperty('nonsense')
   })
 
-  it('warns by name on an unknown field through the shared setter', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const doc: PartDoc = { features: [{ id: 'sp1', kind: 'split', split: { bodies: [], plane: '@pl1' } }] }
-    applySetSplitField(doc, 'sp1', 'nonsense' as never, 1)
-    expect(warnSpy).toHaveBeenCalledWith('applySetSplitField: unknown split field "nonsense"')
-    expect(split0(doc)).not.toHaveProperty('nonsense')
-    warnSpy.mockRestore()
-  })
-
-  it('warns and no-ops on a wrong kind', () => {
+  it('no-ops on a wrong kind', () => {
     const doc: PartDoc = { features: [{ id: 'sk1', kind: 'sketch' }] }
     const before = structuredClone(doc)
     applySetSplitField(doc, 'sk1', 'plane', '@pl1')
