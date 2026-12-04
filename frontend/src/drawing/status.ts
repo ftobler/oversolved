@@ -37,7 +37,9 @@ function missingMessage(view: string, name: string, labelOf: (view: string) => s
 }
 
 function levelOfNote(code: string): DrawingStatusLevel {
-  return code === 'hidden-approximated' || code === 'seam-silhouette' ? 'warning' : 'note'
+  return code === 'hidden-approximated' || code === 'seam-silhouette' || code === 'assembly-unsolved'
+    ? 'warning'
+    : 'note'
 }
 
 /** One row per view that is not simply `ok`, in engine document order. A host

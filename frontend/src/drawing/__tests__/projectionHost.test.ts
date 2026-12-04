@@ -27,7 +27,7 @@ function request(view: string, anchors: string[] = []): DrawingProjectionRequest
     source: { doc_id: 'part-1', kind: 'part' },
     frame: { origin: [0, 0, 0], dir: [0, 0, -1], x_dir: [1, 0, 0] },
     options: { hidden: true, smooth: true, algo: 'exact' },
-    anchors,
+    anchors: anchors.map(query => ({ query })),
   }
 }
 
@@ -109,7 +109,12 @@ function bytesFor(job: ProjectionJob): Uint8Array[] {
 function projector(): ReturnType<typeof vi.fn> {
   return vi.fn(async (job: ProjectionJob) => ({
     projections: bytesFor(job),
-    resolutions: job.anchors.map(query => ({ query, status: 'resolved' as const, minted: query })),
+    resolutions: job.anchors.map(anchor => ({
+      ...(anchor.instance !== undefined && { instance: anchor.instance }),
+      query: anchor.query,
+      status: 'resolved' as const,
+      minted: anchor.query,
+    })),
     notes: [],
   }))
 }
@@ -137,9 +142,9 @@ describe('projection host', () => {
     const project = projector()
     const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
     await host.refresh()
-    const anchors = project.mock.calls[0][0].anchors as string[]
+    const anchors = project.mock.calls[0][0].anchors.map((anchor: { query: string }) => anchor.query)
     expect(new Set(anchors)).toEqual(new Set(['a1', 'a2', 'shared']))
-    expect(anchors.filter(anchor => anchor === 'shared')).toHaveLength(1)
+    expect(anchors.filter((anchor: string) => anchor === 'shared')).toHaveLength(1)
   })
 
   it('serves a cache hit with no job and restores the stored resolutions', async () => {
@@ -312,7 +317,7 @@ describe('projection host', () => {
     await host.refresh()
     expect(project).toHaveBeenCalledTimes(1)
     expect(project.mock.calls[0][0].frames).toEqual([])
-    expect(project.mock.calls[0][0].anchors).toEqual(['stale'])
+    expect(project.mock.calls[0][0].anchors).toEqual([{ query: 'stale' }])
     expect(host.state().errors.size).toBe(0)
   })
 })

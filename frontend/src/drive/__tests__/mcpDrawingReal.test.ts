@@ -11,6 +11,7 @@ import path from 'node:path'
 import { occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { plateWithHole } from '@/kernel/drawing/__tests__/projectTestUtils'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { errorPayload, spawnMcp, TMP_DIR, toolPayload } from './mcpStdioClient'
 
 const OUT = path.join(TMP_DIR, 'drawing-mcp-probe')
@@ -94,12 +95,35 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing over the real MCP server'
       }))
       expect(drawingSource.error).toContain('drawing cannot be a part source')
       const assembly = toolPayload(await client.request('tools/call', {
-        name: 'run', arguments: { kind: 'assembly', steps: [] },
+        name: 'run', arguments: {
+          kind: 'assembly',
+          parts: { 'part-1': part.docHash },
+          steps: [{ mutation: { type: 'add_part', handle: 'top', part: 'part-1', fixed: true } }],
+        },
       }))
-      const assemblySource = errorPayload(await client.request('tools/call', {
-        name: 'run', arguments: { kind: 'drawing', steps: [], sources: { 'part-1': assembly.docHash } },
+      expect(assembly.ok, JSON.stringify(assembly)).toBe(true)
+      const withAssembly = structuredClone(run.doc) as DrawingDoc
+      withAssembly.features.push({
+        kind: 'base_view', id: 'v2',
+        base_view: {
+          sheet: '@s1', source: { doc_id: 'asm-1', kind: 'assembly' },
+          orientation: { named: 'front' }, at: [260, 150],
+        },
+      })
+      const assemblyDrawing = toolPayload(await client.request('tools/call', {
+        name: 'run', arguments: {
+          doc: withAssembly,
+          steps: [],
+          sources: { 'part-1': part.docHash, 'asm-1': assembly.docHash },
+        },
       }))
-      expect(assemblySource.error).toContain('assembly cannot be a part')
+      expect(assemblyDrawing.ok, JSON.stringify(assemblyDrawing)).toBe(true)
+      expect((assemblyDrawing.views as unknown[]).length).toBe(2)
+      const assemblyAsPart = errorPayload(await client.request('tools/call', {
+        name: 'run',
+        arguments: { doc: run.doc, steps: [], sources: { 'part-1': assembly.docHash } },
+      }))
+      expect(assemblyAsPart.error).toContain('assembly, but the view projects a part')
       const orphan = structuredClone(run.doc) as { features: Array<Record<string, unknown>> }
       orphan.features.push({
         kind: 'base_view', id: 'v2',

@@ -120,6 +120,7 @@ export interface DrawingAnchorPredicateInput {
   extreme?: 'x_min' | 'x_max' | 'y_min' | 'y_max'
   longest?: boolean
   radius?: number
+  instance?: string
 }
 
 export interface McpSelectRequest extends McpDocArguments {
@@ -260,11 +261,12 @@ const PARTS_SCHEMA = {
 }
 
 // The drawing binding: the doc_id a view's source names, bound exactly as an
-// assembly's parts are. Only parts project in this step.
+// assembly's parts are. An assembly docHash carries its part binding with it.
 const SOURCES_SCHEMA = {
   type: 'object',
-  description: 'Drawing binding: sources.doc_id -> a part docHash from an earlier reply, or {doc} with the part '
-    + 'document inline. Each base view\'s source.doc_id must be bound.',
+  description: 'Drawing binding: sources.doc_id -> a part or assembly docHash from an earlier reply, or {doc} with '
+    + 'the part (or assembly) document inline. An assembly docHash carries the part binding the assembly run minted. '
+    + 'Each base view\'s source.doc_id must be bound with the matching kind.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -776,7 +778,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         kind: KIND_SCHEMA,
         sources: SOURCES_SCHEMA,
         selector: {
-          description: 'A part predicate, or for a drawing {view, source, visible, orientation, extreme, longest, radius}.',
+          description: 'A part predicate, or for a drawing {view, source, visible, orientation, extreme, longest, radius, instance}.',
           oneOf: [
             { $ref: '#/$defs/selector' },
             {
@@ -790,6 +792,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
                 extreme: { type: 'string', enum: ['x_min', 'x_max', 'y_min', 'y_max'] },
                 longest: { type: 'boolean' },
                 radius: { type: 'number' },
+                instance: { type: 'string', description: 'An assembly instance handle path (top/child/...).' },
               },
               additionalProperties: false,
             },
@@ -1230,7 +1233,7 @@ function parseSelectArgs(raw: unknown): McpSelectRequest {
   const sources = readSources(record.sources)
   if (kind === 'drawing') {
     const selectorRaw = requiredObject(record.selector, 'selector')
-    rejectUnknown(selectorRaw, ['view', 'source', 'visible', 'orientation', 'extreme', 'longest', 'radius'])
+    rejectUnknown(selectorRaw, ['view', 'source', 'visible', 'orientation', 'extreme', 'longest', 'radius', 'instance'])
     const drawing = readDrawingPredicate(selectorRaw)
     return {
       ...docArguments,
@@ -1289,6 +1292,7 @@ function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchor
   if (radius !== undefined && (typeof radius !== 'number' || !Number.isFinite(radius))) {
     throw new McpInvalidParams('field "selector.radius" must be a number')
   }
+  const instance = optionalString(record.instance, 'selector.instance')
   return {
     view,
     ...(source !== undefined && { source: source as DrawingAnchorPredicateInput['source'] }),
@@ -1297,6 +1301,7 @@ function readDrawingPredicate(record: { [key: string]: unknown }): DrawingAnchor
     ...(extreme !== undefined && { extreme: extreme as DrawingAnchorPredicateInput['extreme'] }),
     ...(longest === true || longest === false ? { longest } : {}),
     ...(radius !== undefined && { radius: radius as number }),
+    ...(instance !== undefined && { instance }),
   }
 }
 

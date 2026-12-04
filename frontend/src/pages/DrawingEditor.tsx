@@ -129,6 +129,7 @@ function workerProjector(job: ProjectionJob): ReturnType<ProjectionProjector> {
     job.anchors,
     job.unitScale,
     job.files,
+    job.source,
   ).then(reply => reply === null ? null : {
     projections: reply.projections,
     resolutions: reply.resolutions,
@@ -348,7 +349,7 @@ export default function DrawingEditor({
 
   const parts = useMemo<DrawingPartChoice[]>(() =>
     entries
-      .filter(entry => entry.kind === 'document' && entry.docKind === 'part')
+      .filter(entry => entry.kind === 'document' && (entry.docKind === 'part' || entry.docKind === 'assembly'))
       .map(entry => ({ id: entry.id, name: entry.name })), [entries])
 
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
@@ -540,7 +541,10 @@ export default function DrawingEditor({
         setError('Re-pick an element in the dimension own view.')
         return
       }
-      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      hostRef.current?.seedAnchors(result.view, [{
+        query: result.anchor.ref,
+        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+      }])
       const done = session.execute({
         type: 'reattach_anchor',
         target: `@${repick.dimension}`,
@@ -578,7 +582,10 @@ export default function DrawingEditor({
       return
     }
     if (picks.length === 0) {
-      hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+      hostRef.current?.seedAnchors(result.view, [{
+        query: result.anchor.ref,
+        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+      }])
       if (result.shape === 'circle') {
         armDimension({
           view: result.view,
@@ -602,7 +609,10 @@ export default function DrawingEditor({
       setError('Both anchors of a dimension must be in one view.')
       return
     }
-    hostRef.current?.seedAnchors(result.view, [result.anchor.ref])
+    hostRef.current?.seedAnchors(result.view, [{
+      query: result.anchor.ref,
+      ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
+    }])
     armDimension({
       view: first.view,
       a: first.anchor,
@@ -774,14 +784,15 @@ export default function DrawingEditor({
     const current = picker
     setPicker(null)
     if (!current) return
+    const kind = entries.find(entry => entry.id === docId)?.docKind === 'assembly' ? 'assembly' : 'part'
     if (current.kind === 'base') {
-      setPlacement({ kind: 'base', source: { doc_id: docId, kind: 'part' } })
+      setPlacement({ kind: 'base', source: { doc_id: docId, kind } })
       return
     }
     if (!session) return
-    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind: 'part' } })
+    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind } })
     if (!result.ok) setError(result.message)
-  }, [picker, session])
+  }, [entries, picker, session])
 
   const onPlace = useCallback((at: [number, number]) => {
     if (dimensionArmedRef.current !== null) {
@@ -1024,7 +1035,7 @@ export default function DrawingEditor({
           session={ws as WorkspaceSession | null}
           entries={entries}
           refreshing={refreshing}
-          sourceKinds={['part']}
+          sourceKinds={['part', 'assembly']}
           onRefresh={() => { /* the workspace revision subscription refreshes */ }}
           onClose={() => setPicker(null)}
           onPick={onPickerPick}

@@ -87,7 +87,7 @@ export interface DrawingProjectionRequest {
   source: { doc_id: string; kind: 'part' | 'assembly' }
   frame: { origin: [number, number, number]; dir: [number, number, number]; x_dir: [number, number, number] }
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
-  anchors: string[]
+  anchors: import('@/kernel/drawing/types').RequestAnchor[]
 }
 
 /** One feature's derive status, before the host adds the workspace's own. */
@@ -139,6 +139,7 @@ export interface DrawingAnchorPredicate {
   extreme?: Extreme
   longest?: boolean
   radius?: number
+  instance?: string
 }
 
 export type { Anchor, AnchorRole }
@@ -154,6 +155,10 @@ export interface DrawingResolutionRow {
   query: string
   status: 'resolved' | 'ambiguous' | 'unresolved'
   minted?: string
+  // The assembly instance path the query belongs to; absent for a part source.
+  instance?: string
+  // A host sentence for an unresolved row (a lost instance's label).
+  message?: string
 }
 
 /** The opaque answer for one pick id; only the fields a pick kind carries are
@@ -166,6 +171,7 @@ export interface DrawingPickInfo {
   extreme?: string | null
   feature?: string
   field?: string
+  instance?: string
 }
 
 export interface DrawingSnapshot {
