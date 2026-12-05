@@ -6,5 +6,6 @@ A choice between options that each need a sentence of explanation, as in the STE
 - **Selected**: `select-bg` fill. No border, no radio dot, no recolored icon.
 - **Content**: 24px icon, title in `body-strong`, description in `body` and `text-3`, all left-aligned.
 - Behaves as a radio group (`role="radiogroup"`, arrow keys move selection).
+- **No default is required.** The preview shows one card selected only to show the selected look; it is not a rule that a choice group starts with an option chosen. Whether one is preselected is the dialog's own decision. (STEP import does preselect "Add as one part" on every open, `StepImportDialog.tsx`; that is that dialog's behaviour, not this component's.)
 
 For 2–3 options that don't need a description, use Segmented instead.

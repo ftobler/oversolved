@@ -90,9 +90,13 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 
 /* ---------- rows (feature tree, parts, lists) ---------- */
 .os-tree { width: 340px; }
-.os-tree-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
+/* Rows inset their content space-2 on the left and nothing on the right (user,
+   2026-12-05: the study's space-3 / 2px read as too much air beside the
+   panel's own space-2). The head takes the same left edge, so the title and
+   every row icon start 16px in. */
+.os-tree-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-1) 0 var(--space-1) var(--space-2); }
 .os-tree-head .os-cap { margin-left: auto; margin-right: var(--space-1); }
-.os-row { height: var(--h-sm); border-radius: var(--radius-control-sm); display: flex; align-items: center; gap: var(--space-3); padding: 0 2px 0 var(--space-3); color: var(--text-2); cursor: default; margin-bottom: 2px; }
+.os-row { height: var(--h-sm); border-radius: var(--radius-control-sm); display: flex; align-items: center; gap: var(--space-3); padding: 0 0 0 var(--space-2); color: var(--text-2); cursor: default; margin-bottom: 2px; }
 .os-row:hover, .os-row.is-hover { background: var(--raised); color: var(--text); }
 .os-row .os-row-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .os-row .os-row-actions { display: flex; align-items: center; gap: 2px; }
@@ -110,7 +114,10 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-row[aria-selected="true"] .os-badge { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, var(--surface)); }
 
 /* the rollback bar: the only squiggle in the app */
-.os-rollback { height: 14px; margin: 2px var(--space-3); cursor: ns-resize; color: var(--text-3); }
+/* The rollback bar spans the whole panel, edge to edge through its padding
+   (user, 2026-12-05): it cuts the history in two, so it reads as a line across
+   the panel rather than as one more row. */
+.os-rollback { height: 14px; margin: 2px calc(-1 * var(--space-2)); cursor: ns-resize; color: var(--text-3); }
 .os-rollback svg { display: block; width: 100%; height: 14px; }
 .os-rollback:hover { color: var(--text); }
 
@@ -159,6 +166,36 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-edit .os-prop--stack { display: block; }
 .os-edit .os-prop--stack > label { display: block; margin-bottom: 6px; }
 
+/* Dense edit panel (user, 2026-12-05): the panel packs like the feature tree.
+   Every one-line control inside it is h-sm at radius-control-sm, and a property
+   row is that control plus 1px above and below, so rows step 30px, the tree's
+   28px row plus its 2px gap. Dialogs keep h-md and h-lg; only the panels that
+   sit beside the tree take the dense size. Declared after the generic
+   .os-prop min-height so it wins at equal specificity. */
+/* One grid for the panel and the status docked under it: content starts 20px
+   in (the surface's space-2 plus the row's space-3), an icon column is 20px,
+   text starts 48px in (icon column plus a space-2 gap), and the right edge is
+   the surface's space-2, where the commit pair and every control end. The
+   header is a 28px row like the others, 2px above the first property. */
+.os-edit { padding: var(--space-2); }
+.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-3); margin-bottom: 2px; }
+.os-edit .os-edit-head .os-icon-btn { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-control-sm); }
+.os-edit .os-edit-head .os-pair { border-radius: var(--radius-control-sm); }
+.os-edit .os-edit-head .os-pair > .os-icon-btn:first-child { border-radius: var(--radius-control-sm) 0 0 var(--radius-control-sm); }
+.os-edit .os-edit-head .os-pair > .os-icon-btn:last-child { border-radius: 0 var(--radius-control-sm) var(--radius-control-sm) 0; }
+.os-edit .os-prop { padding: 1px 0 1px var(--space-3); }
+.os-edit .os-prop:not(.os-prop--stack) { min-height: var(--h-sm); }
+.os-edit .os-prop--stack > label { margin-bottom: 2px; }
+.os-edit .os-field { height: var(--h-sm); border-radius: var(--radius-control-sm); padding: 0 var(--space-2); }
+.os-edit .os-field--action { padding-right: 2px; }
+.os-edit .os-field-btn { width: 24px; height: 24px; border-radius: 5px; }
+.os-edit .os-seg { height: var(--h-sm); border-radius: var(--radius-control-sm); }
+.os-edit .os-seg button { border-radius: var(--radius-control-sm); }
+/* A slot is one row tall with one chip: 24px chips in 2px padding make 28px,
+   and further chips stack 2px apart, the tree's row gap. */
+.os-edit .os-chips { padding: 2px; gap: 2px; border-radius: var(--radius-control-sm); }
+.os-edit .os-chip { height: 24px; border-radius: 5px; }
+
 /* ---------- viewport swatches ---------- */
 .os-vp { background: var(--bg); border-radius: var(--radius-block); }
 
@@ -190,9 +227,13 @@ a:hover { filter: brightness(1.15); }
 /* ---------- docked status: under the edit panel, outside it, never moves the panel ---------- */
 .os-edit-wrap { position: relative; width: 380px; flex: none; }
 .os-edit-wrap > .os-edit { width: auto; }
-.os-status { position: absolute; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); }
+/* On the edit panel's grid: icon column from 20px, text from 48px, space-2
+   above and below like the panel's own padding. */
+.os-status { position: absolute; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-2) + var(--space-3)); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); }
 .os-status--static { position: static; width: 380px; box-sizing: border-box; }
-.os-status > .ti { font-size: 20px; margin-top: 1px; }
+/* The header's icon size in the header's 20px column, centred on the 20px
+   first line. */
+.os-status > .ti { font-size: 18px; width: 20px; margin-top: 1px; }
 .os-status--warn { background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface-frost); }
 .os-status--warn > .ti, .os-status--warn strong { color: var(--warn); }
 .os-status--error { background: linear-gradient(var(--error-bg), var(--error-bg)), var(--surface-frost); }
@@ -234,7 +275,8 @@ a:hover { filter: brightness(1.15); }
 .os-switch[disabled] { opacity: .4; cursor: default; }
 .os-prop:not(.os-prop--stack) { min-height: var(--h-md); }
 
-/* tile menu (draft): icon tiles with a hint line instead of a list */
+/* tile menu: icon tiles with a hint label instead of a list; the context menu
+   form (chosen over the list Menu, 2026-12-05) */
 .os-tiles { display: inline-flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: var(--radius-menu); }
 .os-tile-grid { display: grid; grid-template-columns: repeat(4, 40px); gap: 2px; }
 .os-tile { position: relative; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-control-sm); background: transparent; color: var(--text); cursor: pointer; }
@@ -250,7 +292,19 @@ kbd { font-family: var(--font-sans); font-size: 12px; color: var(--text-3); }
 .os-chips--dragging { position: relative; }
 .os-chip-ghost { height: var(--h-sm); border-radius: var(--radius-control-sm); background: var(--well); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.05); }
 .os-chip.is-grabbed { position: absolute; left: 10px; right: -6px; z-index: 2; cursor: grabbing; background: linear-gradient(var(--mutation-top), var(--mutation-bottom)); box-shadow: var(--shadow-lit-color), 0 6px 14px rgba(0,0,0,0.35); }
-.os-chip-drop { height: 2px; margin: -3px 2px -1px; border-radius: 1px; background: var(--accent); }
+/* The line sits centred in the 4px gap it marks: the slot's gap puts space-1
+   on both sides of it, and the -3px margins pull that back to 1px each, so
+   1 + 2 + 1 fills exactly the gap two chips have at rest and nothing moves. */
+.os-chip-drop { height: 2px; margin: -3px 2px; border-radius: 1px; background: var(--insert-line); }
+
+/* Faults on a pick. Shape and handle stay; the fill takes the fault's hue job,
+   so a stale or failed reference reads as warning or error, not as part of the
+   edit. Inactive is presence, not health: the pink chip at reduced opacity. */
+.os-chip.is-unresolved { background: var(--warn-chip); color: var(--text); }
+.os-chip.is-unresolved .os-chip-label { text-decoration: line-through; text-decoration-thickness: 1px; }
+.os-chip.is-failed { background: var(--error-chip); color: var(--text); }
+.os-chip.is-unresolved button, .os-chip.is-failed button { color: var(--text); }
+.os-chip.is-inactive { opacity: .45; }
 .os-chip .ti-menu { cursor: grab; }
 
 /* sleek scrollbar: for slots and panels that overflow (.os-scroll) */

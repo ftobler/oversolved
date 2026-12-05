@@ -159,7 +159,9 @@ Links are `accent` with a 1px underline, visited or not; never the browser's def
 
 **An icon has the color of the text beside it.** A row icon matches its row label, a menu icon its item label, a dialog header icon the title, a status icon its status title, a choice-card icon its card title. If the label changes color (hover, selected, editing, disabled, danger), the icon changes with it. Icons are drawn with `currentColor`, so in practice: never give an icon its own color, let it inherit. The meaning of a status icon (info, warning) comes from its shape; where the meaning needs color, color the title too, as StatusMessage does.
 
-Oversolved has its own outline icon set: 71 tool icons in the **Icons** asset group, on a 24px grid at 1.75 stroke with `currentColor`, shown at 20px (see IconSet). Previews of other components still use Tabler outline icons as stand-ins. The logo (green O, pink S) was not supplied as a file, so it is not reproduced here; `brand-green` and `brand-pink` record its colors and are for the logo only.
+**The study's icons are not the app's (user, 2026-12-05).** They were drawn independently of the app's set and many are wrong; the app's generator, `oversolved/icons/` (launcher `oversolved/icons.py`), stays the source of truth. Do not adopt them by default. They are kept as an independent take, to compare one app icon against when that icon is reworked on the user's request. The icon rules above (colour from the text beside it) are about how icons are tinted, which still applies to the app's own icons.
+
+The designer's note on the set: Oversolved has its own outline icon set: 71 tool icons in the **Icons** asset group, on a 24px grid at 1.75 stroke with `currentColor`, shown at 20px (see IconSet). Previews of other components still use Tabler outline icons as stand-ins. The logo (green O, pink S) was not supplied as a file, so it is not reproduced here; `brand-green` and `brand-pink` record its colors and are for the logo only.
 
 ## Using this system
 

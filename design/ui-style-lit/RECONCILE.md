@@ -28,7 +28,7 @@ own classes.
 | Context menu renders in mono | True: `.right-click-menu-item` sets Roboto Mono | `dialogs/RightClickMenu.css` |
 | No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
 | Icons inherit `currentColor` | App icons are generated black SVGs (`oversolved/icons/`, 112 files in `src/assets/icons`) shown as `<img>` and tinted with `filter: invert(0.8)`; state tints are filter chains (`hue-rotate(280deg)` for pink). `currentColor` needs inline SVG or `mask-image`. | `oversolved/icons/`, `Part.css` |
-| 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's redraws need a name map and must be authored in the Python generator, not as SVG files. | `oversolved/icons/` |
+| 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's set is an independent take and is not adopted (see Decided); if one of its ideas is ever taken for an app icon, it is redrawn in the Python generator, never copied as an SVG file. | `oversolved/icons/` |
 | Toolbar | Two square bands: `.app-header` (`#111`, 1px `#333` bottom) and `.editor-toolbar` under it, 40px buttons, sine separators (`.toolbar-separator`, `.app-header-separator`) | `AppHeader.css`, `Part.css` |
 | Commit and discard | Two separate 28px buttons, 4px radius: `.feature-ok-btn` `#1a3a1a` / `#4caf50`, `.feature-cancel-btn` `#3a1a1a` / `#f44336` | `Glass.css` |
 | Unsaved is a yellow icon | True: `--unsaved-accent: #d8b45a` on the save icon | `AppHeader.css` |
@@ -73,6 +73,38 @@ leftovers go before any token lands. `--radius-pill` (8 uses) and
 `--selected-fill` already exist in `shared/buttons.css` with meanings the study
 changes.
 
+## Decided
+
+The user's directions so far, newest last. Each is written into the component
+README it concerns; this list is the index.
+
+- 2026-12-05, PickChip: the drag insertion line is white (`insert-line`) and
+  centred in the gap. The app's three pick faults (unresolved, failed,
+  inactive) are part of the study.
+- 2026-12-05, ChoiceCard: no default is required; the preview's selected card
+  only shows the selected look.
+- 2026-12-05, Menu vs TileMenu: TileMenu for context menus. Menu stays for
+  lists (Select dropdowns, checkable popovers, items without icons).
+- 2026-12-05, EditPanel: dense like the feature tree. Controls in the panel
+  are `h-sm` (28px) and property rows step 30px; dialogs keep `h-md`/`h-lg`.
+  This settles decision 2 for panels.
+- 2026-12-05, Toolbar: one button size across the header rows. Tools drop
+  from `h-lg` 44px to `h-md` 36px, the size of the app bar buttons and the
+  mode switch segments; icons stay 20px.
+- 2026-12-05, EditPanel and StatusMessage: one grid. Content 20px in, text
+  beside an icon 48px in, controls ending 8px from the right edge with the
+  commit pair; the docked status follows the panel's columns and `space-2`
+  vertical padding.
+- 2026-12-05, FeatureRow: rows inset `space-2` left and nothing right (title
+  and icons 16px in); the rollback squiggle spans the full panel width.
+- 2026-12-05, Icons: the study's icons are not trusted by default. They were
+  drawn independently of the app's set and many are wrong. The app's
+  generator (`oversolved/icons/`, launcher `oversolved/icons.py`) stays the
+  source of truth. The study set is kept as an independent take that mostly
+  looks good and is sometimes better for being simpler; each icon change is
+  directed by the user, one icon at a time.
+  Icons in any study preview are illustration, never a spec for that icon.
+
 ## Decisions for the user
 
 1. Row height: the app's 42px rows, or the study's 28px (the action buttons
@@ -82,8 +114,12 @@ changes.
 4. Toolbar: two docked bands as today, or the floating frosted strip.
 5. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and the
    `#b5a16a` part tint.
-6. Icons: adopt the study's redraws (through the generator, renamed to the app's
-   names), or keep the current set and only change how they are tinted.
-7. Design tool output: `api/`, `manifest.json` and `tokens.json` are generated
+6. Icons: settled for the drawings (see Decided). Still open: whether the
+   app's own icons move from `filter: invert()` tints to `currentColor`
+   (inline SVG or `mask-image`), so they follow the study's "an icon has the
+   colour of the text beside it".
+7. Workspace import menu: give its three items icons so it can be a TileMenu,
+   or keep it a list Menu.
+8. Design tool output: `api/`, `manifest.json` and `tokens.json` are generated
    by the design tool and have no reader here; drop them, or keep for a round
    trip back into the tool.

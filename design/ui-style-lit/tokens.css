@@ -28,6 +28,9 @@
   --mutation-top: #c0438f; /* Top stop of a pick chip while it's being dragged (lit, lifted). */
   --mutation-bottom: #ac397f; /* Bottom stop of a pick chip while it's being dragged. */
   --on-mutation: #ffffff; /* Text on a mutation fill (chips). 5.2:1. */
+  --insert-line: #ffffff; /* Where a dragged item will land: the 2px line between pick chips. White, not accent: the drag is a move inside the open edit, not a selection. */
+  --warn-chip: #5d4a25; /* Fill of a pick chip whose reference no longer resolves (stale or deleted, re-pick it); the label is struck through. warn at 30% over surface. App today: .feature-pick-chip-item.unresolved #6d4f1a with an amber outline. */
+  --error-chip: #602b28; /* Fill of a pick chip that resolved but could not be applied (a radius past what the edge admits). error at 30% over surface. App today: .feature-pick-chip-item.failed #7d2a25 with a red outline. */
   --mutation-bg: rgba(183,61,135,0.30); /* Row of the feature being edited. Over surface ≈ #4d293f. */
   --mutation-text: #f29ad0; /* Name of the feature being edited (row and edit-panel title). 6:1 on mutation-bg. Changed: #df60af was 3.8:1 on the edit row. */
   --mutation-light: #ff8fd0; /* Viewport: geometry picked while an edit is open (sketch entities to constrain, faces for a profile) and feature preview wires. 5.5:1 on geo-fill. */
@@ -77,7 +80,7 @@
   --radius-small: 8px; /* Rare: small multi-line things under ~40px (thumbnails inside rows). Never on a one-line control. */
   --h-sm: 28px; /* Rows, menu items, chips, icon buttons inside rows. */
   --h-md: 36px; /* Fields, selects, segmented controls, panel header buttons. */
-  --h-lg: 44px; /* Dialog buttons, toolbar tool buttons, search. */
+  --h-lg: 44px; /* Dialog buttons, search. Not the toolbar: its tools are h-md, the app bar's size. */
   --focus-width: 2px; /* Focus ring width and offset. */
   --frost-blur: 24px; /* Backdrop blur radius of surface-frost. The model behind a panel should read as color, never as shapes. */
   --font-sans: Roboto, system-ui, sans-serif;

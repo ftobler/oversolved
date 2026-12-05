@@ -9,6 +9,6 @@ A rounded-square icon-only button (`radius-control`, `radius-control-sm` at `h-s
 
 **Unsaved indicator**: a 7px `accent` dot (`.os-dot`) on a neutral save icon. Replaces the yellow save icon, because amber means warning.
 
-**Sizes**: `h-sm` inside rows, `h-md` in panel headers and the app bar, `h-lg` in the toolbar. Icons are 20px (17px at `h-sm`).
+**Sizes**: `h-sm` inside rows, `h-md` in panel headers, the app bar and the tool strip (one size across both header rows). `h-lg` is left for dialog-sized icon buttons. Icons are 20px (17px at `h-sm`).
 
 Every icon button needs an `aria-label`.

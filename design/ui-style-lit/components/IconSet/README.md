@@ -1,5 +1,7 @@
 # IconSet
 
+**An independent take, not the app's icons (user, 2026-12-05).** Drawn without the app's icon set and often wrong; the generator in `oversolved/icons/` stays the source of truth. Use this sheet only to compare against an app icon that is being reworked, on the user's request. See `assets/Icons/README.md`.
+
 The full Oversolved tool icon set on one sheet, labeled by file name, with a sample of the floating tool strip at real size.
 
 The files live in the **Icons** asset group (`assets/Icons/<name>.svg`); that group's README lists every icon with its tool name. Names marked with an amber `?` were guessed from the toolbar pictures.
