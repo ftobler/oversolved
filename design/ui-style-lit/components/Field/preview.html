@@ -1,0 +1,26 @@
+<!-- @dsCard group="Controls" height=300 subtitle="Pressed-in well, unit suffix, 9px corners" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Field — preview</title></head>
+<body>
+<div class="os-stage" style="background:var(--surface)">
+  <div class="os-col" style="width:300px">
+    <div class="os-cap">Number with unit</div>
+    <div class="os-field"><input value="97.52" aria-label="Distance"><span class="os-unit">mm</span></div>
+    <div class="os-cap">Focused</div>
+    <div class="os-field is-focus"><input value="0" aria-label="Taper"><span class="os-unit">deg</span></div>
+    <div class="os-cap">Invalid</div>
+    <div class="os-field is-invalid"><input value="-4" aria-label="Thickness"><span class="os-unit">mm</span></div>
+    <div class="os-cap" style="color:var(--error-text)">Thickness must be greater than 0.</div>
+  </div>
+  <div class="os-col" style="width:300px">
+    <div class="os-cap">Search (h-lg)</div>
+    <div class="os-field os-field--lg"><svg class="ti ti-search" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg><input placeholder="Search workspaces" aria-label="Search"></div>
+    <div class="os-cap">Code-like value (mono)</div>
+    <div class="os-field"><input class="os-mono" value="assytest.step" aria-label="File"></div>
+    <div class="os-cap">Multi-line (block radius)</div>
+    <textarea class="os-textarea" placeholder="What went wrong?" aria-label="Description"></textarea>
+  </div>
+</div>
+</body>
+</html>

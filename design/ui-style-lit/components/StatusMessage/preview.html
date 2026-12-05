@@ -1,0 +1,39 @@
+<!-- @dsCard group="Status" height=420 width=900 subtitle="Docked under the edit panel, outside it" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>StatusMessage — preview</title></head>
+<body>
+<div class="os-stage" style="padding-bottom:120px;row-gap:120px">
+  <div class="os-edit-wrap">
+    <div class="os-surface os-edit">
+    <div class="os-edit-head">
+      <span class="os-ic"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg></span><span class="os-edit-title">sketch 2</span>
+      <button class="os-icon-btn" aria-label="Rename"><svg class="ti ti-cursor-text" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h4"/><path d="M9 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3"/><path d="M15 4a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3"/></svg></button>
+      <span class="os-pair" role="group" aria-label="Commit or discard"><button class="os-icon-btn os-icon-btn--commit" aria-label="Commit"><svg class="ti ti-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></button><button class="os-icon-btn os-icon-btn--discard" aria-label="Discard"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></span>
+    </div>
+    <div class="os-prop os-prop--stack"><label>Plane</label>
+      <div class="os-chips"><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Front</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div></div>
+    </div>
+    </div>
+    <div class="os-status os-status--warn" role="status"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><div class="os-status-text"><strong>Underconstrained</strong><span>50 degrees of freedom. Free: spline 1, line 1, arc 1, line 2, arc 2 and 2 more.</span><a class="os-status-action" href="#">Show free entities</a></div></div>
+  </div>
+  <div class="os-edit-wrap">
+    <div class="os-surface os-edit">
+    <div class="os-edit-head">
+      <span class="os-ic"><svg class="ti ti-square" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3m0 2a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"/></svg></span><span class="os-edit-title">shell 1</span>
+      <button class="os-icon-btn" aria-label="Rename"><svg class="ti ti-cursor-text" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h4"/><path d="M9 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3"/><path d="M15 4a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3"/></svg></button>
+      <span class="os-pair" role="group" aria-label="Commit or discard"><button class="os-icon-btn os-icon-btn--commit" aria-label="Commit"><svg class="ti ti-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></button><button class="os-icon-btn os-icon-btn--discard" aria-label="Discard"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></span>
+    </div>
+    <div class="os-prop"><label>Thickness</label><div class="os-field"><input value="13" aria-label="Thickness"><span class="os-unit">mm</span></div></div>
+    <div class="os-prop"><label>Corners</label><div class="os-field os-select" tabindex="0">Round<svg class="ti ti-chevron-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></div></div>
+    </div>
+    <div class="os-status os-status--error" role="alert"><svg class="ti ti-alert-circle" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg><div class="os-status-text"><strong>Corner round doesn't fit at 13 mm</strong><span>Use Corners: Sharp, or a smaller thickness.</span>
+      <details><summary>Details</summary><code>shell: arc join refused (build_not_done)</code></details></div></div>
+  </div>
+  <div class="os-col" style="width:380px">
+    <div class="os-cap">One-string message (no title)</div>
+    <div><div class="os-status os-status--warn os-status--static" role="status"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><div class="os-status-text"><span class="os-status-only">Sketch plane is not set.</span></div></div></div>
+  </div>
+</div>
+</body>
+</html>

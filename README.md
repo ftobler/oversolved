@@ -1,4 +1,4 @@
-<p align="center"><img src="brand/os-tile.svg" width="120" alt="Oversolved logo"></p>
+<p align="center"><img src="design/brand/os-tile.svg" width="120" alt="Oversolved logo"></p>
 
 # Oversolved
 

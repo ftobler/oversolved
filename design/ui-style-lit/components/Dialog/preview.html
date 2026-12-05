@@ -1,0 +1,40 @@
+<!-- @dsCard group="Surfaces" height=920 width=1100 subtitle="24px surface, header hairline, raised buttons" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dialog — preview</title></head>
+<body>
+<div class="os-scrim">
+  <div class="os-surface os-dialog" role="dialog" aria-labelledby="dlg-t">
+    <div class="os-dialog-head"><svg class="ti ti-info-circle" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></svg><h2 id="dlg-t">Restore unsaved changes?</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    <div class="os-divider"></div>
+    <p>This document has unsaved changes from 2 min ago, kept by the recovery journal. Restore them, or discard them and open the last saved version?</p>
+    <div class="os-well-block os-framed" style="height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-3)"><svg class="ti ti-cube" viewBox="0 0 24 24" aria-hidden="true" style="font-size:72px"><path d="M21 16.008v-8.018a1.98 1.98 0 0 0 -1 -1.717l-7 -4.008a2.016 2.016 0 0 0 -2 0l-7 4.008c-.619 .355 -1 1.01 -1 1.718v8.018c0 .709 .381 1.363 1 1.717l7 4.008a2.016 2.016 0 0 0 2 0l7 -4.008c.619 -.355 1 -1.01 1 -1.718z"/><path d="M12 22v-10"/><path d="M12 12l8.73 -5.04"/><path d="M3.27 6.96l8.73 5.04"/></svg></div>
+    <div class="os-dialog-foot">
+      <button class="os-btn os-btn--lg os-btn--primary">Restore changes</button>
+      <button class="os-btn os-btn--lg">Discard changes</button>
+    </div>
+  </div>
+</div>
+<div class="os-scrim" style="gap:24px;align-items:flex-start;flex-wrap:wrap">
+  <div class="os-surface os-dialog" role="alertdialog" aria-labelledby="dlg-u">
+    <div class="os-dialog-head"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><h2 id="dlg-u">Unsaved changes</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    <div class="os-divider"></div>
+    <p>You have unsaved changes that will be lost. Leave without saving?</p>
+    <div class="os-dialog-foot">
+      <button class="os-btn os-btn--lg os-btn--primary">Save and exit</button>
+      <button class="os-btn os-btn--lg">Stay</button>
+      <button class="os-btn os-btn--lg os-btn--ghost os-btn--ghost-danger">Discard</button>
+    </div>
+  </div>
+  <div class="os-surface os-dialog" role="dialog" aria-labelledby="dlg-r">
+    <div class="os-dialog-head"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg><h2 id="dlg-r">Rename part</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    <div class="os-divider"></div>
+    <div class="os-prop" style="grid-template-columns:56px minmax(0,1fr);padding:0"><label for="rn">Name</label><div class="os-field os-field--lg is-focus"><input id="rn" value="part 1"></div></div>
+    <div class="os-dialog-foot">
+      <button class="os-btn os-btn--lg os-btn--primary">Rename</button>
+      <button class="os-btn os-btn--lg">Cancel</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

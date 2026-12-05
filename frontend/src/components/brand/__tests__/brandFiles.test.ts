@@ -1,4 +1,4 @@
-// The brand files outside the app (brand/os-tile.svg, shown at the top of the
+// The brand files outside the app (design/brand/os-tile.svg, shown at the top of the
 // README) carry their own copy of the OS outline, since an SVG file cannot
 // import one. This keeps that copy equal to the one the app draws, so the
 // README logo and the header logo cannot drift apart.
@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { OS_GLYPH_PATH } from '@/components/brand/osGlyphs'
 
 const ROOT = join(__dirname, '..', '..', '..', '..', '..')
-const TILE = readFileSync(join(ROOT, 'brand', 'os-tile.svg'), 'utf8')
+const TILE = readFileSync(join(ROOT, 'design', 'brand', 'os-tile.svg'), 'utf8')
 const README = readFileSync(join(ROOT, 'README.md'), 'utf8')
 
 describe('brand files', () => {
@@ -22,6 +22,6 @@ describe('brand files', () => {
   })
 
   it('is the logo at the top of the README', () => {
-    expect(README.split('\n')[0]).toContain('src="brand/os-tile.svg"')
+    expect(README.split('\n')[0]).toContain('src="design/brand/os-tile.svg"')
   })
 })

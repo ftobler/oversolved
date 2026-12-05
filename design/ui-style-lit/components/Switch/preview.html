@@ -1,0 +1,29 @@
+<!-- @dsCard group="Controls" height=380 width=900 subtitle="On/off flip switch for binary properties" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Switch — preview</title></head>
+<body>
+<div class="os-stage">
+  <div class="os-surface os-edit">
+    <div class="os-edit-head">
+      <span class="os-ic"><svg class="ti ti-route" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z"/><path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"/></svg></span><span class="os-edit-title">sweep 1</span>
+      <button class="os-icon-btn" aria-label="Rename"><svg class="ti ti-cursor-text" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h4"/><path d="M9 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3"/><path d="M15 4a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3"/></svg></button>
+      <span class="os-pair" role="group" aria-label="Commit or discard"><button class="os-icon-btn os-icon-btn--commit" aria-label="Commit"><svg class="ti ti-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></button><button class="os-icon-btn os-icon-btn--discard" aria-label="Discard"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></span>
+    </div>
+    <div class="os-prop os-prop--stack"><label>Path</label><div class="os-chips"><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">skp</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div></div></div>
+    <div class="os-prop os-prop--stack"><label>Profile</label><div class="os-chips"><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sa</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sm</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sb</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div></div></div>
+    <div class="os-prop"><label>Sections</label><div><button class="os-switch" role="switch" aria-checked="true" aria-label="Sections"><span class="os-switch-knob"></span></button></div></div>
+    <div class="os-prop"><label>Keep path</label><div><button class="os-switch" role="switch" aria-checked="false" aria-label="Keep path"><span class="os-switch-knob"></span></button></div></div>
+    <div class="os-prop"><label>Corners</label><div class="os-field os-select" tabindex="0">Mitre<svg class="ti ti-chevron-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></div></div>
+    <div class="os-prop"><label>Operation</label><div class="os-field os-select" tabindex="0">New<svg class="ti ti-chevron-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></div></div>
+  </div>
+  <div class="os-col" style="gap:14px;padding-top:8px">
+    <div class="os-cap">States</div>
+    <div class="os-row-flex" style="gap:12px"><button class="os-switch" role="switch" aria-checked="false" aria-label="Off"><span class="os-switch-knob"></span></button><span class="os-cap" style="color:var(--text-2)">Off</span></div>
+    <div class="os-row-flex" style="gap:12px"><button class="os-switch" role="switch" aria-checked="true" aria-label="On"><span class="os-switch-knob"></span></button><span class="os-cap" style="color:var(--text-2)">On</span></div>
+    <div class="os-row-flex" style="gap:12px"><button class="os-switch is-focus" role="switch" aria-checked="true" aria-label="Focused"><span class="os-switch-knob"></span></button><span class="os-cap" style="color:var(--text-2)">Focused</span></div>
+    <div class="os-row-flex" style="gap:12px"><button class="os-switch" role="switch" aria-checked="false" aria-label="Disabled off" disabled><span class="os-switch-knob"></span></button><button class="os-switch" role="switch" aria-checked="true" aria-label="Disabled on" disabled><span class="os-switch-knob"></span></button><span class="os-cap" style="color:var(--text-2)">Disabled</span></div>
+  </div>
+</div>
+</body>
+</html>

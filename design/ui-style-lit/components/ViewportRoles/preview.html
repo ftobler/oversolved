@@ -1,0 +1,61 @@
+<!-- @dsCard group="Viewport" height=320 width=1040 subtitle="Geometry states and the two pick colors" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>ViewportRoles — preview</title></head>
+<body>
+<div class="os-stage">
+  <div class="os-col">
+    <div class="os-cap">Sketch edit: what you select while editing is pink</div>
+    <svg class="os-vp" width="420" height="260" viewBox="0 0 420 260" role="img" aria-label="Sketch with underconstrained, constrained, dimension, construction and picked geometry">
+      <style>
+        .pl{fill:none;stroke:var(--text-disabled);stroke-width:1}
+        .rg{fill:var(--geo-fill)} .rgh{fill:var(--geo-fill-hover)}
+        .un{fill:none;stroke:var(--geo-under);stroke-width:2.5}
+        .fx{fill:none;stroke:var(--geo-fixed);stroke-width:2.5}
+        .cn{fill:none;stroke:var(--geo-under);stroke-width:2;stroke-dasharray:6 5}
+        .dm{fill:none;stroke:var(--geo-dim);stroke-width:1.5} .dmt{fill:var(--geo-dim);font:500 14px var(--font-sans)}
+        .pk{fill:none;stroke:var(--mutation-light);stroke-width:4}
+        .pt{fill:var(--geo-under)} .lb{fill:var(--text-3);font:11px var(--font-sans)}
+      </style>
+      <path class="pl" d="M20 16 L400 30 L392 248 L28 236 Z"/>
+      <circle class="rg" cx="190" cy="120" r="78"/>
+      <circle class="fx" cx="190" cy="120" r="78"/>
+      <path class="rgh" d="M70 140 L140 142 L138 210 L72 208 Z"/>
+      <path class="un" d="M70 140 L140 142 L138 210 L72 208 Z"/>
+      <path class="pk" d="M70 140 L140 142"/>
+      <line class="un" x1="40" y1="60" x2="380" y2="190"/>
+      <circle class="cn" cx="300" cy="190" r="48"/>
+      <line class="dm" x1="140" y1="182" x2="242" y2="60"/><text class="dmt" x="232" y="50">Ø62</text>
+      <circle class="pt" cx="40" cy="60" r="4"/><circle class="pt" cx="380" cy="190" r="4"/>
+      <text class="lb" x="300" y="250">plane: text-disabled</text>
+    </svg>
+  </div>
+  <div class="os-col">
+    <div class="os-cap">No edit open: selection is blue, related is edge only</div>
+    <svg class="os-vp" width="300" height="260" viewBox="0 0 300 260" role="img" aria-label="Part with a selected face and a related edge">
+      <style>
+        .bd{fill:var(--body-default)} .bd2{fill:#2d5e50} .sk{fill:none;stroke:var(--text-disabled);stroke-width:1.5}
+        .sf{fill:var(--pick-fill);stroke:var(--pick-edge);stroke-width:2.5}
+        .rl{fill:none;stroke:var(--pick);stroke-width:2}
+      </style>
+      <path class="bd2" d="M70 90 L190 50 L250 90 L250 190 L130 230 L70 190 Z"/>
+      <path class="bd" d="M70 90 L190 50 L250 90 L130 130 Z"/>
+      <path class="sf" d="M70 90 L190 50 L250 90 L130 130 Z"/>
+      <path class="rl" d="M130 130 L130 230"/>
+      <line class="sk" x1="20" y1="40" x2="280" y2="150"/>
+    </svg>
+  </div>
+  <div class="os-col" style="width:220px;gap:10px">
+    <div class="os-cap">Legend</div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-under);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-under</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-fixed);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-fixed</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-dim);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-dim</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:repeating-linear-gradient(90deg,var(--geo-under) 0 6px,transparent 6px 10px)"></span><span class="os-cap" style="color:var(--text-2)">construction (dashed)</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--mutation-light);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">mutation-light: selected while editing</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:14px;background:var(--pick-fill);box-shadow:inset 0 0 0 2px var(--pick-edge);border-radius:4px"></span><span class="os-cap" style="color:var(--text-2)">pick-fill + pick-edge: selected, no edit open</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--pick);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">pick, edge only: related to selection</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-conflict);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-conflict</span></div>
+  </div>
+</div>
+</body>
+</html>

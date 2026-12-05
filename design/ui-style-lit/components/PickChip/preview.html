@@ -1,0 +1,38 @@
+<!-- @dsCard group="Controls" height=250 width=1360 subtitle="Pink chip: an input to the open edit" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>PickChip — preview</title></head>
+<body>
+<div class="os-stage" style="background:var(--surface)">
+  <div class="os-col" style="width:300px">
+    <div class="os-cap">Filled slot</div>
+    <div class="os-chips">
+      <div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face of sketch 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face of sketch 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    </div>
+  </div>
+  <div class="os-col" style="width:300px">
+    <div class="os-cap">Active slot (receives viewport picks)</div>
+    <div class="os-chips is-active">
+      <div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Front</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    </div>
+    <div class="os-cap" style="margin-top:6px">Empty slot</div>
+    <div class="os-chips"><div class="os-chips-empty">Pick faces in the viewport</div></div>
+  </div>
+  <div class="os-col" style="width:300px">
+    <div class="os-cap">Dragging to reorder</div>
+    <div class="os-chips os-chips--dragging">
+      <div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sa</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-chip-drop" aria-hidden="true"></div>
+      <div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sb</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-chip-ghost" aria-hidden="true"></div>
+      <div class="os-chip is-grabbed" style="top:44px"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">sc</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+    </div>
+  </div>
+  <div class="os-col" style="width:300px">
+    <div class="os-cap os-slot-label"><span>Many picks (scrolls after 5)</span><span class="os-count">12 faces</span></div>
+    <div class="os-chips os-scroll" tabindex="0" aria-label="Open faces, 12 picked"><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 1 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 2 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 3 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 4 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 5 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 6 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 7 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 8 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 9 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 10 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 11 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div><div class="os-chip"><svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l16 0"/><path d="M4 16l16 0"/></svg><span class="os-chip-label">Face 12 of body 1</span><button aria-label="Remove"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div></div>
+  </div>
+</div>
+</body>
+</html>
