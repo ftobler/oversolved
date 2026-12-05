@@ -3687,6 +3687,214 @@
         "handle"
       ],
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Mirror sketch entities about a line of the same sketch, adding the mirrored copies as authored geometry.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "sourceIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "mirror_entities",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "sourceIds",
+        "line"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Repeat sketch entities as authored copies: linear, grid, rotate, or one transformed copy (optionally into another sketch on the same plane).",
+      "properties": {
+        "angle_deg": {
+          "type": "number"
+        },
+        "center": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "count": {
+          "type": "number"
+        },
+        "count2": {
+          "type": "number"
+        },
+        "direction": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "direction2": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "pitch": {
+          "type": "number"
+        },
+        "pitch2": {
+          "type": "number"
+        },
+        "sourceIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "targetFeatureId": {
+          "type": "string"
+        },
+        "translate": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "pattern_entities",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "sourceIds",
+        "mode"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Paste a clipboard clip of sketch entities, with the constraints that stay inside it, as authored geometry.",
+      "properties": {
+        "clip": true,
+        "featureId": {
+          "type": "string"
+        },
+        "offset": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "paste_sketch_entities",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "clip"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Import the entities of an ASCII DXF profile into a sketch.",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "group": {
+          "type": "boolean"
+        },
+        "layers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "import_dxf",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Write a string into a sketch as authored glyph outlines (lines and cubic splines).",
+      "properties": {
+        "align": {
+          "type": "string"
+        },
+        "angle": {
+          "type": "number"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "origin": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "size": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "text"
+      ],
+      "type": "object"
     }
   ],
   "title": "PartMutation"

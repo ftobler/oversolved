@@ -1,12 +1,16 @@
 // The DXF profile writer: one mutation appends every parsed entity to a sketch
 // as ordinary authored geometry, so the import is one undo entry and every
-// entity is editable by the existing tools. The parser owns the file contract;
-// this writer only guards the document boundary.
+// entity is editable by the existing tools. The parser owns the file contract
+// and stays here; the document core never sees DXF text. This adapter parses
+// and hands the parsed rows to the Rust reducer
+// (part-core/src/mutations/sketch/import.rs) in the payload's internal
+// `entities` field, which the published catalog does not list.
 
-import type { PartDoc } from '@/types/cad'
+import type { Mutation, PartDoc } from '@/types/cad'
 import { parseDxfProfile } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
-import { allFinite, mintEntityId, parseTarget, resolveSketch, round, uniqueConstraintId, warn } from './helpers'
+import { allFinite, findSketchFeature, warn } from './helpers'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 
 /**
  * The DXF profile writer: one mutation appends every parsed entity to a sketch
@@ -32,28 +36,18 @@ export function applyImportDxf(
     warn('applyImportDxf: refusing DXF', e)
     return
   }
-  // Parse before resolving the sketch: a refused file must not even create the
-  // empty entity containers, which would turn a no-op into a real doc write.
-  const feature = resolveSketch(doc, featureId, 'entities', 'initial')
-  if (!feature) return
-  const imported: string[] = []
-  for (const entity of profile.entities) {
-    // The parser checks each coordinate, so this is the same belt-and-braces
-    // gate every seed writer has against a future parser slip.
-    if (!allFinite(entity.params)) continue
-    const entityId = mintEntityId(feature.entities)
-    feature.entities.push({ id: entityId, kind: entity.kind })
-    feature.initial[entityId] = entity.params.map(round)
-    imported.push(entityId)
-  }
-  if (group === false || imported.length === 0) return
-  // The group is created in the same mutation, so it is the same undo entry.
-  // Its anchor is the first imported row, and every row is a whole entity the
-  // import just authored.
-  const constraints = feature.constraints ?? (feature.constraints = [])
-  constraints.push({
-    id: uniqueConstraintId(constraints, 'group'),
-    kind: 'group',
-    refs: imported.map(id => parseTarget(id, featureId)),
-  })
+  // A refused file must not even create the empty entity containers, and a
+  // missing sketch is the reducer's silent no-op; skip the crossing for both.
+  if (findSketchFeature(doc, featureId) === undefined) return
+  // The parser checks each coordinate; a row it let through non-finite is
+  // dropped here, row by row, because the crossing refuses a whole payload
+  // carrying one.
+  const entities = profile.entities
+    .filter(entity => allFinite(entity.params))
+    .map(entity => ({ kind: entity.kind, params: entity.params }))
+  applyPortedMutation(doc, {
+    type: 'import_dxf', featureId,
+    ...(group !== undefined ? { group } : {}),
+    entities,
+  } as Mutation)
 }

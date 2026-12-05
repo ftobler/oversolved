@@ -20,8 +20,7 @@ import {
 } from '@/registry/entityRegistry'
 import { CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { MAX_FIT_POINTS } from '@/utils/geometry/fitSpline'
-import { CARRY_KINDS } from '@/utils/yamlMutations/sketchMirror'
-import { carryConstraints, type CarryReport } from '@/utils/yamlMutations/sketchCarry'
+import { CARRY_KINDS, carryConstraints, type CarryReport } from '@/utils/yamlMutations/sketchCarry'
 import { CONSTRAINT_REF_FIELDS } from '@/utils/yamlMutations/helpers'
 import { isVertexPointKey } from '@/types/vertexKeys'
 
