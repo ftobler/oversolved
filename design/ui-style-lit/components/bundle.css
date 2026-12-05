@@ -13,8 +13,11 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .os-mono { font-family: var(--font-mono); font-size: 14px; }
 .ti { width: 1em; height: 1em; font-size: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 
-:where(button, input, select, textarea, [tabindex]):focus-visible,
-.is-focus { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
+/* No focus ring on controls (user, 2026-12-05): in the dense panels a ring
+   collided with the next row, and the app does not need one. The one ring
+   left is the pick-chip box's active slot, below. The browser's own outline
+   is cleared so it does not stand in for the removed one. */
+:where(button, input, select, textarea, [tabindex]):focus-visible { outline: none; }
 button, input, select, textarea { font: inherit; color: inherit; border: 0; margin: 0; }
 
 /* ---------- shape classes ---------- */
@@ -54,7 +57,6 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-field { height: var(--h-md); border-radius: var(--radius-control); background: var(--well); display: flex; align-items: center; gap: var(--space-2); padding: 0 10px; color: var(--text); min-width: 0; }
 .os-field input { background: transparent; outline: none; flex: 1; min-width: 0; font-size: 14px; }
 .os-field input::placeholder { color: var(--text-3); }
-.os-field:focus-within { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
 .os-field .os-unit { font-size: 12px; color: var(--text-3); }
 .os-field .ti { font-size: 18px; color: var(--text-3); }
 .os-field--lg { height: var(--h-lg); padding: 0 16px; }
@@ -80,7 +82,10 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 
 /* ---------- pick chip (mutation input) ---------- */
 .os-chips { display: flex; flex-direction: column; gap: var(--space-1); background: var(--well); border-radius: var(--radius-control); padding: var(--space-1); }
-.os-chips.is-active { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
+/* The active pick slot keeps its ring: it says where the next viewport pick
+   lands. Drawn inside the box's own 2px padding (negative offset), so in a
+   dense panel it never reaches the row above or below. */
+.os-chips.is-active { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .os-chip { height: var(--h-sm); border-radius: var(--radius-control-sm); background: var(--mutation); color: var(--on-mutation); display: flex; align-items: center; gap: 6px; padding: 0 4px 0 6px; font-size: 14px; }
 .os-chip .os-chip-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .os-chip .ti { font-size: 16px; }
@@ -185,12 +190,19 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
    the surface's space-2, where the commit pair and every control end. The
    header is a 28px row like the others, 2px above the first property. */
 .os-edit { padding: var(--space-2); }
-.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-3); margin-bottom: 2px; }
+/* Head and rows inset space-1 past the panel's space-2 padding: 12px, so with
+   the icon's own side bearing the left gap matches the ~14px above the head
+   icon (user, 2026-12-05: at 20px the left read wider than the top). */
+.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-1); margin-bottom: 9px; position: relative; }
+/* The dialog's header hairline, here too (user, 2026-12-05): the edge line,
+   full bleed through the panel's padding, 4px under the head and 4px over
+   the first row. Drawn by the head so every edit panel has it. */
+.os-edit .os-edit-head::after { content: ""; position: absolute; left: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); bottom: -5px; height: 1px; background: var(--edge); pointer-events: none; }
 .os-edit .os-edit-head .os-icon-btn { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-control-sm); }
 .os-edit .os-edit-head .os-pair { border-radius: var(--radius-control-sm); }
 .os-edit .os-edit-head .os-pair > .os-icon-btn:first-child { border-radius: var(--radius-control-sm) 0 0 var(--radius-control-sm); }
 .os-edit .os-edit-head .os-pair > .os-icon-btn:last-child { border-radius: 0 var(--radius-control-sm) var(--radius-control-sm) 0; }
-.os-edit .os-prop { padding: 1px 0 1px var(--space-3); }
+.os-edit .os-prop { padding: 1px 0 1px var(--space-1); }
 .os-edit .os-prop:not(.os-prop--stack) { min-height: var(--h-sm); }
 .os-edit .os-prop--stack > label { margin-bottom: 2px; }
 .os-edit .os-field { height: var(--h-sm); border-radius: var(--radius-control-sm); padding: 0 var(--space-2); }
@@ -246,23 +258,23 @@ a:hover { filter: brightness(1.15); }
 .os-edit-wrap > .os-edit { width: auto; }
 /* On the edit panel's grid: icon column from 20px, text from 48px, space-2
    above and below like the panel's own padding. */
-.os-status { position: absolute; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-2) + var(--space-3)); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); }
+.os-status { position: absolute; top: calc(100% + var(--space-1)); left: 0; right: 0; display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-panel); box-shadow: var(--shadow-float); -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(1.2); backdrop-filter: blur(var(--frost-blur)) saturate(1.2); }
 .os-status--static { position: static; width: 380px; box-sizing: border-box; }
 /* The header's icon size in the header's 20px column, centred on the 20px
    first line. */
 .os-status > .ti { font-size: 18px; width: 20px; margin-top: 1px; }
 .os-status--warn { background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface-frost); }
-.os-status--warn > .ti, .os-status--warn strong { color: var(--warn); }
-.os-status--error { background: linear-gradient(var(--error-bg), var(--error-bg)), var(--surface-frost); }
-.os-status--error > .ti, .os-status--error strong { color: var(--error-text); }
+/* One colour per message: icon and every line of text take the status colour,
+   title, detail, one-string message and Details alike; no grey or white text
+   (user, 2026-12-05). The title stands out by weight only. */
+.os-status--warn { color: var(--warn); }
+.os-status--error { background: linear-gradient(var(--error-bg), var(--error-bg)), var(--surface-frost); color: var(--error-text); }
 .os-status-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .os-status-text strong { font-size: 14px; line-height: 20px; font-weight: 500; }
-.os-status-text span { font-size: 14px; line-height: 20px; color: var(--text-2); }
-.os-status-text .os-status-only { font-size: 14px; line-height: 20px; color: var(--text); }
+.os-status-text span { font-size: 14px; line-height: 20px; }
 .os-status details { margin-top: 4px; }
-.os-status summary { cursor: pointer; color: var(--text-3); font-size: 12px; }
-.os-status code { font-family: var(--font-mono); font-size: 12px; color: var(--text-3); }
-.os-status-action { align-self: flex-start; margin-top: 4px; font-size: 14px; }
+.os-status summary { cursor: pointer; font-size: 12px; }
+.os-status code { font-family: var(--font-mono); font-size: 12px; }
 
 /* the one lit finish, opt-in for a secondary button that must stand out */
 .os-btn--lit { background: linear-gradient(var(--control-top), var(--control-bottom)); box-shadow: var(--shadow-lit); }
@@ -286,7 +298,11 @@ a:hover { filter: brightness(1.15); }
 /* switch: binary property, on/off */
 .os-switch { position: relative; width: 30px; height: 16px; padding: 0; flex: none; border-radius: 5px; background: var(--track); cursor: pointer; transition: background-color 120ms ease; vertical-align: middle; }
 .os-switch-knob { position: absolute; top: 0; left: 0; width: 15px; height: 16px; border-radius: 5px; background: linear-gradient(var(--control-top), var(--control-bottom)); box-shadow: var(--shadow-lit); transition: transform 120ms ease; }
-.os-switch[aria-checked="true"] { background: var(--accent); }
+/* Accent over the first 75% only: it runs under the knob's left half, so no
+   seam shows at the knob's left edge, but stops short of the right edge, so
+   the knob's anti-aliased corners, which coincide with the track's, show grey
+   instead of a blue fringe (user, 2026-12-05: 50% was too little). */
+.os-switch[aria-checked="true"] { background: linear-gradient(90deg, var(--accent) 75%, var(--track) 75%); }
 .os-switch[aria-checked="true"] .os-switch-knob { transform: translateX(15px); }
 .os-switch:hover:not([disabled]) { filter: brightness(1.12); }
 .os-switch[disabled] { opacity: .4; cursor: default; }

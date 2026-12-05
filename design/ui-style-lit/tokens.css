@@ -21,7 +21,7 @@
   --on-accent: #0b2533; /* Text and icons on an accent fill (primary button). 7.8:1. */
   --accent-top: #59c5f7; /* Top stop of the primary button gradient (accent +2% lightness). */
   --accent-bottom: #46bef6; /* Bottom stop of the primary button gradient (accent -2% lightness). on-accent on it: 7.6:1. */
-  --focus-ring: var(--accent); /* Keyboard focus: 2px outline, 2px offset, follows border-radius. Every focusable element, no exceptions. Changed: the restore dialog used a white ring. */
+  --focus-ring: var(--accent); /* The active pick slot's ring: 2px outline inside the pick-chip box. The only ring: controls show no focus ring (user, 2026-12-05). */
   --select-bg: rgba(80,194,247,0.20); /* Selected row, active tool, selected menu/list item. Over surface ≈ #2a404b; text on it 8.7:1. */
   --related-bg: rgba(80,194,247,0.08); /* Rows related to the selection (the sketch behind a selected extrude, the part of a picked face). Weaker than select-bg so you can tell what you clicked. */
   --related-text: #bfe6fb; /* Label of a related row. 10.7:1 on related-bg. */

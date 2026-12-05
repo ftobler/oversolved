@@ -91,12 +91,23 @@ README it concerns; this list is the index.
 - 2026-12-05, Toolbar: one button size across the header rows. Tools drop
   from `h-lg` 44px to `h-md` 36px, the size of the app bar buttons and the
   mode switch segments; icons stay 20px.
-- 2026-12-05, EditPanel and StatusMessage: one grid. Content 20px in, text
-  beside an icon 48px in, controls ending 8px from the right edge with the
-  commit pair; the docked status follows the panel's columns and `space-2`
-  vertical padding.
+- 2026-12-05, EditPanel and StatusMessage: one grid. Content 12px in (20px
+  read wider than the gap above the head icon), text beside an icon 40px
+  in, controls ending 8px from the right edge with the commit pair. The
+  docked status pads `space-2` above and below and `space-3` at the sides,
+  so its icon sits in the panel's 12px column. Icon and all text share the
+  status colour; the study's inline action link is gone.
 - 2026-12-05, FeatureRow: rows inset `space-2` left and nothing right (title
   and icons 16px in); the rollback squiggle spans the full panel width.
+- 2026-12-05, Toolbar: the docked band (the study's alternative), as the
+  less intrusive change for now; the floating strip stays in the preview,
+  marked not chosen. The app bar gains a rename button between the document
+  name and undo, with the edit panel's rename icon.
+- 2026-12-05, Focus ring: removed from every control. In the dense panels
+  the 2px ring at 2px offset collided with the next row. The pick-chip
+  box's active slot keeps it, drawn inside the box, since it says where the
+  next viewport pick lands. Keyboard users get no visible focus marker
+  outside that slot; accepted by the user's direction.
 - 2026-12-05, Icons: the study's icons are not trusted by default. They were
   drawn independently of the app's set and many are wrong. The app's
   generator (`oversolved/icons/`, launcher `oversolved/icons.py`) stays the
@@ -111,7 +122,7 @@ README it concerns; this list is the index.
    would shrink to fit).
 2. Field and button size: the app's 24px / 12px, or the study's 36px / 14px.
 3. Type scale: keep 11 and 10 for status lines and units, or fold them into 12.
-4. Toolbar: two docked bands as today, or the floating frosted strip.
+4. Toolbar: settled, docked band (see Decided).
 5. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and the
    `#b5a16a` part tint.
 6. Icons: settled for the drawings (see Decided). Still open: whether the

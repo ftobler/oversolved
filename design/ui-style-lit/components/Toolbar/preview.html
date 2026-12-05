@@ -1,4 +1,4 @@
-<!-- @dsCard group="Workbench" height=470 width=1100 subtitle="Square app bar; floating frosted tool strip" -->
+<!-- @dsCard group="Workbench" height=470 width=1100 subtitle="Square app bar over a docked tool band (chosen); the study's floating strip kept for reference" -->
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Toolbar — preview</title></head>
@@ -6,6 +6,7 @@
 <div class="os-appbar">
   <button class="os-icon-btn" aria-label="Menu"><svg class="ti ti-menu-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg></button>
   <span class="os-crumb">test / <b>test</b></span>
+  <button class="os-icon-btn" aria-label="Rename"><svg class="ti ti-cursor-text" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h4"/><path d="M9 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3"/><path d="M15 4a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3"/></svg></button>
   <button class="os-icon-btn" aria-label="Undo"><svg class="ti ti-arrow-back-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg></button>
   <button class="os-icon-btn" aria-label="Redo"><svg class="ti ti-arrow-forward-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l4 -4l-4 -4"/><path d="M19 10h-11a4 4 0 1 0 0 8h1"/></svg></button>
   <button class="os-icon-btn" aria-label="Save, unsaved changes"><svg class="ti ti-device-floppy" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></svg><span class="os-dot"></span></button>
@@ -18,7 +19,7 @@
   <button class="os-icon-btn" aria-label="Help"><svg class="ti ti-help-circle" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 16v.01"/><path d="M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483"/></svg></button>
   <button class="os-icon-btn" aria-label="Report a bug"><svg class="ti ti-bug" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9v-1a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3"/><path d="M3 13l4 0"/><path d="M17 13l4 0"/><path d="M12 20l0 -6"/><path d="M4 19l3.35 -2"/><path d="M20 19l-3.35 -2"/><path d="M4 7l3.75 2.4"/><path d="M20 7l-3.75 2.4"/></svg></button>
 </div>
-<div class="os-cap" style="padding:12px 16px 0;background:var(--bg)">Floating strip</div>
+<div class="os-cap" style="padding:12px 16px 0;background:var(--bg)">Study version · floating strip · NOT CHOSEN, kept for reference (the docked band below is the decision)</div>
 <div class="os-stage" style="padding-bottom:44px">
   <div class="os-toolbar" role="toolbar" aria-label="Part tools">
     <div class="os-seg os-seg--icon" role="group" aria-label="Mode"><button aria-label="Sketch"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg></button><button aria-pressed="true" aria-label="Part"><svg class="ti ti-box" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/></svg></button></div>
@@ -39,10 +40,11 @@
     <button class="os-icon-btn" aria-label="Delete"><svg class="ti ti-trash" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg></button>
   </div>
 </div>
-<div class="os-cap" style="padding:20px 16px 8px;background:var(--bg)">Alternative · docked band (fixed width, part of the chrome)</div>
+<div class="os-cap" style="padding:20px 16px 8px;background:var(--bg)">CHOSEN · docked band (fixed width, part of the chrome), the less intrusive change for now</div>
 <div class="os-appbar os-appbar--joined">
   <button class="os-icon-btn" aria-label="Menu"><svg class="ti ti-menu-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg></button>
   <span class="os-crumb">test / <b>test</b></span>
+  <button class="os-icon-btn" aria-label="Rename"><svg class="ti ti-cursor-text" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12h4"/><path d="M9 4a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3"/><path d="M15 4a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3"/></svg></button>
   <button class="os-icon-btn" aria-label="Undo"><svg class="ti ti-arrow-back-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg></button>
   <button class="os-icon-btn" aria-label="Redo"><svg class="ti ti-arrow-forward-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l4 -4l-4 -4"/><path d="M19 10h-11a4 4 0 1 0 0 8h1"/></svg></button>
   <button class="os-icon-btn" aria-label="Save, unsaved changes"><svg class="ti ti-device-floppy" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></svg><span class="os-dot"></span></button>
@@ -64,7 +66,7 @@
     <button class="os-icon-btn" aria-pressed="true" aria-label="Extrude"><svg class="ti ti-arrow-bar-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12l-10 0"/><path d="M20 12l-4 4"/><path d="M20 12l-4 -4"/><path d="M4 4l0 16"/></svg></button>
     <button class="os-icon-btn" aria-label="Revolve"><svg class="ti ti-rotate-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.55a8 8 0 0 0 -6 14.9m0 -4.45v5h-5"/><path d="M18.37 7.16l0 .01"/><path d="M13 19.94l0 .01"/><path d="M16.84 18.37l0 .01"/><path d="M19.37 15.1l0 .01"/><path d="M19.94 11l0 .01"/></svg></button>
     <button class="os-icon-btn" aria-label="Cylinder"><svg class="ti ti-cylinder" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6m-7 0a7 3 0 1 0 14 0a7 3 0 1 0 -14 0"/><path d="M5 6v12c0 1.657 3.134 3 7 3s7 -1.343 7 -3v-12"/></svg></button>
-    <button class="os-icon-btn" aria-label="Fillet"><svg class="ti ti-border-radius" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v-4a4 4 0 0 1 4 -4h4"/><path d="M16 4l0 .01"/><path d="M20 4l0 .01"/><path d="M20 8l0 .01"/><path d="M20 12l0 .01"/><path d="M4 16l0 .01"/><path d="M20 16l0 .01"/><path d="M4 20l0 .01"/><path d="M8 20l0 .01"/><path d="M12 20l0 .01"/><path d="M16 20l0 .01"/><path d="M20 20l0 .01"/></svg></button>
+    <button class="os-icon-btn is-hover" aria-label="Fillet"><svg class="ti ti-border-radius" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v-4a4 4 0 0 1 4 -4h4"/><path d="M16 4l0 .01"/><path d="M20 4l0 .01"/><path d="M20 8l0 .01"/><path d="M20 12l0 .01"/><path d="M4 16l0 .01"/><path d="M20 16l0 .01"/><path d="M4 20l0 .01"/><path d="M8 20l0 .01"/><path d="M12 20l0 .01"/><path d="M16 20l0 .01"/><path d="M20 20l0 .01"/></svg><span class="os-tip">Fillet <kbd>F</kbd></span></button>
     <button class="os-icon-btn" aria-label="Shell"><svg class="ti ti-square" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3m0 2a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"/></svg></button>
     <span class="os-gap"></span>
     <button class="os-icon-btn" aria-label="Boolean"><svg class="ti ti-box-multiple" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3m0 2a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z"/><path d="M17 17v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h2"/></svg></button>

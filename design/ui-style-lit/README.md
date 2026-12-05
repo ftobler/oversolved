@@ -33,7 +33,7 @@ Exception: **tables.** If a true grid of rows and columns appears (the `x=` vari
 
 Components never set `border`. Separation comes from tone steps: `bg` → `surface` / `surface-frost` → `raised` / `control`, and `well` (one step darker) for fields. Three things look like lines, and all are the `edge` or focus token applied by a class, never a component's own border:
 
-- **Focus ring**: `outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width)`. Outlines follow `border-radius`.
+- **Focus ring**: only on the pick-chip box's active slot, `outline: var(--focus-width) solid var(--focus-ring)` drawn inside the box (negative offset). No other control shows a focus ring (user, 2026-12-05): in the dense panels it collided with the next row.
 - **Edge hairline**: the inset `edge` line inside `shadow-float`, on every floating surface. The viewport behind a panel can be any color; drop shadows vanish on near-black, the hairline doesn't.
 
 - **Dialog hairlines**: the divider under a dialog header (`.os-divider`) and the frame around a media well such as the restore dialog's preview (`.os-framed`). Both are the same `edge` line. They stay because they give dialogs their calm, structured look.

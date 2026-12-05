@@ -8,7 +8,7 @@ A modal surface for a decision or a short form: the largest rounded surface in t
 - **Media wells** (preview, thumbnails): a `well` block at `radius-block` with the `edge` frame (`.os-framed`).
 - **Body**: `body` style in `text-2`. Section labels left-aligned (`small-strong`, sentence case), help text left-aligned under its control.
 - **Footer**: right-aligned, primary first, `h-lg` buttons, `space-2` apart. One primary per dialog.
-- **Enter and focus**: Enter runs the primary action; its fill already says so, so it shows no ring when the dialog opens. The `focus-ring` (accent) appears only once the person moves focus with the keyboard (`:focus-visible`), on whichever control focus is on. A text field that receives focus on open (Rename) does show its ring, since that is where typing goes.
+- **Enter and focus**: Enter runs the primary action; its fill already says so. No control shows a focus ring (user, 2026-12-05), the Rename field included: its caret shows where typing goes.
 - **Titles in sentence case**: "Unsaved changes", "Rename part", "Part color" (not Title Case). Spell out "and": "Save and exit".
 - **Icon by meaning**: a choice that can lose work is a `warn` triangle; the red error icon is for something that already failed. (Unsaved changes used the error icon.)
 - **Three-way choices**: all buttons stay right-aligned in one group, like every footer. Order: primary, secondary, then the destructive option (Discard) last as a ghost button in `error-text`, so the red word is the one furthest from the habitual primary.

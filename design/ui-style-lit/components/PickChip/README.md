@@ -4,7 +4,7 @@ A pick chip: a reference picked as input to the open edit (a profile face, a ske
 
 - **Chip**: `mutation` fill, 6px left and 4px right padding (handle and X sit close to the edge, so the label gets the width), `on-mutation` text, `h-sm` at `radius-control-sm`, flat, drag handle on the left, remove (X) on the right.
 - **Slot** (`.os-chips`): a flat, darker `well` (`radius-control`, no border) that holds one or more chips with `space-1` gaps.
-- **Active slot**: the slot that receives the next viewport pick shows the `focus-ring`. Replaces the orange outline in the bug report's selection set, since orange means warning.
+- **Active slot**: the slot that receives the next viewport pick shows the `focus-ring`, drawn inside the box so it never touches the rows around it in a dense panel. It is the only ring in the system: every other control dropped its focus ring (user, 2026-12-05). Replaces the orange outline in the bug report's selection set, since orange means warning.
 - **Empty slot**: a `text-3` hint saying what to pick.
 
 The same geometry is drawn in `mutation-light` in the viewport while it's referenced, so chip and geometry read as one thing.

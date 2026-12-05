@@ -4,7 +4,7 @@ A single-line text or number input: a flat, darker `well` at `radius-control`: n
 
 - **Fill**: `well`, one step darker than the surface it sits on. Text `text`, placeholder `text-3`.
 - **Unit suffix**: `small` in `text-3`, inside the field on the right (mm, deg).
-- **Focus**: the 2px `focus-ring` outline, which follows the corner radius.
+- **Focus**: no ring (user, 2026-12-05); the caret marks the field being typed in.
 - **Invalid**: a 1px inset `error` ring plus an `error-text` caption under the field saying what's needed. This is the only time a field shows a line.
 - **Mono**: only for code-like values (filenames, expressions). Labels and menus stay sans.
 - **Multi-line**: a textarea is more than one line tall, so it takes `radius-block` (16px), still filled `well`.
