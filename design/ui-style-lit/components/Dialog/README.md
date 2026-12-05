@@ -20,4 +20,4 @@ Forms inside dialogs use filled Fields (no border, including the Create workspac
 
 **Single-action dialogs** (Welcome): one primary button with a verb ("Get started") rather than "OK".
 
-**Header spacing** is kept tight: a `h-sm` close button so it doesn't make the header taller than the title. The head pulls 8px up into the 20px padding and sits 8px over the hairline, so the band from the top edge to the line is 48px (user, 2026-12-05: the study's 56px read a bit big). 16px from the hairline to the content.
+**Header spacing** is kept tight: a `h-sm` close button so it doesn't make the header taller than the title. The head pulls 8px up into the 20px padding and sits 8px over the hairline, so the band from the top edge to the line is 48px (user, 2026-12-05: the study's 56px read a bit big). 16px from the hairline to the content. The head also reaches 4px out on each side, so the head icon and the close button sit as far from the side edge as from the top (26px to their centres), square in their corners (user, 2026-12-05).
