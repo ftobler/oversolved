@@ -1,6 +1,6 @@
 # DialogSize
 
-A comparison card for an open decision (RECONCILE, deferred 1): how tall a dialog's fields and footer buttons are. It is not a component.
+A comparison card for a decision: how tall a dialog's fields and footer buttons are. It is not a component. **Decided 36px** (`h-md`, user, 2026-12-05); the card stays as the record of the options. Only the control height differs between columns; the header here is the current Dialog header.
 
 The same two dialogs, Rename part and Unsaved changes, in four columns. Only the control height and the control text size change; the dialog surface, header, hairline and copy are the Dialog card's.
 

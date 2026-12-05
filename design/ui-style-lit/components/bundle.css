@@ -152,7 +152,10 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 /* ---------- dialog ---------- */
 .os-scrim { background: linear-gradient(var(--scrim), var(--scrim)), var(--bg); padding: var(--space-8); display: flex; justify-content: center; }
 .os-dialog { width: 480px; padding: var(--space-5); box-sizing: border-box; border-radius: var(--radius-surface); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.os-dialog-head { display: flex; align-items: center; gap: var(--space-3); margin: -4px 0 var(--space-3); }
+/* The head pulls up into the 20px padding and sits 8px over the hairline,
+   so the band from the top edge to the line is 48px, not the study's 56px
+   (user, 2026-12-05: the title area read a bit big). */
+.os-dialog-head { display: flex; align-items: center; gap: var(--space-3); margin: calc(-1 * var(--space-2)) 0 var(--space-2); }
 .os-dialog-head .os-icon-btn { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-control-sm); margin-right: -4px; }
 .os-dialog .os-divider { margin-bottom: var(--space-4); }
 .os-dialog-head > .ti { font-size: 20px; }

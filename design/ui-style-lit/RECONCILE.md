@@ -111,6 +111,10 @@ README it concerns; this list is the index.
 - 2026-12-05, Workspace import menu: its three items (folder, zip, file)
   get icons, drawn in the generator, so it becomes a TileMenu like every
   other menu.
+- 2026-12-05, Dialog size: fields and footer buttons at 36px (`h-md`), 14px
+  text, chosen from the DialogSize card (24 / 28 / 36 / 44px); the study's
+  44px read big. The header band to the hairline shrinks from 56px to 48px.
+  `h-lg` is left for search.
 - 2026-12-05, Design tool output: `api/`, `manifest.json` and `tokens.json`
   dropped; `tokens.css` is the one token source.
 - 2026-12-05, Toolbar: the docked band (the study's alternative), as the
@@ -133,17 +137,13 @@ README it concerns; this list is the index.
 ## Decisions for the user
 
 Settled 2026-12-05 (see Decided): row height, type scale, toolbar, icons
-(drawings and tint), workspace import menu, design tool output.
+(drawings and tint), workspace import menu, design tool output, dialog size.
 
 Deferred (the user needs more info or time):
 
-1. Dialog control size: panels are settled at 28px (`h-sm`). Dialogs: the
-   app's 24px fields at 12px, or the study's 36px fields and 44px footer
-   buttons (`h-md` / `h-lg`) at 14px. The user also finds the study's
-   dialogs a bit big; a middle size is possible.
-2. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and
+1. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and
    the `#b5a16a` part tint. Touches `partColors.ts` and goes through tone
    mapping, so the study's sampled colours cannot be taken as they are.
-3. Tree inset: the edit panel's icon and labels start 12px in, the tree's
+2. Tree inset: the edit panel's icon and labels start 12px in, the tree's
    row icons 16px (8px panel padding plus 8px row padding). Align the tree
    to 12px, or keep it.

@@ -83,7 +83,7 @@
   --radius-small: 8px; /* Rare: small multi-line things under ~40px (thumbnails inside rows). Never on a one-line control. */
   --h-sm: 28px; /* Rows, menu items, chips, icon buttons inside rows. */
   --h-md: 36px; /* Fields, selects, segmented controls, panel header buttons. */
-  --h-lg: 44px; /* Dialog buttons, search. Not the toolbar: its tools are h-md, the app bar's size. */
+  --h-lg: 44px; /* Search. Not dialogs: their fields and buttons are h-md (user, 2026-12-05). Not the toolbar: its tools are h-md, the app bar's size. */
   --focus-width: 2px; /* Focus ring width and offset. */
   --frost-blur: 24px; /* Backdrop blur radius of surface-frost. The model behind a panel should read as color, never as shapes. */
   --font-sans: Roboto, system-ui, sans-serif;
