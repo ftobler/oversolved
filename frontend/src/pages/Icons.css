@@ -1,0 +1,153 @@
+/* The docs icon catalogue. Each card shows one icon three ways: as the app
+   draws it (20px, invert(0.8) on a dark 36px tile), the raw drawing at 20px on
+   light, and a 96px zoom over the generator's 24-unit grid (one cell per unit,
+   every sixth line stronger) for checking alignment and stroke weights. */
+.icons-page {
+  text-align: left;
+  padding: 16px 24px 48px;
+  color: #ccc;
+}
+
+.icons-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.icons-filter {
+  width: 260px;
+  padding: 6px 10px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #111;
+  color: #ddd;
+  font-size: 14px;
+}
+
+.icons-count,
+.icons-study-toggle {
+  font-size: 12px;
+  color: #888;
+}
+
+.icons-study-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.icons-family h3 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #eee;
+}
+
+.icons-family h3 span {
+  font-weight: 400;
+  color: #777;
+}
+
+.icons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 8px;
+}
+
+.icon-card {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #1a1a1a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.icon-card figcaption {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #999;
+  overflow-wrap: anywhere;
+}
+
+.icon-card-views {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.icon-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 4px;
+}
+
+.icon-view img {
+  display: block;
+}
+
+/* The app's look: a 36px button tile with the toolbars' tint. */
+.icon-view--app {
+  width: 36px;
+  height: 36px;
+  background: #111;
+}
+
+.icon-view--app img {
+  width: 20px;
+  height: 20px;
+  filter: invert(0.8);
+}
+
+.icon-view--raw {
+  width: 36px;
+  height: 36px;
+  background: #f4f4f4;
+}
+
+.icon-view--raw img {
+  width: 20px;
+  height: 20px;
+}
+
+/* 96px = 24 units of 4px. */
+.icon-view--zoom {
+  width: 96px;
+  height: 96px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 1px, transparent 1px),
+    linear-gradient(to right, rgba(0, 0, 0, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px, 24px 24px, 4px 4px, 4px 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.icon-view--zoom img {
+  width: 96px;
+  height: 96px;
+}
+
+.icons-study {
+  margin-top: 32px;
+  padding-top: 8px;
+  border-top: 1px solid #333;
+}
+
+.icons-study h2 {
+  font-size: 18px;
+  margin: 8px 0 4px;
+  color: #eee;
+}
+
+.icons-study p {
+  font-size: 13px;
+  color: #999;
+  max-width: 640px;
+}

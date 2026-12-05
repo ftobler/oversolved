@@ -9,11 +9,16 @@ With `--check` the same registry is rendered in memory and compared against the
 committed files, so a gate can fail on a stale SVG without writing one.
 """
 
+import logging
 import sys
 
 from icons import check_all, draw_all
 
 if __name__ == "__main__":
+    # icon_cairo logs each SVG it creates or updates; without a handler those
+    # lines were dropped and `just icons` said nothing, so a change to a shared
+    # helper gave no list of the icons it touched.
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     if "--check" in sys.argv[1:]:
         stale = check_all()
         if stale:

@@ -8,6 +8,7 @@ import WorkspacePage from '@/pages/WorkspacePage'
 import Docs from '@/pages/Docs'
 import Registry from '@/pages/Registry'
 import Variables from '@/pages/Variables'
+import Icons from '@/pages/Icons'
 import Licenses from '@/pages/Licenses'
 import CrashReports from '@/pages/CrashReports'
 import '@/components/shared/buttons.css'
@@ -46,6 +47,7 @@ function App() {
           <Route index element={<Navigate to="/docs/registry" replace />} />
           <Route path="registry" element={<Registry />} />
           <Route path="variables" element={<Variables />} />
+          <Route path="icons" element={<Icons />} />
           <Route path="licenses" element={<Licenses />} />
           {/* The local crash reports: read, export for a bug report, delete. */}
           <Route path="crash-reports" element={<CrashReports />} />
