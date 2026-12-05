@@ -785,7 +785,8 @@ const CREATED_IDS_REPLY_NOTE =
   '`createdCount` instead, and the document resource has the ids.'
 
 // Mirror carry-over is the fact an author cannot infer from the mutation shape;
-// the rules are pinned in yamlMutations/sketchMirror.ts and its test.
+// the rules are pinned in part-core/src/mutations/sketch/mirror.rs and the
+// applier tests that run through it.
 const MIRROR_ENTITIES_NOTE =
   'Each source becomes a new authored entity (fresh ids, mirrored params, the construction flag carried); ' +
   'this is geometry, not a live mirror relation, and editing the source later does not move the copy. ' +
@@ -910,7 +911,8 @@ const ADD_ENTITY_NOTE =
 // What an author cannot read off the field list: the copies are plain rows,
 // the count includes the source, where the new ids land, and which
 // constraints follow. The rules are pinned in yamlMutations/sketchPattern.ts
-// and its tests.
+// (the plan) and part-core/src/mutations/sketch/pattern.rs (the write), and
+// their tests.
 const PATTERN_ENTITIES_NOTE =
   'Repeats the source entities as authored geometry inside one sketch (or, in copy mode, into another sketch on ' +
   'the same plane); there is no live pattern relation, so editing a source later does not move the copies. ' +
