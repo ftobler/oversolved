@@ -144,6 +144,9 @@ Deferred (the user needs more info or time):
 1. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and
    the `#b5a16a` part tint. Touches `partColors.ts` and goes through tone
    mapping, so the study's sampled colours cannot be taken as they are.
-2. Tree inset: the edit panel's icon and labels start 12px in, the tree's
-   row icons 16px (8px panel padding plus 8px row padding). Align the tree
-   to 12px, or keep it.
+
+Dropped: aligning the tree's 16px inset with the edit panel's 12px. The
+question assumed the edit panel stacks under the tree; it does not. In the
+part editor it opens in the right overlay (`pages/Part.tsx`), in the drawing
+editor in `drawing-right` (`pages/DrawingEditor.tsx`), so the two are never
+seen edge to edge. The tree keeps 16px.
