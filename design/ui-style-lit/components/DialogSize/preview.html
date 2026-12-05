@@ -1,0 +1,89 @@
+<!-- @dsCard group="Surfaces" height=560 width=1460 subtitle="Open decision: dialog control height, side by side (24 / 28 / 36 / 44px)" -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>DialogSize — preview</title>
+<style>
+  /* Comparison only: the same two dialogs with their fields and footer
+     buttons at one height per column. --dlg-h is the control height, --dlg-fs
+     the control text size. Everything else is the Dialog card's style. */
+  .cmp { display: flex; gap: 24px; align-items: flex-start; justify-content: flex-start; padding: 24px; }
+  .cmp-col { display: flex; flex-direction: column; gap: 16px; width: 320px; }
+  .cmp-col > .os-cap { color: var(--text-2); min-height: 32px; }
+  .cmp .os-dialog { width: 320px; }
+  .cmp .os-btn--lg { height: var(--dlg-h); padding: 0 calc(var(--dlg-h) * 0.4); font-size: var(--dlg-fs); }
+  .cmp .os-field--lg { height: var(--dlg-h); padding: 0 calc(var(--dlg-h) * 0.3); font-size: var(--dlg-fs); }
+  .cmp .os-field--lg input { font-size: var(--dlg-fs); }
+  /* 28px and below take the small radius, as every h-sm control does. */
+  .cmp-col.is-small .os-btn--lg, .cmp-col.is-small .os-field--lg { border-radius: var(--radius-control-sm); }
+</style>
+</head>
+<body>
+<div class="os-scrim cmp">
+
+  <div class="cmp-col is-small" style="--dlg-h:24px;--dlg-fs:12px">
+    <div class="os-cap">24px, 12px text · the app's dialogs today (fields 24px; its pill buttons are about 30px)</div>
+    <div class="os-surface os-dialog" role="dialog">
+      <div class="os-dialog-head"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg><h2>Rename part</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <div class="os-prop" style="grid-template-columns:56px minmax(0,1fr);padding:0"><label>Name</label><div class="os-field os-field--lg"><input value="part 1" aria-label="Name"></div></div>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Rename</button><button class="os-btn os-btn--lg">Cancel</button></div>
+    </div>
+    <div class="os-surface os-dialog" role="alertdialog">
+      <div class="os-dialog-head"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><h2>Unsaved changes</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <p>You have unsaved changes that will be lost. Leave without saving?</p>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Save and exit</button><button class="os-btn os-btn--lg">Stay</button><button class="os-btn os-btn--lg os-btn--ghost os-btn--ghost-danger">Discard</button></div>
+    </div>
+  </div>
+
+  <div class="cmp-col is-small" style="--dlg-h:28px;--dlg-fs:14px">
+    <div class="os-cap">28px, 14px text · the panel size (h-sm), one control size app-wide</div>
+    <div class="os-surface os-dialog" role="dialog">
+      <div class="os-dialog-head"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg><h2>Rename part</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <div class="os-prop" style="grid-template-columns:56px minmax(0,1fr);padding:0"><label>Name</label><div class="os-field os-field--lg"><input value="part 1" aria-label="Name"></div></div>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Rename</button><button class="os-btn os-btn--lg">Cancel</button></div>
+    </div>
+    <div class="os-surface os-dialog" role="alertdialog">
+      <div class="os-dialog-head"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><h2>Unsaved changes</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <p>You have unsaved changes that will be lost. Leave without saving?</p>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Save and exit</button><button class="os-btn os-btn--lg">Stay</button><button class="os-btn os-btn--lg os-btn--ghost os-btn--ghost-danger">Discard</button></div>
+    </div>
+  </div>
+
+  <div class="cmp-col" style="--dlg-h:36px;--dlg-fs:14px">
+    <div class="os-cap">36px, 14px text · the study's general control size (h-md)</div>
+    <div class="os-surface os-dialog" role="dialog">
+      <div class="os-dialog-head"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg><h2>Rename part</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <div class="os-prop" style="grid-template-columns:56px minmax(0,1fr);padding:0"><label>Name</label><div class="os-field os-field--lg"><input value="part 1" aria-label="Name"></div></div>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Rename</button><button class="os-btn os-btn--lg">Cancel</button></div>
+    </div>
+    <div class="os-surface os-dialog" role="alertdialog">
+      <div class="os-dialog-head"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><h2>Unsaved changes</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <p>You have unsaved changes that will be lost. Leave without saving?</p>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Save and exit</button><button class="os-btn os-btn--lg">Stay</button><button class="os-btn os-btn--lg os-btn--ghost os-btn--ghost-danger">Discard</button></div>
+    </div>
+  </div>
+
+  <div class="cmp-col" style="--dlg-h:44px;--dlg-fs:14px">
+    <div class="os-cap">44px, 14px text · the study's dialogs as drawn (h-lg)</div>
+    <div class="os-surface os-dialog" role="dialog">
+      <div class="os-dialog-head"><svg class="ti ti-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg><h2>Rename part</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <div class="os-prop" style="grid-template-columns:56px minmax(0,1fr);padding:0"><label>Name</label><div class="os-field os-field--lg"><input value="part 1" aria-label="Name"></div></div>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Rename</button><button class="os-btn os-btn--lg">Cancel</button></div>
+    </div>
+    <div class="os-surface os-dialog" role="alertdialog">
+      <div class="os-dialog-head"><svg class="ti ti-alert-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg><h2>Unsaved changes</h2><button class="os-icon-btn" aria-label="Close"><svg class="ti ti-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button></div>
+      <div class="os-divider"></div>
+      <p>You have unsaved changes that will be lost. Leave without saving?</p>
+      <div class="os-dialog-foot"><button class="os-btn os-btn--lg os-btn--primary">Save and exit</button><button class="os-btn os-btn--lg">Stay</button><button class="os-btn os-btn--lg os-btn--ghost os-btn--ghost-danger">Discard</button></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -12,6 +12,9 @@ import overviewReadme from '../../../../design/ui-style-lit/README.md?raw'
 import tokensCss from '../../../../design/ui-style-lit/tokens.css?raw'
 import reconcileSheet from '../../../../design/ui-style-lit/RECONCILE.md?raw'
 
+// design/ lies outside the dev server's watched root: edits to a known card
+// reload, but a new card folder is not seen until this module is transformed
+// again. Restart `just dev`, or save this file, after adding one.
 const previews = import.meta.glob<string>(
   '../../../../design/ui-style-lit/components/*/preview.html',
   { query: '?raw', import: 'default', eager: true },

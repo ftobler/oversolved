@@ -2,7 +2,7 @@
 
 A context menu made of icon tiles instead of a list of text rows, for menus whose actions all have a clear icon (the feature and part context menus).
 
-**Decided (user, 2026-12-05): TileMenu over Menu for context menus.** Right-click and ⋮ menus become tiles; Menu stays only for lists (see Menu). In the app this replaces `.right-click-menu` (`components/dialogs/RightClickMenu.tsx`) for the menus built in `pages/buildContextMenu.ts` (part, sketch) and `utils/assemblyContextMenu.ts`, where every item already has an icon. Open: the workspace import menu (`pages/Workspaces.tsx`: Import file, Import folder, Open archive) has no icons; it either gets icons or stays a list Menu.
+**Decided (user, 2026-12-05): TileMenu over Menu for context menus.** Right-click and ⋮ menus become tiles; Menu stays only for lists (see Menu). In the app this replaces `.right-click-menu` (`components/dialogs/RightClickMenu.tsx`) for the menus built in `pages/buildContextMenu.ts` (part, sketch) and `utils/assemblyContextMenu.ts`, where every item already has an icon. The workspace import menu (`pages/Workspaces.tsx`: Import file, Import folder, Open archive) has no icons today; it gets three, drawn in the generator, and becomes a TileMenu too (user, 2026-12-05).
 
 **Layout**
 - A frosted small surface (`radius-menu` 12px, 5px padding) holding a grid of 40px tiles, four per row, 2px apart. Tile corners are `radius-control-sm` (7px), so 7 + 5 = 12 nests exactly.

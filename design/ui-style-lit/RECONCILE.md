@@ -99,6 +99,20 @@ README it concerns; this list is the index.
   status colour; the study's inline action link is gone.
 - 2026-12-05, FeatureRow: rows inset `space-2` left and nothing right (title
   and icons 16px in); the rollback squiggle spans the full panel width.
+- 2026-12-05, Row height: 28px (`h-sm`) rows with 2px between, in the app's
+  tree too (today 42px: 7px padding around 28px buttons). Row buttons shrink
+  to 28px; icons keep their size.
+- 2026-12-05, Type scale: 11px and 10px fold into 12px; one small size for
+  units, captions and timings.
+- 2026-12-05, Icon tint: the app's icons move from `filter: invert()` (seven
+  different values today) to `currentColor`, via inline SVG or
+  `mask-image`, so an icon always has the colour of the text beside it.
+  The drawings stay the generator's.
+- 2026-12-05, Workspace import menu: its three items (folder, zip, file)
+  get icons, drawn in the generator, so it becomes a TileMenu like every
+  other menu.
+- 2026-12-05, Design tool output: `api/`, `manifest.json` and `tokens.json`
+  dropped; `tokens.css` is the one token source.
 - 2026-12-05, Toolbar: the docked band (the study's alternative), as the
   less intrusive change for now; the floating strip stays in the preview,
   marked not chosen. The app bar gains a rename button between the document
@@ -118,19 +132,18 @@ README it concerns; this list is the index.
 
 ## Decisions for the user
 
-1. Row height: the app's 42px rows, or the study's 28px (the action buttons
-   would shrink to fit).
-2. Field and button size: the app's 24px / 12px, or the study's 36px / 14px.
-3. Type scale: keep 11 and 10 for status lines and units, or fold them into 12.
-4. Toolbar: settled, docked band (see Decided).
-5. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and the
-   `#b5a16a` part tint.
-6. Icons: settled for the drawings (see Decided). Still open: whether the
-   app's own icons move from `filter: invert()` tints to `currentColor`
-   (inline SVG or `mask-image`), so they follow the study's "an icon has the
-   colour of the text beside it".
-7. Workspace import menu: give its three items icons so it can be a TileMenu,
-   or keep it a list Menu.
-8. Design tool output: `api/`, `manifest.json` and `tokens.json` are generated
-   by the design tool and have no reader here; drop them, or keep for a round
-   trip back into the tool.
+Settled 2026-12-05 (see Decided): row height, type scale, toolbar, icons
+(drawings and tint), workspace import menu, design tool output.
+
+Deferred (the user needs more info or time):
+
+1. Dialog control size: panels are settled at 28px (`h-sm`). Dialogs: the
+   app's 24px fields at 12px, or the study's 36px fields and 44px footer
+   buttons (`h-md` / `h-lg`) at 14px. The user also finds the study's
+   dialogs a bit big; a middle size is possible.
+2. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and
+   the `#b5a16a` part tint. Touches `partColors.ts` and goes through tone
+   mapping, so the study's sampled colours cannot be taken as they are.
+3. Tree inset: the edit panel's icon and labels start 12px in, the tree's
+   row icons 16px (8px panel padding plus 8px row padding). Align the tree
+   to 12px, or keep it.

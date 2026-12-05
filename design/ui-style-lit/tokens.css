@@ -1,4 +1,6 @@
-/* Oversolved Lit — generated from tokens.json */
+/* Oversolved Lit tokens. Once generated from the design tool's tokens.json;
+   that file and the tool's api/ docs were dropped (user, 2026-12-05), so this
+   file is the one token source and is edited by hand. */
 :root, [data-theme="dark"] {
   --bg: #131313; /* Viewport and app canvas. Everything else floats on it. */
   --chrome: #181818; /* The app bar and anything else that touches the window edge. Square corners, never rounded. */
