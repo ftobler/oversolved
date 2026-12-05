@@ -3,9 +3,11 @@
 // rely on, and the two small Rust tables the drive and the naming code read.
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { applyPortedMutation, reconcile } from '@/session/partMutationBridge'
+import { applyPortedMutation, applyPortedMutationReport, reconcile } from '@/session/partMutationBridge'
+import { getIdSource, setIdScope, setIdSource } from '@/utils/yamlMutations/helpers'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
+import { CONSTRAINTS } from '@/registry/constraintRegistry'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { entityDisplayName } from '@/utils/core/displayNames'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -136,6 +138,15 @@ describe('the Rust tables the TypeScript side reads', () => {
     expect(JSON.parse(engine!.pick_field_names!())).toEqual([...PICK_FIELD_NAMES])
   })
 
+  it('names constraint kinds with the registry labels', () => {
+    // A Rust refusal (freeze_projection) says `projection 2` the way the UI
+    // does; a relabel in the registry must reach the Rust table too.
+    const engine = loadDocWasmNode()?.PartEngine
+    expect(engine?.constraint_kind_words, 'run `just wasm`').toBeDefined()
+    const expected = Object.fromEntries(CONSTRAINTS.map(def => [def.kind, def.label.toLowerCase()]))
+    expect(JSON.parse(engine!.constraint_kind_words!())).toEqual(expected)
+  })
+
   it.each(['line', 'circle', 'arc', 'ellipse', 'spline', 'fit_spline', 'point', 'project'])(
     'names a %s entity in a refusal the way the entity registry does',
     kind => {
@@ -162,4 +173,75 @@ describe('the Rust tables the TypeScript side reads', () => {
       expect(message).toContain(`projects ${expected}`)
     },
   )
+})
+
+describe('ids a Rust reducer mints', () => {
+  // The drive's seeded source and the session's per-apply id scope only hold if
+  // a Rust reducer draws through `randomId`, exactly as the TypeScript applier
+  // did: a journal replay or a chunked drive run must mint the same ids.
+  it('draws from the installed id source and redraws past the id scope', () => {
+    const draws = ['taken', 'fresh', 'unused']
+    const seen: number[] = []
+    const previousSource = getIdSource()
+    setIdSource(bytes => {
+      seen.push(bytes)
+      return draws.shift() ?? 'exhausted'
+    })
+    const previousScope = setIdScope(new Set(['taken']))
+    try {
+      const doc = makeDoc(makeSketch('s1'))
+      const added = applyPortedMutationReport(doc, {
+        type: 'add_entity', featureId: 's1', kind: 'line', params: [0, 0, 2, 0],
+      })
+      expect(added).toBe('fresh')
+      expect(seen).toEqual([12, 12])
+      const sketch = doc.features?.find(feature => feature.id === 's1') as
+        | { entities?: Array<{ id: string }> }
+        | undefined
+      expect(sketch?.entities?.map(entity => entity.id)).toEqual(['fresh'])
+    } finally {
+      setIdScope(previousScope)
+      setIdSource(previousSource)
+    }
+  })
+
+  it('reports null for a refused add and mints nothing', () => {
+    const seen: number[] = []
+    const previousSource = getIdSource()
+    setIdSource(bytes => {
+      seen.push(bytes)
+      return 'never'
+    })
+    try {
+      const doc = makeDoc(makeSketch('s1'))
+      const added = applyPortedMutationReport(doc, {
+        type: 'add_entity', featureId: 's1', kind: 'line', params: [1, 1, 1, 1],
+      })
+      expect(added).toBeNull()
+      expect(seen).toEqual([])
+    } finally {
+      setIdSource(previousSource)
+    }
+  })
+
+  it('rethrows a throw from the id source instead of refusing the change', () => {
+    // An exhausted redraw is an invariant failure (failLoud), and it stayed one
+    // while the applier was TypeScript; the Rust crossing must not fold it
+    // into a MutationRefusal the caller would show as a user message.
+    const previousSource = getIdSource()
+    const boom = new Error('id source exhausted')
+    setIdSource(() => {
+      throw boom
+    })
+    try {
+      const doc = makeDoc(makeSketch('s1'))
+      const before = JSON.stringify(doc)
+      expect(() => applyPortedMutationReport(doc, {
+        type: 'add_entity', featureId: 's1', kind: 'line', params: [0, 0, 2, 0],
+      })).toThrow(boom)
+      expect(JSON.stringify(doc)).toBe(before)
+    } finally {
+      setIdSource(previousSource)
+    }
+  })
 })

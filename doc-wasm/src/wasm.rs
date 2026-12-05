@@ -3,6 +3,19 @@
 
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen]
+extern "C" {
+    /// The host's id source, `{ mint(bytes) => string }`. The part editor binds
+    /// it to `randomId`, so a Rust reducer mints through the same seeded drive
+    /// source and per-apply id scope as the TypeScript appliers did. A plain
+    /// structural method call keeps `js-sys` out of the build.
+    #[wasm_bindgen(typescript_type = "{ mint(bytes: number): string }")]
+    pub type IdMintObject;
+
+    #[wasm_bindgen(method, structural)]
+    fn mint(this: &IdMintObject, bytes: u32) -> String;
+}
+
 /// The live drawing document. Rust owns it; the host only reads snapshots and
 /// sends mutations. Every method delegates to `crate::drawing::DrawingEngine`,
 /// which native tests exercise directly.
@@ -233,14 +246,17 @@ impl PartEngine {
             .map_err(|report| JsValue::from_str(&report))
     }
 
-    /// Apply one typed part mutation and return the changed document text.
+    /// Apply one typed part mutation and return the `{ doc, result }` envelope
+    /// text. `ids.mint(bytes)` is called for every new id a reducer draws.
     #[wasm_bindgen(js_name = apply)]
     pub fn apply(
         doc_json: &str,
         mutation_json: &str,
         context_json: &str,
+        ids: &IdMintObject,
     ) -> Result<String, JsValue> {
-        crate::part::PartEngine::apply(doc_json, mutation_json, context_json)
+        let mut mint = |bytes: usize| ids.mint(bytes as u32);
+        crate::part::PartEngine::apply(doc_json, mutation_json, context_json, &mut mint)
             .map_err(|report| JsValue::from_str(&report))
     }
 
@@ -248,6 +264,13 @@ impl PartEngine {
     #[wasm_bindgen(js_name = mutation_idempotent)]
     pub fn mutation_idempotent(mutation_json: &str) -> String {
         crate::part::PartEngine::mutation_idempotent(mutation_json)
+    }
+
+    /// The constraint kind to display word table refusal texts name rows
+    /// with, as a JSON object; pinned against the TypeScript registry labels.
+    #[wasm_bindgen(js_name = constraint_kind_words)]
+    pub fn constraint_kind_words() -> String {
+        crate::part::PartEngine::constraint_kind_words()
     }
 
     /// The closed pick-field key set, as a JSON array.

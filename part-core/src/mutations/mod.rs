@@ -20,16 +20,57 @@
 pub mod admin;
 pub mod defs;
 pub mod names;
+pub mod sketch;
 pub mod style;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use doc_core::ids::{IdSource, DRIVE_ID_SEED};
 use doc_core::refusal::Refusal;
 
 use crate::kinds::LengthUnit;
 
 pub use admin::PICK_FIELD_NAMES;
+
+/// The constraint kind words refusals name rows with, as `{ kind: word }`.
+/// A vitest pins it to the TypeScript constraint registry's labels.
+pub fn constraint_kind_words_json() -> String {
+    const KINDS: [&str; 22] = [
+        "horizontal",
+        "vertical",
+        "coincident",
+        "concentric",
+        "equal_length",
+        "parallel",
+        "normal",
+        "tangent",
+        "midpoint",
+        "fixed",
+        "group",
+        "colinear",
+        "projection",
+        "length",
+        "radius",
+        "diameter",
+        "point_distance",
+        "point_distance_x",
+        "point_distance_y",
+        "line_distance",
+        "angle",
+        "radius_difference",
+    ];
+    let words: Map<String, Value> = KINDS
+        .iter()
+        .filter_map(|kind| {
+            Some((
+                (*kind).to_string(),
+                Value::from(names::constraint_kind_word(kind)?),
+            ))
+        })
+        .collect();
+    Value::Object(words).to_string()
+}
 
 /// A payload number that may arrive as a JSON null. NaN and Infinity cannot
 /// cross JSON, so `JSON.stringify` turns them into null; the TypeScript applier
@@ -1250,7 +1291,157 @@ pub enum PartMutation {
         field: String,
         value: Lenient,
     },
+    // ─── sketch ───
+    /// Flip the construction flag on whole entities and face-projection wires.
+    ToggleConstruction { targets: Vec<String> },
+    /// Move a dimension label to a stored position.
+    SetConstraintPos {
+        feature_id: String,
+        constraint_id: String,
+        pos: [f64; 2],
+    },
+    /// Flip a signed dimension: sets +1 or -1; any negative value is -1, anything else +1.
+    SetConstraintSign {
+        feature_id: String,
+        constraint_id: String,
+        sign: f64,
+    },
+    /// Set a dimension's value.
+    SetConstraintValue {
+        feature_id: String,
+        constraint_id: String,
+        value: f64,
+    },
+    /// Flip a dimension between a driver and a reference measurement.
+    SetConstraintDriven {
+        feature_id: String,
+        constraint_id: String,
+        driven: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<f64>,
+    },
+    /// Drop one sketch point onto a position.
+    MoveVertex {
+        feature_id: String,
+        entity_id: String,
+        vertex_key: String,
+        to: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solved_geometry: Option<Value>,
+    },
+    /// Translate one whole entity by a delta.
+    MoveEntity {
+        feature_id: String,
+        entity_id: String,
+        delta: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solved_geometry: Option<Value>,
+    },
+    /// Translate a dragged selection in one step.
+    MoveSketchGroup {
+        feature_id: String,
+        members: Vec<sketch::DragMember>,
+        delta: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solved_geometry: Option<Value>,
+    },
+    /// Change a pinned circle's radius from a rim drag.
+    ResizeCircle {
+        feature_id: String,
+        entity_id: String,
+        radius: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solved_geometry: Option<Value>,
+    },
+    // A fit spline's params are its fit points, with optional authored end
+    // tangents the reducer turns into handles.
+    /// Add one sketch entity of a kind with numeric params.
+    AddEntity {
+        feature_id: String,
+        kind: String,
+        params: Vec<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dimensions: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tangents: Option<[Option<[f64; 2]>; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tangent_scale: Option<bool>,
+    },
+    /// Insert one fit point into a fit spline at a positional index.
+    InsertFitPoint {
+        feature_id: String,
+        entity_id: String,
+        index: f64,
+        point: [f64; 2],
+    },
+    // `materialize` carries a deleted face projection's solved member rows,
+    // frozen in place.
+    /// Delete sketch entities, vertices or constraints by `targets` refs (entity:/vertex:/constraint: <sketchId>:...), not featureId + ids.
+    Delete {
+        targets: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        materialize: Option<Vec<sketch::delete::MaterializedMember>>,
+    },
+    // A face source records one live constraint with derived member ids; any
+    // other source adds one held entity. The dispatch resolves a selector
+    // `source` and fills the face's `constraintId` and `members` first.
+    /// Project a part edge, face or another sketch's geometry into a sketch as a live projection constraint.
+    AddProjectedEntity {
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        constraint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        members: Option<std::collections::BTreeMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excluded: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
+    },
+    // A face projection carries its solved member rows in `materialize`.
+    /// Convert a projected entity or projection constraint to ordinary geometry, fixed by default.
+    FreezeProjection {
+        feature_id: String,
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<sketch::freeze::FreezeMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        materialize: Option<Vec<sketch::delete::MaterializedMember>>,
+    },
+    /// Set or remove one end handle of a fit spline.
+    SetFitSplineHandle {
+        feature_id: String,
+        entity_id: String,
+        end: FitSplineEnd,
+        // Required: null is the "remove the handle" spelling, never an absent key.
+        // TypeScript read a missing key as a removal that kept the c1/c2
+        // constraints, dangling; serde refuses that payload instead.
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[cfg_attr(test, schemars(required))]
+        handle: Option<[f64; 2]>,
+    },
 }
+
+/// Which end of a fit spline a handle edit names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FitSplineEnd {
+    Start,
+    End,
+}
+
+/// The id source a minting reducer draws from: `bytes` random bytes as a
+/// base64url id. The browser passes the TypeScript `randomId`, so the seeded
+/// drive source and the session's id scope keep working unchanged; a native
+/// caller passes a `doc_core::ids::IdSource`.
+pub type IdMint<'a> = dyn FnMut(usize) -> String + 'a;
 
 impl PartMutation {
     /// The no-op classification the session guard reads. Exhaustive on purpose:
@@ -1303,6 +1494,10 @@ impl PartMutation {
             | Self::SetSheetEdgeFlangeField { .. }
             | Self::SetSheetView { .. }
             | Self::SetSheetMetalEndField { .. }
+            | Self::SetConstraintPos { .. }
+            | Self::SetConstraintSign { .. }
+            | Self::SetConstraintValue { .. }
+            | Self::SetConstraintDriven { .. }
             | Self::RemoveExtrudeProfile { .. }
             | Self::RemoveRevolveProfile { .. }
             | Self::RemoveSweepProfile { .. }
@@ -1366,7 +1561,20 @@ impl PartMutation {
             | Self::AddSheetMetalStart { .. }
             | Self::AddSheetMetalEnd { .. }
             | Self::AddVariable { .. }
-            | Self::AddHelix { .. } => false,
+            | Self::AddHelix { .. }
+            | Self::ToggleConstruction { .. }
+            | Self::MoveVertex { .. }
+            | Self::MoveEntity { .. }
+            | Self::MoveSketchGroup { .. }
+            | Self::ResizeCircle { .. }
+            | Self::AddEntity { .. }
+            | Self::InsertFitPoint { .. }
+            | Self::Delete { .. }
+            | Self::AddProjectedEntity { .. }
+            // Freezing removes a projection and appends a fixed row (or the
+            // materialized member rows): a repeat is a change or a refusal.
+            | Self::FreezeProjection { .. } => false,
+            Self::SetFitSplineHandle { .. } => true,
         }
     }
 
@@ -1379,9 +1587,93 @@ impl PartMutation {
         }
     }
 
-    /// Apply the change to the document. A refusal leaves `doc` untouched,
-    /// because the caller hands the reducer a clone it discards on error.
+    /// Apply the change to the document with a seeded id source, for native
+    /// callers that do not share the browser's minted-id sequence.
     pub fn apply(&self, doc: &mut Value, ctx: &PartContext) -> Result<(), Refusal> {
+        let mut source = IdSource::new(DRIVE_ID_SEED);
+        self.apply_with_ids(doc, ctx, &mut |bytes| source.mint(bytes))
+            .map(|_| ())
+    }
+
+    /// Apply the change, drawing every new id from `mint`. The answer is the
+    /// reducer's report for the host: the minted entity id of an add, or null
+    /// when the reducer has nothing to report. A refusal leaves `doc`
+    /// untouched, because the caller hands the reducer a clone it discards on
+    /// error.
+    pub fn apply_with_ids(
+        &self,
+        doc: &mut Value,
+        ctx: &PartContext,
+        mint: &mut IdMint,
+    ) -> Result<Value, Refusal> {
+        match self {
+            Self::AddEntity {
+                feature_id,
+                kind,
+                params,
+                entity_id,
+                dimensions: _,
+                tangents,
+                tangent_scale,
+            } => {
+                let added = if kind == "fit_spline" {
+                    sketch::fit_spline::add_fit_spline(
+                        doc,
+                        feature_id,
+                        params,
+                        entity_id.as_deref(),
+                        *tangents,
+                        *tangent_scale,
+                        mint,
+                    )
+                } else {
+                    sketch::add_entity(doc, feature_id, kind, params, entity_id.as_deref(), mint)
+                };
+                Ok(added.map_or(Value::Null, Value::from))
+            }
+            Self::FreezeProjection {
+                feature_id,
+                target,
+                mode,
+                materialize,
+            } => sketch::freeze::freeze_projection(
+                doc,
+                feature_id,
+                target,
+                mode.unwrap_or_default(),
+                materialize.as_deref(),
+                mint,
+            )
+            .map(|()| Value::Null),
+            Self::AddProjectedEntity {
+                feature_id,
+                kind,
+                source,
+                entity_id,
+                constraint_id,
+                members,
+                excluded,
+                construction,
+            } => Ok(sketch::projection::add_projected_entity(
+                doc,
+                feature_id,
+                kind.as_deref().unwrap_or_default(),
+                source,
+                &sketch::projection::ProjectionAdd {
+                    entity_id: entity_id.as_deref(),
+                    constraint_id: constraint_id.as_deref(),
+                    members: members.as_ref(),
+                    excluded: excluded.as_deref(),
+                    construction: *construction,
+                },
+                mint,
+            )),
+            _ => self.apply_plain(doc, ctx).map(|()| Value::Null),
+        }
+    }
+
+    /// The reducers that mint nothing and report nothing.
+    fn apply_plain(&self, doc: &mut Value, ctx: &PartContext) -> Result<(), Refusal> {
         match self {
             Self::RenamePart { body_id, name } => {
                 style::rename_part(doc, body_id, name);
@@ -1506,6 +1798,129 @@ impl PartMutation {
                 admin::set_length_unit(doc, *unit);
                 Ok(())
             }
+            Self::ToggleConstruction { targets } => {
+                sketch::toggle_construction(doc, targets);
+                Ok(())
+            }
+            Self::SetConstraintPos {
+                feature_id,
+                constraint_id,
+                pos,
+            } => {
+                sketch::set_constraint_pos(doc, feature_id, constraint_id, *pos);
+                Ok(())
+            }
+            Self::SetConstraintSign {
+                feature_id,
+                constraint_id,
+                sign,
+            } => {
+                sketch::set_constraint_sign(doc, feature_id, constraint_id, *sign);
+                Ok(())
+            }
+            Self::SetConstraintValue {
+                feature_id,
+                constraint_id,
+                value,
+            } => sketch::set_constraint_value(doc, feature_id, constraint_id, *value),
+            Self::SetConstraintDriven {
+                feature_id,
+                constraint_id,
+                driven,
+                value,
+            } => sketch::set_constraint_driven(doc, feature_id, constraint_id, *driven, *value),
+            Self::MoveVertex {
+                feature_id,
+                entity_id,
+                vertex_key,
+                to,
+                solved_geometry,
+            } => {
+                sketch::move_vertex(
+                    doc,
+                    feature_id,
+                    entity_id,
+                    vertex_key,
+                    *to,
+                    solved_geometry.as_ref().and_then(Value::as_object),
+                );
+                Ok(())
+            }
+            Self::MoveEntity {
+                feature_id,
+                entity_id,
+                delta,
+                solved_geometry,
+            } => {
+                sketch::move_entity(
+                    doc,
+                    feature_id,
+                    entity_id,
+                    *delta,
+                    solved_geometry.as_ref().and_then(Value::as_object),
+                );
+                Ok(())
+            }
+            Self::MoveSketchGroup {
+                feature_id,
+                members,
+                delta,
+                solved_geometry,
+            } => sketch::move_sketch_group(
+                doc,
+                feature_id,
+                members,
+                *delta,
+                solved_geometry.as_ref().and_then(Value::as_object),
+            ),
+            Self::ResizeCircle {
+                feature_id,
+                entity_id,
+                radius,
+                solved_geometry,
+            } => {
+                sketch::resize_circle(
+                    doc,
+                    feature_id,
+                    entity_id,
+                    *radius,
+                    solved_geometry.as_ref().and_then(Value::as_object),
+                );
+                Ok(())
+            }
+            Self::InsertFitPoint {
+                feature_id,
+                entity_id,
+                index,
+                point,
+            } => {
+                sketch::fit_spline::insert_fit_point(doc, feature_id, entity_id, *index, *point);
+                Ok(())
+            }
+            Self::SetFitSplineHandle {
+                feature_id,
+                entity_id,
+                end,
+                handle,
+            } => {
+                let end = match end {
+                    FitSplineEnd::Start => "start",
+                    FitSplineEnd::End => "end",
+                };
+                sketch::fit_spline::set_fit_spline_handle(doc, feature_id, entity_id, end, *handle);
+                Ok(())
+            }
+            Self::Delete {
+                targets,
+                materialize,
+            } => {
+                sketch::delete::delete(doc, targets, materialize.as_deref());
+                Ok(())
+            }
+            // Minting reducers are answered by `apply_with_ids` before this.
+            Self::AddEntity { .. }
+            | Self::FreezeProjection { .. }
+            | Self::AddProjectedEntity { .. } => Ok(()),
             // Every remaining variant is a feature definition; `idempotent()`
             // above is the exhaustive list.
             _ => defs::apply(doc, &self.payload()),
@@ -1526,6 +1941,35 @@ pub fn apply_json(
     mutation_json: &str,
     context_json: &str,
 ) -> Result<String, String> {
+    let mut source = IdSource::new(DRIVE_ID_SEED);
+    let (doc, _) = apply_json_with_ids(doc_json, mutation_json, context_json, &mut |bytes| {
+        source.mint(bytes)
+    })?;
+    serde_json::to_string(&doc)
+        .map_err(|error| format!("the part document cannot be serialised: {error}"))
+}
+
+/// Apply one mutation to a document text with the caller's id source and
+/// write the host envelope `{ doc, result }`: the changed document and the
+/// reducer's report (null when it has none). A refused step is the
+/// `{ok:false, code, message}` error text, as for `apply_json`.
+pub fn apply_envelope_json(
+    doc_json: &str,
+    mutation_json: &str,
+    context_json: &str,
+    mint: &mut IdMint,
+) -> Result<String, String> {
+    let (doc, result) = apply_json_with_ids(doc_json, mutation_json, context_json, mint)?;
+    serde_json::to_string(&json!({ "doc": doc, "result": result }))
+        .map_err(|error| format!("the part document cannot be serialised: {error}"))
+}
+
+fn apply_json_with_ids(
+    doc_json: &str,
+    mutation_json: &str,
+    context_json: &str,
+    mint: &mut IdMint,
+) -> Result<(Value, Value), String> {
     let mut doc: Value = serde_json::from_str(doc_json)
         .map_err(|error| format!("the part document cannot be read: {error}"))?;
     if !doc.is_object() {
@@ -1538,16 +1982,17 @@ pub fn apply_json(
         serde_json::from_str(context_json)
             .map_err(|error| format!("the part context cannot be read: {error}"))?
     };
-    mutation.apply(&mut doc, &context).map_err(|refusal| {
-        json!({
-            "ok": false,
-            "code": refusal.code.as_str(),
-            "message": refusal.message,
-        })
-        .to_string()
-    })?;
-    serde_json::to_string(&doc)
-        .map_err(|error| format!("the part document cannot be serialised: {error}"))
+    let result = mutation
+        .apply_with_ids(&mut doc, &context, mint)
+        .map_err(|refusal| {
+            json!({
+                "ok": false,
+                "code": refusal.code.as_str(),
+                "message": refusal.message,
+            })
+            .to_string()
+        })?;
+    Ok((doc, result))
 }
 
 /// The default plane a fresh construction plane carries.

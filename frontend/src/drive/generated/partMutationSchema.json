@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "DragMember": {
+      "additionalProperties": false,
+      "description": "One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)\nor a single point of it.",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entityId",
+        "vertexKey"
+      ],
+      "type": "object"
+    },
+    "FitSplineEnd": {
+      "description": "Which end of a fit spline a handle edit names.",
+      "enum": [
+        "start",
+        "end"
+      ],
+      "type": "string"
+    },
+    "FreezeMode": {
+      "description": "Whether a freeze pins what it froze (`fixed`, the default) or leaves it free.",
+      "enum": [
+        "fixed",
+        "free"
+      ],
+      "type": "string"
+    },
     "Given": {},
     "LengthUnit": {
       "description": "The unit a part document's numbers are written in.",
@@ -10,6 +43,29 @@
       "type": "string"
     },
     "Lenient": {},
+    "MaterializedMember": {
+      "description": "One solved face-projection member written back as an ordinary row.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "params"
+      ],
+      "type": "object"
+    },
     "NullableNumber": {
       "type": "number"
     }
@@ -3141,6 +3197,494 @@
         "featureId",
         "field",
         "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Flip the construction flag on whole entities and face-projection wires.",
+      "properties": {
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "toggle_construction",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "targets"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Move a dimension label to a stored position.",
+      "properties": {
+        "constraintId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "pos": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "set_constraint_pos",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "constraintId",
+        "pos"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Flip a signed dimension: sets +1 or -1; any negative value is -1, anything else +1.",
+      "properties": {
+        "constraintId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "sign": {
+          "type": "number"
+        },
+        "type": {
+          "const": "set_constraint_sign",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "constraintId",
+        "sign"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set a dimension's value.",
+      "properties": {
+        "constraintId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_constraint_value",
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "constraintId",
+        "value"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Flip a dimension between a driver and a reference measurement.",
+      "properties": {
+        "constraintId": {
+          "type": "string"
+        },
+        "driven": {
+          "type": "boolean"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "set_constraint_driven",
+          "type": "string"
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "constraintId",
+        "driven"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Drop one sketch point onto a position.",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "solvedGeometry": true,
+        "to": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "move_vertex",
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "vertexKey",
+        "to"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Translate one whole entity by a delta.",
+      "properties": {
+        "delta": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "solvedGeometry": true,
+        "type": {
+          "const": "move_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "delta"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Translate a dragged selection in one step.",
+      "properties": {
+        "delta": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/DragMember"
+          },
+          "type": "array"
+        },
+        "solvedGeometry": true,
+        "type": {
+          "const": "move_sketch_group",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "members",
+        "delta"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Change a pinned circle's radius from a rim drag.",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "radius": {
+          "type": "number"
+        },
+        "solvedGeometry": true,
+        "type": {
+          "const": "resize_circle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "radius"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add one sketch entity of a kind with numeric params.",
+      "properties": {
+        "dimensions": {
+          "type": "boolean"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "tangentScale": {
+          "type": "boolean"
+        },
+        "tangents": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "add_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "kind",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Insert one fit point into a fit spline at a positional index.",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "index": {
+          "type": "number"
+        },
+        "point": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "insert_fit_point",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "index",
+        "point"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Delete sketch entities, vertices or constraints by `targets` refs (entity:/vertex:/constraint: <sketchId>:...), not featureId + ids.",
+      "properties": {
+        "materialize": {
+          "items": {
+            "$ref": "#/$defs/MaterializedMember"
+          },
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "delete",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "targets"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Project a part edge, face or another sketch's geometry into a sketch as a live projection constraint.",
+      "properties": {
+        "constraintId": {
+          "type": "string"
+        },
+        "construction": {
+          "type": "boolean"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "excluded": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "members": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "source": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_projected_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "source"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Convert a projected entity or projection constraint to ordinary geometry, fixed by default.",
+      "properties": {
+        "featureId": {
+          "type": "string"
+        },
+        "materialize": {
+          "items": {
+            "$ref": "#/$defs/MaterializedMember"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/FreezeMode"
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "const": "freeze_projection",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "target"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Set or remove one end handle of a fit spline.",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/FitSplineEnd"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "handle": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "set_fit_spline_handle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "end",
+        "handle"
       ],
       "type": "object"
     }
