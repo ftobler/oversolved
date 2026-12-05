@@ -96,10 +96,17 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
    every row icon start 16px in. */
 .os-tree-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-1) 0 var(--space-1) var(--space-2); }
 .os-tree-head .os-cap { margin-left: auto; margin-right: var(--space-1); }
+/* A head button (rebuild) overhangs the 16px text line instead of setting the
+   head's height, so a head with a button sits as tight as one without (user,
+   2026-12-05: "Features" stood further off its first row than "Presence"). */
+.os-tree-head .os-icon-btn { margin-block: calc((16px - var(--h-sm)) / 2); }
 .os-row { height: var(--h-sm); border-radius: var(--radius-control-sm); display: flex; align-items: center; gap: var(--space-3); padding: 0 0 0 var(--space-2); color: var(--text-2); cursor: default; margin-bottom: 2px; }
 .os-row:hover, .os-row.is-hover { background: var(--raised); color: var(--text); }
 .os-row .os-row-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .os-row .os-row-actions { display: flex; align-items: center; gap: 2px; }
+/* A row's buttons hover with a lighten over whatever the row is filled with;
+   the raised grey would vanish on a hovered row and patch a blue or pink one. */
+.os-row .os-row-actions .os-icon-btn:not(.os-icon-btn--commit):not(.os-icon-btn--discard):is(:hover, .is-hover) { background: var(--hover-tint); color: var(--text); }
 .os-row[aria-selected="true"] { background: var(--select-bg); color: var(--text); }
 .os-row.is-related { background: var(--related-bg); color: var(--related-text); }
 .os-row.is-editing { background: var(--mutation-bg); color: var(--mutation-text); }
@@ -200,8 +207,18 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 .os-vp { background: var(--bg); border-radius: var(--radius-block); }
 
 /* ---------- additions: suppressed, disabled menu items, ghost danger, selection, slider, swatch ---------- */
-.os-row.is-suppressed .os-row-label { text-decoration: line-through; }
-.os-row.is-suppressed .os-row-label, .os-row.is-suppressed .os-ic > .ti, .os-row.is-suppressed .os-row-actions { opacity: .4; }
+/* One strike through icon and label together, not the label's text decoration
+   (user, 2026-12-05). It runs from the row's padding to the actions: their two
+   h-sm buttons (unsuppress, more), the 2px between them and the space-3 gap,
+   so the live buttons stay clear of it. */
+.os-row.is-suppressed { position: relative; }
+.os-row.is-suppressed::after { content: ""; position: absolute; top: 50%; left: var(--space-2); right: calc(2 * var(--h-sm) + 2px + var(--space-3)); height: 1.5px; margin-top: -0.75px; background: currentColor; opacity: .4; pointer-events: none; }
+/* A suppressed row fades its icon and label but not its actions: edit and eye
+   do nothing on a feature the solve skips, so the row offers unsuppress and
+   the more menu instead, both live. No health badge either, for the same
+   reason (user, 2026-12-05). */
+.os-row.is-suppressed .os-row-label, .os-row.is-suppressed .os-ic > .ti { opacity: .4; }
+.os-row.is-suppressed .os-badge { display: none; }
 .os-menu-item.is-disabled, .os-menu-item.is-disabled .ti { color: var(--text-disabled); }
 .os-menu-item.is-disabled:hover { background: transparent; }
 .os-btn--ghost-danger { color: var(--error-text); }

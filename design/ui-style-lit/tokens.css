@@ -5,6 +5,7 @@
   --surface: #202020; /* Opaque surface: dialogs (they sit on the scrim, so frosting adds nothing) and the reference value the frosted surface is built from. Changed: panels were #171717 and needed a border to separate from the viewport. */
   --surface-frost: rgba(32,32,32,0.85); /* Frosted glass for every surface floating over the viewport: Features/Parts panels, edit panel, tool strip, menus, popovers, status messages. Always with backdrop-filter blur(frost-blur). Changed: the current panels are about 45% opaque, which drops primary text to 2.3:1 over a white or light part. At 85% text stays 8.2:1 and text-2 4.9:1 even over flat white; text-3 falls to 3:1 there, so on frosted surfaces it is only for non-essential text (units, timings). */
   --raised: #2b2b2b; /* Hover fill on rows and ghost buttons; blocks inside a surface (cards, thumbnails, choice cards). */
+  --hover-tint: rgba(255,255,255,0.08); /* Hover on a button sitting on a row: a lighten that reads on every row fill (hover, selected, related, editing). */
   --control: #363636; /* Secondary button fill. Text on it: text (9.7:1). */
   --control-top: #494949; /* Top stop of the lit finish: selected segment, switch thumb, slider thumb, lit secondary. About 2% lighter than the middle, felt rather than seen. */
   --control-bottom: #3f3f3f; /* Bottom stop of the lit finish. text on it: 8.7:1. */
