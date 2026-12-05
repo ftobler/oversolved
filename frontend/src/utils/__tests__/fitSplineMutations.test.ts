@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { applyAddEntity, applyDeleteElements, applyMoveEntity, applyMoveVertex } from '@/utils/yamlMutations/sketch'
 import { applyInsertFitPoint, applySetFitSplineHandle } from '@/utils/yamlMutations/fitSpline'
-import type { PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
+import type { PartConstraint, PartDoc, Point, SketchFeature } from '@/types/cad'
+import { handlesFromTangents } from '@/utils/geometry/fitSpline'
+import { round } from '@/utils/yamlMutations/helpers'
 
 function sketchDoc(entities: SketchFeature['entities'], initial: Record<string, number[]>, constraints: PartConstraint[] = []): PartDoc {
   return makeDoc(makeSketch('sk1', { entities, initial, constraints }))
@@ -58,7 +60,33 @@ describe('add_entity fit_spline', () => {
     applyAddEntity(doc, 'sk1', 'fit_spline', [0, 0, 0, 0], 'sp2')
     expect(feature(doc).entities).toEqual([])
   })
+
+  // The Rust reducer carries its own port of the D2 + ScaleTangents math; the
+  // TypeScript one stays for the UI's handle preview. Both must store the same
+  // handles, including the two-end form whose end tangent is evaluated against
+  // the FIRST Lagrange window (off its nodes) and a one-sided tangent.
+  it.each([
+    { params: FIVE, tangents: [[1, 1], [1, -1]] as Tangents, scale: true },
+    { params: FIVE, tangents: [[0, 3], null] as Tangents, scale: true },
+    { params: FIVE, tangents: [null, [2, 0.5]] as Tangents, scale: false },
+    { params: [0, 0, 1, 3, 4, 3.5], tangents: [[-1, 2], [0.25, -4]] as Tangents, scale: true },
+    { params: [0, 0, 2, 0], tangents: [[0, 1], [-1, 1]] as Tangents, scale: true },
+  ])('stores the handles the TypeScript math gives ($params.length params, scale $scale)', ({ params, tangents, scale }) => {
+    const doc = sketchDoc([], {})
+    applyAddEntity(doc, 'sk1', 'fit_spline', params, 'sp', { tangents, tangentScale: scale })
+    const points: Point[] = []
+    for (let i = 0; i < params.length; i += 2) points.push([params[i], params[i + 1]])
+    const { handleStart, handleEnd } = handlesFromTangents(points, tangents, scale)
+    const expected = [
+      ...params,
+      ...(handleStart ?? []),
+      ...(handleEnd ?? []),
+    ].map(round)
+    expect(feature(doc).initial!.sp).toEqual(expected)
+  })
 })
+
+type Tangents = [Point | null, Point | null]
 
 describe('positional fit-point edits renumber refs', () => {
   it('insert shifts the ref at the insertion index and leaves the new point unconstrained', () => {

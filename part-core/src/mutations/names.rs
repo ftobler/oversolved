@@ -54,6 +54,55 @@ pub(crate) fn entity_display_name(sketch: &Value, eid: &str) -> Option<String> {
     Some(format!("{word} {ordinal}"))
 }
 
+/// The lower-cased registry label of a constraint kind
+/// (`registry/constraintRegistry.ts`). A vitest pins this table to the
+/// registry, so a relabel there fails until it is mirrored here.
+pub(crate) fn constraint_kind_word(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "horizontal" => "horizontal",
+        "vertical" => "vertical",
+        "coincident" => "coincident",
+        "concentric" => "concentric",
+        "equal_length" => "equal",
+        "parallel" => "parallel",
+        "normal" => "normal",
+        "tangent" => "tangent",
+        "midpoint" => "midpoint",
+        "fixed" => "fixed",
+        "group" => "group",
+        "colinear" => "colinear",
+        "projection" => "projection",
+        "length" => "length",
+        "radius" => "radius",
+        "diameter" => "diameter",
+        "point_distance" => "point distance",
+        "point_distance_x" => "horizontal point distance",
+        "point_distance_y" => "vertical point distance",
+        "line_distance" => "line distance",
+        "angle" => "angle",
+        "radius_difference" => "radius difference",
+        _ => return None,
+    })
+}
+
+/// One constraint's name: its kind word and 1-based ordinal among the sketch's
+/// constraints of that kind (`constraintDisplayName`).
+pub(crate) fn constraint_display_name(sketch: &Value, cid: &str) -> Option<String> {
+    let constraints = sketch.get("constraints").and_then(Value::as_array);
+    let constraints = constraints.map(Vec::as_slice).unwrap_or(&[]);
+    let at = constraints
+        .iter()
+        .position(|row| row.get("id").and_then(Value::as_str) == Some(cid))?;
+    let kind = constraints[at].get("kind").and_then(Value::as_str)?;
+    let word = constraint_kind_word(kind)?;
+    let ordinal = constraints
+        .iter()
+        .take(at + 1)
+        .filter(|row| row.get("kind").and_then(Value::as_str) == Some(kind))
+        .count();
+    Some(format!("{word} {ordinal}"))
+}
+
 /// Normalise a label or kind spelling for the default-label comparison.
 fn normalise_kind_text(text: &str) -> String {
     text.trim()

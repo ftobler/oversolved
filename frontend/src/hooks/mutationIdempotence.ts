@@ -37,20 +37,12 @@ import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES, portedMutationIdempoten
 // inferred type, so each entry keeps its `true`/`false` literal and the
 // assertion has something real to read.
 export const IDEMPOTENT_MUTATION = {
-  // Labels and display flags: the doc may already carry the new value.
-  // Positional fit-point edits are never a repeat of the same state.
-  insert_fit_point: false,
-  set_fit_spline_handle: true,
   // A DXF import refuses a file it cannot read without touching the sketch, so
   // the dispatch can leave the doc byte-identical. A successful import appends
   // entities to one sketch, which the whole-feature slice already covers.
   import_dxf: true,
 
   // Constraint writes: the value, the drag position or the sign may be identical.
-  set_constraint_value: true,
-  set_constraint_pos: true,
-  set_constraint_sign: true,
-  set_constraint_driven: true,
 
   // The rollback bar dragged to the position the doc already parks, or to the end
   // when the key is absent.
@@ -65,14 +57,8 @@ export const IDEMPOTENT_MUTATION = {
 
   // Sketch authoring: every one appends or moves content, so it is a real edit by
   // construction and the compare is pure waste on the hot drag path.
-  move_vertex: false,
   move_vertex_with_constraint: false,
-  move_entity: false,
-  move_sketch_group: false,
-  resize_circle: false,
-  add_entity: false,
   add_entity_with_constraint: false,
-  add_projected_entity: false,
   add_rect: false,
   add_center_rect: false,
   add_ngon: false,
@@ -111,12 +97,6 @@ export const IDEMPOTENT_MUTATION = {
   // entity), but handleMutation catches a whole-doc-identical dispatch of either
   // before it pushes, so neither is left as a dead-entry gap.
   add_constraint: false,
-  toggle_construction: false,
-  delete: false,
-  // Freezing removes a projection and appends a fixed row (or materialized
-  // member rows), so a repeat is a real change or a refusal, never a no-op a
-  // slice could prove.
-  freeze_projection: false,
 
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.

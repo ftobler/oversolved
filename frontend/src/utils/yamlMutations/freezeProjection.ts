@@ -18,9 +18,9 @@ import type {
   ProjectionMemberReportData,
   SketchFeature,
 } from '@/types/cad'
-import { findSketchFeature, MutationRefusal, uniqueConstraintId } from './helpers'
+import { MutationRefusal } from './helpers'
 import { constraintDisplayName, entityDisplayName, featureDisplayName } from '@/utils/core/displayNames'
-import { applyDeleteElements } from './sketch'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 import {
   freezeRowsForDelete,
   isProjectionPosition,
@@ -33,20 +33,6 @@ export type FreezeProjectionMode = 'fixed' | 'free'
  *  `$` emitter, so the drive checks and the applier spell the target once. */
 export function projectionTargetRef(entityId: string): string {
   return `$${entityId}`
-}
-
-/** The `fixed` rows a frozen entity needs. The whole-entity target is the one
- *  non-redundant spelling the solver reads for every kind, so `kind` is carried
- *  only to keep the caller's entity shape; it does not change the set. */
-export function fixedConstraintsFor(
-  entity: { id: string; kind: string },
-  existing: readonly PartConstraint[] = [],
-): PartConstraint[] {
-  return [{
-    id: uniqueConstraintId([...existing], 'fixed'),
-    kind: 'fixed',
-    target: projectionTargetRef(entity.id),
-  }]
 }
 
 /** A face projection is the target with no `target` ref; its members are the
@@ -121,41 +107,12 @@ function projectionPositionProblem(
   return null
 }
 
-/** The member rows a face freeze may write: only ids the constraint still owns
- *  and that are not excluded, the same filter the delete path applies. */
-function faceFreezeRows(
-  constraint: PartConstraint,
-  materialize: readonly ProjectionMemberEntityData[] | undefined,
-): ProjectionMemberEntityData[] {
-  if (materialize === undefined || materialize.length === 0) return []
-  const members = constraint.members ?? {}
-  const live = new Set(Object.values(members))
-  const excluded = new Set(constraint.excluded ?? [])
-  const tokenById = new Map(Object.entries(members).map(([token, id]) => [id, token]))
-  const rows: ProjectionMemberEntityData[] = []
-  for (const row of materialize) {
-    if (!live.has(row.id)) continue
-    const token = tokenById.get(row.id)
-    if (token !== undefined && excluded.has(token)) continue
-    if (!rows.some(candidate => candidate.id === row.id)) rows.push(row)
-  }
-  return rows
-}
-
-function pushFixed(feature: SketchFeature, entityId: string): void {
-  if (!feature.constraints) feature.constraints = []
-  const kind = (feature.entities ?? []).find(entity => entity.id === entityId)?.kind ?? ''
-  for (const row of fixedConstraintsFor({ id: entityId, kind }, feature.constraints)) {
-    feature.constraints.push(row)
-  }
-}
-
 /**
- * Apply one `freeze_projection`. A face projection reuses the delete path with
- * its recorded member rows, exactly as a materialize delete does, then pins each
- * written row; a single-entity projection removes the constraint and pins the
- * held entity. Every refusal throws before any row is written, so a rejected
- * step leaves the document byte-identical.
+ * Apply one `freeze_projection` through the Rust reducer
+ * (`part-core/src/mutations/sketch/freeze.rs`). A face projection reuses the
+ * delete path with its recorded member rows, then pins each written row; a
+ * single-entity projection removes the constraint and pins the held entity.
+ * Every refusal is raised before any row is written.
  */
 export function applyFreezeProjection(
   doc: PartDoc,
@@ -164,40 +121,10 @@ export function applyFreezeProjection(
   mode: FreezeProjectionMode = 'fixed',
   materialize?: readonly ProjectionMemberEntityData[],
 ): void {
-  const feature = findSketchFeature(doc, featureId)
-  // A stale feature id is a no-op, the same contract every sketch applier keeps.
-  if (feature === undefined) return
-  const features = doc.features ?? []
-  const resolved = resolveProjectionTarget(feature, target, features)
-  const constraint = resolved.constraint
-
-  if (isFaceProjection(constraint)) {
-    const rows = faceFreezeRows(constraint, materialize)
-    if (rows.length === 0) {
-      throw new MutationRefusal(
-        `freeze_projection: ${constraintDisplayName(feature, constraint.id) ?? 'the projection'} in `
-        + `${featureDisplayName(feature, features)} has no solved member rows to freeze; `
-        + 'rebuild the source, or delete the projection',
-      )
-    }
-    // The delete path writes the rows under their derived ids and removes the
-    // constraint, so constraints already attached to a member keep working.
-    applyDeleteElements(doc, [`constraint:${featureId}:${constraint.id}`], rows)
-    if (mode === 'fixed') {
-      const next = findSketchFeature(doc, featureId)
-      if (next !== undefined) for (const row of rows) pushFixed(next, row.id)
-    }
-    return
-  }
-
-  const problem = projectionPositionProblem(feature, constraint, features)
-  if (problem !== null) throw new MutationRefusal(`freeze_projection: ${problem}`)
-  const entityId = resolved.entityId ?? heldEntityId(constraint)
-  applyDeleteElements(doc, [`constraint:${featureId}:${constraint.id}`])
-  if (mode === 'fixed' && entityId !== null) {
-    const next = findSketchFeature(doc, featureId)
-    if (next !== undefined) pushFixed(next, entityId)
-  }
+  applyPortedMutation(doc, {
+    type: 'freeze_projection', featureId, target, mode,
+    ...(materialize !== undefined ? { materialize: materialize.map(row => ({ ...row, params: [...row.params] })) } : {}),
+  })
 }
 
 /** The sketch selection ids that name a projection: a projected entity, a face

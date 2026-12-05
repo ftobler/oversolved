@@ -141,15 +141,18 @@ impl PartEngine {
         })
     }
 
-    /// Apply one typed mutation and return the changed document text. A refused
-    /// step is the `{ok:false, code, message}` envelope the host turns back into
-    /// a `MutationRefusal`; a malformed document or payload is an error.
+    /// Apply one typed mutation and return the `{ doc, result }` envelope: the
+    /// changed document and the reducer's report. Every new id is drawn from
+    /// `mint`, which the browser binds to its own `randomId`. A refused step is
+    /// the `{ok:false, code, message}` error the host turns back into a
+    /// `MutationRefusal`; a malformed document or payload is an error.
     pub fn apply(
         doc_json: &str,
         mutation_json: &str,
         context_json: &str,
+        mint: &mut part_core::mutations::IdMint,
     ) -> Result<String, String> {
-        part_core::mutations::apply_json(doc_json, mutation_json, context_json)
+        part_core::mutations::apply_envelope_json(doc_json, mutation_json, context_json, mint)
     }
 
     /// The Rust `idempotent()` answer for one mutation, used by the TypeScript
@@ -166,6 +169,12 @@ impl PartEngine {
             }
             Err(_) => "unported".to_string(),
         }
+    }
+
+    /// The constraint kind words refusals name rows with, as a JSON object.
+    /// A test pins them to the TypeScript constraint registry.
+    pub fn constraint_kind_words() -> String {
+        part_core::mutations::constraint_kind_words_json()
     }
 
     /// The closed pick-field key set, as a JSON array. The drive's value rule
@@ -206,6 +215,61 @@ pub fn assembly_authored_hash(json: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Apply with a mint that must never be called, and return the document
+    /// half of the envelope.
+    fn apply_doc(doc: &str, mutation: &str) -> Result<Value, String> {
+        let text = PartEngine::apply(doc, mutation, "{}", &mut |_| {
+            panic!("a reducer that mints nothing drew an id")
+        })?;
+        let envelope: Value = serde_json::from_str(&text).expect("valid JSON");
+        Ok(envelope["doc"].clone())
+    }
+
+    #[test]
+    fn a_minting_reducer_draws_from_the_host_mint_and_reports_the_id() {
+        // The browser binds the mint to `randomId`; the drive's seeded source and
+        // the session's id scope only hold if every draw goes through it. The
+        // first draw collides with an existing entity and must be redrawn.
+        let mut draws = vec!["second".to_string(), "taken".to_string()];
+        let mut seen = Vec::new();
+        let text = PartEngine::apply(
+            r#"{"version":10,"kind":"part","features":[{"id":"s1","kind":"sketch","entities":[{"id":"taken","kind":"point"}],"initial":{"taken":[0,0]}}]}"#,
+            r#"{"type":"add_entity","featureId":"s1","kind":"line","params":[0,0,1.23456789,0]}"#,
+            "{}",
+            &mut |bytes| {
+                seen.push(bytes);
+                draws.pop().expect("only two draws")
+            },
+        )
+        .expect("the add applies");
+        let envelope: Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(seen, vec![12, 12]);
+        assert_eq!(envelope["result"], json!("second"));
+        let sketch = &envelope["doc"]["features"][0];
+        assert_eq!(
+            sketch["entities"][1],
+            json!({ "id": "second", "kind": "line" })
+        );
+        assert_eq!(
+            sketch["initial"]["second"],
+            json!([0.0, 0.0, 1.234568, 0.0])
+        );
+    }
+
+    #[test]
+    fn a_reducer_without_a_report_answers_null() {
+        let text = PartEngine::apply(
+            r#"{"version":10,"kind":"part","features":[]}"#,
+            r#"{"type":"set_length_unit","unit":"inch"}"#,
+            "{}",
+            &mut |_| panic!("no draw"),
+        )
+        .expect("applies");
+        let envelope: Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(envelope["result"], Value::Null);
+        assert_eq!(envelope["doc"]["length_unit"], json!("inch"));
+    }
 
     #[test]
     fn opens_a_current_part_and_reports_its_hash() {
@@ -282,37 +346,31 @@ mod tests {
         // A public `PartEngine.apply` call reaches the reducer with whatever
         // document the host holds; a string where the map expects a record must
         // not trap the wasm instance.
-        let applied = PartEngine::apply(
+        let value = apply_doc(
             r#"{"version":10,"kind":"part","features":[],"part_style":"oops"}"#,
             r##"{"type":"set_part_color","bodyId":"body_1","color":"#112233"}"##,
-            "{}",
         )
         .expect("the malformed container is replaced");
-        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
         assert_eq!(value["part_style"]["body_1"]["color"], json!("#112233"));
     }
 
     #[test]
     fn a_malformed_part_style_entry_is_replaced_not_panicked() {
-        let applied = PartEngine::apply(
+        let value = apply_doc(
             r#"{"version":10,"kind":"part","features":[],"part_style":{"body_1":"oops"}}"#,
             r#"{"type":"set_part_transparency","bodyId":"body_1","transparency":0.5}"#,
-            "{}",
         )
         .expect("the malformed entry is replaced");
-        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
         assert_eq!(value["part_style"]["body_1"]["transparency"], json!(0.5));
     }
 
     #[test]
     fn a_non_object_plane_definition_becomes_an_empty_one() {
-        let applied = PartEngine::apply(
+        let value = apply_doc(
             r#"{"version":10,"kind":"part","features":[]}"#,
             r#"{"type":"add_plane","featureId":"p1","definition":"oops"}"#,
-            "{}",
         )
         .expect("the non-object definition is coerced");
-        let value: Value = serde_json::from_str(&applied).expect("valid JSON");
         assert_eq!(value["features"][0]["definition"], json!({}));
     }
 }

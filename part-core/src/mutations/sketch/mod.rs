@@ -1,0 +1,1058 @@
+//! The sketch family: the entity and constraint reducers on a sketch feature.
+//!
+//! A sketch's authored geometry lives in three lazily-created containers
+//! (`entities`, `initial`, `constraints`). Every reducer here treats a missing
+//! container as empty, the way the TypeScript appliers did, and writes only the
+//! keys the mutation names.
+
+use serde_json::{Map, Value};
+
+use doc_core::refusal::Refusal;
+
+use crate::load::tables::is_drivable_constraint_kind;
+use crate::mutations::round_stored;
+
+mod angle;
+pub(crate) mod delete;
+#[cfg(test)]
+mod delete_tests;
+pub(crate) mod fit_spline;
+pub(crate) mod freeze;
+mod geometry;
+pub(crate) mod ids;
+pub(crate) mod projection;
+#[cfg(test)]
+mod projection_tests;
+#[cfg(test)]
+mod ts_parity_tests;
+use geometry::{entity_size_problem, param, write_param};
+
+use crate::mutations::IdMint;
+
+/// `resolveSketch`'s container step: create exactly the named lazily-created
+/// containers (`entities`, `initial`, `constraints`) a reducer is about to
+/// write. A falsy stored value is replaced, as the `if (!feature.x)` guard did.
+pub(crate) fn materialize(feature: &mut Map<String, Value>, lists: &[&str]) {
+    for list in lists {
+        let falsy = match feature.get(*list) {
+            None | Some(Value::Null) | Some(Value::Bool(false)) => true,
+            Some(Value::Number(n)) => n.as_f64() == Some(0.0),
+            Some(Value::String(text)) => text.is_empty(),
+            _ => false,
+        };
+        if falsy {
+            let empty = if *list == "initial" {
+                Value::Object(Map::new())
+            } else {
+                Value::Array(Vec::new())
+            };
+            feature.insert((*list).to_string(), empty);
+        }
+    }
+}
+
+/// `applyAddEntity` for every kind but `fit_spline`: a seed row and its
+/// rounded params. Returns the entity id, or None for a refused seed (a
+/// non-finite or degenerate one is refused before any container is created).
+/// The single-entity size dimension (`dimensions: true`) is authored by the
+/// caller through `add_constraint` with the returned id.
+pub(crate) fn add_entity(
+    doc: &mut Value,
+    feature_id: &str,
+    kind: &str,
+    params: &[f64],
+    entity_id: Option<&str>,
+    mint: &mut IdMint,
+) -> Option<String> {
+    if params.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    if entity_size_problem(kind, params).is_some() {
+        return None;
+    }
+    let feature = find_sketch_mut(doc, feature_id)?;
+    materialize(feature, &["entities", "initial"]);
+    let entities = feature.get("entities").and_then(Value::as_array);
+    let eid = ids::mint_entity_id(entities.map_or(&[][..], Vec::as_slice), entity_id, mint);
+    let mut row = Map::new();
+    row.insert("id".to_string(), Value::from(eid.clone()));
+    row.insert("kind".to_string(), Value::from(kind));
+    if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
+        entities.push(Value::Object(row));
+    }
+    let stored: Vec<Value> = params
+        .iter()
+        .map(|value| Value::from(round_stored(*value)))
+        .collect();
+    if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+        initial.insert(eid.clone(), Value::Array(stored));
+    }
+    Some(eid)
+}
+
+/// One sketch feature by id, requiring the row to be a sketch: a stale id that
+/// names another feature must behave like a missing one. The first id match
+/// decides, as `findSketchFeature` did, so a later sketch under a duplicated id
+/// is never reached.
+pub(crate) fn find_sketch<'a>(doc: &'a Value, feature_id: &str) -> Option<&'a Map<String, Value>> {
+    doc.get("features")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|feature| feature.get("id").and_then(Value::as_str) == Some(feature_id))
+        .filter(|feature| feature.get("kind").and_then(Value::as_str) == Some("sketch"))
+}
+
+/// The mutable spelling of `find_sketch`.
+pub(crate) fn find_sketch_mut<'a>(
+    doc: &'a mut Value,
+    feature_id: &str,
+) -> Option<&'a mut Map<String, Value>> {
+    doc.get_mut("features")?
+        .as_array_mut()?
+        .iter_mut()
+        .filter_map(Value::as_object_mut)
+        .find(|feature| feature.get("id").and_then(Value::as_str) == Some(feature_id))
+        .filter(|feature| feature.get("kind").and_then(Value::as_str) == Some("sketch"))
+}
+
+/// The authored constraint list, when the feature already carries one.
+pub(crate) fn constraints_of(feature: &Map<String, Value>) -> Option<&Vec<Value>> {
+    feature.get("constraints").and_then(Value::as_array)
+}
+
+/// Flip a boolean flag the way the TypeScript applier spelled it: an absent or
+/// falsy flag becomes `true`, a present truthful flag is deleted (never stored
+/// as `false`).
+fn flip_flag(row: &mut Map<String, Value>, key: &str) {
+    // JavaScript truthiness: a hand-edited `1` or `"yes"` counts as on.
+    let on = match row.get(key) {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(_) | Value::Object(_)) => true,
+    };
+    if on {
+        row.remove(key);
+    } else {
+        row.insert(key.to_string(), Value::Bool(true));
+    }
+}
+
+/// `applyToggleConstruction`: whole entities and face-projection wires.
+///
+/// A face projection has no member rows and its flag lives on the constraint,
+/// whole wire: a target naming any one member (or the constraint id) flips the
+/// projection once, so two members of one wire in a step cannot cancel.
+pub(crate) fn toggle_construction(doc: &mut Value, targets: &[String]) {
+    // Preserve the target order of first appearance, as the JS object did.
+    let mut by_feature: Vec<(String, Vec<String>)> = Vec::new();
+    for target in targets {
+        let parts: Vec<&str> = target.split(':').collect();
+        if parts.first() != Some(&"entity") || parts.len() < 3 {
+            continue;
+        }
+        let feature_id = parts[1];
+        let entity_id = parts[2];
+        match by_feature.iter_mut().find(|(held, _)| held == feature_id) {
+            Some((_, ids)) => ids.push(entity_id.to_string()),
+            None => by_feature.push((feature_id.to_string(), vec![entity_id.to_string()])),
+        }
+    }
+    for (feature_id, ids) in by_feature {
+        let Some(feature) = find_sketch_mut(doc, &feature_id) else {
+            continue;
+        };
+        if let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
+            for constraint in constraints.iter_mut().filter_map(Value::as_object_mut) {
+                if constraint.get("kind").and_then(Value::as_str) != Some("projection")
+                    || constraint.contains_key("target")
+                {
+                    continue;
+                }
+                let names_it = constraint
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| ids.iter().any(|target| target == id))
+                    || constraint
+                        .get("members")
+                        .and_then(Value::as_object)
+                        .is_some_and(|members| {
+                            members
+                                .values()
+                                .filter_map(Value::as_str)
+                                .any(|id| ids.iter().any(|target| target == id))
+                        });
+                if names_it {
+                    flip_flag(constraint, "construction");
+                }
+            }
+        }
+        if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
+            for entity in entities.iter_mut().filter_map(Value::as_object_mut) {
+                let named = entity
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| ids.iter().any(|target| target == id));
+                if named {
+                    flip_flag(entity, "construction");
+                }
+            }
+        }
+    }
+}
+
+/// `applySetConstraintPos`: both coordinates are stored on the document grid.
+pub(crate) fn set_constraint_pos(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    pos: [f64; 2],
+) {
+    if !pos[0].is_finite() || !pos[1].is_finite() {
+        return;
+    }
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return;
+    };
+    let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let Some(constraint) = constraints
+        .iter_mut()
+        .filter_map(Value::as_object_mut)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+    else {
+        return;
+    };
+    constraint.insert(
+        "pos".to_string(),
+        Value::Array(vec![
+            Value::from(round_stored(pos[0])),
+            Value::from(round_stored(pos[1])),
+        ]),
+    );
+}
+
+/// `applySetConstraintSign`: normalized to +1/-1 so a stray magnitude can never
+/// leak into the residual scaling.
+pub(crate) fn set_constraint_sign(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    sign: f64,
+) {
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return;
+    };
+    let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let Some(constraint) = constraints
+        .iter_mut()
+        .filter_map(Value::as_object_mut)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+    else {
+        return;
+    };
+    constraint.insert(
+        "sign".to_string(),
+        Value::from(if sign < 0.0 { -1 } else { 1 }),
+    );
+}
+
+/// The dimension value floor: a radius (or a diameter's radius) at or below
+/// `TOL_TOPOLOGY_MERGE` encloses no area. The drive refuses the same value
+/// through the same rule, so a UI edit and an authored step agree.
+const ENTITY_SIZE_FLOOR: f64 = 1e-5;
+
+fn point_distance_zero_problem(kind: &str, value: f64) -> bool {
+    kind == "point_distance" && round_stored(value) == 0.0
+}
+
+fn dimension_size_problem(kind: &str, value: f64) -> bool {
+    match kind {
+        "radius" => value <= ENTITY_SIZE_FLOOR,
+        "diameter" => value / 2.0 <= ENTITY_SIZE_FLOOR,
+        _ => false,
+    }
+}
+
+fn constraint_row<'a>(
+    feature: &'a Map<String, Value>,
+    constraint_id: &str,
+) -> Option<&'a Map<String, Value>> {
+    constraints_of(feature)?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+}
+
+fn constraint_row_mut<'a>(
+    feature: &'a mut Map<String, Value>,
+    constraint_id: &str,
+) -> Option<&'a mut Map<String, Value>> {
+    feature
+        .get_mut("constraints")?
+        .as_array_mut()?
+        .iter_mut()
+        .filter_map(Value::as_object_mut)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
+}
+
+/// `applySetConstraintValue`: the value is stored on the document grid. An
+/// angle edit is resolved against the wedge its existing label sits in.
+pub(crate) fn set_constraint_value(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    value: f64,
+) -> Result<(), Refusal> {
+    if !value.is_finite() {
+        return Ok(());
+    }
+    let Some(feature) = find_sketch(doc, feature_id) else {
+        return Ok(());
+    };
+    let Some(constraint) = constraint_row(feature, constraint_id) else {
+        return Ok(());
+    };
+    let kind = constraint.get("kind").and_then(Value::as_str).unwrap_or("");
+    if point_distance_zero_problem(kind, value) || dimension_size_problem(kind, value) {
+        return Ok(());
+    }
+    let stored = if kind == "angle" {
+        angle::stored_theta(
+            constraint,
+            value,
+            feature.get("initial").and_then(Value::as_object),
+            feature.get("entities").and_then(Value::as_array),
+        )
+        .unwrap_or(value)
+    } else {
+        value
+    };
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return Ok(());
+    };
+    if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+        constraint.insert("value".to_string(), Value::from(round_stored(stored)));
+    }
+    Ok(())
+}
+
+/// `applySetConstraintDriven`: flip a dimension between a driver and a
+/// reference measurement. Every refusal happens before a write, so a caller
+/// never sees a half step.
+pub(crate) fn set_constraint_driven(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    driven: bool,
+    value: Option<f64>,
+) -> Result<(), Refusal> {
+    let Some(feature) = find_sketch(doc, feature_id) else {
+        return Ok(());
+    };
+    let Some(constraint) = constraint_row(feature, constraint_id) else {
+        return Ok(());
+    };
+    let kind = constraint.get("kind").and_then(Value::as_str).unwrap_or("");
+    if !is_drivable_constraint_kind(kind) {
+        return Err(Refusal::refused(format!(
+            "set_constraint_driven: {kind} cannot be driven; only dimension constraints can measure without constraining"
+        )));
+    }
+    if driven {
+        let Some(feature) = find_sketch_mut(doc, feature_id) else {
+            return Ok(());
+        };
+        if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+            constraint.insert("driven".to_string(), Value::Bool(true));
+            if let Some(value) = value.filter(|value| value.is_finite()) {
+                constraint.insert("value".to_string(), Value::from(round_stored(value)));
+            }
+        }
+        return Ok(());
+    }
+    let Some(value) = value else {
+        let Some(feature) = find_sketch_mut(doc, feature_id) else {
+            return Ok(());
+        };
+        if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+            constraint.remove("driven");
+        }
+        return Ok(());
+    };
+    if !value.is_finite() {
+        return Ok(());
+    }
+    let stored = if kind == "angle" {
+        angle::stored_theta(
+            constraint,
+            value,
+            feature.get("initial").and_then(Value::as_object),
+            feature.get("entities").and_then(Value::as_array),
+        )
+        .unwrap_or(value)
+    } else {
+        value
+    };
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return Ok(());
+    };
+    if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+        constraint.remove("driven");
+        constraint.insert("value".to_string(), Value::from(round_stored(stored)));
+    }
+    Ok(())
+}
+
+/// One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)
+/// or a single point of it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DragMember {
+    pub entity_id: String,
+    pub vertex_key: String,
+}
+
+/// The authored geometry and row of one entity, looked up before the params
+/// block is borrowed mutably.
+struct EntityShape {
+    kind: String,
+    handles: Option<geometry::Handles>,
+}
+
+fn entity_shape(feature: &Map<String, Value>, entity_id: &str) -> Option<EntityShape> {
+    let entity = feature
+        .get("entities")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(entity_id))?;
+    Some(EntityShape {
+        kind: entity.get("kind").and_then(Value::as_str)?.to_string(),
+        handles: geometry::Handles::from_str(entity.get("handles").and_then(Value::as_str)),
+    })
+}
+
+fn finite_point(point: [f64; 2]) -> bool {
+    point[0].is_finite() && point[1].is_finite()
+}
+
+fn params_f64(params: &[Value]) -> Vec<f64> {
+    params
+        .iter()
+        .map(|value| value.as_f64().unwrap_or(0.0))
+        .collect()
+}
+
+/// `applyMoveVertex`: one point dropped onto a position. The frame is baked
+/// first, then the named point is teleported onto the drop.
+pub(crate) fn move_vertex(
+    doc: &mut Value,
+    feature_id: &str,
+    entity_id: &str,
+    vertex_key: &str,
+    to: [f64; 2],
+    solved: Option<&Map<String, Value>>,
+) {
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return;
+    };
+    if !feature.get("initial").is_some_and(Value::is_object) {
+        return;
+    }
+    // Broken pointer math upstream; round(NaN) would persist the poison.
+    if !finite_point(to) {
+        return;
+    }
+    // The frame is adopted even when the named row is gone, as TypeScript did.
+    {
+        let initial = feature
+            .get_mut("initial")
+            .and_then(Value::as_object_mut)
+            .expect("checked above");
+        geometry::adopt_solved_geometry(initial, solved);
+    }
+    let Some(shape) = entity_shape(feature, entity_id) else {
+        return;
+    };
+    let Some(params) = feature
+        .get_mut("initial")
+        .and_then(Value::as_object_mut)
+        .and_then(|initial| initial.get_mut(entity_id))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    if let Some((xi, yi)) =
+        geometry::vertex_pair(&shape.kind, params.len(), shape.handles, vertex_key)
+    {
+        write_param(params, xi, to[0]);
+        write_param(params, yi, to[1]);
+        return;
+    }
+    if shape.kind == "ellipse" && geometry::is_ellipse_axis_key(vertex_key) {
+        let current = params_f64(params);
+        // A short block reads NaN in TypeScript and the size check refuses it;
+        // here it must not slice out of bounds.
+        if current.len() < 5 {
+            return;
+        }
+        let Some((a, b, theta)) = geometry::ellipse_axis_drag(&current[..5], vertex_key, to) else {
+            return;
+        };
+        let candidate = [
+            current[0],
+            current[1],
+            round_stored(a),
+            round_stored(b),
+            round_stored(theta),
+        ];
+        if entity_size_problem("ellipse", &candidate).is_some() {
+            return;
+        }
+        write_param(params, 2, candidate[2]);
+        write_param(params, 3, candidate[3]);
+        write_param(params, 4, candidate[4]);
+        return;
+    }
+    if shape.kind == "arc" {
+        let current = params_f64(params);
+        if current.len() < 5 {
+            return;
+        }
+        let Some((ai, radius, angle)) = geometry::arc_endpoint_drag(&current[..5], vertex_key, to)
+        else {
+            return;
+        };
+        let mut candidate = current.clone();
+        candidate[2] = round_stored(radius);
+        candidate[ai] = round_stored(angle);
+        if entity_size_problem("arc", &candidate).is_some() {
+            return;
+        }
+        write_param(params, 2, candidate[2]);
+        write_param(params, ai, candidate[ai]);
+    }
+}
+
+/// `applyMoveEntity`: translate every coordinate pair of one entity.
+pub(crate) fn move_entity(
+    doc: &mut Value,
+    feature_id: &str,
+    entity_id: &str,
+    delta: [f64; 2],
+    solved: Option<&Map<String, Value>>,
+) {
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return;
+    };
+    if !feature.get("initial").is_some_and(Value::is_object) {
+        return;
+    }
+    if geometry::held_entity_ids(feature).contains(entity_id) {
+        return;
+    }
+    if !finite_point(delta) {
+        return;
+    }
+    // An adopted frame already carries the translate, so it returns before the
+    // entity is even looked up.
+    {
+        let initial = feature
+            .get_mut("initial")
+            .and_then(Value::as_object_mut)
+            .expect("checked above");
+        if geometry::adopt_solved_geometry(initial, solved) {
+            return;
+        }
+    }
+    if delta[0] == 0.0 && delta[1] == 0.0 {
+        return;
+    }
+    let Some(shape) = entity_shape(feature, entity_id) else {
+        return;
+    };
+    let Some(params) = feature
+        .get_mut("initial")
+        .and_then(Value::as_object_mut)
+        .and_then(|initial| initial.get_mut(entity_id))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let Some(pairs) = geometry::coord_pairs(&shape.kind, params.len(), shape.handles) else {
+        return;
+    };
+    for (xi, yi) in pairs {
+        let x = param(params, xi) + delta[0];
+        let y = param(params, yi) + delta[1];
+        write_param(params, xi, x);
+        write_param(params, yi, y);
+    }
+}
+
+/// One resolved group member: the entity it edits and, for a point member, the
+/// pair its own params block carries.
+struct ResolvedMember {
+    entity_id: String,
+    vertex_key: String,
+    point: Option<(usize, usize)>,
+}
+
+fn resolve_group_member(
+    feature: &Map<String, Value>,
+    member: &DragMember,
+) -> Result<ResolvedMember, Refusal> {
+    let shape = entity_shape(feature, &member.entity_id).filter(|_| {
+        feature
+            .get("initial")
+            .and_then(Value::as_object)
+            .is_some_and(|initial| {
+                initial
+                    .get(&member.entity_id)
+                    .and_then(Value::as_array)
+                    .is_some()
+            })
+    });
+    let Some(shape) = shape else {
+        return Err(Refusal::refused(format!(
+            "move_sketch_group names no entity '{}' in this sketch",
+            member.entity_id
+        )));
+    };
+    let params_len = feature["initial"][&member.entity_id]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(0);
+    let Some(_) = geometry::coord_pairs(&shape.kind, params_len, shape.handles) else {
+        return Err(Refusal::refused(format!(
+            "move_sketch_group cannot translate '{}': its kind has no coordinate pairs",
+            member.entity_id
+        )));
+    };
+    let point = if member.vertex_key == "edge" {
+        None
+    } else {
+        geometry::vertex_pair(&shape.kind, params_len, shape.handles, &member.vertex_key)
+    };
+    Ok(ResolvedMember {
+        entity_id: member.entity_id.clone(),
+        vertex_key: member.vertex_key.clone(),
+        point,
+    })
+}
+
+/// `applyMoveSketchGroup`: every member translated in one mutation. Projected
+/// and fixed members never move, and an unknown member refuses before any
+/// write, so a release and a headless step agree.
+pub(crate) fn move_sketch_group(
+    doc: &mut Value,
+    feature_id: &str,
+    members: &[DragMember],
+    delta: [f64; 2],
+    solved: Option<&Map<String, Value>>,
+) -> Result<(), Refusal> {
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return Ok(());
+    };
+    if !feature.get("initial").is_some_and(Value::is_object) {
+        return Ok(());
+    }
+    if !finite_point(delta) {
+        return Ok(());
+    }
+    let held = geometry::held_entity_ids(feature);
+    let mut resolved = Vec::new();
+    for member in members {
+        if held.contains(&member.entity_id) {
+            continue;
+        }
+        resolved.push(resolve_group_member(feature, member)?);
+    }
+    {
+        let initial = feature
+            .get_mut("initial")
+            .and_then(Value::as_object_mut)
+            .expect("checked above");
+        if geometry::adopt_solved_geometry(initial, solved) {
+            return Ok(());
+        }
+    }
+    if delta[0] == 0.0 && delta[1] == 0.0 {
+        return Ok(());
+    }
+    // A whole-entity effect applies once per entity however many of its points
+    // were selected; a point member is skipped when its entity already moves
+    // whole, and duplicate point members collapse by (entity, key).
+    let mut whole: Vec<&str> = resolved
+        .iter()
+        .filter(|member| member.point.is_none())
+        .map(|member| member.entity_id.as_str())
+        .collect();
+    whole.sort_unstable();
+    whole.dedup();
+    let mut moved_whole: Vec<&str> = Vec::new();
+    let mut moved_points: Vec<(String, String)> = Vec::new();
+    for member in &resolved {
+        let is_whole = whole.contains(&member.entity_id.as_str());
+        if is_whole {
+            if moved_whole.contains(&member.entity_id.as_str()) {
+                continue;
+            }
+            moved_whole.push(member.entity_id.as_str());
+            let Some(shape) = entity_shape(feature, &member.entity_id) else {
+                continue;
+            };
+            let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) else {
+                return Ok(());
+            };
+            let Some(params) = initial
+                .get_mut(&member.entity_id)
+                .and_then(Value::as_array_mut)
+            else {
+                continue;
+            };
+            let Some(pairs) = geometry::coord_pairs(&shape.kind, params.len(), shape.handles)
+            else {
+                continue;
+            };
+            for (xi, yi) in pairs {
+                let x = param(params, xi) + delta[0];
+                let y = param(params, yi) + delta[1];
+                write_param(params, xi, x);
+                write_param(params, yi, y);
+            }
+            continue;
+        }
+        let key = (member.entity_id.clone(), member.vertex_key.clone());
+        if moved_points.contains(&key) {
+            continue;
+        }
+        moved_points.push(key);
+        let Some((xi, yi)) = member.point else {
+            continue;
+        };
+        let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) else {
+            return Ok(());
+        };
+        let Some(params) = initial
+            .get_mut(&member.entity_id)
+            .and_then(Value::as_array_mut)
+        else {
+            continue;
+        };
+        let x = param(params, xi) + delta[0];
+        let y = param(params, yi) + delta[1];
+        write_param(params, xi, x);
+        write_param(params, yi, y);
+    }
+    Ok(())
+}
+
+/// `applyResizeCircle`: a rim drag on a pinned centre changes the radius.
+pub(crate) fn resize_circle(
+    doc: &mut Value,
+    feature_id: &str,
+    entity_id: &str,
+    radius: f64,
+    solved: Option<&Map<String, Value>>,
+) {
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return;
+    };
+    if !feature.get("initial").is_some_and(Value::is_object) {
+        return;
+    }
+    if !radius.is_finite() {
+        return;
+    }
+    if entity_size_problem("circle", &[0.0, 0.0, radius]).is_some() {
+        return;
+    }
+    // The frame is adopted even when the named row is gone: the other entities
+    // still reflect the on-screen solve.
+    {
+        let initial = feature
+            .get_mut("initial")
+            .and_then(Value::as_object_mut)
+            .expect("checked above");
+        geometry::adopt_solved_geometry(initial, solved);
+    }
+    let Some(shape) = entity_shape(feature, entity_id) else {
+        return;
+    };
+    let Some(params) = feature
+        .get_mut("initial")
+        .and_then(Value::as_object_mut)
+        .and_then(|initial| initial.get_mut(entity_id))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    if shape.kind == "circle" {
+        write_param(params, 2, radius);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::*;
+
+    fn doc_with(constraints: Value, initial: Value, entities: Value) -> Value {
+        json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": initial,
+                "entities": entities,
+                "constraints": constraints,
+            }],
+        })
+    }
+
+    fn constraint<'a>(doc: &'a Value, id: &str) -> &'a Value {
+        doc["features"][0]["constraints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn toggle_flips_entity_and_face_projection_wire_once() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "entities": [{ "id": "l1", "kind": "line" }],
+                "constraints": [{
+                    "id": "proj1",
+                    "kind": "projection",
+                    "members": { "0": "m1", "1": "m2" },
+                }],
+            }],
+        });
+        toggle_construction(
+            &mut doc,
+            &[
+                "entity:Sketch1:l1".to_string(),
+                "entity:Sketch1:m1".to_string(),
+                "entity:Sketch1:m2".to_string(),
+            ],
+        );
+        assert_eq!(doc["features"][0]["entities"][0]["construction"], true);
+        assert_eq!(doc["features"][0]["constraints"][0]["construction"], true);
+        toggle_construction(&mut doc, &["entity:Sketch1:l1".to_string()]);
+        assert!(doc["features"][0]["entities"][0]
+            .get("construction")
+            .is_none());
+    }
+
+    #[test]
+    fn toggle_leaves_an_edge_projection_alone() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "constraints": [{
+                    "id": "proj1",
+                    "kind": "projection",
+                    "target": "edge:1",
+                    "construction": true,
+                }],
+            }],
+        });
+        toggle_construction(&mut doc, &["entity:Sketch1:proj1".to_string()]);
+        assert_eq!(doc["features"][0]["constraints"][0]["construction"], true);
+    }
+
+    #[test]
+    fn set_value_rounds_and_refuses_a_zero_distance() {
+        let mut doc = doc_with(
+            json!([{ "id": "c1", "kind": "point_distance", "value": 5 }]),
+            json!({}),
+            json!([]),
+        );
+        set_constraint_value(&mut doc, "Sketch1", "c1", 0.000_000_4).unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 5);
+        set_constraint_value(&mut doc, "Sketch1", "c1", 2.123_456_789).unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 2.123_457);
+    }
+
+    #[test]
+    fn set_value_reads_the_supplement_pos_of_an_angle() {
+        let initial = json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] });
+        let entities = json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]);
+        let mut doc = doc_with(
+            json!([{ "id": "c_angle", "kind": "angle", "a": "$l1", "b": "$l2", "value": 135, "pos": [-2, 1] }]),
+            initial.clone(),
+            entities.clone(),
+        );
+        set_constraint_value(&mut doc, "Sketch1", "c_angle", 30.0).unwrap();
+        assert_eq!(constraint(&doc, "c_angle")["value"], 150.0);
+
+        let mut doc = doc_with(
+            json!([{ "id": "c_angle", "kind": "angle", "a": "$l1", "b": "$l2", "value": 135 }]),
+            initial,
+            entities,
+        );
+        set_constraint_value(&mut doc, "Sketch1", "c_angle", 45.0).unwrap();
+        assert_eq!(constraint(&doc, "c_angle")["value"], 135.0);
+    }
+
+    #[test]
+    fn driven_flips_and_refuses_a_geometric_kind() {
+        let mut doc = doc_with(
+            json!([
+                { "id": "d1", "kind": "length", "value": 4 },
+                { "id": "h1", "kind": "horizontal" },
+            ]),
+            json!({}),
+            json!([]),
+        );
+        set_constraint_driven(&mut doc, "Sketch1", "d1", true, Some(9.0)).unwrap();
+        assert_eq!(constraint(&doc, "d1")["driven"], true);
+        assert_eq!(constraint(&doc, "d1")["value"], 9.0);
+        set_constraint_driven(&mut doc, "Sketch1", "d1", false, None).unwrap();
+        assert!(constraint(&doc, "d1").get("driven").is_none());
+        let error = set_constraint_driven(&mut doc, "Sketch1", "h1", true, None).unwrap_err();
+        assert!(error.message.contains("cannot be driven"));
+    }
+
+    fn params(doc: &Value, id: &str) -> Vec<f64> {
+        doc["features"][0]["initial"][id]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_f64().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn move_vertex_writes_the_named_pair_and_bakes_the_frame() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "l1": [0, 0, 10, 0], "l2": [20, 0, 30, 0] },
+                "entities": [{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }],
+            }],
+        });
+        let solved = json!({ "l2": [21, 1, 31, 1] });
+        move_vertex(
+            &mut doc,
+            "Sketch1",
+            "l1",
+            "end",
+            [5.0000004, 2.0],
+            solved.as_object(),
+        );
+        assert_eq!(params(&doc, "l1"), vec![0.0, 0.0, 5.0, 2.0]);
+        assert_eq!(params(&doc, "l2"), vec![21.0, 1.0, 31.0, 1.0]);
+    }
+
+    #[test]
+    fn move_vertex_on_an_arc_end_lands_on_the_drop() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "a1": [0, 0, 2, 0, 90] },
+                "entities": [{ "id": "a1", "kind": "arc" }],
+            }],
+        });
+        move_vertex(&mut doc, "Sketch1", "a1", "start", [3.0, 4.0], None);
+        let p = params(&doc, "a1");
+        assert_eq!(p[2], 5.0);
+        assert!((p[3] - 53.130102).abs() < 1e-5);
+    }
+
+    #[test]
+    fn move_entity_translates_a_fixed_entity_not_at_all() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "l1": [0, 0, 10, 0] },
+                "entities": [{ "id": "l1", "kind": "line" }],
+                "constraints": [{ "id": "f1", "kind": "fixed", "target": "$l1" }],
+            }],
+        });
+        move_entity(&mut doc, "Sketch1", "l1", [5.0, 0.0], None);
+        assert_eq!(params(&doc, "l1"), vec![0.0, 0.0, 10.0, 0.0]);
+    }
+
+    #[test]
+    fn move_group_moves_a_whole_entity_once_and_a_point_once() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "l1": [0, 0, 10, 0] },
+                "entities": [{ "id": "l1", "kind": "line" }],
+            }],
+        });
+        let members = vec![
+            DragMember {
+                entity_id: "l1".into(),
+                vertex_key: "edge".into(),
+            },
+            DragMember {
+                entity_id: "l1".into(),
+                vertex_key: "start".into(),
+            },
+        ];
+        move_sketch_group(&mut doc, "Sketch1", &members, [1.0, 2.0], None).unwrap();
+        assert_eq!(params(&doc, "l1"), vec![1.0, 2.0, 11.0, 2.0]);
+    }
+
+    #[test]
+    fn move_group_refuses_an_unknown_member_before_writing() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "l1": [0, 0, 10, 0] },
+                "entities": [{ "id": "l1", "kind": "line" }],
+            }],
+        });
+        let members = vec![
+            DragMember {
+                entity_id: "l1".into(),
+                vertex_key: "edge".into(),
+            },
+            DragMember {
+                entity_id: "ghost".into(),
+                vertex_key: "edge".into(),
+            },
+        ];
+        let error = move_sketch_group(&mut doc, "Sketch1", &members, [1.0, 0.0], None).unwrap_err();
+        assert!(error.message.contains("names no entity 'ghost'"));
+        assert_eq!(params(&doc, "l1"), vec![0.0, 0.0, 10.0, 0.0]);
+    }
+
+    #[test]
+    fn resize_circle_writes_the_radius_and_refuses_a_degenerate_one() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "c1": [1, 2, 3] },
+                "entities": [{ "id": "c1", "kind": "circle" }],
+            }],
+        });
+        resize_circle(&mut doc, "Sketch1", "c1", 0.0, None);
+        assert_eq!(params(&doc, "c1"), vec![1.0, 2.0, 3.0]);
+        resize_circle(&mut doc, "Sketch1", "c1", 4.25, None);
+        assert_eq!(params(&doc, "c1"), vec![1.0, 2.0, 4.25]);
+    }
+}

@@ -85,7 +85,9 @@ export interface PartMutationFailure {
   message: string
 }
 
-export type PartMutationApply = { ok: true; doc: unknown } | PartMutationFailure
+/** A successful apply: the changed document and the reducer's report (the
+ *  minted entity id of an add, null when the reducer has none). */
+export type PartMutationApply = { ok: true; doc: unknown; result: unknown } | PartMutationFailure
 
 /** The read-only facts a ported reducer may consult. */
 export interface PartMutationContext {
@@ -94,22 +96,39 @@ export interface PartMutationContext {
 }
 
 /** Apply one typed mutation to a document text. The document comes back typed
- *  and re-serialised; the caller reconciles it into its own object. */
+ *  and re-serialised; the caller reconciles it into its own object. Every id
+ *  the reducer mints is drawn from `mint`. */
 export function applyPartMutation(
   docJson: string,
   mutation: unknown,
   context: PartMutationContext,
+  mint: (bytes: number) => string,
 ): PartMutationApply {
   const engineClass = installed?.PartEngine
   if (!engineClass?.apply) return notLoadedMutation()
   let text: string
+  // A throw from the host mint (an exhausted redraw's failLoud) is an invariant
+  // failure on this side, not a reducer refusal: it is rethrown as it was
+  // before the reducer moved to Rust, instead of being folded into a failure.
+  let mintError: { error: unknown } | null = null
+  const guardedMint = (bytes: number): string => {
+    try {
+      return mint(bytes)
+    } catch (error) {
+      mintError = { error }
+      throw error
+    }
+  }
   try {
-    text = engineClass.apply(docJson, JSON.stringify(mutation), JSON.stringify(context))
+    text = engineClass.apply(docJson, JSON.stringify(mutation), JSON.stringify(context), { mint: guardedMint })
   } catch (error) {
+    if (mintError !== null) throw (mintError as { error: unknown }).error
     return failureFromThrown(error)
   }
   try {
-    const value = JSON.parse(text) as { ok?: boolean; code?: string; message?: string }
+    const value = JSON.parse(text) as {
+      ok?: boolean; code?: string; message?: string; doc?: unknown; result?: unknown
+    }
     if (value.ok === false) {
       const message = typeof value.message === 'string' ? value.message : 'the change was refused'
       return {
@@ -123,7 +142,8 @@ export function applyPartMutation(
         message,
       }
     }
-    return { ok: true, doc: value }
+    if (typeof value.doc !== 'object' || value.doc === null) throw new Error('no document')
+    return { ok: true, doc: value.doc, result: value.result ?? null }
   } catch {
     return {
       ok: false,

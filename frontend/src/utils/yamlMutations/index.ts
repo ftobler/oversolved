@@ -26,7 +26,7 @@ export {
   applyAddOffset,
 } from './sketch'
 
-export { applyInsertFitPoint, applySetFitSplineHandle, applyDeleteFitPoint, type FitSplineAddOptions } from './fitSpline'
+export { applyInsertFitPoint, applySetFitSplineHandle, type FitSplineAddOptions } from './fitSpline'
 
 export { applyImportDxf } from './sketchDxf'
 

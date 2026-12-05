@@ -7,7 +7,6 @@ import { describe, it, expect } from 'vitest'
 import type { PartDoc, SketchFeature, SketchData } from '@/types/cad'
 import {
   applyFreezeProjection,
-  fixedConstraintsFor,
   freezeSelectionPlan,
   projectedSelectionTargets,
 } from '@/utils/yamlMutations/freezeProjection'
@@ -66,6 +65,7 @@ describe('applyFreezeProjection on a single entity projection', () => {
       const fixed = feature.constraints?.filter(row => row.kind === 'fixed') ?? []
       expect(fixed).toHaveLength(1)
       expect(fixed[0].target).toBe('$e1')
+      expect(fixed[0].id.startsWith('c_fixed_')).toBe(true)
       // The baked position is untouched, so the fixed row pins the geometry the
       // user saw and the solver has nothing left to move.
       expect(feature.initial?.e1).toEqual(initial)
@@ -108,15 +108,6 @@ describe('applyFreezeProjection on a single entity projection', () => {
     expect(() => applyFreezeProjection(doc, 'sk1', 'e1')).toThrow(/no position/)
     expect(() => applyFreezeProjection(doc, 'sk1', 'e1')).toThrow(/delete the projection/)
     expect(doc).toEqual(before)
-  })
-
-  it('fixedConstraintsFor is one whole-entity row for every kind', () => {
-    for (const c of KINDS) {
-      const rows = fixedConstraintsFor({ id: 'e1', kind: c.kind } as never, [])
-      expect(rows).toHaveLength(1)
-      expect(rows[0]).toMatchObject({ kind: 'fixed', target: '$e1' })
-      expect(rows[0].id.startsWith('c_fixed_')).toBe(true)
-    }
   })
 })
 

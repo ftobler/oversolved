@@ -17,7 +17,7 @@ import {
   partMutationIdempotenceInstalled,
   type PartMutationContext,
 } from '@/persistence/partLoad'
-import { MutationRefusal, warn } from '@/utils/yamlMutations/helpers'
+import { MutationRefusal, randomId, warn } from '@/utils/yamlMutations/helpers'
 import { allConsumedSketchIds } from '@/utils/query/consumedSketches'
 import { docVisibleFeatureIds } from '@/utils/featureVisibility'
 
@@ -135,6 +135,22 @@ export const PORTED_MUTATION_TYPES = {
   set_sheet_view: true,
   add_sheet_metal_end: true,
   set_sheet_metal_end_field: true,
+  // sketch
+  toggle_construction: true,
+  set_constraint_pos: true,
+  set_constraint_sign: true,
+  set_constraint_value: true,
+  set_constraint_driven: true,
+  move_vertex: true,
+  move_entity: true,
+  move_sketch_group: true,
+  resize_circle: true,
+  add_entity: true,
+  insert_fit_point: true,
+  set_fit_spline_handle: true,
+  delete: true,
+  freeze_projection: true,
+  add_projected_entity: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 /** The ported types Rust classifies as idempotent. The runtime test pins this
@@ -198,6 +214,12 @@ export const PORTED_IDEMPOTENT_TYPES = {
   remove_split_body: true,
   remove_pattern_source: true,
   remove_mirror_source: true,
+  // sketch
+  set_constraint_pos: true,
+  set_constraint_sign: true,
+  set_constraint_value: true,
+  set_constraint_driven: true,
+  set_fit_spline_handle: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 export function isPortedMutation(type: Mutation['type']): boolean {
@@ -245,6 +267,15 @@ export function portedMutationIdempotent(mutation: Mutation): boolean | null {
 /** Apply one ported mutation in place. A Rust refusal becomes the same
  *  `MutationRefusal` the TypeScript applier threw. */
 export function applyPortedMutation(doc: PartDoc, mutation: Mutation): void {
+  applyPortedMutationReport(doc, mutation)
+}
+
+/** `applyPortedMutation`, returning the reducer's report: the minted id of an
+ *  add, null when the reducer has none or the step was refused before the
+ *  crossing. Every id the reducer mints is drawn from `randomId`, so the
+ *  drive's seeded source and the session's id scope see the same draws the
+ *  TypeScript applier made. */
+export function applyPortedMutationReport(doc: PartDoc, mutation: Mutation): unknown {
   // JSON has no NaN or Infinity: the crossing would turn either into null and
   // the reducer would store a null the applier refused. A non-finite number is
   // always broken math upstream, so refuse the whole step before the crossing.
@@ -252,11 +283,12 @@ export function applyPortedMutation(doc: PartDoc, mutation: Mutation): void {
   const nonFinite = nonFiniteNumberPath(mutation, 'mutation')
   if (nonFinite !== null) {
     warn(`applyPortedMutation: refusing ${nonFinite}: it is not a finite number`)
-    return
+    return null
   }
-  const result = applyPartMutation(JSON.stringify(doc), mutation, contextFor(doc, mutation.type))
+  const result = applyPartMutation(JSON.stringify(doc), mutation, contextFor(doc, mutation.type), randomId)
   if (!result.ok) throw new MutationRefusal(result.message)
   reconcile(doc, result.doc)
+  return result.result
 }
 
 function nonFiniteNumberPath(value: unknown, path: string): string | null {
