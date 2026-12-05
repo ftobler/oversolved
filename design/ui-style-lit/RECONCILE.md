@@ -1,0 +1,89 @@
+# Reconciling Oversolved Lit with the app
+
+The study was drawn from screenshots, without the repo. This sheet lines its
+claims up against the app as written, so the study can be rewritten to fit
+before anything of it is applied. The gallery at `/ui-style-lit` (dev server only)
+shows each study preview next to the app's current look, drawn with the app's
+own classes.
+
+## Principle (proposed, to confirm)
+
+- **The look comes from the study**: colour roles, hue jobs, radii, the lit
+  finish, frost, no borders, sentence case.
+- **Metrics come from the app**: control heights, font sizes, row rhythm, panel
+  layout, unless a line below marks a metric as a decision.
+- **Names come from the app**: the study's `os-` classes map onto the app's
+  existing classes (table below). Tokens get one place in the app; today there
+  is none (colours are literals in about 40 stylesheets).
+
+## Facts the study got wrong or could not know
+
+| Study says | App as written | Where |
+|---|---|---|
+| Panels are about 45% opaque | `--glass-bg: rgba(17,17,17,0.65)`, `blur(14px) saturate(1.2)`, 1px `rgba(255,255,255,0.08)` border, 8px radius | `components/layout/Glass.css` |
+| Viewport colours (sampled) | Sampled through R3F's ACES tone mapping, so every viewport hex is shifted. The real constants: part `#6ab59b` (study `body-default #3d7a68`), underconstrained `#0288d1` (study `geo-under #0095ce`), constrained `#ffffff`, picked face `#ff9800`, selected part tint `#b5a16a`, hint `#4fc3f7`, preview edge `#bb5be1`, projected `#ffca28`, constraint hover `#fff176`, error `#ef5350`, background `#0b0b0b` | `utils/core/partColors.ts`, `components/Viewport/viewportColor.ts` |
+| Contrast ratios on viewport tokens | Computed against tone-mapped samples, so they do not hold for the constants. Recompute against the constants, or against a rendered frame, not both mixed. The `body-default` open decision is the same mix-up. | |
+| One family, 400 and 500 | Roboto 400, 500 and 700 are loaded (700 only for the cube gizmo's canvas labels). 29 rules in 9 sheets ask for 600, which renders as 700. | `main.tsx` |
+| Three sizes 16/14/12 | Rows, menus, dialog copy 14; fields, labels, tabs, buttons (`.btn`) 12; status lines and hints 11; field units 10; card and dialog titles 14 | `Part.css`, `Glass.css`, `buttons.css` |
+| Context menu renders in mono | True: `.right-click-menu-item` sets Roboto Mono | `dialogs/RightClickMenu.css` |
+| No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
+| Icons inherit `currentColor` | App icons are generated black SVGs (`oversolved/icons/`, 112 files in `src/assets/icons`) shown as `<img>` and tinted with `filter: invert(0.8)`; state tints are filter chains (`hue-rotate(280deg)` for pink). `currentColor` needs inline SVG or `mask-image`. | `oversolved/icons/`, `Part.css` |
+| 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's redraws need a name map and must be authored in the Python generator, not as SVG files. | `oversolved/icons/` |
+| Toolbar | Two square bands: `.app-header` (`#111`, 1px `#333` bottom) and `.editor-toolbar` under it, 40px buttons, sine separators (`.toolbar-separator`, `.app-header-separator`) | `AppHeader.css`, `Part.css` |
+| Commit and discard | Two separate 28px buttons, 4px radius: `.feature-ok-btn` `#1a3a1a` / `#4caf50`, `.feature-cancel-btn` `#3a1a1a` / `#f44336` | `Glass.css` |
+| Unsaved is a yellow icon | True: `--unsaved-accent: #d8b45a` on the save icon | `AppHeader.css` |
+| Picking slot is orange | True: `.feature-pick-chip.picking` `#ff9800` outline and tint | `Part.css` |
+| Mode switch is pink | True: `.mode-btn.active` `#b83b88` in any mode | `Part.css` |
+| Row height `h-sm` 28px | Rows are 42px: 7px padding around 28px action buttons, 14px text, 4px radius, 2px apart | `Part.css` `.feature-item` |
+| Fields `h-md` 36px, 14px | 24px tall, 12px text, 3px radius, `#1a0f1a` fill with `#3a2a3a` border (pink tinted, as the study says) | `Glass.css` `.feature-field-input` |
+| Dialog 24px radius, 16px title | `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons | `pages/Documents.css` |
+
+## Name map
+
+| Study | App |
+|---|---|
+| `.os-surface` (frosted panel) | `.glass-panel` |
+| `.os-row` | `.feature-item`, `.part-item` |
+| `.os-row[aria-selected]`, `.is-related`, `.is-editing`, `.is-dimmed`, `.is-suppressed` | `.selected`, `.related`, `.editing`, `.invisible` / `.rolled-back`, `.feature-name-suppressed` |
+| `.os-rollback` | `.rollback-bar` |
+| `.os-edit`, `.os-edit-head` | `.feature-edit-panel`, `.card-header` |
+| `.os-prop` | `.feature-field-row` + `.feature-field-label` |
+| `.os-field` | `.feature-field-input` in `.field-unit-box` |
+| `.os-select` | `.feature-field-select` |
+| `.os-seg` | `.feature-field-tabs` / `.feature-field-tab`, `.mode-selector` / `.mode-btn`, `.sort-toggle` (three implementations today) |
+| `.os-chips`, `.os-chip` | `.feature-pick-chip`, `.feature-pick-chip-item` |
+| `.os-status` | `.feature-status-panel` + `.status-message` |
+| `.os-pair` with `--commit` / `--discard` | `.feature-ok-btn` + `.feature-cancel-btn` |
+| `.os-btn`, `--primary` | `.btn`, `.btn-primary`, `.btn-secondary` |
+| `.os-icon-btn` | `.editor-btn`, `.toolbar-btn`, `.feature-*-btn` (several families) |
+| `.os-menu`, `.os-menu-item` | `.right-click-menu`, `.right-click-menu-item` |
+| `.os-dialog` | `.dialog-component` |
+| `.os-appbar` | `.app-header` |
+| `.os-toolbar` / `.os-toolband` | `.editor-toolbar` |
+| `.os-swatch`, `.os-slider` | `.part-color-swatch`, `.part-slider` |
+| `.os-switch`, `.os-tiles`, `.os-choice` | none yet (Switch and TileMenu are new; ChoiceCard is the STEP import dialog's options) |
+
+## Token name clashes
+
+`index.css` still carries the Vite template's `:root` set (`--text`, `--text-h`,
+`--bg`, `--border`, `--accent #aa3bff`, `--accent-bg`, `--shadow`, `--code-bg`,
+`--social-bg`, the `#social` rule, 56px `h1`). Only `--text` (1 use), `--text-h`
+(2) and `--code-bg` (1) are read. The study's tokens use the same names, so the
+leftovers go before any token lands. `--radius-pill` (8 uses) and
+`--selected-fill` already exist in `shared/buttons.css` with meanings the study
+changes.
+
+## Decisions for the user
+
+1. Row height: the app's 42px rows, or the study's 28px (the action buttons
+   would shrink to fit).
+2. Field and button size: the app's 24px / 12px, or the study's 36px / 14px.
+3. Type scale: keep 11 and 10 for status lines and units, or fold them into 12.
+4. Toolbar: two docked bands as today, or the floating frosted strip.
+5. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and the
+   `#b5a16a` part tint.
+6. Icons: adopt the study's redraws (through the generator, renamed to the app's
+   names), or keep the current set and only change how they are tinted.
+7. Design tool output: `api/`, `manifest.json` and `tokens.json` are generated
+   by the design tool and have no reader here; drop them, or keep for a round
+   trip back into the tool.

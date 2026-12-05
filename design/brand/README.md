@@ -38,7 +38,8 @@ the query for the page rather than for the reader.
 
 ## Viewing
 
-Serve the folder (e.g. `python3 -m http.server`) and open `Brand.dc.html`;
-some browsers block the scripts over file://. The page loads Montserrat and
-Space Grotesk from Google Fonts, so offline it falls back to system fonts.
-This is a design reference only; the app itself never fetches from a CDN.
+Under `just dev`, open `/brand`: the study page beside the marks the app draws
+today (the real components, with a slider for the splash gauge). The gallery
+swaps the page's Google Fonts link for self-hosted Montserrat and Space
+Grotesk (`@fontsource`, dev dependencies only), since the app fetches nothing
+from a CDN. The route exists only in the dev server.

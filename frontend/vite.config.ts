@@ -1,5 +1,5 @@
 import path from 'path'
-import { defineConfig } from 'vite'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
@@ -13,6 +13,18 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
+    },
+  },
+
+  // The dev-only design galleries (/brand, /ui-style-lit) read their studies
+  // straight from design/, outside this root. Only that folder is opened, never
+  // the repo root: a wider allow would also serve .env and the worktrees.
+  server: {
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        path.resolve(__dirname, '..', 'design'),
+      ],
     },
   },
 

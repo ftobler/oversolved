@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import DisclaimerDialog from '@/components/dialogs/DisclaimerDialog'
 import SplashScreen from '@/components/SplashScreen'
@@ -10,6 +11,11 @@ import Variables from '@/pages/Variables'
 import Licenses from '@/pages/Licenses'
 import CrashReports from '@/pages/CrashReports'
 import '@/components/shared/buttons.css'
+
+// DEV is a build-time constant, so the production build folds this to null
+// and drops the gallery chunk, the study files and its route with it.
+const UiStyleLit = import.meta.env.DEV ? lazy(() => import('@/pages/uiStyleLit/UiStyleLit')) : null
+const BrandStudy = import.meta.env.DEV ? lazy(() => import('@/pages/brand/Brand')) : null
 
 function App() {
   const kernelReady = useKernelReady()
@@ -49,6 +55,14 @@ function App() {
             rather than 404s. */}
         <Route path="/help" element={<Navigate to="/docs" replace />} />
         <Route path="/help/registry" element={<Navigate to="/docs/registry" replace />} />
+        {/* The design study galleries, one per design/<study> folder, for
+            `vite dev` only. */}
+        {UiStyleLit && (
+          <Route path="/ui-style-lit" element={<Suspense fallback={null}><UiStyleLit /></Suspense>} />
+        )}
+        {BrandStudy && (
+          <Route path="/brand" element={<Suspense fallback={null}><BrandStudy /></Suspense>} />
+        )}
       </Routes>
       )}
     </>
