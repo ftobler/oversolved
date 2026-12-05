@@ -56,10 +56,11 @@
   --geo-fill: #3a3a3a; /* Viewport, sketch: closed region fill. Changed: #5c5c5c left geo-under at 2:1 and pink picks at 1.3:1. */
   --geo-fill-hover: #474747; /* Viewport, sketch: hovered region. Hover is brightness, never a hue. */
   --geo-conflict: var(--error); /* Viewport: overconstrained entity or failing geometry. */
-  --pick: #7fc9de; /* Viewport, outside edits: selected faces/edges/bodies (fill tint) and related geometry (edge only). Same role as select-bg in the tree. */
-  --pick-edge: #bfeaff; /* Viewport: bright edge drawn on selected geometry, on top of the pick tint. */
-  --pick-fill: rgba(127,201,222,0.35); /* Viewport: fill tint on selected faces and bodies. Replaces the orange face pick and the yellow part tint. */
-  --body-default: #3d7a68; /* Default part body color (current). Open decision: pick reaches only 2.7:1 on it; a greyer green such as #4f5e57 gives 3.7:1. */
+  --pick: #ff9800; /* Viewport, outside edits: selected faces, edges and bodies. Orange, the app's COLOR_SELECTED, not the study's blue (user, 2026-12-05): blue is the related hint, and the part palette's light blues would swallow a blue pick. While an edit is open, picks are mutation-light instead. */
+  --pick-edge: #ffffff; /* Viewport: edge drawn on selected geometry, over the pick tint. The app's COLOR_PART_EDGE_SEL. Not tone mapped, so it shows as set. */
+  --pick-fill: rgba(255,152,0,0.35); /* Viewport: fill tint on selected faces and bodies (pick at 35%). */
+  --pick-related: #4fc3f7; /* Viewport: related geometry, edge only (the app's COLOR_HINT, the same cyan as the tree's related rows). */
+  --body-default: #3d7a68; /* Default part body color (current). The study's open question about its contrast with a blue pick lapsed with the orange pick. */
   --shadow-edge: inset 0 0 0 1px rgba(255,255,255,0.08); /* Hairline alone, for surfaces that do not cast a shadow (docked panels). */
   --shadow-float: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 32px rgba(0,0,0,0.45); /* Every floating surface. The inset hairline is the edge token; it is part of the surface, not a border. */
   --shadow-lit: inset 0 1px 0 rgba(255,255,255,0.04), inset 0 0 0 1px rgba(255,255,255,0.05), 0 1px 1px rgba(0,0,0,0.25), 0 2px 3px rgba(0,0,0,0.08); /* The one finish: a faint top highlight and inner ring, plus a 1px contact shadow with a 2–3px fade underneath. The tiny shadow is what lifts it; there is no outer ring. Selected segment, and secondary buttons only if they must stand out. */

@@ -31,12 +31,12 @@
     </svg>
   </div>
   <div class="os-col">
-    <div class="os-cap">No edit open: selection is blue, related is edge only</div>
+    <div class="os-cap">No edit open: selection is orange, related is a cyan edge</div>
     <svg class="os-vp" width="300" height="260" viewBox="0 0 300 260" role="img" aria-label="Part with a selected face and a related edge">
       <style>
         .bd{fill:var(--body-default)} .bd2{fill:#2d5e50} .sk{fill:none;stroke:var(--text-disabled);stroke-width:1.5}
         .sf{fill:var(--pick-fill);stroke:var(--pick-edge);stroke-width:2.5}
-        .rl{fill:none;stroke:var(--pick);stroke-width:2}
+        .rl{fill:none;stroke:var(--pick-related);stroke-width:2}
       </style>
       <path class="bd2" d="M70 90 L190 50 L250 90 L250 190 L130 230 L70 190 Z"/>
       <path class="bd" d="M70 90 L190 50 L250 90 L130 130 Z"/>
@@ -53,7 +53,7 @@
     <div class="os-row-flex"><span style="width:28px;height:3px;background:repeating-linear-gradient(90deg,var(--geo-under) 0 6px,transparent 6px 10px)"></span><span class="os-cap" style="color:var(--text-2)">construction (dashed)</span></div>
     <div class="os-row-flex"><span style="width:28px;height:4px;background:var(--mutation-light);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">mutation-light: selected while editing</span></div>
     <div class="os-row-flex"><span style="width:28px;height:14px;background:var(--pick-fill);box-shadow:inset 0 0 0 2px var(--pick-edge);border-radius:4px"></span><span class="os-cap" style="color:var(--text-2)">pick-fill + pick-edge: selected, no edit open</span></div>
-    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--pick);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">pick, edge only: related to selection</span></div>
+    <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--pick-related);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">pick-related, edge only: related to selection</span></div>
     <div class="os-row-flex"><span style="width:28px;height:3px;background:var(--geo-conflict);border-radius:2px"></span><span class="os-cap" style="color:var(--text-2)">geo-conflict</span></div>
   </div>
 </div>

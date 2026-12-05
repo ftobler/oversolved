@@ -115,6 +115,24 @@ README it concerns; this list is the index.
   text, chosen from the DialogSize card (24 / 28 / 36 / 44px); the study's
   44px read big. The header band to the hairline shrinks from 56px to 48px.
   `h-lg` is left for search.
+- 2026-12-05, Viewport selection hue: split by whether an edit is open.
+  While an edit is open, a viewport pick is an input to that edit and is
+  pink (`mutation-light`), the colour of the chip it becomes; pink reads as
+  neon and should pop. The existing preview pink (`COLOR_PREVIEW_EDGE`,
+  `COLOR_PART_REMOVED` `#bb5be1`) would sit in the same scene and differs
+  only in lightness, so it moves away from the pick pink when this lands.
+  Outside edits selection stays orange (`COLOR_SELECTED` `#ff9800`), not the
+  study's blue: blue is already the related hint (`COLOR_HINT`), so selected
+  and related would differ only in strength under shading, and the part
+  palette's light blues would swallow a blue pick. Orange-means-warning is a
+  panel rule; the viewport shows no orange warnings outside sketches.
+  Colour fidelity: nearly every viewport material is tone mapped (ACES; the
+  one exception is the assembly `AngleDial`), so the screen does not show
+  the hex that is set, and the study's sampled colours were already
+  shifted. Selection marks (pick edges, selected sketch lines, preview
+  wires) render with `toneMapped={false}` so the viewport pink equals the
+  chip pink exactly and keeps its neon; shaded face tints stay tone mapped,
+  since lighting sets their brightness anyway.
 - 2026-12-05, Design tool output: `api/`, `manifest.json` and `tokens.json`
   dropped; `tokens.css` is the one token source.
 - 2026-12-05, Toolbar: the docked band (the study's alternative), as the
@@ -139,8 +157,4 @@ README it concerns; this list is the index.
 Settled 2026-12-05 (see Decided): row height, type scale, toolbar, icons
 (drawings and tint), workspace import menu, design tool output, dialog size.
 
-Deferred (the user needs more info or time):
-
-1. Viewport selection hue: blue `pick` family replacing orange `#ff9800` and
-   the `#b5a16a` part tint. Touches `partColors.ts` and goes through tone
-   mapping, so the study's sampled colours cannot be taken as they are.
+Nothing is deferred.

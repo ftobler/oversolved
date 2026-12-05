@@ -90,7 +90,8 @@ Status never colors the label: "shell 1" in red on a pink edit row was unreadabl
 | Hue | Job | Tokens |
 |---|---|---|
 | Pink | **A mutation is open.** The feature being edited, its pick chips, what you pick while editing, preview geometry. If pink is on screen, something is uncommitted. | `mutation`, `mutation-bg`, `mutation-text`, `mutation-light` |
-| Blue | **Action and selection.** Primary button, focus, sliders, selected and related rows, viewport selection outside edits. | `accent`, `select-bg`, `related-bg`, `pick`, `pick-edge`, `pick-fill` |
+| Blue | **Action and selection in the panels.** Primary button, the pick slot ring, sliders, selected and related rows; in the viewport, related geometry. | `accent`, `select-bg`, `related-bg`, `pick-related` |
+| Orange | **Viewport selection outside edits** (user, 2026-12-05: kept from the app rather than the study's blue). Only in the viewport; the panels show no orange. | `pick`, `pick-edge`, `pick-fill` |
 | Amber | **Warning.** Nothing else. | `warn`, `warn-bg` |
 | Red | **Error and destructive.** | `error`, `error-bg`, `error-text` |
 | Green / dark red | **Commit or discard an edit session.** The commit pair only. | `commit-bg`, `discard-bg` |
@@ -100,7 +101,7 @@ Consequences, each a change from the current app:
 - The **Part/Sketch mode switch** is a neutral segmented control. Pink appears on it only while a sketch is being edited (sketch mode is itself a mutation).
 - **Commit and discard are one joined control**, the commit pair: green check on the left, dark red X on the right, split by a 1px seam. The red is a dark tint (`discard-bg`), not the bright `error`, so it never reads as an error badge.
 - **Unsaved changes** is a small `accent` dot on a neutral save icon, not a yellow icon.
-- **Picked faces and selected parts** use the blue `pick` family, not orange or yellow. Tree and viewport show the same selection the same way: strong for what you clicked, weak (edge only / `related-bg`) for what is related to it.
+- **Picked faces and selected parts** stay orange (`pick`) outside edits, with the cyan related edge (`pick-related`) for what is related to them; inside an edit they are pink (`mutation-light`), the colour of the chip they become. Selection marks render without tone mapping, so the screen shows the token exactly.
 - The **active selection slot** in a form (the bug report's selection set) shows the focus ring, not an orange outline.
 - **Disabled** is the same element at reduced contrast (`text-disabled`), not a different hue.
 
@@ -117,10 +118,10 @@ The viewport has its own tokens because geometry states are not UI states, but t
 | `geo-fill` / `geo-fill-hover` | Closed sketch region, hovered region |
 | `geo-conflict` | Overconstrained or failing geometry (= `error`) |
 | `mutation-light` | Picked **inside** an edit: entities to constrain, faces for a profile, feature preview wires |
-| `pick-fill` + `pick-edge` | Selected **outside** edits: tint plus bright edge |
-| `pick` edge only | Related to the selection |
+| `pick-fill` + `pick-edge` | Selected **outside** edits: orange tint plus white edge |
+| `pick-related` edge only | Related to the selection (cyan) |
 
-The rule that resolves the blue clash: **inside an edit, what you pick is pink; outside, selection is blue.** Sketch mode only exists inside an edit, so pink picks never compete with blue underconstrained lines; in part mode sketches render neutral, so blue is free for selection.
+The rule: **inside an edit, what you pick is pink; outside, selection is orange.** Sketch mode only exists inside an edit, so picks never compete with blue underconstrained lines. The study had blue outside edits; the user kept orange (2026-12-05), since blue is already the related hint and the part palette has light blues.
 
 ## Typography
 
@@ -169,5 +170,4 @@ Load `tokens.css` and `components/bundle.css`; components are plain HTML with `o
 
 ## Open decisions
 
-- `body-default`: the current teal (#3d7a68) gives `pick` only 2.7:1. A greyer green (#4f5e57) gives 3.7:1 and keeps the brand feel.
-- Whether the toolbar floats over the viewport (recommended) or stays a docked band (then it is chrome: square, `chrome` fill, but its buttons still follow rule 1).
+None. Every question the study raised is settled in `RECONCILE.md`.
