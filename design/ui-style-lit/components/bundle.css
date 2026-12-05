@@ -199,11 +199,13 @@ button, input, select, textarea { font: inherit; color: inherit; border: 0; marg
 /* Head and rows inset space-1 past the panel's space-2 padding: 12px, so with
    the icon's own side bearing the left gap matches the ~14px above the head
    icon (user, 2026-12-05: at 20px the left read wider than the top). */
-.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-1); margin-bottom: 9px; position: relative; }
+.os-edit .os-edit-head { height: var(--h-sm); padding: 0 0 0 var(--space-1); margin-bottom: 13px; position: relative; }
 /* The dialog's header hairline, here too (user, 2026-12-05): the edge line,
-   full bleed through the panel's padding, 4px under the head and 4px over
-   the first row. Drawn by the head so every edit panel has it. */
-.os-edit .os-edit-head::after { content: ""; position: absolute; left: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); bottom: -5px; height: 1px; background: var(--edge); pointer-events: none; }
+   full bleed through the panel's padding. It sits space-2 under the head,
+   the same as the panel padding above it, so the head (and the commit pair)
+   is centred in the band from the panel's top edge to the line; 4px below
+   it starts the first row. Drawn by the head so every edit panel has it. */
+.os-edit .os-edit-head::after { content: ""; position: absolute; left: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); bottom: calc(-1 * var(--space-2) - 1px); height: 1px; background: var(--edge); pointer-events: none; }
 .os-edit .os-edit-head .os-icon-btn { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-control-sm); }
 .os-edit .os-edit-head .os-pair { border-radius: var(--radius-control-sm); }
 .os-edit .os-edit-head .os-pair > .os-icon-btn:first-child { border-radius: var(--radius-control-sm) 0 0 var(--radius-control-sm); }
