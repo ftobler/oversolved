@@ -39,6 +39,11 @@ mod projection_tests;
 pub(crate) mod registry;
 #[cfg(test)]
 mod ts_parity_tests;
+// ─── sketch: sugar (rectangles, n-gon, three-point arc, offset) ───
+pub(crate) mod offset;
+pub(crate) mod sugar;
+#[cfg(test)]
+mod sugar_tests;
 use geometry::{entity_size_problem, param, write_param};
 
 use crate::mutations::IdMint;

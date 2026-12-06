@@ -1609,6 +1609,77 @@ pub enum PartMutation {
         #[cfg_attr(test, schemars(skip))]
         rows: Option<Vec<sketch::import::SketchRow>>,
     },
+    // ─── sketch: sugar ───
+    // Each reports `{ warnings }`, the dev-console lines the TypeScript applier
+    // printed; its constraints go through `add_constraint`.
+    /// Add an axis-aligned rectangle with its lines and constraints; the created line ids are ordered bottom, right, top, left.
+    AddRect {
+        feature_id: String,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        p0_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        p1_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dimensions: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_ids: Option<Vec<String>>,
+    },
+    /// Add a rectangle by centre and corner.
+    AddCenterRect {
+        feature_id: String,
+        center: [f64; 2],
+        corner: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corner_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dimensions: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_ids: Option<Vec<String>>,
+    },
+    /// Add a regular polygon by centre, corner and side count.
+    AddNgon {
+        feature_id: String,
+        center: [f64; 2],
+        corner: [f64; 2],
+        sides: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corner_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dimensions: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_ids: Option<Vec<String>>,
+    },
+    /// Add an arc through three points: a start, a point on the arc, and an end.
+    AddThreePointArc {
+        feature_id: String,
+        start: [f64; 2],
+        through: [f64; 2],
+        end: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_id: Option<String>,
+    },
+    // `sideFactors` is internal: the TypeScript adapter runs `offsetSidePlan`
+    // (it needs the viewport's even-odd profile probe) and sends each source's
+    // seed factor, kept out of the catalog schema. Absent, every factor is 1.
+    /// Offset sketch entities by a distance. Each sourceId must name an entity in the featureId sketch; a connected chain (coincident or coordinate-joined) is refitted corner to corner: every rebuilt joint gets a coincident on the two copy vertices, a sharp joint is mitred on the offset curves, and a joint the sources already meet tangentially keeps the coincident plus a `tangent`.
+    ApplyOffset {
+        feature_id: String,
+        source_ids: Vec<String>,
+        distance: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, schemars(skip))]
+        side_factors: Option<std::collections::BTreeMap<String, f64>>,
+    },
 }
 
 /// Which end of a fit spline a handle edit names.
@@ -1769,6 +1840,13 @@ impl PartMutation {
             | Self::PatternEntities { .. }
             | Self::PasteSketchEntities { .. }
             | Self::AddText { .. } => false,
+            // ─── sketch: sugar ───
+            // Each appends fresh entities every dispatch.
+            Self::AddRect { .. }
+            | Self::AddCenterRect { .. }
+            | Self::AddNgon { .. }
+            | Self::AddThreePointArc { .. }
+            | Self::ApplyOffset { .. } => false,
         }
     }
 
@@ -2016,6 +2094,100 @@ impl PartMutation {
                 }
                 Ok(Value::Null)
             }
+            // ─── sketch: sugar ───
+            Self::AddRect {
+                feature_id,
+                p0,
+                p1,
+                p0_ref,
+                p1_ref,
+                dimensions,
+                entity_ids,
+            } => sugar_report(ctx, mint, |env| {
+                let add = sketch::sugar::RectAdd {
+                    a: *p0,
+                    b: *p1,
+                    a_ref: p0_ref.as_deref(),
+                    b_ref: p1_ref.as_deref(),
+                    entity_ids: entity_ids.as_deref(),
+                    dimensions: *dimensions == Some(true),
+                };
+                sketch::sugar::add_rect(doc, feature_id, &add, env)
+            }),
+            Self::AddCenterRect {
+                feature_id,
+                center,
+                corner,
+                center_ref,
+                corner_ref,
+                dimensions,
+                entity_ids,
+            } => sugar_report(ctx, mint, |env| {
+                let add = sketch::sugar::RectAdd {
+                    a: *center,
+                    b: *corner,
+                    a_ref: center_ref.as_deref(),
+                    b_ref: corner_ref.as_deref(),
+                    entity_ids: entity_ids.as_deref(),
+                    dimensions: *dimensions == Some(true),
+                };
+                sketch::sugar::add_center_rect(doc, feature_id, &add, env)
+            }),
+            Self::AddNgon {
+                feature_id,
+                center,
+                corner,
+                sides,
+                center_ref,
+                corner_ref,
+                dimensions,
+                entity_ids,
+            } => sugar_report(ctx, mint, |env| {
+                let add = sketch::sugar::NgonAdd {
+                    center: *center,
+                    corner: *corner,
+                    sides: *sides,
+                    center_ref: center_ref.as_deref(),
+                    corner_ref: corner_ref.as_deref(),
+                    entity_ids: entity_ids.as_deref(),
+                    dimensions: *dimensions == Some(true),
+                };
+                sketch::sugar::add_ngon(doc, feature_id, &add, env)
+            }),
+            Self::AddThreePointArc {
+                feature_id,
+                start,
+                through,
+                end,
+                start_ref,
+                end_ref,
+                entity_id,
+            } => sugar_report(ctx, mint, |env| {
+                let add = sketch::sugar::ThreePointArcAdd {
+                    start: *start,
+                    through: *through,
+                    end: *end,
+                    start_ref: start_ref.as_deref(),
+                    end_ref: end_ref.as_deref(),
+                    entity_id: entity_id.as_deref(),
+                };
+                sketch::sugar::add_three_point_arc(doc, feature_id, &add, env)
+            }),
+            Self::ApplyOffset {
+                feature_id,
+                source_ids,
+                distance,
+                side_factors,
+            } => sugar_report(ctx, mint, |env| {
+                sketch::offset::apply_offset(
+                    doc,
+                    feature_id,
+                    source_ids,
+                    *distance,
+                    side_factors.as_ref(),
+                    env,
+                )
+            }),
             _ => self.apply_plain(doc, ctx).map(|()| Value::Null),
         }
     }
@@ -2275,12 +2447,35 @@ impl PartMutation {
             | Self::PatternEntities { .. }
             | Self::PasteSketchEntities { .. }
             | Self::ImportDxf { .. }
-            | Self::AddText { .. } => Ok(()),
+            | Self::AddText { .. }
+            | Self::AddRect { .. }
+            | Self::AddCenterRect { .. }
+            | Self::AddNgon { .. }
+            | Self::AddThreePointArc { .. }
+            | Self::ApplyOffset { .. } => Ok(()),
             // Every remaining variant is a feature definition; `idempotent()`
             // above is the exhaustive list.
             _ => defs::apply(doc, &self.payload()),
         }
     }
+}
+
+/// Run one sugar reducer and wrap its warnings as the host report
+/// `{ warnings }`; a capability refusal from an authored constraint stays an
+/// error.
+fn sugar_report(
+    ctx: &PartContext,
+    mint: &mut IdMint,
+    run: impl FnOnce(&mut sketch::add_constraint::AddEnv) -> Result<(), Refusal>,
+) -> Result<Value, Refusal> {
+    let mut warnings = Vec::new();
+    let mut env = sketch::add_constraint::AddEnv {
+        brep_operands: &ctx.brep_operands,
+        mint,
+        warnings: &mut warnings,
+    };
+    run(&mut env)?;
+    Ok(json!({ "warnings": warnings }))
 }
 
 /// Parse one mutation payload, for the idempotence query the TypeScript guard
