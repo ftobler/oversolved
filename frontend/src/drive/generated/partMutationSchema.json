@@ -4012,6 +4012,246 @@
         "text"
       ],
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add an axis-aligned rectangle with its lines and constraints; the created line ids are ordered bottom, right, top, left.",
+      "properties": {
+        "dimensions": {
+          "type": "boolean"
+        },
+        "entityIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "p0": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "p0Ref": {
+          "type": "string"
+        },
+        "p1": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "p1Ref": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_rect",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "p0",
+        "p1"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a rectangle by centre and corner.",
+      "properties": {
+        "center": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "centerRef": {
+          "type": "string"
+        },
+        "corner": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "cornerRef": {
+          "type": "string"
+        },
+        "dimensions": {
+          "type": "boolean"
+        },
+        "entityIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "add_center_rect",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "center",
+        "corner"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a regular polygon by centre, corner and side count.",
+      "properties": {
+        "center": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "centerRef": {
+          "type": "string"
+        },
+        "corner": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "cornerRef": {
+          "type": "string"
+        },
+        "dimensions": {
+          "type": "boolean"
+        },
+        "entityIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "sides": {
+          "type": "number"
+        },
+        "type": {
+          "const": "add_ngon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "center",
+        "corner",
+        "sides"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add an arc through three points: a start, a point on the arc, and an end.",
+      "properties": {
+        "end": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "endRef": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "start": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "startRef": {
+          "type": "string"
+        },
+        "through": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "add_three_point_arc",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "start",
+        "through",
+        "end"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Offset sketch entities by a distance. Each sourceId must name an entity in the featureId sketch; a connected chain (coincident or coordinate-joined) is refitted corner to corner: every rebuilt joint gets a coincident on the two copy vertices, a sharp joint is mitred on the offset curves, and a joint the sources already meet tangentially keeps the coincident plus a `tangent`.",
+      "properties": {
+        "distance": {
+          "type": "number"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "sourceIds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "apply_offset",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "sourceIds",
+        "distance"
+      ],
+      "type": "object"
     }
   ],
   "title": "PartMutation"

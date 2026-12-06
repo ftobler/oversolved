@@ -53,11 +53,6 @@ export const IDEMPOTENT_MUTATION = {
   // Sketch authoring: every one appends or moves content, so it is a real edit by
   // construction and the compare is pure waste on the hot drag path.
   move_vertex_with_constraint: false,
-  add_rect: false,
-  add_center_rect: false,
-  add_ngon: false,
-  add_three_point_arc: false,
-  apply_offset: false,
   // fillet_corners mints an arc every dispatch, so it can never be a value
   // no-op even when the corners were already rounded.
   fillet_corners: false,
