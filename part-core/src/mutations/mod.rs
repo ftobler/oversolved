@@ -72,6 +72,13 @@ pub fn constraint_kind_words_json() -> String {
     Value::Object(words).to_string()
 }
 
+/// The constraint registry facts the add-time shape rules read, as
+/// `{ kind: { label, operands, groups } }`. A vitest pins it to the TypeScript
+/// registry.
+pub fn constraint_registry_json() -> String {
+    sketch::registry::constraint_registry_json()
+}
+
 /// A payload number that may arrive as a JSON null. NaN and Infinity cannot
 /// cross JSON, so `JSON.stringify` turns them into null; the TypeScript applier
 /// refused such a write, and this spelling lets the reducer see that same
@@ -102,6 +109,59 @@ impl schemars::JsonSchema for NullableNumber {
 
     fn schema_id() -> std::borrow::Cow<'static, str> {
         "part_core::mutations::NullableNumber".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": "number" })
+    }
+}
+
+/// An authored number whose non-finite value still changes what the reducer
+/// does (an `add_constraint` value: a NaN radius is refused, a NaN length is
+/// stored without its value). JSON has no NaN, so the host spells a non-finite
+/// number as the string `NaN`, `Infinity` or `-Infinity`; a null reads as NaN.
+/// The schema says number: no author writes the string form.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AuthoredNumber(pub f64);
+
+impl Serialize for AuthoredNumber {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_finite() {
+            serializer.serialize_f64(self.0)
+        } else if self.0.is_nan() {
+            serializer.serialize_str("NaN")
+        } else if self.0 > 0.0 {
+            serializer.serialize_str("Infinity")
+        } else {
+            serializer.serialize_str("-Infinity")
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AuthoredNumber {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::Number(n) => Ok(Self(n.as_f64().unwrap_or(f64::NAN))),
+            Value::Null => Ok(Self(f64::NAN)),
+            Value::String(text) => match text.as_str() {
+                "NaN" => Ok(Self(f64::NAN)),
+                "Infinity" => Ok(Self(f64::INFINITY)),
+                "-Infinity" => Ok(Self(f64::NEG_INFINITY)),
+                _ => Err(serde::de::Error::custom("expected a number")),
+            },
+            _ => Err(serde::de::Error::custom("expected a number")),
+        }
+    }
+}
+
+#[cfg(test)]
+impl schemars::JsonSchema for AuthoredNumber {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "AuthoredNumber".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "part_core::mutations::AuthoredNumber".into()
     }
 
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -227,6 +287,10 @@ impl schemars::JsonSchema for Lenient {
 pub struct PartContext {
     pub consumed_sketch_ids: Vec<String>,
     pub visible_feature_ids: Vec<String>,
+    /// The `?` constraint targets the host's query parser classifies as a
+    /// projectable B-rep edge or vertex (`classifyBrepOperand`). The parser
+    /// stays in TypeScript, so `add_constraint` reads its answer here.
+    pub brep_operands: Vec<String>,
 }
 
 impl PartContext {
@@ -1426,6 +1490,45 @@ pub enum PartMutation {
         #[cfg_attr(test, schemars(required))]
         handle: Option<[f64; 2]>,
     },
+    // ─── sketch: constraint authoring ───
+    // The reducer reports `{ outcome, warnings }`: `added`, `duplicate` or
+    // `refused`, and the dev-console lines the TypeScript applier printed.
+    /// Add a sketch constraint over entity refs.
+    AddConstraint {
+        feature_id: String,
+        kind: String,
+        targets: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<AuthoredNumber>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pos: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sign: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        driven: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold: Option<bool>,
+    },
+    /// Add a sketch entity and pin one of its vertices to a snap target.
+    AddEntityWithConstraint {
+        feature_id: String,
+        kind: String,
+        params: Vec<f64>,
+        vertex_key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snap_vertex_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snap_entity_ref: Option<String>,
+        constraint_kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entity_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tangents: Option<[Option<[f64; 2]>; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tangent_scale: Option<bool>,
+    },
 }
 
 /// Which end of a fit spline a handle edit names.
@@ -1575,6 +1678,9 @@ impl PartMutation {
             // materialized member rows): a repeat is a change or a refusal.
             | Self::FreezeProjection { .. } => false,
             Self::SetFitSplineHandle { .. } => true,
+            // A resolved add appends a fresh unique id; a snapped add also
+            // writes its entity.
+            Self::AddConstraint { .. } | Self::AddEntityWithConstraint { .. } => false,
         }
     }
 
@@ -1612,12 +1718,12 @@ impl PartMutation {
                 kind,
                 params,
                 entity_id,
-                dimensions: _,
+                dimensions,
                 tangents,
                 tangent_scale,
             } => {
-                let added = if kind == "fit_spline" {
-                    sketch::fit_spline::add_fit_spline(
+                if kind == "fit_spline" {
+                    let added = sketch::fit_spline::add_fit_spline(
                         doc,
                         feature_id,
                         params,
@@ -1625,11 +1731,96 @@ impl PartMutation {
                         *tangents,
                         *tangent_scale,
                         mint,
-                    )
-                } else {
+                    );
+                    return Ok(added.map_or(Value::Null, Value::from));
+                }
+                let Some(eid) =
                     sketch::add_entity(doc, feature_id, kind, params, entity_id.as_deref(), mint)
+                else {
+                    return Ok(Value::Null);
                 };
-                Ok(added.map_or(Value::Null, Value::from))
+                // The size is the one DOF a single entity author can close
+                // here. The dimension can still be refused: a radius just over
+                // the size floor rounds onto it. Its warnings ride beside the
+                // id so the host prints them, as the TypeScript applier did.
+                if *dimensions == Some(true) {
+                    let mut warnings = Vec::new();
+                    let mut env = sketch::add_constraint::AddEnv {
+                        brep_operands: &ctx.brep_operands,
+                        mint,
+                        warnings: &mut warnings,
+                    };
+                    sketch::add_constraint::add_entity_dimension(
+                        doc, feature_id, kind, &eid, &mut env,
+                    )?;
+                    return Ok(json!({ "entityId": eid, "warnings": warnings }));
+                }
+                Ok(Value::from(eid))
+            }
+            Self::AddConstraint {
+                feature_id,
+                kind,
+                targets,
+                value,
+                pos,
+                sign,
+                id,
+                driven,
+                hold,
+            } => {
+                let mut warnings = Vec::new();
+                let mut env = sketch::add_constraint::AddEnv {
+                    brep_operands: &ctx.brep_operands,
+                    mint,
+                    warnings: &mut warnings,
+                };
+                let add = sketch::add_constraint::ConstraintAdd {
+                    kind,
+                    targets: targets.clone(),
+                    value: value.map(|value| value.0),
+                    pos: *pos,
+                    sign: *sign,
+                    id: id.as_deref(),
+                    driven: *driven == Some(true),
+                    hold: *hold == Some(true),
+                };
+                let outcome =
+                    sketch::add_constraint::add_constraint(doc, feature_id, add, &mut env)?;
+                Ok(json!({ "outcome": outcome.word(), "warnings": warnings }))
+            }
+            Self::AddEntityWithConstraint {
+                feature_id,
+                kind,
+                params,
+                vertex_key,
+                snap_vertex_id,
+                snap_entity_ref,
+                constraint_kind,
+                entity_id,
+                tangents,
+                tangent_scale,
+            } => {
+                let mut warnings = Vec::new();
+                let mut env = sketch::add_constraint::AddEnv {
+                    brep_operands: &ctx.brep_operands,
+                    mint,
+                    warnings: &mut warnings,
+                };
+                let add = sketch::add_constraint::EntityWithConstraint {
+                    kind,
+                    params,
+                    vertex_key,
+                    snap_vertex_id: snap_vertex_id.as_deref(),
+                    snap_entity_ref: snap_entity_ref.as_deref(),
+                    constraint_kind,
+                    entity_id: entity_id.as_deref(),
+                    tangents: *tangents,
+                    tangent_scale: *tangent_scale,
+                };
+                sketch::add_constraint::add_entity_with_constraint(
+                    doc, feature_id, &add, &mut env,
+                )?;
+                Ok(json!({ "warnings": warnings }))
             }
             Self::FreezeProjection {
                 feature_id,
@@ -1920,7 +2111,9 @@ impl PartMutation {
             // Minting reducers are answered by `apply_with_ids` before this.
             Self::AddEntity { .. }
             | Self::FreezeProjection { .. }
-            | Self::AddProjectedEntity { .. } => Ok(()),
+            | Self::AddProjectedEntity { .. }
+            | Self::AddConstraint { .. }
+            | Self::AddEntityWithConstraint { .. } => Ok(()),
             // Every remaining variant is a feature definition; `idempotent()`
             // above is the exhaustive list.
             _ => defs::apply(doc, &self.payload()),

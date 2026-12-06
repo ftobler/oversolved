@@ -17,8 +17,6 @@ export {
   applyAddEntity,
   applyAddProjectedEntity,
   applyAddEntityWithConstraint,
-  applyAddPointAtIntersection,
-  applyAddDock,
   applyAddRect,
   applyAddCenterRect,
   applyAddNgon,

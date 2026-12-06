@@ -93,6 +93,9 @@ export type PartMutationApply = { ok: true; doc: unknown; result: unknown } | Pa
 export interface PartMutationContext {
   consumedSketchIds: string[]
   visibleFeatureIds: string[]
+  // The `?` constraint targets `classifyBrepOperand` accepts: the query parser
+  // stays here, so `add_constraint` reads its answer.
+  brepOperands?: string[]
 }
 
 /** Apply one typed mutation to a document text. The document comes back typed

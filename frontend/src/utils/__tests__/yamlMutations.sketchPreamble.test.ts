@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PartDoc, PartEntityDef, SketchFeature } from '@/types/cad'
 import {
   applyAddEntity, applyAddProjectedEntity, applyAddEntityWithConstraint, applyAddConstraint,
-  applyAddPointAtIntersection, applyAddDock, applyAddRect, applyAddCenterRect, applyAddNgon,
+  applyAddRect, applyAddCenterRect, applyAddNgon,
   applyAddOffset, applyMoveEntity,
 } from '@/utils/yamlMutations/sketch'
 import { freshEntityIds, mintEntityId, randomId } from '@/utils/yamlMutations/helpers'
@@ -146,24 +146,8 @@ describe('sketch preamble: container materialization is per mutation', () => {
     expect(sketch(doc).constraints).toEqual([])
   })
 
-  it('applyAddPointAtIntersection creates entities + initial only for a free point', () => {
-    const doc = bareDoc()
-    // Fewer than two usable loci is not an intersection: a free point, no constraint.
-    const eid = applyAddPointAtIntersection(doc, 'Sketch1', [2, 3], [])
-    expect(eid).not.toBeNull()
-    expect(sketch(doc).initial![eid!]).toEqual([2, 3])
-    expect(sketch(doc).constraints).toBeUndefined()
-  })
-
-  it('applyAddDock materializes all three containers, then bails on a missing host', () => {
-    // The host lookup needs `constraints`, so the preamble runs before the bail and
-    // the empty containers are the only trace a failed dock leaves.
-    const doc = bareDoc()
-    expect(applyAddDock(doc, 'Sketch1', [1, 1], 'c_missing')).toBeNull()
-    expect(sketch(doc).entities).toEqual([])
-    expect(sketch(doc).initial).toEqual({})
-    expect(sketch(doc).constraints).toEqual([])
-  })
+  // The inferred-point preambles (a free intersection point, a dock on a
+  // missing host) are pinned in part-core `add_constraint_tests.rs`.
 
   it('never clobbers containers that already hold content', () => {
     const doc = populatedDoc()
@@ -193,13 +177,6 @@ describe('sketch preamble: an unknown feature id is a silent no-op', () => {
     const before = JSON.stringify(doc)
     expect(() => mutate(doc)).not.toThrow()
     expect(JSON.stringify(doc)).toBe(before)
-  })
-
-  it('applyAddPointAtIntersection and applyAddDock return null', () => {
-    const doc = populatedDoc()
-    expect(applyAddPointAtIntersection(doc, 'gone', [0, 0], ['line1'])).toBeNull()
-    expect(applyAddDock(doc, 'gone', [0, 0], 'c_len')).toBeNull()
-    expect(doc.features).toHaveLength(1)
   })
 })
 

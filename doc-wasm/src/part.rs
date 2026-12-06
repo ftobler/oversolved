@@ -177,6 +177,12 @@ impl PartEngine {
         part_core::mutations::constraint_kind_words_json()
     }
 
+    /// The constraint registry facts `add_constraint` judges a pick by, as a
+    /// JSON object. A test pins them to the TypeScript constraint registry.
+    pub fn constraint_registry() -> String {
+        part_core::mutations::constraint_registry_json()
+    }
+
     /// The closed pick-field key set, as a JSON array. The drive's value rule
     /// reads the TypeScript copy; a test pins the two to each other.
     pub fn pick_field_names() -> String {

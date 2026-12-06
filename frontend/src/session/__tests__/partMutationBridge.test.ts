@@ -8,6 +8,7 @@ import { getIdSource, setIdScope, setIdSource } from '@/utils/yamlMutations/help
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { CONSTRAINTS } from '@/registry/constraintRegistry'
+import { constraintEntityKindGroups } from '@/utils/constraintApplicability'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { entityDisplayName } from '@/utils/core/displayNames'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -145,6 +146,19 @@ describe('the Rust tables the TypeScript side reads', () => {
     expect(engine?.constraint_kind_words, 'run `just wasm`').toBeDefined()
     const expected = Object.fromEntries(CONSTRAINTS.map(def => [def.kind, def.label.toLowerCase()]))
     expect(JSON.parse(engine!.constraint_kind_words!())).toEqual(expected)
+  })
+
+  it('judges add_constraint picks by the TypeScript constraint registry', () => {
+    // The Rust shape rules read label, arity and kind groups from their own
+    // table; a new kind, relabel or group here must reach that table too.
+    const engine = loadDocWasmNode()?.PartEngine
+    expect(engine?.constraint_registry, 'run `just wasm`').toBeDefined()
+    const expected = Object.fromEntries(CONSTRAINTS.map(def => [def.kind, {
+      label: def.label,
+      operands: def.operands,
+      groups: constraintEntityKindGroups(def.kind) ?? [],
+    }]))
+    expect(JSON.parse(engine!.constraint_registry!())).toEqual(expected)
   })
 
   it.each(['line', 'circle', 'arc', 'ellipse', 'spline', 'fit_spline', 'point', 'project'])(

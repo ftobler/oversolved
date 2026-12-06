@@ -16,7 +16,8 @@ import { loadSolver } from '../loadSolver'
 import { lowerSketch } from '../lowerSketch'
 import { encodeInput, decodeOutput } from '../codec'
 import { partDocToSketches } from '../partDocToSketches'
-import { applyAddConstraint, applyAddDock, applyMoveEntity, applyDeleteElements } from '@/utils/yamlMutations'
+import { applyAddConstraint, applyMoveEntity, applyDeleteElements } from '@/utils/yamlMutations'
+import { materializeDock } from '@/testing/inferredPoints'
 import { featureAt, sketchAt } from '@/testing/featureAccess'
 
 const constraints0 = (doc: PartDoc) => featureAt(doc, 0, 'sketch').constraints!
@@ -57,7 +58,7 @@ const distTo = (p: number[], c: number[]) => Math.hypot(p[0] - c[0], p[1] - c[1]
 describe.skipIf(!bytes)('docked point', () => {
   it('holds the tangent host contact after solve', () => {
     const doc = tangentDoc()
-    applyAddDock(doc, 'sk', [5, 0], hostId(doc))
+    materializeDock(doc, 'sk', hostId(doc))
 
     const solved = solveFeature(doc)
     const p = solved[pointId(doc)]
@@ -71,7 +72,7 @@ describe.skipIf(!bytes)('docked point', () => {
 
   it('rides the contact when a curve moves', () => {
     const doc = tangentDoc()
-    applyAddDock(doc, 'sk', [5, 0], hostId(doc))
+    materializeDock(doc, 'sk', hostId(doc))
     // Slide circB; the tangent keeps them in contact and the dock rides along.
     applyMoveEntity(doc, 'sk', 'circB', [2, 0])
 
@@ -84,7 +85,7 @@ describe.skipIf(!bytes)('docked point', () => {
 
   it('floats when the host tangent is deleted (no pin survives)', () => {
     const doc = tangentDoc()
-    applyAddDock(doc, 'sk', [5, 0], hostId(doc))
+    materializeDock(doc, 'sk', hostId(doc))
     // Delete the host constraint: the dangling dock lowers to nothing.
     applyDeleteElements(doc, [`constraint:sk:${hostId(doc)}`])
 
@@ -125,8 +126,8 @@ describe.skipIf(!bytes)('docked point', () => {
 
   it('is idempotent: docking the same host twice reuses the point', () => {
     const doc = tangentDoc()
-    applyAddDock(doc, 'sk', [5, 0], hostId(doc))
-    applyAddDock(doc, 'sk', [5, 0], hostId(doc))
+    materializeDock(doc, 'sk', hostId(doc))
+    materializeDock(doc, 'sk', hostId(doc))
     const points = entities0(doc).filter(e => e.kind === 'point')
     const docks = constraints0(doc).filter(c => c.kind === 'dock')
     expect(points).toHaveLength(1)

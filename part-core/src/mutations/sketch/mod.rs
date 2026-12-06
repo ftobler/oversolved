@@ -12,7 +12,11 @@ use doc_core::refusal::Refusal;
 use crate::load::tables::is_drivable_constraint_kind;
 use crate::mutations::round_stored;
 
+pub(crate) mod add_constraint;
+#[cfg(test)]
+mod add_constraint_tests;
 mod angle;
+mod constraint_problems;
 pub(crate) mod delete;
 #[cfg(test)]
 mod delete_tests;
@@ -20,9 +24,11 @@ pub(crate) mod fit_spline;
 pub(crate) mod freeze;
 mod geometry;
 pub(crate) mod ids;
+mod inferred_points;
 pub(crate) mod projection;
 #[cfg(test)]
 mod projection_tests;
+pub(crate) mod registry;
 #[cfg(test)]
 mod ts_parity_tests;
 use geometry::{entity_size_problem, param, write_param};
@@ -323,13 +329,7 @@ pub(crate) fn set_constraint_value(
         return Ok(());
     }
     let stored = if kind == "angle" {
-        angle::stored_theta(
-            constraint,
-            value,
-            feature.get("initial").and_then(Value::as_object),
-            feature.get("entities").and_then(Value::as_array),
-        )
-        .unwrap_or(value)
+        angle::stored_theta(constraint, value, feature).unwrap_or(value)
     } else {
         value
     };
@@ -389,13 +389,7 @@ pub(crate) fn set_constraint_driven(
         return Ok(());
     }
     let stored = if kind == "angle" {
-        angle::stored_theta(
-            constraint,
-            value,
-            feature.get("initial").and_then(Value::as_object),
-            feature.get("entities").and_then(Value::as_array),
-        )
-        .unwrap_or(value)
+        angle::stored_theta(constraint, value, feature).unwrap_or(value)
     } else {
         value
     };

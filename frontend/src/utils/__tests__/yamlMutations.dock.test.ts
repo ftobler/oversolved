@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { applyAddConstraint, applyAddDock } from '@/utils/yamlMutations/sketch'
+import { applyAddConstraint } from '@/utils/yamlMutations/sketch'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import { featureAt } from '@/testing/featureAccess'
 
@@ -32,86 +32,16 @@ const hostId = (doc: PartDoc) => sketch(doc).constraints!.find(c => c.kind === '
 const docks = (doc: PartDoc) => (sketch(doc).constraints ?? []).filter(c => c.kind === 'dock')
 const points = (doc: PartDoc) => sketch(doc).entities!.filter(e => e.kind === 'point')
 
-describe('applyAddDock', () => {
-  it('inserts a point at the contact and a dock constraint naming the host', () => {
-    const doc = makeSketchDoc()
-    applyAddDock(doc, 'Sketch1', [5, 0], hostId(doc))
-
-    expect(points(doc)).toHaveLength(1)
-    const pid = points(doc)[0].id
-    expect(sketch(doc).initial![pid]).toEqual([5, 0])
-
-    const ds = docks(doc)
-    expect(ds).toHaveLength(1)
-    expect(ds[0].host).toBe(hostId(doc))
-    // The dock names the point as `xy`; the point ref carries the entity id.
-    expect(JSON.stringify(ds[0].point)).toContain(pid)
-  })
-
-  it('is idempotent: a second dock on the same host reuses the point', () => {
-    const doc = makeSketchDoc()
-    applyAddDock(doc, 'Sketch1', [5, 0], hostId(doc))
-    applyAddDock(doc, 'Sketch1', [5, 0], hostId(doc))
-    expect(points(doc)).toHaveLength(1)
-    expect(docks(doc)).toHaveLength(1)
-  })
-
-  it('is a no-op when the host constraint does not exist', () => {
-    const doc = makeSketchDoc()
-    applyAddDock(doc, 'Sketch1', [5, 0], 'no-such-constraint')
-    expect(points(doc)).toHaveLength(0)
-    expect(docks(doc)).toHaveLength(0)
-  })
-
-  // A dock's `point` survives a solve round-trip as the resolved `{entity, point}`
-  // dict rather than the `$<eid>xy` wire string. Both forms name an entity id and
-  // both can outlive it (the point deleted, the dock's own GC missed), so the
-  // membership check has to cover the dict too -- otherwise the reuse path hands
-  // back a dead id and the caller rewrites a constraint onto an entity that is
-  // not in the sketch. Same rejection as the string form: null.
-  it.each([
-    ['dict form',   { entity: 'ghost', point: 'xy' }],
-    ['string form', '$ghostxy'],
-  ])('rejects an existing dock whose %s point names an unknown entity', (_name, point) => {
-    const doc = makeSketchDoc()
-    const host = hostId(doc)
-    sketch(doc).constraints!.push({ id: 'c_dock_stale', kind: 'dock', point, host } as never)
-
-    expect(applyAddDock(doc, 'Sketch1', [5, 0], host)).toBeNull()
-    // The stale dock is reused-or-nothing: no second dock, no orphan point.
-    expect(docks(doc)).toHaveLength(1)
-    expect(points(doc)).toHaveLength(0)
-  })
-
-  it('reuses a dict-form point that DOES name a live entity', () => {
-    const doc = makeSketchDoc()
-    const host = hostId(doc)
-    sketch(doc).entities!.push({ id: 'live', kind: 'point' })
-    sketch(doc).initial!['live'] = [5, 0]
-    sketch(doc).constraints!.push({
-      id: 'c_dock_live', kind: 'dock', point: { entity: 'live', point: 'xy' }, host,
-    } as never)
-
-    expect(applyAddDock(doc, 'Sketch1', [5, 0], host)).toBe('live')
-    expect(points(doc)).toHaveLength(1)
-  })
-
-  // The seed is persisted verbatim, so a degenerate host location must not reach
-  // feature.initial as a NaN pose.
-  it('refuses a non-finite contact location', () => {
-    const doc = makeSketchDoc()
-    expect(applyAddDock(doc, 'Sketch1', [NaN, 0], hostId(doc))).toBeNull()
-    expect(points(doc)).toHaveLength(0)
-    expect(docks(doc)).toHaveLength(0)
-  })
-})
+// The dock reducer itself (reuse, a stale point in either ref form, a
+// non-finite contact) is pinned in part-core `add_constraint_tests.rs`; it is
+// reachable here only through a `dock:` handle.
 
 const coincidents = (doc: PartDoc) => (sketch(doc).constraints ?? []).filter(c => c.kind === 'coincident')
 
 describe('applyAddConstraint dock interception (materialize-on-reference)', () => {
-  // When the dock exists but its point id cannot be resolved (_dockPointId
-  // returns null because the wire ref names an entity that is gone), applyAddDock
-  // reuses nothing and returns null. The pick is dropped rather than authored:
+  // When the dock exists but its point id cannot be resolved (the Rust
+  // `dock_point_id` finds no live entity behind the wire ref), `add_dock`
+  // reuses nothing and answers none. The pick is dropped rather than authored:
   // persisting the raw handle would leave a literal `$dock:` ref the solver can
   // never resolve.
   it('an existing dock with an unresolvable point authors no constraint', () => {

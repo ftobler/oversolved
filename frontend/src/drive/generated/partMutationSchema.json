@@ -1,5 +1,8 @@
 {
   "$defs": {
+    "AuthoredNumber": {
+      "type": "number"
+    },
     "DragMember": {
       "additionalProperties": false,
       "description": "One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)\nor a single point of it.",
@@ -3685,6 +3688,120 @@
         "entityId",
         "end",
         "handle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a sketch constraint over entity refs.",
+      "properties": {
+        "driven": {
+          "type": "boolean"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "hold": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "pos": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "sign": {
+          "type": "number"
+        },
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "add_constraint",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/AuthoredNumber"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "kind",
+        "targets"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Add a sketch entity and pin one of its vertices to a snap target.",
+      "properties": {
+        "constraintKind": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "snapEntityRef": {
+          "type": "string"
+        },
+        "snapVertexId": {
+          "type": "string"
+        },
+        "tangentScale": {
+          "type": "boolean"
+        },
+        "tangents": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "add_entity_with_constraint",
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "kind",
+        "params",
+        "vertexKey",
+        "constraintKind"
       ],
       "type": "object"
     }

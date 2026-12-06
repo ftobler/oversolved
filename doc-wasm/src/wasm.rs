@@ -273,6 +273,13 @@ impl PartEngine {
         crate::part::PartEngine::constraint_kind_words()
     }
 
+    /// The constraint registry facts (label, arity, kind groups) the
+    /// `add_constraint` shape rules read; pinned against the TypeScript registry.
+    #[wasm_bindgen(js_name = constraint_registry)]
+    pub fn constraint_registry() -> String {
+        crate::part::PartEngine::constraint_registry()
+    }
+
     /// The closed pick-field key set, as a JSON array.
     #[wasm_bindgen(js_name = pick_field_names)]
     pub fn pick_field_names() -> String {

@@ -2,7 +2,7 @@
 //
 // Real-solver check for materialized intersection points. A point pinned to two
 // curves via coincident-to-locus constraints (the locus form of coincident,
-// authored by applyAddPointAtIntersection) must sit on BOTH curves after the
+// authored when an `isect:` handle is picked) must sit on BOTH curves after the
 // real Rust solve, and keep sitting on both when a circle moves. This is the
 // proof that "also constrainable" works with the existing primitive -- no new
 // solver constraint, no wasm change.
@@ -15,7 +15,8 @@ import { loadSolver } from '../loadSolver'
 import { lowerSketch } from '../lowerSketch'
 import { encodeInput, decodeOutput } from '../codec'
 import { partDocToSketches } from '../partDocToSketches'
-import { applyAddPointAtIntersection, applyAddConstraint, applyMoveEntity } from '@/utils/yamlMutations'
+import { applyAddConstraint, applyMoveEntity } from '@/utils/yamlMutations'
+import { materializeIntersectionPoint } from '@/testing/inferredPoints'
 import { featureAt } from '@/testing/featureAccess'
 import { bezierEval, bezierClosestT, interpolateFitSpline, type Pt } from '@/utils/geometry/fitSpline'
 
@@ -124,7 +125,7 @@ function ellipseLineDoc(): PartDoc {
 describe.skipIf(!bytes)('materialized intersection point', () => {
   it('lands on both circles at the tangency', () => {
     const doc = tangentCirclesDoc()
-    applyAddPointAtIntersection(doc, 'sk', [5, 0], ['circA', 'circB'])
+    materializeIntersectionPoint(doc, 'sk', [5, 0], ['circA', 'circB'])
 
     const solved = solveFeature(doc)
     const p = solved[pointId(doc)]
@@ -139,7 +140,7 @@ describe.skipIf(!bytes)('materialized intersection point', () => {
 
   it('stays on both curves after a circle moves', () => {
     const doc = tangentCirclesDoc()
-    applyAddPointAtIntersection(doc, 'sk', [5, 0], ['circA', 'circB'])
+    materializeIntersectionPoint(doc, 'sk', [5, 0], ['circA', 'circB'])
     // Slide circB inward so the two circles now overlap (intersect at two points).
     applyMoveEntity(doc, 'sk', 'circB', [-1, 0])
 
@@ -153,7 +154,7 @@ describe.skipIf(!bytes)('materialized intersection point', () => {
 
   it('pins a materialized point to a spline and a line, then follows the line', () => {
     const doc = splineLineDoc()
-    applyAddPointAtIntersection(doc, 'sk', [5, 0], ['sp', 'ln'])
+    materializeIntersectionPoint(doc, 'sk', [5, 0], ['sp', 'ln'])
     let solved = solveFeature(doc)
     let p = solved[pointId(doc)]
     expect(Number.isFinite(p[0]) && Number.isFinite(p[1])).toBe(true)
@@ -173,7 +174,7 @@ describe.skipIf(!bytes)('materialized intersection point', () => {
 
   it('pins a materialized point to a fit spline and a line, then follows the line', () => {
     const doc = fitSplineLineDoc()
-    applyAddPointAtIntersection(doc, 'sk', [5, 0], ['fit', 'ln'])
+    materializeIntersectionPoint(doc, 'sk', [5, 0], ['fit', 'ln'])
     let solved = solveFeature(doc)
     let p = solved[pointId(doc)]
     expect(Number.isFinite(p[0]) && Number.isFinite(p[1])).toBe(true)
@@ -192,7 +193,7 @@ describe.skipIf(!bytes)('materialized intersection point', () => {
 
   it('pins a materialized point to an ellipse and a line, then follows the line', () => {
     const doc = ellipseLineDoc()
-    applyAddPointAtIntersection(doc, 'sk', [5, 0], ['ell', 'ln'])
+    materializeIntersectionPoint(doc, 'sk', [5, 0], ['ell', 'ln'])
     let solved = solveFeature(doc)
     let p = solved[pointId(doc)]
     expect(Number.isFinite(p[0]) && Number.isFinite(p[1])).toBe(true)

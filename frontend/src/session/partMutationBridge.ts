@@ -151,6 +151,9 @@ export const PORTED_MUTATION_TYPES = {
   delete: true,
   freeze_projection: true,
   add_projected_entity: true,
+  // sketch: constraint authoring
+  add_constraint: true,
+  add_entity_with_constraint: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 /** The ported types Rust classifies as idempotent. The runtime test pins this
@@ -275,7 +278,13 @@ export function applyPortedMutation(doc: PartDoc, mutation: Mutation): void {
  *  crossing. Every id the reducer mints is drawn from `randomId`, so the
  *  drive's seeded source and the session's id scope see the same draws the
  *  TypeScript applier made. */
-export function applyPortedMutationReport(doc: PartDoc, mutation: Mutation): unknown {
+export function applyPortedMutationReport(
+  doc: PartDoc,
+  mutation: Mutation,
+  // Host facts only this caller can answer (the sketch adapter's query
+  // classification); merged over the family's own context.
+  extraContext: Partial<PartMutationContext> = {},
+): unknown {
   // JSON has no NaN or Infinity: the crossing would turn either into null and
   // the reducer would store a null the applier refused. A non-finite number is
   // always broken math upstream, so refuse the whole step before the crossing.
@@ -285,7 +294,8 @@ export function applyPortedMutationReport(doc: PartDoc, mutation: Mutation): unk
     warn(`applyPortedMutation: refusing ${nonFinite}: it is not a finite number`)
     return null
   }
-  const result = applyPartMutation(JSON.stringify(doc), mutation, contextFor(doc, mutation.type), randomId)
+  const context = { ...contextFor(doc, mutation.type), ...extraContext }
+  const result = applyPartMutation(JSON.stringify(doc), mutation, context, randomId)
   if (!result.ok) throw new MutationRefusal(result.message)
   reconcile(doc, result.doc)
   return result.result

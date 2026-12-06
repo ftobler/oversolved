@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { applyAddPointAtIntersection } from '@/utils/yamlMutations/sketch'
+import { applyAddConstraint } from '@/utils/yamlMutations/sketch'
 import { featureAt } from '@/testing/featureAccess'
 
 // Two circles plus a stray line; the materialize action pins a new point to the
@@ -31,10 +31,18 @@ const sketch = (doc: PartDoc) => featureAt(doc, 0, 'sketch')
 const coincidents = (doc: PartDoc) => (sketch(doc).constraints ?? []).filter(c => c.kind === 'coincident')
 const newPointId = (doc: PartDoc) => sketch(doc).entities!.find(e => e.kind === 'point')!.id
 
-describe('applyAddPointAtIntersection', () => {
+// The point is materialized by add_constraint from an `isect:` handle (the
+// pick layer's spelling); a horizontal to circA's centre is the carrier row.
+const pickIntersection = (doc: PartDoc, at: [number, number], curves: string[]) =>
+  applyAddConstraint(doc, 'Sketch1', 'horizontal', [
+    `isect:Sketch1:${at[0]}:${at[1]}:${curves.join(':')}`,
+    'vertex:Sketch1:circA:center',
+  ])
+
+describe('intersection point materialization', () => {
   it('materializes a point at the contact, pinned to both curves', () => {
     const doc = makeSketchDoc()
-    applyAddPointAtIntersection(doc, 'Sketch1', [5, 0], ['circA', 'circB'])
+    pickIntersection(doc, [5, 0], ['circA', 'circB'])
 
     const pid = newPointId(doc)
     expect(sketch(doc).initial![pid]).toEqual([5, 0])
@@ -50,13 +58,13 @@ describe('applyAddPointAtIntersection', () => {
 
   it('dedupes repeated curves to a single locus each', () => {
     const doc = makeSketchDoc()
-    applyAddPointAtIntersection(doc, 'Sketch1', [5, 0], ['circA', 'circA', 'circB'])
+    pickIntersection(doc, [5, 0], ['circA', 'circA', 'circB'])
     expect(coincidents(doc).length).toBe(2)
   })
 
   it('with fewer than two distinct curves leaves a free point (no constraint)', () => {
     const doc = makeSketchDoc()
-    applyAddPointAtIntersection(doc, 'Sketch1', [5, 0], ['circA'])
+    pickIntersection(doc, [5, 0], ['circA'])
     expect(coincidents(doc).length).toBe(0)
     // The point entity is still created so the click is not a no-op.
     expect(sketch(doc).entities!.some(e => e.kind === 'point')).toBe(true)
@@ -66,7 +74,7 @@ describe('applyAddPointAtIntersection', () => {
     const doc = makeSketchDoc()
     sketch(doc).entities!.push({ id: 'p0', kind: 'point' })
     sketch(doc).initial!['p0'] = [1, 1]
-    applyAddPointAtIntersection(doc, 'Sketch1', [5, 0], ['circA', 'p0'])
+    pickIntersection(doc, [5, 0], ['circA', 'p0'])
     // Only circA is a usable locus -> below the 2-locus threshold -> free point.
     expect(coincidents(doc).length).toBe(0)
   })
