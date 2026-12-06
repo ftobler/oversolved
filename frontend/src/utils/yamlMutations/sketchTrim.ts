@@ -1,8 +1,9 @@
 // The trim_entity planner and applier adapter: remove the piece of one sketch
 // curve between two cuts. The document write is the Rust reducer (part-core
 // `sketch/trim.rs`), which plans the same step with the same sentences; the
-// planner stays here for the trim tool's hover and the drive's value rule. The cuts come from the WASM cut query at pick time (the trim tool, or
-// the drive's `{entityId, at}` sugar) and are stored on the mutation, so this
+// planner stays here for the trim tool's hover and the drive's value rule.
+// The cuts come from the WASM cut query at pick time (the trim tool, or the
+// drive's `{entityId, at}` sugar) and are stored on the mutation, so this
 // file, undo and replay need no WASM: each stored cut point is projected back
 // onto the entity and must still lie on it.
 //

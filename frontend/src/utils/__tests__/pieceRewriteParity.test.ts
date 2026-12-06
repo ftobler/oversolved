@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Mutation, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
 import { applyPortedMutationReport } from '@/session/partMutationBridge'
+import { CONSTRAINTS } from '@/registry/constraintRegistry'
 import { planExtendEntity, planFilletCorners, planSplitEntity, planTrimEntity } from '@/utils/yamlMutations'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { sketchAt } from '@/testing/featureAccess'
@@ -153,6 +154,22 @@ const STEPS: Mutation[] = [
     ],
   },
 ]
+
+// extend reads the registry's dimensional category to tell a dimension on the
+// moved end (refused by that name) from any other statement there; the Rust
+// reducer carries its own list, so every registry kind is swept against it.
+describe('extend_entity names a held end by the same constraint category', () => {
+  for (const { kind } of CONSTRAINTS) {
+    it(`a ${kind} on the moved end`, () => {
+      const doc = fixture()
+      featureOf(doc).constraints!.push({ id: 'held', kind, a: '$tend', value: 1 } as PartConstraint)
+      const step: Mutation = { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'end', to: [30, 30], by: 'wall' }
+      const ts = tsAnswer(doc, step)
+      const report = applyPortedMutationReport(doc, step) as { refused?: string }
+      expect(report.refused).toBe('reason' in ts ? ts.reason : undefined)
+    })
+  }
+})
 
 describe('piece rewrite parity: the Rust reducer and the TypeScript planner', () => {
   for (const step of STEPS) {
