@@ -246,7 +246,7 @@ In the agent file the whole idea-knowledge-code flow comes together. Keep it det
 Shipped-feature post-mortems (root causes, traps, measurements) go to `feature/knowledgebase.history.md`, appended at the bottom, never edited afterwards.
 Deferred work and accepted limitations go to `feature/backlog.md` (sections: needs a decision / accepted limitations / resolved); items needing a review-pass decision go under its "Needs a decision" (the separate `review-direction.md` was folded in on 2026-09-15).
 - A change that makes a knowledge-base statement untrue updates that statement in the same batch; reviewers check this.
-- `tests/test_knowledgebase_refs.py` guards the file references in `feature/knowledgebase.agent.md` and bans `file.ts:NNN` line refs; mark an intentional mention of deleted code with `(deleted)` right after the ref. The check runs only where that separate subrepo is present, so it is verified locally and skips in CI.
+- `tests/test_knowledgebase_refs.py` guards the file references in `feature/knowledgebase.agent.md` and bans `file.ts:NNN` line refs; mark an intentional mention of deleted code with `(deleted)` right after the ref. A backtick-quoted ref claims the file is in the tree, so work still on an unmerged branch names its files in plain text with the branch named beside them (the knowledge-base header states this too). The check runs only where that separate subrepo is present, so it is verified locally and skips in CI.
 
 ## Tmporary Directory
 
