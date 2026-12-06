@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="23 58 159 85" width="159" height="85" role="img" aria-label="Oversolved">
+  <!-- The OS logo bare: no tile, no plate. Pure black on a transparent mark, for a
+       light page; os-logo-white.svg is its pure-white twin for a dark page. The study
+       paints its "Black on white" letters #14161A; the README logo uses full black so it
+       stays one ink at any size. The viewBox is the glyphs' own box (the app's
+       OS_VIEWBOX), so the logo sizes by its letters. The glyph path is the outlined
+       Montserrat ExtraBold "OS" of frontend/src/components/brand/osGlyphs.ts (a test
+       keeps the two equal); the slash is the study's -37.8 degree line, 8 units wide,
+       through (100,100), the point the app's own mark cuts at, cut out of the letters so
+       it always shows the page behind them. -->
+  <defs>
+    <mask id="os-cut" maskUnits="userSpaceOnUse" x="23" y="58" width="159" height="85">
+      <path fill="#fff" d="M68.42 140.54Q59.18 140.54 51.37 137.57Q43.56 134.6 37.78 129.16Q32.01 123.71 28.82 116.45Q25.63 109.19 25.63 100.5Q25.63 91.81 28.82 84.55Q32.01 77.29 37.78 71.84Q43.56 66.4 51.37 63.43Q59.18 60.46 68.42 60.46Q77.77 60.46 85.52 63.43Q93.28 66.4 99 71.84Q104.72 77.29 107.96 84.55Q111.21 91.81 111.21 100.5Q111.21 109.19 107.96 116.5Q104.72 123.82 99 129.21Q93.28 134.6 85.52 137.57Q77.77 140.54 68.42 140.54ZM68.42 122.5Q72.81 122.5 76.61 120.96Q80.41 119.42 83.21 116.5Q86.02 113.59 87.61 109.52Q89.21 105.45 89.21 100.5Q89.21 95.44 87.61 91.42Q86.02 87.41 83.21 84.5Q80.41 81.58 76.61 80.04Q72.81 78.5 68.42 78.5Q64.02 78.5 60.22 80.04Q56.43 81.58 53.62 84.5Q50.82 87.41 49.22 91.42Q47.62 95.44 47.62 100.5Q47.62 105.45 49.22 109.52Q50.82 113.59 53.62 116.5Q56.43 119.42 60.22 120.96Q64.02 122.5 68.42 122.5ZM145.71 140.54Q136.25 140.54 127.5 138.18Q118.76 135.81 113.26 132.07L120.41 116.01Q125.58 119.31 132.34 121.45Q139.11 123.6 145.81 123.6Q150.33 123.6 153.08 122.78Q155.83 121.95 157.09 120.58Q158.36 119.2 158.36 117.33Q158.36 114.69 155.94 113.15Q153.52 111.61 149.67 110.62Q145.81 109.63 141.14 108.64Q136.47 107.65 131.79 106.11Q127.12 104.57 123.27 102.09Q119.42 99.62 117 95.61Q114.58 91.59 114.58 85.43Q114.58 78.5 118.37 72.89Q122.17 67.28 129.75 63.87Q137.34 60.46 148.68 60.46Q156.27 60.46 163.58 62.16Q170.9 63.87 176.62 67.17L169.91 83.34Q164.41 80.37 159.01 78.89Q153.62 77.4 148.56 77.4Q144.06 77.4 141.31 78.34Q138.56 79.27 137.35 80.81Q136.14 82.35 136.14 84.33Q136.14 86.86 138.5 88.34Q140.87 89.83 144.77 90.77Q148.68 91.7 153.35 92.69Q158.03 93.68 162.7 95.17Q167.38 96.65 171.22 99.12Q175.07 101.6 177.44 105.61Q179.81 109.63 179.81 115.68Q179.81 122.39 176.01 128.06Q172.22 133.72 164.68 137.13Q157.15 140.54 145.71 140.54Z"/>
+      <rect fill="#000" x="-250" y="-4" width="500" height="8" transform="translate(100,100) rotate(-37.8)"/>
+    </mask>
+  </defs>
+  <rect x="23" y="58" width="159" height="85" fill="#000000" mask="url(#os-cut)"/>
+</svg>
