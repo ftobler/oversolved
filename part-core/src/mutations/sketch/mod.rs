@@ -57,9 +57,10 @@ use geometry::{entity_size_problem, param, write_param};
 
 use crate::mutations::IdMint;
 
-/// `resolveSketch`'s container step: create exactly the named lazily-created
-/// containers (`entities`, `initial`, `constraints`) a reducer is about to
-/// write. A falsy stored value is replaced, as the `if (!feature.x)` guard did.
+/// Create exactly the named lazily-created containers (`entities`, `initial`,
+/// `constraints`) a reducer is about to write; an unrequested empty one would
+/// show up in the serialized document. A falsy stored value is replaced, as the
+/// JavaScript `if (!feature.x)` guard did.
 pub(crate) fn materialize(feature: &mut Map<String, Value>, lists: &[&str]) {
     for list in lists {
         let falsy = match feature.get(*list) {

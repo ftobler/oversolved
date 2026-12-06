@@ -17,6 +17,7 @@ export {
   applyAddEntity,
   applyAddProjectedEntity,
   applyAddEntityWithConstraint,
+  applyMoveVertexWithConstraint,
   applyAddRect,
   applyAddCenterRect,
   applyAddNgon,

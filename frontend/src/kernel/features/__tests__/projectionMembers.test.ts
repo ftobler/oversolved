@@ -18,7 +18,7 @@ import {
   type FaceBoundaryEdge,
 } from '../projectionMembers'
 import { applyAddProjectedEntity, applyDeleteElements, applyAddEntity } from '@/utils/yamlMutations/sketch'
-import { setIdSource, mintEntityId } from '@/utils/yamlMutations/helpers'
+import { setIdSource, randomId } from '@/utils/yamlMutations/helpers'
 import { seededIdSource } from '@/drive/seededIds'
 import type { PartDoc } from '@/types/cad'
 
@@ -414,7 +414,8 @@ describe('the add and delete appliers', () => {
     const seed = 12345
     const control = seededIdSource(seed)
     setIdSource(control)
-    const expected = mintEntityId([], undefined)
+    // The first 12-byte draw is the id an add into an empty sketch takes.
+    const expected = randomId(12)
 
     const run = seededIdSource(seed)
     setIdSource(run)

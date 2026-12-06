@@ -465,4 +465,19 @@ export function applyAddEntityWithConstraint(
   }, { brepOperands: brepOperandsOf([snapEntityRef || snapVertexId || '']) })
   readConstraintReport(report)
 }
+
+/** A snapped vertex drag release: the drop (as `move_vertex`), then the snap
+ *  constraint on `snapVertexId ?? snapEntityRef`, in one Rust apply so the
+ *  release is one undo step. The add's warnings print here; a duplicate snap
+ *  still moves the vertex. A non-finite number anywhere in the payload is the
+ *  bridge's refusal of the whole release, so the snap is not added either. */
+export function applyMoveVertexWithConstraint(
+  doc: PartDoc,
+  m: Extract<Mutation, { type: 'move_vertex_with_constraint' }>,
+): void {
+  const report = applyPortedMutationReport(doc, m, {
+    brepOperands: brepOperandsOf([m.snapVertexId ?? m.snapEntityRef ?? '']),
+  })
+  readConstraintReport(report)
+}
 // The sketch-plane reducer moved to Rust (`set_feature_plane`).

@@ -154,6 +154,7 @@ export const PORTED_MUTATION_TYPES = {
   // sketch: constraint authoring
   add_constraint: true,
   add_entity_with_constraint: true,
+  move_vertex_with_constraint: true,
   // sketch copies and imports
   mirror_entities: true,
   pattern_entities: true,

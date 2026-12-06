@@ -15,7 +15,7 @@ import { createDocSession, type DocSession } from '@/session/DocSession'
 import { createFakeSolveScheduler } from '@/session/__tests__/fakeSolveScheduler'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { setIdSource, randomId } from '@/utils/yamlMutations'
-import { freshEntityIds, mintEntityId, uniqueConstraintId } from '@/utils/yamlMutations/helpers'
+import { uniqueConstraintId } from '@/utils/yamlMutations/helpers'
 import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import type { SessionJournalChange } from '@/session/DocSession'
 
@@ -193,11 +193,7 @@ describe('CommandJournal', () => {
     let n = 0
     setIdSource(() => `id-${++n}`)
     expect(randomId(12)).toBe('id-1')
-    expect(freshEntityIds([], 2)).toEqual(['id-2', 'id-3'])
-    expect(mintEntityId([])).toBe('id-4')
-    // A supplied id is taken verbatim, never re-rolled.
-    expect(mintEntityId([], 'given')).toBe('given')
-    expect(uniqueConstraintId([], 'length')).toBe('c_length_id-5')
+    expect(uniqueConstraintId([], 'length')).toBe('c_length_id-2')
   })
 })
 

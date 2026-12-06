@@ -209,7 +209,7 @@ function entityIdProblem(raw: RawStep, ctx: ValueContext): string | null {
   const doc = ctx.doc
   const sketch = sketchOf(doc, featureId)
   if (sketch?.entities?.some(entity => entity.id === entityId)) {
-    // mintEntityId takes a supplied id verbatim, so a duplicate would leave two
+    // The reducer takes a supplied id verbatim, so a duplicate would leave two
     // entities under one id and the document-boundary lookup would conflate them.
     return `the entity id already exists in ${featureDisplayName(sketch, doc?.features ?? [])}; a sketch cannot hold two entities with the same id, so pick a new id or delete the existing one first`
   }

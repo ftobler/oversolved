@@ -674,6 +674,49 @@ pub(crate) fn add_entity_dimension(
     add_constraint(doc, feature_id, add, env).map(|_| ())
 }
 
+/// The snap half of a vertex drag release (`move_vertex_with_constraint`).
+pub(crate) struct VertexSnap<'a> {
+    pub entity_id: &'a str,
+    pub vertex_key: &'a str,
+    pub snap_vertex_id: Option<&'a str>,
+    pub snap_entity_ref: Option<&'a str>,
+    pub constraint_kind: &'a str,
+}
+
+/// The constraint a snapped vertex drag release authors, after the drop has
+/// been written by `move_vertex`. The target is `snapVertexId ?? snapEntityRef`
+/// (nullish: a null or absent vertex id falls through) followed by a truthy
+/// check, so an empty vertex id hides the entity ref and authors nothing, as
+/// the TypeScript composite did. Note the order is the
+/// reverse of `add_entity_with_constraint`'s, which the draw tool fills.
+pub(crate) fn add_vertex_snap(
+    doc: &mut Value,
+    feature_id: &str,
+    snap: &VertexSnap,
+    env: &mut AddEnv,
+) -> Result<(), Refusal> {
+    let Some(target) = snap
+        .snap_vertex_id
+        .or(snap.snap_entity_ref)
+        .filter(|target| !target.is_empty())
+    else {
+        return Ok(());
+    };
+    add_constraint(
+        doc,
+        feature_id,
+        ConstraintAdd::plain(
+            snap.constraint_kind,
+            vec![
+                format!("vertex:{feature_id}:{}:{}", snap.entity_id, snap.vertex_key),
+                target.to_string(),
+            ],
+        ),
+        env,
+    )
+    .map(|_| ())
+}
+
 /// One `add_entity_with_constraint` payload.
 pub(crate) struct EntityWithConstraint<'a> {
     pub kind: &'a str,

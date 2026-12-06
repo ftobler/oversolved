@@ -3834,6 +3834,52 @@
     },
     {
       "additionalProperties": false,
+      "description": "Drag a sketch vertex and pin it to a snap target (gesture plumbing).",
+      "properties": {
+        "constraintKind": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "snapEntityRef": {
+          "type": "string"
+        },
+        "snapVertexId": {
+          "type": "string"
+        },
+        "solvedGeometry": true,
+        "to": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "move_vertex_with_constraint",
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "vertexKey",
+        "to",
+        "constraintKind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
       "description": "Mirror sketch entities about a line of the same sketch, adding the mirrored copies as authored geometry.",
       "properties": {
         "featureId": {

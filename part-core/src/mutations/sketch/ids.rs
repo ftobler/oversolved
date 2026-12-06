@@ -17,8 +17,9 @@ fn row_ids(rows: &[Value]) -> BTreeSet<String> {
         .collect()
 }
 
-/// `freshEntityIds`: `count` new 12-byte ids colliding with neither an
-/// existing entity nor each other, drawn in order.
+/// `count` new 12-byte ids colliding with neither an existing entity nor each
+/// other, drawn in order. The sugar reducers mint a whole run up front because a
+/// rectangle names all four lines while constraining them to one another.
 pub(crate) fn fresh_entity_ids(entities: &[Value], count: usize, mint: &mut IdMint) -> Vec<String> {
     let mut existing = row_ids(entities);
     let mut ids = Vec::with_capacity(count);
@@ -33,8 +34,9 @@ pub(crate) fn fresh_entity_ids(entities: &[Value], count: usize, mint: &mut IdMi
     ids
 }
 
-/// `mintEntityId`: a supplied id is taken verbatim, not re-rolled (the caller
-/// already references it), otherwise one fresh id.
+/// The id for one new entity: a supplied id is taken verbatim, not re-rolled
+/// (the caller already references it, as the dimension tool does with the
+/// projection it makes in the same click), otherwise one fresh id.
 pub(crate) fn mint_entity_id(entities: &[Value], given: Option<&str>, mint: &mut IdMint) -> String {
     match given {
         Some(id) => id.to_string(),
@@ -50,4 +52,50 @@ pub(crate) fn unique_constraint_id(constraints: &[Value], kind: &str, mint: &mut
         id = format!("c_{kind}_{}", mint(6));
     }
     id
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{fresh_entity_ids, mint_entity_id};
+
+    /// A mint that offers every id twice in a row, so a guard that only reads
+    /// the stored rows (not the ids handed out in the same run) would repeat one.
+    fn repeating() -> impl FnMut(usize) -> String {
+        let mut calls = 0;
+        move |_| {
+            calls += 1;
+            format!("id{}", (calls - 1) / 2)
+        }
+    }
+
+    #[test]
+    fn a_run_skips_stored_ids_and_its_own() {
+        let mut mint = repeating();
+        let ids = fresh_entity_ids(&[json!({ "id": "id0" })], 3, &mut mint);
+        assert_eq!(ids, ["id1", "id2", "id3"]);
+    }
+
+    #[test]
+    fn a_count_of_zero_draws_nothing() {
+        let mut draws = 0;
+        let ids = fresh_entity_ids(&[], 0, &mut |_| {
+            draws += 1;
+            String::new()
+        });
+        assert!(ids.is_empty());
+        assert_eq!(draws, 0);
+    }
+
+    #[test]
+    fn a_supplied_id_is_kept_even_when_taken_and_draws_nothing() {
+        let mut draws = 0;
+        let id = mint_entity_id(&[json!({ "id": "l1" })], Some("l1"), &mut |_| {
+            draws += 1;
+            String::new()
+        });
+        assert_eq!(id, "l1");
+        assert_eq!(draws, 0);
+    }
 }

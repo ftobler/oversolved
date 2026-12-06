@@ -504,3 +504,132 @@ fn an_unknown_sketch_answers_none_for_both_inferred_points() {
     assert!(isect.unwrap().is_none());
     assert_eq!(doc, before);
 }
+
+// ─── move_vertex_with_constraint, through the mutation surface ───
+
+fn apply_snap(doc: &mut Value, mutation: Value) -> Vec<String> {
+    let mutation: crate::mutations::PartMutation =
+        serde_json::from_value(mutation).expect("parses");
+    let mut source = IdSource::new(7);
+    let report = mutation
+        .apply_with_ids(
+            doc,
+            &crate::mutations::PartContext::default(),
+            &mut |bytes| source.mint(bytes),
+        )
+        .expect("applies");
+    report["warnings"]
+        .as_array()
+        .expect("a warnings list")
+        .iter()
+        .map(|w| w["message"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[test]
+fn a_snapped_drop_moves_the_vertex_then_ties_it() {
+    let mut doc = sample();
+    let warnings = apply_snap(
+        &mut doc,
+        json!({
+            "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+            "vertexKey": "end", "to": [20, 5], "constraintKind": "coincident",
+            "snapVertexId": "vertex:sk:c1:center",
+            "solvedGeometry": { "l2": [0, 6, 10, 6] },
+        }),
+    );
+    assert!(warnings.is_empty());
+    let initial = &doc["features"][0]["initial"];
+    assert_eq!(initial["l1"], json!([0, 0, 20.0, 5.0]));
+    // The drag frame is baked before the drop, as `move_vertex` does.
+    assert_eq!(initial["l2"], json!([0.0, 6.0, 10.0, 6.0]));
+    assert_eq!(rows(&doc).len(), 1);
+    assert_eq!(rows(&doc)[0]["a"], "$l1end");
+    assert_eq!(rows(&doc)[0]["b"], "$c1center");
+}
+
+#[test]
+fn the_vertex_id_wins_and_an_empty_one_hides_the_entity_ref() {
+    // `snapVertexId ?? snapEntityRef`: present wins, even when empty, and an
+    // empty target authors nothing while the drop still lands.
+    let mut doc = sample();
+    apply_snap(
+        &mut doc,
+        json!({
+            "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+            "vertexKey": "start", "to": [1, 1], "constraintKind": "coincident",
+            "snapVertexId": "", "snapEntityRef": "entity:sk:l2",
+        }),
+    );
+    assert_eq!(doc["features"][0]["initial"]["l1"][0], json!(1.0));
+    assert!(rows(&doc).is_empty());
+
+    apply_snap(
+        &mut doc,
+        json!({
+            "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+            "vertexKey": "start", "to": [1, 2], "constraintKind": "coincident",
+            "snapVertexId": "vertex:sk:p1:xy", "snapEntityRef": "entity:sk:l2",
+        }),
+    );
+    assert_eq!(rows(&doc).len(), 1);
+    assert_eq!(rows(&doc)[0]["b"], "$p1xy");
+
+    // An explicit null is nullish: the entity ref behind it is the target.
+    apply_snap(
+        &mut doc,
+        json!({
+            "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+            "vertexKey": "end", "to": [10, 5], "constraintKind": "coincident",
+            "snapVertexId": null, "snapEntityRef": "entity:sk:l2",
+        }),
+    );
+    assert_eq!(rows(&doc).len(), 2);
+    assert_eq!(rows(&doc)[1]["b"], "$l2");
+}
+
+#[test]
+fn a_repeated_snapped_drop_moves_again_but_stores_one_row() {
+    let mut doc = sample();
+    let snap = |to: [f64; 2]| {
+        json!({
+            "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+            "vertexKey": "end", "to": to, "constraintKind": "coincident",
+            "snapEntityRef": "entity:sk:l2",
+        })
+    };
+    assert!(apply_snap(&mut doc, snap([10.0, 5.0])).is_empty());
+    let warnings = apply_snap(&mut doc, snap([4.0, 5.0]));
+    assert_eq!(rows(&doc).len(), 1);
+    assert_eq!(warnings.len(), 1, "the duplicate is reported: {warnings:?}");
+    assert_eq!(doc["features"][0]["initial"]["l1"], json!([0, 0, 4.0, 5.0]));
+}
+
+#[test]
+fn a_snap_ref_that_is_not_a_selection_id_refuses_the_whole_release() {
+    // An error, not a warning: the host discards the clone the drop was
+    // written into, so a malformed snap leaves no half-applied release.
+    let mutation: crate::mutations::PartMutation = serde_json::from_value(json!({
+        "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+        "vertexKey": "end", "to": [20, 5], "constraintKind": "coincident",
+        "snapEntityRef": "entity:sk",
+    }))
+    .expect("parses");
+    let mut scratch = sample();
+    let mut source = IdSource::new(7);
+    let result = mutation.apply_with_ids(
+        &mut scratch,
+        &crate::mutations::PartContext::default(),
+        &mut |bytes| source.mint(bytes),
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn an_unknown_payload_key_is_refused() {
+    let parsed: Result<crate::mutations::PartMutation, _> = serde_json::from_value(json!({
+        "type": "move_vertex_with_constraint", "featureId": "sk", "entityId": "l1",
+        "vertexKey": "end", "to": [20, 5], "constraintKind": "coincident", "snap": "x",
+    }));
+    assert!(parsed.is_err());
+}

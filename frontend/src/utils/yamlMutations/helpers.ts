@@ -1,6 +1,6 @@
-import type { PartDoc, PartFeature, PartConstraint, PartEntityDef, PartTarget, SketchFeature } from '@/types/cad'
+import type { PartDoc, PartFeature, PartConstraint, PartTarget, SketchFeature } from '@/types/cad'
 import type { ConstraintKindName } from '@/wasm-kernel/codec'
-import { fitPointIndex, isVertexPointKey } from '@/types/vertexKeys'
+import { isVertexPointKey } from '@/types/vertexKeys'
 import { selectionToQuery, parseSelectionId, stripSelectionWrapper } from '@/utils/query/selectionId'
 import { emitWire } from '@/utils/query'
 import { failLoud } from '@/utils/core/failLoud'
@@ -109,51 +109,6 @@ export function findSketchFeature(doc: PartDoc, featureId: string): SketchFeatur
   return feature?.kind === 'sketch' ? feature : undefined
 }
 
-/** The three lazily-created containers of a sketch feature. A feature straight out
- *  of YAML may be missing any of them, so every mutation that writes one has to
- *  materialize it first. */
-export type SketchLists = {
-  entities: PartEntityDef[]
-  initial: Record<string, number[]>
-  constraints: PartConstraint[]
-}
-
-/** Find a sketch feature and materialize exactly the containers named in `lists`,
- *  returning it narrowed so the mutation body can index them without a `!` per
- *  line. Which containers get created is per call rather than all three always:
- *  an unrequested `constraints: []` would show up in the serialized document.
- *
- *  A missing feature yields undefined and every mutation below bails on it -- a
- *  stale feature id from the UI is not an error, the feature was just deleted.
- *
- *  Pass string LITERALS. A union-typed argument (`which: 'entities' | 'initial'`)
- *  infers K as the whole union, so the return type would claim both containers
- *  while only one was created. Every caller today passes literals. */
-export function resolveSketch<K extends keyof SketchLists>(
-  doc: PartDoc,
-  featureId: string,
-  ...lists: K[]
-): (SketchFeature & Pick<SketchLists, K>) | undefined {
-  const feature = findSketchFeature(doc, featureId)
-  if (!feature) return undefined
-  for (const list of lists) {
-    if (list === 'entities') {
-      if (!feature.entities) feature.entities = []
-    } else if (list === 'initial') {
-      if (!feature.initial) feature.initial = {}
-    } else if (list === 'constraints') {
-      if (!feature.constraints) feature.constraints = []
-    } else {
-      // Exhaustive by construction: a container added to SketchLists without a
-      // branch here would be asserted present by the cast below and materialized
-      // by nobody. Fail at the type level rather than at the first index.
-      const unhandled: never = list
-      throw new Error(`resolveSketch: unhandled container ${String(unhandled)}`)
-    }
-  }
-  return feature as SketchFeature & Pick<SketchLists, K>
-}
-
 /** Convert a selection ID to a query string.
  *  If the target belongs to a different feature than the host, use `@<featId>/<eleId>[/<sub>]`
  *  (absolute ref, slash-joined). Otherwise use `$<eleId>` (local ref).
@@ -249,32 +204,6 @@ export function uniqueConstraintId(constraints: PartConstraint[], kind: string):
   return id
 }
 
-/** `count` fresh entity ids, colliding with neither an existing entity nor each
- *  other. The sugar mutations mint their whole run up front because they need the
- *  ids as an array before the push loop is written -- a rectangle names all four
- *  lines while constraining them to one another. Callers that push each entity as
- *  they go want `mintEntityId` against the live list instead. */
-export function freshEntityIds(entities: PartEntityDef[], count: number): string[] {
-  const existing = new Set(entities.map(e => e.id))
-  const ids: string[] = []
-  for (let i = 0; i < count; i++) {
-    let id = randomId(12)
-    while (existing.has(id)) id = randomId(12)
-    existing.add(id)
-    ids.push(id)
-  }
-  return ids
-}
-
-/** The id for one new entity. A supplied `given` is taken verbatim, NOT re-rolled:
- *  a caller only supplies one when it must reference the entity right away (the
- *  dimension tool targets the projection it makes in the same click), and a
- *  re-roll would orphan the reference it already holds. So a supplied id must
- *  already be unique within the feature. */
-export function mintEntityId(entities: PartEntityDef[], given?: string): string {
-  return given ?? freshEntityIds(entities, 1)[0]
-}
-
 // Coerce a feature ref field (single query, list, or empty) into a query list.
 export function normalizeRefList(ref: string | string[] | undefined): string[] {
   if (Array.isArray(ref)) return ref
@@ -299,20 +228,6 @@ export function refMatchesEntity(ref: unknown, entityId: string): boolean {
   if (bare === entityId) return true
   if (!bare.startsWith(entityId)) return false
   return isVertexPointKey(bare.slice(entityId.length))
-}
-
-/** The host-local ref for one fit-spline point: `$<eid>fit<k>`. Lives here, the
- *  constraint-operand emitter, so a feature writer never hand-builds a `$`. */
-export function fitPointRef(eid: string, k: number): string {
-  return `$${eid}fit${k}`
-}
-
-/** The fit-point index a `$<eid>fit<k>` ref names, or null when it names
- *  something else (including a whole entity id). */
-export function parseFitPointRef(ref: string, eid: string): number | null {
-  const prefix = '$' + eid
-  if (!ref.startsWith(prefix)) return null
-  return fitPointIndex(ref.slice(prefix.length))
 }
 
 /** The host-local constraint operand `$<eid>` or, with a key, `$<eid><key>`:

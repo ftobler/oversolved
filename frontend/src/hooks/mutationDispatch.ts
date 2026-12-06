@@ -14,6 +14,7 @@ import {
   applyInsertFitPoint,
   applySetFitSplineHandle,
   applyAddEntityWithConstraint,
+  applyMoveVertexWithConstraint,
   applyAddProjectedEntity,
   applyAddRect,
   applyAddCenterRect,
@@ -267,14 +268,7 @@ function sameMemberMap(a: Record<string, string>, b: Record<string, string>): bo
 export const mutationHandlers: MutationHandlers = {
   move_vertex: (next, m) =>
     applyMoveVertex(next, m.featureId, m.entityId, m.vertexKey, m.to, m.solvedGeometry),
-  move_vertex_with_constraint: (next, m) => {
-    applyMoveVertex(next, m.featureId, m.entityId, m.vertexKey, m.to, m.solvedGeometry)
-    const draggedRef = `vertex:${m.featureId}:${m.entityId}:${m.vertexKey}`
-    const snapRef = m.snapVertexId ?? m.snapEntityRef
-    if (snapRef) {
-      applyAddConstraint(next, m.featureId, m.constraintKind, [draggedRef, snapRef])
-    }
-  },
+  move_vertex_with_constraint: (next, m) => applyMoveVertexWithConstraint(next, m),
   move_entity: (next, m) =>
     applyMoveEntity(next, m.featureId, m.entityId, m.delta, m.solvedGeometry),
   move_sketch_group: (next, m) =>

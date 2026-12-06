@@ -37,8 +37,6 @@ import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES, portedMutationIdempoten
 // inferred type, so each entry keeps its `true`/`false` literal and the
 // assertion has something real to read.
 export const IDEMPOTENT_MUTATION = {
-  // Constraint writes: the value, the drag position or the sign may be identical.
-
   // The rollback bar dragged to the position the doc already parks, or to the end
   // when the key is absent.
   set_rollback: true,
@@ -49,10 +47,6 @@ export const IDEMPOTENT_MUTATION = {
   remove_dangling_content: true,
 
   // ─── Deliberately excluded ───
-
-  // Sketch authoring: every one appends or moves content, so it is a real edit by
-  // construction and the compare is pure waste on the hot drag path.
-  move_vertex_with_constraint: false,
 
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.

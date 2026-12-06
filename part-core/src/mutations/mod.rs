@@ -1529,6 +1529,22 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tangent_scale: Option<bool>,
     },
+    // The drop is written first, then the snap constraint, in one apply so a
+    // snapped release is one undo step; reports `{ warnings }`.
+    /// Drag a sketch vertex and pin it to a snap target (gesture plumbing).
+    MoveVertexWithConstraint {
+        feature_id: String,
+        entity_id: String,
+        vertex_key: String,
+        to: [f64; 2],
+        constraint_kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snap_vertex_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snap_entity_ref: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solved_geometry: Option<Value>,
+    },
     // ─── sketch copies and imports ───
     /// Mirror sketch entities about a line of the same sketch, adding the mirrored copies as authored geometry.
     MirrorEntities {
@@ -1867,8 +1883,10 @@ impl PartMutation {
             | Self::FreezeProjection { .. } => false,
             Self::SetFitSplineHandle { .. } => true,
             // A resolved add appends a fresh unique id; a snapped add also
-            // writes its entity.
-            Self::AddConstraint { .. } | Self::AddEntityWithConstraint { .. } => false,
+            // writes its entity, and a snapped drop also moves its vertex.
+            Self::AddConstraint { .. }
+            | Self::AddEntityWithConstraint { .. }
+            | Self::MoveVertexWithConstraint { .. } => false,
             // ─── sketch copies and imports ───
             // A refused DXF file leaves the sketch byte-identical.
             Self::ImportDxf { .. } => true,
@@ -2030,6 +2048,40 @@ impl PartMutation {
                 sketch::add_constraint::add_entity_with_constraint(
                     doc, feature_id, &add, &mut env,
                 )?;
+                Ok(json!({ "warnings": warnings }))
+            }
+            Self::MoveVertexWithConstraint {
+                feature_id,
+                entity_id,
+                vertex_key,
+                to,
+                constraint_kind,
+                snap_vertex_id,
+                snap_entity_ref,
+                solved_geometry,
+            } => {
+                sketch::move_vertex(
+                    doc,
+                    feature_id,
+                    entity_id,
+                    vertex_key,
+                    *to,
+                    solved_geometry.as_ref().and_then(Value::as_object),
+                );
+                let mut warnings = Vec::new();
+                let mut env = sketch::add_constraint::AddEnv {
+                    brep_operands: &ctx.brep_operands,
+                    mint,
+                    warnings: &mut warnings,
+                };
+                let snap = sketch::add_constraint::VertexSnap {
+                    entity_id,
+                    vertex_key,
+                    snap_vertex_id: snap_vertex_id.as_deref(),
+                    snap_entity_ref: snap_entity_ref.as_deref(),
+                    constraint_kind,
+                };
+                sketch::add_constraint::add_vertex_snap(doc, feature_id, &snap, &mut env)?;
                 Ok(json!({ "warnings": warnings }))
             }
             Self::FreezeProjection {
@@ -2529,6 +2581,7 @@ impl PartMutation {
             | Self::AddProjectedEntity { .. }
             | Self::AddConstraint { .. }
             | Self::AddEntityWithConstraint { .. }
+            | Self::MoveVertexWithConstraint { .. }
             | Self::MirrorEntities { .. }
             | Self::PatternEntities { .. }
             | Self::PasteSketchEntities { .. }

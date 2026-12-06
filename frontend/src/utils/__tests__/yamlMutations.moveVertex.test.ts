@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import type { PartDoc } from '@/types/cad'
-import { applyMoveVertex, applyAddConstraint } from '@/utils/yamlMutations'
+import type { Mutation, PartDoc } from '@/types/cad'
+import { applyMoveVertex, applyMoveVertexWithConstraint } from '@/utils/yamlMutations'
 import { featureAt } from '@/testing/featureAccess'
 
 const constraints0 = (doc: PartDoc) => featureAt(doc, 0, 'sketch').constraints!
@@ -219,14 +219,19 @@ describe('applyMoveVertex', () => {
   })
 })
 
-describe('move_vertex_with_constraint (combined applyMoveVertex + applyAddConstraint)', () => {
+const snapDrop = (
+  vertexKey: string,
+  to: [number, number],
+  snap: { snapVertexId?: string; snapEntityRef?: string },
+): Extract<Mutation, { type: 'move_vertex_with_constraint' }> => ({
+  type: 'move_vertex_with_constraint', featureId: 'Sketch1', entityId: 'line1', vertexKey, to,
+  constraintKind: 'coincident', ...snap,
+})
+
+describe('move_vertex_with_constraint (the drop and the snap constraint in one apply)', () => {
   it('moves vertex and adds constraint atomically', () => {
     const doc = makeSampleDoc()
-    applyMoveVertex(doc, 'Sketch1', 'line1', 'end', [20, 5])
-    applyAddConstraint(doc, 'Sketch1', 'coincident', [
-      'vertex:Sketch1:line1:end',
-      'vertex:Sketch1:circ1:center',
-    ])
+    applyMoveVertexWithConstraint(doc, snapDrop('end', [20, 5], { snapVertexId: 'vertex:Sketch1:circ1:center' }))
     expect(initial0(doc).line1).toEqual([0, 0, 20, 5])
     const constraints = constraints0(doc)
     const added = constraints.find(c => c.kind === 'coincident')
@@ -238,12 +243,26 @@ describe('move_vertex_with_constraint (combined applyMoveVertex + applyAddConstr
   it('vertex moves before constraint is added (order matters)', () => {
     const doc = makeSampleDoc()
     const countBefore = constraints0(doc).length
-    applyMoveVertex(doc, 'Sketch1', 'line1', 'start', [3, 4])
-    applyAddConstraint(doc, 'Sketch1', 'coincident', [
-      'vertex:Sketch1:line1:start',
-      'vertex:Sketch1:pt1:xy',
-    ])
+    applyMoveVertexWithConstraint(doc, snapDrop('start', [3, 4], { snapVertexId: 'vertex:Sketch1:pt1:xy' }))
     expect(initial0(doc).line1).toEqual([3, 4, 10, 0])
     expect(constraints0(doc).length).toBe(countBefore + 1)
+  })
+
+  it('an empty snapVertexId hides the entity ref: the drop lands, no constraint', () => {
+    const doc = makeSampleDoc()
+    const countBefore = constraints0(doc).length
+    applyMoveVertexWithConstraint(doc, snapDrop('start', [3, 4], { snapVertexId: '', snapEntityRef: 'entity:Sketch1:circ1' }))
+    expect(initial0(doc).line1).toEqual([3, 4, 10, 0])
+    expect(constraints0(doc).length).toBe(countBefore)
+  })
+
+  // The TypeScript composite moved nothing on a non-finite drop but still added
+  // the snap; the one Rust apply is refused whole by the bridge's finite guard,
+  // so a poisoned release leaves no half of itself behind.
+  it('a non-finite drop refuses the whole release, constraint included', () => {
+    const doc = makeSampleDoc()
+    const before = structuredClone(doc)
+    applyMoveVertexWithConstraint(doc, snapDrop('end', [NaN, 5], { snapVertexId: 'vertex:Sketch1:circ1:center' }))
+    expect(doc).toEqual(before)
   })
 })

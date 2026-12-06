@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { PartDoc, PartEntityDef, SketchFeature } from '@/types/cad'
+import type { PartDoc, SketchFeature } from '@/types/cad'
 import {
   applyAddEntity, applyAddProjectedEntity, applyAddEntityWithConstraint, applyAddConstraint,
   applyAddRect, applyAddCenterRect, applyAddNgon,
   applyAddOffset, applyMoveEntity,
 } from '@/utils/yamlMutations/sketch'
-import { freshEntityIds, mintEntityId, randomId } from '@/utils/yamlMutations/helpers'
+import { randomId } from '@/utils/yamlMutations/helpers'
 import { featureAt } from '@/testing/featureAccess'
 
 // A sketch straight out of a YAML document that has never been drawn in: none of
@@ -245,40 +245,31 @@ describe('degenerate rectangles author nothing', () => {
   })
 })
 
+// The minting rules live in Rust (`part-core` `sketch/ids.rs`, with its own unit
+// tests); these pin that the browser's `randomId` draws reach them through the
+// bridge's mint.
 describe('entity id minting', () => {
   it('skips an id an existing entity already holds', () => {
     const taken = idForByte(0)
+    const doc = populatedDoc()
+    sketch(doc).entities!.push({ id: taken, kind: 'point' })
+    sketch(doc).initial![taken] = [0, 0]
     stubRepeatingBytes()
-    const [id] = freshEntityIds([{ id: taken, kind: 'line' }], 1)
-    expect(id).not.toBe(taken)
+    applyAddEntity(doc, 'Sketch1', 'point', [1, 1])
+    const added = entityIds(doc).at(-1)
+    expect(added).not.toBe(taken)
+    expect(entityIds(doc).filter(id => id === taken)).toHaveLength(1)
   })
 
-  it('ids within one run are distinct even when the generator repeats itself', () => {
-    stubRepeatingBytes()
-    const ids = freshEntityIds([], 4)
-    expect(new Set(ids).size).toBe(4)
-  })
-
-  it('mints nothing for a count of zero', () => {
-    const spy = vi.spyOn(globalThis.crypto, 'getRandomValues')
-    expect(freshEntityIds([], 0)).toEqual([])
-    expect(spy).not.toHaveBeenCalled()
-  })
-
-  it('takes a supplied id verbatim, even one that collides, without drawing bytes', () => {
+  it('applyAddEntity keeps a colliding supplied entityId rather than re-rolling, without drawing bytes', () => {
     // A caller only supplies an id when it already handed the reference out (the
     // dimension tool targets the projection it makes in the same click). Re-rolling
     // would orphan that reference, so a collision is the caller's problem.
     const spy = vi.spyOn(globalThis.crypto, 'getRandomValues')
-    const existing: PartEntityDef[] = [{ id: 'line1', kind: 'line' }]
-    expect(mintEntityId(existing, 'line1')).toBe('line1')
-    expect(spy).not.toHaveBeenCalled()
-  })
-
-  it('applyAddEntity keeps a colliding supplied entityId rather than re-rolling', () => {
     const doc = populatedDoc()
     applyAddEntity(doc, 'Sketch1', 'circle', [1, 1, 2], 'line1')
     expect(entityIds(doc)).toEqual(['line1', 'circ1', 'line1'])
+    expect(spy).not.toHaveBeenCalled()
   })
 })
 
