@@ -139,7 +139,8 @@ const round4 = (n: number) => Math.round(n * 1e4) / 1e4
  *  with no constraint relating them). Each is offered as a 0-D target whose id
  *  `isect:<fid>:<x>:<y>:<curveA>:<curveB>...` bakes in the contributing curves
  *  (resolved here, where the solved geometry is richest) so the materialize
- *  interception needs no geometry: it just calls `applyAddPointAtIntersection`.
+ *  interception needs no geometry: the Rust `add_point_at_intersection`
+ *  (`part-core/src/mutations/sketch/inferred_points.rs`) reads them as given.
  *
  *  A crossing already owned by a materialized point is NOT offered: the topology
  *  itself drops it (`reconcileMaterializedContacts`, slice 4), so its

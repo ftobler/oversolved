@@ -53,7 +53,6 @@ export const IDEMPOTENT_MUTATION = {
   // Sketch authoring: every one appends or moves content, so it is a real edit by
   // construction and the compare is pure waste on the hot drag path.
   move_vertex_with_constraint: false,
-  add_entity_with_constraint: false,
   add_rect: false,
   add_center_rect: false,
   add_ngon: false,
@@ -71,16 +70,6 @@ export const IDEMPOTENT_MUTATION = {
   // extend_entity moves the end to its boundary; the same boundary a second
   // time is at the end already and refused, so a repeat is never a no-op.
   extend_entity: false,
-
-  // Structural edits. A resolved add_constraint appends a fresh unique id, and
-  // toggle_construction flips the flag so re-dispatching it is a real change
-  // (the same trap as the add_* family). delete names `kind:feature:entity`
-  // targets across features, so its slice would have to cover every feature it
-  // touches rather than the one field a setter narrows to. Both add_constraint
-  // and delete can still no-op (an unresolvable inferred target, an absent
-  // entity), but handleMutation catches a whole-doc-identical dispatch of either
-  // before it pushes, so neither is left as a dead-entry gap.
-  add_constraint: false,
 
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.

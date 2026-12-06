@@ -84,6 +84,9 @@ export interface PartLoadEngineClass {
   pick_field_names?: () => string
   // `{ kind: word }` for the constraint names a refusal uses.
   constraint_kind_words?: () => string
+  // `{ kind: { label, operands, groups } }`: the registry facts the Rust
+  // `add_constraint` shape rules read.
+  constraint_registry?: () => string
 }
 
 /** One parsed JSON value held in Rust by the phase-0 crossing bench. */

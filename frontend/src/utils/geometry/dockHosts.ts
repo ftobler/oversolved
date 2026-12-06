@@ -4,8 +4,8 @@
 // and B touch. This module enumerates those hosts and computes each contact
 // location from the current solved params. The location seeds a snap/pick target
 // carrying a transient `dock:<featureId>:<hostId>` handle; referencing that handle
-// materializes a real point (see `applyAddDock` and the dock interception in
-// `applyAddConstraint`).
+// materializes a real point (see `add_dock` in the Rust
+// `part-core/src/mutations/sketch/inferred_points.rs`, reached from `add_constraint`).
 //
 // The location is re-derived every frame and never compared across solves, so an
 // approximate-but-correct foot is all that is needed -- the dock lowering pins the

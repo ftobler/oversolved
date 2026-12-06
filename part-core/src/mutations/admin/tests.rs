@@ -67,6 +67,7 @@ fn showing_a_consumed_sketch_spends_the_one_shot_hide() {
     let ctx = PartContext {
         consumed_sketch_ids: vec!["s1".to_string()],
         visible_feature_ids: vec!["x1".to_string()],
+        ..PartContext::default()
     };
     set_feature_visibility(&mut doc, "s1", true, &ctx);
     assert_eq!(features(&doc)[0]["auto_hidden"], json!(true));
@@ -86,6 +87,7 @@ fn a_toggle_reads_the_derived_visibility_not_the_flag() {
     let ctx = PartContext {
         consumed_sketch_ids: vec!["s1".to_string(), "h1".to_string()],
         visible_feature_ids: Vec::new(),
+        ..PartContext::default()
     };
     toggle_sketch_plane_visibility(&mut doc, &ctx);
     assert!(features(&doc)[0].get("visible").is_none());

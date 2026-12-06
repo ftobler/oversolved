@@ -6,8 +6,8 @@ import { applyAddExtrude, applyAddRevolve } from '@/utils/yamlMutations/featureD
 import {
   applyMoveEntity, applyAddEntity, applyAddEntityWithConstraint, applyAddNgon, applyAddOffset,
   applyMoveVertex, applyResizeCircle, applySetConstraintValue, applySetConstraintPos,
-  applyAddPointAtIntersection,
 } from '@/utils/yamlMutations/sketch'
+import { materializeIntersectionPoint } from '@/testing/inferredPoints'
 import { featureAt } from '@/testing/featureAccess'
 
 const extrude0 = (doc: PartDoc) => featureAt(doc, 0, 'extrude').extrude
@@ -316,20 +316,24 @@ describe('non-finite guards', () => {
       expect(featureAt(doc, 0, 'plane').definition!.offset).toBe(12)
     })
 
-    it('applyAddPointAtIntersection ignores a non-finite location and adds no entity', () => {
+    // The intersection point is materialized by add_constraint (Rust) from an
+    // `isect:` handle; the handle is the only way to name a location.
+    it('an isect handle with a non-finite location adds no entity', () => {
       const doc = sketchDoc()
-      const pid = applyAddPointAtIntersection(doc, 'sk', [NaN, NaN], ['line1'])
-      expect(pid).toBeNull()
+      // The unmaterialized handle stays raw; a lone-operand parallel refuses
+      // it, so no row names it either.
+      materializeIntersectionPoint(doc, 'sk', [NaN, NaN], ['line1'])
       expect(feat(doc).entities).toHaveLength(1)
-      expect(warnSpy).toHaveBeenCalled()
+      expect(feat(doc).constraints).toEqual([])
+      expect(warnSpy).toHaveBeenCalledWith('applyAddPointAtIntersection: ignoring non-finite location', expect.anything())
+      expect(JSON.stringify(doc)).not.toContain('null')
     })
 
-    it('applyAddPointAtIntersection still materializes a point for a finite location', () => {
+    it('an isect handle still materializes a point for a finite location', () => {
       const doc = sketchDoc()
-      const pid = applyAddPointAtIntersection(doc, 'sk', [4, 4], ['line1'])
-      expect(pid).not.toBeNull()
+      const pid = materializeIntersectionPoint(doc, 'sk', [4, 4], ['line1'])!
       expect(feat(doc).entities).toHaveLength(2)
-      expect(feat(doc).initial![pid!]).toEqual([4, 4])
+      expect(feat(doc).initial![pid]).toEqual([4, 4])
     })
   })
 
