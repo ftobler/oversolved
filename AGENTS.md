@@ -142,14 +142,20 @@ are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
 
 ## Webview
 The `webview` MCP server (`oversolved/webview.py`, registered in `.mcp.json`)
-drives a headless Chromium against the running dev server: `open_page`,
-`screenshot` (whole page or one element), `click`, `console_errors`, and for
-CSS debugging `inspect` (computed styles, box, and what covers it), `hover`,
-`type_text`, `scroll` and `set_viewport`. Use it to look at a UI change in the
+drives a headless Chromium against the running dev server: `open_page` (with an
+optional selector to wait for), `reload`, `back`, `current_url`, `page_text`,
+`screenshot` (whole page, one element, or a `clip` region), `click`,
+`console_log`, and for CSS debugging `inspect` (computed styles, box, and what
+covers it), `hover`, `type_text`, `press_key`, `scroll` and `set_viewport` (a
+`scale` above 1 renders readable pixels). Use it to look at a UI change in the
 real app, not as a substitute for tests.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.
+- The server's tests never need the dev server. `tests/test_webview.py` answers
+  every call with a fake tab and refuses to start Playwright, so no pytest may
+  depend on `just dev` being up. Only a hand-written probe script in `tmp/`
+  talks to the running app.
 - Ask the user before using the webview, unless they granted it for the task
   at hand. Permission covers that task only, not later ones.
 - Local machine only. `open_page` declines any host outside `_ALLOWED_HOSTS`
