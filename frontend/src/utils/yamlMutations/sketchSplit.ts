@@ -1,14 +1,15 @@
-// The split_entity applier: cut one sketch curve at one or more points into
-// entities meeting there. The shape does not change, only the entity
-// boundaries do. The cut math and the constraint carry live in the shared
-// piece-rewrite engine (utils/geometry/sketchPieces); this file owns the pick
-// validation, the refusal sentences and the document write.
+// The split_entity planner and applier adapter: cut one sketch curve at one or
+// more points into entities meeting there. The shape does not change, only the
+// entity boundaries do. The cut math and the constraint carry live in the
+// shared piece-rewrite engine (utils/geometry/sketchPieces).
 //
-// Every point is validated before the first write, and the drive value rule
-// calls the same plan, so an external step is refused for exactly the reason
-// the applier would use. A refused split leaves the document byte-identical.
+// The document write is the Rust reducer (part-core `sketch/split.rs`). The
+// planner stays here because the split tool's hover and the drive value rule
+// refuse a step with it before dispatch; the reducer plans the same step with
+// the same sentences, so an external step is refused for exactly the reason
+// the write would use. A refused split leaves the document byte-identical.
 
-import type { PartDoc, Point, SketchFeature } from '@/types/cad'
+import type { Mutation, PartDoc, Point, SketchFeature } from '@/types/cad'
 import { TOL_TOPOLOGY_MERGE } from '@/kernel/solverConstants'
 import { entityPointXY } from '@/registry/entityRegistry'
 import {
@@ -16,12 +17,10 @@ import {
   isPieceEntityKind,
   planPieceRewrite,
   pointOnEntity,
-  type PieceRef,
   type PieceRewritePlan,
-  type RefField,
 } from '@/utils/geometry/sketchPieces'
-import { MutationRefusal, findSketchFeature, localEntityRef, mintEntityId, resolveSketch, warn } from './helpers'
-import { applyAddConstraint, applyDeleteElements } from './sketch'
+import { applyPortedMutationReport } from '@/session/partMutationBridge'
+import { warn } from './helpers'
 
 type SplitFeatureInput = Pick<SketchFeature, 'id' | 'entities' | 'initial' | 'constraints'>
 
@@ -90,91 +89,23 @@ export function planSplitEntity(
   return planPieceRewrite(feature, entityId, cuts, Array.from({ length: pieceCount }, () => true))
 }
 
-/**
- * Write a piece-rewrite plan: the id-keeping piece takes over the entity, every
- * other kept piece is minted right after it, then the constraint removals,
- * in-place rewrites and the authored ties. Shared with trim, which plans the
- * same shape with a dropped piece. Returns the entity id each piece got (null
- * for a dropped piece), in plan order, or null when nothing was written.
- */
-export function applyPieceRewrite(
-  doc: PartDoc,
-  featureId: string,
-  plan: Exclude<PieceRewritePlan, { reason: string }>,
-  label: string,
-): Array<string | null> | null {
-  const writable = resolveSketch(doc, featureId, 'entities', 'initial', 'constraints')
-  if (writable === undefined) return null
-  const index = writable.entities.findIndex(e => e.id === plan.entityId)
-  if (index < 0) return null
-  const original = writable.entities[index]
-  const construction = original.construction === true
+/** What a piece-rewrite reducer answers: the dev-console lines it would have
+ *  printed, and the planner's reason when it refused the step. */
+interface PieceReport {
+  warnings?: Array<{ message: string; detail?: unknown }>
+  refused?: string
+}
 
-  const ids: Array<string | null> = plan.pieces.map(() => null)
-  let insertAt = index + 1
-  plan.pieces.forEach((piece, i) => {
-    if (!piece.kept) return
-    if (piece.keepsId) {
-      ids[i] = original.id
-      if (original.kind !== piece.kind) original.kind = piece.kind
-      writable.initial[original.id] = [...piece.params]
-      return
-    }
-    const id = mintEntityId(writable.entities)
-    ids[i] = id
-    writable.entities.splice(insertAt++, 0, construction ? { id, kind: piece.kind, construction: true } : { id, kind: piece.kind })
-    writable.initial[id] = [...piece.params]
-  })
-
-  const idOf = (ref: PieceRef): string => {
-    const id = ids[ref.piece]
-    if (id === null) throw new Error(`${label}: the plan names dropped piece ${ref.piece}`)
-    return id
-  }
-  const localRef = (ref: PieceRef) => localEntityRef(idOf(ref), ref.vertex)
-  const targetRef = (ref: PieceRef | string) => {
-    if (typeof ref === 'string') return ref
-    return ref.vertex === undefined
-      ? `entity:${featureId}:${idOf(ref)}`
-      : `vertex:${featureId}:${idOf(ref)}:${ref.vertex}`
-  }
-
-  if (plan.removeConstraintIds.length > 0) {
-    applyDeleteElements(doc, plan.removeConstraintIds.map(id => `constraint:${featureId}:${id}`))
-  }
-  for (const rewrite of plan.rewrites) {
-    const constraint = writable.constraints.find(c => c.id === rewrite.constraintId)
-    if (constraint === undefined) continue
-    if (rewrite.kind !== undefined) constraint.kind = rewrite.kind
-    for (const field of rewrite.clear ?? []) delete constraint[field]
-    for (const field of Object.keys(rewrite.set) as RefField[]) {
-      const ref = rewrite.set[field]
-      if (ref !== undefined) constraint[field] = localRef(ref)
-    }
-  }
-  for (const add of plan.addConstraints) {
-    const outcome = applyAddConstraint(doc, featureId, add.kind, add.targets.map(targetRef), add.value, undefined, add.sign)
-    // The plan only authors rows the pieces satisfy by construction; a refusal
-    // here would leave half a rewrite, so the whole step is refused instead
-    // (the session discards its working copy on a refusal).
-    if (outcome !== 'added') {
-      throw new MutationRefusal(`${label}: the ${add.kind} tie between the pieces was ${outcome}; the step was not applied`)
-    }
-  }
-  return ids
+/** Run one piece-rewrite mutation (split, trim, extend, fillet) through the
+ *  Rust reducer and print its warnings here, where the dev console is. A tie
+ *  the reducer cannot author throws `MutationRefusal` from the bridge. */
+export function applyPieceMutation(doc: PartDoc, mutation: Mutation): void {
+  const report = applyPortedMutationReport(doc, mutation)
+  if (report === null || typeof report !== 'object') return
+  for (const { message, detail } of (report as PieceReport).warnings ?? []) warn(message, detail)
 }
 
 /** split_entity: one mutation, one undo entry, whatever the point count. */
 export function applySplitEntity(doc: PartDoc, featureId: string, entityId: string, at: readonly Point[]): void {
-  const feature = findSketchFeature(doc, featureId)
-  if (feature === undefined) {
-    warn('split_entity: feature id names no sketch', { featureId })
-    return
-  }
-  const plan = planSplitEntity(feature, entityId, at)
-  if ('reason' in plan) {
-    warn('split_entity: refused, document left untouched', { featureId, entityId, reason: plan.reason })
-    return
-  }
-  applyPieceRewrite(doc, featureId, plan, 'split_entity')
+  applyPieceMutation(doc, { type: 'split_entity', featureId, entityId, at: at.map(p => [p[0], p[1]]) })
 }

@@ -279,6 +279,13 @@ fn choose_wedge(dir_a: f64, dir_b: f64, target: f64) -> (f64, f64, bool) {
     (a0, a1, !is_theta)
 }
 
+/// Whether an angle label at `pos` shows the supplement of the line pair's
+/// angle (`computeAngleDimension(...).isSupplement`), for the fillet's
+/// restated corner angle.
+pub(crate) fn label_is_supplement(a: Segment, b: Segment, pos: Point) -> bool {
+    compute_angle_dimension(a, b, Some(pos)).is_supplement
+}
+
 /// `computeAngleDimension`, narrowed to the fields the stored value reads.
 fn compute_angle_dimension(a: Segment, b: Segment, pos: Option<Point>) -> AngleGeometry {
     let ([ax1, ay1], [ax2, ay2]) = a;

@@ -20,6 +20,33 @@
       ],
       "type": "object"
     },
+    "FilletCornerPick": {
+      "description": "One requested corner (`FilletCorner`). The vertex keys stay loose strings,\nas the TypeScript planner read them: anything but `start` is the line end.",
+      "properties": {
+        "a": {
+          "type": "string"
+        },
+        "aVertex": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        },
+        "bVertex": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "aVertex",
+        "b",
+        "bVertex"
+      ],
+      "type": "object"
+    },
     "FitSplineEnd": {
       "description": "Which end of a fit spline a handle edit names.",
       "enum": [
@@ -4010,6 +4037,174 @@
         "type",
         "featureId",
         "text"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Round one or more sketch corners by trimming both straight sides and adding a tangent arc.",
+      "properties": {
+        "corners": {
+          "items": {
+            "$ref": "#/$defs/FilletCornerPick"
+          },
+          "type": "array"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "radius": {
+          "type": "number"
+        },
+        "type": {
+          "const": "fillet_corners",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "radius",
+        "corners"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Split one sketch curve at one or more points into entities meeting there; the shape does not change.",
+      "properties": {
+        "at": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "split_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "at"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Remove the piece of one sketch curve between the two nearest cuts (or the whole curve when nothing cuts it).",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "from": {
+          "description": "One bound of a `trim_entity` piece (`TrimCut`): the sketch-plane point and\nthe cutter there, null at the entity's own crossing.",
+          "properties": {
+            "at": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "by": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "by"
+          ],
+          "type": "object"
+        },
+        "to": {
+          "description": "One bound of a `trim_entity` piece (`TrimCut`): the sketch-plane point and\nthe cutter there, null at the entity's own crossing.",
+          "properties": {
+            "at": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "by": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "by"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "trim_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Grow one open end of a line or an arc along its own carrier to the first boundary, and tie it there.",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": {
+          "const": "extend_entity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "featureId",
+        "entityId",
+        "end",
+        "to",
+        "by"
       ],
       "type": "object"
     },

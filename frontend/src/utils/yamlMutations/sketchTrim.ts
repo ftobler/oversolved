@@ -1,6 +1,9 @@
-// The trim_entity applier: remove the piece of one sketch curve between two
-// cuts. The cuts come from the WASM cut query at pick time (the trim tool, or
-// the drive's `{entityId, at}` sugar) and are stored on the mutation, so this
+// The trim_entity planner and applier adapter: remove the piece of one sketch
+// curve between two cuts. The document write is the Rust reducer (part-core
+// `sketch/trim.rs`), which plans the same step with the same sentences; the
+// planner stays here for the trim tool's hover and the drive's value rule.
+// The cuts come from the WASM cut query at pick time (the trim tool, or the
+// drive's `{entityId, at}` sugar) and are stored on the mutation, so this
 // file, undo and replay need no WASM: each stored cut point is projected back
 // onto the entity and must still lie on it.
 //
@@ -36,9 +39,8 @@ import {
   type PieceRewritePlan,
   type PlannedPieceConstraint,
 } from '@/utils/geometry/sketchPieces'
-import { CONSTRAINT_REF_FIELDS, findSketchFeature, localEntityRef, refMatchesEntity, warn } from './helpers'
-import { applyDeleteElements } from './sketch'
-import { applyPieceRewrite } from './sketchSplit'
+import { CONSTRAINT_REF_FIELDS, localEntityRef, refMatchesEntity } from './helpers'
+import { applyPieceMutation } from './sketchSplit'
 
 type TrimFeatureInput = Pick<SketchFeature, 'id' | 'entities' | 'initial' | 'constraints'>
 type RewriteOk = Exclude<PieceRewritePlan, { reason: string }>
@@ -387,19 +389,5 @@ export function bracketTrimCuts(
 /** trim_entity: one mutation, one undo entry. A refusal leaves the document
  *  byte-identical. */
 export function applyTrimEntity(doc: PartDoc, featureId: string, entityId: string, from: TrimCut | null, to: TrimCut | null): void {
-  const feature = findSketchFeature(doc, featureId)
-  if (feature === undefined) {
-    warn('trim_entity: feature id names no sketch', { featureId })
-    return
-  }
-  const plan = planTrimEntity(feature, entityId, from, to)
-  if ('reason' in plan) {
-    warn('trim_entity: refused, document left untouched', { featureId, entityId, reason: plan.reason })
-    return
-  }
-  if (plan.kind === 'delete') {
-    applyDeleteElements(doc, [`entity:${featureId}:${entityId}`])
-    return
-  }
-  applyPieceRewrite(doc, featureId, plan.rewrite, 'trim_entity')
+  applyPieceMutation(doc, { type: 'trim_entity', featureId, entityId, from, to })
 }

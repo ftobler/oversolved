@@ -44,6 +44,15 @@ pub(crate) mod offset;
 pub(crate) mod sugar;
 #[cfg(test)]
 mod sugar_tests;
+// ─── sketch: piece rewrites (split, trim, extend, fillet) ───
+pub(crate) mod extend;
+pub(crate) mod fillet;
+pub(crate) mod fillet_geometry;
+#[cfg(test)]
+mod piece_tests;
+pub(crate) mod pieces;
+pub(crate) mod split;
+pub(crate) mod trim;
 use geometry::{entity_size_problem, param, write_param};
 
 use crate::mutations::IdMint;

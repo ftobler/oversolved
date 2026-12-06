@@ -166,6 +166,11 @@ export const PORTED_MUTATION_TYPES = {
   add_ngon: true,
   add_three_point_arc: true,
   apply_offset: true,
+  // sketch: piece rewrites
+  fillet_corners: true,
+  split_entity: true,
+  trim_entity: true,
+  extend_entity: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 /** The ported types Rust classifies as idempotent. The runtime test pins this
@@ -364,15 +369,22 @@ function reconcileArray(current: unknown[], next: unknown[], seen: Set<object>):
     }
     return
   }
-  const byId = new Map<string, unknown>()
+  // A duplicated id (two features both `f1`, which the fuzz and a legacy file
+  // can hold) pairs its rows in order: keying the last one alone sent the first
+  // duplicate back as the parsed, key-sorted row, so a step that wrote nothing
+  // still changed the document's JSON and earned an undo entry.
+  const byId = new Map<string, unknown[]>()
   for (const item of current) {
     const id = elementId(item)
-    if (id !== null) byId.set(id, item)
+    if (id === null) continue
+    const queue = byId.get(id)
+    if (queue === undefined) byId.set(id, [item])
+    else queue.push(item)
   }
   const merged: unknown[] = []
   for (const item of next) {
     const id = elementId(item)
-    const existing = id === null ? undefined : byId.get(id)
+    const existing = id === null ? undefined : byId.get(id)?.shift()
     if (existing !== undefined && isPlainObject(existing) && isPlainObject(item) && !seen.has(existing)) {
       seen.add(existing)
       reconcile(existing, item, seen)

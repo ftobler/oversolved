@@ -1,7 +1,10 @@
-// The fillet_corners applier: round one or more corners of a sketch profile by
-// trimming both straight sides to their tangent points and joining them with one
-// authored arc per corner. The math lives in utils/geometry/filletCorner; this
-// file owns the document write and the constraint policy.
+// The fillet_corners planner and applier adapter: round one or more corners of
+// a sketch profile by trimming both straight sides to their tangent points and
+// joining them with one authored arc per corner. The math lives in
+// utils/geometry/filletCorner. The document write is the Rust reducer
+// (part-core `sketch/fillet.rs`), which plans the same constraint policy with
+// the same sentences; the planner stays here for the command gate and the
+// drive's value rule.
 //
 // Every corner is validated before the first write. A step with one bad corner
 // applies nothing: there is no per-corner partial apply, and the drive boundary
@@ -26,8 +29,6 @@
 // - every other constraint is left alone.
 
 import type { PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
-import { TOL_TOPOLOGY_MERGE } from '@/kernel/solverConstants'
-import { lineVertexIndices } from '@/utils/geometry/offsetProfile'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
 import {
   planFilletGeometry,
@@ -35,17 +36,8 @@ import {
   type FilletCornerSide,
   type FilletGeometry,
 } from '@/utils/geometry/filletCorner'
-import {
-  CONSTRAINT_REF_FIELDS,
-  findSketchFeature,
-  isVertexKeyRef,
-  mintEntityId,
-  refMatchesEntity,
-  resolveSketch,
-  round,
-  warn,
-} from './helpers'
-import { applyAddConstraint, applyDeleteElements } from './sketch'
+import { CONSTRAINT_REF_FIELDS, isVertexKeyRef, refMatchesEntity, round } from './helpers'
+import { applyPieceMutation } from './sketchSplit'
 
 export interface PlannedFilletCorner extends FilletGeometry {
   // The joint coincidents to delete before the trims are written.
@@ -593,17 +585,6 @@ export function planFilletCorners(
   return { corners: planned, removeConstraintIds, addConstraints }
 }
 
-function trimEndpoint(params: number[], vertexKey: 'start' | 'end', to: readonly [number, number]): void {
-  const indices = lineVertexIndices(vertexKey)
-  if (indices === null) return
-  const [ix, iy] = indices
-  // An endpoint already at the tangent point is left byte-identical: rounding it
-  // again would rewrite the same number for no reason.
-  if (Math.hypot(params[ix] - to[0], params[iy] - to[1]) <= TOL_TOPOLOGY_MERGE) return
-  params[ix] = to[0]
-  params[iy] = to[1]
-}
-
 /**
  * fillet_corners: trim each named side to its tangent point and join the pair
  * with a tangent arc. One mutation is one undo entry, whatever the corner count.
@@ -614,63 +595,5 @@ export function applyFilletCorners(
   radius: number,
   corners: readonly FilletCorner[],
 ): void {
-  const feature = findSketchFeature(doc, featureId)
-  if (feature === undefined) {
-    warn('fillet_corners: feature id names no sketch', { featureId })
-    return
-  }
-  const plan = planFilletCorners(feature, radius, corners)
-  if ('reason' in plan) {
-    warn('fillet_corners: refused, document left untouched', { featureId, reason: plan.reason })
-    return
-  }
-
-  const writable = resolveSketch(doc, featureId, 'entities', 'initial', 'constraints')
-  if (writable === undefined) return
-
-  const removeIds = [...plan.corners.flatMap(corner => corner.removeConstraintIds), ...plan.removeConstraintIds]
-  if (removeIds.length > 0) {
-    applyDeleteElements(doc, removeIds.map(id => `constraint:${featureId}:${id}`))
-  }
-
-  for (const corner of plan.corners) {
-    const paramsA = writable.initial[corner.a]
-    const paramsB = writable.initial[corner.b]
-    if (paramsA === undefined || paramsB === undefined) continue
-    trimEndpoint(paramsA, corner.aVertex, corner.ta)
-    trimEndpoint(paramsB, corner.bVertex, corner.tb)
-
-    const arcId = mintEntityId(writable.entities)
-    writable.entities.push(corner.construction
-      ? { id: arcId, kind: 'arc', construction: true }
-      : { id: arcId, kind: 'arc' })
-    writable.initial[arcId] = [...corner.arc]
-
-    applyAddConstraint(doc, featureId, 'coincident', [
-      `vertex:${featureId}:${corner.a}:${corner.aVertex}`,
-      `vertex:${featureId}:${arcId}:${corner.arcStart}`,
-    ])
-    applyAddConstraint(doc, featureId, 'coincident', [
-      `vertex:${featureId}:${arcId}:${corner.arcEnd}`,
-      `vertex:${featureId}:${corner.b}:${corner.bVertex}`,
-    ])
-    applyAddConstraint(doc, featureId, 'tangent', [
-      `entity:${featureId}:${corner.a}`,
-      `entity:${featureId}:${arcId}`,
-    ])
-    applyAddConstraint(doc, featureId, 'tangent', [
-      `entity:${featureId}:${arcId}`,
-      `entity:${featureId}:${corner.b}`,
-    ])
-    // One radius dimension per arc keeps the radius the user asked for. Without
-    // it the arc is a free radius and the solver is free to shrink it.
-    applyAddConstraint(doc, featureId, 'radius', [`entity:${featureId}:${arcId}`], corner.radius)
-  }
-
-  for (const constraint of plan.addConstraints) {
-    applyAddConstraint(
-      doc, featureId, constraint.kind, constraint.targets,
-      constraint.value, constraint.pos, constraint.sign,
-    )
-  }
+  applyPieceMutation(doc, { type: 'fillet_corners', featureId, radius, corners: [...corners] })
 }

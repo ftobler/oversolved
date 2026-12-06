@@ -196,6 +196,7 @@ name = "part-core"
 version = "0.0.0"
 dependencies = [
  "doc-core",
+ "geom-core",
  "schemars",
  "serde",
  "serde_json",
