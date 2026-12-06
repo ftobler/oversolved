@@ -1609,6 +1609,43 @@ pub enum PartMutation {
         #[cfg_attr(test, schemars(skip))]
         rows: Option<Vec<sketch::import::SketchRow>>,
     },
+    // ─── sketch: piece rewrites ───
+    // The vertex keys and `end` stay loose strings: the planner refuses a bad
+    // one by name, as the TypeScript one did, instead of a parse error.
+    /// Round one or more sketch corners by trimming both straight sides and adding a tangent arc.
+    FilletCorners {
+        feature_id: String,
+        radius: f64,
+        corners: Vec<sketch::fillet_geometry::FilletCornerPick>,
+    },
+    /// Split one sketch curve at one or more points into entities meeting there; the shape does not change.
+    SplitEntity {
+        feature_id: String,
+        entity_id: String,
+        at: Vec<[f64; 2]>,
+    },
+    // The cuts are solve facts the trim tool or the drive's sugar stored at
+    // pick time; null is the entity's own end.
+    /// Remove the piece of one sketch curve between the two nearest cuts (or the whole curve when nothing cuts it).
+    TrimEntity {
+        feature_id: String,
+        entity_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[cfg_attr(test, schemars(required))]
+        from: Option<sketch::trim::TrimCut>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[cfg_attr(test, schemars(required))]
+        to: Option<sketch::trim::TrimCut>,
+    },
+    // `to` and `by` are the solve's boundary, stored at pick time.
+    /// Grow one open end of a line or an arc along its own carrier to the first boundary, and tie it there.
+    ExtendEntity {
+        feature_id: String,
+        entity_id: String,
+        end: String,
+        to: [f64; 2],
+        by: String,
+    },
 }
 
 /// Which end of a fit spline a handle edit names.
@@ -1769,6 +1806,13 @@ impl PartMutation {
             | Self::PatternEntities { .. }
             | Self::PasteSketchEntities { .. }
             | Self::AddText { .. } => false,
+            // ─── sketch: piece rewrites ───
+            // Each mints new piece or arc ids, or moves an end that a repeat
+            // would move again.
+            Self::FilletCorners { .. }
+            | Self::SplitEntity { .. }
+            | Self::TrimEntity { .. }
+            | Self::ExtendEntity { .. } => false,
         }
     }
 
@@ -2016,6 +2060,48 @@ impl PartMutation {
                 }
                 Ok(Value::Null)
             }
+            // ─── sketch: piece rewrites ───
+            // Each answers `{warnings, refused?}`: the dev-console lines the
+            // TypeScript reducer printed, and the planner's reason on a refusal
+            // that leaves the document untouched.
+            Self::FilletCorners {
+                feature_id,
+                radius,
+                corners,
+            } => piece_step(ctx, mint, |env| {
+                sketch::fillet::fillet_corners(doc, feature_id, *radius, corners, env)
+            }),
+            Self::SplitEntity {
+                feature_id,
+                entity_id,
+                at,
+            } => piece_step(ctx, mint, |env| {
+                sketch::split::split_entity(doc, feature_id, entity_id, at, env)
+            }),
+            Self::TrimEntity {
+                feature_id,
+                entity_id,
+                from,
+                to,
+            } => piece_step(ctx, mint, |env| {
+                sketch::trim::trim_entity(
+                    doc,
+                    feature_id,
+                    entity_id,
+                    from.as_ref(),
+                    to.as_ref(),
+                    env,
+                )
+            }),
+            Self::ExtendEntity {
+                feature_id,
+                entity_id,
+                end,
+                to,
+                by,
+            } => piece_step(ctx, mint, |env| {
+                sketch::extend::extend_entity(doc, feature_id, entity_id, end, *to, by, env)
+            }),
             _ => self.apply_plain(doc, ctx).map(|()| Value::Null),
         }
     }
@@ -2275,7 +2361,11 @@ impl PartMutation {
             | Self::PatternEntities { .. }
             | Self::PasteSketchEntities { .. }
             | Self::ImportDxf { .. }
-            | Self::AddText { .. } => Ok(()),
+            | Self::AddText { .. }
+            | Self::FilletCorners { .. }
+            | Self::SplitEntity { .. }
+            | Self::TrimEntity { .. }
+            | Self::ExtendEntity { .. } => Ok(()),
             // Every remaining variant is a feature definition; `idempotent()`
             // above is the exhaustive list.
             _ => defs::apply(doc, &self.payload()),
@@ -2391,6 +2481,23 @@ pub(crate) fn feature_label(feature: &Value) -> Option<&str> {
 /// A key whose empty string means "absent" in the TypeScript appliers.
 pub(crate) fn non_empty(value: Option<&str>) -> Option<String> {
     value.filter(|text| !text.is_empty()).map(str::to_string)
+}
+
+/// Run one piece-rewrite reducer with an `add_constraint` environment and
+/// answer its report: the warnings in print order, and the planner's refusal.
+fn piece_step(
+    ctx: &PartContext,
+    mint: &mut IdMint,
+    step: impl FnOnce(&mut sketch::add_constraint::AddEnv) -> Result<Option<String>, Refusal>,
+) -> Result<Value, Refusal> {
+    let mut warnings = Vec::new();
+    let mut env = sketch::add_constraint::AddEnv {
+        brep_operands: &ctx.brep_operands,
+        mint,
+        warnings: &mut warnings,
+    };
+    let refused = step(&mut env)?;
+    Ok(sketch::split::piece_report(&warnings, refused.as_deref()))
 }
 
 /// The document's stored number grid: `helpers.ts` `round`/`storedNumber`.

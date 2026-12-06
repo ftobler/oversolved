@@ -1,5 +1,8 @@
-// The extend_entity applier: grow one open end of a line or an arc along its
-// own carrier to a boundary and tie it there. The boundary comes from the WASM
+// The extend_entity planner and applier adapter: grow one open end of a line
+// or an arc along its own carrier to a boundary and tie it there. The document
+// write is the Rust reducer (part-core `sketch/extend.rs`), which plans the
+// same step with the same sentences; the planner stays here for the extend
+// tool's hover and the drive's value rule. The boundary comes from the WASM
 // extension query at pick time (the extend tool, or the drive's bare
 // `{entityId, end}` sugar) and is stored on the mutation, so this file, undo
 // and replay need no WASM: the stored point is checked back against the
@@ -31,11 +34,10 @@ import {
   PIECE_PICK_TOL,
   arcSweep,
   pointOnEntity,
-  type PieceRef,
   type PlannedPieceConstraint,
 } from '@/utils/geometry/sketchPieces'
-import { MutationRefusal, findSketchFeature, localEntityRef, resolveSketch, round, warn } from './helpers'
-import { applyAddConstraint, applyDeleteElements } from './sketch'
+import { localEntityRef, round } from './helpers'
+import { applyPieceMutation } from './sketchSplit'
 import { cutterTie, entityRefs, ownershipProblem, projectionMemberIds } from './sketchTrim'
 import type { CurveEnd } from '@/wasm-kernel/sketchCuts'
 
@@ -330,17 +332,6 @@ export function planExtendEntity(
   }
 }
 
-/** The tie targets as absolute refs. `cutterTie` is handed the moved end as a
- *  local ref, so both are strings; a piece ref would be a programming error. */
-function tieTargets(tie: PlannedPieceConstraint): string[] {
-  return tie.targets.map((target: PieceRef | string) => {
-    if (typeof target !== 'string') {
-      throw new MutationRefusal('extend_entity: the boundary tie names a piece, not a vertex')
-    }
-    return target
-  })
-}
-
 /** extend_entity: one mutation, one undo entry. A refusal leaves the document
  *  byte-identical. */
 export function applyExtendEntity(
@@ -351,37 +342,5 @@ export function applyExtendEntity(
   to: Point,
   by: string,
 ): void {
-  const feature = findSketchFeature(doc, featureId)
-  if (feature === undefined) {
-    warn('extend_entity: feature id names no sketch', { featureId })
-    return
-  }
-  const plan = planExtendEntity(feature, entityId, end, to, by)
-  if (!('kind' in plan)) {
-    warn('extend_entity: refused, document left untouched', { featureId, entityId, reason: plan.reason })
-    return
-  }
-  const writable = resolveSketch(doc, featureId, 'initial', 'constraints')
-  if (writable === undefined) return
-  if (plan.removeConstraintIds.length > 0) {
-    applyDeleteElements(doc, plan.removeConstraintIds.map(id => `constraint:${featureId}:${id}`))
-  }
-  if (plan.tie !== null) {
-    const outcome = applyAddConstraint(
-      doc,
-      featureId,
-      plan.tie.kind,
-      tieTargets(plan.tie),
-      plan.tie.value,
-      undefined,
-      plan.tie.sign,
-    )
-    // The plan only authors a tie the moved end satisfies by construction; a
-    // refusal would leave half an extend, so the whole step is refused instead
-    // (the session discards its working copy on a refusal).
-    if (outcome !== 'added') {
-      throw new MutationRefusal(`extend_entity: the tie to the boundary was ${outcome}; the step was not applied`)
-    }
-  }
-  writable.initial[entityId] = plan.params
+  applyPieceMutation(doc, { type: 'extend_entity', featureId, entityId, end, to: [to[0], to[1]], by })
 }

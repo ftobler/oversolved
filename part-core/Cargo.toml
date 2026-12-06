@@ -10,6 +10,9 @@ description = "The part and assembly document schema: wire types mirrored from t
 serde.workspace = true
 serde_json.workspace = true
 doc-core.workspace = true
+# The pure 2D curve math (fit spline, Bezier foot) the piece rewrites share
+# with the solvers; already linked into doc-wasm through drawing-core.
+geom-core.workspace = true
 
 # Build-time generators only, like the other document crates: neither reaches
 # the wasm binary or the Rust licence notices.

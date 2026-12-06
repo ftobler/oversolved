@@ -122,6 +122,25 @@ describe('the array-identity contract', () => {
     expect(target.features).toEqual([{ id: 'x', value: 9 }, { id: 'y', value: 3 }])
   })
 
+  // Regression (fuzz cap pin, seed 13): a refused fillet_corners on a doc with
+  // two features both `f1` came back key-sorted for the first duplicate, so a
+  // step that wrote nothing changed the JSON and earned an undo entry.
+  it('pairs duplicate id rows in order and keeps each one key order', () => {
+    const first = { id: 'f1', kind: 'fillet', fillet: { radius: 1 } }
+    const second = { id: 'f1', kind: 'fillet', fillet: { radius: 2 } }
+    const target = { features: [first, second] }
+    const before = JSON.stringify(target)
+    reconcile(target, JSON.parse(JSON.stringify({
+      features: [
+        { fillet: { radius: 1 }, id: 'f1', kind: 'fillet' },
+        { fillet: { radius: 2 }, id: 'f1', kind: 'fillet' },
+      ],
+    })))
+    expect(JSON.stringify(target)).toBe(before)
+    expect(target.features[0]).toBe(first)
+    expect(target.features[1]).toBe(second)
+  })
+
   it('does not leak a write between aliased keys', () => {
     const shared = { value: 1 }
     const target: { a: unknown; b: unknown } = { a: shared, b: shared }

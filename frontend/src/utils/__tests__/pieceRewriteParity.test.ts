@@ -1,0 +1,177 @@
+// @vitest-environment node
+//
+// The piece rewrites (split, trim, extend, fillet) write the document in Rust
+// (part-core `sketch/{split,trim,extend,fillet}.rs`), while the tools' hover
+// and the drive's value rules still plan the same step with the TypeScript
+// planners before dispatch. The two must refuse the same steps with the same
+// sentence and, on an accepted step, write the geometry the TypeScript plan
+// computed, or the editor and a drive step disagree about one pick. This sweeps
+// a table of accepted and refused steps over one fixture through both.
+
+import { describe, expect, it } from 'vitest'
+import type { Mutation, PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
+import { applyPortedMutationReport } from '@/session/partMutationBridge'
+import { planExtendEntity, planFilletCorners, planSplitEntity, planTrimEntity } from '@/utils/yamlMutations'
+import { makeDoc, makeSketch } from '@/utils/core/testFixture'
+import { sketchAt } from '@/testing/featureAccess'
+
+function fixture(): PartDoc {
+  const constraints: PartConstraint[] = [
+    { id: 'j1', kind: 'coincident', a: '$bend', b: '$rstart' },
+    { id: 'h1', kind: 'horizontal', target: '$b' },
+    { id: 'v1', kind: 'vertical', target: '$r' },
+    { id: 'len', kind: 'length', target: '$b', value: 20 },
+    { id: 'eq', kind: 'equal_length', a: '$t', b: '$w' },
+    { id: 'pc', kind: 'coincident', a: '$p', b: '$c' },
+    { id: 'fx', kind: 'fixed', target: '$fixedline' },
+    { id: 'g1', kind: 'group', refs: ['$grouped'] },
+    { id: 'arcr', kind: 'radius', target: '$arc', value: 5 },
+  ]
+  return makeDoc(makeSketch('sk', {
+    entities: [
+      { id: 'b', kind: 'line' },
+      { id: 'r', kind: 'line' },
+      { id: 't', kind: 'line' },
+      { id: 'w', kind: 'line' },
+      { id: 'c', kind: 'circle' },
+      { id: 'p', kind: 'point' },
+      { id: 'arc', kind: 'arc' },
+      { id: 'sp', kind: 'spline' },
+      { id: 'el', kind: 'ellipse' },
+      { id: 'fixedline', kind: 'line' },
+      { id: 'grouped', kind: 'line' },
+      { id: 'cut1', kind: 'line' },
+      { id: 'cut2', kind: 'line' },
+      { id: 'wall', kind: 'line' },
+    ],
+    initial: {
+      b: [0, 0, 20, 0],
+      r: [20, 0, 20, 10],
+      t: [0, 30, 7, 30],
+      w: [0, 40, 5, 44],
+      c: [50, 0, 5],
+      p: [55, 0],
+      arc: [80, 0, 5, 0, 120],
+      sp: [100, 0, 103, 5, 107, 5, 110, 0],
+      el: [130, 0, 6, 3, 15],
+      fixedline: [0, 60, 10, 60],
+      grouped: [0, 70, 10, 70],
+      cut1: [4, -3, 4, 3],
+      cut2: [12, -3, 12, 3],
+      wall: [30, -5, 30, 50],
+    },
+    constraints,
+  }))
+}
+
+const featureOf = (doc: PartDoc): SketchFeature => sketchAt(doc) as SketchFeature
+
+type PlanAnswer = { reason: string } | { accepted: true; pieces?: number[][] }
+
+function tsAnswer(doc: PartDoc, m: Mutation): PlanAnswer {
+  const feature = featureOf(doc)
+  switch (m.type) {
+    case 'split_entity': {
+      const plan = planSplitEntity(feature, m.entityId, m.at)
+      return 'reason' in plan ? { reason: plan.reason } : { accepted: true, pieces: plan.pieces.map(p => p.params) }
+    }
+    case 'trim_entity': {
+      const plan = planTrimEntity(feature, m.entityId, m.from, m.to)
+      if ('reason' in plan) return { reason: plan.reason }
+      if (plan.kind === 'delete') return { accepted: true }
+      return { accepted: true, pieces: plan.rewrite.pieces.filter(p => p.kept).map(p => p.params) }
+    }
+    case 'extend_entity': {
+      const plan = planExtendEntity(feature, m.entityId, m.end, m.to, m.by)
+      return 'reason' in plan ? { reason: plan.reason } : { accepted: true, pieces: [plan.params] }
+    }
+    case 'fillet_corners': {
+      const plan = planFilletCorners(feature, m.radius, m.corners)
+      return 'reason' in plan ? { reason: plan.reason } : { accepted: true, pieces: plan.corners.map(c => [...c.arc]) }
+    }
+    default:
+      throw new Error(`not a piece rewrite: ${m.type}`)
+  }
+}
+
+const STEPS: Mutation[] = [
+  // split
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[5, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[5, 0], [15, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[5, 0.25]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[0, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[25, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [[5, 0], [5.000001, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'b', at: [] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'c', at: [[55, 0], [50, 5]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'c', at: [[55, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'arc', at: [[80 + 5 * Math.cos(Math.PI / 3), 5 * Math.sin(Math.PI / 3)]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'sp', at: [[105, 3.75]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'el', at: [[136, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'p', at: [[55, 0]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 't', at: [[3, 30]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'fixedline', at: [[5, 60]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'grouped', at: [[5, 70]] },
+  { type: 'split_entity', featureId: 'sk', entityId: 'nope', at: [[5, 70]] },
+  // trim
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: { at: [4, 0], by: 'cut1' }, to: { at: [12, 0], by: 'cut2' } },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: null, to: { at: [4, 0], by: 'cut1' } },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: { at: [12, 0], by: 'cut2' }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: { at: [12, 0], by: 'cut2' }, to: { at: [4, 0], by: 'cut1' } },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: { at: [4, 0.5], by: 'cut1' }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: { at: [4, 0], by: 'ghost' }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'b', from: null, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'c', from: { at: [55, 0], by: null }, to: { at: [50, 5], by: null } },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'c', from: { at: [55, 0], by: null }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'el', from: { at: [136, 0], by: null }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'fixedline', from: { at: [5, 60], by: null }, to: null },
+  { type: 'trim_entity', featureId: 'sk', entityId: 'p', from: null, to: null },
+  // extend
+  { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'end', to: [30, 30], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'start', to: [30, 30], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'end', to: [30, 31], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'end', to: [30, 30], by: 'ghost' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 't', end: 'end', to: [30, 30], by: 't' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'b', end: 'end', to: [30, 0], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'b', end: 'start', to: [-5, 0], by: 'cut1' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'c', end: 'end', to: [30, 0], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'sp', end: 'end', to: [30, 0], by: 'wall' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'arc', end: 'end', to: [75, 0], by: 'c' },
+  { type: 'extend_entity', featureId: 'sk', entityId: 'w', end: 'end', to: [30, 64], by: 'wall' },
+  // fillet
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [{ a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 12, corners: [{ a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [{ a: 'b', aVertex: 'start', b: 'r', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [{ a: 'b', aVertex: 'end', b: 'b', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [{ a: 'b', aVertex: 'end', b: 'arc', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [{ a: 'b', aVertex: 'end', b: 'ghost', bVertex: 'start' }] },
+  { type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [] },
+  {
+    type: 'fillet_corners', featureId: 'sk', radius: 2, corners: [
+      { a: 'b', aVertex: 'end', b: 'r', bVertex: 'start' },
+      { a: 'r', aVertex: 'start', b: 'b', bVertex: 'end' },
+    ],
+  },
+]
+
+describe('piece rewrite parity: the Rust reducer and the TypeScript planner', () => {
+  for (const step of STEPS) {
+    it(`${step.type} ${JSON.stringify(step).slice(0, 160)}`, () => {
+      const doc = fixture()
+      const ts = tsAnswer(doc, step)
+      const before = structuredClone(doc)
+      const report = applyPortedMutationReport(doc, step) as { refused?: string }
+      if ('reason' in ts) {
+        expect(report.refused).toBe(ts.reason)
+        expect(doc).toEqual(before)
+        return
+      }
+      expect(report.refused).toBeUndefined()
+      if (ts.pieces === undefined) return
+      const initial = featureOf(doc).initial ?? {}
+      const written = Object.values(initial)
+      // Every block the TypeScript plan computed is a block the reducer wrote.
+      for (const params of ts.pieces) expect(written).toContainEqual(params)
+    })
+  }
+})

@@ -58,19 +58,6 @@ export const IDEMPOTENT_MUTATION = {
   add_ngon: false,
   add_three_point_arc: false,
   apply_offset: false,
-  // fillet_corners mints an arc every dispatch, so it can never be a value
-  // no-op even when the corners were already rounded.
-  fillet_corners: false,
-  // split_entity mints a piece every dispatch; the same point a second time
-  // splits the first piece again elsewhere or is refused as an end point.
-  split_entity: false,
-  // trim_entity removes a piece; the same cuts a second time name an end of
-  // what is left and are refused, so a repeat is never the same document.
-  trim_entity: false,
-  // extend_entity moves the end to its boundary; the same boundary a second
-  // time is at the end already and refused, so a repeat is never a no-op.
-  extend_entity: false,
-
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.
   edit_session: false,
