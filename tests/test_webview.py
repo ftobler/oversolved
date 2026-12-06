@@ -1,0 +1,886 @@
+"""Pin the webview server's tool surface and what it asks Playwright for.
+
+No browser is launched and no dev server is needed: the page is a fake that
+records calls, and the tool list is read through an in-process MCP client, so
+the names and arguments a host sees are pinned beside the shaping of each call.
+Looking at the running app is what a probe script in tmp/ is for, not a gate.
+"""
+
+import asyncio
+import base64
+import socket
+from typing import Any, cast
+
+import playwright.async_api
+import playwright.sync_api
+import pytest
+from mcp import Client
+from playwright.async_api import ConsoleMessage
+from playwright.async_api import Error as PlaywrightError
+
+from oversolved import webview
+
+METRICS = {
+    "x": 0,
+    "y": 50,
+    "width": 1280,
+    "height": 800,
+    "full_width": 4000,
+    "full_height": 6000,
+}
+BOX = {"x": 10.0, "y": 20.0, "width": 30.0, "height": 40.0}
+
+
+async def list_tools() -> list[Any]:
+    async with Client(webview.mcp) as client:
+        return (await client.list_tools()).tools
+
+
+def schemas() -> dict[str, dict[str, Any]]:
+    return {tool.name: tool.input_schema for tool in asyncio.run(list_tools())}
+
+
+@pytest.fixture(autouse=True)
+def clean_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts from a fresh server, and leaves it that way."""
+    monkeypatch.setattr(webview, "_page", None)
+    monkeypatch.setattr(webview, "_scale", 1.0)
+    monkeypatch.setattr(webview, "_viewport", {"width": 1280, "height": 800})
+    monkeypatch.setattr(webview, "_messages", [])
+
+
+@pytest.fixture(autouse=True)
+def no_dev_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate may not need the dev server, so nothing here may reach it.
+
+    A dev server is something the user starts; this file is a gate that runs
+    without one. Both ways of reaching it are taken away: the browser cannot be
+    started, and a connection is refused by name.
+    """
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the webview tests must not reach a browser or a dev server")
+
+    monkeypatch.setattr(webview, "async_playwright", refused)
+    monkeypatch.setattr(playwright.async_api, "async_playwright", refused)
+    monkeypatch.setattr(playwright.sync_api, "sync_playwright", refused)
+    monkeypatch.setattr(socket.socket, "connect", refused)
+    monkeypatch.setattr(socket, "create_connection", refused)
+
+
+class FakeKeyboard:
+    """Records presses that go to the page rather than to an element."""
+
+    def __init__(self) -> None:
+        self.pressed: list[str] = []
+
+    async def press(self, key: str) -> None:
+        self.pressed.append(key)
+
+
+class FakeCdp:
+    def __init__(self, page: "FakePage | None" = None) -> None:
+        self.page = page
+        self.sent: list[tuple[str, Any]] = []
+        self.detached = False
+
+    async def send(self, method: str, params: Any = None) -> dict[str, Any]:
+        self.sent.append((method, params))
+        if self.page is not None and self.page.send_delay:
+            await asyncio.sleep(self.page.send_delay)
+        if method == "Page.getNavigationHistory":
+            page = self.page
+            index = page.history_index if page else 0
+            total = page.history_total if page else 1
+            return {"currentIndex": index, "entries": [{"id": i} for i in range(total)]}
+        if self.page is not None and self.page.capture_error is not None:
+            raise PlaywrightError(self.page.capture_error)
+        return {"data": base64.b64encode(b"scaled-png").decode()}
+
+    async def detach(self) -> None:
+        if self.page is not None and self.page.detach_error:
+            raise PlaywrightError("the tab died during the capture")
+        self.detached = True
+
+
+class FakeContext:
+    def __init__(self, page: "FakePage") -> None:
+        self.page = page
+        self.sessions: list[FakeCdp] = []
+
+    async def new_cdp_session(self, page: Any) -> FakeCdp:
+        session = FakeCdp(self.page)
+        self.sessions.append(session)
+        return session
+
+
+class FakeMouse:
+    """Records the wheel, which is how a page scroll reaches the page."""
+
+    def __init__(self, page: "FakePage") -> None:
+        self.page = page
+
+    async def wheel(self, dx: int, dy: int) -> None:
+        self.page.calls.append(("wheel", dx, dy))
+
+
+class FakeLocator:
+    def __init__(self, page: "FakePage", selector: str) -> None:
+        self._page = page
+        self._selector = selector
+        self.box: dict[str, float] | None = dict(BOX)
+
+    @property
+    def first(self) -> "FakeLocator":
+        return self
+
+    async def count(self) -> int:
+        return self._page.matches
+
+    async def evaluate(self, expression: str, arg: Any = None) -> Any:
+        self._page.calls.append(("locator_evaluate", self._selector, arg))
+        return dict(self._page.inspect_result)
+
+    async def press(self, key: str, timeout: int) -> None:
+        self._page.calls.append(("locator.press", self._selector, key, timeout))
+
+    async def screenshot(self, timeout: int) -> bytes:
+        self._page.calls.append(("locator.screenshot", self._selector, timeout))
+        return b"element-png"
+
+    async def press_sequentially(self, text: str, timeout: int) -> None:
+        self._page.calls.append(("press_sequentially", self._selector, text, timeout))
+
+    async def scroll_into_view_if_needed(self, timeout: int) -> None:
+        self._page.calls.append(("scroll_into_view", self._selector, timeout))
+
+    async def bounding_box(self) -> dict[str, float] | None:
+        self._page.calls.append(("bounding_box", self._selector))
+        return self.box
+
+
+class FakePage:
+    """The page surface these tools use, recording every call it receives."""
+
+    def __init__(
+        self,
+        *,
+        settle_error: bool = False,
+        has_history: bool = True,
+        history_url: str | None = None,
+        wait_error: str | None = None,
+    ) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self.keyboard = FakeKeyboard()
+        self.context = FakeContext(self)
+        self.listeners: dict[str, Any] = {}
+        self.metrics = dict(METRICS)
+        self.text = "visible text"
+        # What the in-page inspect script answered, and how many elements matched.
+        self.matches = 1
+        self.inspect_result: dict[str, Any] = {
+            "element": "div.tile",
+            "box": {"x": 10.0, "y": 20.0, "width": 30.0, "height": 40.0},
+            "page_box": {"x": 10.0, "y": 70.0, "width": 30.0, "height": 40.0},
+            "in_viewport": True,
+            "covered_by": None,
+            "parent": "main",
+            "styles": {"display": "grid"},
+        }
+        self.url = "http://localhost:5173/workspaces"
+        # Chromium's history for this tab: six entries, and the tab stands on the last.
+        self.history_index = 5
+        self.history_total = 6
+        self.closed = False
+        # A capture or a detach that fails, for the tests that check which of the
+        # two errors the caller is told about.
+        self.capture_error: str | None = None
+        self.detach_error = False
+        self.viewport_error = False
+        # A compositor that answers slowly, for the capture timeout.
+        self.send_delay = 0.0
+        self.mouse = FakeMouse(self)
+        self._settle_error = settle_error
+        self._has_history = has_history
+        self._history_url = history_url
+        self._wait_error = wait_error
+
+    def on(self, event: str, handler: Any) -> None:
+        self.listeners[event] = handler
+
+    async def click(self, selector: str, timeout: int) -> None:
+        self.calls.append(("click", selector, timeout))
+
+    async def hover(self, selector: str, timeout: int) -> None:
+        self.calls.append(("hover", selector, timeout))
+
+    async def fill(self, selector: str, text: str, timeout: int) -> None:
+        self.calls.append(("fill", selector, text, timeout))
+
+    async def evaluate(self, expression: str) -> Any:
+        self.calls.append(("evaluate", expression))
+        return dict(self.metrics)
+
+    async def goto(self, url: str, timeout: int) -> None:
+        self.url = url
+        self.calls.append(("goto", url, timeout))
+
+    async def wait_for_load_state(self, state: str, timeout: int) -> None:
+        self.calls.append(("wait_for_load_state", state, timeout))
+        if self._settle_error:
+            raise PlaywrightError("network never went idle")
+
+    async def wait_for_selector(self, selector: str, timeout: int) -> None:
+        self.calls.append(("wait_for_selector", selector, timeout))
+        if self._wait_error:
+            raise PlaywrightError(self._wait_error)
+
+    async def inner_text(self, selector: str) -> str:
+        self.calls.append(("inner_text", selector))
+        return self.text
+
+    async def title(self) -> str:
+        return "Oversolved"
+
+    async def screenshot(self, **kwargs: Any) -> bytes:
+        self.calls.append(("screenshot", kwargs))
+        return b"page-png"
+
+    def locator(self, selector: str) -> FakeLocator:
+        return FakeLocator(self, selector)
+
+    async def set_viewport_size(self, size: Any) -> None:
+        self.calls.append(("set_viewport_size", size))
+        if self.viewport_error:
+            raise PlaywrightError("the tab will not resize")
+
+    async def reload(self, timeout: int) -> None:
+        self.calls.append(("reload", timeout))
+
+    async def go_back(self, timeout: int) -> object | None:
+        self.calls.append(("go_back", timeout))
+        if not self._has_history:
+            return None
+        self.history_index -= 1
+        if self._history_url is not None:
+            # A single-page app moves between same-document entries and has no
+            # navigation response to hand back.
+            self.url = self._history_url
+            return None
+        return object()
+
+    async def close(self) -> None:
+        self.closed = True
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+
+class FakeBrowser:
+    def __init__(self) -> None:
+        self.pages: list[FakePage] = []
+        self.viewports: list[Any] = []
+
+    def is_connected(self) -> bool:
+        return True
+
+    async def new_page(self, viewport: Any = None) -> FakePage:
+        page = FakePage()
+        self.pages.append(page)
+        self.viewports.append(viewport)
+        return page
+
+
+def install_page(monkeypatch: pytest.MonkeyPatch, fake: FakePage) -> FakePage:
+    """Point the server at a fake tab."""
+
+    async def factory() -> FakePage:
+        return fake
+
+    monkeypatch.setattr(webview, "page", factory)
+    return fake
+
+
+def refusing_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call that cannot work must fail before a tab is asked for."""
+
+    async def factory() -> FakePage:
+        raise AssertionError("a tab was acquired for a call that cannot work")
+
+    monkeypatch.setattr(webview, "page", factory)
+
+
+def test_tool_surface() -> None:
+    names = {tool.name for tool in asyncio.run(list_tools())}
+    assert names == {
+        "back", "click", "console_log", "current_url", "hover", "inspect",
+        "open_page", "page_text", "press_key", "reload", "screenshot", "scroll",
+        "set_viewport", "type_text",
+    }
+
+
+def test_tool_arguments() -> None:
+    properties = {name: set(schema.get("properties", {})) for name, schema in schemas().items()}
+    assert properties["open_page"] == {"url", "wait_for"}
+    assert properties["screenshot"] == {"full_page", "selector", "clip"}
+    assert properties["press_key"] == {"key", "selector"}
+    assert properties["set_viewport"] == {"width", "height", "scale"}
+    assert properties["console_log"] == {"level"}
+
+
+def test_argument_defaults() -> None:
+    properties = schemas()
+    assert properties["console_log"]["properties"]["level"]["default"] == "error"
+    assert properties["screenshot"]["properties"]["full_page"]["default"] is False
+
+
+def test_page_opens_one_tab_and_listens_to_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = install_browser(monkeypatch, FakeBrowser())
+
+    first = cast(FakePage, asyncio.run(webview.page()))
+    assert set(first.listeners) == {"console", "pageerror"}
+    assert browser.viewports == [{"width": 1280, "height": 800}]
+    assert asyncio.run(webview.page()) is first
+    assert browser.pages == [first]
+
+
+def install_browser(monkeypatch: pytest.MonkeyPatch, browser: FakeBrowser) -> FakeBrowser:
+    """A fake browser standing where a relaunched one would."""
+    monkeypatch.setattr(webview, "_pw", object())
+    monkeypatch.setattr(webview, "_browser", browser)
+    return browser
+
+
+def test_a_new_tab_starts_at_the_size_last_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = install_browser(monkeypatch, FakeBrowser())
+    monkeypatch.setattr(webview, "_viewport", {"width": 900, "height": 500})
+    asyncio.run(webview.page())
+    assert browser.viewports == [{"width": 900, "height": 500}]
+
+
+def test_a_new_tab_starts_an_empty_console_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_browser(monkeypatch, FakeBrowser())
+    webview._messages.append(("error", "of the tab that died"))
+    asyncio.run(webview.page())
+    assert webview._messages == []
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:5173/",
+    "http://127.0.0.1:5173/workspaces",
+    "https://localhost:5173/?a=1",
+])
+def test_check_url_accepts_the_local_machine(url: str) -> None:
+    webview._check_url(url)
+
+
+@pytest.mark.parametrize("url", [
+    "http://192.168.1.20/",
+    "https://example.com/workspaces",
+    "ftp://localhost/",
+    "file:///etc/passwd",
+])
+def test_check_url_declines_anything_else(url: str) -> None:
+    with pytest.raises(webview.ToolError):
+        webview._check_url(url)
+
+
+@pytest.mark.parametrize(("name", "args"), [
+    ("open_page", {"url": "http://localhost:5173/", "wait_for": ""}),
+    ("open_page", {"url": "  "}),
+    ("click", {"selector": "  "}),
+    ("hover", {"selector": ""}),
+    ("type_text", {"selector": "", "text": "abc"}),
+    ("press_key", {"key": "Enter", "selector": ""}),
+    ("press_key", {"key": ""}),
+    ("scroll", {"selector": ""}),
+    ("inspect", {"selector": ""}),
+    ("screenshot", {"selector": ""}),
+    ("screenshot", {"clip": ""}),
+])
+def test_an_empty_argument_is_a_caller_mistake(
+    monkeypatch: pytest.MonkeyPatch, name: str, args: dict[str, Any]
+) -> None:
+    """Refused here, rather than as a CSS parse error that blames the page."""
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match="must not be empty"):
+        asyncio.run(getattr(webview, name)(**args))
+
+
+def test_open_page_fences_before_touching_the_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def factory() -> FakePage:
+        raise AssertionError("the browser was touched")
+
+    monkeypatch.setattr(webview, "page", factory)
+    with pytest.raises(webview.ToolError, match="Declined"):
+        asyncio.run(webview.open_page("http://example.com/"))
+
+
+def test_open_page_waits_for_the_given_selector(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    text = asyncio.run(webview.open_page("http://localhost:5173/", wait_for=".doc-tile"))
+    assert ("wait_for_selector", ".doc-tile", webview._ACTION_TIMEOUT_MS) in page.calls
+    assert text == "Oversolved\n\nvisible text"
+
+
+def test_open_page_without_wait_for_does_not_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.open_page("http://localhost:5173/"))
+    assert ("goto", "http://localhost:5173/", webview._NAV_TIMEOUT_MS) in page.calls
+    assert not any(call[0] == "wait_for_selector" for call in page.calls)
+
+
+def test_open_page_reports_a_wait_for_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage(wait_error="Timeout waiting for .doc-tile"))
+    with pytest.raises(webview.ToolError, match="Timeout waiting for"):
+        asyncio.run(webview.open_page("http://localhost:5173/", wait_for=".doc-tile"))
+
+
+def test_open_page_clears_the_console_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage())
+    webview._messages.append(("log", "stale"))
+    asyncio.run(webview.open_page("http://localhost:5173/"))
+    assert webview._messages == []
+
+
+def test_open_page_survives_a_page_that_never_idles(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage(settle_error=True))
+    assert asyncio.run(webview.open_page("http://localhost:5173/")).startswith("Oversolved")
+
+
+def test_a_long_page_is_cut_with_the_cut_announced(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.text = "#" * (webview._MAX_TEXT + 1000)
+    for reply in (asyncio.run(webview.open_page("http://localhost:5173/")), asyncio.run(webview.page_text())):
+        assert reply.endswith("[... 1000 more characters]")
+        assert reply.count("#") == webview._MAX_TEXT
+
+
+def test_press_key_goes_to_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.press_key("Shift+S")) == "pressed Shift+S"
+    assert page.keyboard.pressed == ["Shift+S"]
+
+
+def test_press_key_goes_to_an_element(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.press_key("Enter", selector="#search"))
+    assert ("locator.press", "#search", "Enter", webview._ACTION_TIMEOUT_MS) in page.calls
+    assert page.keyboard.pressed == []
+
+
+def test_click_reports_where_the_tab_ends_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.click("button.ok")) == "clicked, at http://localhost:5173/workspaces"
+    assert ("click", "button.ok", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_hover_and_the_two_ways_to_scroll(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.hover(".badge")) == "hovered"
+    assert ("hover", ".badge", webview._ACTION_TIMEOUT_MS) in page.calls
+    assert asyncio.run(webview.scroll(dy=400)) == "scrolled"
+    assert ("wheel", 0, 400) in page.calls
+    assert asyncio.run(webview.scroll(selector=".panel")) == "scrolled"
+    assert ("scroll_into_view", ".panel", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_typing_clears_or_appends(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.type_text("#search", "abc")) == "typed"
+    assert ("fill", "#search", "abc", webview._ACTION_TIMEOUT_MS) in page.calls
+    asyncio.run(webview.type_text("#search", "abc", clear=False))
+    assert ("press_sequentially", "#search", "abc", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_screenshot_clips_a_region(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    image = asyncio.run(webview.screenshot(clip="10,20,300,100"))
+    # A clip is page space, and Playwright only takes a clip in that space when
+    # the shot is of the whole page.
+    assert page.calls[-1] == ("screenshot", {
+        "clip": {"x": 10.0, "y": 20.0, "width": 300.0, "height": 100.0},
+        "full_page": True,
+        "timeout": webview._ACTION_TIMEOUT_MS,
+    })
+    assert image.data == b"page-png"
+
+
+def test_screenshot_full_page_passes_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.screenshot(full_page=True))
+    assert page.calls[-1] == ("screenshot", {"full_page": True, "timeout": webview._ACTION_TIMEOUT_MS})
+
+
+def test_screenshot_viewport_passes_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.screenshot())
+    assert page.calls[-1] == ("screenshot", {"full_page": False, "timeout": webview._ACTION_TIMEOUT_MS})
+
+
+@pytest.mark.parametrize(("kwargs", "clip"), [
+    ({"clip": "3900,5900,300,300"}, {"x": 3900.0, "y": 5900.0, "width": 100.0, "height": 100.0}),
+    ({"clip": "-20,-20,120,120"}, {"x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0}),
+])
+def test_a_clip_past_the_document_is_trimmed_to_it(
+    monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], clip: dict[str, float]
+) -> None:
+    """Playwright would trim it and Chromium would not, so the tool trims it first."""
+    page = zoomed(monkeypatch)
+    asyncio.run(webview.screenshot(**kwargs))
+    region = capture_params(page)["clip"]
+    assert {key: region[key] for key in clip} == clip
+
+
+def test_a_clip_outside_the_document_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reply names the document size, so the caller can pick a crop that exists."""
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match=r"outside the page, which is 4000x6000"):
+        asyncio.run(webview.screenshot(clip="5000,7000,100,100"))
+
+
+def test_a_capture_too_large_for_chromium_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refusal says the size and the ratio, which Chromium's own error does not."""
+    page = install_page(monkeypatch, FakePage())
+    monkeypatch.setattr(webview, "_scale", 4.0)
+    with pytest.raises(webview.ToolError, match="16000x24000 pixels at scale 4"):
+        asyncio.run(webview.screenshot(full_page=True))
+    assert page.context.sessions == []
+
+
+def test_a_failed_capture_is_reported_even_when_the_detach_also_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    page.capture_error = "capture refused by the compositor"
+    page.detach_error = True
+    with pytest.raises(webview.ToolError, match="capture refused by the compositor"):
+        asyncio.run(webview.screenshot(full_page=True))
+
+
+def test_screenshot_of_an_element(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.screenshot(selector=".badge"))
+    assert ("locator.screenshot", ".badge", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"selector": ".badge", "clip": "0,0,10,10"},
+    {"selector": ".badge", "full_page": True},
+])
+def test_screenshot_takes_one_target(monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]) -> None:
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="cannot be combined"):
+        asyncio.run(webview.screenshot(**kwargs))
+
+
+@pytest.mark.parametrize("clip", ["10,20,30", "a,b,c,d", "0,0,-5,10", "0,0,10,0", "nan,0,10,10"])
+def test_clip_is_four_finite_numbers(monkeypatch: pytest.MonkeyPatch, clip: str) -> None:
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError):
+        asyncio.run(webview.screenshot(clip=clip))
+
+
+def zoomed(monkeypatch: pytest.MonkeyPatch) -> FakePage:
+    """A fake tab with the screenshot ratio raised, as set_viewport does."""
+    page = install_page(monkeypatch, FakePage())
+    monkeypatch.setattr(webview, "_scale", 2.0)
+    return page
+
+
+def capture_params(page: FakePage) -> dict[str, Any]:
+    method, params = page.context.sessions[-1].sent[-1]
+    assert method == "Page.captureScreenshot"
+    return params
+
+
+def test_zoomed_clip_asks_for_page_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    image = asyncio.run(webview.screenshot(clip="10,20,300,100"))
+    assert capture_params(page)["clip"] == {"x": 10.0, "y": 20.0, "width": 300.0, "height": 100.0, "scale": 2.0}
+    assert capture_params(page)["captureBeyondViewport"] is True
+    assert page.context.sessions[-1].detached
+    assert image.data == b"scaled-png"
+
+
+def test_zoomed_page_shot_starts_at_the_scroll_position(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    asyncio.run(webview.screenshot())
+    assert capture_params(page)["clip"] == {"x": 0.0, "y": 50.0, "width": 1280.0, "height": 800.0, "scale": 2.0}
+    assert capture_params(page)["captureBeyondViewport"] is False
+
+
+def test_zoomed_full_page_uses_the_document_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    asyncio.run(webview.screenshot(full_page=True))
+    assert capture_params(page)["clip"] == {"x": 0.0, "y": 0.0, "width": 4000.0, "height": 6000.0, "scale": 2.0}
+    assert capture_params(page)["captureBeyondViewport"] is True
+
+
+def test_zoomed_element_shot_adds_the_scroll_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    asyncio.run(webview.screenshot(selector=".badge"))
+    assert ("scroll_into_view", ".badge", webview._ACTION_TIMEOUT_MS) in page.calls
+    # bounding_box is viewport relative; the capture call wants page coordinates.
+    assert capture_params(page)["clip"] == {"x": 10.0, "y": 70.0, "width": 30.0, "height": 40.0, "scale": 2.0}
+    # An element inside the viewport is captured without reaching past it, so
+    # sticky and fixed content stays where the user sees it.
+    assert capture_params(page)["captureBeyondViewport"] is False
+
+
+def test_zoomed_element_larger_than_the_viewport_reaches_past_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    locator = FakeLocator(page, ".canvas")
+    locator.box = {"x": 0.0, "y": 0.0, "width": 2000.0, "height": 900.0}
+    monkeypatch.setattr(page, "locator", lambda selector: locator)
+    asyncio.run(webview.screenshot(selector=".canvas"))
+    assert capture_params(page)["captureBeyondViewport"] is True
+
+
+def test_a_capture_that_never_answers_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CDP carries no timeout of its own, so this tool supplies one."""
+    page = zoomed(monkeypatch)
+    page.send_delay = 0.2
+    monkeypatch.setattr(webview, "_CAPTURE_TIMEOUT_S", 0.05)
+    with pytest.raises(webview.ToolError, match="did not answer within"):
+        asyncio.run(webview.screenshot(full_page=True))
+    # The session is dropped even when the capture is the part that failed.
+    assert page.context.sessions[-1].detached
+
+
+def test_inspect_refuses_an_empty_property_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="empty name"):
+        asyncio.run(webview.inspect(".tile", properties=["display", " "]))
+
+
+def test_typing_nothing_by_appending_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Appending nothing would answer "typed" having done nothing."""
+    page = install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="text must not be empty"):
+        asyncio.run(webview.type_text("#search", "", clear=False))
+    assert page.calls == []
+
+
+def test_typing_an_empty_text_with_clear_empties_the_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.type_text("#search", "")) == "typed"
+    assert ("fill", "#search", "", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_zoomed_element_without_a_size_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chromium would be handed an empty region and answer with something opaque."""
+    page = zoomed(monkeypatch)
+    locator = FakeLocator(page, ".hidden")
+    locator.box = {"x": 0.0, "y": 0.0, "width": 0.0, "height": 40.0}
+    monkeypatch.setattr(page, "locator", lambda selector: locator)
+    with pytest.raises(webview.ToolError, match="no size to capture"):
+        asyncio.run(webview.screenshot(selector=".hidden"))
+
+
+def test_a_page_that_fits_the_viewport_is_not_reached_past(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reaching past makes Chromium resize the viewport, and sticky parts move."""
+    page = zoomed(monkeypatch)
+    page.metrics = {**METRICS, "full_width": 800, "full_height": 600}
+    asyncio.run(webview.screenshot(clip="10,20,300,100"))
+    assert capture_params(page)["captureBeyondViewport"] is False
+    asyncio.run(webview.screenshot(full_page=True))
+    assert capture_params(page)["captureBeyondViewport"] is False
+
+
+def test_zoomed_element_without_a_box_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = zoomed(monkeypatch)
+    locator = FakeLocator(page, ".badge")
+    locator.box = None
+    monkeypatch.setattr(page, "locator", lambda selector: locator)
+    with pytest.raises(webview.ToolError, match="No box"):
+        asyncio.run(webview.screenshot(selector=".badge"))
+
+
+def test_viewport_rejects_a_tiny_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="200x200"):
+        asyncio.run(webview.set_viewport(199, 800))
+
+
+def test_viewport_rejects_an_out_of_range_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="scale"):
+        asyncio.run(webview.set_viewport(1280, 800, scale=10))
+
+
+def test_viewport_keeps_the_page_and_the_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.set_viewport(1000, 700, scale=2)) == "viewport 1000x700 at scale 2"
+    assert webview._scale == 2
+    assert webview._viewport == {"width": 1000, "height": 700}
+    assert ("set_viewport_size", {"width": 1000, "height": 700}) in page.calls
+    assert asyncio.run(webview.set_viewport(900, 600)) == "viewport 900x600 at scale 2"
+    assert ("set_viewport_size", {"width": 900, "height": 600}) in page.calls
+    assert not page.closed
+
+
+def test_a_failed_viewport_change_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """current_url reports these settings, so a failed call may not claim them."""
+    page = install_page(monkeypatch, FakePage())
+    page.viewport_error = True
+    with pytest.raises(webview.ToolError, match="will not resize"):
+        asyncio.run(webview.set_viewport(900, 600, scale=3))
+    assert webview._viewport == {"width": 1280, "height": 800}
+    assert webview._scale == 1.0
+    assert asyncio.run(webview.current_url()).endswith("viewport 1280x800")
+
+
+def test_inspect_answers_for_the_matches_it_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.matches = 3
+    result = asyncio.run(webview.inspect(".tile"))
+    assert result["matches"] == 3
+    # Both boxes come back: the viewport one and the page one a clip can use.
+    assert result["page_box"] == {"x": 10.0, "y": 70.0, "width": 30.0, "height": 40.0}
+    assert ("locator_evaluate", ".tile", webview._DEFAULT_PROPERTIES) in page.calls
+
+
+def test_inspect_takes_its_own_property_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.inspect(".tile", properties=["display", "gap"]))
+    assert ("locator_evaluate", ".tile", ["display", "gap"]) in page.calls
+
+
+def test_inspect_asked_for_no_properties_reports_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty list is a request, not a missing one."""
+    page = install_page(monkeypatch, FakePage())
+    asyncio.run(webview.inspect(".tile", properties=[]))
+    assert ("locator_evaluate", ".tile", []) in page.calls
+
+
+def test_inspect_says_when_nothing_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.matches = 0
+    with pytest.raises(webview.ToolError, match="No element matches"):
+        asyncio.run(webview.inspect(".nothing-here"))
+
+
+class FakeConsoleMessage:
+    def __init__(self, kind: str, text: str) -> None:
+        self.type = kind
+        self.text = text
+
+
+def test_console_log_records_every_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    messages: list[tuple[str, str]] = []
+    monkeypatch.setattr(webview, "_messages", messages)
+    webview._on_console(cast(ConsoleMessage, FakeConsoleMessage("warning", "careful")))
+    webview._on_console(cast(ConsoleMessage, FakeConsoleMessage("log", "hello")))
+    webview._record("error", "boom")
+    webview._record("assert", "wrong")
+    webview._record_page_error(RuntimeError("uncaught"))
+
+    assert asyncio.run(webview.console_log("all")) == [
+        "warning: careful", "log: hello", "error: boom", "assert: wrong", "pageerror: uncaught",
+    ]
+    assert asyncio.run(webview.console_log()) == ["error: boom", "assert: wrong", "pageerror: uncaught"]
+    assert asyncio.run(webview.console_log("warning")) == ["warning: careful"]
+    assert asyncio.run(webview.console_log("pageerror")) == ["pageerror: uncaught"]
+
+
+def test_console_log_keeps_the_newest_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    messages: list[tuple[str, str]] = []
+    monkeypatch.setattr(webview, "_messages", messages)
+    for i in range(webview._MAX_MESSAGES + 5):
+        webview._on_console(cast(ConsoleMessage, FakeConsoleMessage("log", str(i))))
+    assert len(messages) == webview._MAX_MESSAGES
+    assert messages[0] == ("log", "5")
+
+
+def test_a_failure_outlives_a_log_storm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dev server logs hundreds of lines between an error and the next read."""
+    messages: list[tuple[str, str]] = []
+    monkeypatch.setattr(webview, "_messages", messages)
+    webview._record("error", "the kernel threw")
+    for i in range(webview._MAX_MESSAGES * 2):
+        webview._record("log", str(i))
+    assert ("error", "the kernel threw") in messages
+    assert len(messages) == webview._MAX_MESSAGES
+    assert messages[0] == ("error", "the kernel threw")
+
+
+def test_a_storm_of_failures_still_keeps_the_newest(monkeypatch: pytest.MonkeyPatch) -> None:
+    messages: list[tuple[str, str]] = []
+    monkeypatch.setattr(webview, "_messages", messages)
+    for i in range(webview._MAX_MESSAGES + 3):
+        webview._record("error", str(i))
+    assert len(messages) == webview._MAX_MESSAGES
+    assert messages[0] == ("error", "3")
+
+
+def test_page_error_is_recorded_as_a_console_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = FakeBrowser()
+    monkeypatch.setattr(webview, "_pw", object())
+    monkeypatch.setattr(webview, "_browser", browser)
+    page = cast(FakePage, asyncio.run(webview.page()))
+    page.listeners["pageerror"](RuntimeError("kaboom"))
+    assert asyncio.run(webview.console_log()) == ["pageerror: kaboom"]
+
+
+def test_console_log_rejects_an_unknown_level() -> None:
+    with pytest.raises(webview.ToolError, match="level"):
+        asyncio.run(webview.console_log("verbose"))
+
+
+def test_reload_settles_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.reload()) == "reloaded http://localhost:5173/workspaces"
+    assert ("reload", webview._NAV_TIMEOUT_MS) in page.calls
+    assert ("wait_for_load_state", "networkidle", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_reload_starts_a_fresh_console_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reloaded page reports its own errors, so the old document's do not stay."""
+    install_page(monkeypatch, FakePage())
+    webview._messages.append(("error", "before the reload"))
+    asyncio.run(webview.reload())
+    assert webview._messages == []
+
+
+def test_back_returns_to_the_previous_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    # Chromium's index says where the tab stands, so the reply names the entry.
+    assert asyncio.run(webview.back()) == "back at http://localhost:5173/workspaces, entry 5 of 6"
+    assert ("go_back", webview._NAV_TIMEOUT_MS) in page.calls
+    assert ("wait_for_load_state", "networkidle", webview._ACTION_TIMEOUT_MS) in page.calls
+    assert page.context.sessions[-1].detached
+
+
+def test_back_carries_the_console_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An in-app route entry is the same document, and Chromium cannot tell them apart."""
+    install_page(monkeypatch, FakePage(history_url="http://localhost:5173/docs/registry"))
+    webview._messages.append(("error", "still on this page"))
+    asyncio.run(webview.back())
+    assert webview._messages == [("error", "still on this page")]
+
+
+def test_back_follows_a_same_document_history_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage(history_url="http://localhost:5173/docs/registry"))
+    assert asyncio.run(webview.back()) == "back at http://localhost:5173/docs/registry, entry 5 of 6"
+
+
+def test_back_says_so_without_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage(has_history=False))
+    assert asyncio.run(webview.back()) == "no history to go back to"
+
+
+def test_current_url_reports_url_title_and_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.current_url()) == "http://localhost:5173/workspaces\nOversolved\nviewport 1280x800"
+
+
+def test_current_url_reports_the_scale_in_effect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """scale outlives the call that set it, so the status read has to name it."""
+    install_page(monkeypatch, FakePage())
+    asyncio.run(webview.set_viewport(1000, 700, scale=2))
+    assert asyncio.run(webview.current_url()) == "http://localhost:5173/workspaces\nOversolved\nviewport 1000x700 at scale 2"
+
+
+def test_page_text_reads_without_navigating(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.page_text()) == "visible text"
+    assert not any(call[0] in ("goto", "reload") for call in page.calls)
