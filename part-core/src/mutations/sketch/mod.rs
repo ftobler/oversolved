@@ -17,6 +17,10 @@ pub(crate) mod add_constraint;
 mod add_constraint_tests;
 mod angle;
 mod constraint_problems;
+// ─── copies and imports (mirror, pattern, paste, DXF, text) ───
+pub(crate) mod copy_math;
+#[cfg(test)]
+mod copy_tests;
 pub(crate) mod delete;
 #[cfg(test)]
 mod delete_tests;
@@ -24,7 +28,11 @@ pub(crate) mod fit_spline;
 pub(crate) mod freeze;
 mod geometry;
 pub(crate) mod ids;
+pub(crate) mod import;
 mod inferred_points;
+pub(crate) mod mirror;
+pub(crate) mod paste;
+pub(crate) mod pattern;
 pub(crate) mod projection;
 #[cfg(test)]
 mod projection_tests;

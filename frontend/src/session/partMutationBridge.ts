@@ -154,6 +154,12 @@ export const PORTED_MUTATION_TYPES = {
   // sketch: constraint authoring
   add_constraint: true,
   add_entity_with_constraint: true,
+  // sketch copies and imports
+  mirror_entities: true,
+  pattern_entities: true,
+  paste_sketch_entities: true,
+  import_dxf: true,
+  add_text: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 /** The ported types Rust classifies as idempotent. The runtime test pins this
@@ -223,6 +229,8 @@ export const PORTED_IDEMPOTENT_TYPES = {
   set_constraint_value: true,
   set_constraint_driven: true,
   set_fit_spline_handle: true,
+  // sketch copies and imports
+  import_dxf: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 export function isPortedMutation(type: Mutation['type']): boolean {
@@ -385,16 +393,36 @@ function reconcileValue(
   key: string,
   next: unknown,
   seen: Set<object>,
+  keyOrder?: readonly string[],
 ): void {
   const current = target[key]
   if (Array.isArray(next) && Array.isArray(current)) {
     reconcileArray(current, next, seen)
   } else if (isPlainObject(next) && isPlainObject(current) && !seen.has(current)) {
     seen.add(current)
-    reconcile(current, next, seen)
+    reconcile(current, next, seen, keyOrder)
+  } else if (isPlainObject(next) && keyOrder !== undefined) {
+    const fresh: { [key: string]: unknown } = {}
+    for (const name of orderedKeys(next, keyOrder)) fresh[name] = next[name]
+    target[key] = fresh
   } else {
     target[key] = next
   }
+}
+
+/** The ids a sketch's `entities` rows carry, in row order. */
+function rowIds(rows: unknown): string[] | undefined {
+  if (!Array.isArray(rows)) return undefined
+  return rows.map(elementId).filter((id): id is string => id !== null)
+}
+
+/** `source`'s keys with the ones `keyOrder` names first, in its order, then
+ *  the rest in source order. */
+function orderedKeys(source: { [key: string]: unknown }, keyOrder: readonly string[]): string[] {
+  const own = new Set(Object.keys(source))
+  const first = keyOrder.filter(name => own.has(name))
+  const listed = new Set(first)
+  return [...first, ...Object.keys(source).filter(name => !listed.has(name))]
 }
 
 /**
@@ -407,21 +435,35 @@ function reconcileValue(
  * `seen` guards the one fixture shape a JSON document never has: two keys
  * aliasing one object. The first visit reconciles it; the second replaces it
  * with the parsed source, so a write under one key cannot leak into the other.
+ *
+ * The Rust document is a sorted map, so the keys a reducer adds come back in id
+ * order. A sketch's `initial` blocks are keyed by entity id, and a reader that
+ * walks `Object.entries(initial)` expects creation order, so new blocks are
+ * added in the order of the sibling `entities` rows (`keyOrder`); every other
+ * new key keeps the source order.
  */
 export function reconcile(
   target: unknown,
   source: unknown,
   seen: Set<object> = new Set(),
+  keyOrder?: readonly string[],
 ): void {
   if (!isPlainObject(target) || !isPlainObject(source)) return
+  const initialOrder = rowIds(source.entities)
   for (const key of Object.keys(target)) {
     if (!(key in source)) {
       delete target[key]
       continue
     }
-    reconcileValue(target, key, source[key], seen)
+    reconcileValue(target, key, source[key], seen, key === 'initial' ? initialOrder : undefined)
   }
-  for (const key of Object.keys(source)) {
-    if (!(key in target)) target[key] = source[key]
+  const added = keyOrder === undefined ? Object.keys(source) : orderedKeys(source, keyOrder)
+  for (const key of added) {
+    if (key in target) continue
+    if (key === 'initial' && initialOrder !== undefined) {
+      reconcileValue(target, key, source[key], seen, initialOrder)
+    } else {
+      target[key] = source[key]
+    }
   }
 }

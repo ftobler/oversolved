@@ -4,8 +4,10 @@
 //
 // Mirror math for sketch entities: reflect one entity's flat parameter block in an
 // arbitrary line of the sketch plane, and map one of its vertex keys onto the
-// mirrored entity. Math only; minting ids and rewriting constraints is the applier's
-// job (yamlMutations/sketchMirror.ts).
+// mirrored entity. Math only; minting ids and rewriting constraints is the reducer's
+// job. The reducer is Rust (part-core/src/mutations/sketch/mirror.rs) with its own
+// port of this math (sketch/copy_math.rs); this module stays for the drive's
+// boundary checks, so a change here is a change there.
 
 import type { EntityKind } from '@/types/cad'
 import { round, allFinite } from '@/utils/yamlMutations/helpers'

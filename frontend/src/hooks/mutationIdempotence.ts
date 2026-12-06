@@ -37,11 +37,6 @@ import { PORTED_IDEMPOTENT_TYPES, PORTED_MUTATION_TYPES, portedMutationIdempoten
 // inferred type, so each entry keeps its `true`/`false` literal and the
 // assertion has something real to read.
 export const IDEMPOTENT_MUTATION = {
-  // A DXF import refuses a file it cannot read without touching the sketch, so
-  // the dispatch can leave the doc byte-identical. A successful import appends
-  // entities to one sketch, which the whole-feature slice already covers.
-  import_dxf: true,
-
   // Constraint writes: the value, the drag position or the sign may be identical.
 
   // The rollback bar dragged to the position the doc already parks, or to the end
@@ -63,9 +58,6 @@ export const IDEMPOTENT_MUTATION = {
   add_ngon: false,
   add_three_point_arc: false,
   apply_offset: false,
-  // mirror_entities mints fresh entity ids per dispatch like the add_* family:
-  // re-running it clones the sources a second time.
-  mirror_entities: false,
   // fillet_corners mints an arc every dispatch, so it can never be a value
   // no-op even when the corners were already rounded.
   fillet_corners: false,
@@ -78,14 +70,6 @@ export const IDEMPOTENT_MUTATION = {
   // extend_entity moves the end to its boundary; the same boundary a second
   // time is at the end already and refused, so a repeat is never a no-op.
   extend_entity: false,
-  // pattern_entities mints a fresh block of copies every dispatch.
-  pattern_entities: false,
-  // paste_sketch_entities mints fresh entity and constraint ids every dispatch.
-  paste_sketch_entities: false,
-  // add_text mints a fresh run of outlines every dispatch. Its applier no-ops
-  // only on a run planAddText refuses (bad fields, nothing drawn, a cap), and
-  // the drive's value rule refuses that same plan before dispatch.
-  add_text: false,
 
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.

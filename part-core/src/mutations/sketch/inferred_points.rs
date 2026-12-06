@@ -14,6 +14,7 @@ use crate::mutations::round_stored;
 
 use super::add_constraint::{add_constraint, warn, AddEnv, ConstraintAdd};
 use super::constraint_problems::SketchFacts;
+use super::copy_math::js_hypot;
 use super::ids::{mint_entity_id, unique_constraint_id};
 use super::{find_sketch, find_sketch_mut, materialize};
 
@@ -123,7 +124,7 @@ fn tangent_foot(kind_a: &str, a: &Value, kind_b: &str, b: &Value) -> Option<[f64
     }
     let (ca, cb) = (ca?, cb?);
     let (dx, dy) = (cb[0] - ca[0], cb[1] - ca[1]);
-    let d = dx.hypot(dy);
+    let d = js_hypot(dx, dy);
     if d < 1e-12 {
         return Some(ca);
     }

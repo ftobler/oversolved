@@ -5,7 +5,9 @@
 // pattern_entities step generates, the image of one entity's flat parameter
 // block under one transform, and the rules a carried constraint follows under a
 // rotation. Math only; minting ids and rewriting constraints is the applier's
-// job (yamlMutations/sketchPattern.ts). Reflection is mirror_entities' business
+// job (part-core/src/mutations/sketch/pattern.rs, which ports this math in
+// sketch/copy_math.rs; the plan in yamlMutations/sketchPattern.ts still reads
+// it here, so a change here is a change there). Reflection is mirror_entities' business
 // and never happens here, so no vertex key swaps and no handedness flips.
 
 import type { EntityKind, Point, SketchPatternMode } from '@/types/cad'

@@ -48,7 +48,7 @@ impl Handles {
 
 /// A fit spline's point count from its block length, or None when the block
 /// cannot be one (`2 N + 2 h` with `N >= 2`).
-fn fit_spline_point_count(n_params: usize, handles: Option<Handles>) -> Option<usize> {
+pub(crate) fn fit_spline_point_count(n_params: usize, handles: Option<Handles>) -> Option<usize> {
     let handle_count = handles.map(Handles::count).unwrap_or(0);
     let remaining = n_params.checked_sub(2 * handle_count)?;
     if remaining < 4 || remaining % 2 != 0 {
@@ -61,7 +61,7 @@ fn fit_spline_point_count(n_params: usize, handles: Option<Handles>) -> Option<u
 type Pair = (usize, usize);
 
 /// A fit spline's named points and coordinate pairs, in block order.
-fn fit_spline_vertices(
+pub(crate) fn fit_spline_vertices(
     n_points: usize,
     handles: Option<Handles>,
 ) -> (Vec<(String, Pair)>, Vec<Pair>) {
@@ -332,7 +332,7 @@ pub(crate) fn ref_matches_entity(reference: Option<&Value>, entity_id: &str) -> 
     is_vertex_point_key(suffix)
 }
 
-fn is_vertex_point_key(key: &str) -> bool {
+pub(crate) fn is_vertex_point_key(key: &str) -> bool {
     if matches!(
         key,
         "start" | "end" | "center" | "xy" | "major1" | "major2" | "minor1" | "minor2" | "c1" | "c2"

@@ -29,6 +29,7 @@ use super::constraint_problems::{
     constraint_shape_problem, duplicate_constraint_problem, midpoint_operands,
     midpoint_shape_reason, point_distance_zero_message, Midpoint, SketchFacts,
 };
+use super::copy_math::js_hypot;
 use super::ids::{fresh_entity_ids, mint_entity_id, unique_constraint_id};
 use super::inferred_points::{constraint_list, entity_list, js_param, resolve_inferred_targets};
 use super::registry::{constraint_def, Arity};
@@ -661,7 +662,10 @@ pub(crate) fn add_entity_dimension(
     let at = |index: usize| js_param(&stored, index);
     let reference = vec![format!("entity:{feature_id}:{entity_id}")];
     let (dimension, value) = match kind {
-        "line" => ("length", round_stored((at(2) - at(0)).hypot(at(3) - at(1)))),
+        "line" => (
+            "length",
+            round_stored(js_hypot(at(2) - at(0), at(3) - at(1))),
+        ),
         "circle" | "arc" => ("radius", round_stored(at(2))),
         _ => return Ok(()),
     };

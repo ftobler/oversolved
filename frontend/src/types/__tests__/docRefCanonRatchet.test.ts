@@ -73,7 +73,6 @@ describe('doc-ref-canon ratchets', () => {
   // freeze applier's whole-entity fixed target.
   const DOLLAR_EMIT_ALLOWLIST = new Set([
     'utils/yamlMutations/helpers.ts',
-    'utils/yamlMutations/sketchMirror.ts',
     'utils/geometry/dragLogic.ts',
     'kernel/queryWire.ts',
     'kernel/features/sketch.ts',

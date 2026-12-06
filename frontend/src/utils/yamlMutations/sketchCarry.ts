@@ -6,6 +6,10 @@
 // pattern keeps `fixed` (and transforms its override), while a clipboard copy
 // breaks it, per the user's "any fixed constraint" rule.
 //
+// The pattern reducer is Rust now and carries its own port of the pattern row
+// (part-core/src/mutations/sketch/pattern.rs); the clipboard builder is the
+// TypeScript caller, and this file's table test pins both policies.
+//
 // Operands are resolved once to the source each names plus its vertex suffix,
 // so a caller that re-homes the set (a pattern instance, a paste) only
 // substitutes ids. The constraint itself is never edited here.
@@ -13,7 +17,18 @@
 import type { PartConstraint } from '@/types/cad'
 import { warn, CONSTRAINT_REF_FIELDS } from './helpers'
 import { isVertexPointKey } from '@/types/vertexKeys'
-import { CARRY_KINDS } from './sketchMirror'
+
+// Constraint kinds cloned with their value and operands intact by a mirror, a
+// pattern or a clipboard copy (the Rust `CARRY_KINDS` in sketch/pattern.rs is
+// the reducers' copy). horizontal and vertical are the axis-dependent pair the
+// reducers remap; everything outside this set (dimension sugar, ngon, dock,
+// focus...) is never cloned.
+export const CARRY_KINDS: ReadonlySet<string> = new Set([
+  'coincident', 'concentric', 'equal_length', 'parallel', 'normal', 'tangent',
+  'midpoint', 'colinear', 'fixed', 'length', 'radius', 'diameter',
+  'radius_difference', 'point_distance', 'point_distance_x', 'point_distance_y',
+  'line_distance', 'angle', 'horizontal', 'vertical', 'group',
+])
 
 export type CarryPolicy = 'pattern' | 'copy'
 

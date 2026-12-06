@@ -3,12 +3,18 @@
 // edge is editable by the existing tools. No constraint is added; the solver
 // leaves the outlines where they were authored, and a later extrude fills the
 // glyph loops even-odd, counters included.
+//
+// The expansion stays here; the document core never sees glyph outlines. The
+// applier hands the planned rows to the Rust reducer
+// (part-core/src/mutations/sketch/import.rs) in the payload's internal `rows`
+// field, which the published catalog does not list.
 
-import type { PartDoc } from '@/types/cad'
+import type { Mutation, PartDoc } from '@/types/cad'
 import { expandText, textFieldsProblem } from '@/utils/geometry/textExpand'
 import type { TextAlign } from '@/utils/geometry/textExpand'
 import { MAX_SKETCH_ENTITIES } from '@/utils/geometry/sketchPattern'
-import { findSketchFeature, freshEntityIds, resolveSketch, round, warn } from './helpers'
+import { findSketchFeature, round, warn } from './helpers'
+import { applyPortedMutation } from '@/session/partMutationBridge'
 
 export interface AddTextFields {
   text: string
@@ -97,13 +103,14 @@ export function applyAddText(doc: PartDoc, featureId: string, fields: AddTextFie
     warn('applyAddText: refusing text', plan.reason)
     return
   }
-  const feature = resolveSketch(doc, featureId, 'entities', 'initial')
-  if (!feature) return
-  // One mint for the whole run: a per-entity mint re-walks the live list and
-  // goes quadratic over a name tag's few hundred entities.
-  const ids = freshEntityIds(feature.entities, plan.rows.length)
-  plan.rows.forEach(([kind, params], i) => {
-    feature.entities.push({ id: ids[i], kind })
-    feature.initial[ids[i]] = params
-  })
+  // The reducer mints the whole run in one block: a per-entity mint re-walks
+  // the live list and goes quadratic over a name tag's few hundred entities.
+  applyPortedMutation(doc, {
+    type: 'add_text', featureId, text: fields.text,
+    ...(fields.origin !== undefined ? { origin: fields.origin } : {}),
+    ...(fields.size !== undefined ? { size: fields.size } : {}),
+    ...(fields.angle !== undefined ? { angle: fields.angle } : {}),
+    ...(fields.align !== undefined ? { align: fields.align } : {}),
+    rows: plan.rows.map(([kind, params]) => ({ kind, params })),
+  } as Mutation)
 }

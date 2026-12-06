@@ -130,6 +130,20 @@ describe('the array-identity contract', () => {
     expect(target.b).toEqual({ value: 1 })
     expect(target.a).not.toBe(target.b)
   })
+
+  // The Rust map is sorted, so a multi-entity add (mirror, pattern, paste)
+  // returns its `initial` blocks in id order; a reader walking
+  // `Object.entries(initial)` expects creation order, which is the row order.
+  it('adds new initial blocks in entity row order, existing or fresh', () => {
+    const rows = [{ id: 'a', kind: 'line' }, { id: 'zz', kind: 'line' }, { id: 'b', kind: 'line' }]
+    const sorted = { a: [1], b: [3], zz: [2] }
+    const held = { entities: [rows[0]], initial: { a: [1] } }
+    reconcile(held, { entities: rows, initial: sorted })
+    expect(Object.keys(held.initial)).toEqual(['a', 'zz', 'b'])
+    const bare: { entities?: unknown; initial?: unknown } = {}
+    reconcile(bare, { entities: rows, initial: sorted })
+    expect(Object.keys(bare.initial as object)).toEqual(['a', 'zz', 'b'])
+  })
 })
 
 describe('the Rust tables the TypeScript side reads', () => {

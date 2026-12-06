@@ -1529,6 +1529,86 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tangent_scale: Option<bool>,
     },
+    // ─── sketch copies and imports ───
+    /// Mirror sketch entities about a line of the same sketch, adding the mirrored copies as authored geometry.
+    MirrorEntities {
+        feature_id: String,
+        source_ids: Vec<String>,
+        line: String,
+    },
+    // The numeric fields stay loose (`count: 2.5`, an unknown `mode`) because
+    // the TypeScript planner is the one that refuses them by name.
+    /// Repeat sketch entities as authored copies: linear, grid, rotate, or one transformed copy (optionally into another sketch on the same plane).
+    PatternEntities {
+        feature_id: String,
+        source_ids: Vec<String>,
+        mode: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count2: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pitch: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pitch2: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction2: Option<[f64; 2]>,
+        #[serde(rename = "angle_deg", default, skip_serializing_if = "Option::is_none")]
+        angle_deg: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        translate: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_feature_id: Option<String>,
+    },
+    // The clip is the one `validateClip` returned in the applier adapter.
+    /// Paste a clipboard clip of sketch entities, with the constraints that stay inside it, as authored geometry.
+    PasteSketchEntities {
+        feature_id: String,
+        clip: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<[f64; 2]>,
+    },
+    // `content`, `file` and `layers` are the public payload the TypeScript
+    // adapter consumes: it parses the file and sends the parsed rows in the
+    // internal `entities` field, kept out of the catalog schema.
+    /// Import the entities of an ASCII DXF profile into a sketch.
+    ImportDxf {
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layers: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, schemars(skip))]
+        entities: Option<Vec<sketch::import::SketchRow>>,
+    },
+    // The adapter expands the string and sends the outline rows in the internal
+    // `rows` field, kept out of the catalog schema; the placement fields are
+    // what it expanded from.
+    /// Write a string into a sketch as authored glyph outlines (lines and cubic splines).
+    AddText {
+        feature_id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        angle: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, schemars(skip))]
+        rows: Option<Vec<sketch::import::SketchRow>>,
+    },
 }
 
 /// Which end of a fit spline a handle edit names.
@@ -1681,6 +1761,14 @@ impl PartMutation {
             // A resolved add appends a fresh unique id; a snapped add also
             // writes its entity.
             Self::AddConstraint { .. } | Self::AddEntityWithConstraint { .. } => false,
+            // ─── sketch copies and imports ───
+            // A refused DXF file leaves the sketch byte-identical.
+            Self::ImportDxf { .. } => true,
+            // Each mints a fresh block of copies or outlines every dispatch.
+            Self::MirrorEntities { .. }
+            | Self::PatternEntities { .. }
+            | Self::PasteSketchEntities { .. }
+            | Self::AddText { .. } => false,
         }
     }
 
@@ -1859,6 +1947,75 @@ impl PartMutation {
                 },
                 mint,
             )),
+            // ─── sketch copies and imports ───
+            Self::MirrorEntities {
+                feature_id,
+                source_ids,
+                line,
+            } => {
+                sketch::mirror::mirror_entities(doc, feature_id, source_ids, line, mint);
+                Ok(Value::Null)
+            }
+            Self::PatternEntities {
+                feature_id,
+                source_ids,
+                mode,
+                count,
+                count2,
+                pitch,
+                pitch2,
+                direction,
+                direction2,
+                angle_deg,
+                center,
+                translate,
+                target_feature_id,
+            } => {
+                let step = sketch::pattern::PatternStep {
+                    feature_id,
+                    source_ids,
+                    target_feature_id: target_feature_id.as_deref(),
+                    fields: sketch::copy_math::PatternFields {
+                        mode,
+                        count: *count,
+                        count2: *count2,
+                        pitch: *pitch,
+                        pitch2: *pitch2,
+                        direction: *direction,
+                        direction2: *direction2,
+                        angle_deg: *angle_deg,
+                        center: *center,
+                        translate: *translate,
+                    },
+                };
+                sketch::pattern::pattern_entities(doc, &step, mint);
+                Ok(Value::Null)
+            }
+            Self::PasteSketchEntities {
+                feature_id,
+                clip,
+                offset,
+            } => sketch::paste::paste_sketch_entities(doc, feature_id, clip, *offset, mint)
+                .map(|()| Value::Null),
+            Self::ImportDxf {
+                feature_id,
+                group,
+                entities,
+                ..
+            } => {
+                if let Some(rows) = entities {
+                    sketch::import::import_dxf(doc, feature_id, rows, *group, mint);
+                }
+                Ok(Value::Null)
+            }
+            Self::AddText {
+                feature_id, rows, ..
+            } => {
+                if let Some(rows) = rows {
+                    sketch::import::add_text(doc, feature_id, rows, mint);
+                }
+                Ok(Value::Null)
+            }
             _ => self.apply_plain(doc, ctx).map(|()| Value::Null),
         }
     }
@@ -2113,7 +2270,12 @@ impl PartMutation {
             | Self::FreezeProjection { .. }
             | Self::AddProjectedEntity { .. }
             | Self::AddConstraint { .. }
-            | Self::AddEntityWithConstraint { .. } => Ok(()),
+            | Self::AddEntityWithConstraint { .. }
+            | Self::MirrorEntities { .. }
+            | Self::PatternEntities { .. }
+            | Self::PasteSketchEntities { .. }
+            | Self::ImportDxf { .. }
+            | Self::AddText { .. } => Ok(()),
             // Every remaining variant is a feature definition; `idempotent()`
             // above is the exhaustive list.
             _ => defs::apply(doc, &self.payload()),

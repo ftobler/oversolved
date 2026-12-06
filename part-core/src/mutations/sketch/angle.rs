@@ -16,6 +16,8 @@ use serde_json::{Map, Value};
 
 use crate::load::tables::resolve_vertex_ref;
 
+use super::copy_math::js_hypot;
+
 const RAD: f64 = std::f64::consts::PI / 180.0;
 const DEG: f64 = 180.0 / std::f64::consts::PI;
 const PARALLEL_CROSS_EPS: f64 = 1e-6;
@@ -167,8 +169,8 @@ fn segments_are_parallel(a: Segment, b: Segment) -> bool {
     let ay = a.1[1] - a.0[1];
     let bx = b.1[0] - b.0[0];
     let by = b.1[1] - b.0[1];
-    let na = ax.hypot(ay);
-    let nb = bx.hypot(by);
+    let na = js_hypot(ax, ay);
+    let nb = js_hypot(bx, by);
     if na == 0.0 || nb == 0.0 {
         return false;
     }
@@ -307,7 +309,7 @@ fn compute_angle_dimension(a: Segment, b: Segment, pos: Option<Point>) -> AngleG
             let label_angle = py.atan2(px) / RAD;
             let (_, _, is_supplement) = choose_wedge(dir_a, dir_b, label_angle);
             AngleGeometry {
-                arc_r: or_tiny(px.hypot(py)),
+                arc_r: or_tiny(js_hypot(px, py)),
                 label_angle_deg: label_angle,
                 is_supplement,
             }
@@ -315,8 +317,8 @@ fn compute_angle_dimension(a: Segment, b: Segment, pos: Option<Point>) -> AngleG
         None => {
             let target = geo_ray_a + shorter_span(geo_ray_a, geo_ray_b) / 2.0;
             let (a0, a1, is_supplement) = choose_wedge(dir_a, dir_b, target);
-            let d_a = (mid_ax - vx).hypot(mid_ay - vy);
-            let d_b = (mid_bx - vx).hypot(mid_by - vy);
+            let d_a = js_hypot(mid_ax - vx, mid_ay - vy);
+            let d_b = js_hypot(mid_bx - vx, mid_by - vy);
             AngleGeometry {
                 arc_r: or_tiny(js_min(d_a, d_b)),
                 label_angle_deg: a0 + shorter_span(a0, a1) / 2.0,
