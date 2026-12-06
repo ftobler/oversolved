@@ -1,4 +1,9 @@
-<p align="center"><img src="design/brand/os-tile.svg" width="120" alt="Oversolved logo"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/brand/os-logo-white.svg" />
+    <img alt="Oversolved" src="design/brand/os-logo-black.svg" width="220" />
+  </picture>
+</p>
 
 # Oversolved
 

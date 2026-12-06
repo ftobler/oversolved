@@ -39,7 +39,12 @@ mod projection_tests;
 pub(crate) mod registry;
 #[cfg(test)]
 mod ts_parity_tests;
-// ─── piece rewrites (split, trim, extend, fillet) ───
+// ─── sketch: sugar (rectangles, n-gon, three-point arc, offset) ───
+pub(crate) mod offset;
+pub(crate) mod sugar;
+#[cfg(test)]
+mod sugar_tests;
+// ─── sketch: piece rewrites (split, trim, extend, fillet) ───
 pub(crate) mod extend;
 pub(crate) mod fillet;
 pub(crate) mod fillet_geometry;

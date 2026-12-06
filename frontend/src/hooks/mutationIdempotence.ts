@@ -53,11 +53,7 @@ export const IDEMPOTENT_MUTATION = {
   // Sketch authoring: every one appends or moves content, so it is a real edit by
   // construction and the compare is pure waste on the hot drag path.
   move_vertex_with_constraint: false,
-  add_rect: false,
-  add_center_rect: false,
-  add_ngon: false,
-  add_three_point_arc: false,
-  apply_offset: false,
+
   // Undo-only carriers with empty handlers. The entry they push is the whole
   // point; there is no doc change to compare.
   edit_session: false,

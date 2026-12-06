@@ -10,30 +10,69 @@ names itself.
 
 Beyond looking (open_page, screenshot), the tools are shaped for CSS
 debugging: inspect answers which rule values and box an element ended up
-with and what covers it, and hover, type_text, scroll and set_viewport reach
-the states a screenshot alone cannot.
+with and what covers it, and hover, type_text, press_key, scroll and
+set_viewport reach the states a screenshot alone cannot. reload, back,
+current_url and page_text follow the tab through those states, and
+console_log carries everything the console said. Screenshots take a clip
+region so a small badge can be read without shrinking the viewport, and
+set_viewport's scale rasterizes screenshots at a higher pixel ratio for the
+cases a crop still leaves too small.
 """
 
+import asyncio
+import base64
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from math import isfinite
+from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from playwright.async_api import Browser, ConsoleMessage, Page, Playwright, ViewportSize, async_playwright
+from playwright.async_api import Browser, CDPSession, ConsoleMessage, Page, Playwright, ViewportSize, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
 mcp = MCPServer("webview", version="0.1.0")
 _pw: Playwright | None = None
 _browser: Browser | None = None
 _page: Page | None = None
-_errors: list[str] = []
-# Kept outside the page so a relaunched browser comes back at the size last asked for.
+_messages: list[tuple[str, str]] = []
+# Kept outside the page so a relaunched browser comes back at the size last
+# asked for.
 _viewport: ViewportSize = {"width": 1280, "height": 800}
+# Screenshot pixels per CSS pixel. It never touches the page, only the capture.
+_scale: float = 1.0
 _ACTION_TIMEOUT_MS = 5000
+# A load can outlast an interaction: a cold dev server spends its first seconds
+# on the optimize-deps pass.
+_NAV_TIMEOUT_MS = 30000
+# A reply is not the place for a whole document tree.
+_MAX_TEXT = 5000
+# Chromium's own texture limit is about 16384; the error it answers with past it
+# does not mention scale, so the limit is stated here instead.
+_MAX_CAPTURE_PX = 16000
+# A CDP capture carries no timeout of its own, and a compositor that never
+# answers would hold the tool call open forever.
+_CAPTURE_TIMEOUT_S = 20.0
+# A dev server chatters; the window is bounded, with failures exempt (see _record).
+_MAX_MESSAGES = 200
+# The types console_log filters by: Playwright's console types, plus the
+# pageerror event, which is an uncaught exception rather than a console call.
+_CONSOLE_TYPES = ("debug", "log", "info", "warning", "error", "assert", "pageerror")
+# What console_log's "error" level means: things that broke, not chatter.
+_FAILURES = ("error", "assert", "pageerror")
 # The fence of _check_url. Only the user widens it.
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class _Clip(TypedDict):
+    """The region a screenshot clips to, in page coordinates."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
 
 # The properties that usually decide a layout question; inspect takes its own list too.
 _DEFAULT_PROPERTIES = [
@@ -65,12 +104,32 @@ _INSPECT_JS = """
   return {
     element: describe(el),
     box: {x: r.x, y: r.y, width: r.width, height: r.height},
+    // The same box in the space a screenshot clip takes, because getBoundingClientRect
+    // is viewport relative and a scrolled page shifts the two apart.
+    page_box: {x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height},
     in_viewport: r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth,
     covered_by: covered ? describe(top) : null,
     parent: describe(el.parentElement),
     styles,
   };
 }
+"""
+
+# Where the page is and how big it is, read once per zoomed capture. The sizes
+# are the max of scroll and offset because a short document element does not
+# cover sticky positioning inside a taller body, and because that is the pair
+# Playwright's own screenshot size takes, which the tool has to agree with.
+_METRICS_JS = """
+({
+  x: scrollX,
+  y: scrollY,
+  width: innerWidth,
+  height: innerHeight,
+  full_width: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth,
+    document.documentElement.offsetWidth, document.body.offsetWidth),
+  full_height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight,
+    document.documentElement.offsetHeight, document.body.offsetHeight),
+})
 """
 
 
@@ -105,9 +164,205 @@ def _check_url(url: str) -> None:
         )
 
 
+def _parse_clip(clip: str) -> _Clip:
+    """Read a screenshot's clip region, "x,y,width,height" in CSS pixels."""
+    try:
+        x, y, width, height = (float(part) for part in clip.split(","))
+    except ValueError as exc:
+        raise ToolError(f'clip must be "x,y,width,height", got {clip!r}') from exc
+    if not all(isfinite(value) for value in (x, y, width, height)) or width <= 0 or height <= 0:
+        raise ToolError(f"clip needs four finite numbers with a positive size, got {clip!r}")
+    return _Clip(x=x, y=y, width=width, height=height)
+
+
+def _fit_clip(clip: _Clip, full_width: float, full_height: float) -> _Clip:
+    """Fit a requested region to the document, so a crop means the same at any scale.
+
+    Playwright trims a clip to the document and errors when it lies wholly
+    outside it; Chromium's capture call answers with blank bands instead. Both
+    are a surprise, so the region is fitted here and the caller is told when the
+    request has no part of the page in it.
+    """
+    left = max(clip["x"], 0.0)
+    top = max(clip["y"], 0.0)
+    right = min(clip["x"] + clip["width"], full_width)
+    bottom = min(clip["y"] + clip["height"], full_height)
+    if right <= left or bottom <= top:
+        raise ToolError(
+            f"clip {clip['x']:g},{clip['y']:g},{clip['width']:g},{clip['height']:g} lies outside the page, "
+            f"which is {full_width:g}x{full_height}"
+        )
+    return _Clip(x=left, y=top, width=right - left, height=bottom - top)
+
+
+def _capture_limit(region: _Clip) -> None:
+    """Refuse a capture surface Chromium cannot rasterize.
+
+    The scale multiplies the region, and past its texture limit Chromium answers
+    with an internal error that never mentions the scale, so the limit is named
+    here.
+    """
+    width = region["width"] * _scale
+    height = region["height"] * _scale
+    if width > _MAX_CAPTURE_PX or height > _MAX_CAPTURE_PX:
+        raise ToolError(
+            f"that capture is {int(width)}x{int(height)} pixels at scale {_scale:g}, over the "
+            f"{_MAX_CAPTURE_PX} limit; lower scale or use a smaller clip"
+        )
+
+
+async def _clip_region(p: Page, clip: str) -> _Clip:
+    """The clip argument, read and fitted to the page's document."""
+    info = await p.evaluate(_METRICS_JS)
+    return _fit_clip(_parse_clip(clip), float(info["full_width"]), float(info["full_height"]))
+
+
+def _capped(text: str) -> str:
+    """Cut visible page text to the reply size, and say when the page was longer."""
+    if len(text) <= _MAX_TEXT:
+        return text
+    return text[:_MAX_TEXT] + f"\n[... {len(text) - _MAX_TEXT} more characters]"
+
+
+def _record(kind: str, text: str) -> None:
+    """Keep the newest entries, but let a failure outlive a log storm.
+
+    A dev server can log hundreds of lines between two errors (the kernel's
+    STEP writer alone does), so the oldest successful message goes first.
+    """
+    _messages.append((kind, text))
+    if len(_messages) <= _MAX_MESSAGES:
+        return
+    for index, (other, _) in enumerate(_messages):
+        if other not in _FAILURES:
+            del _messages[index]
+            return
+    del _messages[0]
+
+
 def _on_console(message: ConsoleMessage) -> None:
-    if message.type == "error":
-        _errors.append(message.text)
+    _record(message.type, message.text)
+
+
+def _matches(kind: str, level: str) -> bool:
+    """Whether a recorded message belongs to the level console_log was asked for.
+
+    "error" carries page errors and failed assertions too: an uncaught
+    exception, console.error and console.assert are the same question, and a
+    separate level would only be forgotten.
+    """
+    if level == "all":
+        return True
+    if level == "error":
+        return kind in _FAILURES
+    return kind == level
+
+
+def _named(value: str, name: str) -> str:
+    """A selector or region the caller really meant.
+
+    Playwright answers an empty selector with a CSS parse error, which reads like
+    a problem with the page rather than with the call.
+    """
+    if not value.strip():
+        raise ToolError(f"{name} must not be empty")
+    return value
+
+
+def _argument(value: str | None, name: str) -> str | None:
+    """An optional argument: left out is absent, an empty string is a mistake."""
+    return None if value is None else _named(value, name)
+
+
+def _record_page_error(error: BaseException) -> None:
+    """An uncaught exception is a console entry with the pageerror type."""
+    _record("pageerror", str(error))
+
+
+async def _capture_scaled(p: Page, full_page: bool, selector: str | None, clip: str | None) -> bytes:
+    """Capture at _scale pixels per CSS pixel.
+
+    Playwright renders a screenshot at CSS pixels whatever the page's ratio, so
+    a raised ratio goes through Chromium's capture call. Its clip is in page
+    coordinates, while bounding_box answers in viewport coordinates, hence the
+    scroll offset. The page itself is untouched, so its storage and state stay.
+    The capture skips Playwright's own font wait and caret handling, which only
+    matters for a page whose fonts are still loading, and it is where the capture
+    size is refused: at scale 1 Playwright sizes the surface itself.
+    """
+    info = await p.evaluate(_METRICS_JS)
+    scroll_x = float(info["x"])
+    scroll_y = float(info["y"])
+    width = float(info["width"])
+    height = float(info["height"])
+    full_width = float(info["full_width"])
+    full_height = float(info["full_height"])
+    # Playwright reaches past the viewport only when the document is larger than
+    # it, which is worth matching: reaching past makes Chromium resize the
+    # viewport to the content, and a sticky header moves with it.
+    past_viewport = full_width > width or full_height > height
+    if clip is not None:
+        region = _fit_clip(_parse_clip(clip), full_width, full_height)
+        beyond = past_viewport
+    elif selector is not None:
+        loc = p.locator(selector).first
+        await loc.scroll_into_view_if_needed(timeout=_ACTION_TIMEOUT_MS)
+        # Scrolling moved the page, and the box is in viewport coordinates.
+        info = await p.evaluate(_METRICS_JS)
+        scroll_x = float(info["x"])
+        scroll_y = float(info["y"])
+        box = await loc.bounding_box()
+        if box is None:
+            raise ToolError(f"No box for {selector!r}; is it visible?")
+        if box["width"] <= 0 or box["height"] <= 0:
+            # Chromium would be handed a region with nothing in it and answer with
+            # an error that names no selector. Playwright's own path also refuses
+            # these, but by timing out on the way to scrolling the element in.
+            raise ToolError(f"{selector!r} has no size to capture")
+        region = _Clip(
+            x=box["x"] + scroll_x,
+            y=box["y"] + scroll_y,
+            width=box["width"],
+            height=box["height"],
+        )
+        # An element larger than the viewport is the one case that needs the
+        # capture to reach past it.
+        beyond = box["width"] > width or box["height"] > height
+    elif full_page:
+        region = _Clip(x=0.0, y=0.0, width=full_width, height=full_height)
+        beyond = past_viewport
+    else:
+        region = _Clip(x=scroll_x, y=scroll_y, width=width, height=height)
+        beyond = False
+    _capture_limit(region)
+    cdp = await p.context.new_cdp_session(p)
+    try:
+        # CDP has no timeout of its own, and a compositor that never answers
+        # would wedge the call.
+        result = await asyncio.wait_for(cdp.send("Page.captureScreenshot", {
+            "format": "png",
+            "clip": {
+                "x": region["x"],
+                "y": region["y"],
+                "width": region["width"],
+                "height": region["height"],
+                "scale": _scale,
+            },
+            "captureBeyondViewport": beyond,
+        }), timeout=_CAPTURE_TIMEOUT_S)
+    except TimeoutError as exc:
+        raise ToolError(f"the capture did not answer within {_CAPTURE_TIMEOUT_S:g}s") from exc
+    finally:
+        await _detach(cdp)
+    return base64.b64decode(result["data"])
+
+
+async def _detach(cdp: CDPSession) -> None:
+    """Drop the capture session without hiding the call's own failure."""
+    try:
+        await cdp.detach()
+    except PlaywrightError:
+        pass
 
 
 async def page() -> Page:
@@ -116,53 +371,105 @@ async def page() -> Page:
     # The driver is started once: a failed launch used to leak a new one per retry.
     if _pw is None:
         _pw = await async_playwright().start()
+    # A relaunched browser is a new profile, not this tab coming back: its
+    # IndexedDB starts empty, which is why the library shows no workspaces.
     if _browser is None or not _browser.is_connected():
         _browser = await _pw.chromium.launch(headless=True)
         _page = None
     if _page is None or _page.is_closed():
         _page = await _browser.new_page(viewport=_viewport)
+        # A new tab has said nothing yet, and the log belongs to a tab.
+        _messages.clear()
         _page.on("console", _on_console)
-        _page.on("pageerror", lambda e: _errors.append(str(e)))
+        _page.on("pageerror", _record_page_error)
     return _page
 
 
+async def _settle(p: Page) -> None:
+    """Give an SPA's module graph a moment after a load.
+
+    Never fails the call: a page that keeps a socket busy is normal here.
+    """
+    try:
+        await p.wait_for_load_state("networkidle", timeout=_ACTION_TIMEOUT_MS)
+    except PlaywrightError:
+        pass
+
+
 @mcp.tool()
-async def open_page(url: str) -> str:
-    """Open an http(s) URL and return the title and visible text."""
+async def open_page(url: str, wait_for: str | None = None) -> str:
+    """Open an http(s) URL and return the title and visible text.
+
+    wait_for is a selector to wait for before reading, for a page whose content
+    is painted after the load event. Without it the call returns as soon as the
+    network settles. The visible text is cut at a reply limit, and the cut is
+    announced rather than silent.
+    """
+    url = _named(url, "url")
     _check_url(url)
+    wait_for = _argument(wait_for, "wait_for")
     async with _tool_errors():
         p = await page()
-        _errors.clear()
-        await p.goto(url)
-        # An SPA renders after "load"; give its module graph a moment to settle,
-        # but never fail the call because the page keeps a socket busy.
-        try:
-            await p.wait_for_load_state("networkidle", timeout=_ACTION_TIMEOUT_MS)
-        except PlaywrightError:
-            pass
+        _messages.clear()
+        await p.goto(url, timeout=_NAV_TIMEOUT_MS)
+        await _settle(p)
+        if wait_for is not None:
+            await p.wait_for_selector(wait_for, timeout=_ACTION_TIMEOUT_MS)
         text = await p.inner_text("body")
-        return f"{await p.title()}\n\n{text[:5000]}"
+        return f"{await p.title()}\n\n{_capped(text)}"
 
 
 @mcp.tool()
-async def screenshot(full_page: bool = False, selector: str | None = None) -> Image:
-    """Take a screenshot of the current page, or of one element when selector is given."""
+async def screenshot(full_page: bool = False, selector: str | None = None, clip: str | None = None) -> Image:
+    """Screenshot the page, one element (selector), or one page region (clip).
+
+    clip is "x,y,width,height" in CSS pixels of the page, not of the viewport:
+    it stays on the same content while the page scrolls, and it may reach past
+    the viewport. A crop that reaches past the document edge is trimmed to the
+    page; one wholly outside it is refused. It is a crop instead of shrinking the
+    viewport just to read a small badge. selector is exclusive with clip and with
+    full_page; a clip is already a page-space region, so full_page beside it
+    changes nothing. A set_viewport scale above 1 rasterizes the same region at
+    more pixels, and current_url reports the scale in effect.
+    """
+    # Read the target before acquiring the tab: a mistyped call must not start a
+    # browser. An empty argument is a mistake, not a target, and one rule keeps a
+    # target from slipping from one capture path to the other.
+    selector = _argument(selector, "selector")
+    clip = _argument(clip, "clip")
     async with _tool_errors():
         p = await page()
-        if selector:
+        if selector is not None and (clip is not None or full_page):
+            raise ToolError("selector cannot be combined with clip or full_page")
+        if _scale != 1:
+            data = await _capture_scaled(p, full_page, selector, clip)
+        elif clip is not None:
+            # Playwright takes a clip in viewport coordinates unless the shot is
+            # of the whole page, which is the space the tool promises.
+            data = await p.screenshot(clip=await _clip_region(p, clip), full_page=True, timeout=_ACTION_TIMEOUT_MS)
+        elif selector is not None:
             data = await p.locator(selector).first.screenshot(timeout=_ACTION_TIMEOUT_MS)
         else:
-            data = await p.screenshot(full_page=full_page)
+            data = await p.screenshot(full_page=full_page, timeout=_ACTION_TIMEOUT_MS)
         return Image(data=data, format="png")
 
 
 @mcp.tool()
 async def click(selector: str) -> str:
-    """Click an element, by CSS selector or Playwright selector like text=Submit."""
+    """Click an element, by CSS selector or Playwright selector like text=Submit.
+
+    The reply names the URL the tab reports after the click, because a click meant
+    to navigate that did not is the failure worth seeing. A click that does start a
+    navigation is read before it lands, so current_url or page_text is how to check
+    after it. Playwright answers a window.confirm with cancel, so a click the app
+    gates behind a confirm (leaving a dirty editor is one) stops there, and the URL
+    says so.
+    """
     async with _tool_errors():
+        selector = _named(selector, "selector")
         p = await page()
         await p.click(selector, timeout=_ACTION_TIMEOUT_MS)
-        return "clicked"
+        return f"clicked, at {p.url}"
 
 
 @mcp.tool()
@@ -171,15 +478,21 @@ async def inspect(selector: str, properties: list[str] | None = None) -> dict[st
 
     properties names the CSS properties to report (default: a layout-oriented set).
     The reply also says how many elements matched, whether the box is in the
-    viewport, and which element covers its centre, if any.
+    viewport, and which element covers its centre, if any. box is viewport
+    relative, as getBoundingClientRect is; page_box is the same box in the page
+    coordinates screenshot's clip takes.
     """
     async with _tool_errors():
+        selector = _named(selector, "selector")
         p = await page()
         loc = p.locator(selector)
         count = await loc.count()
         if count == 0:
             raise ToolError(f"No element matches {selector!r}")
-        result: dict[str, Any] = await loc.first.evaluate(_INSPECT_JS, properties or _DEFAULT_PROPERTIES)
+        names = properties if properties is not None else _DEFAULT_PROPERTIES
+        if any(not name.strip() for name in names):
+            raise ToolError("properties must not contain an empty name")
+        result: dict[str, Any] = await loc.first.evaluate(_INSPECT_JS, list(names))
         result["matches"] = count
         return result
 
@@ -188,6 +501,7 @@ async def inspect(selector: str, properties: list[str] | None = None) -> dict[st
 async def hover(selector: str) -> str:
     """Move the mouse over an element, so its :hover styles and tooltips apply."""
     async with _tool_errors():
+        selector = _named(selector, "selector")
         p = await page()
         await p.hover(selector, timeout=_ACTION_TIMEOUT_MS)
         return "hovered"
@@ -195,22 +509,50 @@ async def hover(selector: str) -> str:
 
 @mcp.tool()
 async def type_text(selector: str, text: str, clear: bool = True) -> str:
-    """Type into an input. clear replaces its value; otherwise keys are appended."""
+    """Type into an input. clear replaces its value; otherwise keys are appended.
+
+    An empty text with clear=True empties the field; appending nothing is refused.
+    It stops at the text: press_key("Enter", selector) is the separate step that
+    submits, so a search box can be typed into without committing.
+    """
     async with _tool_errors():
+        selector = _named(selector, "selector")
         p = await page()
         if clear:
+            # An empty text here is the point: it empties the field.
             await p.fill(selector, text, timeout=_ACTION_TIMEOUT_MS)
         else:
+            text = _named(text, "text")  # appending nothing would answer "typed"
             await p.locator(selector).first.press_sequentially(text, timeout=_ACTION_TIMEOUT_MS)
         return "typed"
+
+
+@mcp.tool()
+async def press_key(key: str, selector: str | None = None) -> str:
+    """Press one key or chord, on the page or on one element.
+
+    Playwright names the keys: "Escape", "Enter", "Tab", "ArrowDown", "Shift+S",
+    "Control+Enter". App-wide shortcuts go to the page; with a selector the
+    element is focused first, which is what a field needs after type_text.
+    """
+    async with _tool_errors():
+        key = _named(key, "key")
+        selector = _argument(selector, "selector")
+        p = await page()
+        if selector is not None:
+            await p.locator(selector).first.press(key, timeout=_ACTION_TIMEOUT_MS)
+        else:
+            await p.keyboard.press(key)
+        return f"pressed {key}"
 
 
 @mcp.tool()
 async def scroll(selector: str | None = None, dy: int = 0) -> str:
     """Scroll an element into view, or the page by dy pixels when no selector is given."""
     async with _tool_errors():
+        selector = _argument(selector, "selector")
         p = await page()
-        if selector:
+        if selector is not None:
             await p.locator(selector).first.scroll_into_view_if_needed(timeout=_ACTION_TIMEOUT_MS)
         else:
             await p.mouse.wheel(0, dy)
@@ -218,22 +560,130 @@ async def scroll(selector: str | None = None, dy: int = 0) -> str:
 
 
 @mcp.tool()
-async def set_viewport(width: int, height: int) -> str:
-    """Resize the viewport, to check a layout at another screen size."""
-    global _viewport
+async def set_viewport(width: int, height: int, scale: float | None = None) -> str:
+    """Resize the viewport, to check a layout at another screen size.
+
+    scale is the pixel ratio screenshots are rasterized at. Above 1 it enlarges
+    the pixels without changing the layout, which is how a detail that a clip
+    still leaves too small gets legible. Omitting it keeps the last ratio, and
+    the page and its storage stay either way. It raises the capture ratio only:
+    the page's own devicePixelRatio stays 1, so DOM text comes out sharper while
+    a canvas drawn at 1x, the 3D viewport, is merely upscaled. A ratio also
+    multiplies the captured area, and a capture too large for Chromium is refused
+    with the size it asked for, so lower the scale rather than the viewport.
+    """
+    global _viewport, _scale
     if width < 200 or height < 200:
         raise ToolError("Viewport must be at least 200x200")
+    if scale is not None and not 0.5 <= scale <= 4:
+        raise ToolError("scale must be between 0.5 and 4")
     async with _tool_errors():
-        _viewport = {"width": width, "height": height}
         p = await page()
-        await p.set_viewport_size(_viewport)
-        return f"viewport {width}x{height}"
+        await p.set_viewport_size({"width": width, "height": height})
+        # Only once the page has it: current_url reports these, and a call that
+        # failed must not leave them claiming a size the page never received.
+        _viewport = {"width": width, "height": height}
+        if scale is not None:
+            _scale = scale
+        rendered = f" at scale {_scale:g}" if _scale != 1 else ""
+        return f"viewport {width}x{height}{rendered}"
 
 
 @mcp.tool()
-async def console_errors() -> list[str]:
-    """JavaScript errors seen since the last open_page."""
-    return list(_errors)
+async def reload() -> str:
+    """Reload the current page, so a dev-server change shows up, and settle.
+
+    A reload starts a document the way open_page does, so it also starts a fresh
+    console log: the reloaded page reports its own errors.
+    """
+    async with _tool_errors():
+        p = await page()
+        _messages.clear()
+        await p.reload(timeout=_NAV_TIMEOUT_MS)
+        await _settle(p)
+        return f"reloaded {p.url}"
+
+
+async def _history(cdp: CDPSession) -> Any:
+    """The tab's own history: its entries, and the index saying where the tab stands."""
+    return await cdp.send("Page.getNavigationHistory")
+
+
+@mcp.tool()
+async def back() -> str:
+    """Go back in the tab's history, the way the browser's back button would.
+
+    Chromium's own history index is what says whether the tab moved: Playwright
+    reports a same-document entry, which is every in-app route, as no response,
+    and two entries can share one URL (a reload or an error page). The reply names
+    the entry it landed on, because a tab's first entry is the blank page it opened
+    on, and the entry before the one you came from can carry the same URL.
+    """
+    async with _tool_errors():
+        p = await page()
+        cdp = await p.context.new_cdp_session(p)
+        try:
+            entries = await _history(cdp)
+            before = int(entries["currentIndex"])
+            count = len(entries["entries"])
+            await p.go_back(timeout=_NAV_TIMEOUT_MS)
+            after = int((await _history(cdp))["currentIndex"])
+        finally:
+            await _detach(cdp)
+        if after == before:
+            return "no history to go back to"
+        # The log is not cleared here. Chromium's history entries carry no
+        # document marker, and a same-document route entry really is the same
+        # document still running, so the entries that survive a back are mostly
+        # the ones still on the page.
+        await _settle(p)
+        return f"back at {p.url}, entry {after + 1} of {count}"
+
+
+@mcp.tool()
+async def current_url() -> str:
+    """The tab's current URL, page title, and the viewport and scale in effect.
+
+    scale is the screenshot ratio set_viewport last asked for, reported here
+    because it is a setting that outlives the call that set it.
+    """
+    async with _tool_errors():
+        p = await page()
+        rendered = f" at scale {_scale:g}" if _scale != 1 else ""
+        return f"{p.url}\n{await p.title()}\nviewport {_viewport['width']}x{_viewport['height']}{rendered}"
+
+
+@mcp.tool()
+async def page_text() -> str:
+    """The current page's visible text, without navigating away from it.
+
+    open_page returns the same text, but only by loading the URL again, which
+    throws away the state a click or a key press just produced. The text is cut
+    at a reply limit, and the cut is announced rather than silent.
+    """
+    async with _tool_errors():
+        p = await page()
+        return _capped(await p.inner_text("body"))
+
+
+@mcp.tool()
+async def console_log(level: str = "error") -> list[str]:
+    """Console messages and page errors as "type: text".
+
+    The window begins at open_page, at reload, and when the server opens a new tab.
+    A back, and any in-app route, keeps it: Chromium's history says nothing about
+    which document an entry held, and a route entry is the same document still
+    running.
+
+    level picks one of "debug", "log", "info", "warning", "error", "assert" or
+    "pageerror", or "all". "error" also carries uncaught page errors and failed
+    assertions, and is the default so a caller that only cares about failures
+    sees them without naming a level. The log keeps the newest entries, and a
+    failure is not pushed out by later chatter.
+    """
+    if level != "all" and level not in _CONSOLE_TYPES:
+        raise ToolError(f"level must be 'all' or one of {', '.join(_CONSOLE_TYPES)}")
+    return [f"{kind}: {text}" for kind, text in _messages if _matches(kind, level)]
 
 
 if __name__ == "__main__":

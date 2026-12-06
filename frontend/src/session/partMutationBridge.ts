@@ -160,6 +160,12 @@ export const PORTED_MUTATION_TYPES = {
   paste_sketch_entities: true,
   import_dxf: true,
   add_text: true,
+  // sketch: sugar
+  add_rect: true,
+  add_center_rect: true,
+  add_ngon: true,
+  add_three_point_arc: true,
+  apply_offset: true,
   // sketch: piece rewrites
   fillet_corners: true,
   split_entity: true,
