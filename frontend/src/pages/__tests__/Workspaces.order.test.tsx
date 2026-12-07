@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 import { readWorkspaceOrderIds } from '@/workspace/order'
@@ -15,10 +15,6 @@ describe('Workspaces custom order', () => {
     freshLocalDb()
     localStorage.clear()
     window.history.pushState({}, '', '/')
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   async function seed(names: string[]): Promise<string[]> {
@@ -158,11 +154,13 @@ describe('Workspaces custom order', () => {
     choose('Custom')
     expect(tile('Alpha')).toHaveClass('draggable')
     fireEvent.change(screen.getByPlaceholderText('Search workspaces...'), { target: { value: 'alpha' } })
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    await act(async () => { vi.advanceTimersByTime(300) })
+    // Wait out the debounce on the real clock. Faking timers here used to strand
+    // the search's IndexedDB transaction: fake-indexeddb queues its tasks on
+    // setImmediate, which vitest's default fake timers freeze, and restoring real
+    // timers drops them, so the next write waited on that transaction forever.
+    await waitFor(() => expect(screen.queryByText('Beta', { selector: '.doc-tile-name' })).toBeNull(), { timeout: 5000 })
     expect(screen.getByText(/Drag is off while searching/)).toBeTruthy()
     expect(tile('Alpha')).not.toHaveClass('draggable')
-    vi.useRealTimers()
 
     fireEvent.click(screen.getByTitle('Clear search'))
     await waitFor(() => expect(tile('Alpha')).toHaveClass('draggable'))
@@ -175,7 +173,7 @@ describe('Workspaces custom order', () => {
     move(10, 40)
     release(10, 40)
     expect(moveSpy).not.toHaveBeenCalled()
-  }, 300000)
+  })
 
   it('still opens a workspace when the tile is clicked without movement', async () => {
     const [a, b] = await seed(['Alpha', 'Beta'])
