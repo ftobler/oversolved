@@ -91,7 +91,9 @@ describe('FeatureTree double-click to edit', () => {
     setupStore(features)
     renderSidebar(makeCallbacks({ onEnterEditFeature }))
 
-    fireEvent.doubleClick(document.querySelector('.feature-context-btn')!)
+    // Scoped to the extrude row: its tridot is the one the double-click would
+    // bubble from; built-in plane rows have their own doors now.
+    fireEvent.doubleClick(featureRow('ex1').querySelector('.feature-context-btn')!)
 
     expect(onEnterEditFeature).not.toHaveBeenCalled()
   })

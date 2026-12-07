@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
+import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 
 type Handlers = ReturnType<typeof makeHandlers>
 
@@ -24,7 +25,14 @@ function makeHandlers() {
 /** Renders the actions inside a row whose click selects the feature, so a
  *  bubbling button click is observable as a rowClick call. */
 function renderRow(
-  over: { featureKind: string; isEditing?: boolean; isSuppressed?: boolean },
+  over: {
+    featureKind: string
+    featureId?: string
+    isEditing?: boolean
+    isSuppressed?: boolean
+    isBuiltIn?: boolean
+    hasVisibility?: boolean
+  },
   handlers: Handlers,
 ) {
   const rowClick = vi.fn()
@@ -32,12 +40,11 @@ function renderRow(
     <div onClick={rowClick}>
       <FeatureItemActions
         featureKind={over.featureKind}
-        featureId="f1"
+        featureId={over.featureId ?? 'f1'}
         isEditing={over.isEditing ?? false}
-        isBuiltIn={false}
-        isOrigin={false}
+        isBuiltIn={over.isBuiltIn ?? false}
         isVisible={true}
-        hasVisibility={true}
+        hasVisibility={over.hasVisibility ?? true}
         isSuppressed={over.isSuppressed}
         {...handlers}
       />
@@ -94,6 +101,36 @@ describe('FeatureItemActions click isolation', () => {
     expect(eye.disabled).toBe(false)
     fireEvent.click(eye)
     expect(handlers.onToggleVisibility).toHaveBeenCalledWith('f1')
+  })
+
+  it('gives a built-in plane row a door to the board that serves New Sketch', () => {
+    const handlers = makeHandlers()
+    const rowClick = renderRow({ featureKind: 'plane', featureId: 'Front', isBuiltIn: true }, handlers)
+    fireEvent.click(document.querySelector('.feature-context-btn')!)
+    // The door names the built-in id and the tree surface, the pair the board
+    // keys the sketch plane off.
+    expect(handlers.onRightClick).toHaveBeenCalledWith(expect.any(Array), 'Front', 'tree')
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it('keeps the Origin row doorless: no slot on the board acts on a datum point', () => {
+    const handlers = makeHandlers()
+    // hasVisibility false matches the tree: the origin kind has no eye.
+    renderRow({ featureKind: 'origin', featureId: 'Origin', isBuiltIn: true, hasVisibility: false }, handlers)
+    expect(document.querySelector('.feature-context-btn')).toBeNull()
+  })
+
+  it('pins the door rule both gestures share', () => {
+    // The row's right-click (FeatureTree) asks the same question the tridot
+    // answers. A built-in mistyped as a plane stays doorless through the id,
+    // so no gesture can bind a sketch to `@builtin_origin`.
+    expect(hasRowContextDoor('plane', 'Front', true)).toBe(true)
+    expect(hasRowContextDoor('plane', 'p1', false)).toBe(true)
+    expect(hasRowContextDoor('extrude', 'ex1', false)).toBe(true)
+    expect(hasRowContextDoor('origin', 'Origin', true)).toBe(false)
+    expect(hasRowContextDoor('plane', 'Origin', true)).toBe(false)
+    expect(hasRowContextDoor(undefined, 'Origin', true)).toBe(false)
+    expect(hasRowContextDoor(undefined, 'weird', false)).toBe(true)
   })
 
   it('shows the OK/Cancel pair in the row while the feature is edited', () => {

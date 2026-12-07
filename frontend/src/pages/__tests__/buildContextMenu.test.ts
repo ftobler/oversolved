@@ -157,6 +157,29 @@ describe('buildContextMenu board selection', () => {
     expect(findLabel(plane.items, 'Normal to')!.disabled).toBeFalsy()
   })
 
+  it('lights the tree board of a built-in plane row and greys its management verbs', () => {
+    // The row door exists on the built-in planes too (featureRowDoor.ts), so
+    // their board must serve them: New Sketch, Normal to and Hide are live,
+    // while Suppress / Rename / Delete stay greyed because a built-in has no
+    // author. The query the live slot carries is pinned in the surface-target
+    // suite below.
+    const features = [makeFeature({ id: 'Front', kind: 'plane' })]
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'Front',
+        features,
+        builtInIds: new Set(['Front']),
+        visibleFeatures: new Set(['Front']),
+      }),
+      defaultCallbacks(),
+    )
+    expect(result.items.map(i => i.label)).toEqual([
+      'New Sketch', 'Normal to', 'Rebuild', 'Hide', 'Suppress', 'Rename', 'Delete',
+    ])
+    expect(enabledLabels(result.items)).toEqual(['New Sketch', 'Normal to', 'Rebuild', 'Hide'])
+  })
+
   it('uses the explicit parts surface for a Parts card row', () => {
     const result = buildContextMenu(
       defaultInput({ surface: 'parts', targetId: 'body:b1', partLabels: { b1: 'Part 1' } }),
