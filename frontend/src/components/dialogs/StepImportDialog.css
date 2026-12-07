@@ -43,8 +43,8 @@
   background: var(--selected-fill);
 }
 
-/* The radio is clipped rather than hidden: it keeps the native radiogroup and
-   the tab order, so the card can wear its focus ring on its behalf. */
+/* The radio is clipped rather than hidden: it keeps the native radiogroup, its
+   arrow keys and the tab order. */
 .step-import-dialog-input {
   position: absolute;
   width: 1px;
@@ -53,11 +53,6 @@
   margin: 0;
   border: 0;
   opacity: 0;
-}
-
-.step-import-dialog-card:has(input:focus-visible) {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
 }
 
 /* No colour of its own: the glyph wears the card's text colour, the same as

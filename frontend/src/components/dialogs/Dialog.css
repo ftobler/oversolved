@@ -15,9 +15,3 @@
   width: 100%;
   box-sizing: border-box;
 }
-
-.dialog-component input:where(:not([type='radio'], [type='checkbox'], [type='range'], [type='file'])):focus {
-  outline: none;
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.2);
-}

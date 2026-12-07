@@ -23,20 +23,10 @@ describe('tree row outline', () => {
     for (const css of [PART_CSS, ASSEMBLY_CSS]) {
       for (const rule of rules(css)) {
         if (!ROW_CLASSES.test(rule.selector)) continue
-        for (const outline of rule.body.matchAll(/(?:^|;)\s*outline\s*:\s*([^;]+);/g)) {
-          expect(outline[1].trim(), rule.selector).toBe('none')
-        }
+        // Not even `outline: none`: the browser's focus ring is cleared once
+        // for every control in index.css (focusRing.test.ts guards it).
+        expect(rule.body, rule.selector).not.toMatch(/(?:^|[;\s])outline\s*:/)
       }
     }
-  })
-
-  it('clears the browser focus ring on the row and its buttons', () => {
-    // Author rules beat the user agent's :focus-visible ring, so the base rules
-    // carry it and no state needs its own guard.
-    const row = rules(PART_CSS).find(rule => rule.selector === '.feature-item,\n.part-item')
-    expect(row?.body).toMatch(/outline:\s*none/)
-    const buttons = rules(PART_CSS).find(rule => rule.selector.startsWith('.feature-edit-btn,\n'))
-    expect(buttons?.selector).toContain('.feature-unsuppress-btn')
-    expect(buttons?.body).toMatch(/outline:\s*none/)
   })
 })

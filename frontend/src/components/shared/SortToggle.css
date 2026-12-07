@@ -58,11 +58,6 @@
   cursor: default;
 }
 
-.sort-toggle-option:focus-visible {
-  outline: 2px solid #4fc3f7;
-  outline-offset: 1px;
-}
-
 /* A glyph box exactly the icon's size: the icon font's inherited line height
    otherwise makes the box taller than the glyph and pushes it off centre. */
 .sort-toggle-option .material-icons {

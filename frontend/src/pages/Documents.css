@@ -153,12 +153,6 @@
   font-size: 14px;
 }
 
-.search-input:focus {
-  outline: none;
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.2);
-}
-
 .btn-clear-search {
   position: absolute;
   right: 4px;

@@ -31,8 +31,11 @@ import { warmSolverWorker } from '@/kernel/worker/solverClient'
 import { warmAnchorSolverWorker } from '@/kernel/worker/anchorSolverClient'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
 
+// The toast's close button is the one MUI control in the app. Its keyboard
+// focus pulses a ripple, MUI's focus ring; off, like every ring (index.css).
 const theme = createTheme({
   palette: { mode: 'dark', background: { default: '#111' } },
+  components: { MuiIconButton: { defaultProps: { disableFocusRipple: true } } },
 })
 
 initializeTools()

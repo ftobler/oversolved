@@ -3,8 +3,8 @@
 
    Every control is a borderless, filled pill on the shared `--app-radius-pill`, so
    the tabs, choices, note and file field read as the same family as the Download
-   and Cancel buttons. Selection is carried by a fill, never an outline; the
-   keyboard gets a `:focus-visible` ring instead. */
+   and Cancel buttons. Selection is carried by a fill, never an outline, and
+   focus draws no ring (index.css). */
 
 /* The format tabs and the two part choices need more room than a message box;
    the shared shell stays at its own width for every other dialog. */
@@ -44,11 +44,6 @@
 .export-dialog-tab[aria-selected='true'] {
   background: #333;
   color: #f3f4f6;
-}
-
-.export-dialog-tab:focus-visible {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
 }
 
 .export-dialog-tab:disabled {
@@ -110,13 +105,6 @@
   color: #f3f4f6;
 }
 
-/* The radio is visible but the fill is the selection cue; the ring stands in for
-   it when the choice is reached from the keyboard. */
-.export-dialog-choice:has(input:focus-visible) {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
-}
-
 .export-dialog-choice:has(input:disabled) {
   cursor: default;
   opacity: 0.55;
@@ -164,7 +152,7 @@
 
 /* The shell styles only text-like fields now, and its 4px corner and 1px border
    are exactly what this field must not wear. Restating it at class-plus-class
-   specificity outranks the shell; the focus glow is replaced by a ring. */
+   specificity outranks the shell. */
 .export-dialog-filename .export-dialog-filename-input {
   flex: 1;
   padding: 8px 16px;
@@ -172,16 +160,6 @@
   border: none;
   border-radius: var(--app-radius-pill);
   font-family: 'Roboto Mono', monospace;
-}
-
-.export-dialog-filename .export-dialog-filename-input:focus {
-  box-shadow: none;
-  outline: none;
-}
-
-.export-dialog-filename .export-dialog-filename-input:focus-visible {
-  outline: 2px solid #4fc3f7;
-  outline-offset: 1px;
 }
 
 .export-dialog-spinner {

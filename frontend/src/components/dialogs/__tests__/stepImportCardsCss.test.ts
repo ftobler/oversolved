@@ -36,7 +36,6 @@ function token(css: string, name: string): string | undefined {
 describe('STEP import cards CSS', () => {
   it('keeps the shell field styling with the dialog and out of the documents page', () => {
     expect(rule(SHELL, TEXT_FIELD)).toMatch(/width:\s*100%/)
-    expect(rule(SHELL, `${TEXT_FIELD}:focus`)).toMatch(/border-color:\s*#4fc3f7/)
     // The unscoped rule is what let a last-loaded page sheet stretch radios.
     expect(rule(DOCUMENTS, '.dialog-component input')).toBe('')
     expect(rule(DOCUMENTS, '.dialog-component input:focus')).toBe('')
@@ -70,15 +69,12 @@ describe('STEP import cards CSS', () => {
     expect(chosen).not.toMatch(/\bborder(?:-color|-width|-style)?\s*:/)
   })
 
-  it('keeps the radio native but undrawn, and paints focus on its card', () => {
+  it('keeps the radio native but undrawn', () => {
     // Clipped, not display:none, so the radiogroup keeps its tab stop and its
     // arrow keys.
     const input = rule(STEP, '.step-import-dialog-input')
     expect(input).toMatch(/position:\s*absolute/)
     expect(input).toMatch(/opacity:\s*0/)
-    const focus = rule(STEP, '.step-import-dialog-card:has(input:focus-visible)')
-    expect(focus).toMatch(/outline:\s*[^;]*#4fc3f7/)
-    expect(focus).toMatch(/outline-offset:\s*-?\d+px/)
   })
 
   it('stacks the cards to one column on a phone', () => {

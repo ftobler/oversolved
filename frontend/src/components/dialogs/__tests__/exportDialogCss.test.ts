@@ -1,8 +1,7 @@
 // jsdom applies no stylesheet, so the export dialog's chrome is pinned against
 // its own sheet: every control is a filled pill with no border, the chosen
-// choice carries the shared selection fill, and the keyboard gets a ring where
-// an outline used to be. The tokens themselves live in the shared button sheet,
-// beside the buttons these pills sit next to.
+// choice carries the shared selection fill. The tokens themselves live in the
+// shared button sheet, beside the buttons these pills sit next to.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -77,11 +76,5 @@ describe('Export dialog CSS', () => {
     expect(input).toMatch(NO_BORDER)
     expect(input).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
     expect(input).toMatch(/background:/)
-  })
-
-  it('keeps focus visible on every control without drawing a border', () => {
-    expect(rule(EXPORT, '.export-dialog-tab:focus-visible')).toMatch(/outline:\s*[^;]*#4fc3f7/)
-    expect(rule(EXPORT, '.export-dialog-choice:has(input:focus-visible)')).toMatch(/outline:\s*[^;]*#4fc3f7/)
-    expect(rule(EXPORT, `${FILENAME_INPUT}:focus-visible`)).toMatch(/outline:\s*[^;]*#4fc3f7/)
   })
 })

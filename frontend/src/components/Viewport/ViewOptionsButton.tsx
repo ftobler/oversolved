@@ -70,7 +70,7 @@ interface CheckRowProps {
   onToggle: () => void
 }
 
-/** One check row. A real button, so Space/Enter and the focus ring come for
+/** One check row. A real button, so Space/Enter and the tab stop come for
  *  free; arrow-key movement is handled on the card. */
 function CheckRow({ label, checked, disabled = false, title, onToggle }: CheckRowProps) {
   return (

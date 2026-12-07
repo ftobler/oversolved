@@ -102,8 +102,7 @@ export default function EntryRow({
           // A label around a visually-hidden input, not a hidden one: the panel
           // this replaces used `display: none`, which takes the input out of the
           // tab order and leaves the label unfocusable, so replacing bytes was
-          // reachable by mouse only. The input keeps its own focus ring through
-          // `:focus-within` on the label.
+          // reachable by mouse only.
           <label
             className="btn btn-tile-action workspace-entry-replace"
             title={replacing ? 'Replacing...' : 'Replace bytes'}

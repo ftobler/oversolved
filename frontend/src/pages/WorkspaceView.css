@@ -218,12 +218,6 @@ button.workspace-entry-open {
   background: rgba(255, 255, 255, 0.06);
 }
 
-button.workspace-entry-open:focus-visible {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
-  border-radius: 8px;
-}
-
 /* The thumb fills the row's height and keeps the tile's 16/10, so the row is
    literally the tile rotated rather than a different picture. */
 /* The thumb is the tile's 16/10 laid on its side, so its width follows the row
@@ -313,8 +307,7 @@ button.workspace-entry-open:focus-visible {
 
 /* The replace control is a label wrapping its own file input. The input has to
    stay focusable to be reachable by keyboard, so it is clipped rather than
-   hidden, and the label wears the focus ring on its behalf. The header's upload
-   control is the same shape. */
+   hidden. The header's upload control is the same shape. */
 .workspace-entry-replace,
 .workspace-upload {
   position: relative;
@@ -330,12 +323,6 @@ button.workspace-entry-open:focus-visible {
   margin: 0;
   border: 0;
   opacity: 0;
-}
-
-.workspace-entry-replace:focus-within,
-.workspace-upload:focus-within {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
 }
 
 /* The prune dialog's manifest of what is about to move to the trash. */

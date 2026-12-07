@@ -198,11 +198,6 @@ button.breadcrumb-name:disabled {
   font-family: inherit;
 }
 
-.breadcrumb-input:focus {
-  outline: none;
-  border-color: #4fc3f7;
-}
-
 /* The logo is the OS mark alone; the product name is its aria-label. Its
    hover is the mark's own shutter reveal (BrandMark.css), so nothing here
    dims or recolours it. */

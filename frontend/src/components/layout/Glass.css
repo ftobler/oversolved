@@ -166,8 +166,7 @@
 }
 
 /* A neutral well at the dense h-sm, not pink: the panel title and the pick
-   chips say an edit is open, the fields do not. No border and no focus ring
-   (user, 2026-12-05); the caret is the focus mark. */
+   chips say an edit is open, the fields do not. No border (user, 2026-12-05). */
 .feature-field-input {
   flex: 1;
   font-size: 12px;
@@ -181,7 +180,6 @@
   width: 0;
   min-width: 8ch;
   box-sizing: border-box;
-  outline: none;
 }
 
 .feature-field-input::placeholder {

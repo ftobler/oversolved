@@ -36,7 +36,6 @@
 .right-click-menu-item:not(:disabled):focus-visible {
   background: #2a2a2a;
   color: #fff;
-  outline: none;
 }
 
 .right-click-menu-item:disabled {

@@ -102,14 +102,6 @@
   background: var(--selected-fill);
 }
 
-/* The fill is the only selection cue, so a keyboard user needs its own visible
-   ring; a mouse click shows the fill alone. Inset like the workspace entry's
-   ring so the scrolling grid cannot clip it; matches the search field's accent. */
-.doc-browser-tile:focus-visible {
-  outline: 2px solid #4fc3f7;
-  outline-offset: -2px;
-}
-
 /* A cycle-making assembly stays visible so its reason can be read, but it can
    neither be selected nor inserted. The tile is a disabled button, so the
    cursor and the dimmed body carry the refusal as well as the tooltip. */

@@ -587,8 +587,7 @@
    assembly and drawing trees reuse it). An h-sm row 2px above the next, inset
    space-2 on the left and nothing on the right, so its icon starts 16px into
    the card and its last button ends at the list's edge (user, 2026-12-05). The
-   fill shows interaction, the opacity presence; the two never mix. No focus
-   ring: in the dense tree it collided with the next row (user, 2026-12-05). */
+   fill shows interaction, the opacity presence; the two never mix. */
 .feature-item,
 .part-item {
   display: flex;
@@ -601,7 +600,6 @@
   font: var(--text-body);
   color: var(--text-2);
   cursor: pointer;
-  outline: none;
   /* A press on a row starts a selection or a drag, never a text selection. */
   -webkit-user-select: none;
   user-select: none;
@@ -686,7 +684,6 @@
   background: none;
   color: var(--text-2);
   cursor: pointer;
-  outline: none;
 }
 
 .feature-edit-btn:hover,
@@ -895,12 +892,6 @@
   text-transform: uppercase;
 }
 
-.part-color-input:focus {
-  outline: none;
-  border-color: #4fc3f7;
-  box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.2);
-}
-
 .part-color-swatches {
   display: grid;
   /* Tracks are the swatch's own width, not 1fr: a stretched track put the
@@ -949,7 +940,6 @@
   height: 6px;
   border-radius: 3px;
   background: #555;
-  outline: none;
   -webkit-appearance: none;
   appearance: none;
   cursor: pointer;
@@ -1396,7 +1386,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  outline: none;
 }
 
 .feature-field-tab:hover {
@@ -1441,7 +1430,6 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  outline: none;
 }
 
 .feature-field-eval {

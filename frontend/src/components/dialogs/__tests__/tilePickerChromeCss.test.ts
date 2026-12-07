@@ -1,6 +1,6 @@
 // jsdom applies no stylesheet, so the picker's chrome is pinned against the
 // sheets themselves: the search field must wear the buttons' pill radius, and a
-// selected tile must read as a fill alone with keyboard focus still visible.
+// selected tile must read as a fill alone.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -44,11 +44,5 @@ describe('tile picker chrome CSS', () => {
     // A bare button would bring the UA border back, so the reset stays, width 0.
     expect(rule(LOCAL, '.doc-browser-tile')).toMatch(/border:\s*(?:0|none)\b/)
     expect(rule(LOCAL, '.doc-browser-tile')).not.toMatch(/\bborder-color\s*:/)
-  })
-
-  it('keeps a visible keyboard focus ring once the selection border is gone', () => {
-    const focus = rule(LOCAL, '.doc-browser-tile:focus-visible')
-    expect(focus).toMatch(/outline:\s*[^;]*#4fc3f7/)
-    expect(focus).toMatch(/outline-offset:\s*-?\d+px/)
   })
 })

@@ -96,6 +96,18 @@ textarea {
   font-family: inherit;
 }
 
+/* No focus ring on any control (design/ui-style-lit RECONCILE.md, "Focus
+   ring", user 2026-12-05): in the dense panels a ring collided with the next
+   row. This one rule clears the browser's ring for everything focusable in the
+   app, links and the measurement list's summary included, so no control sets
+   its own; a text field's caret is its focus mark. `:where` keeps it at zero
+   specificity, so a rule that draws on purpose (the pick-chip box's armed
+   slot, which is `.picking`, not focus) still wins. MUI's focus ripple is
+   switched off in the theme (main.tsx) for the same reason. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+}
+
 code {
   font-family: var(--mono);
   display: inline-flex;
