@@ -75,6 +75,9 @@ class FakeKeyboard:
         self.pressed: list[str] = []
         self.held: list[str] = []
         self.released: list[str] = []
+        # A release that fails, for the test that checks the gesture's own
+        # error survives a tab that dies mid-release.
+        self.up_error: str | None = None
 
     async def press(self, key: str) -> None:
         self.pressed.append(key)
@@ -83,6 +86,8 @@ class FakeKeyboard:
         self.held.append(key)
 
     async def up(self, key: str) -> None:
+        if self.up_error is not None:
+            raise PlaywrightError(self.up_error)
         self.released.append(key)
 
 
@@ -130,11 +135,15 @@ class FakeMouse:
         self.page = page
         # A release that fails, for the test that checks the modifier is let go anyway.
         self.up_error: str | None = None
+        # A travel that fails, for the test that checks the button is released anyway.
+        self.travel_error: str | None = None
 
     async def wheel(self, dx: int, dy: int) -> None:
         self.page.calls.append(("wheel", dx, dy))
 
     async def move(self, x: float, y: float, steps: int | None = None) -> None:
+        if steps is not None and self.travel_error is not None:
+            raise PlaywrightError(self.travel_error)
         self.page.calls.append(("mouse.move", x, y, steps))
 
     async def down(self, button: str = "left") -> None:
@@ -305,15 +314,58 @@ class FakeBrowser:
     def __init__(self) -> None:
         self.pages: list[FakePage] = []
         self.viewports: list[Any] = []
+        self.closed = False
+        # A close that fails, for the test that checks reset survives a browser
+        # that died on its own.
+        self.close_error: str | None = None
 
     def is_connected(self) -> bool:
         return True
+
+    async def close(self) -> None:
+        if self.close_error is not None:
+            raise PlaywrightError(self.close_error)
+        self.closed = True
 
     async def new_page(self, viewport: Any = None) -> FakePage:
         page = FakePage()
         self.pages.append(page)
         self.viewports.append(viewport)
         return page
+
+
+class FakeDriver:
+    """The Playwright driver beneath the browser: a reset stops it too."""
+
+    def __init__(self) -> None:
+        self.stopped = 0
+        self.stop_error: str | None = None
+
+    async def stop(self) -> None:
+        if self.stop_error is not None:
+            raise PlaywrightError(self.stop_error)
+        self.stopped += 1
+
+
+class FakePlaywright:
+    """A starter and driver that yield while launching, so two concurrent
+    callers interleave instead of taking turns."""
+
+    def __init__(self, browser: "FakeBrowser") -> None:
+        self.browser = browser
+        self.starts = 0
+        self.launches = 0
+        self.chromium = self
+
+    async def start(self) -> "FakePlaywright":
+        self.starts += 1
+        await asyncio.sleep(0)
+        return self
+
+    async def launch(self, headless: bool = True) -> "FakeBrowser":
+        self.launches += 1
+        await asyncio.sleep(0)
+        return self.browser
 
 
 def install_page(monkeypatch: pytest.MonkeyPatch, fake: FakePage) -> FakePage:
@@ -339,7 +391,7 @@ def test_tool_surface() -> None:
     names = {tool.name for tool in asyncio.run(list_tools())}
     assert names == {
         "back", "click", "click_at", "console_log", "current_url", "drag", "hover",
-        "inspect", "move", "open_page", "page_text", "press_key", "reload",
+        "inspect", "move", "open_page", "page_text", "press_key", "reload", "reset",
         "screenshot", "scroll", "set_viewport", "type_text",
     }
 
@@ -391,6 +443,48 @@ def test_a_new_tab_starts_an_empty_console_log(monkeypatch: pytest.MonkeyPatch) 
     webview._messages.append(("error", "of the tab that died"))
     asyncio.run(webview.page())
     assert webview._messages == []
+
+
+def test_reset_deletes_the_browser_and_relaunches_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = install_browser(monkeypatch, FakeBrowser())
+    driver = FakeDriver()
+    monkeypatch.setattr(webview, "_pw", driver)
+    monkeypatch.setattr(webview, "_viewport", {"width": 900, "height": 500})
+    monkeypatch.setattr(webview, "_scale", 2.0)
+    webview._messages.append(("error", "of the tab that dies"))
+    seen: dict[str, Any] = {}
+
+    async def factory() -> FakePage:
+        # The relaunch must see a server with no browser, no driver, no tab.
+        seen.update(pw=webview._pw, browser=webview._browser, page=webview._page)
+        return FakePage()
+
+    monkeypatch.setattr(webview, "page", factory)
+    reply = asyncio.run(webview.reset())
+    assert "new browser" in reply
+    assert browser.closed
+    assert driver.stopped == 1
+    assert seen == {"pw": None, "browser": None, "page": None}
+    assert webview._messages == []
+    assert webview._viewport == {"width": 1280, "height": 800}
+    assert webview._scale == 1.0
+
+
+def test_reset_finishes_when_the_browser_died_on_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = install_browser(monkeypatch, FakeBrowser())
+    browser.close_error = "the browser is gone already"
+    driver = FakeDriver()
+    driver.stop_error = "the driver is gone already"
+    monkeypatch.setattr(webview, "_pw", driver)
+
+    async def factory() -> FakePage:
+        return FakePage()
+
+    monkeypatch.setattr(webview, "page", factory)
+    asyncio.run(webview.reset())
+    assert webview._browser is None
+    assert webview._pw is None
+    assert webview._page is None
 
 
 @pytest.mark.parametrize("url", [
@@ -546,6 +640,50 @@ def test_drag_lets_go_of_a_held_modifier_even_when_the_release_fails(
     with pytest.raises(webview.ToolError, match="the tab died"):
         asyncio.run(webview.drag(0, 0, 50, 50, modifiers=["Control"]))
     assert page.keyboard.released == ["Control"]
+
+
+def test_drag_releases_the_button_when_the_travel_dies(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    # A press the page never sees a release for is a gesture the app keeps
+    # alive, and the camera stops turning for every later gesture.
+    page.mouse.travel_error = "the travel died mid-gesture"
+    with pytest.raises(webview.ToolError, match="the travel died"):
+        asyncio.run(webview.drag(0, 0, 50, 50, modifiers=["Control"]))
+    assert ("mouse.down", "left") in page.calls
+    assert ("mouse.up", "left") in page.calls
+    assert page.keyboard.released == ["Control"]
+
+
+def test_drag_reports_the_gesture_error_when_the_tab_dies_during_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    # The finally must not let its own best-effort release replace the
+    # gesture's error: the travel death is the informative one.
+    page.mouse.travel_error = "the travel died"
+    page.keyboard.up_error = "the release died too"
+    with pytest.raises(webview.ToolError, match="the travel died"):
+        asyncio.run(webview.drag(0, 0, 50, 50, modifiers=["Control"]))
+
+
+def test_two_concurrent_first_calls_launch_one_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = FakeBrowser()
+    pw = FakePlaywright(browser)
+    monkeypatch.setattr(webview, "_pw", None)
+    monkeypatch.setattr(webview, "_browser", None)
+    monkeypatch.setattr(webview, "_page", None)
+    monkeypatch.setattr(webview, "async_playwright", lambda: pw)
+
+    async def both() -> tuple[Any, Any]:
+        return await asyncio.gather(webview.page(), webview.page())
+
+    first, second = asyncio.run(both())
+    # Without the lock both callers pass the lazy-init check while the first
+    # launch is in flight, and one driver and one Chromium leak.
+    assert pw.starts == 1
+    assert pw.launches == 1
+    assert first is second
+    assert browser.pages == [first]
 
 
 def test_move_puts_the_mouse_under_a_point(monkeypatch: pytest.MonkeyPatch) -> None:

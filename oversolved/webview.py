@@ -22,6 +22,9 @@ click, hover and type_text name things by selector, and a selector click
 lands on the middle of its element. click_at, drag and move address the page
 by coordinate instead: the only way to press a spot on a canvas, since a
 canvas is one large element and the app draws its whole viewport into it.
+
+reset deletes the whole browser and relaunches one that has never seen this
+page, so a session does not inherit the last one's documents or cookies.
 """
 
 import asyncio
@@ -41,6 +44,12 @@ mcp = MCPServer("webview", version="0.1.0")
 _pw: Playwright | None = None
 _browser: Browser | None = None
 _page: Page | None = None
+# The SDK dispatches every request in its own task, so two concurrent first
+# calls could both pass page()'s lazy-init check before either assigns: each
+# would start a driver and launch a Chromium, and one of each leaks. The lock
+# makes init and teardown one critical section; an unlocked Lock's fast path
+# does not yield, so sequential calls pay nothing.
+_init_lock = asyncio.Lock()
 _messages: list[tuple[str, str]] = []
 # Kept outside the page so a relaunched browser comes back at the size last
 # asked for.
@@ -157,6 +166,8 @@ def _check_url(url: str) -> None:
     A fence, not a guard: without it the server reached a LAN device and
     switched a real lamp. Widening it is meant to be a deliberate edit of
     _ALLOWED_HOSTS by the user, never a workaround an agent picks on its own.
+    It guards the URL asked for, not where that URL redirects: a local page
+    can still send the browser anywhere, which is the accepted limitation.
     """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
@@ -391,21 +402,22 @@ async def _detach(cdp: CDPSession) -> None:
 async def page() -> Page:
     """Start the browser on first use, then reuse the same tab."""
     global _pw, _browser, _page
-    # The driver is started once: a failed launch used to leak a new one per retry.
-    if _pw is None:
-        _pw = await async_playwright().start()
-    # A relaunched browser is a new profile, not this tab coming back: its
-    # IndexedDB starts empty, which is why the library shows no workspaces.
-    if _browser is None or not _browser.is_connected():
-        _browser = await _pw.chromium.launch(headless=True)
-        _page = None
-    if _page is None or _page.is_closed():
-        _page = await _browser.new_page(viewport=_viewport)
-        # A new tab has said nothing yet, and the log belongs to a tab.
-        _messages.clear()
-        _page.on("console", _on_console)
-        _page.on("pageerror", _record_page_error)
-    return _page
+    async with _init_lock:
+        # The driver is started once: a failed launch used to leak a new one per retry.
+        if _pw is None:
+            _pw = await async_playwright().start()
+        # A relaunched browser is a new profile, not this tab coming back: its
+        # IndexedDB starts empty, which is why the library shows no workspaces.
+        if _browser is None or not _browser.is_connected():
+            _browser = await _pw.chromium.launch(headless=True)
+            _page = None
+        if _page is None or _page.is_closed():
+            _page = await _browser.new_page(viewport=_viewport)
+            # A new tab has said nothing yet, and the log belongs to a tab.
+            _messages.clear()
+            _page.on("console", _on_console)
+            _page.on("pageerror", _record_page_error)
+        return _page
 
 
 async def _settle(p: Page) -> None:
@@ -460,10 +472,13 @@ async def screenshot(full_page: bool = False, selector: str | None = None, clip:
     # target from slipping from one capture path to the other.
     selector = _argument(selector, "selector")
     clip = _argument(clip, "clip")
+    # The combination is refused here too, before the tab is asked for: a
+    # mistyped call must not start a browser, which is what the two _argument
+    # calls above already honour.
+    if selector is not None and (clip is not None or full_page):
+        raise ToolError("selector cannot be combined with clip or full_page")
     async with _tool_errors():
         p = await page()
-        if selector is not None and (clip is not None or full_page):
-            raise ToolError("selector cannot be combined with clip or full_page")
         if _scale != 1:
             data = await _capture_scaled(p, full_page, selector, clip)
         elif clip is not None:
@@ -526,10 +541,14 @@ async def drag(
 ) -> str:
     """Press at one point, travel to another, release: the gesture a click cannot make.
 
-    The viewport turns with a left drag, pans with a right drag held under
-    Control and dollies with a right drag, so this is how those reach the app.
-    steps splits the travel into that many mouse moves, and modifiers are held
-    for the whole gesture ("Control", "Shift", "Meta").
+    The app's viewport turns on a right drag, pans on a middle drag or a right
+    drag held under Control, and dollies on a right drag held under Shift; a
+    left drag is a selection press, so rotation asks for button "right". steps
+    splits the travel into that many mouse moves, and modifiers are held for
+    the whole gesture ("Control", "Shift", "Meta"). A travel that dies mid-way
+    still releases the button: a press the page never sees a release for is a
+    gesture the app keeps alive, and every later press then arrives as a drag
+    already under way, so the camera stops turning.
     """
     _check_point(x1, y1)
     _check_point(x2, y2)
@@ -541,15 +560,32 @@ async def drag(
         p = await page()
         for modifier in held:
             await p.keyboard.down(modifier)
+        pressed = False
+        released = False
         try:
             await p.mouse.move(x1, y1)
             await p.mouse.down(button=button)
+            pressed = True
             await p.mouse.move(x2, y2, steps=steps)
             await p.mouse.up(button=button)
+            released = True
         finally:
-            # The modifier must not stay held when the gesture dies mid-way.
-            for modifier in reversed(held):
-                await p.keyboard.up(modifier)
+            # The compensating release is best-effort: a tab that died
+            # mid-travel dies mid-release too, and the gesture's own error is
+            # the one worth reporting.
+            if pressed and not released:
+                try:
+                    await p.mouse.up(button=button)
+                except PlaywrightError:
+                    pass
+            # The modifier must not stay held when the gesture dies mid-way,
+            # but a tab that dies mid-release dies here too, and the gesture's
+            # own error is the one worth reporting.
+            try:
+                for modifier in reversed(held):
+                    await p.keyboard.up(modifier)
+            except PlaywrightError:
+                pass
     return f"dragged from {x1:g},{y1:g} to {x2:g},{y2:g} with {button}"
 
 
@@ -697,6 +733,52 @@ async def reload() -> str:
         await p.reload(timeout=_NAV_TIMEOUT_MS)
         await _settle(p)
         return f"reloaded {p.url}"
+
+
+async def _teardown() -> None:
+    """Stop the browser and the driver beneath it, forgetting the tab with them.
+
+    A browser that died on its own answers close with an error, and so does a
+    driver whose browser is already gone; the point of a reset is the state it
+    leaves behind, so both failures are dropped.
+    """
+    global _pw, _browser, _page
+    async with _init_lock:
+        browser, driver = _browser, _pw
+        _browser = None
+        _page = None
+        _pw = None
+        _messages.clear()
+        if browser is not None:
+            try:
+                await browser.close()
+            except PlaywrightError:
+                pass
+        if driver is not None:
+            try:
+                await driver.stop()
+            except PlaywrightError:
+                pass
+
+
+@mcp.tool()
+async def reset() -> str:
+    """Delete the whole browser and relaunch one that has never seen this page.
+
+    Every other call reuses one tab, so a document, a cookie or a setting
+    outlives the session that made it. This tears the browser and its driver
+    down and launches a fresh one, which is 100% new: no cookies, no storage,
+    no history. The console log starts empty with the new tab, the viewport and
+    the capture scale return to their defaults, and the new tab waits at
+    about:blank until open_page decides what to look at.
+    """
+    global _viewport, _scale
+    async with _tool_errors():
+        await _teardown()
+        _viewport = {"width": 1280, "height": 800}
+        _scale = 1.0
+        await page()
+    return "reset: new browser, no cookies or storage; the next open_page looks at it"
 
 
 async def _history(cdp: CDPSession) -> Any:
