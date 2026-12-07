@@ -850,7 +850,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(document.querySelector('.feature-item.editing')).not.toBeNull()
     expect(document.querySelector('.feature-item.editing input')).toBeNull()
     expect(document.querySelector('.feature-edit-panel')).not.toBeNull()
-    const fixed = screen.getByLabelText('Fixed') as HTMLInputElement
+    const fixed = screen.getByRole('checkbox', { name: 'Fixed' }) as HTMLInputElement
     expect(fixed.checked).toBe(false)
     fireEvent.click(fixed)
     await tick()
@@ -861,7 +861,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await renderLoaded()
     await insertPart('Bracket')
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByLabelText('Fixed'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
 
@@ -883,7 +883,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(useUnsavedChangesStore.getState().dirty).toBe(false)
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByLabelText('Fixed'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
     await tick()
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
 

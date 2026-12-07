@@ -550,15 +550,15 @@ def feature_helix(ctx):
 
 @icon("frontend/src/assets/icons/context-camera.svg")
 def context_camera(ctx):
-    """Camera body, lens and hot shoe; the lens keeps a white bezel."""
+    """Camera body, lens and hot shoe. The bezel around the lens is a hole cut
+    through the body rather than a white fill, so the icon stays single ink and
+    the app can tint it as a mask."""
     ctx.rectangle(0.125, 0.25, 0.75, 0.583333)
+    # Wound against the rectangle, so the nonzero fill leaves the disc open.
+    ctx.new_sub_path()
+    ctx.arc_negative(0.5, 0.625, 0.208333, 2 * math.pi, 0)
     ctx.fill()
 
-    ctx.set_source_rgb(1, 1, 1)
-    ctx.arc(0.5, 0.625, 0.208333, 0, 2 * math.pi)
-    ctx.fill()
-
-    ctx.set_source_rgb(0, 0, 0)
     ctx.arc(0.5, 0.625, 0.125, 0, 2 * math.pi)
     ctx.fill()
 

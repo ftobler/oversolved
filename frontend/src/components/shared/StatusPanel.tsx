@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { StatusMark } from '@/utils/core/statusMark'
 import { StatusMessage } from '@/components/shared/StatusMessage'
+import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/Glass.css'
 import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
@@ -18,7 +19,7 @@ const LEVEL_ICONS = {
  * instead of being clipped. The editor's own markup is the same with or without
  * a mark.
  *
- * The icon is decorative (`alt=""`): the message carries the meaning and the
+ * The icon is decorative (hidden from assistive tech): the message carries the meaning and the
  * card's role comes from the StatusMessage inside it. Field refusals keep their
  * plain line under the offending control and never reach this card.
  *
@@ -36,7 +37,12 @@ export function StatusPanel({
   if (!hasMark && summary === undefined) return null
   return (
     <div className="glass-panel feature-status-panel">
-      {mark.level !== null && <img className="feature-status-icon" src={LEVEL_ICONS[mark.level]} alt="" />}
+      {mark.level !== null && (
+        <Icon
+          className={`feature-status-icon feature-status-icon--${mark.level}`}
+          src={LEVEL_ICONS[mark.level]}
+        />
+      )}
       <div className="feature-status-content">
         {hasMark && <StatusMessage mark={mark} />}
         {summary}

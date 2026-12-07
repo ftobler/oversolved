@@ -163,13 +163,13 @@ describe('dimensions while the sketch geometry is stale', () => {
 
   it('hides the symbol tiles through the held window too', () => {
     const view = renderGeometry(withSymbol(dimensions(10)))
-    expect(view.container.querySelector('img')).not.toBeNull()
+    expect(view.container.querySelector('.icon')).not.toBeNull()
 
     act(() => { useEditorState.getState().setDrag(edgeDrag(), false) })
-    expect(view.container.querySelector('img')).toBeNull()
+    expect(view.container.querySelector('.icon')).toBeNull()
 
     act(() => { useEditorState.getState().setDrag(null, true) })
-    expect(view.container.querySelector('img')).toBeNull()
+    expect(view.container.querySelector('.icon')).toBeNull()
 
     view.rerender(
       <Geometry3D
@@ -181,7 +181,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         suppressed={false}
       />,
     )
-    expect(view.container.querySelector('img')).not.toBeNull()
+    expect(view.container.querySelector('.icon')).not.toBeNull()
   })
 
   it('shows the overlays again when a locked drag commits nothing', () => {
@@ -193,12 +193,12 @@ describe('dimensions while the sketch geometry is stale', () => {
 
     act(() => { useEditorState.getState().setDrag(edgeDrag(), false) })
     expect(view.queryByTestId('linear-dim-d1')).toBeNull()
-    expect(view.container.querySelector('img')).toBeNull()
+    expect(view.container.querySelector('.icon')).toBeNull()
 
     act(() => { useEditorState.getState().setDrag(null, false) })
     expect(view.queryByTestId('linear-dim-d1')).not.toBeNull()
     expect(view.queryByTestId('linear-dim-d2')).not.toBeNull()
-    expect(view.container.querySelector('img')).not.toBeNull()
+    expect(view.container.querySelector('.icon')).not.toBeNull()
   })
 
   it('does not leave the gate stuck when a held drag is dropped by undo or sketch exit', () => {
@@ -227,7 +227,7 @@ describe('dimensions while the sketch geometry is stale', () => {
     )
     expect(view.queryByTestId('linear-dim-d1')).not.toBeNull()
     expect(view.queryByTestId('linear-dim-d2')).not.toBeNull()
-    expect(view.container.querySelector('img')).not.toBeNull()
+    expect(view.container.querySelector('.icon')).not.toBeNull()
   })
 
   it('keeps every dimension and tile during a dimension label drag', () => {
@@ -240,6 +240,6 @@ describe('dimensions while the sketch geometry is stale', () => {
 
     expect(view.queryByTestId('linear-dim-d1')).not.toBeNull()
     expect(view.queryByTestId('linear-dim-d2')).not.toBeNull()
-    expect(view.container.querySelector('img')).not.toBeNull()
+    expect(view.container.querySelector('.icon')).not.toBeNull()
   })
 })

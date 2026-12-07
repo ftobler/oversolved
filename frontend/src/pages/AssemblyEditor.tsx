@@ -47,6 +47,7 @@ import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import { AssemblyDocumentPanel } from '@/components/layout/AssemblyDocumentPanel'
 import { AssemblyEditPanel } from '@/components/layout/AssemblyEditPanel'
 import { MATE_KIND_ICONS } from '@/components/layout/mateKindIcons'
+import { Icon } from '@/components/shared/Icon'
 import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import { MateEditor } from '@/components/layout/MateEditor'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
@@ -1091,7 +1092,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
               aria-label="Insert part"
               onClick={() => runCommand('insert_part_instance')}
             >
-              <img src={featurePartIcon} alt="Insert part" />
+              <Icon src={featurePartIcon} />
             </button>
             <div className="toolbar-separator" />
             {MATE_KINDS.map(kind => (
@@ -1102,7 +1103,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 aria-label={`Insert ${MATE_KIND_LABELS[kind]} mate`}
                 onClick={() => runCommand(insertMateCommand(kind))}
               >
-                <img src={MATE_KIND_ICONS[kind]} alt={MATE_KIND_LABELS[kind]} />
+                <Icon src={MATE_KIND_ICONS[kind]} />
               </button>
             ))}
           </div>

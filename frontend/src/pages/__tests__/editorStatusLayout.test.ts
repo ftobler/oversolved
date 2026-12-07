@@ -50,7 +50,7 @@ describe('status card icon size', () => {
     expect(GLASS_CSS).toMatch(/:root\s*\{[^}]*--icon-size:\s*20px/)
     expect(GLASS_CSS).toMatch(/\.feature-icon\s*\{[^}]*width:\s*var\(--icon-size\)/)
     expect(GLASS_CSS).toMatch(/\.feature-icon\s*\{[^}]*height:\s*var\(--icon-size\)/)
-    expect(GLASS_CSS).toMatch(/\.feature-rename-btn img,[\s\S]*?\{[^}]*width:\s*var\(--icon-size\)/)
+    expect(GLASS_CSS).toMatch(/\.feature-rename-btn \.icon,[\s\S]*?\{[^}]*width:\s*var\(--icon-size\)/)
     const icon = rulePart('.feature-status-icon')
     expect(icon).toMatch(/width:\s*var\(--icon-size\)/)
     expect(icon).toMatch(/height:\s*var\(--icon-size\)/)

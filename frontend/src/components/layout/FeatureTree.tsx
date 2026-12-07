@@ -22,6 +22,7 @@ import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { domHandleProps } from '@/picking'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
 import { UnitText } from '@/components/editors/widgets/UnitLabel'
+import { Icon } from '@/components/shared/Icon'
 
 // The features list is one of the part editor's floating cards now: it sizes to
 // its content under a max-height and scrolls internally, with the open feature's
@@ -299,9 +300,9 @@ export function FeatureTree() {
               {...domHandleProps(`tree:feature:${feature.id}`)}
             >
               <div className="feature-item-title">
-                <img
+                <Icon
                   src={getFeatureIcon(feature.kind)}
-                  alt={feature.kind || 'feature'}
+                  label={feature.kind || 'feature'}
                   className="feature-icon"
                 />
                 {(() => {

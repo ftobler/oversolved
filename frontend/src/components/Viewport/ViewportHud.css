@@ -81,5 +81,5 @@
 .measurement-icon {
   width: 12px;
   height: 12px;
-  filter: brightness(0) invert(0.8);
+  color: var(--text-2);
 }

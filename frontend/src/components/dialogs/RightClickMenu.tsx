@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import '@/components/dialogs/RightClickMenu.css'
+import { Icon } from '@/components/shared/Icon'
 import { acquireModalEscape } from '@/utils/core/modalEscape'
 import { clampMenuPosition } from '@/components/dialogs/menuPosition'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
@@ -117,7 +118,7 @@ export default function RightClickMenu({ items, position, onClose, anchorRef }: 
           }}
         >
           {item.icon && (
-            <img src={item.icon} alt="" className="right-click-menu-icon" />
+            <Icon src={item.icon} className="right-click-menu-icon" />
           )}
           <span>{item.label}</span>
         </button>

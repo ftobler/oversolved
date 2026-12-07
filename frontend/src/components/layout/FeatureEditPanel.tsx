@@ -5,6 +5,7 @@ import { featureFailure } from '@/utils/core/featureFailure'
 import { FeatureItemEditors, featureHasEditor } from '@/components/layout/FeatureItemEditors'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
 import { SheetSummarySection } from '@/components/shared/SheetSummarySection'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
@@ -103,14 +104,14 @@ export function FeatureEditPanel() {
                   title="Rename"
                   aria-label="Rename"
                 >
-                  <img src={renameIcon} alt="" />
+                  <Icon src={renameIcon} />
                 </button>
               )}
               <button className="feature-ok-btn" onClick={onEditCommit} title="OK">
-                <img src={okIcon} alt="OK" />
+                <Icon src={okIcon} label="OK" />
               </button>
               <button className="feature-cancel-btn" onClick={onEditCancel} title="Cancel">
-                <img src={cancelIcon} alt="Cancel" />
+                <Icon src={cancelIcon} label="Cancel" />
               </button>
             </>
           )}

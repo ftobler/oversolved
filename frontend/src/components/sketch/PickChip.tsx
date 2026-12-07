@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import dragHandleIcon from '@/assets/icons/toolbar-menu.svg'
+import { Icon } from '@/components/shared/Icon'
 import type { PartFeature } from '@/types/cad'
 import type { PartResult } from '@/types/cad'
 import { queryLabel } from '@/utils/query/queryLabel'
@@ -178,7 +179,7 @@ export function PickChip({
             >
               {onReorder && (
                 <span className="feature-pick-chip-item-drag" title="Drag to reorder">
-                  <img src={dragHandleIcon} alt="" draggable={false} />
+                  <Icon src={dragHandleIcon} />
                 </span>
               )}
               {baseTag !== undefined && i === 0 && (

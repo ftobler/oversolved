@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import rebuildIcon from '@/assets/icons/context-rebuild.svg'
+import { Icon } from '@/components/shared/Icon'
 import { RebuildTimingPopover } from '@/components/rebuild/RebuildTimingPopover'
 import { formatMs } from '@/components/rebuild/formatMs'
 import type { TimingRow } from '@/components/rebuild/timingRows'
@@ -68,7 +69,7 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
         {isLoading ? (
           <Spinner className="rebuild-spinner" />
         ) : (
-          <img src={rebuildIcon} alt="Rebuild" />
+          <Icon src={rebuildIcon} />
         )}
       </button>
 

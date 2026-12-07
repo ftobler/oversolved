@@ -372,7 +372,7 @@ describe('AssemblyEditor undo/redo', () => {
     expect(undoStack()).toHaveLength(1)
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByLabelText('Fixed'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
     // The toggle pinned a coalescing session but pushed nothing on its own.

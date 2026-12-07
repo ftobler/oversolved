@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
+import { Icon } from '@/components/shared/Icon'
 import type { Mutation } from '@/types/cad'
 import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
@@ -149,7 +150,7 @@ export function PickFieldWidget({
         <span className="feature-field-label">{field.label}</span>
         {canClear && (
           <button className="feature-pick-clear" onClick={clearAll} title="Clear all">
-            <img src={cancelIcon} alt="" />
+            <Icon src={cancelIcon} />
           </button>
         )}
       </div>

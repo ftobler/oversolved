@@ -29,11 +29,11 @@
   background: var(--glass-hover-bg);
 }
 
-.view-options-btn img {
+.view-options-btn .icon {
   width: 16px;
   height: 16px;
-  /* The generated icons are black; the HUD reads light-on-dark. */
-  filter: brightness(0) invert(0.82);
+  /* The HUD reads light-on-dark. */
+  color: var(--text);
 }
 
 .view-options-popover {

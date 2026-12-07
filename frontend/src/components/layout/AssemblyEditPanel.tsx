@@ -5,6 +5,7 @@ import { mateFailure, partFailure, type AssemblyMark } from '@/utils/core/assemb
 import type { EditingSubject } from '@/utils/assemblyEditingSubject'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
 import { MATE_KIND_ICONS } from '@/components/layout/mateKindIcons'
 import '@/components/layout/Glass.css'
@@ -82,14 +83,14 @@ function EditCard({ icon, alt, title, mark, onCommit, onCancel, onRename, childr
                   title="Rename"
                   aria-label="Rename"
                 >
-                  <img src={renameIcon} alt="" />
+                  <Icon src={renameIcon} />
                 </button>
               )}
               <button className="feature-ok-btn" onClick={onCommit} title="OK">
-                <img src={okIcon} alt="OK" />
+                <Icon src={okIcon} label="OK" />
               </button>
               <button className="feature-cancel-btn" onClick={onCancel} title="Cancel">
-                <img src={cancelIcon} alt="Cancel" />
+                <Icon src={cancelIcon} label="Cancel" />
               </button>
             </>
           )}

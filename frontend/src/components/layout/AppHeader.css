@@ -66,17 +66,16 @@
   font-size: 20px;
 }
 
-/* The generated icon SVGs are black; the header is dark, so they take the same
-   inverted tint the editor toolbars give them. */
-.app-header .toolbar-btn img {
+/* The generated icons wear the button's colour like the icon-font glyphs
+   beside them, so hover, the active toggle and the dirty Save reach them too. */
+.app-header .toolbar-btn .icon {
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
 }
 
-/* An icon-font glyph takes the UA's disabled colour; an <img> does not, so the
-   generated SVGs need their own fade. */
-.app-header .toolbar-btn:disabled img {
+/* An icon-font glyph takes the UA's disabled colour; the masked icon takes the
+   button's set colour, so it needs its own fade. */
+.app-header .toolbar-btn:disabled .icon {
   opacity: 0.4;
 }
 

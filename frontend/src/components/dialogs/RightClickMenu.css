@@ -44,19 +44,11 @@
   cursor: default;
 }
 
+/* No colour of its own: the icon wears the item's label colour, so hover,
+   disabled and the exit item's pink reach it through the item's `color`. */
 .right-click-menu-icon {
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
-}
-
-.right-click-menu-item:not(:disabled):hover .right-click-menu-icon,
-.right-click-menu-item:not(:disabled):focus-visible .right-click-menu-icon {
-  filter: invert(1.0);
-}
-
-.right-click-menu-item:disabled .right-click-menu-icon {
-  filter: invert(0.8) opacity(0.45);
 }
 
 .right-click-menu-item--exit {
@@ -66,8 +58,4 @@
 .right-click-menu-item--exit:not(:disabled):hover {
   background: #2a1a2a;
   color: #f080c8;
-}
-
-.right-click-menu-item--exit .right-click-menu-icon {
-  filter: invert(0.6) sepia(1) saturate(3) hue-rotate(280deg);
 }

@@ -5,6 +5,7 @@ import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { EDIT_LABELS } from '@/components/layout/featureItemKinds'
+import { Icon } from '@/components/shared/Icon'
 import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 import type { ContextMenuSurface } from '@/pages/buildContextMenu'
 
@@ -69,16 +70,16 @@ export function FeatureItemActions({
           }}
           title={isSuppressed ? 'Unsuppress to edit' : kind === 'sketch' ? 'Edit sketch' : `Edit ${editLabel}`}
         >
-          <img src={contextEditIcon} alt="Edit" />
+          <Icon src={contextEditIcon} label="Edit" />
         </button>
       )}
       {canEdit && showExitBtn && (
         <>
           <button className="feature-ok-btn" onClick={(e) => { e.stopPropagation(); onEditCommit() }} title="OK">
-            <img src={okIcon} alt="OK" />
+            <Icon src={okIcon} label="OK" />
           </button>
           <button className="feature-cancel-btn" onClick={(e) => { e.stopPropagation(); onEditCancel() }} title="Cancel">
-            <img src={cancelIcon} alt="Cancel" />
+            <Icon src={cancelIcon} label="Cancel" />
           </button>
         </>
       )}
@@ -88,7 +89,7 @@ export function FeatureItemActions({
           onClick={(e) => { e.stopPropagation(); onToggleVisibility(featureId) }}
           title={isVisible ? 'Hide' : 'Show'}
         >
-          <img src={isVisible ? iconEyeIcon : iconEyeOffIcon} alt={isVisible ? 'Visible' : 'Hidden'} />
+          <Icon src={isVisible ? iconEyeIcon : iconEyeOffIcon} label={isVisible ? 'Visible' : 'Hidden'} />
         </button>
       )}
       {/* Reserve the visibility slot on an editable kind the visibility table
@@ -106,7 +107,7 @@ export function FeatureItemActions({
           onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], featureId, 'tree') }}
           title="More options"
         >
-          <img src={iconDotsIcon} alt="Options" />
+          <Icon src={iconDotsIcon} label="Options" />
         </button>
       )}
     </div>

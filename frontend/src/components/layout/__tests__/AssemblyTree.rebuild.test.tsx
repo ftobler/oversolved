@@ -82,6 +82,6 @@ describe('AssemblyTree rebuild action', () => {
     const button = within(header).getByRole('button', { name: /Rebuild geometry/i })
     expect(button).not.toBeDisabled()
     expect(button.querySelector('.rebuild-spinner')).toBeNull()
-    expect(button.querySelector('img')).not.toBeNull()
+    expect(button.querySelector('.icon')).not.toBeNull()
   })
 })

@@ -3,6 +3,7 @@ import { partDisplayName } from '@/utils/core/partDisplayName'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
+import { Icon } from '@/components/shared/Icon'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
@@ -47,21 +48,21 @@ export function PartsList() {
                 className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''}`}
                 onClick={() => handleClick(bodyId)}
               >
-                <img className="part-icon" src={featurePartIcon} alt="" />
+                <Icon className="part-icon" src={featurePartIcon} />
                 <span className="part-name">{partLabel}</span>
                   <button
                     className="part-visibility-btn"
                     onClick={(e) => { e.stopPropagation(); onMutation({ type: 'set_body_visibility', bodyId, visible: isHidden }) }}
                     title={isHidden ? 'Show' : 'Hide'}
                   >
-                    <img src={isHidden ? iconEyeOffIcon : iconEyeIcon} alt={isHidden ? 'Hidden' : 'Visible'} />
+                    <Icon src={isHidden ? iconEyeOffIcon : iconEyeIcon} label={isHidden ? 'Hidden' : 'Visible'} />
                   </button>
                 <button
                   className="part-context-btn"
                   onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], `body:${bodyId}`, 'parts') }}
                   title="More options"
                 >
-                  <img src={iconDotsIcon} alt="Options" />
+                  <Icon src={iconDotsIcon} label="Options" />
                 </button>
               </li>
             )

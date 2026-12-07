@@ -13,6 +13,7 @@ import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { Icon } from '@/components/shared/Icon'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
@@ -132,10 +133,10 @@ export function DrawingEditPanel({
         actions={(
           <>
             <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
-              <img src={renameIcon} alt="" />
+              <Icon src={renameIcon} />
             </button>
-            <button className="feature-ok-btn" onClick={onCommit} title="OK"><img src={okIcon} alt="OK" /></button>
-            <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><img src={cancelIcon} alt="Cancel" /></button>
+            <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
+            <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
           </>
         )}
       />

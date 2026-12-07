@@ -5,6 +5,7 @@ import { useAssemblyStore, type AssemblyUndoEntry } from '@/stores/assemblyStore
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { isSessionOpen } from '@/utils/assemblyEditingSubject'
 import AppHeader from '@/components/layout/AppHeader'
+import { Icon } from '@/components/shared/Icon'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
 import importIcon from '@/assets/icons/icon-upload.svg'
@@ -115,7 +116,7 @@ export default function AssemblyToolbar({
         onClick={onImport}
         disabled={editInProgress}
       >
-        <img src={importIcon} alt="" />
+        <Icon src={importIcon} />
       </button>
       <button
         className="toolbar-btn"
@@ -124,7 +125,7 @@ export default function AssemblyToolbar({
         onClick={onExport}
         disabled={editInProgress}
       >
-        <img src={exportIcon} alt="" />
+        <Icon src={exportIcon} />
       </button>
     </AppHeader>
   )

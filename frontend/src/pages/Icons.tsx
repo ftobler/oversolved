@@ -1,8 +1,8 @@
 // The icon catalogue in the docs: every icon the generator writes
 // (oversolved/icons/, `just icons`), shown the ways the app shows it. Each card
-// has the icon at its real 20px on a dark 36px button tile with the app's tint
-// (`filter: invert(0.8)`, as the toolbars and rows apply it), the raw drawing
-// at 20px on light, and a zoom on the 24-unit grid the generator draws on.
+// has the icon at its real 20px on a dark 36px button tile as the app draws it
+// (the <Icon> mask in the rows' at-rest text-2), the raw drawing at 20px on
+// light, and a zoom on the 24-unit grid the generator draws on.
 // `?q=` filters by name, so a link can show one icon or one family; an icon
 // designer reloads after `just icons` to see a change.
 //
@@ -12,14 +12,15 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { appIcons, groupByFamily, loadStudyIcons, matchIcons, type IconFile } from '@/pages/icons/iconFiles'
+import { Icon } from '@/components/shared/Icon'
 import '@/pages/Icons.css'
 
 function IconCard({ icon }: { icon: IconFile }) {
   return (
     <figure className="icon-card" data-icon={icon.name}>
       <div className="icon-card-views">
-        <span className="icon-view icon-view--app" title="In the app: 20px, invert(0.8) on dark">
-          <img src={icon.url} alt="" />
+        <span className="icon-view icon-view--app" title="In the app: 20px, text-2 on dark">
+          <Icon src={icon.url} />
         </span>
         <span className="icon-view icon-view--raw" title="Raw drawing, 20px">
           <img src={icon.url} alt="" />

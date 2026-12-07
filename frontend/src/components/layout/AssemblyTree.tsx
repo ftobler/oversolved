@@ -30,6 +30,7 @@ import {
 } from '@/components/layout/useRowReorderGesture'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import { Icon } from '@/components/shared/Icon'
 import {
   assemblyMenuItems,
   type AssemblyMenuCallbacks,
@@ -358,7 +359,7 @@ export function AssemblyTree({
               <div className="feature-item-title" style={{ paddingLeft: `${8 + Math.max(0, child.depth - 1) * 14}px` }}>
                 {child.kind === 'assembly'
                   ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                  : <img className="feature-icon" src={featurePartIcon} alt="" />}
+                  : <Icon className="feature-icon" src={featurePartIcon} />}
                 <span className={`feature-name${child.failed ? ' failed' : ''}`}>{child.label}</span>
                 {/* The disclosure follows the name so the icon column stays
                     fixed; the indent lives in the title's padding. */}
@@ -382,7 +383,7 @@ export function AssemblyTree({
                     title={hidden ? 'Show' : 'Hide'}
                     aria-label={hidden ? `Show ${child.label}` : `Hide ${child.label}`}
                   >
-                    <img src={hidden ? iconEyeOffIcon : iconEyeIcon} alt={hidden ? 'Hidden' : 'Visible'} />
+                    <Icon src={hidden ? iconEyeOffIcon : iconEyeIcon} label={hidden ? 'Hidden' : 'Visible'} />
                   </button>
                   <button
                     type="button"
@@ -391,7 +392,7 @@ export function AssemblyTree({
                     title="More options"
                     aria-label={`${child.label} options`}
                   >
-                    <img src={iconDotsIcon} alt="Options" />
+                    <Icon src={iconDotsIcon} label="Options" />
                   </button>
                 </div>
               </div>
@@ -439,7 +440,7 @@ export function AssemblyTree({
           {builtins.map(b => (
             <li key={b.id} role="presentation" className={`feature-item builtin${b.visible ? '' : ' invisible'}`}>
               <div className="feature-item-title">
-                <img className="feature-icon" src={getFeatureIcon(b.kind)} alt="" />
+                <Icon className="feature-icon" src={getFeatureIcon(b.kind)} />
                 <span className="feature-name">{b.label}</span>
                 {/* The origin is the always-drawn datum; the part editor's table
                     already records why its kind has no eye, so both trees share it. */}
@@ -452,7 +453,7 @@ export function AssemblyTree({
                       title={b.visible ? 'Hide' : 'Show'}
                       aria-label={b.visible ? `Hide ${b.label}` : `Show ${b.label}`}
                     >
-                      <img src={b.visible ? iconEyeIcon : iconEyeOffIcon} alt={b.visible ? 'Visible' : 'Hidden'} />
+                      <Icon src={b.visible ? iconEyeIcon : iconEyeOffIcon} label={b.visible ? 'Visible' : 'Hidden'} />
                     </button>
                   </div>
                 )}
@@ -507,7 +508,7 @@ export function AssemblyTree({
                 <div className="feature-item-title">
                   {isAssembly
                     ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                    : <img className="feature-icon" src={featurePartIcon} alt="" />}
+                    : <Icon className="feature-icon" src={featurePartIcon} />}
                   <span
                     className={`feature-name${markNameClass(failMark)}`}
                     title={failMark.message || undefined}
@@ -518,10 +519,10 @@ export function AssemblyTree({
                       name -- the mark of the static frame without stealing a row
                       action. Opening the part now lives in the tridot menu. */}
                   {inst.fixed && (
-                    <img
+                    <Icon
                       className="feature-fixed-badge"
                       src={constraintFixedIcon}
-                      alt="Fixed"
+                      label="Fixed"
                       title="Fixed"
                     />
                   )}
@@ -551,7 +552,7 @@ export function AssemblyTree({
                           onClick={(e) => { e.stopPropagation(); onCommitInstance() }}
                           title="OK"
                         >
-                          <img src={okIcon} alt="OK" />
+                          <Icon src={okIcon} label="OK" />
                         </button>
                         <button
                           type="button"
@@ -559,7 +560,7 @@ export function AssemblyTree({
                           onClick={(e) => { e.stopPropagation(); onCancelInstance() }}
                           title="Cancel"
                         >
-                          <img src={cancelIcon} alt="Cancel" />
+                          <Icon src={cancelIcon} label="Cancel" />
                         </button>
                       </>
                     ) : (
@@ -571,7 +572,7 @@ export function AssemblyTree({
                           title="Edit part instance"
                           aria-label="Edit part instance"
                         >
-                          <img src={contextEditIcon} alt="Edit" />
+                          <Icon src={contextEditIcon} label="Edit" />
                         </button>
                         <button
                           type="button"
@@ -580,7 +581,7 @@ export function AssemblyTree({
                           title={visible ? 'Hide' : 'Show'}
                           aria-label={visible ? 'Hide part' : 'Show part'}
                         >
-                          <img src={visible ? iconEyeIcon : iconEyeOffIcon} alt={visible ? 'Visible' : 'Hidden'} />
+                          <Icon src={visible ? iconEyeIcon : iconEyeOffIcon} label={visible ? 'Visible' : 'Hidden'} />
                         </button>
                       </>
                     )}
@@ -591,7 +592,7 @@ export function AssemblyTree({
                       title="More options"
                       aria-label="Part options"
                     >
-                      <img src={iconDotsIcon} alt="Options" />
+                      <Icon src={iconDotsIcon} label="Options" />
                     </button>
                   </div>
                 </div>
@@ -657,7 +658,7 @@ export function AssemblyTree({
                 }}
               >
                 <div className="feature-item-title">
-                  <img className="feature-icon" src={mateIcon} alt="" />
+                  <Icon className="feature-icon" src={mateIcon} />
                   <span
                     className={`feature-name${markNameClass(mateMark)}`}
                     title={mateMark.message || undefined}
@@ -673,7 +674,7 @@ export function AssemblyTree({
                           onClick={(e) => { e.stopPropagation(); onCommitMate() }}
                           title="OK"
                         >
-                          <img src={okIcon} alt="OK" />
+                          <Icon src={okIcon} label="OK" />
                         </button>
                         <button
                           type="button"
@@ -681,7 +682,7 @@ export function AssemblyTree({
                           onClick={(e) => { e.stopPropagation(); onCancelMate() }}
                           title="Cancel"
                         >
-                          <img src={cancelIcon} alt="Cancel" />
+                          <Icon src={cancelIcon} label="Cancel" />
                         </button>
                       </>
                     ) : (
@@ -692,7 +693,7 @@ export function AssemblyTree({
                         title="Edit mate"
                         aria-label="Edit mate"
                       >
-                        <img src={contextEditIcon} alt="Edit" />
+                        <Icon src={contextEditIcon} label="Edit" />
                       </button>
                     )}
                     <button
@@ -702,7 +703,7 @@ export function AssemblyTree({
                       title="More options"
                       aria-label="Mate options"
                     >
-                      <img src={iconDotsIcon} alt="Options" />
+                      <Icon src={iconDotsIcon} label="Options" />
                     </button>
                   </div>
                 </div>

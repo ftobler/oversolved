@@ -38,7 +38,7 @@ describe('RebuildButton', () => {
   it('shows icon when not loading', () => {
     const { container } = render(<RebuildButton {...defaultProps} />)
     expect(container.querySelector('.rebuild-spinner')).not.toBeInTheDocument()
-    expect(container.querySelector('img')).toBeInTheDocument()
+    expect(container.querySelector('.icon')).toBeInTheDocument()
   })
 
   // The container is one inline-flex row, so the DOM order is the visual order:

@@ -11,6 +11,7 @@
 
 import { useMemo } from 'react'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
+import { Icon } from '@/components/shared/Icon'
 import type { Mutation, SheetMetalRipDef } from '@/types/cad'
 import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
@@ -86,7 +87,7 @@ export function RipsFieldWidget({
         <span className="feature-field-label">{field.label}</span>
         {targets.length >= 2 && (
           <button className="feature-pick-clear" onClick={() => batch([], targets.map((_, i) => i))} title="Clear all">
-            <img src={cancelIcon} alt="" />
+            <Icon src={cancelIcon} />
           </button>
         )}
       </div>

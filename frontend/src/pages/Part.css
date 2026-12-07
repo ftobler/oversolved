@@ -250,6 +250,16 @@
   flex-shrink: 0;
 }
 
+/* The drawings are single-colour; the level's colour comes from here, the same
+   hue as the message text beside it (.status-message--*). */
+.feature-status-icon--error {
+  color: var(--error);
+}
+
+.feature-status-icon--warning {
+  color: var(--warn);
+}
+
 /* The card's content starts beside the mark's icon and carries the sheet
    summary below the message when both are present. */
 .feature-status-content {
@@ -461,14 +471,14 @@
   height: 28px;
 }
 
-.rebuild-button img {
+.rebuild-button .icon {
   width: 18px;
   height: 18px;
-  filter: invert(0.5);
+  color: var(--text-3);
 }
 
-.rebuild-button:hover img {
-  filter: invert(0.8);
+.rebuild-button:hover .icon {
+  color: var(--text-2);
 }
 
 .rebuild-button:disabled {
@@ -677,14 +687,16 @@
   height: 28px;
 }
 
-.feature-edit-btn img,
-.feature-visibility-btn img,
-.feature-context-btn img,
-.part-visibility-btn img,
-.part-context-btn img {
+/* The buttons' own #555 is the icon-font fallback's; the generated icons keep
+   the lighter at-rest grey they wore as filtered images. */
+.feature-edit-btn .icon,
+.feature-visibility-btn .icon,
+.feature-context-btn .icon,
+.part-visibility-btn .icon,
+.part-context-btn .icon {
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
+  color: var(--text-2);
 }
 
 .feature-edit-btn {
@@ -721,7 +733,7 @@
 
 
 .feature-item.editing .feature-icon {
-  filter: invert(0.6) sepia(1) saturate(3) hue-rotate(280deg);
+  color: var(--mutation-light);
 }
 
 :where(.features-list:not(.features-list--dragging)) .feature-item.editing:hover {
@@ -771,8 +783,8 @@
   color: #555;
 }
 
-.feature-context-btn:hover {
-  filter: invert(0.5);
+.feature-context-btn:hover .icon {
+  color: var(--text);
 }
 
 /* An active drag keeps the pointer moving over rows that are no longer the
@@ -828,7 +840,7 @@
   width: 20px;
   height: 20px;
   flex-shrink: 0;
-  filter: invert(0.8);
+  color: var(--text-2);
 }
 
 .part-item .part-name {
@@ -858,8 +870,8 @@
   color: #555;
 }
 
-.part-visibility-btn:hover {
-  filter: invert(0.5);
+.part-visibility-btn:hover .icon {
+  color: var(--text);
 }
 
 .part-context-btn {
@@ -867,8 +879,8 @@
   color: #555;
 }
 
-.part-context-btn:hover {
-  filter: invert(0.5);
+.part-context-btn:hover .icon {
+  color: var(--text);
 }
 
 .part-color-popover {
@@ -1140,14 +1152,15 @@
   height: 40px;
 }
 
-.mode-btn img {
+.mode-btn .icon {
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
+  color: var(--text-2);
 }
 
-.mode-btn.active img {
-  filter: invert(1.0);
+/* The active segment is the mutation fill, so its glyph is the text on it. */
+.mode-btn.active .icon {
+  color: var(--on-mutation);
 }
 
 @media (max-width: 480px) {
@@ -1208,18 +1221,15 @@
   color: #4fc3f7;
 }
 
-.editor-btn.active img {
-  filter: invert(0.8) sepia(1) saturate(3) hue-rotate(170deg);
-}
-
 .editor-btn .material-icons {
   font-size: 20px;
 }
 
-.editor-btn img {
+/* No colour of its own: the glyph wears the button's grey at rest and its cyan
+   on hover and while active, like the icon-font glyphs beside it. */
+.editor-btn .icon {
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
 }
 
 /* The navigator drawer's handle is a phone control: above the breakpoint the
@@ -1655,10 +1665,10 @@
   color: #e060b0;
 }
 
-.feature-pick-clear img {
+/* Wears the button's colour, so its hover pink finally reaches the glyph. */
+.feature-pick-clear .icon {
   width: 12px;
   height: 12px;
-  filter: invert(0.8);
 }
 
 /* A one-line explanation under a pick chip whose label does not carry the whole
@@ -1815,10 +1825,10 @@
   opacity: 1;
 }
 
-.feature-pick-chip-item-drag img {
+.feature-pick-chip-item-drag .icon {
   width: 12px;
   height: 12px;
-  filter: invert(1);
+  color: var(--on-mutation);
 }
 
 .feature-pick-chip-item.dragging {

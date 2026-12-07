@@ -1,21 +1,22 @@
 // The one header row the four floating cards share. jsdom applies no
-// stylesheet, so these pin the markup (the icon as the tinted <img>, the title
-// line, the actions after it) and the row's own CSS lives in
+// stylesheet, so these pin the markup (the icon as the shared masked <Icon>,
+// the title line, the actions after it) and the row's own CSS lives in
 // components/layout/__tests__/editPanelHeaderCss.test.ts.
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 import icon from '@/assets/icons/feature-sketch.svg'
 
 describe('CardHeader', () => {
-  it('renders the icon as the shared tinted image, with the title beside it', () => {
+  it('renders the icon as the shared tinted icon, with the title beside it', () => {
     const { container } = render(<CardHeader icon={icon} title="sketch 2" />)
 
     const header = container.querySelector('.card-header') as HTMLElement
-    const image = header.querySelector('img') as HTMLImageElement
+    const image = header.querySelector('.icon') as HTMLElement
     expect(image.classList.contains('feature-icon')).toBe(true)
-    expect(image.getAttribute('src')).toBe(icon)
-    expect(image.getAttribute('alt')).toBe('')
+    expect(iconMaskSrc(image)).toBe(icon)
+    expect(image.getAttribute('aria-hidden')).toBe('true')
     expect(header.querySelector('.card-header-title')!.textContent).toBe('sketch 2')
   })
 
@@ -40,7 +41,8 @@ describe('CardHeader', () => {
 
     const header = container.querySelector('.card-header') as HTMLElement
     const children = Array.from(header.children)
-    expect(children.map(child => child.tagName)).toEqual(['IMG', 'SPAN', 'BUTTON', 'BUTTON'])
+    expect(children.map(child => child.tagName)).toEqual(['SPAN', 'SPAN', 'BUTTON', 'BUTTON'])
+    expect(children[0].classList.contains('icon')).toBe(true)
     expect(children[1].textContent).toBe('sketch 2')
     expect((children[2] as HTMLButtonElement).title).toBe('OK')
     expect((children[3] as HTMLButtonElement).title).toBe('Cancel')

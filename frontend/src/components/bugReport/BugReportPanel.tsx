@@ -4,6 +4,7 @@ import { backendBundle } from '@/adapters/backend'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import { SelectionSetRow } from '@/components/bugReport/SelectionSetRow'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { Icon } from '@/components/shared/Icon'
 import { useEditorState, editorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { isDraftEmpty, useBugReportStore } from '@/stores/bugReportStore'
@@ -191,7 +192,7 @@ export default function BugReportPanel({ canPick = false, placement = 'overlay' 
                   onClick={handleSubmit}
                   disabled={submitting}
                 >
-                  <img src={submitIcon} alt="" />
+                  <Icon src={submitIcon} />
                 </button>
                 <button
                   type="button"
@@ -201,7 +202,7 @@ export default function BugReportPanel({ canPick = false, placement = 'overlay' 
                   onClick={requestDiscard}
                   disabled={submitting}
                 >
-                  <img src={discardIcon} alt="" />
+                  <Icon src={discardIcon} />
                 </button>
                 <button
                   type="button"
@@ -211,7 +212,7 @@ export default function BugReportPanel({ canPick = false, placement = 'overlay' 
                   onClick={() => { setError(null); close() }}
                   disabled={submitting}
                 >
-                  <img src={closeIcon} alt="" />
+                  <Icon src={closeIcon} />
                 </button>
               </>
             )}

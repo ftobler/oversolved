@@ -60,12 +60,11 @@
   outline-offset: -2px;
 }
 
-/* The generated glyphs are black strokes, so the card inverts them to the
-   grey the sidebar's feature icons wear. */
+/* No colour of its own: the glyph wears the card's text colour, the same as
+   the card title under it. */
 .step-import-dialog-icon {
   width: 28px;
   height: 28px;
-  filter: invert(0.8);
 }
 
 .step-import-dialog-label {

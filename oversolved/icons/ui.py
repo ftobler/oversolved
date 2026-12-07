@@ -239,8 +239,8 @@ def icon_dots(ctx):
 
 @icon("frontend/src/assets/icons/status-warning.svg")
 def status_warning(ctx):
-    """Warning triangle for a solver mark, in the status line's amber."""
-    ctx.set_source_rgb(236 / 255, 173 / 255, 43 / 255)
+    """Warning triangle for a solver mark. Single ink like every icon: the
+    status card's CSS colours it with the warning text beside it."""
     ctx.move_to(0.5, 0.14)
     ctx.line_to(0.94, 0.84)
     ctx.line_to(0.06, 0.84)
@@ -257,8 +257,8 @@ def status_warning(ctx):
 
 @icon("frontend/src/assets/icons/status-error.svg")
 def status_error(ctx):
-    """Error disc for a solver mark, in the status line's red."""
-    ctx.set_source_rgb(244 / 255, 67 / 255, 54 / 255)
+    """Error disc for a solver mark. Single ink like every icon: the status
+    card's CSS colours it with the error text beside it."""
     ctx.arc(0.5, 0.5, 0.4, 0, 2 * math.pi)
     stroke(ctx, 1.5)
 

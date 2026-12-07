@@ -14,6 +14,7 @@ import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import mateRotatingIcon from '@/assets/icons/mate-rotating.svg'
 import renameIcon from '@/assets/icons/rename.svg'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 const instances: PartInstance[] = [
   { handle: 'p1', doc_id: 'doc-p1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true },
@@ -78,7 +79,7 @@ describe('AssemblyEditPanel', () => {
     const { container } = renderPanel({ editing: { kind: 'instance', handle: 'p1' } })
 
     expect(container.querySelector('.card-header-title')!.textContent).toBe('Bracket')
-    expect(container.querySelector('.card-header img')!.getAttribute('src')).toBe(featurePartIcon)
+    expect(iconMaskSrc(container.querySelector('.card-header .icon'))).toBe(featurePartIcon)
     // The real instance editor, not a stub: its Fixed box and the position row.
     expect(screen.getByLabelText('Fixed')).toBeInTheDocument()
     expect(screen.getByLabelText('Position X, millimetres')).toBeInTheDocument()
@@ -107,7 +108,7 @@ describe('AssemblyEditPanel', () => {
     const { container } = renderPanel({ editing: { kind: 'mate', id: 'm1' } })
 
     expect(container.querySelector('.card-header-title')!.textContent).toBe('Hinge')
-    expect(container.querySelector('.card-header img')!.getAttribute('src')).toBe(mateRotatingIcon)
+    expect(iconMaskSrc(container.querySelector('.card-header .icon'))).toBe(mateRotatingIcon)
     expect(screen.getAllByText('Face of p1')).toHaveLength(1)
     expect(container.querySelector('.mate-editor')).not.toBeNull()
   })
@@ -141,7 +142,7 @@ describe('AssemblyEditPanel', () => {
 
     const rename = screen.getByRole('button', { name: 'Rename' })
     expect(rename.getAttribute('class')).toBe('feature-rename-btn')
-    expect(rename.querySelector('img')!.getAttribute('src')).toBe(renameIcon)
+    expect(iconMaskSrc(rename.querySelector('.icon'))).toBe(renameIcon)
   })
 
   it('requests a mate rename carrying the label the card shows', () => {

@@ -10,6 +10,7 @@ import SketchToolbar from '@/components/Toolbar/SketchToolbar'
 import { iconUrl } from '@/components/Toolbar/tools/toolUtils'
 import { CommandRegistryProvider } from '@/contexts/CommandRegistryContext'
 import type { CommandTableView } from '@/utils/core/commandSpec'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 afterEach(cleanup)
 
@@ -36,7 +37,7 @@ function renderToolbar(canImportDxf: boolean) {
 describe('SketchToolbar DXF import button', () => {
   it('shows the picture icon, not the shared upload icon', () => {
     const { button } = renderToolbar(true)
-    const src = button.querySelector('img')?.getAttribute('src') ?? ''
+    const src = iconMaskSrc(button.querySelector('.icon')) ?? ''
     // iconUrl answers '' for an unknown name, so a non-empty value also says
     // the generated SVG is in the asset set.
     expect(src).not.toBe('')
@@ -46,10 +47,10 @@ describe('SketchToolbar DXF import button', () => {
 
   it.each([true, false])('is named "Import DXF" with canImportDxf=%s', (canImportDxf) => {
     const { button } = renderToolbar(canImportDxf)
-    // ToolbarButton copies the title onto the image alt, so both name the
+    // ToolbarButton copies the title onto the icon's label, so both name the
     // action and neither explains the disabled state.
     expect(button.title).toBe('Import DXF')
-    expect(button.querySelector('img')?.getAttribute('alt')).toBe('Import DXF')
+    expect(button.querySelector('.icon')?.getAttribute('aria-label')).toBe('Import DXF')
     expect(button.disabled).toBe(!canImportDxf)
   })
 

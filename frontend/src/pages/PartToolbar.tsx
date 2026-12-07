@@ -8,6 +8,7 @@ import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { domHandleProps } from '@/picking'
 import AppHeader from '@/components/layout/AppHeader'
+import { Icon } from '@/components/shared/Icon'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
 import featureImportIcon from '@/assets/icons/icon-upload.svg'
@@ -130,7 +131,7 @@ export default function PartToolbar({
         disabled={editInProgress}
         {...domHandleProps('toolbar:import_step')}
       >
-        <img src={featureImportIcon} alt="" />
+        <Icon src={featureImportIcon} />
       </button>
       <button
         className="toolbar-btn"
@@ -140,7 +141,7 @@ export default function PartToolbar({
         disabled={editInProgress}
         {...domHandleProps('toolbar:export')}
       >
-        <img src={featureExportIcon} alt="" />
+        <Icon src={featureExportIcon} />
       </button>
     </AppHeader>
   )

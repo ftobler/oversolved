@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AppHeader from '@/components/layout/AppHeader'
+import { Icon } from '@/components/shared/Icon'
 import Dialog from '@/components/dialogs/Dialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import RightClickMenu, { type ContextMenuItem } from '@/components/dialogs/RightClickMenu'
@@ -513,7 +514,7 @@ export default function Workspaces() {
             onClick={() => { setShowCreate(true); setNewKind('drawing') }}
             title="New drawing workspace"
           >
-            <img className="toolbar-icon" src={drawingIcon} alt="" />
+            <Icon className="toolbar-icon" src={drawingIcon} />
           </button>
           <button
             ref={importButtonRef}

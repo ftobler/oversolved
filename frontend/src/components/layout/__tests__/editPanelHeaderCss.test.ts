@@ -20,7 +20,7 @@ describe('edit card header buttons', () => {
   })
 
   it('keeps the tree row on the shared 20px icon rule', () => {
-    const icons = /\.feature-edit-btn img,[\s\S]*?\.part-context-btn img\s*\{([^}]*)\}/.exec(PART_CSS)![0]
+    const icons = /\.feature-edit-btn \.icon,[\s\S]*?\.part-context-btn \.icon\s*\{([^}]*)\}/.exec(PART_CSS)![0]
     expect(icons).toMatch(/width:\s*20px/)
     expect(icons).toMatch(/height:\s*20px/)
   })
@@ -30,7 +30,7 @@ describe('edit card header buttons', () => {
     expect(verdicts).toContain('.feature-rename-btn')
     expect(verdicts).toMatch(/width:\s*28px/)
     expect(verdicts).toMatch(/height:\s*28px/)
-    expect(GLASS_CSS).toMatch(/\.feature-rename-btn img,[\s\S]*?\{[^}]*width:\s*var\(--icon-size\)/)
+    expect(GLASS_CSS).toMatch(/\.feature-rename-btn \.icon,[\s\S]*?\{[^}]*width:\s*var\(--icon-size\)/)
   })
 
   it('reads Rename as a neutral action, not a third verdict', () => {

@@ -24,6 +24,7 @@ import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import renameIcon from '@/assets/icons/rename.svg'
 import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 function makeCallbacks(overrides: Partial<PartEditorCallbacks> = {}): PartEditorCallbacks {
   return {
@@ -160,7 +161,7 @@ describe('FeatureEditPanel', () => {
 
     const rename = screen.getByRole('button', { name: 'Rename' })
     expect(rename.getAttribute('class')).toBe('feature-rename-btn')
-    expect(rename.querySelector('img')!.getAttribute('src')).toBe(renameIcon)
+    expect(iconMaskSrc(rename.querySelector('.icon'))).toBe(renameIcon)
   })
 
   it('requests a rename of the edited feature, named as the title shows it', () => {
@@ -320,10 +321,10 @@ describe('FeatureEditPanel', () => {
 
   it('shows the error icon for an error and the warning icon for a warning', () => {
     const cases = [
-      { result: { status: 'exception', exception: 'sketch not found' }, icon: errorIcon },
-      { result: { status: 'partial', body_id: 'body_ex1', exception: '2 edge(s) could not be applied' }, icon: warningIcon },
+      { result: { status: 'exception', exception: 'sketch not found' }, icon: errorIcon, level: 'error' },
+      { result: { status: 'partial', body_id: 'body_ex1', exception: '2 edge(s) could not be applied' }, icon: warningIcon, level: 'warning' },
     ]
-    for (const { result, icon } of cases) {
+    for (const { result, icon, level } of cases) {
       seedStores([extrudeFeature])
       usePartEditorStore.setState({ solveResults: { ex1: result } })
       useEditorState.setState({ editingFeatureId: 'ex1' })
@@ -334,7 +335,10 @@ describe('FeatureEditPanel', () => {
       )
 
       const status = document.querySelector('.feature-status-panel') as HTMLElement
-      expect(status.querySelector('img')!.getAttribute('src')).toBe(icon)
+      const mark = status.querySelector('.feature-status-icon')
+      expect(iconMaskSrc(mark)).toBe(icon)
+      // The drawing is single ink; the level's colour comes from its class.
+      expect(mark!.classList.contains(`feature-status-icon--${level}`)).toBe(true)
       view.unmount()
     }
   })

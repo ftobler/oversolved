@@ -1,5 +1,5 @@
 /* The docs icon catalogue. Each card shows one icon three ways: as the app
-   draws it (20px, invert(0.8) on a dark 36px tile), the raw drawing at 20px on
+   draws it (20px, text-2 on a dark 36px tile), the raw drawing at 20px on
    light, and a 96px zoom over the generator's 24-unit grid (one cell per unit,
    every sixth line stronger) for checking alignment and stroke weights. */
 .icons-page {
@@ -91,17 +91,18 @@
   display: block;
 }
 
-/* The app's look: a 36px button tile with the toolbars' tint. */
+/* The app's look: a 36px button tile with the rows' at-rest icon colour. */
 .icon-view--app {
   width: 36px;
   height: 36px;
   background: #111;
 }
 
-.icon-view--app img {
+.icon-view--app .icon {
+  display: block;
   width: 20px;
   height: 20px;
-  filter: invert(0.8);
+  color: var(--text-2);
 }
 
 .icon-view--raw {

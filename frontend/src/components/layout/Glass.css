@@ -58,13 +58,15 @@
   height: 28px;
 }
 
-.feature-ok-btn img,
-.feature-cancel-btn img,
-.feature-rename-btn img,
-.feature-neutral-btn img {
+/* The glyph keeps the neutral grey it wore as a filtered <img>; the buttons'
+   own green and red colour only their fills, not yet the icon. */
+.feature-ok-btn .icon,
+.feature-cancel-btn .icon,
+.feature-rename-btn .icon,
+.feature-neutral-btn .icon {
   width: var(--icon-size);
   height: var(--icon-size);
-  filter: invert(0.8);
+  color: var(--text-2);
   display: block;
 }
 
@@ -135,7 +137,7 @@
   width: var(--icon-size);
   height: var(--icon-size);
   flex-shrink: 0;
-  filter: invert(0.8);
+  color: var(--text-2);
 }
 
 .feature-field-label {

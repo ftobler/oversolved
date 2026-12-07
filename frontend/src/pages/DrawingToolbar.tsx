@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import AppHeader from '@/components/layout/AppHeader'
+import { Icon } from '@/components/shared/Icon'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
@@ -102,7 +103,7 @@ export default function DrawingToolbar({
       </button>
       <div className="app-header-separator" />
       <button className="toolbar-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
-        <img src={drawingBaseViewIcon} alt="" />
+        <Icon src={drawingBaseViewIcon} />
       </button>
       <button
         className="toolbar-btn"
@@ -111,7 +112,7 @@ export default function DrawingToolbar({
         onClick={onProjectedView}
         disabled={!canProject}
       >
-        <img src={drawingProjectedViewIcon} alt="" />
+        <Icon src={drawingProjectedViewIcon} />
       </button>
       <button
         className="toolbar-btn"
@@ -120,7 +121,7 @@ export default function DrawingToolbar({
         onClick={onNote}
         disabled={!canNote}
       >
-        <img src={drawingNoteIcon} alt="" />
+        <Icon src={drawingNoteIcon} />
       </button>
       <button
         className="toolbar-btn"
@@ -129,14 +130,14 @@ export default function DrawingToolbar({
         onClick={onDimension}
         disabled={!canDimension}
       >
-        <img src={drawingNoteIcon} alt="" />
+        <Icon src={drawingNoteIcon} />
       </button>
       <div className="app-header-separator" />
       <button className="toolbar-btn" aria-label="Export" title="Export" onClick={onExportSvg}>
-        <img src={exportIcon} alt="" />
+        <Icon src={exportIcon} />
       </button>
       <button className="toolbar-btn" aria-label="Fit sheet" title="Fit sheet (F)" onClick={onFit}>
-        <img src={fitIcon} alt="" />
+        <Icon src={fitIcon} />
       </button>
     </AppHeader>
   )

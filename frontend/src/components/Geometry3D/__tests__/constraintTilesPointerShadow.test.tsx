@@ -87,7 +87,7 @@ describe('constraint tile pointer shadow over the anchored vertex', () => {
     expect(anchor.style.pointerEvents).toBe('none')
     // pointer-events inherits, so the visible tile has to opt back in or the
     // fix would make the tiles themselves unclickable.
-    const tile = anchor.querySelector('img')!.parentElement as HTMLElement
+    const tile = anchor.querySelector('.icon')!.parentElement as HTMLElement
     expect(tile.style.pointerEvents).toBe('auto')
   })
 })

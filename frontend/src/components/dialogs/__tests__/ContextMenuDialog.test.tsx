@@ -6,6 +6,7 @@ import ContextMenuDialog from '@/components/dialogs/ContextMenuDialog'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
 import { registerCommand, clearAllHandlers, dispatchKey } from '@/hooks/commandRegistry'
 import { modalOwnsEscape, resetModalEscape } from '@/utils/core/modalEscape'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 describe('ContextMenuDialog validation', () => {
   beforeEach(() => {
@@ -377,14 +378,14 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
   it('renders the state icon as the leading glyph, and none when absent', () => {
     open({ icon: '/icons/dimension-angle.svg' })
     const withIcon = render(<ContextMenuDialog />)
-    const img = document.querySelector('.context-menu-dialog img.feature-icon') as HTMLImageElement
+    const img = document.querySelector('.context-menu-dialog .icon.feature-icon')
     expect(img).not.toBeNull()
-    expect(img.getAttribute('src')).toBe('/icons/dimension-angle.svg')
+    expect(iconMaskSrc(img)).toBe('/icons/dimension-angle.svg')
     withIcon.unmount()
 
     open()
     render(<ContextMenuDialog />)
-    expect(document.querySelector('.context-menu-dialog img.feature-icon')).toBeNull()
+    expect(document.querySelector('.context-menu-dialog .icon.feature-icon')).toBeNull()
   })
 
   it('accepts an expression: a text box, not a number spinner', () => {

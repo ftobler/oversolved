@@ -74,7 +74,7 @@ describe('ConstraintTile right-click', () => {
       />,
     )
 
-    const tile = container.querySelector('img')!.parentElement!
+    const tile = container.querySelector('.icon')!.parentElement!
     const event = createEvent.contextMenu(tile, { clientX: 42, clientY: 24 })
     fireEvent(tile, event)
 

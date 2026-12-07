@@ -1,4 +1,5 @@
 import { domHandleProps } from '@/picking'
+import { Icon } from '@/components/shared/Icon'
 
 interface ToolbarButtonProps {
   title: string
@@ -19,7 +20,7 @@ export default function ToolbarButton({ title, onClick, active, icon, disabled, 
       disabled={disabled}
       {...domHandleProps(handle)}
     >
-      <img src={icon} alt={title} />
+      <Icon src={icon} label={title} />
     </button>
   )
 }

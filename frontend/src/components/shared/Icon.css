@@ -1,0 +1,18 @@
+/* The mask behind <Icon>: the generated SVG cuts the shape, currentColor fills
+   it. Held at zero specificity so every caller's sizing class (.feature-icon,
+   .editor-btn .icon, ...) wins regardless of sheet order. The 24px default is
+   the SVGs' intrinsic size, what an unsized <img> rendered at. */
+:where(.icon) {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  background-color: currentColor;
+  -webkit-mask-image: var(--icon-url);
+  mask-image: var(--icon-url);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}

@@ -6,6 +6,7 @@ import { PickChip } from '@/components/sketch/PickChip'
 import dragHandleIcon from '@/assets/icons/toolbar-menu.svg'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 // Count queryLabel calls so the memoization (L4) is observable: the label
 // computation must not rerun when values/features/partLabels are unchanged.
@@ -410,8 +411,8 @@ describe('PickChip', () => {
           onReorder={vi.fn()}
         />
       )
-      const img = document.querySelector('.feature-pick-chip-item-drag img')!
-      expect(img.getAttribute('src')).toBe(dragHandleIcon)
+      const img = document.querySelector('.feature-pick-chip-item-drag .icon')
+      expect(iconMaskSrc(img)).toBe(dragHandleIcon)
     })
 
     it('leaves no dev-server-only /src/ asset path anywhere in src/', () => {

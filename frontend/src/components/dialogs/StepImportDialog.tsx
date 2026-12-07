@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Dialog from '@/components/dialogs/Dialog'
 import type { StepImportMode } from '@/workspace/stepImportMode'
+import { Icon } from '@/components/shared/Icon'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import importAssemblyIcon from '@/assets/icons/import-assembly.svg'
 import importAssemblyPartsIcon from '@/assets/icons/import-assembly-parts.svg'
@@ -122,7 +123,7 @@ export default function StepImportDialog({
               checked={mode === card.mode}
               onChange={() => setMode(card.mode)}
             />
-            <img className="step-import-dialog-icon" src={card.icon} alt="" aria-hidden="true" />
+            <Icon className="step-import-dialog-icon" src={card.icon} />
             <span className="step-import-dialog-label">{card.label}</span>
             <span className="step-import-dialog-hint">{card.hint}</span>
           </label>

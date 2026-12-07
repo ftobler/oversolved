@@ -10,6 +10,7 @@ import '@/components/shared/SortToggle.css'
 import '@/components/dialogs/RightClickMenu.css'
 import '@/components/layout/AppHeader.css'
 import '@/pages/Part.css'
+import { Icon } from '@/components/shared/Icon'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import renameIcon from '@/assets/icons/rename.svg'
@@ -47,12 +48,12 @@ export function Button() {
 export function IconButton() {
   return (
     <div className="dl-row">
-      <button type="button" className="feature-ok-btn" aria-label="Commit"><img src={okIcon} alt="" /></button>
-      <button type="button" className="feature-cancel-btn" aria-label="Discard"><img src={cancelIcon} alt="" /></button>
-      <button type="button" className="feature-rename-btn" aria-label="Rename"><img src={renameIcon} alt="" /></button>
+      <button type="button" className="feature-ok-btn" aria-label="Commit"><Icon src={okIcon} /></button>
+      <button type="button" className="feature-cancel-btn" aria-label="Discard"><Icon src={cancelIcon} /></button>
+      <button type="button" className="feature-rename-btn" aria-label="Rename"><Icon src={renameIcon} /></button>
       <span className="dl-sep" />
-      <button type="button" className="editor-btn" aria-label="Select"><img src={selectIcon} alt="" /></button>
-      <button type="button" className="editor-btn active" aria-label="Line"><img src={lineIcon} alt="" /></button>
+      <button type="button" className="editor-btn" aria-label="Select"><Icon src={selectIcon} /></button>
+      <button type="button" className="editor-btn active" aria-label="Line"><Icon src={lineIcon} /></button>
     </div>
   )
 }
@@ -97,8 +98,8 @@ export function Segmented() {
   return (
     <div className="dl-col">
       <div className="mode-selector dl-fit">
-        <button type="button" className="mode-btn"><img src={partIcon} alt="Part" /></button>
-        <button type="button" className="mode-btn active"><img src={sketchIcon} alt="Sketch" /></button>
+        <button type="button" className="mode-btn"><Icon src={partIcon} label="Part" /></button>
+        <button type="button" className="mode-btn active"><Icon src={sketchIcon} label="Sketch" /></button>
       </div>
       <div className="glass-panel dl-panel">
         <div className="feature-field-tabs">
@@ -120,11 +121,11 @@ function featureRow(icon: string, name: string, cls: string, nameCls = '') {
   return (
     <li className={`feature-item ${cls}`}>
       <div className="feature-item-title">
-        <img className="feature-icon" src={icon} alt="" />
+        <Icon className="feature-icon" src={icon} />
         <span className={`feature-name ${nameCls}`}>{name}</span>
         <div className="feature-item-actions">
-          <button type="button" className="feature-visibility-btn"><img src={cls.includes('invisible') ? eyeOffIcon : eyeIcon} alt="" /></button>
-          <button type="button" className="feature-context-btn"><img src={dotsIcon} alt="" /></button>
+          <button type="button" className="feature-visibility-btn"><Icon src={cls.includes('invisible') ? eyeOffIcon : eyeIcon} /></button>
+          <button type="button" className="feature-context-btn"><Icon src={dotsIcon} /></button>
         </div>
       </div>
     </li>
@@ -172,10 +173,10 @@ export function EditPanel() {
   return (
     <div className="glass-panel feature-edit-panel dl-panel-raw">
       <div className="card-header">
-        <img className="feature-icon" src={extrudeIcon} alt="" />
+        <Icon className="feature-icon" src={extrudeIcon} />
         <span className="card-header-title">extrude 1</span>
-        <button type="button" className="feature-ok-btn"><img src={okIcon} alt="" /></button>
-        <button type="button" className="feature-cancel-btn"><img src={cancelIcon} alt="" /></button>
+        <button type="button" className="feature-ok-btn"><Icon src={okIcon} /></button>
+        <button type="button" className="feature-cancel-btn"><Icon src={cancelIcon} /></button>
       </div>
       <div className="feature-edit-panel-body">
         <Field />
@@ -188,13 +189,13 @@ export function StatusMessage() {
   return (
     <div className="dl-col">
       <div className="glass-panel feature-status-panel dl-panel-raw">
-        <img className="feature-status-icon" src={warnIcon} alt="" />
+        <Icon className="feature-status-icon feature-status-icon--warning" src={warnIcon} />
         <div className="feature-status-content">
           <span className="status-message status-message--warning">Sketch is underconstrained (3 dof).</span>
         </div>
       </div>
       <div className="glass-panel feature-status-panel dl-panel-raw">
-        <img className="feature-status-icon" src={errorIcon} alt="" />
+        <Icon className="feature-status-icon feature-status-icon--error" src={errorIcon} />
         <div className="feature-status-content">
           <span className="status-message status-message--error">Corner round does not fit at 13 mm.</span>
         </div>
@@ -206,7 +207,7 @@ export function StatusMessage() {
 export function Menu() {
   const item = (icon: string, label: string, extra = '', disabled = false) => (
     <button type="button" className={`right-click-menu-item ${extra}`} disabled={disabled}>
-      <img className="right-click-menu-icon" src={icon} alt="" />{label}
+      <Icon className="right-click-menu-icon" src={icon} />{label}
     </button>
   )
   return (
@@ -223,16 +224,16 @@ export function Menu() {
 export function Toolbar() {
   return (
     <div className="editor-toolbar">
-      <button type="button" className="toolbar-btn"><img src={menuIcon} alt="" /></button>
+      <button type="button" className="toolbar-btn"><Icon src={menuIcon} /></button>
       <div className="mode-selector">
-        <button type="button" className="mode-btn"><img src={partIcon} alt="" /></button>
-        <button type="button" className="mode-btn active"><img src={sketchIcon} alt="" /></button>
+        <button type="button" className="mode-btn"><Icon src={partIcon} /></button>
+        <button type="button" className="mode-btn active"><Icon src={sketchIcon} /></button>
       </div>
       <div className="toolbar-separator" />
-      <button type="button" className="editor-btn"><img src={selectIcon} alt="" /></button>
-      <button type="button" className="editor-btn active"><img src={lineIcon} alt="" /></button>
-      <button type="button" className="editor-btn"><img src={rectIcon} alt="" /></button>
-      <button type="button" className="editor-btn"><img src={circleIcon} alt="" /></button>
+      <button type="button" className="editor-btn"><Icon src={selectIcon} /></button>
+      <button type="button" className="editor-btn active"><Icon src={lineIcon} /></button>
+      <button type="button" className="editor-btn"><Icon src={rectIcon} /></button>
+      <button type="button" className="editor-btn"><Icon src={circleIcon} /></button>
     </div>
   )
 }

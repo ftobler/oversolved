@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import Viewport, { type ViewportHandle } from '@/components/Viewport'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
+import { Icon } from '@/components/shared/Icon'
 import SketchToolbar from '@/components/Toolbar/SketchToolbar'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import { PanelsToggle } from '@/components/layout/PanelsToggle'
@@ -104,44 +105,44 @@ export default function PartEditorPanel({
           <PanelsToggle open={panelsOpen} onToggle={() => setPanelsOpen(v => !v)} />
           <div className="mode-selector">
             <button className={`mode-btn ${mode === 'sketch' ? 'active' : ''}`} onClick={() => setMode('sketch')} title="Sketch mode">
-              <img src={featureSketchIcon} alt="Sketch" />
+              <Icon src={featureSketchIcon} label="Sketch" />
             </button>
             <button className={`mode-btn ${mode === 'feature' ? 'active' : ''}`} onClick={() => setMode('feature')} title="Feature mode">
-              <img src={featurePartIcon} alt="Feature" />
+              <Icon src={featurePartIcon} label="Feature" />
             </button>
           </div>
           <div className="toolbar-separator" />
           {mode === 'sketch' && <SketchToolbar onResetViewport={() => viewportRef.current?.autoZoomToFit(true)} onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
           {mode === 'feature' && (
             <>
-              <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" onClick={handleAddSketch}><img src={featureSketchIcon} alt="Sketch" /></button>
-              <button className="editor-btn" title="Add plane" onClick={handleAddPlane}><img src={featureAddPlaneIcon} alt="Add plane" /></button>
+              <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" onClick={handleAddSketch}><Icon src={featureSketchIcon} label="Sketch" /></button>
+              <button className="editor-btn" title="Add plane" onClick={handleAddPlane}><Icon src={featureAddPlaneIcon} label="Add plane" /></button>
 
               <div className="toolbar-separator" />
 
-              <button className="editor-btn" title="Add Extrude (E)" onClick={() => handleAddFeature('extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })}><img src={featureExtrudeIcon} alt="Add Extrude" /></button>
-              <button className="editor-btn" title="Add Revolve" onClick={() => handleAddFeature('revolve', { sketchQuery: '', angle: 360 })}><img src={featureRevolveIcon} alt="Add Revolve" /></button>
-              <button className="editor-btn" title="Add Sweep" onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><img src={featureSweepIcon} alt="Add Sweep" /></button>
-              <button className="editor-btn" title="Add Wrap" onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><img src={featureWrapIcon} alt="Add Wrap" /></button>
-              <button className="editor-btn" title="Add Helix" onClick={() => handleAddFeature('helix')}><img src={featureHelixIcon} alt="Add Helix" /></button>
-              <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><img src={featureSheetMetalIcon} alt="Convert to sheet metal" /></button>
-              <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><img src={featureEdgeFlangeIcon} alt="Edge flange" /></button>
-              <button className="editor-btn" title="Add Fillet" onClick={() => handleAddFeature('fillet')}><img src={featureFilletIcon} alt="Add Fillet" /></button>
-              <button className="editor-btn" title="Add Chamfer" onClick={() => handleAddFeature('chamfer')}><img src={featureChamferIcon} alt="Add Chamfer" /></button>
-              <button className="editor-btn" title="Add Shell" onClick={() => handleAddFeature('shell')}><img src={featureShellIcon} alt="Add Shell" /></button>
-              <button className="editor-btn" title="Move Face" onClick={() => handleAddFeature('move_face')}><img src={featureMoveFaceIcon} alt="Move Face" /></button>
-              <button className="editor-btn" title="Delete Face" onClick={() => handleAddFeature('delete_face')}><img src={featureDeleteFaceIcon} alt="Delete Face" /></button>
-              <button className="editor-btn" title="Add Hole" onClick={() => handleAddFeature('hole')}><img src={featureHoleIcon} alt="Add Hole" /></button>
-              <button className="editor-btn" title="Add Boolean" onClick={() => handleAddFeature('boolean')}><img src={featureBooleanIcon} alt="Add Boolean" /></button>
-              <button className="editor-btn" title="Add Transform" onClick={() => handleAddFeature('transform')}><img src={featureTransformIcon} alt="Add Transform" /></button>
-              <button className="editor-btn" title="Add Mirror" onClick={() => handleAddFeature('mirror')}><img src={featureMirrorIcon} alt="Add Mirror" /></button>
-              <button className="editor-btn" title="Add Split" onClick={() => handleAddFeature('split')}><img src={featureSplitIcon} alt="Add Split" /></button>
-              <button className="editor-btn" title="Add Linear Pattern" onClick={() => handleAddFeature('linear_pattern')}><img src={featureLinearPatternIcon} alt="Add Linear Pattern" /></button>
-              <button className="editor-btn" title="Add Circular Pattern" onClick={() => handleAddFeature('circular_pattern')}><img src={featureCircularPatternIcon} alt="Add Circular Pattern" /></button>
-              <button className="editor-btn" title="Add Curve Pattern" onClick={() => handleAddFeature('curve_pattern', { pathQuery: '' })}><img src={featureCurvePatternIcon} alt="Add Curve Pattern" /></button>
-              <button className="editor-btn" title="Add Instance Pattern" onClick={() => handleAddFeature('instance_pattern')}><img src={featureInstancePatternIcon} alt="Add Instance Pattern" /></button>
-              <button className="editor-btn" title="Delete Part" onClick={() => handleAddFeature('delete_body')}><img src={featureDeleteBodyIcon} alt="Delete Part" /></button>
-              <button className="editor-btn" title="Add Variable" onClick={() => handleAddFeature('variable')}><img src={featureVariableIcon} alt="Add Variable" /></button>
+              <button className="editor-btn" title="Add Extrude (E)" onClick={() => handleAddFeature('extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })}><Icon src={featureExtrudeIcon} label="Add Extrude" /></button>
+              <button className="editor-btn" title="Add Revolve" onClick={() => handleAddFeature('revolve', { sketchQuery: '', angle: 360 })}><Icon src={featureRevolveIcon} label="Add Revolve" /></button>
+              <button className="editor-btn" title="Add Sweep" onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><Icon src={featureSweepIcon} label="Add Sweep" /></button>
+              <button className="editor-btn" title="Add Wrap" onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><Icon src={featureWrapIcon} label="Add Wrap" /></button>
+              <button className="editor-btn" title="Add Helix" onClick={() => handleAddFeature('helix')}><Icon src={featureHelixIcon} label="Add Helix" /></button>
+              <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
+              <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
+              <button className="editor-btn" title="Add Fillet" onClick={() => handleAddFeature('fillet')}><Icon src={featureFilletIcon} label="Add Fillet" /></button>
+              <button className="editor-btn" title="Add Chamfer" onClick={() => handleAddFeature('chamfer')}><Icon src={featureChamferIcon} label="Add Chamfer" /></button>
+              <button className="editor-btn" title="Add Shell" onClick={() => handleAddFeature('shell')}><Icon src={featureShellIcon} label="Add Shell" /></button>
+              <button className="editor-btn" title="Move Face" onClick={() => handleAddFeature('move_face')}><Icon src={featureMoveFaceIcon} label="Move Face" /></button>
+              <button className="editor-btn" title="Delete Face" onClick={() => handleAddFeature('delete_face')}><Icon src={featureDeleteFaceIcon} label="Delete Face" /></button>
+              <button className="editor-btn" title="Add Hole" onClick={() => handleAddFeature('hole')}><Icon src={featureHoleIcon} label="Add Hole" /></button>
+              <button className="editor-btn" title="Add Boolean" onClick={() => handleAddFeature('boolean')}><Icon src={featureBooleanIcon} label="Add Boolean" /></button>
+              <button className="editor-btn" title="Add Transform" onClick={() => handleAddFeature('transform')}><Icon src={featureTransformIcon} label="Add Transform" /></button>
+              <button className="editor-btn" title="Add Mirror" onClick={() => handleAddFeature('mirror')}><Icon src={featureMirrorIcon} label="Add Mirror" /></button>
+              <button className="editor-btn" title="Add Split" onClick={() => handleAddFeature('split')}><Icon src={featureSplitIcon} label="Add Split" /></button>
+              <button className="editor-btn" title="Add Linear Pattern" onClick={() => handleAddFeature('linear_pattern')}><Icon src={featureLinearPatternIcon} label="Add Linear Pattern" /></button>
+              <button className="editor-btn" title="Add Circular Pattern" onClick={() => handleAddFeature('circular_pattern')}><Icon src={featureCircularPatternIcon} label="Add Circular Pattern" /></button>
+              <button className="editor-btn" title="Add Curve Pattern" onClick={() => handleAddFeature('curve_pattern', { pathQuery: '' })}><Icon src={featureCurvePatternIcon} label="Add Curve Pattern" /></button>
+              <button className="editor-btn" title="Add Instance Pattern" onClick={() => handleAddFeature('instance_pattern')}><Icon src={featureInstancePatternIcon} label="Add Instance Pattern" /></button>
+              <button className="editor-btn" title="Delete Part" onClick={() => handleAddFeature('delete_body')}><Icon src={featureDeleteBodyIcon} label="Delete Part" /></button>
+              <button className="editor-btn" title="Add Variable" onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Variable" /></button>
             </>
           )}
         </div>

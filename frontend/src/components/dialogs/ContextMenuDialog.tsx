@@ -9,6 +9,7 @@ import { acquireModalEscape } from '@/utils/core/modalEscape'
 import { clampMenuPosition } from '@/components/dialogs/menuPosition'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
+import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/Glass.css'
 import '@/components/dialogs/ContextMenuDialog.css'
 
@@ -146,7 +147,7 @@ export default function ContextMenuDialog() {
       onPointerDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
     >
-      {dialog.icon && <img className="feature-icon" src={dialog.icon} alt="" />}
+      {dialog.icon && <Icon className="feature-icon" src={dialog.icon} />}
       <span className="feature-field-label context-menu-label">{dialog.label}</span>
       <UnitBox quantity={dialog.quantity ?? 'none'} lengthUnit={lengthUnit} grow={false}>
         <input
@@ -192,8 +193,8 @@ export default function ContextMenuDialog() {
           <span>{dialog.toggle.label}</span>
         </label>
       )}
-      <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><img src={okIcon} alt="OK" /></button>
-      <button className="feature-cancel-btn" onClick={() => { dialog.onCancel?.(); closeDialog() }} title="Cancel"><img src={cancelIcon} alt="Cancel" /></button>
+      <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><Icon src={okIcon} label="OK" /></button>
+      <button className="feature-cancel-btn" onClick={() => { dialog.onCancel?.(); closeDialog() }} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
       {dialog.extraAction && (
         <button
           type="button"

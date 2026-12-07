@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
+import { Icon } from '@/components/shared/Icon'
 import type { Sketch, Constraints, Entity, PlaneTransform, PartConstraint, DroppedSketchConstraint } from '@/types/cad'
 import { getEntityKind } from '@/types/cad'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
@@ -45,11 +46,13 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   // reading the user asked for. An at-extreme tile takes the cool blue in
   // preference to the redundant look: the row is satisfied and still the reason
   // the sketch can turn, which the user must be able to pick out.
-  const fgStyle = (hovered || selected) ? 'invert(1.0)'
-    : culprit ? 'invert(0.35) sepia(1) saturate(6) hue-rotate(-45deg)'
-    : atExtreme ? 'invert(0.45) sepia(1) saturate(5) hue-rotate(160deg)'
-    : superfluous ? 'invert(0.5) sepia(1) saturate(3) hue-rotate(0deg)'
-    : 'invert(0.7)'
+  // The glyph is an <Icon> mask, so each state is a plain colour: the error
+  // red, the at-extreme blue its outline wears, the warning amber.
+  const fgColor = (hovered || selected) ? 'var(--text)'
+    : culprit ? 'var(--error)'
+    : atExtreme ? COLOR_CONSTRAINT_AT_EXTREME
+    : superfluous ? 'var(--warn)'
+    : 'var(--text-2)'
   const outline = culprit ? COLOR_ERROR_DEEP
     : atExtreme ? COLOR_CONSTRAINT_AT_EXTREME
     : superfluous ? '#b37400'
@@ -89,11 +92,10 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         ...(outline && { outline: `1px solid ${outline}` }),
       }}
     >
-      <img
+      <Icon
         src={url}
-        width={ICON_SIZE - 4}
-        height={ICON_SIZE - 4}
-        style={{filter: fgStyle}}
+        size={ICON_SIZE - 4}
+        style={{ color: fgColor }}
       />
     </div>
   )

@@ -90,7 +90,7 @@ describe('ConstraintTile user-select', () => {
       showConstraintTiles: true,
     })
     const { container } = renderOverlays()
-    const imgs = container.querySelectorAll('img')
+    const imgs = container.querySelectorAll('.icon')
     expect(imgs.length).toBeGreaterThan(0)
   })
 
@@ -99,7 +99,7 @@ describe('ConstraintTile user-select', () => {
       showConstraintTiles: false,
     })
     const { container } = renderOverlays()
-    const imgs = container.querySelectorAll('img')
+    const imgs = container.querySelectorAll('.icon')
     expect(imgs.length).toBe(0)
   })
 
@@ -115,12 +115,12 @@ describe('ConstraintTile user-select', () => {
     expect(dims.length).toBeGreaterThan(0)
   })
 
-  it('renders img elements with correct style containing user-select none', () => {
+  it('renders icon tiles with correct style containing user-select none', () => {
     useSketchUiStore.setState({
       showConstraintTiles: true,
     })
     const { container } = renderOverlays()
-    const imgs = container.querySelectorAll('img')
+    const imgs = container.querySelectorAll('.icon')
     expect(imgs.length).toBeGreaterThan(0)
     for (const img of Array.from(imgs)) {
       const parent = img.parentElement
@@ -135,7 +135,7 @@ describe('ConstraintTile user-select', () => {
 // behind tiles); only hover and selection paint a fill.
 describe('ConstraintTile see-through background', () => {
   function tileStyle(container: HTMLElement): CSSStyleDeclaration {
-    return container.querySelector('img')!.parentElement!.style
+    return container.querySelector('.icon')!.parentElement!.style
   }
 
   it('an idle tile has a transparent background', () => {
@@ -181,7 +181,7 @@ describe('ConstraintTile see-through background', () => {
       normalSelection: new Set(),
     })
     const { container } = renderOverlays()
-    fireEvent.mouseEnter(container.querySelector('img')!.parentElement!)
+    fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     expect(tileStyle(container).background).not.toBe('transparent')
   })
 
@@ -206,7 +206,7 @@ describe('ConstraintTile see-through background', () => {
     const style = tileStyle(container)
     expect(style.outline).toContain(COLOR_CONSTRAINT_AT_EXTREME)
     expect(style.outline).not.toContain('#b37400')
-    const title = container.querySelector('img')!.parentElement!.getAttribute('title')
+    const title = container.querySelector('.icon')!.parentElement!.getAttribute('title')
     expect(title).toContain('x distance 2 equals the radius of')
     expect(title).toContain('cannot hold the angle')
     expect(title).toContain('Make the line vertical')
@@ -224,10 +224,11 @@ describe('a held redundant tile', () => {
       c1: { render: { kind: 'symbol_parallel', at: [5, 0] }, residual: 0, superfluous: true } as Constraints[string],
     }
     const { container } = renderOverlays(constraints, false, heldAuthored)
-    const tile = container.querySelector('img')!.parentElement!
+    const tile = container.querySelector('.icon')!.parentElement!
     expect(tile.title).toBe('Parallel (holds configuration)')
     expect(tile.style.outline).toBe('')
-    expect(tile.querySelector('img')!.style.filter).not.toContain('sepia')
+    // The redundant look tints the glyph warning amber; a held row keeps the grey.
+    expect(tile.querySelector('.icon')!.getAttribute('style')).not.toContain('--warn')
   })
 
   it('keeps the redundant reading for an unheld row', () => {
@@ -237,7 +238,7 @@ describe('a held redundant tile', () => {
     const { container } = renderOverlays(constraints, false, [
       { id: 'c1', kind: 'parallel', a: '$line1', b: '$line1' } as PartConstraint,
     ])
-    const tile = container.querySelector('img')!.parentElement!
+    const tile = container.querySelector('.icon')!.parentElement!
     expect(tile.title).toBe('Parallel (redundant)')
     expect(tile.style.outline).toContain('solid')
   })
@@ -247,7 +248,7 @@ describe('a held redundant tile', () => {
       c1: { render: { kind: 'symbol_parallel', at: [5, 0] }, residual: 0, held: true } as Constraints[string],
     }
     const { container } = renderOverlays(constraints)
-    expect(container.querySelector('img')!.parentElement!.title)
+    expect(container.querySelector('.icon')!.parentElement!.title)
       .toBe('Parallel (holds configuration)')
   })
 })
@@ -257,7 +258,7 @@ describe('a held redundant tile', () => {
 // overlay derives before informing the store.
 describe('ConstraintTile hover highlight targets', () => {
   function hoverFirstTile(container: HTMLElement) {
-    const img = container.querySelector('img')!
+    const img = container.querySelector('.icon')!
     fireEvent.mouseEnter(img.parentElement!)
   }
 
@@ -294,7 +295,7 @@ describe('ConstraintTile hover highlight targets', () => {
       c1: { render: { kind: 'symbol_parallel', entities: ['line1', 'line2'], at: [5, 0] }, residual: 0 } as Constraints[string],
     }
     const { container } = renderOverlays(constraints)
-    const tile = container.querySelector('img')!.parentElement!
+    const tile = container.querySelector('.icon')!.parentElement!
     fireEvent.mouseEnter(tile)
     fireEvent.mouseLeave(tile)
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set())
@@ -326,7 +327,7 @@ describe('a dropped constraint is a red, selectable tile', () => {
     )
     // One tile even though the user hid the ordinary symbols: this one is an
     // error marker, not decoration.
-    const img = container.querySelector('img')
+    const img = container.querySelector('.icon')
     expect(img).not.toBeNull()
     const tile = img!.parentElement!
     expect(tile.title).toBe(
@@ -348,7 +349,7 @@ describe('a dropped constraint is a red, selectable tile', () => {
         authoredConstraints={authored}
       />
     )
-    fireEvent.click(container.querySelector('img')!.parentElement!)
+    fireEvent.click(container.querySelector('.icon')!.parentElement!)
     expect(useSketchEditorStore.getState().normalSelection.has('constraint:feat1:c_dead')).toBe(true)
   })
 
@@ -366,7 +367,7 @@ describe('a dropped constraint is a red, selectable tile', () => {
         }] as unknown as import('@/types/cad').PartConstraint[]}
       />
     )
-    expect(container.querySelector('img')).not.toBeNull()
+    expect(container.querySelector('.icon')).not.toBeNull()
   })
 
   it('draws no tile for a dropped id the document no longer holds', () => {
@@ -380,7 +381,7 @@ describe('a dropped constraint is a red, selectable tile', () => {
         authoredConstraints={[]}
       />
     )
-    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('.icon')).toBeNull()
   })
 })
 
@@ -407,7 +408,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
-    const imgs = container.querySelectorAll('img')
+    const imgs = container.querySelectorAll('.icon')
     expect(imgs).toHaveLength(1)
     // The anchor is the first member (l1), and the tile names the set size.
     expect(imgs[0].parentElement!.title).toBe('Group (2 entities)')
@@ -426,7 +427,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
-    fireEvent.mouseEnter(container.querySelector('img')!.parentElement!)
+    fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set(['l1', 'l2']))
   })
 
@@ -443,8 +444,8 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
-    expect(container.querySelector('img')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
-    fireEvent.mouseEnter(container.querySelector('img')!.parentElement!)
+    expect(container.querySelector('.icon')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
+    fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     // The held endpoint is a vertex marker, not its whole line.
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set(['l1:start', 'l2']))
   })
@@ -466,7 +467,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
-    expect(container.querySelector('img')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
+    expect(container.querySelector('.icon')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
   })
 })
 
@@ -486,7 +487,7 @@ describe('tiles sharing a position share one anchor', () => {
   }
 
   function tilesIn(anchor: HTMLElement): HTMLElement[] {
-    return Array.from(anchor.querySelectorAll('img')).map(img => img.parentElement!)
+    return Array.from(anchor.querySelectorAll('.icon')).map(img => img.parentElement!)
   }
 
   function gridOf(anchor: HTMLElement): HTMLElement {
@@ -584,13 +585,13 @@ describe('ConstraintTile click selection and unmount cleanup', () => {
       normalSelection: new Set(),
     })
     const { container } = renderOverlays()
-    fireEvent.click(container.querySelector('img')!.parentElement!)
+    fireEvent.click(container.querySelector('.icon')!.parentElement!)
     expect(useSketchEditorStore.getState().normalSelection.has('constraint:feat1:c1')).toBe(true)
   })
 
   it('unmounting a hovered tile clears the constraint highlight', () => {
     const { container, unmount } = renderOverlays()
-    const tile = container.querySelector('img')!.parentElement!
+    const tile = container.querySelector('.icon')!.parentElement!
     fireEvent.mouseEnter(tile)
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds.size).toBeGreaterThan(0)
     unmount()
@@ -614,14 +615,14 @@ describe('solve-derived overlays hide while the geometry is stale', () => {
     const { container } = renderOverlays(dimsAndSymbols, false)
     expect(container.querySelectorAll('[data-testid="linear-dim"]')).toHaveLength(1)
     expect(container.querySelectorAll('[data-testid="angle-dim"]')).toHaveLength(1)
-    expect(container.querySelectorAll('img')).toHaveLength(1)
+    expect(container.querySelectorAll('.icon')).toHaveLength(1)
   })
 
   it('hides the dimensions and symbol tiles while the geometry is stale', () => {
     const { container } = renderOverlays(dimsAndSymbols, true)
     expect(container.querySelectorAll('[data-testid="linear-dim"]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-testid="angle-dim"]')).toHaveLength(0)
-    expect(container.querySelectorAll('img')).toHaveLength(0)
+    expect(container.querySelectorAll('.icon')).toHaveLength(0)
   })
 
   it('hides a dropped-constraint error tile while the geometry is stale', () => {
@@ -638,6 +639,6 @@ describe('solve-derived overlays hide while the geometry is stale', () => {
         geometryStale
       />,
     )
-    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('.icon')).toBeNull()
   })
 })

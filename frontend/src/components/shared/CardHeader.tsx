@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
+import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/CardHeader.css'
 
 export interface CardHeaderProps {
   icon: string
   // Decorative by default: the title names the subject, and a caller whose
-  // icon carries meaning of its own passes an alt.
+  // icon carries meaning of its own passes a label for it.
   iconAlt?: string
   title: string
   // A card that reads its title differently (the section card keeps its grey)
@@ -32,7 +33,7 @@ export function CardHeader({
 }: CardHeaderProps) {
   return (
     <div className="card-header">
-      <img className="feature-icon" src={icon} alt={iconAlt} />
+      <Icon className="feature-icon" src={icon} label={iconAlt || undefined} />
       <span className={titleClassName ? `card-header-title ${titleClassName}` : 'card-header-title'}>
         {title}
       </span>

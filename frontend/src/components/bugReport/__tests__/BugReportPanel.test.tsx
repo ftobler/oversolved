@@ -11,6 +11,7 @@ import okIcon from '@/assets/icons/dialog-ok.svg'
 import discardIcon from '@/assets/icons/context-delete.svg'
 import closeIcon from '@/assets/icons/dialog-cancel.svg'
 import bugIcon from '@/assets/icons/bug-report.svg'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 
 const FEATURES: PartFeature[] = [
   { id: 'sk1', kind: 'sketch', label: 'Sketch 1' },
@@ -347,14 +348,14 @@ describe('BugReportPanel', () => {
 })
 
 describe('BugReportPanel header', () => {
-  it('draws the shared card header with the tinted bug image, not a font glyph', () => {
+  it('draws the shared card header with the tinted bug icon, not a font glyph', () => {
     const { container } = render(<BugReportPanel canPick />)
 
     const header = container.querySelector('.card-header') as HTMLElement
     expect(header).not.toBeNull()
-    const image = header.querySelector('img') as HTMLImageElement
+    const image = header.querySelector('.icon') as HTMLElement
     expect(image.classList.contains('feature-icon')).toBe(true)
-    expect(image.getAttribute('src')).toBe(bugIcon)
+    expect(iconMaskSrc(image)).toBe(bugIcon)
     expect(header.querySelector('.card-header-title')!.textContent).toBe('Report a bug')
     // The card used to show the Material Icons `bug_report` glyph here.
     expect(container.querySelector('.material-icons-outlined')).toBeNull()
@@ -372,7 +373,7 @@ describe('BugReportPanel header', () => {
       'feature-cancel-btn',
       'feature-neutral-btn',
     ])
-    expect(buttons.map(button => button.querySelector('img')!.getAttribute('src'))).toEqual([
+    expect(buttons.map(button => iconMaskSrc(button.querySelector('.icon')))).toEqual([
       okIcon,
       discardIcon,
       closeIcon,

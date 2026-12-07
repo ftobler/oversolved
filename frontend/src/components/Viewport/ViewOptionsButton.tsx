@@ -26,6 +26,7 @@ import {
   useViewOptionsStore,
 } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
+import { Icon } from '@/components/shared/Icon'
 import { requestWarmupStage } from '@/components/Viewport/warmupIntent'
 import { useNotifySafe } from '@/contexts/ToastContext'
 import type { CurvatureKind } from '@/adapters/preferences'
@@ -226,7 +227,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
         title="View options"
         onClick={toggleOpen}
       >
-        <img src={iconEyeIcon} alt="" />
+        <Icon src={iconEyeIcon} />
       </button>
 
       {open && (

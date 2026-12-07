@@ -7,6 +7,8 @@
 // behind a disclosure instead of widening the row across the viewport. The
 // extras panel is out of the row's flow (ViewportHud.css), so opening it cannot
 // grow the readout up under the navigator cards.
+import { Icon } from '@/components/shared/Icon'
+
 export default function MeasurementList({ measurements, more = [], pending = false, measurementIcon }: {
   measurements: string[]
   more?: string[]
@@ -18,7 +20,7 @@ export default function MeasurementList({ measurements, more = [], pending = fal
     <div className="measurement-display">
       {measurements.map((m, idx) => (
         <div key={idx} className="measurement-item">
-          <img className="measurement-icon" src={measurementIcon} alt="" />
+          <Icon className="measurement-icon" src={measurementIcon} />
           <span>{m}</span>
         </div>
       ))}
@@ -28,7 +30,7 @@ export default function MeasurementList({ measurements, more = [], pending = fal
           <div className="measurement-extras">
             {more.map((m, idx) => (
               <div key={idx} className="measurement-item">
-                <img className="measurement-icon" src={measurementIcon} alt="" />
+                <Icon className="measurement-icon" src={measurementIcon} />
                 <span>{m}</span>
               </div>
             ))}
@@ -37,7 +39,7 @@ export default function MeasurementList({ measurements, more = [], pending = fal
       )}
       {pending && (
         <div className="measurement-item measurement-pending" aria-hidden="true">
-          <img className="measurement-icon" src={measurementIcon} alt="" />
+          <Icon className="measurement-icon" src={measurementIcon} />
           <span />
         </div>
       )}

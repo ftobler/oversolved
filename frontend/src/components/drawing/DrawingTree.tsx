@@ -25,6 +25,7 @@ import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
+import { Icon } from '@/components/shared/Icon'
 import iconDotsIcon from '@/assets/icons/dots.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -191,7 +192,7 @@ export function DrawingTree({
         }}
       >
         <div className="feature-item-title">
-          <img className="feature-icon" src={iconFor(feature)} alt="" />
+          <Icon className="feature-icon" src={iconFor(feature)} />
           <span className={`feature-name${markNameClass(mark)}${status?.level === 'pending' ? ' feature-name-pending' : ''}`} title={mark.message || undefined}>
             {label}
           </span>
@@ -199,10 +200,10 @@ export function DrawingTree({
             {editing ? (
               <>
                 <button type="button" className="feature-ok-btn" onClick={event => { event.stopPropagation(); onCommitEdit() }} title="OK">
-                  <img src={okIcon} alt="OK" />
+                  <Icon src={okIcon} label="OK" />
                 </button>
                 <button type="button" className="feature-cancel-btn" onClick={event => { event.stopPropagation(); onCancelEdit() }} title="Cancel">
-                  <img src={cancelIcon} alt="Cancel" />
+                  <Icon src={cancelIcon} label="Cancel" />
                 </button>
               </>
             ) : (
@@ -215,7 +216,7 @@ export function DrawingTree({
                     title={hidden ? 'Show' : 'Hide'}
                     aria-label={hidden ? `Show ${label}` : `Hide ${label}`}
                   >
-                    <img src={hidden ? iconEyeOffIcon : iconEyeIcon} alt={hidden ? 'Hidden' : 'Visible'} />
+                    <Icon src={hidden ? iconEyeOffIcon : iconEyeIcon} />
                   </button>
                 )}
                 <button
@@ -225,7 +226,7 @@ export function DrawingTree({
                   title="More options"
                   aria-label={`${label} options`}
                 >
-                  <img src={iconDotsIcon} alt="Options" />
+                  <Icon src={iconDotsIcon} />
                 </button>
               </>
             )}

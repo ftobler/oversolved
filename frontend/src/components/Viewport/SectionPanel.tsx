@@ -20,6 +20,7 @@ import { queryLabel } from '@/utils/query/queryLabel'
 import { evalExpr } from '@/kernel/evalExpr'
 import { ExpressionInput } from '@/components/editors/widgets/ExpressionInput'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { Icon } from '@/components/shared/Icon'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 import '@/components/layout/Glass.css'
 import '@/components/Viewport/SectionPanel.css'
@@ -126,7 +127,7 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
             aria-label="Exit section view"
             onClick={() => setEnabled(false)}
           >
-            <img src={cancelIcon} alt="" />
+            <Icon src={cancelIcon} />
           </button>
         )}
       />
