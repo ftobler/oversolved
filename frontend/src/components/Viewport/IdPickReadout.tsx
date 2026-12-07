@@ -117,7 +117,7 @@ const PANEL: React.CSSProperties = {
   maxWidth: 420, maxHeight: '60%', overflowY: 'auto',
   padding: '6px 8px', borderRadius: 4, pointerEvents: 'none',
   background: 'rgba(0,0,0,0.72)', color: '#e0e0e0',
-  font: '11px/1.45 ui-monospace, monospace', whiteSpace: 'pre',
+  font: '12px/1.45 ui-monospace, monospace', whiteSpace: 'pre',
 }
 const HEAD: React.CSSProperties = { fontWeight: 700, marginBottom: 2 }
 const DIM: React.CSSProperties = { color: '#9e9e9e' }

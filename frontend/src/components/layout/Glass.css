@@ -182,9 +182,11 @@
    with a unit and a row without keep the same box width. The slot fits the
    longest label ('pcs', 'deg', 'mm', 'in') at the unit's size; the input's text
    stops at the padding edge, so a long value or a formula cannot run under it.
-   The unit is not a target: a click lands on the input behind it. */
+   The unit is not a target: a click lands on the input behind it. At the 12px
+   small size 'pcs' is about 21px wide; with the 7px inset that leaves a 2px gap
+   before the value's text. */
 .field-unit-box {
-  --field-unit-slot: 26px;
+  --field-unit-slot: 30px;
   position: relative;
   display: inline-flex;
   min-width: 0;
@@ -199,7 +201,7 @@
 }
 
 .field-unit {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
   letter-spacing: 0.3px;
   color: #6a5a6a;

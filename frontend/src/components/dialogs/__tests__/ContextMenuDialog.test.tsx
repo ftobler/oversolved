@@ -437,11 +437,11 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
     expect(inputRule).toMatch(/background:\s*var\(--glass-field-bg\)/)
 
     // The suffix's own reservation is the shared UnitBox rule: a box with a
-    // unit keeps a 26px right padding, so the digits never run under `mm`.
+    // unit keeps a 30px right padding, so the digits never run under `mm`.
     const glassCss = css('../../layout/Glass.css')
     const unitRule = /\.field-unit-box--with-unit > input\s*\{([^}]*)\}/.exec(glassCss)![1]
     expect(unitRule).toMatch(/padding-right:\s*var\(--field-unit-slot\)/)
-    expect(glassCss).toMatch(/--field-unit-slot:\s*26px/)
+    expect(glassCss).toMatch(/--field-unit-slot:\s*30px/)
 
     open()
     render(<ContextMenuDialog />)

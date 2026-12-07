@@ -39,7 +39,7 @@
 }
 
 .context-menu-error {
-  font-size: 11px;
+  font-size: 12px;
   color: #f44336;
   user-select: none;
 }
@@ -64,7 +64,7 @@
 }
 
 .context-menu-toggle-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: #9aa0a6;
   white-space: normal;
   max-width: 220px;

@@ -125,7 +125,7 @@
 }
 
 .workspace-entries-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -144,7 +144,7 @@
 
 .workspace-entry-group-label {
   margin: 0 0 6px 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -298,7 +298,7 @@ button.workspace-entry-open:focus-visible {
 
 .workspace-entry-usedby {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: #7ab8d9;
   white-space: nowrap;
   overflow: hidden;

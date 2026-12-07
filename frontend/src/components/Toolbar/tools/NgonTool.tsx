@@ -57,7 +57,7 @@ export default function NgonTool() {
           // Border-box: `width` is the whole control, slot included. The
           // fallback keeps the width sane if the stylesheet is not loaded.
           style={{
-            width: 'calc(36px + var(--field-unit-slot, 26px))', height: 24, marginLeft: 2, textAlign: 'center', boxSizing: 'border-box',
+            width: 'calc(36px + var(--field-unit-slot, 30px))', height: 24, marginLeft: 2, textAlign: 'center', boxSizing: 'border-box',
           }}
         />
       )}

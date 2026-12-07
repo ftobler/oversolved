@@ -337,7 +337,7 @@
 
 .feature-bend-table-copy {
   font: inherit;
-  font-size: 0.85em;
+  font-size: 12px;
   color: inherit;
   background: var(--glass-field-bg, rgba(255, 255, 255, 0.08));
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
@@ -1608,7 +1608,7 @@
    The colours are the tree row's feature-name-error / -warning, so a mark reads
    the same in the row, the card and the field. */
 .status-message {
-  font-size: 11px;
+  font-size: 12px;
   padding: 0 4px;
   overflow-wrap: anywhere;
   /* index.css centers text app-wide (`#root`), and a flex parent would shrink
@@ -1674,7 +1674,7 @@
 /* A one-line explanation under a pick chip whose label does not carry the whole
    rule (the pattern's multi-source seed). */
 .feature-field-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: #6a5a6a;
   padding: 0 4px;
 }
