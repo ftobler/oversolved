@@ -17,6 +17,11 @@ console_log carries everything the console said. Screenshots take a clip
 region so a small badge can be read without shrinking the viewport, and
 set_viewport's scale rasterizes screenshots at a higher pixel ratio for the
 cases a crop still leaves too small.
+
+click, hover and type_text name things by selector, and a selector click
+lands on the middle of its element. click_at, drag and move address the page
+by coordinate instead: the only way to press a spot on a canvas, since a
+canvas is one large element and the app draws its whole viewport into it.
 """
 
 import asyncio
@@ -24,7 +29,7 @@ import base64
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from math import isfinite
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -173,6 +178,24 @@ def _parse_clip(clip: str) -> _Clip:
     if not all(isfinite(value) for value in (x, y, width, height)) or width <= 0 or height <= 0:
         raise ToolError(f"clip needs four finite numbers with a positive size, got {clip!r}")
     return _Clip(x=x, y=y, width=width, height=height)
+
+
+# The buttons the mouse has. Playwright names them, and a gesture tool refuses
+# anything else rather than letting the press land nowhere.
+_MouseButton = Literal["left", "middle", "right"]
+
+
+def _check_point(x: float, y: float) -> None:
+    """A point the page can receive: finite CSS pixels of the viewport."""
+    if not all(isfinite(value) for value in (x, y)):
+        raise ToolError(f"coordinates must be finite numbers, got {x!r},{y!r}")
+
+
+def _check_button(button: _MouseButton) -> _MouseButton:
+    """The button a gesture presses, refused here rather than dropped by the page."""
+    if button not in ("left", "middle", "right"):
+        raise ToolError(f"button must be one of left, middle, right, got {button!r}")
+    return button
 
 
 def _fit_clip(clip: _Clip, full_width: float, full_height: float) -> _Clip:
@@ -470,6 +493,78 @@ async def click(selector: str) -> str:
         p = await page()
         await p.click(selector, timeout=_ACTION_TIMEOUT_MS)
         return f"clicked, at {p.url}"
+
+
+@mcp.tool()
+async def click_at(x: float, y: float, button: _MouseButton = "left", clicks: int = 1) -> str:
+    """Click a point of the page by coordinate, in CSS pixels of the viewport.
+
+    click names an element and lands on the middle of its box; this lands where
+    the caller points, which is the only way to reach a spot on a canvas that a
+    selector cannot name. clicks is the click count, so 2 is a double click.
+    """
+    _check_point(x, y)
+    _check_button(button)
+    if clicks < 1:
+        raise ToolError(f"clicks must be at least 1, got {clicks}")
+    async with _tool_errors():
+        p = await page()
+        await p.mouse.click(x, y, button=button, click_count=clicks)
+    suffix = "" if clicks == 1 else f" x{clicks}"
+    return f"clicked at {x:g},{y:g} with {button}{suffix}"
+
+
+@mcp.tool()
+async def drag(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    button: _MouseButton = "left",
+    steps: int = 10,
+    modifiers: list[str] | None = None,
+) -> str:
+    """Press at one point, travel to another, release: the gesture a click cannot make.
+
+    The viewport turns with a left drag, pans with a right drag held under
+    Control and dollies with a right drag, so this is how those reach the app.
+    steps splits the travel into that many mouse moves, and modifiers are held
+    for the whole gesture ("Control", "Shift", "Meta").
+    """
+    _check_point(x1, y1)
+    _check_point(x2, y2)
+    _check_button(button)
+    if steps < 1:
+        raise ToolError(f"steps must be at least 1, got {steps}")
+    held = modifiers or []
+    async with _tool_errors():
+        p = await page()
+        for modifier in held:
+            await p.keyboard.down(modifier)
+        try:
+            await p.mouse.move(x1, y1)
+            await p.mouse.down(button=button)
+            await p.mouse.move(x2, y2, steps=steps)
+            await p.mouse.up(button=button)
+        finally:
+            # The modifier must not stay held when the gesture dies mid-way.
+            for modifier in reversed(held):
+                await p.keyboard.up(modifier)
+    return f"dragged from {x1:g},{y1:g} to {x2:g},{y2:g} with {button}"
+
+
+@mcp.tool()
+async def move(x: float, y: float) -> str:
+    """Move the mouse to a point without pressing anything.
+
+    scroll's wheel goes wherever the mouse already is, so this is how a point
+    is put under it before the wheel asks for the zoom.
+    """
+    _check_point(x, y)
+    async with _tool_errors():
+        p = await page()
+        await p.mouse.move(x, y)
+    return f"mouse at {x:g},{y:g}"
 
 
 @mcp.tool()

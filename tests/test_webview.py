@@ -73,9 +73,17 @@ class FakeKeyboard:
 
     def __init__(self) -> None:
         self.pressed: list[str] = []
+        self.held: list[str] = []
+        self.released: list[str] = []
 
     async def press(self, key: str) -> None:
         self.pressed.append(key)
+
+    async def down(self, key: str) -> None:
+        self.held.append(key)
+
+    async def up(self, key: str) -> None:
+        self.released.append(key)
 
 
 class FakeCdp:
@@ -115,13 +123,30 @@ class FakeContext:
 
 
 class FakeMouse:
-    """Records the wheel, which is how a page scroll reaches the page."""
+    """Records the wheel and the pointer gestures, which is how a scroll, a
+    coordinate click and a drag reach the page."""
 
     def __init__(self, page: "FakePage") -> None:
         self.page = page
+        # A release that fails, for the test that checks the modifier is let go anyway.
+        self.up_error: str | None = None
 
     async def wheel(self, dx: int, dy: int) -> None:
         self.page.calls.append(("wheel", dx, dy))
+
+    async def move(self, x: float, y: float, steps: int | None = None) -> None:
+        self.page.calls.append(("mouse.move", x, y, steps))
+
+    async def down(self, button: str = "left") -> None:
+        self.page.calls.append(("mouse.down", button))
+
+    async def up(self, button: str = "left") -> None:
+        if self.up_error is not None:
+            raise PlaywrightError(self.up_error)
+        self.page.calls.append(("mouse.up", button))
+
+    async def click(self, x: float, y: float, button: str = "left", click_count: int = 1) -> None:
+        self.page.calls.append(("mouse.click", x, y, button, click_count))
 
 
 class FakeLocator:
@@ -313,9 +338,9 @@ def refusing_page(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_tool_surface() -> None:
     names = {tool.name for tool in asyncio.run(list_tools())}
     assert names == {
-        "back", "click", "console_log", "current_url", "hover", "inspect",
-        "open_page", "page_text", "press_key", "reload", "screenshot", "scroll",
-        "set_viewport", "type_text",
+        "back", "click", "click_at", "console_log", "current_url", "drag", "hover",
+        "inspect", "move", "open_page", "page_text", "press_key", "reload",
+        "screenshot", "scroll", "set_viewport", "type_text",
     }
 
 
@@ -326,6 +351,9 @@ def test_tool_arguments() -> None:
     assert properties["press_key"] == {"key", "selector"}
     assert properties["set_viewport"] == {"width", "height", "scale"}
     assert properties["console_log"] == {"level"}
+    assert properties["click_at"] == {"x", "y", "button", "clicks"}
+    assert properties["drag"] == {"x1", "y1", "x2", "y2", "button", "steps", "modifiers"}
+    assert properties["move"] == {"x", "y"}
 
 
 def test_argument_defaults() -> None:
@@ -473,6 +501,57 @@ def test_click_reports_where_the_tab_ends_up(monkeypatch: pytest.MonkeyPatch) ->
     page = install_page(monkeypatch, FakePage())
     assert asyncio.run(webview.click("button.ok")) == "clicked, at http://localhost:5173/workspaces"
     assert ("click", "button.ok", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_click_at_lands_where_the_caller_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    reply = asyncio.run(webview.click_at(640.5, 320, button="right", clicks=2))
+    assert reply == "clicked at 640.5,320 with right x2"
+    assert ("mouse.click", 640.5, 320, "right", 2) in page.calls
+
+
+def test_click_at_refuses_a_button_the_mouse_does_not_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    refusing_page(monkeypatch)
+    args: dict[str, Any] = {"x": 10, "y": 20, "button": "side"}
+    with pytest.raises(webview.ToolError, match="button must be"):
+        asyncio.run(webview.click_at(**args))
+
+
+def test_click_at_refuses_a_point_the_page_cannot_receive(monkeypatch: pytest.MonkeyPatch) -> None:
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match="finite"):
+        asyncio.run(webview.click_at(float("nan"), 20))
+
+
+def test_drag_is_a_press_a_travel_and_a_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    reply = asyncio.run(webview.drag(10, 20, 200, 300, button="right", steps=5, modifiers=["Control"]))
+    assert reply == "dragged from 10,20 to 200,300 with right"
+    assert page.keyboard.held == ["Control"]
+    assert page.keyboard.released == ["Control"]
+    gestures = [call for call in page.calls if call[0].startswith("mouse.")]
+    assert gestures == [
+        ("mouse.move", 10, 20, None),
+        ("mouse.down", "right"),
+        ("mouse.move", 200, 300, 5),
+        ("mouse.up", "right"),
+    ]
+
+
+def test_drag_lets_go_of_a_held_modifier_even_when_the_release_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.mouse.up_error = "the tab died mid-gesture"
+    with pytest.raises(webview.ToolError, match="the tab died"):
+        asyncio.run(webview.drag(0, 0, 50, 50, modifiers=["Control"]))
+    assert page.keyboard.released == ["Control"]
+
+
+def test_move_puts_the_mouse_under_a_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    assert asyncio.run(webview.move(300, 400)) == "mouse at 300,400"
+    assert ("mouse.move", 300, 400, None) in page.calls
 
 
 def test_hover_and_the_two_ways_to_scroll(monkeypatch: pytest.MonkeyPatch) -> None:
