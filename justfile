@@ -9,7 +9,7 @@
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
 #   assets     wasm, doc-types, icons
-#   setup      install (install-npm, install-wasm-pack, install-occ), worktree
+#   setup      install (install-npm, install-wasm-pack, install-occ), worktree, mcp-config
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
 #
@@ -452,6 +452,11 @@ worktree topic:
         fi
     done
     echo "$wt"
+
+# Provision the OpenCode MCP config from .mcp.json; the two harnesses share one definition.
+mcp-config:
+    mkdir -p tmp
+    .venv/bin/python oversolved/mcp_config.py --write 2>&1 | tee tmp/mcp_config.log
 
 
 # ─── occt build repo ───

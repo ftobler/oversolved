@@ -191,6 +191,7 @@ real app, not as a substitute for tests.
 - Comments must describe intent, not restate the code. They are part of the project code style and always wanted when they carry knowledge or intent the writer had. Agent default "no comment" rules do not apply here.
 - Try to keep files shorter than 1k lines. This is not a hard limit.
 - icons are defined in the `oversolved/icons/` package (family modules such as `toolbar.py`); `icons.py` is only the launcher.
+- MCP servers are defined once in `.mcp.json` (Claude Code's format); OpenCode reads `mcp.servers` in `.opencode/opencode.json`, which `just mcp-config` provisions from it (`oversolved/mcp_config.py`, also with a `--check` mode); the pytest suite fails drift.
 - CAD solver/core is 'blind and deaf'. It communicates via structured-clone postMessage from Web Workers to the main thread.
 - Every change to the document is a `Mutation` applied through its editor's doc hook (`usePartDoc`, `useAssemblyUndoRedo`), the only path undo/redo records; commands are the named user actions that may produce one, and state not stored in the document (selection, hover, active tool, keybindings) is exempt.
 - Sketches in examples, catalog scripts and practice runs are fully constrained; a feature-specific test whose subject is not the sketch may keep a free fixture profile and filter only its underconstrained warning. An underconstrained sketch is a build warning, never a failed export.

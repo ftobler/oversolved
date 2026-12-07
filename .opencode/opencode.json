@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "oversolved": {
+        "type": "local",
+        "command": [
+          "node",
+          "--no-warnings",
+          "--experimental-strip-types",
+          "--import=./frontend/scripts/driveCli.register.mjs",
+          "frontend/scripts/mcpServer.ts"
+        ]
+      },
+      "webview": {
+        "type": "local",
+        "command": [
+          ".venv/bin/python",
+          "oversolved/webview.py"
+        ]
+      }
+    }
+  }
+}
