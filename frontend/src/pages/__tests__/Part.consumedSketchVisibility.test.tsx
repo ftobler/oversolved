@@ -122,7 +122,7 @@ features:
     expect(usePartEditorStore.getState().otherSketches).not.toHaveProperty('sk1')
   })
 
-  it('keeps a suppressed feature stored visibility in its dimmed eye', async () => {
+  it('unsuppresses from the row and keeps the stored visibility', async () => {
     renderPart(`version: 1
 kind: part
 features:
@@ -134,13 +134,15 @@ features:
 `)
     await screen.findByTitle('Feature mode')
     const row = screen.getByText("sketch 'Sketch 1'").closest('.feature-item') as HTMLElement
-    // The sketch is not drawn, but its stored flag is still visible, so the
-    // eye offers Hide rather than rewriting "visible" to true on every press.
-    fireEvent.click(within(row).getByTitle('Hide'))
+    // A suppressed row trades its eye for unsuppress; the stored flag the eye
+    // used to show is left alone, so the sketch comes back as the user set it.
+    expect(within(row).queryByTitle('Hide')).toBeNull()
+    fireEvent.click(within(row).getByTitle('Unsuppress'))
 
     await waitFor(() => {
       const feature = usePartEditorStore.getState().features.find(f => f.id === 'sk1')
-      expect(feature?.visible).toBe(false)
+      expect(feature?.suppressed).not.toBe(true)
+      expect(feature?.visible).toBe(true)
     })
   })
 

@@ -8,13 +8,12 @@
   --glass-border: rgba(255, 255, 255, 0.08);
   --glass-blur: blur(14px) saturate(1.2);
   --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
-  /* Row states over the frost. Opaque palette colours (#222, #1a1a2a, #1a0f1a)
-     would mask the blur wherever a row is hovered, selected or open; these are
-     the same hues at alpha, so a bright model still shows through. */
+  /* Hover and selected fills over the frost for the controls that have not
+     moved to tokens.css yet; the tree rows take the token sheet's row states
+     instead. Opaque palette colours would mask the
+     blur, so these are hues at alpha and a bright model still shows through. */
   --glass-hover-bg: rgba(255, 255, 255, 0.08);
   --glass-selected-bg: rgba(79, 195, 247, 0.18);
-  --glass-editing-bg: rgba(184, 59, 136, 0.22);
-  --glass-editing-hover-bg: rgba(184, 59, 136, 0.32);
   --glass-field-bg: rgba(26, 15, 26, 0.7);
   /* Shared by card-title icons, verdict buttons and the status card's mark, so
      a mark under an editor reads at the same size as the icon above it. */

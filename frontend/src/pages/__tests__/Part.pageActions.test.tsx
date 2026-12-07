@@ -147,11 +147,15 @@ vi.mock('@/components/layout/PartDocumentPanel', async () => {
     PartDocumentPanel: () => {
       const features = useStore(s => s.features)
       const parts = useStore(s => s.parts)
-      const { onRightClick, onRebuild, onSetRollbackPosition, onRename, onEditCommit, onEditCancel } = usePartEditorCallbacks()
+      const { onRightClick, onRebuild, onSetRollbackPosition, onRename, onEditCommit, onEditCancel, onToggleSuppression } = usePartEditorCallbacks()
       return (
         <div data-testid="sidebar">
           {features.map(f => (
             <button key={f.id} data-testid={`feature-ctx-${f.id}`} onClick={() => onRightClick([0, 0], f.id, 'tree')}>{f.id}</button>
+          ))}
+          {/* The tree row's unsuppress button, as FeatureItemActions calls it. */}
+          {features.map(f => (
+            <button key={f.id} data-testid={`feature-unsuppress-${f.id}`} onClick={() => onToggleSuppression?.(f.id, false)} />
           ))}
           {Object.keys(parts ?? {}).map(id => (
             <button key={id} data-testid={`body-ctx-${id}`} onClick={() => onRightClick([0, 0], `body:${id}`, 'parts')}>{id}</button>
@@ -384,6 +388,27 @@ describe('Part page actions', () => {
       fireEvent.click(menuItem('Unsuppress'))
 
       expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_suppression', featureId: 'extrude1', suppressed: false })
+    } finally {
+      delete extrude.suppressed
+    }
+  })
+
+  it('the tree row unsuppress button routes the same mutation the menu Unsuppress does', () => {
+    const extrude = F.doc.features!.find(f => f.id === 'extrude1') as { suppressed?: boolean }
+    extrude.suppressed = true
+    try {
+      renderPart()
+      fireEvent.click(screen.getByTestId('feature-ctx-extrude1'))
+      fireEvent.click(menuItem('Unsuppress'))
+      const fromMenu = h.handleMutation.mock.calls.at(-1)
+      h.handleMutation.mockClear()
+
+      fireEvent.click(screen.getByTestId('feature-unsuppress-extrude1'))
+
+      // One recorded mutation through the doc hook, identical to the menu's.
+      expect(h.handleMutation).toHaveBeenCalledTimes(1)
+      expect(h.handleMutation.mock.calls[0]).toEqual(fromMenu)
+      expect(fromMenu).toEqual([{ type: 'set_feature_suppression', featureId: 'extrude1', suppressed: false }])
     } finally {
       delete extrude.suppressed
     }

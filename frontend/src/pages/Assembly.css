@@ -17,31 +17,6 @@
   color: #c8ccd0;
 }
 
-/* The two assembly cards share `.sidebar-top`/`.sidebar-bottom` with the part
-   editor and are placed by `.document-panel` (Part.css). This class exists only
-   as the assembly's own scope for the row rules below; the card layout itself
-   comes from the shared classes. */
-
-/* The cards float over a bright model, so the assembly's related rows keep the
-   hint hue at alpha rather than the shared opaque tint. As in the shared rules,
-   the tint alone marks the relation: no outline and no text colour change. The
-   edited and selected states keep their own looks. */
-.assembly-panel .feature-item.related:not(.selected):not(.editing) {
-  background: rgba(18, 32, 40, 0.55);
-}
-
-/* Parity with the shared hover rule: an unselected related row still lights up
-   under the pointer instead of holding the hint tint. */
-.assembly-panel :where(.features-list:not(.features-list--dragging)) .feature-item.related:not(.selected):not(.editing):hover {
-  background: var(--glass-hover-bg);
-}
-
-/* A selected related row keeps reading as selected: the shared
-   `.selected.related` rule is opaque and would mask the frost. */
-.assembly-panel .feature-item.selected.related {
-  background: var(--glass-selected-bg);
-}
-
 /* The fixed glyph after a part's name. A step below .feature-icon's text-2
    keeps it reading as a status mark rather than a button, without dropping it
    out of sight (text-disabled would; it is for what need not be read). */

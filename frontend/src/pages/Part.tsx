@@ -1734,6 +1734,7 @@ export default function Part() {
     onEditCommit: commitEditFeature,
     onEditCancel: cancelEditFeature,
     onToggleVisibility: toggleVisibility,
+    onToggleSuppression: toggleSuppression,
     onRightClick: handleRightClick,
     onRename: handleFeatureRename,
     onRequestRename: setRenameTarget,
@@ -1743,7 +1744,7 @@ export default function Part() {
     onRebuild: handleClearCacheAndRebuild,
   }), [toggleNormalSelection, enterEditSketch, exitEditSketch, handleAlignCameraToSketchPlane,
     enterEditFeature, exitEditFeature, commitEditFeature, cancelEditFeature,
-    toggleVisibility, handleRightClick, handleFeatureRename,
+    toggleVisibility, toggleSuppression, handleRightClick, handleFeatureRename,
     handleMutation, commitMutationGroup, handleUserRollbackChange,
     handleClearCacheAndRebuild])
 

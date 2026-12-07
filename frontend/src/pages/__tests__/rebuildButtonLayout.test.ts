@@ -42,8 +42,14 @@ describe('navigator card headers', () => {
     expect(header).not.toMatch(/justify-content:\s*center/)
   })
 
-  it('matches a header without the button to the 28px rebuild line', () => {
-    expect(rulePart('.sidebar-header')).toMatch(/min-height:\s*28px/)
+  it('lets the rebuild button overhang the head line, so every head sits the same', () => {
+    // A head with the button must sit as tight above its first row as one
+    // without it (user, 2026-12-05): the 16px text line sets the height and the
+    // 28px button gives back the difference in negative block margin.
+    expect(rulePart('.sidebar-header')).not.toMatch(/min-height/)
+    expect(rulePart('.sidebar-header')).toMatch(/font:\s*var\(--text-small-strong\)/)
+    expect(rulePart('.sidebar-header .rebuild-button-container'))
+      .toMatch(/margin-block:\s*calc\(\(16px - var\(--h-sm\)\) \/ 2\)/)
     expect(rulePart('.rebuild-button')).toMatch(/height:\s*28px/)
   })
 })

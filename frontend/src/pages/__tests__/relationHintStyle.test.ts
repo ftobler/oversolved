@@ -1,8 +1,8 @@
 // The related-row hint is CSS only: jsdom applies no stylesheet, so the sheet
 // is the source of truth. A selected row marks what it relates to with the
-// background tint alone (user, 2026-11-23): no outline and no text colour
-// change. The selected-and-related companion is the accepted selection look
-// and keeps the selection outline and text colour.
+// token sheet's related fill and label colour, visibly weaker than selected so
+// the clicked row still stands out (the Lit study's FeatureRow). No outline in
+// either state: the fill alone carries it.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,20 +18,25 @@ function rulePart(selector: string): string {
 }
 
 describe('relation hint styling', () => {
-  for (const selector of ['.feature-item.related', '.part-item.related']) {
-    it(`marks ${selector} with the background tint alone`, () => {
-      const declarations = rulePart(selector)
-      expect(declarations).toMatch(/background:\s*#122028/)
-      expect(declarations).not.toMatch(/\boutline\s*:/)
-      expect(declarations).not.toMatch(/(?:^|[\s;])color\s*:/)
-    })
-  }
+  it('marks a related feature or part row with the related fill and label', () => {
+    const declarations = rulePart('.feature-item.related,\n.part-item.related')
+    expect(declarations).toMatch(/background:\s*var\(--related-bg\)/)
+    expect(declarations).toMatch(/(?:^|[\s;])color:\s*var\(--related-text\)/)
+    expect(declarations).not.toMatch(/\boutline\s*:/)
+  })
 
-  for (const selector of ['.feature-item.selected.related', '.part-item.selected.related']) {
-    it(`keeps the accepted selection look on ${selector}`, () => {
-      const declarations = rulePart(selector)
-      expect(declarations).toMatch(/outline:\s*1px solid #1e3a4a/)
-      expect(declarations).toMatch(/color:\s*white/)
-    })
-  }
+  it('lets selected win over related by source order, with no companion rule', () => {
+    const selected = rulePart('.feature-item.selected,\n.part-item.selected')
+    expect(selected).toMatch(/background:\s*var\(--select-bg\)/)
+    expect(selected).toMatch(/(?:^|[\s;])color:\s*var\(--text\)/)
+    expect(PART_CSS.indexOf('.feature-item.selected,')).toBeGreaterThan(PART_CSS.indexOf('.feature-item.related,'))
+    expect(PART_CSS).not.toMatch(/\.selected\.related/)
+  })
+
+  it('lets the open edit win over both', () => {
+    const editing = rulePart('.feature-item.editing')
+    expect(editing).toMatch(/background:\s*var\(--mutation-bg\)/)
+    expect(editing).toMatch(/(?:^|[\s;])color:\s*var\(--mutation-text\)/)
+    expect(PART_CSS.indexOf('.feature-item.editing {')).toBeGreaterThan(PART_CSS.indexOf('.feature-item.selected,'))
+  })
 })

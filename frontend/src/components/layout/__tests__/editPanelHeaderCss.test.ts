@@ -13,16 +13,16 @@ const CARD_HEADER_CSS = readFileSync(join(__dirname, '../CardHeader.css'), 'utf8
 const SECTION_CSS = readFileSync(join(__dirname, '../../Viewport/SectionPanel.css'), 'utf8')
 
 describe('edit card header buttons', () => {
-  it('keeps the tree row on the shared 28px icon-button rule', () => {
+  it('keeps the tree row on the shared h-sm icon-button rule', () => {
     const buttons = /\.feature-edit-btn,[\s\S]*?\.part-context-btn\s*\{([^}]*)\}/.exec(PART_CSS)![0]
-    expect(buttons).toMatch(/width:\s*28px/)
-    expect(buttons).toMatch(/height:\s*28px/)
+    expect(buttons).toMatch(/width:\s*var\(--h-sm\)/)
+    expect(buttons).toMatch(/height:\s*var\(--h-sm\)/)
   })
 
-  it('keeps the tree row on the shared 20px icon rule', () => {
+  it('keeps the tree row on the shared icon size', () => {
     const icons = /\.feature-edit-btn \.icon,[\s\S]*?\.part-context-btn \.icon\s*\{([^}]*)\}/.exec(PART_CSS)![0]
-    expect(icons).toMatch(/width:\s*20px/)
-    expect(icons).toMatch(/height:\s*20px/)
+    expect(icons).toMatch(/width:\s*var\(--icon-size\)/)
+    expect(icons).toMatch(/height:\s*var\(--icon-size\)/)
   })
 
   it('puts Rename on the shared verdict row at the verdict size', () => {

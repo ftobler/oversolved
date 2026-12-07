@@ -45,11 +45,12 @@ export function PartsList() {
             return (
               <li
                 key={bodyId}
-                className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''}`}
+                className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
                 onClick={() => handleClick(bodyId)}
               >
                 <Icon className="part-icon" src={featurePartIcon} />
                 <span className="part-name">{partLabel}</span>
+                <div className="part-item-actions">
                   <button
                     className="part-visibility-btn"
                     onClick={(e) => { e.stopPropagation(); onMutation({ type: 'set_body_visibility', bodyId, visible: isHidden }) }}
@@ -57,13 +58,14 @@ export function PartsList() {
                   >
                     <Icon src={isHidden ? iconEyeOffIcon : iconEyeIcon} label={isHidden ? 'Hidden' : 'Visible'} />
                   </button>
-                <button
-                  className="part-context-btn"
-                  onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], `body:${bodyId}`, 'parts') }}
-                  title="More options"
-                >
-                  <Icon src={iconDotsIcon} label="Options" />
-                </button>
+                  <button
+                    className="part-context-btn"
+                    onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], `body:${bodyId}`, 'parts') }}
+                    title="More options"
+                  >
+                    <Icon src={iconDotsIcon} label="Options" />
+                  </button>
+                </div>
               </li>
             )
           })

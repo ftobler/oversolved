@@ -23,6 +23,7 @@ import planeIcon from '@/assets/icons/feature-plane.svg'
 import eyeIcon from '@/assets/icons/icon-eye.svg'
 import eyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import dotsIcon from '@/assets/icons/dots.svg'
+import unsuppressIcon from '@/assets/icons/context-unsuppress.svg'
 import editIcon from '@/assets/icons/context-edit.svg'
 import deleteIcon from '@/assets/icons/context-delete.svg'
 import hideIcon from '@/assets/icons/context-hide.svg'
@@ -118,13 +119,17 @@ export function Segmented() {
 }
 
 function featureRow(icon: string, name: string, cls: string, nameCls = '') {
+  // A suppressed row trades its eye for unsuppress, as FeatureItemActions does.
+  const suppressed = nameCls.includes('feature-name-suppressed')
   return (
     <li className={`feature-item ${cls}`}>
       <div className="feature-item-title">
         <Icon className="feature-icon" src={icon} />
         <span className={`feature-name ${nameCls}`}>{name}</span>
         <div className="feature-item-actions">
-          <button type="button" className="feature-visibility-btn"><Icon src={cls.includes('invisible') ? eyeOffIcon : eyeIcon} /></button>
+          {suppressed
+            ? <button type="button" className="feature-unsuppress-btn"><Icon src={unsuppressIcon} /></button>
+            : <button type="button" className="feature-visibility-btn"><Icon src={cls.includes('invisible') ? eyeOffIcon : eyeIcon} /></button>}
           <button type="button" className="feature-context-btn"><Icon src={dotsIcon} /></button>
         </div>
       </div>
@@ -143,6 +148,7 @@ export function FeatureRow() {
         {featureRow(shellIcon, 'shell 1 (editing, error)', 'editing', 'feature-name-error')}
         {featureRow(filletIcon, 'fillet 1 (warning)', '', 'feature-name-warning')}
         {featureRow(sketchIcon, 'sketch 2 (hidden)', 'invisible')}
+        {featureRow(filletIcon, 'fillet 2 (suppressed)', '', 'feature-name-suppressed')}
         <li className="rollback-bar" />
         {featureRow(extrudeIcon, 'extrude 2 (rolled back)', 'rolled-back')}
       </ul>

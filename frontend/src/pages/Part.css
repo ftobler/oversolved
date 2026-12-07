@@ -49,10 +49,9 @@
      lowers both because its column is the shortest the cards meet. */
   --left-top-floor: 160px;
   --left-bottom-floor: 140px;
-  /* A side panel list row is its content plus twice this block padding. Trimmed
-     from 8px so a few more rows fit before a list scrolls; the features and
-     parts lists both take it, so the two row rhythms cannot drift apart. */
-  --list-row-pad-block: 7px;
+  /* The space between a tree row's buttons. Named because the suppressed
+     row's strike ends against those buttons and counts it. */
+  --row-action-gap: 2px;
 }
 
 /* A tall viewport keeps the pair's 85% share and the gap around it: there the
@@ -188,28 +187,6 @@
 .document-panel > .sidebar-bottom {
   flex: 0 0 var(--left-bottom-share);
   min-height: var(--left-bottom-floor);
-}
-
-/* The navigator cards float over a bright model, so their row states keep the
-   palette hues at alpha instead of opaque palette backgrounds. These are the
-   states both editors share; the assembly's remaining row tints are scoped to
-   its own cards in Assembly.css. */
-.document-panel :where(.features-list:not(.features-list--dragging)) .feature-item:hover,
-.document-panel .part-item:hover {
-  background: var(--glass-hover-bg);
-}
-
-.document-panel .feature-item.selected,
-.document-panel .part-item.selected {
-  background: var(--glass-selected-bg);
-}
-
-.document-panel .feature-item.editing {
-  background: var(--glass-editing-bg);
-}
-
-.document-panel :where(.features-list:not(.features-list--dragging)) .feature-item.editing:hover {
-  background: var(--glass-editing-hover-bg);
 }
 
 .feature-edit-panel {
@@ -399,7 +376,7 @@
 .parts-list {
   list-style: none;
   margin: 0;
-  padding: 0px 8px;
+  padding: 0 var(--space-2);
   flex: 1;
   /* The card's basis is fixed now, so the list must scroll inside it rather
      than let its content size the card. A scroll container already floors at
@@ -408,53 +385,27 @@
   overflow-y: auto;
 }
 
-.part-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: var(--list-row-pad-block) 8px;
-  margin: 2px 0;
-  border-radius: 4px;
-  font-size: 14px;
-  color: #ccc;
-  cursor: pointer;
-  user-select: none;
-}
-
-.part-item:hover {
-  background: #222;
-  color: white;
-  border-color: #4fc3f7;
-}
-
-.part-item.selected {
-  background: #1a1a2a;
-  color: white;
-  outline: 1px solid #1e3a4a;
-}
-
-.part-name {
-  flex: 1;
-}
-
 /* Titles read left-bound in every navigator card; the rebuild button's auto
-   margin, not justify-content, is what puts it at the right edge. The 28px
-   floor is the button's height, so a header with no button puts its title on
-   the same line as one with it. */
+   margin, not justify-content, is what puts it at the right edge. The head
+   starts where the row icons do (the list's space-2 inset plus the row's own)
+   and ends where the row buttons do. Its 16px text line sets its height, so
+   every card head sits the same gap above its first row (the Lit study's tree
+   head). */
 .sidebar-header {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  padding: 4px 12px;
-  padding-bottom: 0px;
-  min-height: 28px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #666;
+  padding: var(--space-1) var(--space-2) var(--space-1) calc(2 * var(--space-2));
+  font: var(--text-small-strong);
+  color: var(--text-3);
 }
 
+/* The rebuild button overhangs the 16px head line instead of setting the
+   head's height, so "Features" sits as tight above its first row as a head
+   without the button does (user, 2026-12-05, in the Lit study). */
 .sidebar-header .rebuild-button-container {
   margin-left: auto;
+  margin-block: calc((16px - var(--h-sm)) / 2);
 }
 
 .rebuild-button {
@@ -608,46 +559,54 @@
 .features-list {
   list-style: none;
   margin: 0;
-  padding: 0px 8px;
+  padding: 0 var(--space-2);
   flex: 1;
   overflow-y: auto;
 }
 
-.feature-item {
+/* One row for the features and parts lists, the Lit study's FeatureRow (the
+   assembly and drawing trees reuse it). An h-sm row 2px above the next, inset
+   space-2 on the left and nothing on the right, so its icon starts 16px into
+   the card and its last button ends at the list's edge (user, 2026-12-05). The
+   fill shows interaction, the opacity presence; the two never mix. No focus
+   ring: in the dense tree it collided with the next row (user, 2026-12-05). */
+.feature-item,
+.part-item {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: var(--list-row-pad-block) 8px;
-  margin: 2px 0;
-  border-radius: 4px;
-  font-size: 14px;
-  color: #ccc;
+  gap: var(--space-2);
+  min-height: var(--h-sm);
+  padding: 0 0 0 var(--space-2);
+  margin-bottom: 2px;
+  border-radius: var(--radius-control-sm);
+  font: var(--text-body);
+  color: var(--text-2);
   cursor: pointer;
-  /* Disable browser builtin context menu on features-list */
+  outline: none;
+  /* A press on a row starts a selection or a drag, never a text selection. */
   -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
   user-select: none;
 }
 
 .feature-item-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-shrink: 0;
   width: 100%;
 }
 
-.feature-item-actions {
+.feature-item-actions,
+.part-item-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--row-action-gap);
   margin-left: auto;
   flex-shrink: 0;
 }
 
-
-.feature-name {
+.feature-name,
+.part-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -666,136 +625,80 @@
   color: #ecad2b;
 }
 
-.feature-name.feature-name-suppressed {
-  text-decoration: line-through;
-  opacity: 0.5;
+/* A row's icon has the colour of the label beside it (Icon tint, user
+   2026-12-05), so it follows the row's state instead of the shared icon's rest
+   grey. */
+.feature-item .feature-icon {
+  color: inherit;
 }
 
+.part-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex-shrink: 0;
+}
+
+/* The row buttons (edit, eye, unsuppress, more) are h-sm icon buttons; their
+   icons keep the shared 20px. On hover they lighten whatever fill the row has
+   rather than paint the raised grey, which vanished on a hovered row and
+   patched a selected, related or edited one (user, 2026-12-05). The commit pair
+   that stands in for the edit button keeps its own fills (Glass.css). */
 .feature-edit-btn,
 .feature-visibility-btn,
 .feature-context-btn,
+.feature-unsuppress-btn,
 .part-visibility-btn,
 .part-context-btn {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0;
   border: none;
-  cursor: pointer;
-  padding: 2px 4px;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-}
-
-/* The buttons' own #555 is the icon-font fallback's; the generated icons keep
-   the lighter at-rest grey they wore as filtered images. */
-.feature-edit-btn .icon,
-.feature-visibility-btn .icon,
-.feature-context-btn .icon,
-.part-visibility-btn .icon,
-.part-context-btn .icon {
-  width: 20px;
-  height: 20px;
+  border-radius: var(--radius-control-sm);
+  background: none;
   color: var(--text-2);
+  cursor: pointer;
+  outline: none;
 }
 
-.feature-edit-btn {
-  background: none;
-  color: #555;
-}
-
-.feature-edit-btn:hover {
-  color: #777;
-}
-
-.feature-edit-btn:disabled,
-.feature-edit-btn.disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.feature-edit-btn:disabled:hover,
-.feature-edit-btn.disabled:hover {
-  color: #555;
-}
-
-.feature-edit-btn .material-icons-outlined {
-  font-size: 20px;
-}
-
-.feature-item.editing {
-  background: #1a0f1a;
-  color: #e060b0;
-  align-items: center;
-  align-content: flex-start;
-  padding-bottom: 6px;
-}
-
-
-.feature-item.editing .feature-icon {
-  color: var(--mutation-light);
-}
-
-:where(.features-list:not(.features-list--dragging)) .feature-item.editing:hover {
-  background: #221222;
-  color: #e060b0;
-  border-color: #b83b88;
-}
-
-.feature-visibility-btn {
-  background: none;
-  color: #555;
-}
-
-.feature-visibility-btn:hover {
-  color: #777;
-}
-
-.feature-visibility-btn:disabled,
-.feature-visibility-btn.disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* The eye still toggles the stored flag for the day the feature is unsuppressed,
-   but it cannot change what the suppressed feature draws now. */
-.feature-visibility-btn.suppressed {
-  opacity: 0.4;
-}
-
-.feature-visibility-btn:disabled:hover,
-.feature-visibility-btn.disabled:hover {
-  color: #555;
-}
-
-.feature-visibility-btn .material-icons-outlined {
-  font-size: 20px;
-}
-
-.feature-visibility-placeholder {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-}
-
-.feature-context-btn {
-  background: none;
-  color: #555;
-}
-
-.feature-context-btn:hover .icon {
+.feature-edit-btn:hover,
+.feature-visibility-btn:hover,
+.feature-context-btn:hover,
+.feature-unsuppress-btn:hover,
+.part-visibility-btn:hover,
+.part-context-btn:hover {
+  background: var(--hover-tint);
   color: var(--text);
 }
 
+.feature-edit-btn .icon,
+.feature-visibility-btn .icon,
+.feature-context-btn .icon,
+.feature-unsuppress-btn .icon,
+.part-visibility-btn .icon,
+.part-context-btn .icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.feature-visibility-placeholder {
+  width: var(--h-sm);
+  height: var(--h-sm);
+  flex-shrink: 0;
+}
+
 /* An active drag keeps the pointer moving over rows that are no longer the
-   target. Gate every hover look on an idle list so the state looks (selected,
-   editing, related, rolled-back) stay and only the hover paint goes away.
-   :where keeps the gate out of the specificity, so normal hover still wins over
-   the state tints exactly as it did before. */
-:where(.features-list:not(.features-list--dragging)) .feature-item:hover {
-  background: #222;
-  border-color: #4fc3f7;
-  color: white;
+   target. Gate every hover look on an idle list so only the hover paint goes
+   away. :where keeps the gate out of the specificity, so the state fills
+   below, as specific and later in the sheet, keep their look under the
+   pointer. */
+:where(.features-list:not(.features-list--dragging)) .feature-item:hover,
+.part-item:hover {
+  background: var(--raised);
+  color: var(--text);
 }
 
 /* A row that can be picked up shows the grab cursor; a built-in row and a row
@@ -804,83 +707,72 @@
   cursor: grab;
 }
 
-.feature-item.rolled-back {
-  opacity: 0.4;
-  color: #555;
+/* Related to the selection: the sketch behind a selected extrude, the feature
+   and part behind a picked face. Weaker than selected, so the row that was
+   clicked still stands out. */
+.feature-item.related,
+.part-item.related {
+  background: var(--related-bg);
+  color: var(--related-text);
 }
 
-:where(.features-list:not(.features-list--dragging)) .feature-item.rolled-back:hover {
-  color: #777;
-  border-color: #333;
-}
-
-.feature-item.rolled-back .feature-icon {
-  opacity: 0.5;
-}
-
-.feature-item.rolled-back .feature-visibility-btn {
-  opacity: 0.5;
-}
-
-.feature-item.invisible {
-  opacity: 0.4;
-  color: #555;
-}
-
-.feature-item.invisible .feature-icon,
-.feature-item.invisible .feature-name {
-  opacity: 0.5;
-}
-
-.feature-item.invisible .feature-visibility-btn {
-  opacity: 1;
-}
-
-.part-item .part-icon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  color: var(--text-2);
-}
-
-.part-item .part-name {
-  flex: 1 1 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  width: 0;
-  min-width: 0;
-}
-
-.part-item .part-visibility-btn {
-  display: flex;
-  margin-left: auto;
-}
-
-.part-item .part-context-btn {
-  display: flex;
-}
-
-.part-visibility-btn {
-  background: none;
-  color: #555;
-}
-
-.part-visibility-btn:hover .icon {
+/* After related, so a row that is both reads as selected. */
+.feature-item.selected,
+.part-item.selected {
+  background: var(--select-bg);
   color: var(--text);
 }
 
-.part-context-btn {
-  background: none;
-  color: #555;
+/* The open edit outranks both: the row reads as the mutation it holds. */
+.feature-item.editing {
+  background: var(--mutation-bg);
+  color: var(--mutation-text);
 }
 
-.part-context-btn:hover .icon {
-  color: var(--text);
+/* The held row is the cue: it has already moved to its preview slot, so it
+   turns the accent blue instead of drawing an insertion line or fading the row
+   it left behind. One class more specific than the states above, so a held
+   selected or related row keeps the cue, and the presence fade below skips
+   it. */
+.features-list .feature-item.dragging {
+  color: var(--accent);
+  cursor: grabbing;
+}
+
+/* Presence: a hidden row (eye off) and a rolled-back row (below the bar) fade
+   their icon, label and buttons to 40%, never the fill, so a dimmed row still
+   shows its state. Child combinators keep a sub-assembly's fade off the rows
+   nested inside it. */
+.feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > :is(.feature-icon, .feature-name, .feature-item-actions),
+.part-item.invisible > :is(.part-icon, .part-name, .part-item-actions) {
+  opacity: 0.4;
+}
+
+/* Suppressed: the solve skips the feature, so it carries no status mark. Its
+   icon and label fade and one strike runs through both; the label's own
+   line-through would skip the icon. The buttons stay whole and live: a
+   suppressed row shows exactly unsuppress and more (FeatureItemActions), so
+   the strike stops two buttons and the title gap short of the row's end. */
+.feature-item-title:has(> .feature-name-suppressed) {
+  position: relative;
+}
+
+.feature-item-title:has(> .feature-name-suppressed) > .feature-icon,
+.feature-name.feature-name-suppressed {
+  opacity: 0.4;
+}
+
+.feature-item-title:has(> .feature-name-suppressed)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: calc(2 * var(--h-sm) + var(--row-action-gap) + var(--space-2));
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: currentColor;
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 .part-color-popover {
@@ -1076,16 +968,19 @@
 
 /* The wave is a tiling image, so painting it as a background locked its colour
    to the asset. As a mask over currentColor the one asset serves every state:
-   grey at rest, accent blue on hover and while grabbed, never a background box. */
+   text-3 at rest, brighter on hover and while grabbed, never a background box.
+   It spans the card edge to edge, through the list's inset (user, 2026-12-05):
+   it cuts the history in two, so it reads as a line across the panel rather
+   than as one more row. */
 .rollback-bar {
   height: 10px;
-  color: gray;
+  color: var(--text-3);
   background-color: currentColor;
   -webkit-mask-image: var(--tiling-sine);
   mask-image: var(--tiling-sine);
   -webkit-mask-repeat: repeat-x;
   mask-repeat: repeat-x;
-  margin: 5px 0;
+  margin: 5px calc(-1 * var(--space-2));
   list-style: none;
   user-select: none;
   cursor: grab;
@@ -1093,11 +988,11 @@
 }
 
 .rollback-bar:hover {
-  color: #4fc3f7;
+  color: var(--text);
 }
 
 .rollback-bar.dragging {
-  color: #4fc3f7;
+  color: var(--text);
   cursor: grabbing;
 }
 
@@ -1106,7 +1001,7 @@
 }
 
 .rollback-bar[aria-disabled="true"]:hover {
-  color: gray;
+  color: var(--text-3);
 }
 
 .doc-editor {
@@ -1436,72 +1331,6 @@
   color: #444;
   font-style: italic;
   padding: 2px 4px;
-}
-
-.feature-item.selected {
-  background: #1a1a2a;
-  color: white;
-  outline: 1px solid #1e3a4a;
-}
-
-/* The relation hint: a selected row marks the rows it relates to (a face's
-   creator, a feature's sketch, an assembly part's mates) with a background
-   tint only. It is quieter than .selected on purpose: no outline and no text
-   colour change, so the tint alone marks the relation (user, 2026-11-23). The
-   pointer's hover look replaces the tint while the row is hovered, as it does
-   in the assembly's cards; the companion below keeps a row that is both
-   reading as selected. */
-.feature-item.related {
-  background: #122028;
-}
-
-.feature-item.selected.related {
-  background: #1a1a2a;
-  color: white;
-  outline: 1px solid #1e3a4a;
-}
-
-/* The held row is the cue: it has already moved to its preview slot, so it
-   turns the accent blue the grabbed bar uses instead of drawing an insertion
-   line or fading the row it left behind. It sits after the selected and related
-   rules because it has the same specificity: a held row that is also selected
-   or related keeps the blue cue. Its opacity overrides the rolled-back and
-   invisible tints. */
-.features-list .feature-item.dragging {
-  color: #4fc3f7;
-  opacity: 1;
-  cursor: grabbing;
-}
-
-/* An edited row reads as editing, not selected: the selected outline is the
-   thin blue line that followed the subject into the editor. Both rules sit
-   after the selected ones; the related companion keeps the win when a row is
-   related at the same time. Shared by the part editor and the assembly tree. */
-.feature-item.editing,
-.feature-item.editing.related {
-  outline: none;
-}
-
-/* A pointer click focuses a row without asking for a focus ring. A selected
-   row already carries its own outline, so exclude it here: the click that
-   selects it must not hide the selection mark. Keyboard focus is
-   :focus-visible and keeps its browser indicator. */
-.feature-item:not(.selected):focus:not(:focus-visible) {
-  outline: none;
-}
-
-/* A part row is marked by the same rules, so it uses the same tint-only hint.
-   These sit after the `.document-panel` row overrides above: with equal
-   specificity the companion below keeps a selected-and-related row reading as
-   selected, as the feature rows do. */
-.part-item.related {
-  background: #122028;
-}
-
-.part-item.selected.related {
-  background: #1a1a2a;
-  color: white;
-  outline: 1px solid #1e3a4a;
 }
 
 /* No divider line: the block sits off the line above it by the same gap it

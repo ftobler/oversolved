@@ -1,6 +1,6 @@
 // The side panel row spacing is CSS only, and jsdom applies no stylesheet, so
-// the sheet that owns it is the source of truth: the shared token, its value,
-// and both lists consuming it. The height split's tokens and its arithmetic
+// the sheet that owns it is the source of truth: the one row rule both lists
+// share and the h-sm token it reads. The height split's tokens and its arithmetic
 // live here; the declarations that actually reach the cards are pinned with
 // the effective-value resolver in narrowChrome.test.ts.
 import { describe, it, expect } from 'vitest'
@@ -10,6 +10,7 @@ import { join } from 'node:path'
 const SRC = join(__dirname, '../..')
 const PART_CSS = readFileSync(join(SRC, 'pages/Part.css'), 'utf8')
 const GLASS_CSS = readFileSync(join(SRC, 'components/layout/Glass.css'), 'utf8')
+const TOKENS_CSS = readFileSync(join(SRC, 'components/shared/tokens.css'), 'utf8')
 
 // The declarations of the first rule whose selector is exactly `selector`,
 // wherever it sits (an indented rule inside a media block included).
@@ -37,50 +38,46 @@ function px(value: string): number {
   return Number.parseFloat(value)
 }
 
-// The tallest child of a row is the action button pair / slot, sized by the
-// grouped button rule under `.feature-item` and `.part-item`; the row margin is
-// the 2px above and below it. A row that gains a taller child changes its
-// height, not this.
-const ACTION_BTN = 28
+// A metric token from the app's one token sheet, as the browser would compute it.
+function sheetToken(name: string): number {
+  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(TOKENS_CSS)
+  expect(match, `${name} in tokens.css`).not.toBeNull()
+  return px(match![1].trim())
+}
 
-function rowHeight(selector: string): number {
-  const row = rulePart(selector)
-  const margin = Number(/margin:\s*(\d+)px 0/.exec(row)![1])
-  const padding = /padding:\s*var\(--list-row-pad-block\)/.test(row)
-    ? Number.parseFloat(token('--list-row-pad-block'))
-    : Number(/padding:\s*(\d+)px/.exec(row)![1])
-  return ACTION_BTN + 2 * padding + 2 * margin
+// The shared row is one rule for both lists; its height is the h-sm floor and
+// the 2px below it is the gap to the next row (user, 2026-12-05: 28px rows, 2px
+// apart, where they used to be 42px of 7px padding around 28px buttons).
+const ROW_RULE = '.feature-item,\n.part-item'
+
+function rowPitch(): number {
+  const row = rulePart(ROW_RULE)
+  expect(row).toMatch(/min-height:\s*var\(--h-sm\)/)
+  expect(row).not.toMatch(/(?:^|[\s;])padding-(?:top|bottom)\s*:/)
+  return sheetToken('--h-sm') + Number(/margin-bottom:\s*(\d+)px/.exec(row)![1])
 }
 
 describe('feature list density', () => {
-  it('keeps the row rhythm in one shared token', () => {
-    // Declared on :root rather than on one list, so the parts list can take the
-    // same value without restating it.
-    expect(token('--list-row-pad-block')).toBe('7px')
+  it('draws the feature and part rows from one h-sm rule, 2px apart', () => {
+    expect(sheetToken('--h-sm')).toBe(28)
+    expect(rowPitch()).toBe(30)
   })
 
-  it('trims the feature row by a few percent', () => {
-    const row = rulePart('.feature-item')
-    expect(row).toMatch(/padding:\s*var\(--list-row-pad-block\)\s+8px/)
-    const margin = Number(/margin:\s*(\d+)px 0/.exec(row)![1])
-
-    const pad = Number.parseFloat(token('--list-row-pad-block'))
-    const height = ACTION_BTN + 2 * pad + 2 * margin
-    const previous = ACTION_BTN + 2 * 8 + 2 * margin
-    expect(height).toBe(46)
-    expect((previous - height) / previous).toBeCloseTo(0.042, 3)
+  it('insets a row space-2 on the left and nothing on the right', () => {
+    // With the list's own space-2 inset the icon starts 16px into the card and
+    // the last button ends at the list's edge (user, 2026-12-05).
+    expect(rulePart(ROW_RULE)).toMatch(/padding:\s*0 0 0 var\(--space-2\)/)
+    expect(rulePart('.features-list')).toMatch(/padding:\s*0 var\(--space-2\)/)
+    expect(rulePart('.parts-list')).toMatch(/padding:\s*0 var\(--space-2\)/)
   })
 
-  it('gives the parts row the same token and the same row height', () => {
-    const row = rulePart('.part-item')
-    expect(row).toMatch(/padding:\s*var\(--list-row-pad-block\)\s+8px/)
-    expect(rowHeight('.part-item')).toBe(rowHeight('.feature-item'))
-    expect(rowHeight('.part-item')).toBe(46)
-  })
-
-  it('keeps the action buttons and icons legible on a denser row', () => {
+  it('shrinks the row buttons to h-sm and keeps their icons at the shared size', () => {
     const buttons = /\.feature-edit-btn,[\s\S]*?\.part-context-btn\s*\{([^}]*)\}/.exec(PART_CSS)![1]
-    expect(buttons).toMatch(/height:\s*28px/)
+    expect(buttons).toMatch(/width:\s*var\(--h-sm\)/)
+    expect(buttons).toMatch(/height:\s*var\(--h-sm\)/)
+    expect(buttons).toMatch(/padding:\s*0;/)
+    const icons = /\.feature-edit-btn \.icon,[\s\S]*?\.part-context-btn \.icon\s*\{([^}]*)\}/.exec(PART_CSS)![1]
+    expect(icons).toMatch(/width:\s*var\(--icon-size\)/)
     // The icon size is a shared token now (dialogs and the status card use it too).
     expect(GLASS_CSS).toMatch(/:root\s*\{[^}]*--icon-size:\s*20px/)
     expect(GLASS_CSS).toMatch(/\.feature-icon\s*\{[^}]*width:\s*var\(--icon-size\)/)
@@ -240,22 +237,23 @@ describe('side panel height split', () => {
     // The drawer lowers both floors: its column is the viewport less the app
     // header, the editor toolbar and its insets, 232px in the part editor on an
     // 844x390 landscape phone (236px in the assembly, whose toolbar is 4px
-    // shorter). A header plus one row is 74px, so each 96px floor has 22px to
+    // shorter). A header plus one row is 54px, so each 96px floor has 42px to
     // spare, the pair with the gap is 208px, and the lists scroll under their
     // headers.
     const top = px(declared(DRAWER, '--left-top-floor'))
     const bottom = px(declared(DRAWER, '--left-bottom-floor'))
-    const headerFloor = px(declared('.sidebar-header', 'min-height'))
-    // The shorthand's first value is the block edge; the bottom edge is 0.
-    const headerPad = Number.parseFloat(declared('.sidebar-header', 'padding'))
-    expect(headerFloor).toBe(28)
-    // The floor already covers the header's 4px top padding (its bottom padding
-    // is zero), so header plus one row is the bound the card floors must hold.
-    expect(headerFloor).toBeGreaterThanOrEqual(headerPad)
+    // The head is its 16px text line between space-1 above and below; the
+    // rebuild button overhangs that line instead of setting the height.
+    expect(declared('.sidebar-header', 'padding'))
+      .toBe('var(--space-1) var(--space-2) var(--space-1) calc(2 * var(--space-2))')
+    expect(declared('.sidebar-header', 'font')).toBe('var(--text-small-strong)')
+    expect(TOKENS_CSS).toMatch(/--text-small-strong:\s*500 12px\/16px /)
+    const header = 16 + 2 * sheetToken('--space-1')
+    expect(header).toBe(24)
     expect(top).toBe(96)
     expect(bottom).toBe(96)
-    expect(top - (headerFloor + rowHeight('.feature-item'))).toBe(22)
-    expect(bottom - (headerFloor + rowHeight('.part-item'))).toBe(22)
+    expect(top - (header + rowPitch())).toBe(42)
+    expect(bottom - (header + rowPitch())).toBe(42)
 
     const pair = panelFloor(top, bottom)
     expect(pair).toBe(208)

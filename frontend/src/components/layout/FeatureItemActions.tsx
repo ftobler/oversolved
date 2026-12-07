@@ -2,6 +2,7 @@ import contextEditIcon from '@/assets/icons/context-edit.svg'
 import iconDotsIcon from '@/assets/icons/dots.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
+import contextUnsuppressIcon from '@/assets/icons/context-unsuppress.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { EDIT_LABELS } from '@/components/layout/featureItemKinds'
@@ -22,6 +23,10 @@ interface FeatureItemActionsProps {
   onEditCommit: () => void
   onEditCancel: () => void
   onToggleVisibility: (id: string) => void
+  // The context menu's own Suppress / Unsuppress callback, so the row button
+  // and the menu item run one command. Absent in headless callers, which then
+  // show no unsuppress button.
+  onToggleSuppression?: (id: string, suppressed: boolean) => void
   onRightClick: (pos: [number, number], id: string, surface?: ContextMenuSurface) => void
 }
 
@@ -43,11 +48,16 @@ export function FeatureItemActions({
   onEditCommit,
   onEditCancel,
   onToggleVisibility,
+  onToggleSuppression,
   onRightClick,
 }: FeatureItemActionsProps) {
-  const showEditBtn = !isEditing
+  // The solve skips a suppressed feature, so its pencil and eye would act on
+  // nothing the user can see: the row trades both for one unsuppress button
+  // beside the tridot (user, 2026-12-05, the Lit study's FeatureRow).
+  const showEditBtn = !isEditing && !isSuppressed
   const showExitBtn = isEditing
-  const showVisBtn = !isEditing
+  const showVisBtn = !isEditing && !isSuppressed
+  const showUnsuppressBtn = !isEditing && isSuppressed && onToggleSuppression !== undefined
   const kind = featureKind
 
   // Own-property lookup so a kind like 'constructor' does not read a prototype
@@ -61,14 +71,13 @@ export function FeatureItemActions({
     <div className="feature-item-actions">
       {canEdit && showEditBtn && (
         <button
-          className={isSuppressed ? 'feature-edit-btn disabled' : 'feature-edit-btn'}
-          disabled={isSuppressed}
+          className="feature-edit-btn"
           onClick={(e) => {
             e.stopPropagation()
             if (kind === 'sketch') onEnterEditSketch(featureId)
             else onEnterEditFeature(featureId)
           }}
-          title={isSuppressed ? 'Unsuppress to edit' : kind === 'sketch' ? 'Edit sketch' : `Edit ${editLabel}`}
+          title={kind === 'sketch' ? 'Edit sketch' : `Edit ${editLabel}`}
         >
           <Icon src={contextEditIcon} label="Edit" />
         </button>
@@ -85,7 +94,7 @@ export function FeatureItemActions({
       )}
       {hasVisibility && showVisBtn && (
         <button
-          className={isSuppressed ? 'feature-visibility-btn suppressed' : 'feature-visibility-btn'}
+          className="feature-visibility-btn"
           onClick={(e) => { e.stopPropagation(); onToggleVisibility(featureId) }}
           title={isVisible ? 'Hide' : 'Show'}
         >
@@ -96,8 +105,17 @@ export function FeatureItemActions({
           excludes (featureVisibilityKinds.ts), so the tridot stays aligned with
           its neighbours. Non-editable kinds get neither control, so their
           tridot sits first. */}
-      {!isEditing && canEdit && !hasVisibility && (
+      {showVisBtn && canEdit && !hasVisibility && (
         <span className="feature-visibility-placeholder" />
+      )}
+      {showUnsuppressBtn && (
+        <button
+          className="feature-unsuppress-btn"
+          onClick={(e) => { e.stopPropagation(); onToggleSuppression(featureId, false) }}
+          title="Unsuppress"
+        >
+          <Icon src={contextUnsuppressIcon} label="Unsuppress" />
+        </button>
       )}
       {/* The tridot is the row's door to its context board (hasRowContextDoor);
           the row's own right-click opens the same board from the same rule. */}

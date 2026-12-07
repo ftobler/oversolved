@@ -12,6 +12,10 @@ export interface PartEditorCallbacks {
   onEditCommit: () => void
   onEditCancel: () => void
   onToggleVisibility: (featureId: string) => void
+  // The context menu's Suppress / Unsuppress command, shared with the tree
+  // row's unsuppress button. Absent in headless callers, which is why the row
+  // hides its button.
+  onToggleSuppression?: (featureId: string, suppressed: boolean) => void
   onRightClick: (pos: [number, number], targetId?: string, surface?: ContextMenuSurface) => void
   onRename?: (featureId: string, label: string) => void
   // The same dialog opener the tree menu uses: one RenameDialog, one confirm

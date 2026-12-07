@@ -19,16 +19,12 @@ function rulePart(css: string, selector: string): string {
 }
 
 describe('assembly glass twins', () => {
-  it('keeps the related row tint at alpha, leaving the part editor rule alone', () => {
-    const related = rulePart(ASSEMBLY_CSS, '.assembly-panel .feature-item.related:not(.selected):not(.editing)')
-    expect(related).toMatch(/background:\s*rgba\(18, 32, 40, 0\.55\)/)
-    // The shared opaque rule is still the part editor's look.
-    expect(rulePart(PART_CSS, '.feature-item.related')).toMatch(/background:\s*#122028/)
-  })
-
-  it('keeps a selected related row on the shared selected tint', () => {
-    const selected = rulePart(ASSEMBLY_CSS, '.assembly-panel .feature-item.selected.related')
-    expect(selected).toMatch(/background:\s*var\(--glass-selected-bg\)/)
+  it('takes every row state from the shared alpha tokens, with no assembly twin', () => {
+    // The token sheet's row fills are already alpha over the frost, so the
+    // assembly's old alpha twins of opaque part editor tints are gone.
+    expect(rulePart(PART_CSS, '.feature-item.related,\n.part-item.related')).toMatch(/background:\s*var\(--related-bg\)/)
+    expect(rulePart(PART_CSS, '.feature-item.selected,\n.part-item.selected')).toMatch(/background:\s*var\(--select-bg\)/)
+    expect(ASSEMBLY_CSS).not.toMatch(/\.feature-item\.(?:related|selected)/)
   })
 
   it('keeps the verdict row tints at alpha over the frosted Parts card', () => {

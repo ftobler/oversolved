@@ -66,21 +66,25 @@ describe('FeatureTree double-click to edit', () => {
     expect(onEnterEditFeature).not.toHaveBeenCalled()
   })
 
-  it('double-clicking a suppressed row opens nothing and its pencil is disabled', () => {
+  it('double-clicking a suppressed row opens nothing and the row offers unsuppress', () => {
     const onEnterEditFeature = vi.fn()
     const onEnterEditSketch = vi.fn()
+    const onToggleSuppression = vi.fn()
     const features = [...builtInFeatures, { ...sketchFeature, suppressed: true }]
     setupStore(features)
-    renderSidebar(makeCallbacks({ onEnterEditFeature, onEnterEditSketch }))
-
-    const pencil = screen.getByTitle('Unsuppress to edit') as HTMLButtonElement
-    expect(pencil.disabled).toBe(true)
+    renderSidebar(makeCallbacks({ onEnterEditFeature, onEnterEditSketch, onToggleSuppression }))
 
     const sketchItem = featureRow('sk1')
+    expect(sketchItem.querySelector('.feature-edit-btn')).toBeNull()
     fireEvent.doubleClick(sketchItem)
 
     expect(onEnterEditSketch).not.toHaveBeenCalled()
     expect(onEnterEditFeature).not.toHaveBeenCalled()
+
+    // The row's button runs the page's suppression command, the one the
+    // context menu's Unsuppress item calls (Part.pageActions.test.tsx).
+    fireEvent.click(screen.getByTitle('Unsuppress'))
+    expect(onToggleSuppression).toHaveBeenCalledWith('sk1', false)
   })
 
   it('double-clicking a row action button does not open the editor', () => {

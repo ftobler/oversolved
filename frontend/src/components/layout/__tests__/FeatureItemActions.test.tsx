@@ -18,6 +18,7 @@ function makeHandlers() {
     onEditCommit: vi.fn(),
     onEditCancel: vi.fn(),
     onToggleVisibility: vi.fn(),
+    onToggleSuppression: vi.fn(),
     onRightClick: vi.fn(),
   }
 }
@@ -83,24 +84,26 @@ describe('FeatureItemActions click isolation', () => {
     expect(rowClick).not.toHaveBeenCalled()
   })
 
-  it('disables the pencil on a suppressed row and says why', () => {
+  it('trades the pencil and the eye for unsuppress on a suppressed row', () => {
+    // The solve skips a suppressed feature, so editing or hiding it would act
+    // on nothing visible (user, 2026-12-05). The tridot stays beside it.
     const handlers = makeHandlers()
-    renderRow({ featureKind: 'sketch', isSuppressed: true }, handlers)
-    const pencil = document.querySelector('.feature-edit-btn') as HTMLButtonElement
-    expect(pencil.disabled).toBe(true)
-    expect(pencil.title).toBe('Unsuppress to edit')
-    fireEvent.click(pencil)
-    expect(handlers.onEnterEditSketch).not.toHaveBeenCalled()
+    const rowClick = renderRow({ featureKind: 'sketch', isSuppressed: true }, handlers)
+    expect(document.querySelector('.feature-edit-btn')).toBeNull()
+    expect(document.querySelector('.feature-visibility-btn')).toBeNull()
+    expect(document.querySelector('.feature-visibility-placeholder')).toBeNull()
+    const buttons = [...document.querySelectorAll('.feature-item-actions > *')].map(el => el.className)
+    expect(buttons).toEqual(['feature-unsuppress-btn', 'feature-context-btn'])
+
+    fireEvent.click(document.querySelector('.feature-unsuppress-btn')!)
+    // The context menu's own command with its Unsuppress arguments.
+    expect(handlers.onToggleSuppression).toHaveBeenCalledWith('f1', false)
+    expect(rowClick).not.toHaveBeenCalled()
   })
 
-  it('dims the eye on a suppressed row but keeps it live', () => {
-    const handlers = makeHandlers()
-    renderRow({ featureKind: 'sketch', isSuppressed: true }, handlers)
-    const eye = document.querySelector('.feature-visibility-btn') as HTMLButtonElement
-    expect(eye.className).toContain('suppressed')
-    expect(eye.disabled).toBe(false)
-    fireEvent.click(eye)
-    expect(handlers.onToggleVisibility).toHaveBeenCalledWith('f1')
+  it('offers no unsuppress on a row that is not suppressed', () => {
+    renderRow({ featureKind: 'extrude' }, makeHandlers())
+    expect(document.querySelector('.feature-unsuppress-btn')).toBeNull()
   })
 
   it('gives a built-in plane row a door to the board that serves New Sketch', () => {

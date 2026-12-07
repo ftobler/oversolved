@@ -64,6 +64,7 @@ export function FeatureTree() {
     onEditCommit,
     onEditCancel,
     onToggleVisibility,
+    onToggleSuppression,
     onRightClick,
     onMutation,
     onSetRollbackPosition,
@@ -288,8 +289,8 @@ export function FeatureTree() {
                 // second editor session on the same feature. The Edit button
                 // already hides while editing; the tree must match that guard.
                 if (feature.id === editingFeatureId) return
-                // Suppressed rows have no solved geometry to edit; their pencil
-                // is disabled, and this gesture must not bypass it.
+                // Suppressed rows have no solved geometry to edit; they show
+                // no pencil, and this gesture must not bypass that.
                 if (feature.suppressed === true) return
                 if (feature.kind === 'sketch') {
                   onEnterEditSketch(feature.id)
@@ -339,6 +340,7 @@ export function FeatureTree() {
                   onEditCommit={onEditCommit}
                   onEditCancel={onEditCancel}
                   onToggleVisibility={onToggleVisibility}
+                  onToggleSuppression={onToggleSuppression}
                   onRightClick={onRightClick}
                 />
               </div>
