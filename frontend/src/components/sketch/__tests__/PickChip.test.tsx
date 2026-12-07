@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, createEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent, createEvent } from '@testing-library/react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -367,6 +367,35 @@ describe('PickChip', () => {
     expect(onReorder).toHaveBeenCalledWith(2, 1)
   })
 
+  it('hollows the dragged chip into a placeholder one frame after the drag starts', () => {
+    // The browser snapshots the chip for its drag image once dragstart's turn
+    // ends; hollowing it in that turn would lift an empty placeholder.
+    const frames: FrameRequestCallback[] = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb)
+      return frames.length
+    })
+    render(
+      <PickChip
+        values={['@sk1', '@sk2']}
+        isPicking={false}
+        onActivate={vi.fn()}
+        onRemove={vi.fn()}
+        onReorder={vi.fn()}
+      />
+    )
+    const items = document.querySelectorAll('.feature-pick-chip-item')
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', getData: vi.fn(() => '1'), dropEffect: '' }
+    fireEvent.dragStart(items[1], { dataTransfer })
+    expect(items[1].classList.contains('dragging')).toBe(false)
+    act(() => { frames.forEach(cb => cb(0)) })
+    expect(items[1].classList.contains('dragging')).toBe(true)
+    expect(items[0].classList.contains('dragging')).toBe(false)
+    fireEvent.dragEnd(items[1], { dataTransfer })
+    expect(items[1].classList.contains('dragging')).toBe(false)
+    raf.mockRestore()
+  })
+
   it('puts the remove control after the label so it sits at the right end', () => {
     render(
       <PickChip
@@ -502,11 +531,11 @@ describe('PickChip', () => {
           isPicking={false}
           onActivate={vi.fn()}
           onRemove={vi.fn()}
-          baseTag="base"
+          baseTag="Base"
         />
       )
       const items = document.querySelectorAll('.feature-pick-chip-item')
-      expect(items[0].querySelector('.feature-pick-chip-item-tag')?.textContent).toBe('base')
+      expect(items[0].querySelector('.feature-pick-chip-item-tag')?.textContent).toBe('Base')
       expect(items[1].querySelector('.feature-pick-chip-item-tag')).toBeNull()
     })
 

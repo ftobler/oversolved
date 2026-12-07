@@ -17,6 +17,9 @@
 // (mateKinds.ts, assemblyMutations.ts) stays viewport-free and unit-tested.
 
 import { useState } from 'react'
+import removeIcon from '@/assets/icons/dialog-cancel.svg'
+import { Icon } from '@/components/shared/Icon'
+import '@/components/sketch/PickChip.css'
 import type { MateFeatureDef, MateOffsetVec, MateRef, MateRefField } from '@/types/cad'
 import type { MateResult } from '@/kernel/solveAssembly'
 import type { MateFieldTarget } from '@/stores/assemblyStore'
@@ -48,16 +51,23 @@ const REF_FIELDS: readonly MateRefField[] = ['ref_a', 'ref_b']
 const REF_TITLES: Record<MateRefField, string> = { ref_a: 'Reference A', ref_b: 'Reference B' }
 
 // Wears the part editor's pick-chip classes so the two look identical; the
-// mate-ref-chip class carries the sibling arming/remove layout and the `stale`
-// state, which the part chip has no equivalent for.
-function chipClass(ref: MateRef, stale: boolean, picking: boolean): string {
+// mate-ref-chip class carries the sibling arming/remove layout.
+function chipClass(ref: MateRef, picking: boolean): string {
   const parts = ['feature-pick-chip', 'mate-ref-chip']
   if (isMateRefEmpty(ref)) parts.push('empty')
-  // Red means "the geometry this named is gone". An unpicked slot is merely
-  // empty, so it must not borrow the same alarm.
-  else if (stale) parts.push('stale')
   if (picking) parts.push('picking')
   return parts.join(' ')
+}
+
+// A held reference takes the part chip's fault looks: one the solve could not
+// find any more (stale, kept for a manual re-pick rather than retargeted) is
+// unresolved, and a mate that failed with its references found marks them
+// failed; the status card under the panel says why. An unpicked slot has no
+// chip, so it never borrows either alarm.
+function chipFaultClass(stale: boolean, failed: boolean): string {
+  if (stale) return ' unresolved'
+  if (failed) return ' failed'
+  return ''
 }
 
 /** The scalar params ride NumberOrExpr; expression binding is not wired yet, so a
@@ -422,7 +432,7 @@ export function MateEditor({
                 button cannot contain another interactive control, and a
                 role="button" wrapper would hide its descendants from the
                 accessibility tree for the same reason. */}
-            <div className={chipClass(mate[field], staleRefs.has(field) || !!result?.error, picking)}>
+            <div className={chipClass(mate[field], picking)}>
               {empty ? (
                 <button
                   type="button"
@@ -433,7 +443,7 @@ export function MateEditor({
                   {mateRefLabel(mate[field], labelFor, kindOf)}
                 </button>
               ) : (
-                <span className="feature-pick-chip-item">
+                <span className={`feature-pick-chip-item${chipFaultClass(staleRefs.has(field), !!result?.error)}`}>
                   <button
                     type="button"
                     className="feature-pick-chip-item-text mate-ref-arm"
@@ -455,7 +465,7 @@ export function MateEditor({
                       onClearRef(field)
                       onArmField({ featureId, field })
                     }}
-                  >×</button>
+                  ><Icon src={removeIcon} /></button>
                 </span>
               )}
             </div>

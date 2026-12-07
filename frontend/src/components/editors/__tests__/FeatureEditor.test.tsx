@@ -331,7 +331,7 @@ describe('FeatureEditor boolean union picker', () => {
     expect(screen.queryByText('Tools')).toBeNull()
     const items = document.querySelectorAll('.feature-pick-chip-item')
     expect(items.length).toBe(2)
-    expect(items[0].querySelector('.feature-pick-chip-item-tag')?.textContent).toBe('base')
+    expect(items[0].querySelector('.feature-pick-chip-item-tag')?.textContent).toBe('Base')
     expect(items[1].querySelector('.feature-pick-chip-item-tag')).toBeNull()
     // No drag handles: the join list's order carries no meaning.
     expect(document.querySelector('.feature-pick-chip-item-drag')).toBeNull()

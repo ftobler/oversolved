@@ -341,7 +341,7 @@ export const BOOLEAN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'tools', label: 'Parts to join', multi: true, names: 'body',
       showWhen: (d) => !showBooleanSplit(d),
       normalize: (_value, d) => booleanJoinList(d),
-      baseTag: 'base', reorder: false,
+      baseTag: 'Base', reorder: false,
       addMutationType: 'add_boolean_tool', addValueKey: 'tool',
       removeMutationType: 'remove_boolean_tool', removeKey: 'tool', removeValueIsIndex: false,
       emptyText: '(pick the parts to join)' },

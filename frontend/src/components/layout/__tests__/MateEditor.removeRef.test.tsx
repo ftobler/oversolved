@@ -63,6 +63,25 @@ describe('MateEditor reference removal', () => {
     expect(screen.queryByTitle('Remove')).toBeNull()
   })
 
+  it('marks a stale reference unresolved and a failed mate\'s references failed, as the part chip does', () => {
+    const chipOf = (field: 'ref_a' | 'ref_b') =>
+      document.querySelectorAll('.feature-pick-chip-item')[field === 'ref_a' ? 0 : 1]
+    const props = {
+      featureId: 'm1', activeField: null, labelFor: () => 'Bracket', kindOf: () => 'plane' as const,
+      onClearRef: vi.fn(), onArmField: vi.fn(), onUpdate: vi.fn(),
+    }
+    const mate = mateWith(PICKED, { part: 'h2', anchor: 'plane-b' })
+    const { rerender } = render(<MateEditor {...props} mate={mate} result={{ stale: true, staleRefs: ['ref_b'] }} />)
+    expect(chipOf('ref_a').className).not.toMatch(/unresolved|failed/)
+    expect(chipOf('ref_b').classList.contains('unresolved')).toBe(true)
+    // The old assembly-only `stale` class is gone with its red.
+    expect(document.querySelector('.stale')).toBeNull()
+
+    rerender(<MateEditor {...props} mate={mate} result={{ error: "unsupported mate kind 'worm_gear'" }} />)
+    expect(chipOf('ref_a').classList.contains('failed')).toBe(true)
+    expect(chipOf('ref_b').classList.contains('failed')).toBe(true)
+  })
+
   it('arms through the chip button, not through the Remove sibling', () => {
     const { onArmField } = renderEditor(mateWith(PICKED, EMPTY))
     const arm = document.querySelector('.mate-ref-chip .mate-ref-arm') as HTMLElement

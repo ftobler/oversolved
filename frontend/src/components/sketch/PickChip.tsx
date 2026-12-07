@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import dragHandleIcon from '@/assets/icons/toolbar-menu.svg'
+import removeIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
+import '@/components/sketch/PickChip.css'
 import type { PartFeature } from '@/types/cad'
 import type { PartResult } from '@/types/cad'
 import { queryLabel } from '@/utils/query/queryLabel'
@@ -99,11 +101,31 @@ export function PickChip({
   // left/right of the old wrapping row.
   const [dropSide, setDropSide] = useState<'top' | 'bottom' | null>(null)
 
+  // The chip left behind turns into an empty placeholder one frame after the
+  // drag starts: the browser snapshots the chip for its drag image once this
+  // handler's turn ends, and hollowing it in the same turn would make the
+  // lifted image the empty placeholder too.
+  const [ghostIndex, setGhostIndex] = useState<number | null>(null)
+  const ghostFrame = useRef<number | null>(null)
+
+  const clearDrag = () => {
+    if (ghostFrame.current !== null) cancelAnimationFrame(ghostFrame.current)
+    ghostFrame.current = null
+    setDraggingIndex(null)
+    setGhostIndex(null)
+    setDropTargetIndex(null)
+    setDropSide(null)
+  }
+
   const handleDragStart = (e: React.DragEvent, index: number) => {
     if (!onReorder) return
     e.dataTransfer.setData('text/plain', String(index))
     e.dataTransfer.effectAllowed = 'move'
     setDraggingIndex(index)
+    ghostFrame.current = requestAnimationFrame(() => {
+      ghostFrame.current = null
+      setGhostIndex(index)
+    })
   }
 
   const handleDragOver = (e: React.DragEvent, index: number) => {
@@ -122,9 +144,7 @@ export function PickChip({
     e.preventDefault()
     const sourceIndex = Number(e.dataTransfer.getData('text/plain'))
     if (sourceIndex === targetIndex) {
-      setDraggingIndex(null)
-      setDropTargetIndex(null)
-      setDropSide(null)
+      clearDrag()
       return
     }
     let insertAt: number
@@ -134,15 +154,7 @@ export function PickChip({
       insertAt = dropSide === 'bottom' ? targetIndex + 1 : targetIndex
     }
     onReorder(sourceIndex, insertAt)
-    setDraggingIndex(null)
-    setDropTargetIndex(null)
-    setDropSide(null)
-  }
-
-  const handleDragEnd = () => {
-    setDraggingIndex(null)
-    setDropTargetIndex(null)
-    setDropSide(null)
+    clearDrag()
   }
 
   // The list marker names the vertical shell, so hosts that restyle the box and
@@ -156,7 +168,7 @@ export function PickChip({
         <span className="feature-pick-chip-empty-text">{emptyText}</span>
       ) : (
         values.map((v, i) => {
-          const isDragging = draggingIndex === i
+          const isDragging = ghostIndex === i
           const isDropTarget = dropTargetIndex === i
           const dropClass = isDropTarget && dropSide ? `drop-target-${dropSide}` : ''
           const unresolved = unresolvedValues?.has(v) ?? false
@@ -171,7 +183,7 @@ export function PickChip({
               onDragStart={(e) => handleDragStart(e, i)}
               onDragOver={(e) => handleDragOver(e, i)}
               onDrop={(e) => handleDrop(e, i)}
-              onDragEnd={handleDragEnd}
+              onDragEnd={clearDrag}
               // Kind-neutral: the same chip serves edge and face fields.
               title={unresolved ? 'Could not be resolved; re-pick it'
                 : failed ? 'Could not be applied in the last solve'
@@ -190,7 +202,7 @@ export function PickChip({
                 className="feature-pick-chip-item-remove"
                 onClick={(e) => { e.stopPropagation(); onRemove(i) }}
                 title="Remove"
-              >×</button>
+              ><Icon src={removeIcon} /></button>
             </div>
           )
         })

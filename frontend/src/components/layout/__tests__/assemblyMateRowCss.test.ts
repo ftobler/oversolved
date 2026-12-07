@@ -14,7 +14,9 @@ describe('assembly mate row status CSS', () => {
     expect(STYLES).not.toMatch(/\.mate-item[^{}]*\.feature-name/)
   })
 
-  it('keeps the stale chip look, which belongs to the reference chip', () => {
-    expect(STYLES).toMatch(/\.mate-ref-chip\.stale\s*\{/)
+  it('leaves a stale reference to the shared pick-chip fault look', () => {
+    // MateEditor marks the chip `unresolved` / `failed`, the part chip's own
+    // fault classes, so the assembly sheet keeps no red of its own for it.
+    expect(STYLES).not.toMatch(/\.mate-ref-chip\.stale/)
   })
 })

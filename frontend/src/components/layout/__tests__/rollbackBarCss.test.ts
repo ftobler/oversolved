@@ -8,6 +8,7 @@ import { join } from 'node:path'
 
 const PART_CSS = readFileSync(join(__dirname, '../../../pages/Part.css'), 'utf8')
 const ASSEMBLY_CSS = readFileSync(join(__dirname, '../../../pages/Assembly.css'), 'utf8')
+const PICK_CHIP_CSS = readFileSync(join(__dirname, '../../sketch/PickChip.css'), 'utf8')
 // The held row's cue colour and the bar's lit colour, both token sheet roles.
 const BLUE = 'var\\(--accent\\)'
 const LIT = 'var\\(--text\\)'
@@ -113,17 +114,17 @@ describe('rollback bar styling', () => {
     expect(PART_CSS).toMatch(/\.feature-item:is\(\.invisible, \.rolled-back\):not\(\.dragging\)/)
   })
 
-  it('leaves the drop marker to the pick chips in either stylesheet', () => {
+  it('leaves the drop marker to the pick chips', () => {
     // The preview order replaced the feature row's edge line; only the pick
-    // chips, whose reorder is a different list, still carry a drop-target class.
+    // chips, whose reorder is a different list, still carry a drop-target
+    // class, and they style it in their own sheet.
     for (const css of [PART_CSS, ASSEMBLY_CSS]) {
       for (const selector of allSelectors(css)) {
-        if (!/\.drop-target-(?:top|bottom)\b/.test(selector)) continue
-        expect(selector, selector).toContain('.feature-pick-chip-item')
+        expect(selector, selector).not.toMatch(/\.drop-target-(?:top|bottom)\b/)
       }
     }
-    expect(PART_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-top/)
-    expect(PART_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-bottom/)
+    expect(PICK_CHIP_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-top/)
+    expect(PICK_CHIP_CSS).toMatch(/\.feature-pick-chip-item\.drop-target-bottom/)
   })
 
   it('gates every feature-row hover rule on no active drag', () => {

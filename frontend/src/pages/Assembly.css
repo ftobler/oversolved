@@ -39,12 +39,12 @@
   flex-direction: column;
 }
 
-/* The reference chip carries .feature-pick-chip, so the box, the hover, the
-   armed-orange, the pink pill and the 12px text all come from Part.css. A mate
-   ref cannot reuse PickChip itself -- that component drives sketchEditorStore's
-   selection and resolves labels through queryLabel, neither of which the
-   assembly has -- so only what the part chip cannot express is set here: the
-   two sibling buttons, and `stale`. This sheet resets button chrome only: it
+/* The reference chip carries .feature-pick-chip, so the well, the active ring,
+   the pink chip, its fault fills and the 12px text all come from PickChip.css.
+   A mate ref cannot reuse PickChip itself -- that component drives
+   sketchEditorStore's selection and resolves labels through queryLabel, neither
+   of which the assembly has -- so only what the part chip cannot express is set
+   here: the two sibling buttons. This sheet resets button chrome only: it
    must never set a font size, or the 12px from Part.css is lost. `text-align` is
    part of that chrome: buttons carry a UA-centred value, so the shell's left
    alignment cannot reach them. */
@@ -69,17 +69,6 @@
 .mate-ref-chip.empty .mate-ref-arm {
   display: block;
   width: 100%;
-  font-style: italic;
-}
-
-/* "The geometry this named is gone." No part-editor counterpart: a part pick is
-   re-resolved or dropped, a mate ref is never silently retargeted. */
-.mate-ref-chip.stale {
-  border-color: #c0392b;
-}
-
-.mate-ref-chip.stale .feature-pick-chip-item {
-  background: #c0392b;
 }
 
 .mate-param-list {

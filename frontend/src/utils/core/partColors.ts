@@ -48,9 +48,9 @@ export const COLOR_SELECTED = '#ff9800'
 // default body green; `hintColorsAreDistinct` pins that distance.
 export const COLOR_HINT = '#4fc3f7'
 // The failure tier of the relation hint: a pick the modifier resolved but the
-// last solve refused. It is the same red the pick chip paints that value with
-// (`.feature-pick-chip-item.failed`), so the chip and the viewport name one
-// fault. It sits BELOW selection and hover: while a field is armed its picks
+// last solve refused. It is the error red the pick chip's failed fill is mixed
+// from (`.feature-pick-chip-item.failed`, `--error-chip`), so the chip and the
+// viewport name one fault. It sits BELOW selection and hover: while a field is armed its picks
 // read as selection, and the mark is what an unarmed row or an open editor
 // shows. `failedHintColorsAreDistinct` pins its distance from the stronger
 // states and from the plain hint.

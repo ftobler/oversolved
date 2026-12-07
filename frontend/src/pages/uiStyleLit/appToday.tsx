@@ -10,6 +10,7 @@ import '@/components/shared/SortToggle.css'
 import '@/components/dialogs/RightClickMenu.css'
 import '@/components/layout/AppHeader.css'
 import '@/pages/Part.css'
+import '@/components/sketch/PickChip.css'
 import { Icon } from '@/components/shared/Icon'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -156,15 +157,40 @@ export function FeatureRow() {
   )
 }
 
+// One chip as components/sketch/PickChip.tsx emits it: drag handle, optional
+// base tag, label, remove X.
+function pickChipItem(label: string, state = '', tag?: string) {
+  return (
+    <div className={`feature-pick-chip-item ${state}`}>
+      <span className="feature-pick-chip-item-drag"><Icon src={menuIcon} /></span>
+      {tag !== undefined && <span className="feature-pick-chip-item-tag">{tag}</span>}
+      <span className="feature-pick-chip-item-text">{label}</span>
+      <button type="button" className="feature-pick-chip-item-remove" title="Remove"><Icon src={cancelIcon} /></button>
+    </div>
+  )
+}
+
 export function PickChip() {
   return (
     <div className="glass-panel dl-panel">
       <div className="feature-field-row feature-field-row--stacked">
-        <div className="feature-field-label-row"><span className="feature-field-label">Faces</span></div>
+        <div className="feature-field-label-row">
+          <span className="feature-field-label">Faces</span>
+          <button type="button" className="feature-pick-clear" title="Clear all"><Icon src={cancelIcon} /></button>
+        </div>
         <div className="feature-pick-chip picking">
-          <div className="feature-pick-chip-item"><span className="feature-pick-chip-item-text">face 12</span><button type="button" className="feature-pick-chip-item-remove">×</button></div>
-          <div className="feature-pick-chip-item unresolved"><span className="feature-pick-chip-item-text">face 7</span><button type="button" className="feature-pick-chip-item-remove">×</button></div>
-          <div className="feature-pick-chip-item failed"><span className="feature-pick-chip-item-text">face 3</span><button type="button" className="feature-pick-chip-item-remove">×</button></div>
+          {pickChipItem('face 12')}
+          {pickChipItem('face 7', 'unresolved')}
+          {pickChipItem('face 3', 'failed')}
+          {pickChipItem('face 2', 'inactive')}
+        </div>
+      </div>
+      <div className="feature-field-row feature-field-row--stacked">
+        <div className="feature-field-label-row"><span className="feature-field-label">Parts to join</span></div>
+        <div className="feature-pick-chip">
+          {pickChipItem('body 1', '', 'Base')}
+          {pickChipItem('body 2', 'drop-target-bottom')}
+          {pickChipItem('body 3', 'dragging')}
         </div>
       </div>
       <div className="feature-field-row feature-field-row--stacked">

@@ -1,0 +1,210 @@
+/* The pick-chip box: the references picked as input to the open edit, as pink
+   chips in a flat well (the Lit study's PickChip, design/ui-style-lit/
+   components/PickChip). One sheet for every host: the part editor's pick
+   fields, the assembly's mate references (MateEditor wears these classes) and
+   the bug report's selection sets, whose header mount appears on pages that
+   load no part editor sheet.
+
+   Dense like the edit panel it sits in: a slot is one row tall with one chip,
+   24px chips in 2px padding make the h-sm 28px, and further chips stack 2px
+   apart, the tree's row gap. */
+.feature-pick-chip {
+  --pick-chip-h: 24px;
+  --pick-chip-gap: 2px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--pick-chip-gap);
+  padding: var(--pick-chip-gap);
+  /* Five chips, then the list scrolls instead of growing the form. */
+  max-height: calc(5 * var(--pick-chip-h) + 6 * var(--pick-chip-gap));
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--well);
+  border-radius: var(--radius-control-sm);
+  box-sizing: border-box;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: left;
+}
+
+/* The slot that takes the next viewport pick wears the one ring in the app,
+   drawn inside the box's own padding so in a dense panel it never reaches the
+   row above or below. */
+.feature-pick-chip.picking {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* An empty slot is a field-sized well whose hint says what to pick; the hint
+   starts where a field's value does. */
+.feature-pick-chip.empty {
+  height: var(--h-sm);
+  padding: 0 var(--space-2);
+  justify-content: center;
+  overflow-y: hidden;
+}
+
+.feature-pick-chip-empty-text {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The handle and X sit close to the chip's ends so the label gets the width.
+   The corner nests inside the slot's: its radius less the padding between. */
+.feature-pick-chip-item {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--pick-chip-h);
+  min-width: 0;
+  padding: 0 4px 0 6px;
+  border-radius: calc(var(--radius-control-sm) - var(--pick-chip-gap));
+  background: var(--mutation);
+  color: var(--on-mutation);
+  box-sizing: border-box;
+}
+
+.feature-pick-chip-item-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* The union join list's base chip: the one pick that keeps the body's id.
+   Small type on a darker inset of the chip, sentence case like every label. */
+.feature-pick-chip-item-tag {
+  flex: none;
+  font: var(--text-small-strong);
+  padding: 0 var(--space-1);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* Wears the chip's text colour, so a fault's fill recolours the X with the
+   label. */
+.feature-pick-chip-item-remove {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feature-pick-chip-item-remove:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.feature-pick-chip-item-drag {
+  flex: none;
+  display: flex;
+  cursor: grab;
+}
+
+.feature-pick-chip-item :is(.feature-pick-chip-item-drag, .feature-pick-chip-item-remove) .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Faults on a pick: shape, handle and X stay, the fill takes the fault's hue
+   job, so a stale or failed reference reads as warning or error rather than as
+   part of the edit. Unresolved matched nothing in the last solve (re-pick it);
+   failed resolved but could not be applied. */
+.feature-pick-chip-item.unresolved {
+  background: var(--warn-chip);
+  color: var(--text);
+}
+
+.feature-pick-chip-item.unresolved .feature-pick-chip-item-text {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.feature-pick-chip-item.failed {
+  background: var(--error-chip);
+  color: var(--text);
+}
+
+/* Inactive is presence, not health: a valid pick that is not in the current
+   view (a bug-report pick made at another rollback position). */
+.feature-pick-chip-item.inactive {
+  opacity: 0.45;
+}
+
+/* Where the dragged chip came from: an empty well with a faint inner edge
+   keeps its place, so the list does not jump. The lifted chip itself is the
+   browser's drag image. Declared after the faults so it wins over their fill. */
+.feature-pick-chip-item.dragging {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.feature-pick-chip-item.dragging > * {
+  visibility: hidden;
+}
+
+/* Where the dragged chip will land: a white line centred in the gap beside the
+   target, drawn outside the chip so nothing around it moves. White, not the
+   accent: the drag moves a pick inside the open edit, it selects nothing. */
+.feature-pick-chip-item.drop-target-top::before,
+.feature-pick-chip-item.drop-target-bottom::before {
+  --insert-line-width: 2px;
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: var(--insert-line-width);
+  border-radius: 1px;
+  background: var(--insert-line);
+  pointer-events: none;
+}
+
+.feature-pick-chip-item.drop-target-top::before {
+  top: calc(-1 * (var(--pick-chip-gap) + var(--insert-line-width)) / 2);
+}
+
+.feature-pick-chip-item.drop-target-bottom::before {
+  bottom: calc(-1 * (var(--pick-chip-gap) + var(--insert-line-width)) / 2);
+}
+
+/* Clear all, on the field's label line: a quiet glyph that lights on hover. */
+.feature-pick-clear {
+  margin-left: auto;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+}
+
+.feature-pick-clear:hover {
+  color: var(--text);
+}
+
+.feature-pick-clear .icon {
+  width: 12px;
+  height: 12px;
+}

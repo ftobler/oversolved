@@ -19,7 +19,7 @@ type LooseField = {
 }
 
 const fields = BOOLEAN_SCHEMA.fields as LooseField[]
-const joinField = fields.find((f) => f.baseTag === 'base')
+const joinField = fields.find((f) => f.baseTag !== undefined)
 const targetField = fields.find((f) => f.key === 'target')
 const splitToolsField = fields.filter((f) => f.key === 'tools' && f.baseTag === undefined)
 
@@ -50,7 +50,8 @@ describe('BOOLEAN_SCHEMA union picker', () => {
     expect(joinField?.type).toBe('pick')
     expect(joinField?.label).toBe('Parts to join')
     expect(joinField?.multi).toBe(true)
-    expect(joinField?.baseTag).toBe('base')
+    // Sentence case like every label: the Lit study keeps no uppercase.
+    expect(joinField?.baseTag).toBe('Base')
     expect(isShown(joinField, 'union')).toBe(true)
   })
 
