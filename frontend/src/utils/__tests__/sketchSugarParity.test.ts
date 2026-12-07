@@ -1,9 +1,15 @@
 // The rect, n-gon, three-point arc and offset sugar moved from TypeScript to
-// the Rust reducer. `sketchSugarParity.golden.json` holds what the TypeScript
-// appliers wrote for every case of `sketchSugarParityCases.ts` (seeded ids,
-// keys sorted) and the warning sentences they printed; the Rust path through
-// the same adapters must reproduce both exactly, so the stored numbers, the
-// minted id sequence and the constraint order all stay bit for bit.
+// the Rust reducer. `sketchSugarParity.golden.json` holds the rows the
+// TypeScript appliers wrote from `sketchSugarParityCases.ts` (seeded ids, keys
+// sorted) and the warning sentences they printed; the Rust path through the
+// same adapters must reproduce them exactly, so the stored numbers, the minted
+// id sequence and the constraint order all stay bit for bit. The ten offset
+// polygon rows are the exception: their corners used to come from Math.sin/cos,
+// whose last bit differs between runners, so the input was not one document on
+// every host. Their corners now use plain arithmetic and the rows were
+// re-frozen from the Rust path, making them a Rust regression snapshot. That is
+// sound because those cases are lines only, where the reducer's correctly
+// rounded operations cannot depend on the host.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PartDoc } from '@/types/cad'

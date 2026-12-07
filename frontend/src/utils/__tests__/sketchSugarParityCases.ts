@@ -2,7 +2,10 @@
 // moved to Rust (`part-core/src/mutations/sketch/{sugar,offset}.rs`); their
 // golden file was written by the TypeScript appliers they replaced, from these
 // same cases, so a change here needs the goldens regenerated against that
-// implementation (git history of `yamlMutations/sketchSugar.ts`).
+// implementation (git history of `yamlMutations/sketchSugar.ts`), except the
+// offset polygon rows, which `sketchSugarParity.test.ts` records as Rust-frozen.
+// The polygon corners use plain arithmetic, so the seeded input is the same
+// doubles on every runner.
 
 import type { Mutation, PartDoc, Point } from '@/types/cad'
 import { makePrng } from '@/utils/core/prng'
@@ -116,14 +119,23 @@ export function sugarCases(seed = 20261206): SugarCase[] {
   const distance = () => (next() * 2 - 1) * 4
 
   // A random convex polygon, as a coordinate-welded line chain, optionally
-  // tied by explicit coincidents, wound either way.
+  // tied by explicit coincidents, wound either way. A corner is placed by the
+  // half-angle parameter t = tan(theta/2), so the point is built with plain
+  // arithmetic: Math.sin/cos differ in the last bit between runners, and a
+  // seeded input has to be the same double on every host for the golden.
   for (let i = 0; i < 10; i++) {
     const n = 3 + Math.floor(next() * 5)
     const r = 10 + next() * 20
     const c = pt(20)
-    const angles = Array.from({ length: n }, (_, k) => (k + next() * 0.6) / n * 2 * Math.PI)
-    if (i % 2 === 1) angles.reverse()
-    const corners = angles.map(a => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)])
+    // t in [-6, 6) keeps every corner angle inside one turn, and the jitter
+    // keeps consecutive t distinct, so the ring is strictly convex in draw
+    // order and the closing edge never wraps through the start.
+    const tans = Array.from({ length: n }, (_, k) => (((k + next() * 0.6) / n) * 12) - 6)
+    if (i % 2 === 1) tans.reverse()
+    const corners = tans.map((t) => {
+      const q = 1 + t * t
+      return [c[0] + (r * (1 - t * t)) / q, c[1] + (r * (2 * t)) / q]
+    })
     const ids = corners.map((_, k) => `e${k}`)
     const initial: Record<string, number[]> = {}
     ids.forEach((id, k) => {
