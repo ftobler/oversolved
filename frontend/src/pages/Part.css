@@ -136,9 +136,12 @@
    column; they stack with the same gap the left column uses and share the
    available height, each scrolling internally. */
 .right-overlay-stack {
+  /* Named because the status card docks closer than this and takes it back
+     (.feature-edit-panel + .feature-status-panel). */
+  --right-stack-gap: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--right-stack-gap);
   min-height: 0;
   max-height: 100%;
 }
@@ -196,26 +199,48 @@
   overflow: hidden;
 }
 
+/* The body sits on the panel grid under the header's band: space-1 under the
+   hairline, then space-2 at the sides and the bottom. With the rows' own
+   space-1 inset that puts labels 12px in, under the header icon, and every
+   control ends space-2 from the right edge, under the commit pair. */
 .feature-edit-panel-body {
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 8px 8px;
+  padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
 /* The open editor and its status mark are two cards in the right column's
-   flow (components/shared/StatusPanel), so the column's gap separates them and
-   a mark pushes the cards below down rather than covering them. */
+   flow (components/shared/StatusPanel), so a mark pushes the cards below down
+   rather than covering them, and the panel's own box never changes when a
+   mark comes or goes. */
 .feature-status-panel {
   display: flex;
   align-items: flex-start;
   /* The header's icon-to-title gap, so the mark reads as this card's icon. */
-  gap: 8px;
-  padding: 6px 8px;
+  gap: var(--space-2);
+  /* The panel grid: the icon in the header's 12px column, the text 40px in. */
+  padding: var(--space-2) var(--space-3);
   /* A sibling card, not part of the form; its text reads left. */
   text-align: left;
   /* The message stays whole; when the column runs out of room the editor body
      gives up height and scrolls instead. */
   flex-shrink: 0;
+}
+
+/* Docked: space-1 under the edit panel instead of the column's gap, so it
+   reads as the panel's own message. */
+.feature-edit-panel + .feature-status-panel {
+  margin-top: calc(var(--space-1) - var(--right-stack-gap));
+}
+
+/* The level's tint laid over the frost. Two classes, so it wins over the
+   `.glass-panel` fill whatever order the sheets load in. */
+.feature-status-panel.feature-status-panel--warning {
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--glass-bg);
+}
+
+.feature-status-panel.feature-status-panel--error {
+  background: linear-gradient(var(--error-bg), var(--error-bg)), var(--glass-bg);
 }
 
 /* The mark shares the card header's icon size. No top nudge: the message's
@@ -228,9 +253,10 @@
 }
 
 /* The drawings are single-colour; the level's colour comes from here, the same
-   hue as the message text beside it (.status-message--*). */
+   colour as the message text beside it (.status-message--*): icon and text
+   always match (user, 2026-12-05). */
 .feature-status-icon--error {
-  color: var(--error);
+  color: var(--error-text);
 }
 
 .feature-status-icon--warning {
@@ -349,13 +375,6 @@
 
 .feature-bend-table-grid tr[data-row-kind="form"] {
   font-style: italic;
-}
-
-/* Frost shows through the open editor's fields; they keep their own dark tint
-   for contrast, just at alpha instead of opaque. */
-.feature-edit-panel .feature-field-select,
-.feature-edit-panel .feature-field-input {
-  background: var(--glass-field-bg);
 }
 
 /* The cards' own box only. Their floors and the bottom card's share come from
@@ -605,6 +624,12 @@
   flex-shrink: 0;
 }
 
+/* The editing row's commit pair joins over the action gap into one control
+   with a 1px seam, as in the edit panel's head. */
+.feature-item-actions > .feature-ok-btn + .feature-cancel-btn {
+  margin-left: calc(1px - var(--row-action-gap));
+}
+
 .feature-name,
 .part-name {
   overflow: hidden;
@@ -618,11 +643,11 @@
 }
 
 .feature-name.feature-name-error {
-  color: #f44336;
+  color: var(--error-text);
 }
 
 .feature-name.feature-name-warning {
-  color: #ecad2b;
+  color: var(--warn);
 }
 
 /* A row's icon has the colour of the label beside it (Icon tint, user
@@ -1333,37 +1358,36 @@
   padding: 2px 4px;
 }
 
-/* No divider line: the block sits off the line above it by the same gap it
-   spaces its own field rows with. The margin carries all of that space; the
-   old `padding-top` only held the rows off the border. */
+/* No divider line and no gap: the rows carry the panel's rhythm themselves
+   (.feature-field-row), so a block of them stacks flush under the line above. */
 .plane-editor {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
 }
 
-/* Mode switches rendered as a tab strip (Mirror/Pattern subject, Boolean
-   operation). Equal-width tabs spanning the editor, no label column. */
+/* Mode switches rendered as a segmented strip (Mirror/Pattern subject, Boolean
+   operation): equal-width segments on one flat track spanning the editor, no
+   label column. Standing alone it takes a row's inset and 1px above and below,
+   so it keeps the 30px rhythm and the 12px column. */
 .feature-field-tabs {
   display: flex;
-  width: 100%;
-  gap: 2px;
-  box-sizing: border-box;
+  height: var(--h-sm);
+  margin: 1px 0 1px var(--space-1);
+  background: var(--track);
+  border-radius: var(--radius-control-sm);
 }
 
 .feature-field-tab {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 12px;
-  background: #1a0f1a;
-  border: 1px solid #3a2a3a;
-  border-radius: 3px;
-  color: #888;
-  padding: 4px 6px;
-  height: 24px;
-  line-height: 14px;
+  font: var(--text-small-strong);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-control-sm);
+  color: var(--text-2);
+  padding: 0 var(--space-2);
+  height: 100%;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1372,51 +1396,57 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.feature-field-tab.active {
-  color: #fff;
-  background: #b83b88;
-  border-color: #b83b88;
-}
-
-.feature-field-tab:focus {
   outline: none;
-  border-color: #b83b88;
 }
 
+.feature-field-tab:hover {
+  color: var(--text);
+}
+
+/* The chosen segment wears the one lit finish, grey rather than pink: the
+   panel title and the chips carry the open edit, the controls stay neutral. */
+.feature-field-tab.active {
+  color: var(--text);
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+}
+
+/* A property row is its h-sm control plus 1px above and below, so rows step
+   30px like the tree's rows, and its content starts space-1 past the body's
+   padding: 12px from the panel edge, under the header icon. */
 .feature-field-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  min-height: var(--h-sm);
+  padding: 1px 0 1px var(--space-1);
+}
+
+/* A row nested in a stacked row is already inset by it. */
+.feature-field-row--stacked > .feature-field-row {
+  padding: 0;
 }
 
 .feature-field-select {
   flex: 1;
   font-size: 12px;
-  background: #1a0f1a;
-  border: 1px solid #3a2a3a;
-  border-radius: 3px;
-  color: #bbb;
-  padding: 4px 6px;
-  height: 24px;
+  background: var(--well);
+  border: none;
+  border-radius: var(--radius-control-sm);
+  color: var(--text);
+  padding: 0 var(--space-2);
+  height: var(--h-sm);
   line-height: 14px;
   cursor: pointer;
   display: flex;
   align-items: center;
   box-sizing: border-box;
-}
-
-.feature-field-select:focus {
   outline: none;
-  border-color: #b83b88;
-  color: #e060b0;
 }
 
 .feature-field-eval {
   font-size: 12px;
-  color: #6a5a6a;
+  color: var(--text-3);
   padding: 0 4px;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1448,11 +1478,11 @@
 }
 
 .status-message--error {
-  color: #f44336;
+  color: var(--error-text);
 }
 
 .status-message--warning {
-  color: #ecad2b;
+  color: var(--warn);
 }
 
 /* Inside a single-line field row the message takes its own line under the
@@ -1504,8 +1534,8 @@
    rule (the pattern's multi-source seed). */
 .feature-field-hint {
   font-size: 12px;
-  color: #6a5a6a;
-  padding: 0 4px;
+  color: var(--text-3);
+  padding: 0 var(--space-1);
 }
 
 /* Indent the caption to the input column (label width + row gap) so it reads

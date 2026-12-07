@@ -122,7 +122,7 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
         actions={(
           <button
             type="button"
-            className="section-panel-exit"
+            className="feature-neutral-btn"
             title="Exit section view"
             aria-label="Exit section view"
             onClick={() => setEnabled(false)}
@@ -150,7 +150,7 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
           <>
             <div className="feature-field-row section-panel-plane-row">
               <span className="feature-field-label section-panel-plane-label">Plane</span>
-              <div className="section-panel-planes" role="group" aria-label="Section plane">
+              <div className="feature-field-tabs section-panel-planes" role="group" aria-label="Section plane">
                 {BUILTIN_SECTION_PLANES.map(id => {
                   const chosen = plane.kind === 'builtin' && plane.id === id
                   return (

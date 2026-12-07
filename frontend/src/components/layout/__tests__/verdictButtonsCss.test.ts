@@ -11,15 +11,27 @@ const PART_CSS = readFileSync(join(__dirname, '../../../pages/Part.css'), 'utf8'
 
 describe('the shared verdict buttons', () => {
   it('defines the pair and a neutral variant in Glass.css', () => {
-    expect(GLASS_CSS).toMatch(/\.feature-ok-btn[^{]*\{[^}]*background:\s*#1a3a1a/)
-    expect(GLASS_CSS).toMatch(/\.feature-cancel-btn[^{]*\{[^}]*background:\s*#3a1a1a/)
+    expect(GLASS_CSS).toMatch(/\.feature-ok-btn\s*\{[^}]*background:\s*linear-gradient\(var\(--commit-top\), var\(--commit-bg\)\)/)
+    expect(GLASS_CSS).toMatch(/\.feature-ok-btn\s*\{[^}]*color:\s*var\(--on-commit\)/)
+    expect(GLASS_CSS).toMatch(/\.feature-cancel-btn\s*\{[^}]*background:\s*linear-gradient\(var\(--discard-top\), var\(--discard-bg\)\)/)
+    expect(GLASS_CSS).toMatch(/\.feature-cancel-btn\s*\{[^}]*color:\s*var\(--on-discard\)/)
     expect(GLASS_CSS).toMatch(/\.feature-neutral-btn[^{]*\{[^}]*background:\s*none/)
     // The card's header size and icon size are part of the shared rule, so a
-    // dialog button reads at the same 28px / 20px.
+    // dialog button reads at the same h-sm / 20px.
     const verdicts = /\.feature-ok-btn,[\s\S]*?\.feature-neutral-btn\s*\{([^}]*)\}/.exec(GLASS_CSS)![0]
-    expect(verdicts).toMatch(/width:\s*28px/)
-    expect(verdicts).toMatch(/height:\s*28px/)
+    expect(verdicts).toMatch(/width:\s*var\(--h-sm\)/)
+    expect(verdicts).toMatch(/height:\s*var\(--h-sm\)/)
     expect(verdicts).toContain('.feature-neutral-btn')
+  })
+
+  it('joins commit and discard into one control', () => {
+    // Facing corners square off wherever discard follows commit; each host
+    // pulls the discard half back over its own gap to leave a 1px seam.
+    expect(GLASS_CSS).toMatch(/\.feature-ok-btn:has\(\+ \.feature-cancel-btn\)\s*\{[^}]*border-top-right-radius:\s*0/)
+    expect(GLASS_CSS).toMatch(/\.feature-ok-btn \+ \.feature-cancel-btn\s*\{[^}]*border-top-left-radius:\s*0/)
+    expect(PART_CSS).toMatch(
+      /\.feature-item-actions > \.feature-ok-btn \+ \.feature-cancel-btn\s*\{[^}]*margin-left:\s*calc\(1px - var\(--row-action-gap\)\)/,
+    )
   })
 
   it('leaves Part.css not defining them at all', () => {

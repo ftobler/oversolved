@@ -26,20 +26,39 @@ describe('editor status line', () => {
     expect(part).toMatch(/align-self:\s*stretch/)
   })
 
-  it('still carries the level colours the tree rows use', () => {
-    expect(rulePart('.status-message--error')).toMatch(/color:\s*#f44336/)
-    expect(rulePart('.status-message--warning')).toMatch(/color:\s*#ecad2b/)
+  it('carries the same level colours as the tree rows and the card icon', () => {
+    // Icon and text always match (user, 2026-12-05): one token per level.
+    for (const selector of ['.status-message--error', '.feature-name.feature-name-error', '.feature-status-icon--error']) {
+      expect(rulePart(selector), selector).toMatch(/color:\s*var\(--error-text\)/)
+    }
+    for (const selector of ['.status-message--warning', '.feature-name.feature-name-warning', '.feature-status-icon--warning']) {
+      expect(rulePart(selector), selector).toMatch(/color:\s*var\(--warn\)/)
+    }
   })
 })
 
 describe('status card in the right column', () => {
   it('joins the column flow after the edit panel', () => {
-    // In flow with the stack's own gap: a mark pushes the cards below it down,
-    // scrolls with the column on a phone and cannot land over the HUD band.
-    expect(rulePart('.right-overlay-stack')).toMatch(/gap:\s*12px/)
+    // In flow: a mark pushes the cards below it down, scrolls with the column
+    // on a phone and cannot land over the HUD band.
+    expect(rulePart('.right-overlay-stack')).toMatch(/gap:\s*var\(--right-stack-gap\)/)
     const part = rulePart('.feature-status-panel')
     expect(part).toMatch(/display:\s*flex/)
     expect(part).not.toMatch(/position:/)
+  })
+
+  it('docks space-1 under the edit panel instead of the column gap', () => {
+    expect(rulePart('.feature-edit-panel + .feature-status-panel'))
+      .toMatch(/margin-top:\s*calc\(var\(--space-1\) - var\(--right-stack-gap\)\)/)
+  })
+
+  it('sits on the panel grid: space-2 above and below, space-3 at the sides', () => {
+    expect(rulePart('.feature-status-panel')).toMatch(/padding:\s*var\(--space-2\) var\(--space-3\)/)
+  })
+
+  it('tints the card by level over the frost', () => {
+    expect(rulePart('.feature-status-panel.feature-status-panel--warning')).toMatch(/var\(--warn-bg\)/)
+    expect(rulePart('.feature-status-panel.feature-status-panel--error')).toMatch(/var\(--error-bg\)/)
   })
 })
 
@@ -58,7 +77,7 @@ describe('status card icon size', () => {
   })
 
   it('centres the mark on the first line of a wrapped message', () => {
-    expect(rulePart('.feature-status-panel')).toMatch(/gap:\s*8px/)
+    expect(rulePart('.feature-status-panel')).toMatch(/gap:\s*var\(--space-2\)/)
     expect(rulePart('.feature-status-panel .status-message')).toMatch(/line-height:\s*var\(--icon-size\)/)
   })
 })
@@ -68,13 +87,13 @@ describe('plane editor frame', () => {
     expect(rulePart('.plane-editor')).not.toMatch(/border/)
   })
 
-  it('separates from the line above by the same gap as its rows', () => {
-    // With the border gone the old padding-top had nothing left to hold the
-    // rows off, so the margin carries the whole separation.
+  it('adds no spacing of its own: the rows carry the rhythm', () => {
+    // A row is its h-sm control plus 1px above and below, so rows step 30px
+    // like the tree's; a gap or margin here would break that step.
     const part = rulePart('.plane-editor')
-    const gap = Number(/gap:\s*(\d+)px/.exec(part)![1])
-    const margin = Number(/margin-top:\s*(\d+)px/.exec(part)![1])
-    expect(margin).toBe(gap)
-    expect(part).not.toMatch(/padding-top/)
+    expect(part).not.toMatch(/gap:|margin|padding/)
+    const row = rulePart('.feature-field-row')
+    expect(row).toMatch(/min-height:\s*var\(--h-sm\)/)
+    expect(row).toMatch(/padding:\s*1px 0 1px var\(--space-1\)/)
   })
 })

@@ -339,6 +339,8 @@ describe('FeatureEditPanel', () => {
       expect(iconMaskSrc(mark)).toBe(icon)
       // The drawing is single ink; the level's colour comes from its class.
       expect(mark!.classList.contains(`feature-status-icon--${level}`)).toBe(true)
+      // The card wears the level's tint as well.
+      expect(status.classList.contains(`feature-status-panel--${level}`)).toBe(true)
       view.unmount()
     }
   })

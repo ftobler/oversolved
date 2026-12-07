@@ -175,18 +175,53 @@ export function PickChip() {
   )
 }
 
+function statusCard(level: 'warning' | 'error', message: string) {
+  return (
+    <div className={`glass-panel feature-status-panel feature-status-panel--${level} dl-panel-raw`}>
+      <Icon className={`feature-status-icon feature-status-icon--${level}`} src={level === 'error' ? errorIcon : warnIcon} />
+      <div className="feature-status-content">
+        <span className={`status-message status-message--${level}`}>{message}</span>
+      </div>
+    </div>
+  )
+}
+
+// The right column's stack, so the status card docks under the panel as it
+// does in the editor.
 export function EditPanel() {
   return (
-    <div className="glass-panel feature-edit-panel dl-panel-raw">
-      <div className="card-header">
-        <Icon className="feature-icon" src={extrudeIcon} />
-        <span className="card-header-title">extrude 1</span>
-        <button type="button" className="feature-ok-btn"><Icon src={okIcon} /></button>
-        <button type="button" className="feature-cancel-btn"><Icon src={cancelIcon} /></button>
+    <div className="right-overlay-stack">
+      <div className="glass-panel feature-edit-panel dl-panel-raw">
+        <div className="card-header">
+          <Icon className="feature-icon" src={extrudeIcon} />
+          <span className="card-header-title">extrude 1</span>
+          <button type="button" className="feature-rename-btn"><Icon src={renameIcon} /></button>
+          <button type="button" className="feature-ok-btn"><Icon src={okIcon} /></button>
+          <button type="button" className="feature-cancel-btn"><Icon src={cancelIcon} /></button>
+        </div>
+        <div className="feature-edit-panel-body">
+          <div className="feature-field-row">
+            <span className="feature-field-label">Termination</span>
+            <select className="feature-field-select" defaultValue="blind">
+              <option value="blind">Blind</option>
+              <option value="through">Through all</option>
+            </select>
+          </div>
+          <div className="feature-field-row">
+            <span className="feature-field-label">Distance</span>
+            <span className="field-unit-box field-unit-box--grow field-unit-box--with-unit">
+              <input className="feature-field-input" defaultValue="97.52" />
+              <span className="field-unit">mm</span>
+            </span>
+          </div>
+          <div className="feature-field-tabs">
+            <button type="button" className="feature-field-tab">New</button>
+            <button type="button" className="feature-field-tab active">Cut</button>
+            <button type="button" className="feature-field-tab">Join</button>
+          </div>
+        </div>
       </div>
-      <div className="feature-edit-panel-body">
-        <Field />
-      </div>
+      {statusCard('warning', 'Underconstrained: 5 degrees of freedom. Free: circle 1, line 1.')}
     </div>
   )
 }
@@ -194,18 +229,8 @@ export function EditPanel() {
 export function StatusMessage() {
   return (
     <div className="dl-col">
-      <div className="glass-panel feature-status-panel dl-panel-raw">
-        <Icon className="feature-status-icon feature-status-icon--warning" src={warnIcon} />
-        <div className="feature-status-content">
-          <span className="status-message status-message--warning">Sketch is underconstrained (3 dof).</span>
-        </div>
-      </div>
-      <div className="glass-panel feature-status-panel dl-panel-raw">
-        <Icon className="feature-status-icon feature-status-icon--error" src={errorIcon} />
-        <div className="feature-status-content">
-          <span className="status-message status-message--error">Corner round does not fit at 13 mm.</span>
-        </div>
-      </div>
+      {statusCard('warning', 'Sketch is underconstrained (3 dof).')}
+      {statusCard('error', 'Corner round does not fit at 13 mm.')}
     </div>
   )
 }

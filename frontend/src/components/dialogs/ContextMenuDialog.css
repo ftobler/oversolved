@@ -7,7 +7,7 @@
   z-index: 20000000;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 6px 10px;
   font-size: 12px;
   color: #ddd;
@@ -15,11 +15,15 @@
   pointer-events: all;
 }
 
+/* The commit pair joins over the row's gap into one control, 1px seam. */
+.context-menu-dialog > .feature-ok-btn + .feature-cancel-btn {
+  margin-left: calc(1px - var(--space-2));
+}
+
 /* The card's 80px label column would swallow the row; the dialog sizes its
    label to the words. */
 .context-menu-dialog .context-menu-label {
   width: auto;
-  padding-left: 0;
 }
 
 /* The widest formatted value is `-12345.12345` (12 characters, five decimals).
@@ -30,8 +34,8 @@
    never does. */
 .context-menu-dialog .context-menu-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  /* The card's field tint, the same var the open editor uses; the border,
-     radius and focus colour come from the shared `.feature-field-input`. */
+  /* The dialog keeps the old pink field tint until the dialogs move to the
+     Lit look; the radius and height come from the shared `.feature-field-input`. */
   background: var(--glass-field-bg);
   width: calc(14ch + 34px);
   min-width: calc(14ch + 34px);

@@ -1,16 +1,35 @@
 /* The shared card header row (components/shared/CardHeader.tsx). It used to be
    two rules in pages/Part.css, which only the part and assembly pages import;
    the bug report card is also mounted by AppHeader on pages that never load
-   that sheet, so the row travels with the component instead. The icon tint and
+   that sheet, so the row travels with the component instead. The icon size and
    the verdict buttons live in Glass.css beside this file, shared with the tree
-   rows and the context menu. */
+   rows and the context menu.
+
+   The head is an h-sm row on the edit panel's grid (user, 2026-12-05): its icon
+   starts 12px in, the title 40px in (the icon column plus space-2), and the
+   commit pair ends space-2 from the right edge, where every control below ends.
+   The space-2 band above and below centres the head between the card's top edge
+   and the hairline under it, the dialog header's edge line, full width. The
+   head draws all of it, so every card that mounts it gets the same band. */
 .card-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--glass-border);
+  gap: var(--space-2);
+  height: var(--h-sm);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--edge);
   flex-shrink: 0;
+}
+
+/* The pair joins over the row's gap: one 1px seam between commit and discard. */
+.card-header > .feature-ok-btn + .feature-cancel-btn {
+  margin-left: calc(1px - var(--space-2));
+}
+
+/* The open edit's title and its icon share the mutation text colour: the title
+   is the one thing in the panel that says an edit is open. */
+.card-header > .feature-icon {
+  color: var(--mutation-text);
 }
 
 .card-header-title {
@@ -18,8 +37,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  color: #e060b0;
+  font: var(--text-body);
+  color: var(--mutation-text);
   /* #root centers text app-wide; a header line reads left-aligned. */
   text-align: left;
 }

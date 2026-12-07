@@ -28,23 +28,21 @@ describe('edit card header buttons', () => {
   it('puts Rename on the shared verdict row at the verdict size', () => {
     const verdicts = /\.feature-ok-btn,[\s\S]*?\.feature-neutral-btn\s*\{([^}]*)\}/.exec(GLASS_CSS)![0]
     expect(verdicts).toContain('.feature-rename-btn')
-    expect(verdicts).toMatch(/width:\s*28px/)
-    expect(verdicts).toMatch(/height:\s*28px/)
+    expect(verdicts).toMatch(/width:\s*var\(--h-sm\)/)
+    expect(verdicts).toMatch(/height:\s*var\(--h-sm\)/)
     expect(GLASS_CSS).toMatch(/\.feature-rename-btn \.icon,[\s\S]*?\{[^}]*width:\s*var\(--icon-size\)/)
   })
 
   it('reads Rename as a neutral action, not a third verdict', () => {
     expect(GLASS_CSS).toMatch(
-      /\.feature-rename-btn,\s*\n\.feature-neutral-btn\s*\{[^}]*background:\s*none[^}]*border-radius:\s*4px/,
+      /\.feature-rename-btn,\s*\n\.feature-neutral-btn\s*\{[^}]*background:\s*none[^}]*color:\s*var\(--text-2\)/,
     )
     expect(GLASS_CSS).toMatch(
-      /\.feature-rename-btn:hover,\s*\n\.feature-neutral-btn:hover\s*\{[^}]*background:\s*var\(--glass-hover-bg\)/,
+      /\.feature-rename-btn:hover,\s*\n\.feature-neutral-btn:hover\s*\{[^}]*background:\s*var\(--raised\)/,
     )
   })
 
   it('keeps the shared header row with the component, out of Part.css', () => {
-    expect(CARD_HEADER_CSS).toMatch(/\.card-header\s*\{[^}]*gap:\s*8px/)
-    expect(CARD_HEADER_CSS).toMatch(/\.card-header\s*\{[^}]*padding:\s*6px 8px/)
     expect(CARD_HEADER_CSS).toMatch(/\.card-header-title\s*\{[^}]*text-overflow:\s*ellipsis/)
     for (const selector of ['.card-header', '.card-header-title']) {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -60,11 +58,42 @@ describe('edit card header buttons', () => {
     expect(disabled).toMatch(/cursor:\s*not-allowed/)
   })
 
-  it('lets the section card keep its neutral title over the shared pink', () => {
-    // The compound selector is the whole point: two classes beat the shared
-    // title's one, whatever order the sheets load in.
+  it('lets the section card keep its neutral title and icon over the shared pink', () => {
+    // The compound selectors are the whole point: they beat the shared header
+    // rules, whatever order the sheets load in.
     expect(SECTION_CSS).toMatch(
-      /\.card-header-title\.section-panel-title\s*\{[^}]*color:\s*#cfcfcf/,
+      /\.card-header-title\.section-panel-title,\s*\n\.card-header:has\(> \.section-panel-title\) > \.feature-icon\s*\{[^}]*color:\s*var\(--text\)/,
+    )
+  })
+})
+
+// The head on the edit panel's grid (user, 2026-12-05): an h-sm row whose icon
+// starts 12px in, centred in a space-2 band between the card's top edge and a
+// full-width edge hairline, with the commit pair ending space-2 from the right.
+describe('edit card header grid', () => {
+  const header = /\.card-header\s*\{([^}]*)\}/.exec(CARD_HEADER_CSS)![1]
+
+  it('is an h-sm row with the icon-to-title gap of space-2', () => {
+    expect(header).toMatch(/height:\s*var\(--h-sm\)/)
+    expect(header).toMatch(/gap:\s*var\(--space-2\)/)
+  })
+
+  it('centres the head in a space-2 band with the content 12px in', () => {
+    expect(header).toMatch(/padding:\s*var\(--space-2\) var\(--space-2\) var\(--space-2\) var\(--space-3\)/)
+  })
+
+  it('draws the dialog header hairline in the edge colour under the head', () => {
+    expect(header).toMatch(/border-bottom:\s*1px solid var\(--edge\)/)
+  })
+
+  it('colours the title and its icon with the mutation text colour', () => {
+    expect(CARD_HEADER_CSS).toMatch(/\.card-header > \.feature-icon\s*\{[^}]*color:\s*var\(--mutation-text\)/)
+    expect(CARD_HEADER_CSS).toMatch(/\.card-header-title\s*\{[^}]*color:\s*var\(--mutation-text\)/)
+  })
+
+  it('joins the commit pair over the head gap to a 1px seam', () => {
+    expect(CARD_HEADER_CSS).toMatch(
+      /\.card-header > \.feature-ok-btn \+ \.feature-cancel-btn\s*\{[^}]*margin-left:\s*calc\(1px - var\(--space-2\)\)/,
     )
   })
 })

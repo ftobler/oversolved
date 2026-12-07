@@ -30,14 +30,13 @@
 
 /* ─── Editor bodies (mate + instance) ─── */
 /* The instance and mate editor bodies now render in the right edit card, under
-   its header, which already draws the separating line. No row divider or row
-   margin here: the card body owns the spacing. */
+   its header, which already draws the separating line. No row divider, margin
+   or gap here: the rows carry the panel's 30px rhythm themselves. */
 .mate-editor,
 .instance-editor {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 /* The reference chip carries .feature-pick-chip, so the box, the hover, the
@@ -86,7 +85,6 @@
 .mate-param-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .mate-param-angle,
@@ -101,17 +99,19 @@
    suggests (an axial-only kind, a legacy scalar offset). Muted and small: it is
    a footnote to the box above it, not a warning. */
 .mate-param-hint {
-  color: #777;
+  color: var(--text-3);
   font-size: 12px;
   line-height: 1.3;
+  padding: 0 var(--space-1);
 }
 
 /* An inverted joint range never reaches the document: the loader would refuse
    it on the next open, so the editor says why it is not being written. */
 .mate-param-error {
-  color: #b3261e;
+  color: var(--error-text);
   font-size: 12px;
   line-height: 1.3;
+  padding: 0 var(--space-1);
 }
 
 /* One button, parked at the right edge under the value box it steps. */
@@ -120,26 +120,27 @@
   justify-content: flex-end;
 }
 
+/* A neutral well like the field it steps, brightening on hover. */
 .mate-angle-buttons button {
-  background: var(--glass-field-bg);
-  border: 1px solid #3a2a3a;
-  border-radius: 3px;
-  color: #bbb;
+  background: var(--well);
+  border: none;
+  border-radius: var(--radius-control-sm);
+  color: var(--text-2);
   cursor: pointer;
   padding: 2px 8px;
   font-size: 12px;
 }
 
 .mate-angle-buttons button:hover {
-  border-color: #b83b88;
-  color: #e060b0;
+  background: var(--raised);
+  color: var(--text);
 }
 
 /* The missing-part repair notice sits under its picker and reads as the
    failure's explanation, not as another field label. */
 .instance-part-missing {
   margin: 2px 0 4px;
-  color: #f44336;
+  color: var(--error-text);
   font-size: 12px;
 }
 
@@ -153,8 +154,8 @@
 }
 
 .instance-part-chip.missing {
-  color: #f44336;
-  border-color: #c0392b;
+  color: var(--error-text);
+  box-shadow: inset 0 0 0 1px var(--error);
 }
 
 /* The 80px label column of the shared field grammar is more than the abbreviated

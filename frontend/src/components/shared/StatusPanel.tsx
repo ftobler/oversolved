@@ -17,7 +17,8 @@ const LEVEL_ICONS = {
  * The editor card frames only the form; the mark follows it, so it pushes the
  * cards below down rather than covering them and it scrolls with the column
  * instead of being clipped. The editor's own markup is the same with or without
- * a mark.
+ * a mark. It docks just under the editor card and wears its level's tint, while
+ * the icon and every line of the message share the level's colour.
  *
  * The icon is decorative (hidden from assistive tech): the message carries the meaning and the
  * card's role comes from the StatusMessage inside it. Field refusals keep their
@@ -36,7 +37,7 @@ export function StatusPanel({
   const hasMark = mark.level !== null
   if (!hasMark && summary === undefined) return null
   return (
-    <div className="glass-panel feature-status-panel">
+    <div className={`glass-panel feature-status-panel${hasMark ? ` feature-status-panel--${mark.level}` : ''}`}>
       {mark.level !== null && (
         <Icon
           className={`feature-status-icon feature-status-icon--${mark.level}`}

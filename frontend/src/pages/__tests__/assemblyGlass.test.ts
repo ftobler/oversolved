@@ -37,9 +37,15 @@ describe('assembly glass twins', () => {
     expect(part).not.toMatch(/border-top|margin-top|padding-top/)
   })
 
-  it('uses the frosted field tint for the mate angle step button', () => {
+  it('draws the mate angle step button as the neutral well of the field it steps', () => {
     const part = /\.mate-angle-buttons button\s*\{([^}]*)\}/.exec(ASSEMBLY_CSS)![1]
-    expect(part).toContain('var(--glass-field-bg)')
+    expect(part).toContain('var(--well)')
+    expect(part).not.toMatch(/border:\s*1px/)
+  })
+
+  it('lets the editor rows carry the rhythm, with no gap between them', () => {
+    const part = /\.mate-editor,\s*\.instance-editor\s*\{([^}]*)\}/.exec(ASSEMBLY_CSS)![1]
+    expect(part).not.toMatch(/gap:/)
   })
 })
 

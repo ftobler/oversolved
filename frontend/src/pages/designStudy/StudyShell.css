@@ -129,12 +129,12 @@
   width: 16px;
 }
 
+/* The edit panel body's padding; the rows carry their own rhythm. */
 .dl-panel {
   width: 340px;
-  padding: 8px;
+  padding: var(--space-1) var(--space-2) var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .dl-panel-raw {
