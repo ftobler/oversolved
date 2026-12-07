@@ -5,6 +5,7 @@ import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { EDIT_LABELS } from '@/components/layout/featureItemKinds'
+import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 import type { ContextMenuSurface } from '@/pages/buildContextMenu'
 
 interface FeatureItemActionsProps {
@@ -12,7 +13,6 @@ interface FeatureItemActionsProps {
   featureId: string
   isEditing: boolean
   isBuiltIn: boolean
-  isOrigin: boolean
   isVisible: boolean
   hasVisibility: boolean
   isSuppressed?: boolean
@@ -34,7 +34,6 @@ export function FeatureItemActions({
   featureId,
   isEditing,
   isBuiltIn,
-  isOrigin,
   isVisible,
   hasVisibility,
   isSuppressed = false,
@@ -99,7 +98,9 @@ export function FeatureItemActions({
       {!isEditing && canEdit && !hasVisibility && (
         <span className="feature-visibility-placeholder" />
       )}
-      {!isBuiltIn && !isOrigin && (
+      {/* The tridot is the row's door to its context board (hasRowContextDoor);
+          the row's own right-click opens the same board from the same rule. */}
+      {hasRowContextDoor(featureKind, featureId, isBuiltIn) && (
         <button
           className="feature-context-btn"
           onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], featureId, 'tree') }}

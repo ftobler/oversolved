@@ -279,7 +279,9 @@ describe('feature drag click safety', () => {
     renderSidebar(callbacks)
     layoutFeatureRows()
 
-    const action = document.querySelector('.feature-context-btn') as HTMLElement
+    // Scoped to a user row: the built-in plane rows now carry their own tridot,
+    // and this press must be the one on the row the drag tests care about.
+    const action = row('sk1').querySelector('.feature-context-btn') as HTMLElement
     pressRow(action, { clientY: 180 })
     movePointer(230)
     releasePointer(230)
