@@ -1,12 +1,12 @@
-/* The Oversolved Lit design tokens: the app's one token source, brought over
-   from the study in design/ui-style-lit/tokens.css (names and values equal,
-   which tokens.test.ts holds). Imported once in main.tsx ahead of every other
-   sheet. Component sheets move onto these names one step at a time; until a
-   sheet does, its own literals render as before.
+/* The Oversolved Lit design tokens: the one token source, for the app and for
+   the study gallery in design/ui-style-lit, whose previews link this file.
+   Imported once in main.tsx ahead of every other sheet. Component sheets move
+   onto these names one step at a time; until a sheet does, its own literals
+   render as before.
 
-   The study's type classes (.title, .body, .small, ...) are not carried: the
-   app reaches type through the `--text-*` shorthands, and bare class names
-   that short would collide with the app's own. */
+   The study's type classes (.title, .body, .small, ...) live in the study's
+   bundle.css: the app reaches type through the `--text-*` shorthands, and bare
+   class names that short would collide with the app's own. */
 
 /* ─── Colour roles ─── */
 :root {

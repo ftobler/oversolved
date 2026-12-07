@@ -6,10 +6,10 @@
 import robotoRegular from '@fontsource/roboto/400.css?url'
 import robotoMedium from '@fontsource/roboto/500.css?url'
 import robotoMono from '@fontsource/roboto-mono/400.css?url'
-import tokensUrl from '../../../../design/ui-style-lit/tokens.css?url'
+import tokensUrl from '@/components/shared/tokens.css?url'
 import bundleUrl from '../../../../design/ui-style-lit/components/bundle.css?url'
 import overviewReadme from '../../../../design/ui-style-lit/README.md?raw'
-import tokensCss from '../../../../design/ui-style-lit/tokens.css?raw'
+import tokensCss from '@/components/shared/tokens.css?raw'
 import reconcileSheet from '../../../../design/ui-style-lit/RECONCILE.md?raw'
 
 // design/ lies outside the dev server's watched root: edits to a known card
@@ -78,8 +78,8 @@ export function studyCards(): StudyCard[] {
 // the tokens and the component sheet. The iframe gets them here, with the app's
 // self-hosted Roboto in place of the study's Google Fonts import, so the
 // preview draws exactly as the study specifies and none of its sheets reach the
-// page. The app carries the same tokens (components/shared/tokens.css), but not
-// the study's `os-` and type classes.
+// page. The tokens are the app's own, so a card always shows the values the app
+// uses; the `os-` and type classes stay the study's.
 export function previewDocument(html: string): string {
   const links = [robotoRegular, robotoMedium, robotoMono, tokensUrl, bundleUrl]
     .map((href) => `<link rel="stylesheet" href="${href}">`)
@@ -96,7 +96,7 @@ export interface StudyToken {
 }
 
 // One row per `--name: value; /* note */` declaration in tokens.css, in file
-// order, so the gallery's token table reads the file the study ships.
+// order, so the gallery's token table reads the file the app ships.
 export function parseTokens(css: string): StudyToken[] {
   const rows: StudyToken[] = []
   const re = /(--[\w-]+)\s*:\s*([^;]+);[ \t]*(?:\/\*([\s\S]*?)\*\/)?/g

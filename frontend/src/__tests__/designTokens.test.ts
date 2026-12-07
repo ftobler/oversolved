@@ -1,10 +1,9 @@
-// The Lit design tokens live once in the app (components/shared/tokens.css),
-// copied from the study in design/ui-style-lit. jsdom applies no stylesheet, so
-// the sheets are read as text: the app's set must match the study's name for
-// name and value, load ahead of every other sheet, and own its names alone. The
-// Vite template's token set once used the same names (`--text`, `--bg`,
-// `--accent`) with other values; a second definition would silently win or
-// lose by load order.
+// The Lit design tokens live once, in components/shared/tokens.css, which the
+// study gallery links too. jsdom applies no stylesheet, so the sheets are read
+// as text: the set must load ahead of every other sheet and own its names
+// alone. The Vite template's token set once used the same names (`--text`,
+// `--bg`, `--accent`) with other values; a second definition would silently
+// win or lose by load order.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -12,7 +11,6 @@ import { join, relative } from 'node:path'
 const SRC = join(__dirname, '..')
 const TOKENS_PATH = join(SRC, 'components', 'shared', 'tokens.css')
 const APP_TOKENS = readFileSync(TOKENS_PATH, 'utf8')
-const STUDY_TOKENS = readFileSync(join(SRC, '..', '..', 'design', 'ui-style-lit', 'tokens.css'), 'utf8')
 const MAIN = readFileSync(join(SRC, 'main.tsx'), 'utf8')
 
 // `--name: value;` declarations, comments stripped so a note never reads as one.
@@ -39,12 +37,6 @@ function stylesheets(): string[] {
 }
 
 describe('design tokens', () => {
-  it('carries every study token with the study value', () => {
-    // Two empty parses would agree; the study has 92 tokens today.
-    expect(declarations(STUDY_TOKENS).size).toBeGreaterThan(80)
-    expect(Object.fromEntries(declarations(APP_TOKENS))).toEqual(Object.fromEntries(declarations(STUDY_TOKENS)))
-  })
-
   it('is imported in main.tsx before index.css and every component sheet', () => {
     const tokens = MAIN.indexOf("import '@/components/shared/tokens.css'")
     expect(tokens).toBeGreaterThan(-1)
@@ -54,6 +46,8 @@ describe('design tokens', () => {
 
   it('is the only sheet that defines a token name', () => {
     const names = new Set(declarations(APP_TOKENS).keys())
+    // An empty parse would find no clash; the set has 92 tokens today.
+    expect(names.size).toBeGreaterThan(80)
     const clashes: string[] = []
     for (const path of stylesheets()) {
       if (path === TOKENS_PATH) continue

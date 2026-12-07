@@ -27,7 +27,7 @@ own classes.
 | Three sizes 16/14/12 | Rows, menus, dialog copy 14; fields, labels, tabs, buttons (`.btn`) 12; status lines and hints 11; field units 10; card and dialog titles 14 | `Part.css`, `Glass.css`, `buttons.css` |
 | Context menu renders in mono | True: `.right-click-menu-item` sets Roboto Mono | `dialogs/RightClickMenu.css` |
 | No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
-| Icons inherit `currentColor` | App icons are generated black SVGs (`oversolved/icons/`, 112 files in `src/assets/icons`) shown as `<img>` and tinted with `filter: invert(0.8)`; state tints are filter chains (`hue-rotate(280deg)` for pink). `currentColor` needs inline SVG or `mask-image`. | `oversolved/icons/`, `Part.css` |
+| Icons inherit `currentColor` | Were generated black SVGs shown as `<img>` and tinted with `filter: invert()` chains. Done 2026-12-07: every icon renders through the masked `<Icon>` and takes `currentColor`; the SVGs stay generated and black only. | `oversolved/icons/`, `components/shared/Icon.tsx` |
 | 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's set is an independent take and is not adopted (see Decided); if one of its ideas is ever taken for an app icon, it is redrawn in the Python generator, never copied as an SVG file. | `oversolved/icons/` |
 | Toolbar | Two square bands: `.app-header` (`#111`, 1px `#333` bottom) and `.editor-toolbar` under it, 40px buttons, sine separators (`.toolbar-separator`, `.app-header-separator`) | `AppHeader.css`, `Part.css` |
 | Commit and discard | Two separate 28px buttons, 4px radius: `.feature-ok-btn` `#1a3a1a` / `#4caf50`, `.feature-cancel-btn` `#3a1a1a` / `#f44336` | `Glass.css` |
@@ -134,7 +134,9 @@ README it concerns; this list is the index.
   chip pink exactly and keeps its neon; shaded face tints stay tone mapped,
   since lighting sets their brightness anyway.
 - 2026-12-05, Design tool output: `api/`, `manifest.json` and `tokens.json`
-  dropped; `tokens.css` is the one token source.
+  dropped; `tokens.css` is the one token source. Since 2026-12-07 that is
+  the app's `frontend/src/components/shared/tokens.css`; the study's copy
+  is gone and the gallery links the app's.
 - 2026-12-05, Toolbar: the docked band (the study's alternative), as the
   less intrusive change for now; the floating strip stays in the preview,
   marked not chosen. The app bar gains a rename button between the document
