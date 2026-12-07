@@ -24,18 +24,18 @@ own classes.
 | Viewport colours (sampled) | Sampled through R3F's ACES tone mapping, so every viewport hex is shifted. The real constants: part `#6ab59b` (study `body-default #3d7a68`), underconstrained `#0288d1` (study `geo-under #0095ce`), constrained `#ffffff`, picked face `#ff9800`, selected part tint `#b5a16a`, hint `#4fc3f7`, preview edge `#bb5be1`, projected `#ffca28`, constraint hover `#fff176`, error `#ef5350`, background `#0b0b0b` | `utils/core/partColors.ts`, `components/Viewport/viewportColor.ts` |
 | Contrast ratios on viewport tokens | Computed against tone-mapped samples, so they do not hold for the constants. Recompute against the constants, or against a rendered frame, not both mixed. The `body-default` open decision is the same mix-up. | |
 | One family, 400 and 500 | Roboto 400, 500 and 700 are loaded (700 only for the cube gizmo's canvas labels). 29 rules in 9 sheets ask for 600, which renders as 700. | `main.tsx` |
-| Three sizes 16/14/12 | Rows, menus, dialog copy 14; fields, labels, tabs, buttons (`.btn`) 12; status lines and hints 11; field units 10; card and dialog titles 14 | `Part.css`, `Glass.css`, `buttons.css` |
+| Three sizes 16/14/12 | Rows, menus, dialog copy 14; fields, labels, tabs, buttons (`.btn`) 12; card and dialog titles 14. Status lines and hints were 11, field units 10: folded into 12 (2026-12-07, 62453decb). | `Part.css`, `Glass.css`, `buttons.css` |
 | Context menu renders in mono | True: `.right-click-menu-item` sets Roboto Mono | `dialogs/RightClickMenu.css` |
 | No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
 | Icons inherit `currentColor` | Were generated black SVGs shown as `<img>` and tinted with `filter: invert()` chains. Done 2026-12-07: every icon renders through the masked `<Icon>` and takes `currentColor`; the SVGs stay generated and black only. | `oversolved/icons/`, `components/shared/Icon.tsx` |
 | 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's set is an independent take and is not adopted (see Decided); if one of its ideas is ever taken for an app icon, it is redrawn in the Python generator, never copied as an SVG file. | `oversolved/icons/` |
 | Toolbar | Two square bands: `.app-header` (`#111`, 1px `#333` bottom) and `.editor-toolbar` under it, 40px buttons, sine separators (`.toolbar-separator`, `.app-header-separator`) | `AppHeader.css`, `Part.css` |
-| Commit and discard | Two separate 28px buttons, 4px radius: `.feature-ok-btn` `#1a3a1a` / `#4caf50`, `.feature-cancel-btn` `#3a1a1a` / `#f44336` | `Glass.css` |
+| Commit and discard | Were two separate 28px buttons, 4px radius. Done 2026-12-07 (73f7d88ae): one lit pair on the commit and discard tokens. | `Glass.css` |
 | Unsaved is a yellow icon | True: `--unsaved-accent: #d8b45a` on the save icon | `AppHeader.css` |
-| Picking slot is orange | True: `.feature-pick-chip.picking` `#ff9800` outline and tint | `Part.css` |
+| Picking slot is orange | Was: `.feature-pick-chip.picking` `#ff9800` outline and tint. Done 2026-12-07 (f92ae2039): the focus ring inside the box, no tint. | `components/sketch/PickChip.css` |
 | Mode switch is pink | True: `.mode-btn.active` `#b83b88` in any mode | `Part.css` |
-| Row height `h-sm` 28px | Rows are 42px: 7px padding around 28px action buttons, 14px text, 4px radius, 2px apart | `Part.css` `.feature-item` |
-| Fields `h-md` 36px, 14px | 24px tall, 12px text, 3px radius, `#1a0f1a` fill with `#3a2a3a` border (pink tinted, as the study says) | `Glass.css` `.feature-field-input` |
+| Row height `h-sm` 28px | Were 42px (7px padding around 28px buttons). Done 2026-12-07 (60c7c547d): 28px rows, 2px apart. | `Part.css` `.feature-item` |
+| Fields `h-md` 36px, 14px | Were 24px, pink-tinted with a border. Done 2026-12-07 (73f7d88ae): 28px `well`, no border, 12px text (panel controls are `h-sm` by decision). | `Glass.css` `.feature-field-input` |
 | Dialog 24px radius, 16px title | `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons | `pages/Documents.css` |
 
 ## Name map
