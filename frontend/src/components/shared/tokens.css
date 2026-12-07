@@ -1,0 +1,109 @@
+/* The Oversolved Lit design tokens: the app's one token source, brought over
+   from the study in design/ui-style-lit/tokens.css (names and values equal,
+   which tokens.test.ts holds). Imported once in main.tsx ahead of every other
+   sheet. Component sheets move onto these names one step at a time; until a
+   sheet does, its own literals render as before.
+
+   The study's type classes (.title, .body, .small, ...) are not carried: the
+   app reaches type through the `--text-*` shorthands, and bare class names
+   that short would collide with the app's own. */
+
+/* ─── Colour roles ─── */
+:root {
+  --bg: #131313; /* Viewport and app canvas. Everything else floats on it. */
+  --chrome: #181818; /* The app bar, the docked tool band under it, and anything else that touches the window edge. Square corners, never rounded. */
+  --surface: #202020; /* Opaque surface: dialogs (they sit on the scrim, so frosting adds nothing) and the reference value the frosted surface is built from. Changed: panels were #171717 and needed a border to separate from the viewport. */
+  --surface-frost: rgba(32,32,32,0.85); /* Frosted glass for every surface floating over the viewport: Features/Parts panels, edit panel, menus, popovers, status messages. Always with backdrop-filter blur(frost-blur). Changed: the current panels are about 45% opaque, which drops primary text to 2.3:1 over a white or light part. At 85% text stays 8.2:1 and text-2 4.9:1 even over flat white; text-3 falls to 3:1 there, so on frosted surfaces it is only for non-essential text (units, timings). */
+  --raised: #2b2b2b; /* Hover fill on rows and ghost buttons; blocks inside a surface (cards, thumbnails, choice cards). */
+  --hover-tint: rgba(255,255,255,0.08); /* Hover on a button sitting on a row: a lighten that reads on every row fill (hover, selected, related, editing). */
+  --control: #363636; /* Secondary button fill. Text on it: text (9.7:1). */
+  --control-top: #494949; /* Top stop of the lit finish: selected segment, switch thumb, slider thumb, lit secondary. About 2% lighter than the middle, felt rather than seen. */
+  --control-bottom: #3f3f3f; /* Bottom stop of the lit finish. text on it: 8.7:1. */
+  --well: #171717; /* Fields, search, segmented track: one step darker than the surface they sit in. Changed: edit-panel fields had a pink tint (#1d171d); mutation is shown by the panel title and chips, not the fields. */
+  --track: #323232; /* Flat, borderless track one step lighter than the panel: segmented track, switch track (off), slider track (unfilled part). */
+  --edge: rgba(255,255,255,0.08); /* The only line in the system (matches the current dialog hairline, #363636 on #232323). Three uses, all through classes, never a per-component border: built into shadow-float on floating surfaces; the divider under a dialog header (.os-divider); the frame of a media well in a dialog (.os-framed). */
+  --scrim: rgba(0,0,0,0.55); /* Behind modal dialogs. */
+  --text: #e6e6e6; /* Primary text and values. 13:1 on surface, 11.6:1 on error-bg. */
+  --text-2: #b3b3b3; /* Field labels (Termination, Distance), row text at rest, body copy in dialogs. 7.8:1 on surface. */
+  --text-3: #8c8c8c; /* Section labels, captions, placeholders, units (mm, deg), timings (31ms). 4.9:1 on surface, 5.3:1 on well. */
+  --text-disabled: #5c5c5c; /* Rolled-back and hidden row labels, disabled controls. Not for anything the person must read. */
+  --accent: #50c2f7; /* Action and selection: primary button fill, the active pick slot's ring, slider, checkbox, links. 8:1 on surface. */
+  --on-accent: #0b2533; /* Text and icons on an accent fill (primary button). 7.8:1. */
+  --accent-top: #59c5f7; /* Top stop of the primary button gradient (accent +2% lightness). */
+  --accent-bottom: #46bef6; /* Bottom stop of the primary button gradient (accent -2% lightness). on-accent on it: 7.6:1. */
+  --focus-ring: var(--accent); /* The active pick slot's ring: 2px outline inside the pick-chip box. The only ring: controls show no focus ring (user, 2026-12-05). */
+  --select-bg: rgba(80,194,247,0.20); /* Selected row, active tool, selected menu/list item. Over surface about #2a404b; text on it 8.7:1. */
+  --related-bg: rgba(80,194,247,0.08); /* Rows related to the selection (the sketch behind a selected extrude, the part of a picked face). Weaker than select-bg so you can tell what you clicked. */
+  --related-text: #bfe6fb; /* Label of a related row. 10.7:1 on related-bg. */
+  --mutation: #b73d87; /* An open edit (a mutation): pick chips, the sketch-mode switch while a sketch is edited. Fill only; text on it is on-mutation. */
+  --mutation-top: #c0438f; /* Top stop of a pick chip while it's being dragged (lit, lifted). */
+  --mutation-bottom: #ac397f; /* Bottom stop of a pick chip while it's being dragged. */
+  --on-mutation: #ffffff; /* Text on a mutation fill (chips). 5.2:1. */
+  --insert-line: #ffffff; /* Where a dragged item will land: the 2px line centred in the gap between pick chips. White, not accent: the drag is a move inside the open edit, not a selection. */
+  --warn-chip: #5d4a25; /* Fill of a pick chip whose reference no longer resolves (stale or deleted, re-pick it); the label is struck through. warn at 30% over surface. App today: .feature-pick-chip-item.unresolved #6d4f1a with an amber outline. */
+  --error-chip: #602b28; /* Fill of a pick chip that resolved but could not be applied (a radius past what the edge admits). error at 30% over surface. App today: .feature-pick-chip-item.failed #7d2a25 with a red outline. */
+  --mutation-bg: rgba(183,61,135,0.30); /* Row of the feature being edited. Over surface about #4d293f. */
+  --mutation-text: #f29ad0; /* Name of the feature being edited (row and edit-panel title). 6:1 on mutation-bg. Changed: #df60af was 3.8:1 on the edit row. */
+  --mutation-light: #ff8fd0; /* Viewport: geometry picked while an edit is open (sketch entities to constrain, faces for a profile) and feature preview wires. 5.5:1 on geo-fill. */
+  --warn: #ebac2f; /* Warning ONLY: row badge, message icon and first line. 8.1:1 on surface. Never selection, never unsaved state. */
+  --warn-bg: rgba(235,172,47,0.12); /* Warning message surface. warn text on it 6.4:1. */
+  --error: #f44539; /* Error badge, error icon, destructive confirm fill. As text use error-text (this is 4.47:1 on surface). */
+  --error-bg: rgba(244,69,57,0.12); /* Error message surface. */
+  --error-text: #ff6b5f; /* Error text: the first line of an error message. 5.8:1 on surface, 5.7:1 on error-bg. */
+  --commit-bg: #24502a; /* The commit (check) half of the commit pair. The only green in the UI. */
+  --commit-top: #2c5f33; /* Top stop of the commit button gradient; bottom stop is commit-bg. */
+  --on-commit: #9be3a4; /* Check icon on commit-bg. 6.2:1. */
+  --discard-top: #522727; /* Top stop of the discard half of the commit pair. */
+  --discard-bg: #4a2323; /* Discard (X) half of the commit pair: a dark red tint, deliberately far from the bright error red, so a discard button never reads as an error badge. */
+  --on-discard: #ff8a80; /* X icon on discard-bg. 6.4:1. */
+  --brand-pink: #ef6291; /* Logo only (the S). Not a UI color. */
+  --brand-green: #80c683; /* Logo only (the O). Not a UI color. */
+  --geo-under: #0095ce; /* Viewport, sketch: underconstrained entity. 3.35:1 on geo-fill. */
+  --geo-fixed: #e1e1e1; /* Viewport, sketch: fully constrained entity and constraint glyphs. */
+  --geo-dim: #ffd450; /* Viewport, sketch: dimensions (value, arrows, leaders). Kept clearly paler and lighter than warn so the two never drift together. */
+  --geo-fill: #3a3a3a; /* Viewport, sketch: closed region fill. Changed: #5c5c5c left geo-under at 2:1 and pink picks at 1.3:1. */
+  --geo-fill-hover: #474747; /* Viewport, sketch: hovered region. Hover is brightness, never a hue. */
+  --geo-conflict: var(--error); /* Viewport: overconstrained entity or failing geometry. */
+  --pick: #ff9800; /* Viewport, outside edits: selected faces, edges and bodies. Orange, the app's COLOR_SELECTED, not the study's blue (user, 2026-12-05): blue is the related hint, and the part palette's light blues would swallow a blue pick. While an edit is open, picks are mutation-light instead. */
+  --pick-edge: #ffffff; /* Viewport: edge drawn on selected geometry, over the pick tint. The app's COLOR_PART_EDGE_SEL. Not tone mapped, so it shows as set. */
+  --pick-fill: rgba(255,152,0,0.35); /* Viewport: fill tint on selected faces and bodies (pick at 35%). */
+  --pick-related: #4fc3f7; /* Viewport: related geometry, edge only (the app's COLOR_HINT, the same cyan as the tree's related rows). */
+  --body-default: #3d7a68; /* Default part body color (current). The study's open question about its contrast with a blue pick lapsed with the orange pick. */
+  --shadow-edge: inset 0 0 0 1px rgba(255,255,255,0.08); /* Hairline alone, for surfaces that do not cast a shadow (docked panels). */
+  --shadow-float: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 32px rgba(0,0,0,0.45); /* Every floating surface. The inset hairline is the edge token; it is part of the surface, not a border. */
+  --shadow-lit: inset 0 1px 0 rgba(255,255,255,0.04), inset 0 0 0 1px rgba(255,255,255,0.05), 0 1px 1px rgba(0,0,0,0.25), 0 2px 3px rgba(0,0,0,0.08); /* The one finish: a faint top highlight and inner ring, plus a 1px contact shadow with a 2 to 3px fade underneath. The tiny shadow is what lifts it; there is no outer ring. Selected segment, and secondary buttons only if they must stand out. */
+  --shadow-lit-color: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 0 0 1px rgba(255,255,255,0.06), 0 1px 1px rgba(0,0,0,0.25), 0 2px 3px rgba(0,0,0,0.08); /* The same finish for colored fills (primary, commit): a slightly stronger top highlight so it shows on the lighter hue. */
+}
+
+/* ─── Metrics and type ─── */
+:root {
+  --space-1: 4px; /* Icon-to-text inside chips; gap between stacked chips. */
+  --space-2: 8px; /* Surface padding (so pill rows nest inside a 24px surface), gap between buttons. */
+  --space-3: 12px; /* Row inner padding, label-to-field gap. */
+  --space-4: 16px; /* Gap between floating surfaces and the window/viewport edge. */
+  --space-5: 20px; /* Dialog body padding. */
+  --space-6: 24px; /* Dialog padding, gap between toolbar groups (replaces the squiggle separators). */
+  --space-8: 32px; /* Between dialog sections. */
+  --radius-control: 9px; /* Every one-line control at h-md and h-lg: buttons, icon buttons, fields, selects, search, segmented track, pick-chip slot. */
+  --radius-control-sm: 7px; /* One-line things at h-sm or nested in a track: rows, menu items, chips, small icon buttons, and every one-line control in the edit panel. */
+  --radius-pill: 999px; /* Only things that are round by nature: toggle switches, color swatches, badges and dots, slider tracks and thumbs. Not for controls in this system. The app's older pill controls read --app-radius-pill (buttons.css) until they move. */
+  --radius-menu: 12px; /* Menus, popovers and dropdown lists: small surfaces made of 7px rows. 7px item + 5px padding = 12px, so items and corner nest exactly. 24px looks bloated around rows this small. */
+  --radius-panel: 15px; /* Floating panels made of rows and controls: Features and Parts panels, edit panel, docked status message. 7px rows + 8px panel padding = 15px, so rows nest exactly. 24px looked bloated around rows this small. */
+  --radius-surface: 24px; /* Dialogs only: the large, calm surfaces on the scrim. Panels use radius-panel, menus radius-menu. */
+  --radius-block: 16px; /* Multi-line things inside a surface: cards, thumbnails, choice cards, preview wells. */
+  --radius-small: 8px; /* Rare: small multi-line things under about 40px (thumbnails inside rows). Never on a one-line control. */
+  --h-sm: 28px; /* Rows, menu items, chips, icon buttons inside rows, and every one-line control in the edit panel (fields, selects, segmented track, header buttons, commit pair; user, 2026-12-05). */
+  --h-md: 36px; /* Dialog fields, selects, segmented controls and footer buttons; the app bar's buttons, the toolbar's tools and the mode switch's segments. */
+  --h-lg: 44px; /* Search. Not dialogs: their fields and buttons are h-md (user, 2026-12-05). Not the toolbar: its tools are h-md, the app bar's size. */
+  --focus-width: 2px; /* Width of the one focus ring, the active pick slot's, drawn inside the pick-chip box with a matching negative offset. */
+  --frost-blur: 24px; /* Backdrop blur radius of surface-frost. The model behind a panel should read as color, never as shapes. */
+  --font-sans: Roboto, system-ui, sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, monospace;
+  --text-title: 500 16px/22px var(--font-sans); /* Dialog titles. The largest text in the UI. */
+  --text-title-regular: 400 16px/22px var(--font-sans); /* Edit-panel title (in mutation-text while editing), breadcrumbs. Same size as title, regular weight. */
+  --text-body: 400 14px/20px var(--font-sans); /* Everything else that is read: rows, menu items, field labels and values, dialog copy, status detail. Labels and values differ by color (text-2 vs text), not size. */
+  --text-body-strong: 500 14px/20px var(--font-sans); /* Buttons, segment labels, status message titles, choice-card titles. */
+  --text-small: 400 12px/16px var(--font-sans); /* Help text under a control, units (mm, deg), timings (31ms); the app's 11px and 10px fold into it (user, 2026-12-05). */
+  --text-small-strong: 500 12px/16px var(--font-sans); /* Section labels: sentence case, text-3, left-aligned. Never all caps. */
+  --text-mono: 400 14px/20px var(--font-mono); /* Only for code-like values: filenames, expressions, YAML, x= variables. Same size as body; never for menus or labels. */
+}

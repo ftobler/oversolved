@@ -45,7 +45,7 @@
 
 .dialog-component .doc-browser-search .search-input {
   padding: 8px 32px 8px 36px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
 }
 
 .doc-browser-status {

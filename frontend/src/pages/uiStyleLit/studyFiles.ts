@@ -77,8 +77,9 @@ export function studyCards(): StudyCard[] {
 // A preview is a whole document that expects the design tool to have linked
 // the tokens and the component sheet. The iframe gets them here, with the app's
 // self-hosted Roboto in place of the study's Google Fonts import, so the
-// preview draws exactly as the study specifies and none of its tokens (which
-// share names such as --text and --radius-pill with the app) reach the page.
+// preview draws exactly as the study specifies and none of its sheets reach the
+// page. The app carries the same tokens (components/shared/tokens.css), but not
+// the study's `os-` and type classes.
 export function previewDocument(html: string): string {
   const links = [robotoRegular, robotoMedium, robotoMono, tokensUrl, bundleUrl]
     .map((href) => `<link rel="stylesheet" href="${href}">`)

@@ -13,6 +13,9 @@ import '@fontsource/roboto/700.css'
 import '@fontsource/roboto-mono/400.css'
 import '@fontsource/material-icons/index.css'
 import '@fontsource/material-icons-outlined/index.css'
+// The design tokens first, so every sheet after it (index.css, then each
+// component's) reads one defined set.
+import '@/components/shared/tokens.css'
 import '@/index.css'
 import App from '@/App'
 import { initializeTools } from '@/tools'

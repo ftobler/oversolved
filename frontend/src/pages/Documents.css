@@ -148,7 +148,7 @@
   padding: 8px 32px 8px 36px;
   background: #111;
   border: 1px solid #333;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   color: #ccc;
   font-size: 14px;
 }

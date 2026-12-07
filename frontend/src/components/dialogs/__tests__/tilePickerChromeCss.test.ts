@@ -25,16 +25,16 @@ function token(css: string, name: string): string | undefined {
 
 describe('tile picker chrome CSS', () => {
   it('takes the pill radius from one token shared with the buttons', () => {
-    expect(token(BUTTONS, '--radius-pill')).toBe('9999px')
-    expect(rule(BUTTONS, '.btn')).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+    expect(token(BUTTONS, '--app-radius-pill')).toBe('9999px')
+    expect(rule(BUTTONS, '.btn')).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
   })
 
   it('gives the search field the same pill radius in the dialog and the library', () => {
     // The dialog repeats the token because the shell's `.dialog-component input`
     // corner would otherwise outrank the base `.search-input` rule.
     expect(rule(LOCAL, '.dialog-component .doc-browser-search .search-input'))
-      .toMatch(/border-radius:\s*var\(--radius-pill\)/)
-    expect(rule(DOCUMENTS, '.search-input')).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+      .toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
+    expect(rule(DOCUMENTS, '.search-input')).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
   })
 
   it('marks the selected tile with the shared fill and no border', () => {

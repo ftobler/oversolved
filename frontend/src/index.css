@@ -1,16 +1,4 @@
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
   --sans: 'Roboto', system-ui, sans-serif;
   --heading: 'Roboto', system-ui, sans-serif;
   --mono: 'Roboto Mono', ui-monospace, monospace;
@@ -24,7 +12,7 @@
 
   font: 18px/145% var(--sans);
   color-scheme: light dark;
-  color: var(--text);
+  color: #6b6375;
   background: #111;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -33,26 +21,6 @@
 
   @media (max-width: 1024px) {
     font-size: 16px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
   }
 }
 
@@ -103,17 +71,9 @@ h1,
 h2 {
   font-family: var(--heading);
   /* font-weight: 500; */
-  color: var(--text-h);
+  color: #08060d;
 }
 
-h1 {
-  font-size: 56px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
 h2 {
   font-size: 24px;
   line-height: 118%;
@@ -140,14 +100,31 @@ code {
   font-family: var(--mono);
   display: inline-flex;
   border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
+  color: #08060d;
   font-size: 14px;
   line-height: 135%;
   padding: 4px 8px;
-  background: var(--code-bg);
+  background: #f4f3ec;
+}
+
+/* The colours the Vite template's token set once supplied (`--text`,
+   `--text-h`, `--code-bg`), kept as literals with their light/dark pair so
+   nothing shifts now that those names belong to the Lit tokens
+   (components/shared/tokens.css). After the rules above so the dark pair wins
+   as the template's media query did. They go when the pages move onto the
+   tokens. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #9ca3af;
+  }
+  h1,
+  h2,
+  code {
+    color: #f3f4f6;
+  }
+  code {
+    background: #1f2028;
+  }
 }
 
 .material-icons {

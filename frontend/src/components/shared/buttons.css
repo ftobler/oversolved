@@ -10,16 +10,18 @@
 
 /* Shape and fill values interactive chrome shares beyond the buttons: the
    search fields take the same pill radius so they read as the same family, and
-   the selected fill marks a chosen tile or card without drawing an outline. */
+   the selected fill marks a chosen tile or card without drawing an outline.
+   The pill carries an `app-` prefix because the Lit tokens (tokens.css) claim
+   `--radius-pill` for round-by-nature things only, never controls. */
 :root {
-  --radius-pill: 9999px;
+  --app-radius-pill: 9999px;
   --selected-fill: #1c2b3a;
 }
 
 .btn {
   padding: 8px 16px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;

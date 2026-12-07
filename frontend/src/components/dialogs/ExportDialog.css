@@ -1,7 +1,7 @@
 /* Only the export-specific controls live here. Overlay, header, footer buttons
    and the base input styling come from the shared dialog shell.
 
-   Every control is a borderless, filled pill on the shared `--radius-pill`, so
+   Every control is a borderless, filled pill on the shared `--app-radius-pill`, so
    the tabs, choices, note and file field read as the same family as the Download
    and Cancel buttons. Selection is carried by a fill, never an outline; the
    keyboard gets a `:focus-visible` ring instead. */
@@ -18,14 +18,14 @@
   padding: 4px;
   background: #151515;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
 }
 
 .export-dialog-tab {
   flex: 1;
   padding: 8px 12px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   background: transparent;
   color: #888;
   font-size: 13px;
@@ -93,7 +93,7 @@
   min-height: 34px;
   padding: 6px 14px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   background: #191919;
   color: #bbb;
   font-size: 13px;
@@ -151,7 +151,7 @@
 .export-dialog-note {
   padding: 10px 16px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   background: #191919;
 }
 
@@ -170,7 +170,7 @@
   padding: 8px 16px;
   background: #111;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--app-radius-pill);
   font-family: 'Roboto Mono', monospace;
 }
 

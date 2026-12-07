@@ -35,19 +35,19 @@ const NO_BORDER = /border:\s*(?:none|0)\b/
 
 describe('Export dialog CSS', () => {
   it('shares the pill radius and the selected fill with the buttons', () => {
-    expect(token(BUTTONS, '--radius-pill')).toBe('9999px')
+    expect(token(BUTTONS, '--app-radius-pill')).toBe('9999px')
     expect(token(BUTTONS, '--selected-fill')).toBe('#1c2b3a')
   })
 
   it('draws the format tray and its tabs as a bordered-free segmented pill', () => {
     const tray = rule(EXPORT, '.export-dialog-tabs')
     expect(tray).toMatch(NO_BORDER)
-    expect(tray).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+    expect(tray).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
     expect(tray).toMatch(/background:/)
 
     const tab = rule(EXPORT, '.export-dialog-tab')
     expect(tab).toMatch(NO_BORDER)
-    expect(tab).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+    expect(tab).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
 
     // The chosen tab is the secondary button's fill, not an outline.
     const chosen = rule(EXPORT, ".export-dialog-tab[aria-selected='true']")
@@ -58,7 +58,7 @@ describe('Export dialog CSS', () => {
   it('draws the choices as borderless pills marked by the shared selected fill', () => {
     const choice = rule(EXPORT, '.export-dialog-choice')
     expect(choice).toMatch(NO_BORDER)
-    expect(choice).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+    expect(choice).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
     expect(choice).toMatch(/background:\s*#191919/)
 
     const checked = rule(EXPORT, '.export-dialog-choice:has(input:checked)')
@@ -75,7 +75,7 @@ describe('Export dialog CSS', () => {
   it('styles its own file field, since the shell leaves file-like inputs alone', () => {
     const input = rule(EXPORT, FILENAME_INPUT)
     expect(input).toMatch(NO_BORDER)
-    expect(input).toMatch(/border-radius:\s*var\(--radius-pill\)/)
+    expect(input).toMatch(/border-radius:\s*var\(--app-radius-pill\)/)
     expect(input).toMatch(/background:/)
   })
 
