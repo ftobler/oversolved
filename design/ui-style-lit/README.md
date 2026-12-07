@@ -78,7 +78,7 @@ Tints on frosted surfaces (selected rows, status messages, the edit row) are mix
 
 | Channel | Carries | Values |
 |---|---|---|
-| Row fill and label color | How you are interacting with it | rest · hover (`raised`) · selected (`select-bg`) · related (`related-bg` + `related-text`) · editing (`mutation-bg` + `mutation-text`) |
+| Row fill and label color | How you are interacting with it | rest · hover (`raised`) · selected (`select-bg`) · related (`related-bg`, label unchanged) · editing (`mutation-bg` + `mutation-text`) |
 | Badge on the icon | Health | none · warn dot · error dot |
 | Opacity | Whether it is in the current view | hidden (eye-off) · rolled back (below the squiggle) |
 | Hover, everywhere | — | brighter, never a new hue |

@@ -709,11 +709,11 @@
 
 /* Related to the selection: the sketch behind a selected extrude, the feature
    and part behind a picked face. Weaker than selected, so the row that was
-   clicked still stands out. */
+   clicked still stands out. The fill alone carries it: the label keeps its
+   colour (user, 2026-11-23). */
 .feature-item.related,
 .part-item.related {
   background: var(--related-bg);
-  color: var(--related-text);
 }
 
 /* After related, so a row that is both reads as selected. */

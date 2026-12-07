@@ -1,8 +1,8 @@
 // The related-row hint is CSS only: jsdom applies no stylesheet, so the sheet
 // is the source of truth. A selected row marks what it relates to with the
-// token sheet's related fill and label colour, visibly weaker than selected so
-// the clicked row still stands out (the Lit study's FeatureRow). No outline in
-// either state: the fill alone carries it.
+// token sheet's related fill, visibly weaker than selected so the clicked row
+// still stands out. The fill alone carries it: no outline and no label colour
+// (user, 2026-11-23: "do not change the text color").
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,10 +18,10 @@ function rulePart(selector: string): string {
 }
 
 describe('relation hint styling', () => {
-  it('marks a related feature or part row with the related fill and label', () => {
+  it('marks a related feature or part row with the related fill only', () => {
     const declarations = rulePart('.feature-item.related,\n.part-item.related')
     expect(declarations).toMatch(/background:\s*var\(--related-bg\)/)
-    expect(declarations).toMatch(/(?:^|[\s;])color:\s*var\(--related-text\)/)
+    expect(declarations).not.toMatch(/(?:^|[\s;])color\s*:/)
     expect(declarations).not.toMatch(/\boutline\s*:/)
   })
 

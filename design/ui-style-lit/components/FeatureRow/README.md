@@ -8,7 +8,7 @@ One entry in the feature tree or parts list: a `radius-control-sm` row whose fil
 | Rest | none | `text-2` |
 | Hover | `raised` | `text` |
 | Selected (`aria-selected`) | `select-bg` | `text` |
-| Related to the selection | `related-bg` | `related-text` |
+| Related to the selection | `related-bg` | unchanged (user, 2026-11-23: the fill alone carries it) |
 | Editing (open mutation) | `mutation-bg` | `mutation-text`, with the commit pair (small size) |
 
 The grey row in the preview (revolve 1) is the hover state, frozen for the picture. It is not a presence state: suppressed is the struck-through, faded look in the Presence column.
