@@ -423,7 +423,7 @@ fn step_canonical_feature_params(doc: &mut Value, logs: &mut Vec<String>) -> usi
                 }
             }
             sub.insert(key.clone(), value);
-            row.remove(&key);
+            row.shift_remove(&key);
         }
         row.insert(sub_key.to_string(), Value::Object(sub));
         moved += 1;
@@ -637,7 +637,7 @@ pub(crate) fn normalize_part_value(doc: &mut Value) {
         };
         for key in ["taper", "twist"] {
             if sub.get(key).and_then(Value::as_str) == Some("") {
-                sub.remove(key);
+                sub.shift_remove(key);
             }
         }
     }

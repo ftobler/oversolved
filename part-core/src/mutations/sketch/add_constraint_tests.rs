@@ -337,10 +337,7 @@ fn a_snapped_entity_lands_before_its_constraint() {
         tangent_scale: None,
     };
     add_entity_with_constraint(&mut doc, "sk", &add, &mut env).unwrap();
-    assert_eq!(
-        doc["features"][0]["initial"]["l9"],
-        json!([10.0, 0.0, 20.0, 0.0])
-    );
+    assert_eq!(doc["features"][0]["initial"]["l9"], json!([10, 0, 20, 0]));
     assert_eq!(rows(&doc)[0]["a"], "$l9start");
     assert_eq!(rows(&doc)[0]["b"], "$l1end");
 }
@@ -542,7 +539,7 @@ fn a_snapped_drop_moves_the_vertex_then_ties_it() {
     let initial = &doc["features"][0]["initial"];
     assert_eq!(initial["l1"], json!([0, 0, 20.0, 5.0]));
     // The drag frame is baked before the drop, as `move_vertex` does.
-    assert_eq!(initial["l2"], json!([0.0, 6.0, 10.0, 6.0]));
+    assert_eq!(initial["l2"], json!([0, 6, 10, 6]));
     assert_eq!(rows(&doc).len(), 1);
     assert_eq!(rows(&doc)[0]["a"], "$l1end");
     assert_eq!(rows(&doc)[0]["b"], "$c1center");

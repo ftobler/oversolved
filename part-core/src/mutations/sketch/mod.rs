@@ -163,7 +163,7 @@ fn flip_flag(row: &mut Map<String, Value>, key: &str) {
         Some(Value::Array(_) | Value::Object(_)) => true,
     };
     if on {
-        row.remove(key);
+        row.shift_remove(key);
     } else {
         row.insert(key.to_string(), Value::Bool(true));
     }

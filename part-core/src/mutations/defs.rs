@@ -88,10 +88,10 @@ fn round_components(items: &[Value]) -> Value {
 pub(crate) fn set_feature_field(sub: &mut Bag, field: &str, value: Option<&Value>) {
     match value {
         None => {
-            sub.remove(field);
+            sub.shift_remove(field);
         }
         Some(value) if is_clear(value) => {
-            sub.remove(field);
+            sub.shift_remove(field);
         }
         Some(Value::Number(number)) => {
             let stored = number.as_f64().map(rounded).unwrap_or(Value::Null);

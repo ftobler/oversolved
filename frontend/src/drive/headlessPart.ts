@@ -407,8 +407,11 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // The write-back is the one non-recording doc write. The headless path
     // prunes part_style entries for consumed bodies, so it says so; the engine
     // records the derived document without an undo entry.
+    // A false answer is a stale write-back: the live document moved after the
+    // solve was requested, so the derived document is dropped whole. Only a
+    // host with no session (a unit double) installs it directly.
     const applied = sessionRef.current?.applyDerived(current, baseVersion, true)
-    if (!applied) docBox.current = current
+    if (applied === undefined) docBox.current = current
     outcomesBox.current = readSolveOutcomes(response.result)
     responseBox.current = response
     // The live body set of this solve, recorded before any later feature or

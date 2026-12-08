@@ -778,20 +778,20 @@
       "type": "set_drawing_field",
       "description": "Set the drawing standard, projection angle or length unit.",
       "schema": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "$ref": "#/$defs/DrawingField"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
         "required": [
           "field",
           "value"
-        ],
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string"
-          },
-          "field": {
-            "$ref": "#/$defs/DrawingField"
-          }
-        },
-        "additionalProperties": false
+        ]
       },
       "example": {
         "type": "set_drawing_field",
@@ -803,16 +803,8 @@
       "type": "add_sheet",
       "description": "Add a sheet with its size, orientation and scale.",
       "schema": {
-        "required": [
-          "size",
-          "orientation",
-          "scale"
-        ],
         "type": "object",
         "properties": {
-          "scale": {
-            "$ref": "#/$defs/Ratio"
-          },
           "id": {
             "type": [
               "string",
@@ -824,9 +816,17 @@
           },
           "orientation": {
             "$ref": "#/$defs/Orientation"
+          },
+          "scale": {
+            "$ref": "#/$defs/Ratio"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "size",
+          "orientation",
+          "scale"
+        ]
       },
       "example": {
         "type": "add_sheet",
@@ -843,24 +843,24 @@
       "type": "set_sheet_field",
       "description": "Set one field of a sheet: its size, orientation or scale.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/SheetFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/SheetField"
+          },
+          "value": {
+            "$ref": "#/$defs/SheetFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_sheet_field",
@@ -873,26 +873,26 @@
       "type": "set_title_block_field",
       "description": "Set one title block field, or clear the optional company line.",
       "schema": {
-        "required": [
-          "target",
-          "field"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/TitleBlockField"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field"
+        ]
       },
       "example": {
         "type": "set_title_block_field",
@@ -905,24 +905,8 @@
       "type": "add_base_view",
       "description": "Add a base view of a part or assembly to a sheet.",
       "schema": {
-        "required": [
-          "sheet",
-          "source",
-          "orientation",
-          "at"
-        ],
         "type": "object",
         "properties": {
-          "instances": {
-            "description": "Assembly instance handle paths to narrow this view to.",
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            }
-          },
           "id": {
             "type": [
               "string",
@@ -956,9 +940,25 @@
             },
             "minItems": 2,
             "maxItems": 2
+          },
+          "instances": {
+            "description": "Assembly instance handle paths to narrow this view to.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "sheet",
+          "source",
+          "orientation",
+          "at"
+        ]
       },
       "example": {
         "type": "add_base_view",
@@ -981,17 +981,8 @@
       "type": "add_projected_view",
       "description": "Add a projected view beside or below its parent.",
       "schema": {
-        "required": [
-          "parent",
-          "from",
-          "offset"
-        ],
         "type": "object",
         "properties": {
-          "offset": {
-            "type": "number",
-            "format": "double"
-          },
           "id": {
             "type": [
               "string",
@@ -1003,9 +994,18 @@
           },
           "from": {
             "$ref": "#/$defs/Side"
+          },
+          "offset": {
+            "type": "number",
+            "format": "double"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "parent",
+          "from",
+          "offset"
+        ]
       },
       "example": {
         "type": "add_projected_view",
@@ -1019,20 +1019,8 @@
       "type": "add_section_view",
       "description": "Add a section view cut through its parent and placed on a sheet side.",
       "schema": {
-        "required": [
-          "parent",
-          "line",
-          "from",
-          "offset"
-        ],
         "type": "object",
         "properties": {
-          "letter": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "type": [
               "string",
@@ -1051,9 +1039,21 @@
           "offset": {
             "type": "number",
             "format": "double"
+          },
+          "letter": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "parent",
+          "line",
+          "from",
+          "offset"
+        ]
       },
       "example": {
         "type": "add_section_view",
@@ -1072,24 +1072,24 @@
       "type": "set_section_field",
       "description": "Set one section field: its line, viewer side, letter or hidden lines.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/SectionFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/SectionField"
+          },
+          "value": {
+            "$ref": "#/$defs/SectionFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_section_field",
@@ -1102,22 +1102,8 @@
       "type": "add_detail_view",
       "description": "Add a detail view: a circle on its parent, enlarged and placed freely.",
       "schema": {
-        "required": [
-          "parent",
-          "center",
-          "radius",
-          "scale",
-          "sheet",
-          "at"
-        ],
         "type": "object",
         "properties": {
-          "letter": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "type": [
               "string",
@@ -1154,9 +1140,23 @@
             },
             "minItems": 2,
             "maxItems": 2
+          },
+          "letter": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "parent",
+          "center",
+          "radius",
+          "scale",
+          "sheet",
+          "at"
+        ]
       },
       "example": {
         "type": "add_detail_view",
@@ -1182,24 +1182,24 @@
       "type": "set_detail_field",
       "description": "Set one detail field: its parent, circle, scale, sheet, position or\nletter.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/DetailFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/DetailField"
+          },
+          "value": {
+            "$ref": "#/$defs/DetailFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_detail_field",
@@ -1217,12 +1217,11 @@
       "type": "move_view",
       "description": "Move a view, keeping a projected or section view on its derived sheet\nside.",
       "schema": {
-        "required": [
-          "target",
-          "to"
-        ],
         "type": "object",
         "properties": {
+          "target": {
+            "type": "string"
+          },
           "to": {
             "type": "array",
             "items": {
@@ -1231,12 +1230,13 @@
             },
             "minItems": 2,
             "maxItems": 2
-          },
-          "target": {
-            "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "to"
+        ]
       },
       "example": {
         "type": "move_view",
@@ -1251,24 +1251,24 @@
       "type": "set_view_field",
       "description": "Set one view field: scale, orientation, hidden lines, tangent edges,\nhidden-line algorithm or the body list.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/ViewFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/ViewField"
+          },
+          "value": {
+            "$ref": "#/$defs/ViewFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_view_field",
@@ -1281,20 +1281,8 @@
       "type": "add_note",
       "description": "Add a note attached to a sheet or a view.",
       "schema": {
-        "required": [
-          "attach",
-          "at",
-          "text"
-        ],
         "type": "object",
         "properties": {
-          "height": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
           "id": {
             "type": [
               "string",
@@ -1315,9 +1303,21 @@
           },
           "text": {
             "type": "string"
+          },
+          "height": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "attach",
+          "at",
+          "text"
+        ]
       },
       "example": {
         "type": "add_note",
@@ -1336,24 +1336,24 @@
       "type": "set_note_field",
       "description": "Set one note field: its text, position or text height.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/NoteFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/NoteField"
+          },
+          "value": {
+            "$ref": "#/$defs/NoteFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_note_field",
@@ -1366,20 +1366,20 @@
       "type": "rename_feature",
       "description": "Rename a feature with a non-empty label.",
       "schema": {
-        "required": [
-          "target",
-          "label"
-        ],
         "type": "object",
         "properties": {
-          "label": {
+          "target": {
             "type": "string"
           },
-          "target": {
+          "label": {
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "label"
+        ]
       },
       "example": {
         "type": "rename_feature",
@@ -1391,20 +1391,20 @@
       "type": "set_feature_visible",
       "description": "Show or hide a view or a note.",
       "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
         "required": [
           "target",
           "visible"
-        ],
-        "type": "object",
-        "properties": {
-          "visible": {
-            "type": "boolean"
-          },
-          "target": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
+        ]
       },
       "example": {
         "type": "set_feature_visible",
@@ -1416,22 +1416,22 @@
       "type": "move_feature",
       "description": "Move a feature within the ordered list of its own kind.",
       "schema": {
-        "required": [
-          "target",
-          "index"
-        ],
         "type": "object",
         "properties": {
+          "target": {
+            "type": "string"
+          },
           "index": {
             "type": "integer",
             "format": "uint32",
             "minimum": 0
-          },
-          "target": {
-            "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "index"
+        ]
       },
       "example": {
         "type": "move_feature",
@@ -1443,23 +1443,8 @@
       "type": "add_dimension",
       "description": "Add a dimension to a view from one or two anchors.",
       "schema": {
-        "required": [
-          "view",
-          "kind",
-          "a",
-          "text_at"
-        ],
         "type": "object",
         "properties": {
-          "text_at": {
-            "type": "array",
-            "items": {
-              "type": "number",
-              "format": "double"
-            },
-            "minItems": 2,
-            "maxItems": 2
-          },
           "id": {
             "type": [
               "string",
@@ -1484,9 +1469,24 @@
                 "type": "null"
               }
             ]
+          },
+          "text_at": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "kind",
+          "a",
+          "text_at"
+        ]
       },
       "example": {
         "type": "add_dimension",
@@ -1511,12 +1511,11 @@
       "type": "move_dimension_text",
       "description": "Move a dimension's text to a view-local sheet point.",
       "schema": {
-        "required": [
-          "target",
-          "to"
-        ],
         "type": "object",
         "properties": {
+          "target": {
+            "type": "string"
+          },
           "to": {
             "type": "array",
             "items": {
@@ -1525,12 +1524,13 @@
             },
             "minItems": 2,
             "maxItems": 2
-          },
-          "target": {
-            "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "to"
+        ]
       },
       "example": {
         "type": "move_dimension_text",
@@ -1545,24 +1545,24 @@
       "type": "set_dimension_field",
       "description": "Set one dimension field: its text, precision or tolerance.",
       "schema": {
-        "required": [
-          "target",
-          "field",
-          "value"
-        ],
         "type": "object",
         "properties": {
-          "value": {
-            "$ref": "#/$defs/DimensionFieldValue"
-          },
           "target": {
             "type": "string"
           },
           "field": {
             "$ref": "#/$defs/DimensionField"
+          },
+          "value": {
+            "$ref": "#/$defs/DimensionFieldValue"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
       },
       "example": {
         "type": "set_dimension_field",
@@ -1575,24 +1575,24 @@
       "type": "reattach_anchor",
       "description": "Replace one anchor of a dimension, the repair path for a red dimension.",
       "schema": {
-        "required": [
-          "target",
-          "which",
-          "anchor"
-        ],
         "type": "object",
         "properties": {
-          "anchor": {
-            "$ref": "#/$defs/Anchor"
-          },
           "target": {
             "type": "string"
           },
           "which": {
             "$ref": "#/$defs/AnchorSlot"
+          },
+          "anchor": {
+            "$ref": "#/$defs/Anchor"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "which",
+          "anchor"
+        ]
       },
       "example": {
         "type": "reattach_anchor",
@@ -1608,20 +1608,20 @@
       "type": "delete_feature",
       "description": "Delete a feature, optionally with the views and notes that depend on it.",
       "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "cascade": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
         "required": [
           "target",
           "cascade"
-        ],
-        "type": "object",
-        "properties": {
-          "cascade": {
-            "type": "boolean"
-          },
-          "target": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
+        ]
       },
       "example": {
         "type": "delete_feature",

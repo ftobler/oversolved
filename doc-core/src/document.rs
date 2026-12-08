@@ -211,6 +211,14 @@ pub trait Mutation<D: Document>: Serialize + DeserializeOwned {
         false
     }
 
+    /// Whether this mutation writes a part-style field. The session diff strips
+    /// `part_style`, so a suppressed edit remembers these to earn its aggregate.
+    /// The set is wider than the preview's: a rename or a visibility flag is a
+    /// real style write the preview never produces.
+    fn writes_style(&self) -> bool {
+        false
+    }
+
     /// The label a preview commit composes from the fields the preview wrote,
     /// or None when nothing of that kind changed. Default: no composed label.
     fn preview_label(_before: &D, _after: &D) -> Option<String>

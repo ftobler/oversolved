@@ -158,8 +158,10 @@ impl Mutation<PartDocument> for PartMutation {
         mutations: &[PartMutation],
         ctx: &PartContext,
     ) {
-        // The bar follows the rows this set actually inserted, wherever the
-        // later group members moved them; a refused add inserted nothing.
+        // The bar follows the rows this set inserted, wherever the later group
+        // members moved or removed them. A row that was added and then deleted
+        // in the same group still counts as an insertion: the bar then falls
+        // back to the store position, as the old session did.
         let before_ids = feature_ids(before.as_value());
         let mut inserted: Vec<String> = Vec::new();
         let mut attempted = false;
@@ -175,9 +177,7 @@ impl Mutation<PartDocument> for PartMutation {
             if before_ids.contains(feature_id) {
                 continue;
             }
-            if feature_exists(after.as_value(), feature_id) {
-                inserted.push(feature_id.to_string());
-            }
+            inserted.push(feature_id.to_string());
         }
         // The rollback mirror: document content, but only a user-parked position
         // is. During an edit the bar is pinned just after the edited feature, so
@@ -207,10 +207,14 @@ impl Mutation<PartDocument> for PartMutation {
             match mutation {
                 PartMutation::AddProjectedEntity {
                     feature_id,
-                    entity_id: Some(entity_id),
+                    entity_id,
                     ..
                 } => {
-                    projections.insert(format!("entity:{feature_id}:{entity_id}"));
+                    // A face projection has no entity row; it is still part of
+                    // the gesture, only a scratch delete cannot name it.
+                    if let Some(entity_id) = entity_id {
+                        projections.insert(format!("entity:{feature_id}:{entity_id}"));
+                    }
                 }
                 PartMutation::Delete { targets, .. } => {
                     if !targets.iter().all(|target| projections.contains(target)) {
@@ -289,6 +293,19 @@ impl Mutation<PartDocument> for PartMutation {
                 | PartMutation::SetPartMetalness { .. }
                 | PartMutation::SetPartRoughness { .. }
                 | PartMutation::SetPartTransmission { .. }
+        )
+    }
+
+    fn writes_style(&self) -> bool {
+        matches!(
+            self,
+            PartMutation::RenamePart { .. }
+                | PartMutation::SetPartColor { .. }
+                | PartMutation::SetPartTransparency { .. }
+                | PartMutation::SetPartMetalness { .. }
+                | PartMutation::SetPartRoughness { .. }
+                | PartMutation::SetPartTransmission { .. }
+                | PartMutation::SetBodyVisibility { .. }
         )
     }
 
@@ -448,6 +465,7 @@ fn is_dimension_kind(kind: &str) -> bool {
             | "point_distance_y"
             | "line_distance"
             | "angle"
+            | "radius_difference"
     )
 }
 

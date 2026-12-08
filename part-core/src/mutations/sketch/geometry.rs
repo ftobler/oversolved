@@ -305,7 +305,7 @@ pub(crate) fn adopt_solved_geometry(
         let rounded: Vec<Value> = next
             .iter()
             .filter_map(Value::as_f64)
-            .map(|value| Value::from(round_stored(value)))
+            .map(|value| crate::mutations::defs::num(round_stored(value)))
             .collect();
         if rounded.len() == next.len() {
             initial.insert(entity_id.clone(), Value::Array(rounded));
@@ -433,7 +433,7 @@ pub(crate) fn held_entity_ids(feature: &Map<String, Value>) -> BTreeSet<String> 
 /// zeros only where a valid document would already have the slot.
 pub(crate) fn write_param(params: &mut Vec<Value>, index: usize, value: f64) {
     while params.len() <= index {
-        params.push(Value::from(0.0));
+        params.push(crate::mutations::defs::num(0.0));
     }
     params[index] = Value::from(round_stored(value));
 }

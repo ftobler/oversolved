@@ -299,7 +299,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
         }
         let label = mutations[0].label();
         if self.is_suppressed_edit() {
-            if mutations.iter().any(|mutation| mutation.preview_scope()) {
+            if mutations.iter().any(|mutation| mutation.writes_style()) {
                 if let Some(index) = self.edit_index() {
                     self.transactions[index].style_touched = true;
                 }
@@ -511,7 +511,8 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
                         .or(label)
                         .unwrap_or_else(|| "commit preview".to_string());
                     let meta = M::preview_meta(&label, composed.is_some()).or(meta);
-                    self.history.push_snapshot(label, txn.baseline, meta);
+                    let trimmed = self.history.push_snapshot(label, txn.baseline, meta);
+                    self.note_push(trimmed);
                     self.version += 1;
                     return true;
                 }
@@ -538,7 +539,8 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
                         .or_else(|| M::edit_label(&self.ctx))
                         .unwrap_or_else(|| "edit".to_string());
                     let meta = meta.or_else(|| M::edit_meta(&self.ctx));
-                    self.history.push_snapshot(label, txn.baseline, meta);
+                    let trimmed = self.history.push_snapshot(label, txn.baseline, meta);
+                    self.note_push(trimmed);
                     self.version += 1;
                     true
                 } else {
@@ -554,7 +556,8 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
                         .clone()
                         .or_else(|| M::preview_meta(&label, false))
                         .or(meta);
-                    self.history.push_snapshot(label, txn.baseline, meta);
+                    let trimmed = self.history.push_snapshot(label, txn.baseline, meta);
+                    self.note_push(trimmed);
                     self.version += 1;
                     true
                 } else {

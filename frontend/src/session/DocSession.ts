@@ -557,7 +557,9 @@ export class DocSession {
         ...(opts.baseline !== undefined && { baseline: opts.baseline }),
         ...(opts.suppressed !== undefined && { suppressed: opts.suppressed }),
       })
-      this.txnInfo.set(id, { kind, suppressed: opts.suppressed ?? false, pin: this.pinDirty() })
+      if (!this.txnInfo.has(id)) {
+        this.txnInfo.set(id, { kind, suppressed: opts.suppressed ?? false, pin: this.pinDirty() })
+      }
       this.pruneTxnInfo(engine)
       this.emit({ type: 'changed' })
       return openedResult(id)
@@ -586,9 +588,9 @@ export class DocSession {
       meta = mutation
     }
     const reply = engine.commit(id, label, meta)
+    if (!reply.ok) return this.fault(reply.code, reply.message)
     this.txnInfo.delete(id)
     this.pruneTxnInfo(engine)
-    if (!reply.ok) return this.fault(reply.code, reply.message)
     const current = this.deps.doc.get()
     if (!reply.pushed && info.kind === 'edit' && info.suppressed && current) {
       // A suppressed session that netted to zero pushes no entry, but each of
@@ -606,9 +608,9 @@ export class DocSession {
       return this.fault('unknown-transaction', `no open transaction with id '${id}'`)
     }
     const reply = engine.cancel(id)
+    if (!reply.ok) return this.fault(reply.code, reply.message)
     this.txnInfo.delete(id)
     this.pruneTxnInfo(engine)
-    if (!reply.ok) return this.fault(reply.code, reply.message)
     const current = this.deps.doc.get()
     if (current) {
       const next = this.reconcileEngineDoc(engine, current, 'fresh')
@@ -707,7 +709,7 @@ export class DocSession {
       const nonFinite = nonFiniteNumberPath(mutation, 'mutation')
       if (nonFinite !== null) {
         warn(`applyPortedMutation: refusing ${nonFinite}: it is not a finite number`)
-        return noOpResult()
+        continue
       }
       const unresolved = unresolvedSelectionAid(mutation)
       if (unresolved !== null) {
@@ -926,9 +928,10 @@ export class DocSession {
       return true
     }
     // A placement cancelled by undo: no entry, only the gesture's rewind.
+    const rewound = JSON.stringify(current) !== engine.docJson()
     const next = this.reconcileEngineDoc(engine, current, 'fresh')
-    this.deps.journal?.onDocReset()
-    if (placementPin) this.reconcile(placementPin, true, next)
+    if (rewound) this.deps.journal?.onDocReset()
+    if (placementPin) this.reconcile(placementPin, rewound, next)
     void this.requestSolve()
     this.emit({ type: 'changed' })
     return true

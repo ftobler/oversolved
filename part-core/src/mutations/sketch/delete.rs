@@ -302,7 +302,7 @@ fn freeze_members(feature: &mut Map<String, Value>, doomed: &Doomed, rows: &[Mat
         if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
             let stored = params
                 .iter()
-                .map(|p| Value::from(round_stored(*p)))
+                .map(|p| crate::mutations::defs::num(round_stored(*p)))
                 .collect();
             initial.insert(id, Value::Array(stored));
         }
@@ -333,7 +333,7 @@ fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
         }
         if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
             for id in &doomed.entities.0 {
-                initial.remove(id);
+                initial.shift_remove(id);
             }
         }
         let remaining: Vec<String> = feature

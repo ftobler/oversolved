@@ -111,7 +111,7 @@ fn a_derived_member_is_excluded_and_a_frozen_projection_writes_its_rows() {
         s["entities"],
         json!([{ "id": "m2", "kind": "line", "construction": true }])
     );
-    assert_eq!(s["initial"], json!({ "m2": [1.0, 0.0, 1.0, 1.0] }));
+    assert_eq!(s["initial"], json!({ "m2": [1, 0, 1, 1] }));
     assert_eq!(s["constraints"], json!([]));
 }
 

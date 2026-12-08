@@ -38,7 +38,7 @@ import {
 } from '@/utils/yamlMutations'
 import { applyRemoveDanglingContent } from '@/utils/yamlMutations/solveResult'
 import { applyFreezeProjection } from '@/utils/yamlMutations/freezeProjection'
-import { MutationRefusal, allFinite, findSketchFeature, warn } from '@/utils/yamlMutations/helpers'
+import { MutationRefusal, allFinite, warn } from '@/utils/yamlMutations/helpers'
 import { planAddText, sketchEntityCount } from '@/utils/yamlMutations/sketchText'
 import { parseDxfProfile } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
@@ -330,8 +330,8 @@ export function resolveMutationForSession(
     }
     case 'import_dxf': {
       // The DXF parser owns the file contract; the reducer gets parsed rows in
-      // the internal `entities` field, exactly as the applier handed them.
-      if (findSketchFeature(doc, m.featureId) === undefined) return null
+      // the internal `entities` field, exactly as the applier handed them. The
+      // reducer is a no-op when the sketch is absent, so a group may add it first.
       let profile
       try {
         profile = parseDxfProfile(

@@ -66,7 +66,7 @@ fn set_flag(feature: &mut Value, key: &str, value: Option<bool>) {
             map.insert(key.to_string(), Value::Bool(value));
         }
         None => {
-            map.remove(key);
+            map.shift_remove(key);
         }
     }
 }
@@ -80,7 +80,7 @@ fn set_string(feature: &mut Value, key: &str, value: Option<String>) {
             map.insert(key.to_string(), Value::String(value));
         }
         None => {
-            map.remove(key);
+            map.shift_remove(key);
         }
     }
 }
@@ -645,7 +645,7 @@ fn normalize_ref_list<'a>(
     sub: &'a mut Map<String, Value>,
     field: &str,
 ) -> Option<&'a mut Vec<Value>> {
-    let current = sub.remove(field);
+    let current = sub.shift_remove(field);
     let list = match current {
         Some(Value::Array(list)) => list,
         Some(Value::String(text)) if !text.is_empty() => vec![Value::String(text)],

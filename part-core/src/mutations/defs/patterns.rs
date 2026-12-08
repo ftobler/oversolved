@@ -485,7 +485,7 @@ fn seed_linear(pattern: &mut Bag, cleared: &BTreeSet<String>) {
         return;
     }
     for key in GRID_KEYS {
-        pattern.remove(key);
+        pattern.shift_remove(key);
     }
 }
 
