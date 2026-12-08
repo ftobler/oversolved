@@ -53,6 +53,34 @@ export interface DrawingEngineClass {
   new_default(standard: string, idSeed: Uint8Array): DrawingWasmEngine
 }
 
+/** One live assembly document, owned by Rust. */
+export interface AssemblyWasmEngine {
+  execute(mutationJson: string): string
+  preview(mutationJson: string): string
+  execute_group(mutationsJson: string): string
+  undo(): boolean
+  redo(): boolean
+  can_undo(): boolean
+  can_redo(): boolean
+  begin(kind: string): string
+  commit(id: string, label?: string): string
+  cancel(id: string): string
+  version(): number
+  doc_json(): string
+  doc_hash(): string
+  authored_hash(): string
+  history_json(): string
+  id_cursor(): number
+  reseed(seed: number): void
+  clear_history(): void
+  free(): void
+}
+
+/** The assembly engine class; `open(doc, seed, cap)` is static. */
+export interface AssemblyEngineClass {
+  open(docJson: string, idSeed: Uint8Array, cap: number): AssemblyWasmEngine
+}
+
 /** One opened part or assembly document: the phase-2 load gate's handle. */
 export interface PartLoadEngine {
   doc_json(): string
@@ -105,6 +133,9 @@ export interface DocWasm {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  // The assembly session. Absent in a package that predates it; the loader then
+  // reports the rebuild instead of starting a session without a document.
+  AssemblyEngine?: AssemblyEngineClass
   // The phase-2 part load gate. Absent in a package that predates it; the
   // loader then answers its own named refusal.
   PartEngine?: PartLoadEngineClass
@@ -128,6 +159,7 @@ interface DocModule {
   doc_wasm_version(): string
   doc_hash_json(json: string): string
   DrawingEngine: DrawingEngineClass
+  AssemblyEngine?: AssemblyEngineClass
   PartEngine?: PartLoadEngineClass
   json_roundtrip?: (json: string) => string
   JsonSnapshot?: JsonSnapshotClass
@@ -159,6 +191,7 @@ export function loadDocWasm(base = DEFAULT_WASM_BASE): Promise<DocWasm | null> {
       doc_wasm_version: () => module.doc_wasm_version(),
       doc_hash_json: json => module.doc_hash_json(json),
       DrawingEngine: module.DrawingEngine,
+      ...(module.AssemblyEngine !== undefined && { AssemblyEngine: module.AssemblyEngine }),
       ...(partEngine !== undefined && { PartEngine: partEngine }),
       ...(roundtrip !== undefined && { json_roundtrip: (json: string) => roundtrip(json) }),
       ...(module.JsonSnapshot !== undefined && { JsonSnapshot: module.JsonSnapshot }),

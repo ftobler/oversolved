@@ -12,6 +12,7 @@ import {
 import { readSelection } from '@/utils/assemblySelection'
 import { EMPTY_MATE_REF } from '@/utils/mateKinds'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 function inst(handle: string): PartInstance {
   return { handle, doc_id: `d-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true }
@@ -53,8 +54,8 @@ function mountHost(initial: AssemblyDoc) {
   const requestSolve = vi.fn()
   const host = { doc: initial }
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => { host.doc = fn(host.doc) },
-    mutateDocSession: (_label, fn) => { host.doc = fn(host.doc) },
+    mutateDoc: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
+    mutateDocSession: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
     requestSolve,
   })
   useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: initial })

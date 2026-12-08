@@ -18,6 +18,7 @@ import { manipulationDelta } from '@/utils/partManipulation'
 import {
   composeTransforms, IDENTITY_TRANSFORM, quatMultiply, rotateVector, transformQuat, type Quat, type Vec3,
 } from '@/utils/transform3d'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const VIEW_NORMAL: [number, number, number] = [0, 0, -1]  // camera looking down -Z
 const ray = (origin: [number, number, number], direction: [number, number, number]): Ray => ({ origin, direction })
@@ -38,8 +39,8 @@ function mountHost(initial: AssemblyDoc) {
   const requestSolve = vi.fn()
   const host = { doc: initial }
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => { host.doc = fn(host.doc) },
-    mutateDocSession: (_label, fn) => { host.doc = fn(host.doc) },
+    mutateDoc: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
+    mutateDocSession: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
     requestSolve,
   })
   useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: initial })

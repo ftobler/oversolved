@@ -18,10 +18,13 @@
 //! by `id`), which is what keeps an untouched row's identity and key order.
 
 pub mod admin;
+pub mod assembly;
 pub mod defs;
 pub mod names;
 pub mod sketch;
 pub mod style;
+
+pub use assembly::{AddPartInput, AssemblyMutation, MatePatch};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

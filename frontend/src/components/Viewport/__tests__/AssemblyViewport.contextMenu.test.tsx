@@ -72,7 +72,7 @@ function seedDoc() {
   }
 }
 
-const noop = () => {}
+const noop = () => true
 
 beforeEach(() => {
   const doc = seedDoc()

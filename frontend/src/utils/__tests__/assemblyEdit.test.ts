@@ -1,61 +1,87 @@
-// The assembly undo funnel's pure core. The hook and the headless session both
-// call applyAssemblyEdit, so the push/no-op/fold decision cannot drift between
-// the editor and a drive script (D11).
+// The assembly undo funnel's decision, now the session's: a one-shot is a push,
+// an open editor folds, and a value no-op records nothing. This file used to
+// exercise a pure `applyAssemblyEdit`; the rules live in `AssemblySession` now,
+// so the same assertions run against the real engine.
 
 import { describe, it, expect } from 'vitest'
+import { AssemblySession } from '@/session/assemblySession'
 import type { AssemblyDoc } from '@/types/cad'
-import { History } from '@/session/History'
-import { applyAssemblyEdit, decideAssemblyMutation } from '../assemblyEdit'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
+
+import { docHashOf } from '@/drive/docHash'
+
+const IDENTITY = { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
 
 function docWith(ids: string[]): AssemblyDoc {
-  return { kind: 'assembly', features: ids.map(id => ({ id, kind: 'origin' as const })) }
+  return {
+    version: 10,
+    kind: 'assembly',
+    features: ids.map(id => ({
+      id,
+      kind: 'part_instance' as const,
+      instance: { handle: id, doc_id: `d-${id}`, doc_rev: 1, transform: { ...IDENTITY }, visible: true },
+    })),
+  }
 }
 
-function history(): History<AssemblyDoc> {
-  return new History<AssemblyDoc>({ cloneDoc: d => structuredClone(d), cap: 100 })
+function open(doc = docWith(['a'])): AssemblySession {
+  const session = new AssemblySession()
+  const opened = session.open(doc, { cap: 100 })
+  expect(opened.ok).toBe(true)
+  return session
 }
 
-describe('applyAssemblyEdit', () => {
-  it('pushes one entry for a real change and returns the next doc', () => {
-    const h = history()
-    const pre = docWith(['a'])
-    const next = docWith(['a', 'b'])
-    const outcome = applyAssemblyEdit(h, pre, 'Add part', next, false)
-    expect(outcome).toEqual({ decision: 'push', doc: next, pushed: true })
-    expect(h.undoLength()).toBe(1)
-    expect(h.undoLabels()).toEqual(['Add part'])
-    // The entry is a snapshot of the pre-edit doc.
-    expect(h.undoEntries()[0].doc).toEqual(pre)
+function addPart(handle: string): AssemblyMutationWire {
+  return { type: 'add_part', docId: `d-${handle}`, docRev: 1, handle, featureId: handle }
+}
+
+describe('the assembly undo decision', () => {
+  it('pushes one entry for a real change', () => {
+    const session = open()
+    expect(session.oneShot(addPart('b'))).toBe(true)
+    expect(session.undoLength()).toBe(1)
+    expect(session.undoLabels()).toEqual(['Add part'])
+    expect(session.undoEntries()[0].doc).toEqual(docWith(['a']))
   })
 
   it('does nothing for an equal document', () => {
-    const h = history()
-    const pre = docWith(['a'])
-    const outcome = applyAssemblyEdit(h, pre, 'Add part', docWith(['a']), false)
-    expect(outcome).toEqual({ decision: 'noop', doc: pre, pushed: false })
-    expect(h.undoLength()).toBe(0)
+    const session = open()
+    expect(session.oneShot({ type: 'set_part_visible', handle: 'a', visible: true })).toBe(false)
+    expect(session.undoLength()).toBe(0)
+    expect(session.docHash()).toBe(docHashOf(docWith(['a'])))
   })
 
-  it('does nothing when either side is null', () => {
-    const h = history()
-    expect(applyAssemblyEdit(h, null, 'Add part', docWith(['a']), false).decision).toBe('noop')
-    expect(applyAssemblyEdit(h, docWith(['a']), 'Add part', null, false).decision).toBe('noop')
-    expect(h.undoLength()).toBe(0)
+  it('folds into the open editor without pushing until the close', () => {
+    const session = open()
+    expect(session.beginEdit('Edit mate')).not.toBeNull()
+    expect(session.fold('Edit mate', addPart('b'))).toBe(true)
+    expect(session.undoLength()).toBe(0)
+    expect(session.doc()!.features).toHaveLength(2)
+
+    expect(session.commitEdit('Edit mate').pushed).toBe(true)
+    expect(session.undoLabels()).toEqual(['Edit mate'])
+    expect(session.undoEntries()[0].doc).toEqual(docWith(['a']))
   })
 
-  it('folds without pushing when an editor session is open', () => {
-    const h = history()
-    const pre = docWith(['a'])
-    const outcome = applyAssemblyEdit(h, pre, 'Edit mate', docWith(['a', 'b']), true)
-    expect(outcome).toMatchObject({ decision: 'fold', pushed: false })
-    expect(outcome.doc).toEqual(docWith(['a', 'b']))
-    // The session pin owns the entry; the funnel pushed nothing.
-    expect(h.undoLength()).toBe(0)
+  it('drops an edit session that netted to zero', () => {
+    const session = open()
+    expect(session.beginEdit('Edit mate')).not.toBeNull()
+    expect(session.fold('Edit mate', {
+      type: 'set_part_visible', handle: 'a', visible: false,
+    })).toBe(true)
+    expect(session.fold('Edit mate', {
+      type: 'set_part_visible', handle: 'a', visible: true,
+    })).toBe(true)
+    expect(session.commitEdit('Edit mate').pushed).toBe(false)
+    expect(session.undoLength()).toBe(0)
   })
 
-  it('keeps the decision helper as the one rule', () => {
-    expect(decideAssemblyMutation({ pre: docWith(['a']), next: docWith(['a']), sessionOpen: false })).toBe('noop')
-    expect(decideAssemblyMutation({ pre: docWith(['a']), next: docWith(['a', 'b']), sessionOpen: false })).toBe('push')
-    expect(decideAssemblyMutation({ pre: docWith(['a']), next: docWith(['a', 'b']), sessionOpen: true })).toBe('fold')
+  it('a one-shot opened from a closed editor is its own step', () => {
+    const session = open()
+    expect(session.oneShot(addPart('b'))).toBe(true)
+    expect(session.oneShot(addPart('c'))).toBe(true)
+    expect(session.undoLength()).toBe(2)
+    expect(session.undoEntries()[0].doc).toEqual(docWith(['a']))
+    expect(session.undoEntries()[1].doc).toEqual(docWith(['a', 'b']))
   })
 })

@@ -1,32 +1,11 @@
-// @vitest-environment node
-// The assembly History owns a module-level singleton built at import time, so a
-// receiver-checking structuredClone has to be installed BEFORE the module is
-// loaded. Node's structuredClone ignores its receiver; this stands in for the
-// Chrome throw the user saw on every assembly undo push.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// The assembly session's stacks live in the Rust engine now, so the old
+// structuredClone receiver hazard is gone (nothing clones a document in
+// JavaScript). This file keeps the round-trip coverage that test existed for:
+// a mutation pushes one labelled entry, undo restores the pre-step document and
+// redo restores the post-step one.
+import { describe, expect, it } from 'vitest'
+import { AssemblySession } from '@/session/assemblySession'
 import type { AssemblyDoc } from '@/types/cad'
-
-const realStructuredClone = globalThis.structuredClone
-
-function installReceiverCheckingClone(): void {
-  globalThis.structuredClone = function (this: unknown, value: unknown, options?: StructuredSerializeOptions) {
-    // A WebIDL operation rejects any receiver but the global (or undefined).
-    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
-    return realStructuredClone(value, options)
-  } as typeof structuredClone
-}
-
-async function freshAssemblyHistory() {
-  vi.resetModules()
-  installReceiverCheckingClone()
-  const { assemblyHistory } = await import('@/stores/assemblyHistory')
-  return assemblyHistory
-}
-
-afterEach(() => {
-  globalThis.structuredClone = realStructuredClone
-  vi.resetModules()
-})
 
 const docA: AssemblyDoc = { kind: 'assembly', features: [] }
 const docB: AssemblyDoc = {
@@ -44,15 +23,23 @@ const docB: AssemblyDoc = {
   }],
 }
 
-describe('assemblyHistory clone receiver', () => {
-  it('pushes and round-trips undo/redo with a receiver-checking structuredClone', async () => {
-    const history = await freshAssemblyHistory()
+describe('assembly session undo/redo', () => {
+  it('pushes one labelled entry and round-trips the document', () => {
+    const history = new AssemblySession()
+    const opened = history.open(docA, { cap: 50 })
+    expect(opened.ok).toBe(true)
 
-    history.push('Add part', docA)
-    history.push('Edit mate', docB)
+    expect(history.oneShot({
+      type: 'add_part', docId: 'part-1', docRev: 1, handle: 'inst-1', featureId: 'inst-1',
+    })).toBe(true)
+    expect(history.undoLabels()).toEqual(['Add part'])
+    expect(history.undoEntries()[0].doc).toEqual(docA)
+    expect(history.doc()).toEqual(docB)
 
-    expect(history.undoLabels()).toEqual(['Add part', 'Edit mate'])
-    expect(history.undo(docB)?.doc).toEqual(docB)
-    expect(history.redo(docA)?.doc).toEqual(docB)
+    expect(history.undo()).toBe(true)
+    expect(history.doc()).toEqual(docA)
+    expect(history.redoLabels()).toEqual(['Add part'])
+    expect(history.redo()).toBe(true)
+    expect(history.doc()).toEqual(docB)
   })
 })

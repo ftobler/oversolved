@@ -9,6 +9,8 @@ import {
   useAssemblyStore, setAssemblyCallbacks, DEFAULT_ASSEMBLY_EDITOR_DATA,
 } from '@/stores/assemblyStore'
 import { findMate } from '@/utils/assemblyMutations'
+import { assemblyHistory } from '@/stores/assemblyHistory'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 function instance(handle: string) {
@@ -48,11 +50,15 @@ describe('store-side assembly operations apply against the live doc', () => {
     mirror = mateDoc()
     live = mirror
     undoStack = []
-    // The page's funnel: every apply runs on the LIVE doc and records the
-    // pre-op doc, exactly as useAssemblyUndoRedo.mutate does.
-    const mutate = (_label: string, fn: (d: AssemblyDoc) => AssemblyDoc) => {
-      undoStack.push(live)
-      live = fn(live)
+    // The page's funnel: every apply runs on the engine's LIVE doc and records
+    // the pre-op doc, exactly as useAssemblyUndoRedo.mutate does.
+    const opened = assemblyHistory.open(mirror, { cap: 200 })
+    if (!opened.ok) throw new Error(opened.message)
+    const mutate = (_label: string, mutation: AssemblyMutationWire) => {
+      undoStack.push(assemblyHistory.doc()!)
+      const changed = assemblyHistory.oneShot(mutation)
+      live = assemblyHistory.doc()!
+      return changed
     }
     setAssemblyCallbacks({ mutateDoc: mutate, mutateDocSession: mutate, requestSolve: () => {} })
     useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: mirror })
@@ -63,6 +69,7 @@ describe('store-side assembly operations apply against the live doc', () => {
 
   afterEach(() => {
     setAssemblyCallbacks(null)
+    assemblyHistory.close()
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   })
 

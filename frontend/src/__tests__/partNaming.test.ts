@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { PART_NAMING_KEEP, type PartNamingKind } from '../partNamingRegister'
+import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 
 const SRC = fileURLToPath(new URL('..', import.meta.url))
 
@@ -120,15 +121,19 @@ function checkFile(full: string, rel: string, offences: Offence[]): void {
 }
 
 describe('part naming', () => {
-  it('keeps the stored vocabulary only where the register says why', () => {
+  it('keeps the stored vocabulary only where the register says why', async () => {
     const offences: Offence[] = []
     const files = walk(SRC)
+    let scanned = 0
     for (const full of files) {
       const rel = path.relative(SRC, full).split(path.sep).join('/')
       if (hasKeptWord(path.basename(full)) && !isKept(path.basename(full), 'file', rel)) {
         offences.push({ file: rel, line: 1, name: path.basename(full), kind: 'file' })
       }
       if (/\.(ts|tsx)$/.test(full) && !full.endsWith('.d.ts')) checkFile(full, rel, offences)
+      // A TypeScript parse per file is the longest synchronous scan in the
+      // suite; yield periodically so the fork's RPC channel is not starved.
+      if (++scanned % 100 === 0) await yieldToEventLoop()
     }
     const report = offences
       .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)

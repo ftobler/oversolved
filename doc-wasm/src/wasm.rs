@@ -193,6 +193,102 @@ impl DrawingEngine {
     }
 }
 
+/// The live assembly document. Rust owns it and its history; the host only
+/// reads snapshots and sends mutations. Every method delegates to
+/// `crate::assembly::AssemblyEngine`, which native tests exercise directly.
+#[wasm_bindgen]
+pub struct AssemblyEngine {
+    inner: crate::assembly::AssemblyEngine,
+}
+
+#[wasm_bindgen]
+impl AssemblyEngine {
+    /// `cap` is the undo depth; `0` selects the production default (50). The
+    /// drive passes its own 200 so the headless undo depth does not move.
+    #[wasm_bindgen(js_name = open)]
+    pub fn open(doc_json: &str, id_seed: &[u8], cap: u32) -> Result<AssemblyEngine, JsValue> {
+        let seed = crate::drawing::seed_from_bytes(id_seed);
+        crate::assembly::AssemblyEngine::open_capped(doc_json, seed, cap)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    pub fn execute(&mut self, mutation_json: &str) -> String {
+        self.inner.execute(mutation_json)
+    }
+
+    pub fn preview(&mut self, mutation_json: &str) -> String {
+        self.inner.preview(mutation_json)
+    }
+
+    pub fn execute_group(&mut self, mutations_json: &str) -> String {
+        self.inner.execute_group(mutations_json)
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.inner.undo()
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.inner.redo()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.inner.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.inner.can_redo()
+    }
+
+    pub fn begin(&mut self, kind: &str) -> Result<String, JsValue> {
+        self.inner
+            .begin(kind)
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    pub fn commit(&mut self, id: &str, label: Option<String>) -> String {
+        self.inner.commit(id, label.as_deref())
+    }
+
+    pub fn cancel(&mut self, id: &str) -> String {
+        self.inner.cancel(id)
+    }
+
+    pub fn version(&self) -> f64 {
+        self.inner.version()
+    }
+
+    pub fn doc_json(&self) -> String {
+        self.inner.doc_json()
+    }
+
+    pub fn doc_hash(&self) -> String {
+        self.inner.doc_hash()
+    }
+
+    #[wasm_bindgen(js_name = authored_hash)]
+    pub fn authored_hash(&self) -> String {
+        self.inner.authored_hash()
+    }
+
+    pub fn history_json(&self) -> String {
+        self.inner.history_json()
+    }
+
+    pub fn id_cursor(&self) -> f64 {
+        self.inner.id_cursor()
+    }
+
+    pub fn reseed(&mut self, seed: u32) {
+        self.inner.reseed(seed);
+    }
+
+    pub fn clear_history(&mut self) {
+        self.inner.clear_history();
+    }
+}
+
 /// The live part or assembly document, opened through the load gate. Phase 2
 /// owns no mutations yet: the handle exposes the migrated snapshot, its hash and
 /// what the ladder healed.

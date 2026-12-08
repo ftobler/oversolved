@@ -17,6 +17,7 @@ import {
 import { ASSEMBLY_ORIGIN_ID } from '@/utils/assemblyBuiltins'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import type { AssemblyDoc } from '@/types/cad'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 // The literal policy table from the plan. Every cell is pinned, so adding an
 // operation with the wrong bake/undo/solve fails here rather than silently
@@ -284,22 +285,41 @@ describe('runAssemblyOperation effect dispatch', () => {
   // live doc, exactly as useAssemblyUndoRedo does, so the tests can make the
   // two disagree.
   function fakeHost(mirror: AssemblyDoc = operationDoc(), live: AssemblyDoc = mirror): AssemblyOperationHost & {
-    mutateSession: ReturnType<typeof vi.fn>
-    mutateOneShot: ReturnType<typeof vi.fn>
+    applySession: ReturnType<typeof vi.fn>
+    applyOneShot: ReturnType<typeof vi.fn>
     requestSolve: ReturnType<typeof vi.fn>
     requestSolveOrDefer: ReturnType<typeof vi.fn>
     live: () => AssemblyDoc
   } {
     let current = live
-    return {
+    const host = {
       doc: mirror,
+      liveDoc: () => current,
       transforms: {},
-      mutateSession: vi.fn((_label, fn: (d: AssemblyDoc) => AssemblyDoc) => { current = fn(current) }),
-      mutateOneShot: vi.fn((_label, fn: (d: AssemblyDoc) => AssemblyDoc) => { current = fn(current) }),
+      applySession: vi.fn((_label, mutation) => {
+        const next = applyAssemblyWire(current, mutation)
+        const changed = next !== current
+        current = next
+        return changed
+      }),
+      applyOneShot: vi.fn((_label, mutation) => {
+        const next = applyAssemblyWire(current, mutation)
+        const changed = next !== current
+        current = next
+        return changed
+      }),
       requestSolve: vi.fn(),
       requestSolveOrDefer: vi.fn(),
       live: () => current,
     }
+    // The tests write `host.doc` to stand in for a document change between
+    // operations; the engine's live doc is what the operation actually reads.
+    Object.defineProperty(host, 'doc', {
+      get: () => current,
+      set: (value: AssemblyDoc) => { current = value },
+      enumerable: true,
+    })
+    return host
   }
 
   it('fires exactly the host effect each cell names', () => {
@@ -308,11 +328,11 @@ describe('runAssemblyOperation effect dispatch', () => {
       runAssemblyOperation(id, INPUTS[id] as never, host)
       const { undo, solve } = ASSEMBLY_OPERATIONS[id]
       if (undo === 'one-shot') {
-        expect(host.mutateOneShot, `${id} should be one-shot`).toHaveBeenCalledTimes(1)
-        expect(host.mutateSession, `${id} should not fold`).not.toHaveBeenCalled()
+        expect(host.applyOneShot, `${id} should be one-shot`).toHaveBeenCalledTimes(1)
+        expect(host.applySession, `${id} should not fold`).not.toHaveBeenCalled()
       } else {
-        expect(host.mutateSession, `${id} should fold`).toHaveBeenCalledTimes(1)
-        expect(host.mutateOneShot, `${id} should not be one-shot`).not.toHaveBeenCalled()
+        expect(host.applySession, `${id} should fold`).toHaveBeenCalledTimes(1)
+        expect(host.applyOneShot, `${id} should not be one-shot`).not.toHaveBeenCalled()
       }
       const solveCalls = solve === 'skip' ? 0 : 1
       expect(host.requestSolve, `${id} solve cell`).toHaveBeenCalledTimes(solve === 'solve' ? 1 : 0)
@@ -325,22 +345,23 @@ describe('runAssemblyOperation effect dispatch', () => {
     const host = fakeHost()
     host.doc = docWithInstances(['p1'])
     runAssemblyOperation('set_part_visible', { handle: 'p1', visible: true }, host)
-    expect(host.mutateOneShot).not.toHaveBeenCalled()
-    expect(host.mutateSession).not.toHaveBeenCalled()
+    expect(host.applyOneShot).not.toHaveBeenCalled()
+    expect(host.applySession).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
     expect(host.requestSolveOrDefer).not.toHaveBeenCalled()
   })
 
-  it('a no-op against the live doc requests no solve', () => {
-    // The mirror still shows p1 at the origin, so the pre-check sees a change;
-    // the live doc already sits at the requested position, so the applied plan
-    // is a value no-op and no solve is owed.
+  it('a no-op against the live doc requests no solve and applies nothing', () => {
+    // The preflight reads the engine's live doc, not the page mirror. The live
+    // doc already sits at the requested position, so the operation is a value
+    // no-op before any transaction opens and no solve is owed.
     const mirror = docWithInstances(['p1'])
     const live = setInstancePosition(mirror, 'p1', { tx: 3, ty: 0, tz: 0 })
     const host = fakeHost(mirror, live)
     runAssemblyOperation('set_part_position', { handle: 'p1', pos: { tx: 3, ty: 0, tz: 0 } }, host)
 
-    expect(host.mutateSession).toHaveBeenCalledTimes(1)
+    expect(host.applySession).not.toHaveBeenCalled()
+    expect(host.applyOneShot).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
     expect(host.requestSolveOrDefer).not.toHaveBeenCalled()
   })
@@ -356,8 +377,8 @@ describe('runAssemblyOperation effect dispatch', () => {
       p2: { ...IDENTITY_TRANSFORM, tx: 7 },
     }
     runAssemblyOperation('set_part_fixed_oneshot', { handle: 'p1', fixed: true }, host)
-    expect(host.mutateOneShot).not.toHaveBeenCalled()
-    expect(host.mutateSession).not.toHaveBeenCalled()
+    expect(host.applyOneShot).not.toHaveBeenCalled()
+    expect(host.applySession).not.toHaveBeenCalled()
   })
 
   // Both fixed cells now write the flag through the guarded setter, so a toggle
@@ -373,8 +394,8 @@ describe('runAssemblyOperation effect dispatch', () => {
         instance: { handle: 'p1', doc_id: 'd-p1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true },
       }] }
       runAssemblyOperation(id, { handle: 'p1', fixed: false }, host)
-      expect(host.mutateOneShot, id).not.toHaveBeenCalled()
-      expect(host.mutateSession, id).not.toHaveBeenCalled()
+      expect(host.applyOneShot, id).not.toHaveBeenCalled()
+      expect(host.applySession, id).not.toHaveBeenCalled()
     }
   })
 
@@ -393,8 +414,8 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       runAssemblyOperation('add_parts', PARTS, host)
 
-      expect(host.mutateOneShot).toHaveBeenCalledTimes(1)
-      expect(host.mutateSession).not.toHaveBeenCalled()
+      expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+      expect(host.applySession).not.toHaveBeenCalled()
       expect(host.requestSolve).toHaveBeenCalledTimes(1)
       const docIds = (host.live().features ?? []).map(f => f.instance?.doc_id)
       expect(docIds).toEqual(['d-a', 'd-b', 'd-c'])
@@ -405,8 +426,8 @@ describe('runAssemblyOperation effect dispatch', () => {
       host.knownPartIds = new Set(['d-a', 'd-b'])
 
       expect(() => runAssemblyOperation('add_parts', PARTS, host)).toThrow(/d-c/)
-      expect(host.mutateOneShot).not.toHaveBeenCalled()
-      expect(host.mutateSession).not.toHaveBeenCalled()
+      expect(host.applyOneShot).not.toHaveBeenCalled()
+      expect(host.applySession).not.toHaveBeenCalled()
       expect(host.requestSolve).not.toHaveBeenCalled()
       expect(host.live().features ?? []).toEqual([])
     })
@@ -416,7 +437,7 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       runAssemblyOperation('add_parts', [], host)
 
-      expect(host.mutateOneShot).not.toHaveBeenCalled()
+      expect(host.applyOneShot).not.toHaveBeenCalled()
       expect(host.requestSolve).not.toHaveBeenCalled()
     })
   })
@@ -437,7 +458,7 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       runAssemblyOperation('add_part', { docId: 'sub', docRev: 0 }, host)
 
-      expect(host.mutateOneShot).toHaveBeenCalledTimes(1)
+      expect(host.applyOneShot).toHaveBeenCalledTimes(1)
       expect(host.live().features?.[0].instance?.doc_id).toBe('sub')
     })
 
@@ -452,7 +473,7 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       expect(() => runAssemblyOperation('add_part', { docId: 'sub', docRev: 0 }, host))
         .toThrow('Adding Gripper would make a circular assembly: Gripper > this assembly')
-      expect(host.mutateOneShot).not.toHaveBeenCalled()
+      expect(host.applyOneShot).not.toHaveBeenCalled()
     })
 
     it('names an indirect cycle path through every container', () => {
@@ -486,7 +507,7 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       expect(() => runAssemblyOperation('set_part_doc', { handle: 'p1', docId: 'sub' }, host))
         .toThrow(/circular assembly/)
-      expect(host.mutateSession).not.toHaveBeenCalled()
+      expect(host.applySession).not.toHaveBeenCalled()
     })
   })
 })

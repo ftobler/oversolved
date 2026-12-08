@@ -38,6 +38,12 @@ import {
   type EulerDeg,
   type MateParamPatch,
 } from '@/utils/assemblyMutations'
+import {
+  matePatchWire,
+  type AddPartWire,
+  type AssemblyMutationWire,
+  type BakeWire,
+} from '@/utils/assemblyMutationWire'
 
 export type AssemblyUndoPolicy = 'one-shot' | 'fold'
 export type AssemblySolvePolicy = 'solve' | 'defer' | 'skip'
@@ -420,11 +426,147 @@ export interface AssemblyOperationContext {
   assemblyDocId?: string
 }
 
+/** The live document the engine holds. It is authoritative over `doc`: two
+ *  operations in one handler compose because the second reads the first's
+ *  result, not the React mirror an effect has not published yet. */
 export interface AssemblyOperationHost extends AssemblyOperationContext {
-  mutateSession: (label: AssemblyUndoLabel, fn: (d: AssemblyDoc) => AssemblyDoc) => void
-  mutateOneShot: (label: AssemblyUndoLabel, fn: (d: AssemblyDoc) => AssemblyDoc) => void
+  liveDoc: () => AssemblyDoc | null
+  applySession: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
+  applyOneShot: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
   requestSolve: () => void
   requestSolveOrDefer: () => void
+}
+
+function addPartWire(part: AddPartInput): AddPartWire {
+  return {
+    docId: part.docId,
+    docRev: part.docRev,
+    ...(part.handle !== undefined && { handle: part.handle }),
+    ...(part.featureId !== undefined && { featureId: part.featureId }),
+    ...(part.transform !== undefined && { transform: part.transform }),
+    ...(part.fixed !== undefined && { fixed: part.fixed }),
+  }
+}
+
+/**
+ * Build the engine payload for one operation. `label` is only carried by the
+ * built-in visibility write, whose undo text names the resolved row; every
+ * other label is the Rust variant's own and the two are pinned by
+ * `assemblyUndoLabels`.
+ *
+ * A bake-flagged operation carries `transforms` and `moved` so Rust reproduces
+ * the plan's bake-then-apply order. `moved` absent means no report reached the
+ * page and the bake writes every solved pose; an empty list writes none.
+ */
+export function buildAssemblyMutation<K extends AssemblyOperationId>(
+  id: K,
+  input: AssemblyOperationInputs[K],
+  label: AssemblyUndoLabel,
+  ctx: { transforms: Record<string, Transform3D>; moved?: ReadonlySet<string> },
+): AssemblyMutationWire {
+  const bake = (): BakeWire => ({
+    transforms: ctx.transforms,
+    ...(ctx.moved !== undefined && { moved: [...ctx.moved] }),
+  })
+  switch (id) {
+    case 'add_part':
+      return { type: 'add_part', ...addPartWire(input as AddPartInput), ...bake() }
+    case 'add_parts':
+      return {
+        type: 'add_parts',
+        parts: (input as readonly AddPartInput[]).map(addPartWire),
+        ...bake(),
+      }
+    case 'duplicate_part': {
+      const part = (typeof input === 'string' ? { handle: input } : input) as {
+        handle: string
+        newHandle?: string
+        featureId?: string
+      }
+      return {
+        type: 'duplicate_part',
+        handle: part.handle,
+        ...(part.newHandle !== undefined && { newHandle: part.newHandle }),
+        ...(part.featureId !== undefined && { featureId: part.featureId }),
+        ...bake(),
+      }
+    }
+    case 'delete_part':
+      return { type: 'delete_part', handle: input as string, ...bake() }
+    case 'set_part_visible': {
+      const value = input as AssemblyOperationInputs['set_part_visible']
+      return { type: 'set_part_visible', handle: value.handle, visible: value.visible }
+    }
+    case 'set_builtin_visible': {
+      const value = input as AssemblyOperationInputs['set_builtin_visible']
+      return { type: 'set_builtin_visible', id: value.id, visible: value.visible, label }
+    }
+    case 'set_part_fixed': {
+      const value = input as AssemblyOperationInputs['set_part_fixed']
+      return { type: 'set_part_fixed', handle: value.handle, fixed: value.fixed, ...bake() }
+    }
+    case 'set_part_fixed_oneshot': {
+      const value = input as AssemblyOperationInputs['set_part_fixed_oneshot']
+      return { type: 'set_part_fixed_oneshot', handle: value.handle, fixed: value.fixed, ...bake() }
+    }
+    case 'set_part_position': {
+      const value = input as AssemblyOperationInputs['set_part_position']
+      return { type: 'set_part_position', handle: value.handle, pos: value.pos, ...bake() }
+    }
+    case 'set_part_rotation': {
+      const value = input as AssemblyOperationInputs['set_part_rotation']
+      return { type: 'set_part_rotation', handle: value.handle, euler: value.euler, ...bake() }
+    }
+    case 'set_part_doc': {
+      const value = input as AssemblyOperationInputs['set_part_doc']
+      return { type: 'set_part_doc', handle: value.handle, docId: value.docId, ...bake() }
+    }
+    case 'add_mate': {
+      const value = input as AssemblyOperationInputs['add_mate']
+      return {
+        type: 'add_mate',
+        kind: value.kind,
+        id: value.id,
+        ...(value.label !== undefined && { label: value.label }),
+        ...(value.ref_a !== undefined && { ref_a: value.ref_a }),
+        ...(value.ref_b !== undefined && { ref_b: value.ref_b }),
+        ...(value.patch !== undefined && { patch: matePatchWire(value.patch) }),
+      }
+    }
+    case 'set_mate_ref': {
+      const value = input as AssemblyOperationInputs['set_mate_ref']
+      return {
+        type: 'set_mate_ref',
+        id: value.id,
+        field: value.field,
+        ref: value.ref,
+        ...(value.patch !== undefined && { patch: matePatchWire(value.patch) }),
+        ...(value.snap !== undefined && { snap: value.snap }),
+      }
+    }
+    case 'clear_mate_ref': {
+      const value = input as AssemblyOperationInputs['clear_mate_ref']
+      return { type: 'clear_mate_ref', id: value.id, field: value.field }
+    }
+    case 'delete_mate':
+      return { type: 'delete_mate', id: input as string }
+    case 'update_mate': {
+      const value = input as AssemblyOperationInputs['update_mate']
+      return { type: 'update_mate', id: value.id, patch: matePatchWire(value.patch) }
+    }
+    case 'reorder_part': {
+      const value = input as AssemblyOperationInputs['reorder_part']
+      return { type: 'reorder_part', movingHandle: value.movingHandle, beforeHandle: value.beforeHandle }
+    }
+    case 'reorder_mate': {
+      const value = input as AssemblyOperationInputs['reorder_mate']
+      return { type: 'reorder_mate', movingId: value.movingId, beforeId: value.beforeId }
+    }
+    case 'rename_mate': {
+      const value = input as AssemblyOperationInputs['rename_mate']
+      return { type: 'rename_mate', id: value.id, ...(value.label !== undefined && { label: value.label }) }
+    }
+  }
 }
 
 // Execute an operation against a host. The plan is built first; a no-op returns
@@ -443,32 +585,27 @@ export function runAssemblyOperation<K extends AssemblyOperationId>(
 ): void {
   const ctx = {
     transforms: host.transforms,
+    moved: host.moved,
     knownPartIds: host.knownPartIds,
     knownAssemblyIds: host.knownAssemblyIds,
     references: host.references,
     nameOf: host.nameOf,
     assemblyDocId: host.assemblyDocId,
   }
-  // host.doc is the caller's mirror and only decides whether this operation is
-  // worth running. The apply is handed to the mutation funnel as a function of
-  // the LIVE doc: two operations in one handler (a pattern, a ref pick after a
-  // sibling edit) must compose instead of each starting from the mirror that
-  // the previous one has not updated yet.
-  const plan = planAssemblyOperation(id, input, { doc: host.doc, ...ctx })
+  // The engine is the live document. Planning against it, not the page's mirror,
+  // is what lets two operations in one handler compose and what keeps a value
+  // no-op from opening an edit session or spending a solve.
+  const doc = host.liveDoc()
+  const plan = planAssemblyOperation(id, input, { doc, ...ctx })
   if (!plan || !plan.changed) return
-  // The funnel applies its function synchronously against the live doc, so the
-  // live re-plan settles the changed decision before the mutate call returns.
-  // A live no-op (the mirror was stale) must not spend a solve.
-  let liveChanged = false
-  const apply = (d: AssemblyDoc) => {
-    const live = planAssemblyOperation(id, input, { doc: d, ...ctx })
-    if (!live || !live.changed) return d
-    liveChanged = true
-    return live.doc
-  }
-  if (plan.undo === 'one-shot') host.mutateOneShot(plan.label, apply)
-  else host.mutateSession(plan.label, apply)
-  if (!liveChanged) return
+  const mutation = buildAssemblyMutation(id, input, plan.label, {
+    transforms: host.transforms,
+    ...(host.moved !== undefined && { moved: host.moved }),
+  })
+  const applied = plan.undo === 'one-shot'
+    ? host.applyOneShot(plan.label, mutation)
+    : host.applySession(plan.label, mutation)
+  if (!applied) return
   if (plan.solve === 'solve') host.requestSolve()
   else if (plan.solve === 'defer') host.requestSolveOrDefer()
 }

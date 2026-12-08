@@ -7,6 +7,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
 import { render, fireEvent, act } from '@testing-library/react'
 import { FACE_LAYER_NAME } from '@/picking'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 
 const KEY_A = 'p1|0|face|0'
 const KEY_B = 'p2|0|face|0'
@@ -82,7 +84,7 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
-import { appendMate, findMate, mateFeatures, setMateRef } from '@/utils/assemblyMutations'
+import { appendMate, findMate, mateFeatures } from '@/utils/assemblyMutations'
 import type { AssemblyDoc } from '@/types/cad'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
@@ -112,10 +114,11 @@ function pairDoc(): AssemblyDoc {
 }
 
 /** Stands in for the AssemblyEditor: applies the mutation and re-syncs the store. */
-function mutateDoc(_label: string, fn: (doc: AssemblyDoc) => AssemblyDoc): void {
+function mutateDoc(_label: string, mutation: AssemblyMutationWire): boolean {
   const store = useAssemblyStore.getState()
-  const doc = fn(store.doc!)
+  const doc = applyAssemblyWire(store.doc!, mutation)
   store.setSnapshot({ ...store, doc, mates: mateFeatures(doc) })
+  return true
 }
 
 function load(doc: AssemblyDoc): void {
@@ -248,7 +251,9 @@ describe('AssemblyViewport persistent mate references', () => {
   it('draws a stale ref neither as an orb nor as an entity highlight', () => {
     const { container } = render(<AssemblyViewport />)
     act(() => {
-      mutateDoc('Pick mate reference', doc => setMateRef(doc, 'm1', 'ref_b', { part: 'p2', anchor: 'gone' }))
+      mutateDoc('Pick mate reference', {
+        type: 'set_mate_ref', id: 'm1', field: 'ref_b', ref: { part: 'p2', anchor: 'gone' },
+      })
     })
     expect(orbKeys(container)).toBe('p1|a1')
     expect(highlight(container)?.dataset.mateRefs).toBe(KEY_A)

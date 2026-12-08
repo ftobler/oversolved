@@ -46,6 +46,8 @@ import {
   DEFAULT_ASSEMBLY_EDITOR_DATA,
 } from '@/stores/assemblyStore'
 import { useSolverStore } from '@/stores/solverStore'
+import { assemblyHistory } from '@/stores/assemblyHistory'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 
 function meshPayload() {
   return {
@@ -121,7 +123,10 @@ describe('useAssemblySolve staleness', () => {
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
 
     // Undo restores doc B and asks for a re-solve, which bumps the version.
-    act(() => { result.current.undoRedo.pushUndo(docB, 'Add part') })
+    // The history entry is the delete that turned doc B into the live doc A.
+    const opened = assemblyHistory.open(docB, { cap: 200 })
+    expect(opened.ok).toBe(true)
+    expect(assemblyHistory.oneShot({ type: 'delete_part', handle: 'p2' })).toBe(true)
     await act(async () => {
       result.current.undoRedo.handleUndo()
       rerender({ doc: docB })  // the restored doc reaches the solve hook's docRef
@@ -140,6 +145,7 @@ describe('useAssemblySolve staleness', () => {
     const store = useAssemblyStore.getState()
     expect(store.transforms.p1.tx).toBe(0)
     expect(store.parts[assemblyPartId('p1', 0)]).toBeDefined()
+    assemblyHistory.close()
   })
 
   it('discards a stale live-drag solve result', async () => {
@@ -200,12 +206,20 @@ describe('useAssemblySolve staleness', () => {
     const docRef: React.MutableRefObject<AssemblyDoc | null> = { current: docB }
     const setDoc = vi.fn((d: React.SetStateAction<AssemblyDoc | null>) => { docRef.current = d as AssemblyDoc })
     const requestSolve = vi.fn()
-    const mutateDoc = vi.fn((_label: string, _fn: (d: AssemblyDoc) => AssemblyDoc) => {})
+    const mutateDoc = vi.fn((_label: string, _mutation: AssemblyMutationWire) => true)
     const { result } = renderHookStrict(() => useAssemblyUndoRedo(docRef, setDoc, requestSolve))
     setAssemblyCallbacks({ mutateDoc, mutateDocSession: mutateDoc, requestSolve })
     useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: docB })
 
-    act(() => { result.current.pushUndo(docA, 'Move part') })
+    // Open at the one-part doc and add p2 as one step: the entry restores doc A.
+    const opened = assemblyHistory.open(docA, { cap: 200 })
+    expect(opened.ok).toBe(true)
+    expect(assemblyHistory.oneShot({
+      type: 'add_part', docId: 'doc-p2', docRev: 1, handle: 'p2', featureId: 'f1',
+    })).toBe(true)
+    const liveB = assemblyHistory.doc()!
+    docRef.current = liveB
+    useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: liveB })
     act(() => {
       const s = useAssemblyStore.getState()
       expect(s.beginPartManipulation('p1')).toBe(true)
@@ -233,6 +247,7 @@ describe('useAssemblySolve staleness', () => {
     act(() => { useAssemblyStore.getState().endPartManipulation() })
     expect(mutateDoc).not.toHaveBeenCalled()
     expect(result.current.undoStack).toHaveLength(0)
+    assemblyHistory.close()
   })
 
   it('a non-stale solve still applies normally', async () => {

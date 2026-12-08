@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
 import { render, fireEvent, act } from '@testing-library/react'
 import { GIZMO_HANDLE_LAYER_NAME } from '@/picking'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const { pipeline, fakeGl, host } = vi.hoisted(() => {
   const canvas = {
@@ -93,7 +94,7 @@ beforeEach(() => {
   const doc = seedDoc()
   host.doc = doc
   host.mutateDoc.mockReset()
-  host.mutateDoc.mockImplementation((_label: string, fn: (d: unknown) => unknown) => { host.doc = fn(host.doc) })
+  host.mutateDoc.mockImplementation((_label: string, mutation: import('@/utils/assemblyMutationWire').AssemblyMutationWire) => { host.doc = applyAssemblyWire(host.doc as import('@/types/cad').AssemblyDoc, mutation); return true })
   host.requestSolve.mockReset()
 
   pipeline.resolveAllSync.mockReset()
