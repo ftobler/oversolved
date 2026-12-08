@@ -1,5 +1,5 @@
 // The part's STEP import and export are document-level file actions, so they
-// sit in the header's document group after Clone, behind the sine divider.
+// sit in the header's document group after Clone, past the group gap.
 // They are direct page callbacks rather than registry commands: an open edit is
 // the only gate, and it is read through useEditorState so closing the editor
 // re-enables them without a remount.
@@ -52,14 +52,14 @@ describe('PartToolbar file actions', () => {
     act(() => { useEditorModeStore.getState().setActiveEditor(null) })
   })
 
-  it('renders Import STEP and Export after Clone, separated by the header divider', () => {
+  it('renders Import STEP and Export after Clone, past the group gap', () => {
     renderToolbar()
 
-    const separator = document.querySelector('.app-header-separator') as HTMLElement
-    expect(separator).not.toBeNull()
+    const gap = document.querySelector('.toolbar-group-gap') as HTMLElement
+    expect(gap).not.toBeNull()
     expect(screen.getByTestId('header')).toHaveAttribute('data-has-file-actions', 'true')
-    expect(cloneButton().compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(separator.compareDocumentPosition(importButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(cloneButton().compareDocumentPosition(gap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(gap.compareDocumentPosition(importButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(importButton().compareDocumentPosition(exportButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // The header group keeps the clone before the file actions.
     expect(screen.getByTestId('header').contains(importButton())).toBe(true)

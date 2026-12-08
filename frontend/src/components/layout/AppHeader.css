@@ -1,16 +1,19 @@
+/* The app bar (the Lit Toolbar): square chrome on the window edge with no
+   line under it, so an editor's docked tool band (Part.css .editor-toolbar)
+   continues it as a second row of one header. Its buttons are h-md, the
+   band's tool size. */
 .app-header {
   /* The spacing between neighbouring header buttons. A variable so that a
      group nested inside a side (the editors' undo/redo pair) spaces its own
      buttons the same as the side spaces its children. */
-  --toolbar-gap: 4px;
+  --toolbar-gap: 2px;
   /* The unsaved-edits colour, carried by the Save button's icon. */
   --unsaved-accent: #d8b45a;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 6px;
-  border-bottom: 1px solid #333;
-  background: #111;
+  padding: var(--space-2);
+  background: var(--chrome);
   gap: 16px;
 }
 
@@ -37,28 +40,31 @@
   justify-content: flex-end;
 }
 
+/* A ghost icon button at h-md, the tool band's size. */
 .toolbar-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 4px;
+  width: var(--h-md);
+  height: var(--h-md);
+  border-radius: var(--radius-control);
   cursor: pointer;
-  color: #ccc;
+  color: var(--text-2);
   border: none;
   background: transparent;
   text-decoration: none;
 }
 
 .toolbar-btn:hover {
-  background: #222;
-  color: #fff;
+  background: var(--raised);
+  color: var(--text);
 }
 
-/* A toggle that is currently on (the debug panel). */
+/* A toggle that is currently on (the debug panel): the active tool's flat
+   selection fill. */
 .toolbar-btn.active {
-  color: #b83b88;
+  background: var(--select-bg);
+  color: var(--text);
 }
 
 .toolbar-btn .material-icons,
@@ -73,33 +79,20 @@
   height: 20px;
 }
 
-/* An icon-font glyph takes the UA's disabled colour; the masked icon takes the
-   button's set colour, so it needs its own fade. */
-.app-header .toolbar-btn:disabled .icon {
-  opacity: 0.4;
-}
-
-/* Disabled buttons stay visibly inert even under the pointer, which the hover
-   rule above would otherwise light up. */
+/* Disabled buttons stay visibly inert even under the pointer: after hover in
+   source order, so it cannot light them up. The colour reaches the icon-font
+   glyphs and the masked icons alike. */
 .toolbar-btn:disabled {
+  background: transparent;
+  color: var(--text-disabled);
   cursor: default;
 }
 
-.toolbar-btn:disabled:hover {
-  background: transparent;
-}
-
-/* The header's document-group divider: the same sine tile the editor toolbars
-   use (Part.css's --tiling-sine-fine), turned on its side and fitted to the
-   header row. The negative margins absorb the side's gap so the divider reads
-   as a line between the groups, not as a third button. */
-.app-header-separator {
-  width: 32px;
-  height: 10px;
-  background: var(--tiling-sine-fine) repeat-x;
-  transform: rotate(90deg) translateY(3px);
-  margin: 0 -10px;
-  flex-shrink: 0;
+/* Empty space between button groups, in the app bar and the tool band alike.
+   Not a drawn divider: the squiggle means the rollback bar and nothing else. */
+.toolbar-group-gap {
+  width: var(--space-6);
+  flex: none;
 }
 
 /* Unsaved edits tint the Save button's icon; that tint is the whole indicator.
@@ -109,93 +102,63 @@
   color: var(--unsaved-accent);
 }
 
-/* The workspace trail: `Workspaces / <workspace> / <document>`, one segment per
-   route level. Sized off `.doc-name` so swapping a plain title for a trail does
-   not change the header's height. Each crumb ellipsises on its own rather than
-   the row scrolling, so a long workspace name cannot push the document name off
-   the end -- the last crumb is the one that must stay readable, so it gets the
-   larger share and the ancestors shrink first. */
+/* The workspace trail: `<workspace> / <document>`, one segment per route
+   level, ancestors in text-3 and the page you are on in text. Each crumb
+   ellipsises on its own rather than the row scrolling, so a long workspace
+   name cannot push the document name off the end: the last crumb is the one
+   that must stay readable, so it gets the larger share and the ancestors
+   shrink first. */
 .breadcrumb {
   display: flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
   margin: 0 4px;
-  font-size: 16px;
-  font-weight: bold;
+  font: var(--text-title-regular);
 }
 
+/* One h-md line, the buttons' height, so the trail never sets the row. */
 .breadcrumb-crumb,
 .breadcrumb-current {
   display: block;
   max-width: 220px;
-  padding: 8px 8px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  font: inherit;
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-control);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .breadcrumb-crumb {
-  color: #9a9aa5;
+  color: var(--text-3);
   text-decoration: none;
   flex: 0 1 auto;
   min-width: 0;
-  transition: all 0.2s;
 }
 
 .breadcrumb-crumb:hover {
-  background: #222;
-  color: #fff;
+  background: var(--raised);
+  color: var(--text);
 }
 
 .breadcrumb-current {
-  color: #f3f4f6;
+  color: var(--text);
+  font-weight: 500;
   flex: 1 1 auto;
   min-width: 0;
   max-width: 320px;
 }
 
-/* Only the last crumb is a rename affordance, and only where a rename handler
-   was given; disabled it must still read as the title, not as a dead control. */
-button.breadcrumb-name {
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.2s;
-}
-
-button.breadcrumb-name:hover:not(:disabled) {
-  background: #222;
-}
-
-button.breadcrumb-name:disabled {
-  cursor: default;
-  color: #f3f4f6;
-}
-
 .breadcrumb-sep {
   flex: none;
-  color: #55555f;
-  font-weight: 400;
+  color: var(--text-3);
   user-select: none;
 }
 
-/* The trail's rename field. (`.doc-name-input` is not styled with it: the
-   commit that moved the rename in here removed that class's last renderer.) */
-.breadcrumb-input {
-  min-width: 0;
-  max-width: 320px;
-  padding: 6px 8px;
-  border: 1px solid #3a3a44;
-  border-radius: 4px;
-  background: #1a1a1f;
-  color: #f3f4f6;
-  font-size: 16px;
-  font-weight: bold;
-  font-family: inherit;
+/* The rename button follows the document name. The name ellipsises to make
+   room at phone width; the button never gives way to it. */
+.breadcrumb-rename {
+  flex: none;
 }
 
 /* The logo is the OS mark alone; the product name is its aria-label. Its
@@ -205,7 +168,7 @@ button.breadcrumb-name:disabled {
   display: inline-flex;
   align-items: center;
   cursor: pointer;
-  padding: 8px 0px;
+  padding: 7px 0;
   border-radius: 4px;
 }
 
@@ -216,21 +179,15 @@ button.breadcrumb-name:disabled {
   height: 22px;
 }
 
+/* A plain page title (Docs) in place of the trail, on the same h-md line. */
 .doc-name {
   margin: 0;
-  font-size: 16px;
-  font-weight: bold;
-  border-radius: 4px;
-  padding: 8px 12px;
-  transition: all 0.2s;
+  font: var(--text-title);
+  padding: 7px 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 300px;
-  background: none;
-  border: none;
-  font-family: inherit;
-  text-align: left;
 }
 
 /* The trail replaced the editors' `.doc-name`, which Part.css clamped to 150px
@@ -254,10 +211,6 @@ button.breadcrumb-name:disabled {
     max-width: 160px;
   }
 
-  .breadcrumb-input {
-    max-width: 160px;
-  }
-
   .app-header {
     gap: 6px;
   }
@@ -277,21 +230,21 @@ button.breadcrumb-name:disabled {
     margin-left: 0;
   }
 
-  /* The editors' document group carries two more buttons than the other
-     headers, so its trail concedes width first. A header without the group
-     (the workspace pages) keeps the caps above. */
+  /* The editors' document group carries more buttons than the other headers
+     (rename, undo, redo, save, clone and the file actions), so its trail
+     concedes width first. A header without the group (the workspace pages)
+     keeps the caps above. */
   .app-header.has-file-actions .breadcrumb-crumb {
     max-width: 70px;
   }
 
-  .app-header.has-file-actions .breadcrumb-current,
-  .app-header.has-file-actions .breadcrumb-input {
+  .app-header.has-file-actions .breadcrumb-current {
     max-width: 120px;
   }
 
-  /* The divider is the first thing the row gives up. Without it the two file
+  /* The group gap is the first thing the row gives up. Without it the two file
      buttons still read as the document group after Clone. */
-  .app-header.has-file-actions .app-header-separator {
+  .app-header.has-file-actions .toolbar-group-gap {
     display: none;
   }
 }
@@ -301,8 +254,7 @@ button.breadcrumb-name:disabled {
     max-width: 60px;
   }
 
-  .breadcrumb-current,
-  .breadcrumb-input {
+  .breadcrumb-current {
     max-width: 110px;
   }
 
@@ -310,8 +262,7 @@ button.breadcrumb-name:disabled {
     max-width: 40px;
   }
 
-  .app-header.has-file-actions .breadcrumb-current,
-  .app-header.has-file-actions .breadcrumb-input {
+  .app-header.has-file-actions .breadcrumb-current {
     max-width: 80px;
   }
 }

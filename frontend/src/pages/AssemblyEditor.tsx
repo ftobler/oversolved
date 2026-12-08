@@ -1094,7 +1094,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
             >
               <Icon src={featurePartIcon} />
             </button>
-            <div className="toolbar-separator" />
+            <div className="toolbar-group-gap" />
             {MATE_KINDS.map(kind => (
               <button
                 key={kind}

@@ -91,7 +91,7 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
         handle="toolbar:reset_viewport"
       />
 
-      <div className="toolbar-separator" />
+      <div className="toolbar-group-gap" />
 
       <ToolItem def={TOOL_DEFS.dimension} />
 
@@ -157,7 +157,7 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
         handle="toolbar:import_dxf"
       />
 
-      <div className="toolbar-separator" />
+      <div className="toolbar-group-gap" />
 
       <ConstraintTools />
     </>

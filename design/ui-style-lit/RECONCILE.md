@@ -29,7 +29,7 @@ own classes.
 | No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
 | Icons inherit `currentColor` | Were generated black SVGs shown as `<img>` and tinted with `filter: invert()` chains. Done 2026-12-07: every icon renders through the masked `<Icon>` and takes `currentColor`; the SVGs stay generated and black only. | `oversolved/icons/`, `components/shared/Icon.tsx` |
 | 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's set is an independent take and is not adopted (see Decided); if one of its ideas is ever taken for an app icon, it is redrawn in the Python generator, never copied as an SVG file. | `oversolved/icons/` |
-| Toolbar | Two square bands: `.app-header` (`#111`, 1px `#333` bottom) and `.editor-toolbar` under it, 40px buttons, sine separators (`.toolbar-separator`, `.app-header-separator`) | `AppHeader.css`, `Part.css` |
+| Toolbar | Were two square bands (`#111`, a 1px `#333` line under each), 40px buttons, sine separators. Done 2026-12-08: the docked band, one `chrome` header of two rows with no line between, 36px (`h-md`) buttons and mode segments in both rows, groups parted by `space-6` (`.toolbar-group-gap`), the active tool on `select-bg`; a rename button between the document name and undo opens the shared rename dialog. The mode switch keeps its pink (row below). | `AppHeader.css`, `Part.css`, `Breadcrumb.tsx` |
 | Commit and discard | Were two separate 28px buttons, 4px radius. Done 2026-12-07 (73f7d88ae): one lit pair on the commit and discard tokens. | `Glass.css` |
 | Unsaved is a yellow icon | True: `--unsaved-accent: #d8b45a` on the save icon | `AppHeader.css` |
 | Picking slot is orange | Was: `.feature-pick-chip.picking` `#ff9800` outline and tint. Done 2026-12-07 (f92ae2039): the focus ring inside the box, no tint. | `components/sketch/PickChip.css` |
@@ -62,6 +62,8 @@ own classes.
 | `.os-dialog` | `.dialog-component` |
 | `.os-appbar` | `.app-header` |
 | `.os-toolbar` / `.os-toolband` | `.editor-toolbar` |
+| `.os-gap` (toolbar) | `.toolbar-group-gap` |
+| `.os-crumb` | `.breadcrumb` |
 | `.os-swatch`, `.os-slider` | `.part-color-swatch`, `.part-slider` |
 | `.os-switch`, `.os-tiles`, `.os-choice` | none yet (Switch and TileMenu are new; ChoiceCard is the STEP import dialog's options) |
 

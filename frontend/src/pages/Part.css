@@ -1,6 +1,5 @@
 :root {
   --tiling-sine: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='15' height='9' viewBox='0 0 10 6'><path d='M-1 2 L0 3 Q2.5 0 5 3 T10 3 L11 4' stroke='gray' fill='transparent' stroke-width='1'/></svg>");
-  --tiling-sine-fine: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='7.5' height='4.5' viewBox='0 0 10 6'><path d='M-1 2 L0 3 Q2.5 0 5 3 T10 3 L11 4' stroke='%23666' fill='transparent' stroke-width='0.5'/></svg>");
   /* Edge distance of the floating navigator panels, and the space the right
      panel leaves free at the bottom for the HUD stack (view options button and
      cube gizmo). Clearance arithmetic: GIZMO_SIZE 140
@@ -1065,40 +1064,45 @@
   overflow: hidden;
 }
 
+/* The docked tool band (the Lit Toolbar's chosen variant): a second row of the
+   app header's chrome, so the two rows read as one header and no line splits
+   them. It is as wide as the window, so switching modes only changes how far
+   the tools reach. The header's bottom padding is the space above the tools;
+   the band adds only the strip under them. Tools sit 2px apart and groups a
+   `.toolbar-group-gap` (AppHeader.css) apart, as in the header row. */
 .editor-toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 4px;
-  border-bottom: 1px solid #333;
-  background: #111;
+  gap: 2px;
+  padding: 0 var(--space-2) var(--space-1);
+  background: var(--chrome);
   overflow-x: hidden;
   overflow-y: hidden;
   flex-wrap: nowrap;
   flex-shrink: 0;
 }
 
+/* The mode switch is a segmented track at the tools' own size, so every
+   button in the header rows is one size. */
 .mode-selector {
   display: flex;
-  gap: 2px;
-  background: #1a1a1a;
-  border-radius: 4px;
-  padding: 2px;
+  flex: none;
+  height: var(--h-md);
+  background: var(--track);
+  border-radius: var(--radius-control);
 }
 
 .mode-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px;
+  padding: 0;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: #888;
   cursor: pointer;
-  position: relative;
-  width: 40px;
-  height: 40px;
+  width: var(--h-md);
+  height: var(--h-md);
 }
 
 .mode-btn .icon {
@@ -1112,13 +1116,6 @@
   color: var(--on-mutation);
 }
 
-@media (max-width: 480px) {
-  .mode-btn {
-    min-width: 28px;
-    padding: 4px;
-  }
-}
-
 .mode-btn:hover {
   background: #3f3f3f;
 }
@@ -1127,55 +1124,46 @@
   background: #b83b88;
 }
 
-.toolbar-separator {
-  width: 32px;
-  height: 10px;
-  background: var(--tiling-sine-fine) repeat-x;
-  transform: rotate(90deg) translateY(3px);
-  margin: 0px -10px;
-  flex-shrink: 0;
-}
-
+/* A ghost icon button at h-md, the app bar's size. */
 .editor-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 4px;
+  width: var(--h-md);
+  height: var(--h-md);
+  border-radius: var(--radius-control);
   border: none;
   background: transparent;
-  color: #ccc;
+  color: var(--text-2);
   cursor: pointer;
   flex-shrink: 0;
 }
 
-/* Buttons overlap by 4px. `gap` rejects negative lengths, so cancel the
-   toolbar's 4px gap and pull 4px further. Scoped to button-to-button
-   adjacency to leave .toolbar-separator and .mode-selector spacing intact.
-   The panels toggle is excluded: it is the first button in both toolbars, and
-   the opaque background it takes on a phone (it sticks over the scroll strip)
-   would otherwise cover the left edge of the button following it. */
-.editor-btn:not(.panels-toggle) + .editor-btn {
-  margin-left: -8px;
-}
-
 .editor-btn:hover {
-  background: #222;
-  color: #4fc3f7;
+  background: var(--raised);
+  color: var(--text);
 }
 
+/* The active tool is a flat selection fill, not a hue of its own. */
 .editor-btn.active {
-  background: #1a3a4a;
-  color: #4fc3f7;
+  background: var(--select-bg);
+  color: var(--text);
+}
+
+/* After hover in source order, so a disabled tool does not light up under
+   the pointer. */
+.editor-btn:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+  cursor: default;
 }
 
 .editor-btn .material-icons {
   font-size: 20px;
 }
 
-/* No colour of its own: the glyph wears the button's grey at rest and its cyan
-   on hover and while active, like the icon-font glyphs beside it. */
+/* No colour of its own: the glyph wears the button's colour at rest, on hover,
+   while active and disabled. */
 .editor-btn .icon {
   width: 20px;
   height: 20px;
@@ -1221,10 +1209,10 @@
   /* Both editors' navigators open as a card column over the left edge,
      narrower than the desktop 280px but the same stack. The floor overrides
      belong to the drawer's own column: it is the viewport less the app header
-     (53px), the editor toolbar (53px in the part editor, 49px in the assembly)
-     and this column's insets (12 + 12 + 28), which is 232px on an 844x390
-     landscape phone; the desktop 160 + 140 floors do not fit there. 96px holds
-     a header (28px) and one row (46px) with room to spare, so the pair
+     (52px), the tool band (40px in both editors) and this column's insets
+     (12 + 12 + 28), which is 246px on an 844x390 landscape phone; the desktop
+     160 + 140 floors do not fit there. 96px holds a header (24px) and one row
+     (30px) with room to spare, so the pair
      (96 + 96 + 16) fits. `flex-start` with the panel's auto block margins below
      keeps the pair centred while it fits and starts it at the top otherwise, so
      a column too short for the floors scrolls instead of centering the overflow
@@ -1272,7 +1260,7 @@
     position: sticky;
     left: 0;
     z-index: 1;
-    background: #111;
+    background: var(--chrome);
   }
 
   /* The feature toolbar is wider than a phone by itself: it becomes a scroll

@@ -233,6 +233,13 @@ function effective(cssPath: string, prop: string, element: string[][], active: r
   return winner?.value ?? null
 }
 
+/** A pixel token of the app's one token sheet, as the number a browser computes. */
+function tokenPx(name: string): number {
+  const match = new RegExp(`${name}:\\s*(\\d+)px;`).exec(readFileSync(join(SRC, 'components/shared/tokens.css'), 'utf8'))
+  expect(match, `${name} in tokens.css`).not.toBeNull()
+  return Number(match![1])
+}
+
 /** `effective`, failing loudly when the property has no declaration in play. */
 function pinned(cssPath: string, prop: string, element: string[][], active: readonly string[]): string {
   const value = effective(cssPath, prop, element, active)
@@ -355,24 +362,26 @@ describe('phone-width chrome', () => {
     // border-box global, so every height below already includes its padding.
     const header = 'components/layout/AppHeader.css'
     const css = 'pages/Part.css'
-    const headerPadding = pinned(header, 'padding', chain('app-header'), TOP_LEVEL)
-    const headerBorder = pinned(header, 'border-bottom', chain('app-header'), TOP_LEVEL)
-    const headerButton = pinned(header, 'height', chain('app-header', 'toolbar-btn'), TOP_LEVEL)
-    const toolbarPadding = pinned(css, 'padding', toolbar, TOP_LEVEL)
-    const toolbarBorder = pinned(css, 'border-bottom', toolbar, TOP_LEVEL)
-    const editorButton = pinned(css, 'height', chain('doc-container', 'doc-editor', 'editor-toolbar', 'editor-btn'), TOP_LEVEL)
-    const selectorPadding = pinned(css, 'padding', chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector'), TOP_LEVEL)
-    const modeButtonHeight = pinned(css, 'height', chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector', 'mode-btn'), TOP_LEVEL)
+    const band = toolbar
+    const selector = chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector')
 
-    const num = (value: string) => Number.parseFloat(value)
-    const bar = (padding: string, border: string, content: number) => 2 * num(padding) + num(border) + content
-    expect(bar(headerPadding, headerBorder, num(headerButton))).toBe(53)
-    // The mode buttons fill the selector's content box at 40px, and the
-    // selector adds its own 2px padding: 44px inside the toolbar's chrome.
-    expect(2 * num(selectorPadding) + num(modeButtonHeight)).toBe(44)
-    expect(bar(toolbarPadding, toolbarBorder, 44)).toBe(53)
-    // The assembly's toolbar has no mode selector: 40px buttons only.
-    expect(bar(toolbarPadding, toolbarBorder, num(editorButton))).toBe(49)
+    // The app bar: h-md buttons inside space-2 all round, no line under it.
+    expect(pinned(header, 'padding', chain('app-header'), TOP_LEVEL)).toBe('var(--space-2)')
+    expect(effective(header, 'border-bottom', chain('app-header'), TOP_LEVEL)).toBeNull()
+    expect(pinned(header, 'height', chain('app-header', 'toolbar-btn'), TOP_LEVEL)).toBe('var(--h-md)')
+    // The band: the same h-md for the tools and the mode switch (a track with
+    // no padding of its own), the header's padding above, space-1 below.
+    expect(pinned(css, 'padding', band, TOP_LEVEL)).toBe('0 var(--space-2) var(--space-1)')
+    expect(effective(css, 'border-bottom', band, TOP_LEVEL)).toBeNull()
+    expect(pinned(css, 'height', chain('doc-container', 'doc-editor', 'editor-toolbar', 'editor-btn'), TOP_LEVEL)).toBe('var(--h-md)')
+    expect(pinned(css, 'height', selector, TOP_LEVEL)).toBe('var(--h-md)')
+    expect(effective(css, 'padding', selector, TOP_LEVEL)).toBeNull()
+    expect(pinned(css, 'height', chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector', 'mode-btn'), TOP_LEVEL)).toBe('var(--h-md)')
+
+    expect(2 * tokenPx('--space-2') + tokenPx('--h-md')).toBe(52)
+    // One height in both editors now: the assembly's band has no mode switch,
+    // but its tools are the switch's size.
+    expect(tokenPx('--h-md') + tokenPx('--space-1')).toBe(40)
   })
 
   it('leaves the navigators and the toolbar alone above the breakpoint', () => {
@@ -417,19 +426,22 @@ describe('phone-width chrome', () => {
     expect(pinned(css, 'min-width', chain('app-header', 'app-header-right'), TOP_LEVEL)).toBe('100px')
   })
 
-  it('drops the document separator on a phone and trims the trail for the extra buttons', () => {
+  it('drops the document group gap on a phone and trims the trail for the extra buttons', () => {
     const css = 'components/layout/AppHeader.css'
-    const separator = chain('app-header has-file-actions', 'app-header-left', 'app-header-separator')
-    const plainSeparator = chain('app-header', 'app-header-left', 'app-header-separator')
+    const groupGap = chain('app-header has-file-actions', 'app-header-left', 'toolbar-group-gap')
+    const plainGroupGap = chain('app-header', 'app-header-left', 'toolbar-group-gap')
+    const bandGap = chain('doc-container', 'doc-editor', 'editor-toolbar', 'toolbar-group-gap')
     const crumb = chain('app-header has-file-actions', 'app-header-left', 'breadcrumb', 'breadcrumb-crumb')
     const current = chain('app-header has-file-actions', 'app-header-left', 'breadcrumb', 'breadcrumb-current')
     const plainCrumb = chain('app-header', 'app-header-left', 'breadcrumb', 'breadcrumb-crumb')
     const plainCurrent = chain('app-header', 'app-header-left', 'breadcrumb', 'breadcrumb-current')
 
     // The two file buttons still read as the document group after Clone; the
-    // divider is the chrome that goes first when the row runs out of width.
-    expect(pinned(css, 'display', separator, NARROW)).toBe('none')
-    expect(effective(css, 'display', separator, TOP_LEVEL)).toBeNull()
+    // gap is the space that goes first when the row runs out of width. The
+    // band's gaps keep theirs: the band scrolls instead.
+    expect(pinned(css, 'display', groupGap, NARROW)).toBe('none')
+    expect(effective(css, 'display', groupGap, TOP_LEVEL)).toBeNull()
+    expect(effective(css, 'display', bandGap, NARROW)).toBeNull()
 
     // The trail concedes width before the buttons do, at both narrow steps.
     expect(pinned(css, 'max-width', crumb, [NARROW_WIDTH])).toBe('70px')
@@ -438,8 +450,8 @@ describe('phone-width chrome', () => {
     expect(pinned(css, 'max-width', current, NARROW)).toBe('80px')
 
     // A header without the document group (the workspace pages) keeps the
-    // wider caps and never hides a divider it does not render.
-    expect(effective(css, 'display', plainSeparator, NARROW)).toBeNull()
+    // wider caps and never hides a gap it does not render.
+    expect(effective(css, 'display', plainGroupGap, NARROW)).toBeNull()
     expect(pinned(css, 'max-width', plainCrumb, [NARROW_WIDTH])).toBe('90px')
     expect(pinned(css, 'max-width', plainCurrent, [NARROW_WIDTH])).toBe('160px')
     expect(pinned(css, 'max-width', plainCrumb, NARROW)).toBe('60px')
@@ -558,27 +570,19 @@ describe('phone-width chrome', () => {
     expect(pinned('components/Viewport/ViewOptions.css', 'bottom', card, TOP_LEVEL)).toBe('calc(100% + 6px)')
   })
 
-  it('keeps the neighbour overlap off the panels toggle', () => {
-    // The one toolbar rule that pulls neighbours together by -8px. The toggle
-    // is the first button in both toolbars and carries an opaque background on
-    // a phone, so the button after it must be excluded from the pull. The rule
-    // is a `+` selector, which the matcher above does not read, so the pin is
-    // the rule text itself.
+  it('lets no band button overlap its neighbour', () => {
+    // The tools sit the band's 2px gap apart. The toggle is the first button in
+    // both bands and carries an opaque background on a phone, so a pull between
+    // neighbours (the 40px tools once overlapped by 4px) would let it cover the
+    // button after it. A `+` selector is out of the matcher's reach, so the pin
+    // reads the rule text: no rule naming a band button pulls it left.
     const pulls = sheet('pages/Part.css')
       .flatMap(rule => rule.selectors.map(selector => ({ selector, rule })))
-      .filter(({ selector }) => selector.includes('editor-btn'))
-      .filter(({ rule }) => rule.declarations.some(d => d.prop === 'margin-left' && d.value === '-8px'))
-    expect(pulls).toHaveLength(1)
-    expect(pulls[0].selector).toContain(':not(.panels-toggle)')
-    // The pin above is keyed on `.editor-btn`, so a pull re-added from the
-    // toggle's own side (`.panels-toggle + button { margin-left: -8px }`) would
-    // slip past it; the toggle's selectors must declare no negative pull.
-    const togglePulls = sheet('pages/Part.css')
-      .flatMap(rule => rule.selectors.map(selector => ({ selector, rule })))
-      .filter(({ selector }) => selector.startsWith('.panels-toggle'))
+      .filter(({ selector }) => selector.includes('editor-btn') || selector.includes('panels-toggle'))
       .flatMap(({ selector, rule }) => rule.declarations
         .filter(d => d.prop === 'margin-left' && d.value.startsWith('-'))
         .map(d => `${selector} { margin-left: ${d.value} }`))
-    expect(togglePulls).toEqual([])
+    expect(pulls).toEqual([])
+    expect(pinned('pages/Part.css', 'gap', toolbar, TOP_LEVEL)).toBe('2px')
   })
 })

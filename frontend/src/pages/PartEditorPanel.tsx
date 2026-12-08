@@ -111,14 +111,14 @@ export default function PartEditorPanel({
               <Icon src={featurePartIcon} label="Feature" />
             </button>
           </div>
-          <div className="toolbar-separator" />
+          <div className="toolbar-group-gap" />
           {mode === 'sketch' && <SketchToolbar onResetViewport={() => viewportRef.current?.autoZoomToFit(true)} onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
           {mode === 'feature' && (
             <>
               <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" onClick={handleAddSketch}><Icon src={featureSketchIcon} label="Sketch" /></button>
               <button className="editor-btn" title="Add plane" onClick={handleAddPlane}><Icon src={featureAddPlaneIcon} label="Add plane" /></button>
 
-              <div className="toolbar-separator" />
+              <div className="toolbar-group-gap" />
 
               <button className="editor-btn" title="Add Extrude (E)" onClick={() => handleAddFeature('extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })}><Icon src={featureExtrudeIcon} label="Add Extrude" /></button>
               <button className="editor-btn" title="Add Revolve" onClick={() => handleAddFeature('revolve', { sketchQuery: '', angle: 360 })}><Icon src={featureRevolveIcon} label="Add Revolve" /></button>

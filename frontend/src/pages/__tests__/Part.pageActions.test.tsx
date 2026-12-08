@@ -281,11 +281,11 @@ describe('Part page actions', () => {
     expect(h.setError).toHaveBeenCalledWith(null)
   })
 
-  it('renaming from the breadcrumb routes to renameDoc with the route entry id', async () => {
+  it('renaming from the header rename button routes to renameDoc with the route entry id', async () => {
     renderPart()
 
-    fireEvent.click(screen.getByTitle('Rename document'))
-    const input = screen.getByLabelText('Document name')
+    fireEvent.click(screen.getByRole('button', { name: 'Rename document' }))
+    const input = screen.getByLabelText('Name')
     fireEvent.change(input, { target: { value: 'New Bracket' } })
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
 

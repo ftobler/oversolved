@@ -104,23 +104,22 @@ describe('side panel height split', () => {
 
   // The card column, not the viewport: .floating-left runs from one floating
   // inset below the .viewport-stage top to the inset plus the readout clearance
-  // above its bottom, and the stage sits under the app header and the editor
-  // toolbar. Those two bar heights are pinned part by part in
+  // above its bottom, and the stage sits under the app header and the tool
+  // band. Those two bar heights are pinned part by part in
   // narrowChrome.test.ts, because they are the model's other input: the header
-  // is its 40px buttons plus 6px padding each side and a 1px border (53px), the
-  // part editor's toolbar is also 53 (a 44px mode selector inside 4px padding
-  // and a 1px border), and the assembly's lighter toolbar is 49. CssBaseline
+  // is its 36px buttons plus 8px padding each side (52px), and the docked tool
+  // band is its 36px tools plus the 4px strip under them (40px) in both
+  // editors, the part editor's mode switch being the tools' size. CssBaseline
   // (main.tsx) makes border-box global, so those heights already include the
   // padding. A test that counted the viewport as the column would allow floors
   // the real column cannot hold.
-  const APP_HEADER = 53
-  const PART_TOOLBAR = 53
-  const ASSEMBLY_TOOLBAR = 49
+  const APP_HEADER = 52
+  const TOOL_BAND = 40
 
-  function columnFor(viewport: number, toolbar = PART_TOOLBAR): number {
+  function columnFor(viewport: number): number {
     const inset = px(token('--floating-inset'))
     const clearance = px(token('--readout-clearance'))
-    return viewport - APP_HEADER - toolbar - inset - (inset + clearance)
+    return viewport - APP_HEADER - TOOL_BAND - inset - (inset + clearance)
   }
 
   // The panel's own floor: the two card floors plus the gap between them.
@@ -197,8 +196,8 @@ describe('side panel height split', () => {
 
   it('keeps the desktop floors inside the shortest desktop column', () => {
     // 481px is the shortest window that still shows the desktop pair; the
-    // drawer block starts at 480. The part editor's column there is 323, seven
-    // more than the 316 the two floors need, so the panel floor sets the pair
+    // drawer block starts at 480. The column there is 337, 21 more than the
+    // 316 the two floors need, so the panel floor sets the pair
     // and the clamp never binds on the desktop.
     const top = px(token('--left-top-floor'))
     const bottom = px(token('--left-bottom-floor'))
@@ -217,10 +216,10 @@ describe('side panel height split', () => {
 
   it('clamps the panel to a short drawer column', () => {
     // 568x320 landscape is a real phone turned sideways: its column is
-    // 320 - 53 - 53 - 52 = 162, under the drawer pair's 208. The clamp stops
+    // 320 - 52 - 40 - 52 = 176, under the drawer pair's 208. The clamp stops
     // the panel at the column so the pair starts at the top (flex-start with
     // zeroed auto margins) and the cards are what overflow into the scrolling
-    // drawer column; without it the pair would be centered up over the toolbar.
+    // drawer column; without it the pair would be centered up over the band.
     const drawerFloor = panelFloor(
       px(declared(DRAWER, '--left-top-floor')),
       px(declared(DRAWER, '--left-bottom-floor')),
@@ -229,15 +228,16 @@ describe('side panel height split', () => {
     expect(column).toBeLessThan(drawerFloor)
     expect(panelFor(column, drawerFloor)).toBe(column)
 
-    // A drawer column that can hold the pair keeps the floor and never clamps.
-    expect(panelFor(columnFor(390), drawerFloor)).toBe(drawerFloor)
+    // A drawer column that can hold the pair never clamps below the floor: at
+    // 390 its 85% share already clears it.
+    expect(panelFor(columnFor(390), drawerFloor)).toBeGreaterThanOrEqual(drawerFloor)
   })
 
   it('fits the drawer floors in the drawer column', () => {
     // The drawer lowers both floors: its column is the viewport less the app
-    // header, the editor toolbar and its insets, 232px in the part editor on an
-    // 844x390 landscape phone (236px in the assembly, whose toolbar is 4px
-    // shorter). A header plus one row is 54px, so each 96px floor has 42px to
+    // header, the tool band and its insets, 246px in either editor on an
+    // 844x390 landscape phone. A header plus one row is 54px, so each 96px
+    // floor has 42px to
     // spare, the pair with the gap is 208px, and the lists scroll under their
     // headers.
     const top = px(declared(DRAWER, '--left-top-floor'))
@@ -258,10 +258,9 @@ describe('side panel height split', () => {
     const pair = panelFloor(top, bottom)
     expect(pair).toBe(208)
     // The requirement, not the column's exact value: the column moves with the
-    // engine's box model, the pair must fit the worst of the two editors.
+    // engine's box model.
     expect(pair).toBeLessThanOrEqual(columnFor(390))
-    expect(pair).toBeLessThanOrEqual(columnFor(390, ASSEMBLY_TOOLBAR))
-    expect(panelFor(columnFor(390), pair)).toBe(pair)
+    expect(panelFor(columnFor(390), pair)).toBeGreaterThanOrEqual(pair)
 
     // A portrait phone's column still affords the reserved share above the
     // floors, so the drawer keeps its third there.

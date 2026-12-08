@@ -288,7 +288,7 @@ export function Toolbar() {
         <button type="button" className="mode-btn"><Icon src={partIcon} /></button>
         <button type="button" className="mode-btn active"><Icon src={sketchIcon} /></button>
       </div>
-      <div className="toolbar-separator" />
+      <div className="toolbar-group-gap" />
       <button type="button" className="editor-btn"><Icon src={selectIcon} /></button>
       <button type="button" className="editor-btn active"><Icon src={lineIcon} /></button>
       <button type="button" className="editor-btn"><Icon src={rectIcon} /></button>

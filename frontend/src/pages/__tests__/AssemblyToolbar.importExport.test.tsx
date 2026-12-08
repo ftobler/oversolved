@@ -1,5 +1,5 @@
 // The assembly's file actions are Import STEP and Export assembly. They sit in
-// the header's document group after Clone, behind the sine divider, in that
+// the header's document group after Clone, past the group gap, in that
 // order. An open mate or part (instance) editor greys both: that is the same
 // editingSubject closeOpenEditor acts on.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -52,14 +52,14 @@ describe('AssemblyToolbar file actions', () => {
     })
   })
 
-  it('renders Import STEP then Export assembly after Clone behind the divider', () => {
+  it('renders Import STEP then Export assembly after Clone past the group gap', () => {
     renderToolbar()
 
-    const separator = document.querySelector('.app-header-separator') as HTMLElement
-    expect(separator).not.toBeNull()
+    const gap = document.querySelector('.toolbar-group-gap') as HTMLElement
+    expect(gap).not.toBeNull()
     expect(screen.getByTestId('header')).toHaveAttribute('data-has-file-actions', 'true')
-    expect(cloneButton().compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(separator.compareDocumentPosition(importButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(cloneButton().compareDocumentPosition(gap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(gap.compareDocumentPosition(importButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(importButton().compareDocumentPosition(exportButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

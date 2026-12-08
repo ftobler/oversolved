@@ -122,7 +122,7 @@ export default function PartToolbar({
       >
         <span className="material-icons-outlined">file_copy</span>
       </button>
-      <div className="app-header-separator" />
+      <div className="toolbar-group-gap" />
       <button
         className="toolbar-btn"
         aria-label="Import STEP"

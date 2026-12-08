@@ -101,7 +101,7 @@ export default function DrawingToolbar({
       <button className="toolbar-btn" aria-label="Clone document" title="Clone document" onClick={handleClone}>
         <span className="material-icons-outlined">file_copy</span>
       </button>
-      <div className="app-header-separator" />
+      <div className="toolbar-group-gap" />
       <button className="toolbar-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
         <Icon src={drawingBaseViewIcon} />
       </button>
@@ -132,7 +132,7 @@ export default function DrawingToolbar({
       >
         <Icon src={drawingNoteIcon} />
       </button>
-      <div className="app-header-separator" />
+      <div className="toolbar-group-gap" />
       <button className="toolbar-btn" aria-label="Export" title="Export" onClick={onExportSvg}>
         <Icon src={exportIcon} />
       </button>

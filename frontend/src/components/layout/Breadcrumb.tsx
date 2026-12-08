@@ -3,17 +3,20 @@ import type { MouseEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { confirmDiscardUnsavedChanges } from '@/stores/unsavedChangesStore'
 import { useWorkspaceName } from '@/hooks/useWorkspaceName'
+import { Icon } from '@/components/shared/Icon'
+import RenameDialog from '@/components/dialogs/RenameDialog'
+import renameIcon from '@/assets/icons/rename.svg'
 
 interface BreadcrumbProps {
   // The open document's crumb. Omitted on the library and workspace levels,
   // where the trail ends at the workspace it is on.
   docName?: string | null
   // What to show while the document has no name yet. The rename still compares
-  // against the real docName, so committing the placeholder is not a rename.
+  // against the real docName, so confirming the placeholder is not a rename.
   fallbackName?: string
-  // Renaming the open document. Present only with docName: the last crumb is
-  // where the editor's inline rename lives now, so the trail is both where you
-  // are and what the thing is called.
+  // Renaming the open document; resolves false when the rename was refused.
+  // Present only with docName: the rename button sits right after the name it
+  // changes, between the trail and the editor's undo.
   onRename?: (name: string) => Promise<boolean>
 }
 
@@ -27,14 +30,13 @@ interface BreadcrumbProps {
 // So the trail starts at the workspace and disappears entirely above it.
 //
 // The workspace link leaves through the unsaved-changes guard, exactly as the
-// burger and the Docs link do -- the trail is the only way out of an editor now
+// burger and the Docs link do: the trail is the only way out of an editor now
 // that the workspace tree no longer rides in its sidebar.
 export default function Breadcrumb({ docName, fallbackName, onRename }: BreadcrumbProps) {
   const { workspaceId } = useParams<{ workspaceId?: string }>()
   const workspaceName = useWorkspaceName(workspaceId)
   const navigate = useNavigate()
-  const [isEditing, setIsEditing] = useState(false)
-  const [editName, setEditName] = useState(docName ?? '')
+  const [renaming, setRenaming] = useState(false)
 
   // Navigates to the route, not the anchor's rendered href: that carries the
   // router basename, which navigate() would prefix a second time.
@@ -45,82 +47,79 @@ export default function Breadcrumb({ docName, fallbackName, onRename }: Breadcru
     }
   }
 
-  // A commit that changes nothing just closes the editor; a rejected rename
-  // restores the stored name rather than leaving the user's text in a field
-  // that no longer describes the document.
-  const commitRename = async () => {
-    const trimmed = editName.trim()
-    if (!trimmed || trimmed === docName || !onRename) {
-      setIsEditing(false)
+  // The dialog already refuses an empty name. An unchanged one closes without
+  // a rename; a refused one keeps the dialog and the typed name, so the user
+  // can correct it instead of typing it again.
+  const confirmRename = async (name: string) => {
+    if (name === docName || !onRename) {
+      setRenaming(false)
       return
     }
-    const success = await onRename(trimmed)
-    if (success) setIsEditing(false)
-    else setEditName(docName ?? '')
+    if (await onRename(name)) setRenaming(false)
   }
 
   // The workspace crumb is a link only when something sits below it. On the
-  // workspace's own page it is where you already are, so it is plain text --
+  // workspace's own page it is where you already are, so it is plain text,
   // the same rule the burger follows on the overview.
   //
   // An editor is open whenever docName was passed at all, `null` included: a
   // document that has not got a name yet still occupies the last crumb, which
   // is what fallbackName is for. The pages above pass nothing and get no crumb.
   const hasDoc = docName !== undefined
+  const shownName = docName || fallbackName
 
   // Above a workspace there is nothing left to name, so the header gets no
   // trail at all rather than an empty nav landmark.
   if (!workspaceId) return null
 
   return (
-    <nav className="breadcrumb" aria-label="Breadcrumb">
-      {hasDoc ? (
-        <Link
-          to={workspaceRoute}
-          className="breadcrumb-crumb"
-          onClick={guardLink}
-          title={workspaceName ?? workspaceId}
-        >
-          {workspaceName ?? workspaceId}
-        </Link>
-      ) : (
-        <span className="breadcrumb-current" aria-current="page" title={workspaceName ?? workspaceId}>
-          {workspaceName ?? workspaceId}
-        </span>
-      )}
+    <>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        {hasDoc ? (
+          <Link
+            to={workspaceRoute}
+            className="breadcrumb-crumb"
+            onClick={guardLink}
+            title={workspaceName ?? workspaceId}
+          >
+            {workspaceName ?? workspaceId}
+          </Link>
+        ) : (
+          <span className="breadcrumb-current" aria-current="page" title={workspaceName ?? workspaceId}>
+            {workspaceName ?? workspaceId}
+          </span>
+        )}
 
-      {hasDoc && (
+        {hasDoc && (
+          <>
+            <span className="breadcrumb-sep" aria-hidden="true">/</span>
+            <span className="breadcrumb-current" aria-current="page" title={shownName}>
+              {shownName}
+            </span>
+          </>
+        )}
+      </nav>
+
+      {hasDoc && onRename && (
         <>
-          <span className="breadcrumb-sep" aria-hidden="true">/</span>
-          {isEditing ? (
-            <input
-              className="breadcrumb-input"
-              value={editName}
-              onChange={e => setEditName(e.target.value)}
-              onBlur={() => { void commitRename() }}
-              onKeyDown={e => {
-                if (e.key === 'Enter') void commitRename()
-                // Escape abandons the edit with the stored name intact, so a
-                // half-typed name is never committed by the blur that follows.
-                if (e.key === 'Escape') { setEditName(docName ?? ''); setIsEditing(false) }
-              }}
-              aria-label="Document name"
-              autoFocus
-            />
-          ) : (
-            <button
-              type="button"
-              className="breadcrumb-current breadcrumb-name"
-              aria-current="page"
-              title="Rename document"
-              disabled={!onRename}
-              onClick={() => { setEditName(docName ?? ''); setIsEditing(true) }}
-            >
-              {docName || fallbackName}
-            </button>
-          )}
+          <button
+            type="button"
+            className="toolbar-btn breadcrumb-rename"
+            aria-label="Rename document"
+            title="Rename document"
+            onClick={() => setRenaming(true)}
+          >
+            <Icon src={renameIcon} />
+          </button>
+          <RenameDialog
+            isOpen={renaming}
+            title="Rename Document"
+            currentName={docName ?? ''}
+            onRename={name => { void confirmRename(name) }}
+            onCancel={() => setRenaming(false)}
+          />
         </>
       )}
-    </nav>
+    </>
   )
 }
