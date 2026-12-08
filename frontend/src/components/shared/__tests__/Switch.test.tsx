@@ -81,9 +81,14 @@ describe('switch CSS', () => {
       .toBe('linear-gradient(90deg, var(--accent) 75%, var(--track) 75%)')
   })
 
-  it('dims to 40% when disabled and flips without motion', () => {
+  it('dims to 40% when disabled', () => {
     expect(declaration('.switch:disabled', 'opacity')).toBe('0.4')
-    expect(SHEET).not.toMatch(/transition|animation/)
+  })
+
+  it('slides only the knob, in 120ms', () => {
+    expect(declaration('.switch-knob', 'transition')).toBe('transform 120ms ease-out')
+    expect(SHEET.match(/transition/g)).toHaveLength(1)
+    expect(SHEET).not.toMatch(/animation|@keyframes/)
   })
 
   it('takes every colour from the tokens', () => {

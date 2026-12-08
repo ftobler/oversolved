@@ -1,7 +1,5 @@
 /* The Lit study's switch: a flat 30x16 track with the grey lit knob covering
-   one half. The knob never changes colour; the track carries the state. It
-   flips instantly, without the study's 120ms slide: the app has no UI
-   transitions (knowledge base, "No animations and no transitions"). */
+   one half. The knob never changes colour; the track carries the state. */
 .switch {
   position: relative;
   flex: none;
@@ -24,6 +22,9 @@
   border-radius: 5px;
   background: linear-gradient(var(--control-top), var(--control-bottom));
   box-shadow: var(--shadow-lit);
+  /* The one sanctioned UI motion (user, 2026-12-08): the knob slides; the
+     two-part track switches at once and the moving knob covers the change. */
+  transition: transform 120ms ease-out;
 }
 
 /* Accent over the first 75% only: it runs under the knob's left half, so no

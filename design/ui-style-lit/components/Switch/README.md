@@ -17,4 +17,4 @@ An on/off flip switch for a binary property of the feature being edited ("Sectio
 
 Markup: `<button class="os-switch" role="switch" aria-checked="true">` with a `.os-switch-knob` span (the thumb). Toggle `aria-checked`; the style follows it.
 
-**Ported** 2026-12-08: `frontend/src/components/shared/Switch.tsx` (`.switch`, `.switch-knob`) draws every binary property in the app's edit panels, the section card, the drawing views and the value dialog. One difference: the app flips instantly, without the 120ms slide, under its no-transitions rule.
+**Ported** 2026-12-08: `frontend/src/components/shared/Switch.tsx` (`.switch`, `.switch-knob`) draws every binary property in the app's edit panels, the section card, the drawing views and the value dialog. The 120ms knob slide came with it (user, 2026-12-08).
