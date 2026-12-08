@@ -3,7 +3,9 @@ import * as THREE from 'three'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import { Dot } from '@/components/Geometry3D/DotMesh'
-import { COLOR_HOVER, COLOR_SELECTED, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 
 // The dot primitive itself lives beside this file so other overlays (snap,
 // origin, assembly builtin) share it. Re-exported here: every existing import
@@ -47,7 +49,8 @@ export function VertexDot({ x, y, px, baseColor, featureId, entityId, vertexKey,
   const hovered = vertId ? hoveredVertexId === vertId : false
 
   const state = highlightState(selected, hovered)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const selectedColor = useMarkColor(usePartSelectionColor())
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : constraintHovered ? COLOR_CONSTRAINT_HOVER : baseColor
   const layer = entityRenderLayer({ isEditing, selected, hovered })

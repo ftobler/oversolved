@@ -11,7 +11,7 @@ import { RENDER_ORDER_DEFAULT } from '@/utils/core/partColors'
  *  cannot paint over it. It is a prop rather than `!depthTest` because the two
  *  questions stopped having the same answer. */
 export function Dot({ x, y, px, color, billboard = false, renderOrder = RENDER_ORDER_DEFAULT, depthTest = true, transparent }: {
-  x: number; y: number; px: number; color: string; billboard?: boolean; renderOrder?: number; depthTest?: boolean; transparent?: boolean
+  x: number; y: number; px: number; color: THREE.ColorRepresentation; billboard?: boolean; renderOrder?: number; depthTest?: boolean; transparent?: boolean
 }) {
   const meshRef = useScreenScale<THREE.Mesh>(px, { billboard })
   return (

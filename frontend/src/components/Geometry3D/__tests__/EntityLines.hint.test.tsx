@@ -13,6 +13,7 @@ import {
 } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { markColor } from '@/components/Viewport/markColor'
 
 const MockLine = vi.fn((_props: Record<string, unknown>) => null)
 
@@ -46,6 +47,7 @@ beforeEach(() => {
   useEditorState.setState({
     normalSelection: new Set(),
     rollbackPosition: null,
+    editingFeatureId: null,
     hoveredSelectionId: null,
     hoveredPickKey: null,
   })
@@ -88,7 +90,7 @@ describe('EntityLines relation hint', () => {
       normalSelection: new Set(['@ex1', 'entity:sk1:l1']),
     })
     await renderLines()
-    expect(lastLineProps().color).toBe(COLOR_SELECTED)
+    expect(lastLineProps().color).toEqual(markColor(COLOR_SELECTED))
   })
 
   it('a constraint hover outranks the hint colour', async () => {

@@ -20,6 +20,10 @@ vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
 }))
 
+// The mark's tone-mapping inverse is pinned in viewportSelectionHue.test.ts; here the
+// outline is found by its hue, which jsdom can only show as the hex string.
+vi.mock('@/components/Viewport/markColor', () => ({ useMarkColor: (hex: string) => hex }))
+
 // Captures the `runs` prop of every useHighlightColors call so a test can pin
 // that Part3D hands the painter face runs counting the resolved list.
 const { facePaintRuns } = vi.hoisted(() => ({ facePaintRuns: [] as { count: number }[] }))

@@ -8,6 +8,7 @@ import { TOL_PREVIEW_CELL } from '@/kernel/solverConstants'
 import { MARK_CELL_NEIGHBOURS } from '@/picking/markPosition'
 import { getSectionClipPlaneList } from '@/viewport/sectionClipping'
 import { useSectionActive } from '@/viewport/useSection'
+import { useMarkColor } from '@/components/Viewport/markColor'
 
 interface PreviewEdgeOverlayProps {
   items: PartRenderItem[]
@@ -114,6 +115,8 @@ function PreviewPartEdges({ edges, hiddenEdges, existingGeom }: PreviewPartEdges
   // The preview is body geometry: it is cut with the same plane as the solid it
   // previews, or a pending edit would draw through the removed half.
   const sectionActive = useSectionActive()
+  // A preview wire is a mark: drawn exact past the tone mapping (markColor).
+  const color = useMarkColor(COLOR_PREVIEW_EDGE)
   // Tessellate each edge once; the point array feeds both the suppression cells
   // and, for the survivors, the merged BufferGeometry.
   const tessellated = useMemo(
@@ -158,7 +161,7 @@ function PreviewPartEdges({ edges, hiddenEdges, existingGeom }: PreviewPartEdges
 
   return (
     <lineSegments geometry={geo} renderOrder={RENDER_ORDER_HIGHLIGHT}>
-      <lineBasicMaterial color={COLOR_PREVIEW_EDGE} depthTest={false} clippingPlanes={sectionActive ? getSectionClipPlaneList() : null} />
+      <lineBasicMaterial color={color} depthTest={false} clippingPlanes={sectionActive ? getSectionClipPlaneList() : null} />
     </lineSegments>
   )
 }

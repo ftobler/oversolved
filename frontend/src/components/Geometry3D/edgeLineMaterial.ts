@@ -4,8 +4,8 @@ import { EDGE_DEPTH_BIAS } from '@/picking/EdgeIdLayer'
 // A depth-biased, vertex-coloured line material for the visible B-rep wireframe.
 // It is a real (non-raw) ShaderMaterial, so R3F's ACES + sRGB output transforms
 // are DEFINED in the fragment prefix but not applied unless the body applies
-// them: the two includes below are what keep an edge painted COLOR_SELECTED here
-// the same on-screen colour as the same constant on the drei <lineBasicMaterial>
+// them: the two includes below are what keep an edge painted the selection mark
+// here the same on-screen colour as the same mark on the <lineBasicMaterial>
 // selection overlay (which is tone-mapped and encoded like every other material).
 //
 // The clipping chunks are compiled in permanently and `clipping: true` matches

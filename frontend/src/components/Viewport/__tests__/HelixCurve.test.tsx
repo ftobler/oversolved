@@ -6,10 +6,11 @@ import { render, act } from '@testing-library/react'
 import type { EdgeDataSpline } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import {
-  COLOR_HOVER, COLOR_INACTIVE, COLOR_PROJECTED, COLOR_SELECTED, COLOR_SOLVED,
+  COLOR_HOVER, COLOR_INACTIVE, COLOR_PROJECTED, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SOLVED,
   RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING, RENDER_ORDER_HIGHLIGHT,
   entityRenderLayer,
 } from '@/components/Geometry3D/constants'
+import { markColor } from '@/components/Viewport/markColor'
 
 const MockLine = vi.fn((_props: Record<string, unknown>) => null)
 const MockRegister = vi.fn((_params: Record<string, unknown>) => {})
@@ -30,6 +31,7 @@ function resetStore(overrides: Record<string, unknown> = {}) {
   useEditorState.setState({
     normalSelection: new Set<string>(),
     hoveredSelectionId: null,
+    editingFeatureId: null,
     ...overrides,
   } as never)
 }
@@ -66,13 +68,19 @@ describe('HelixCurve colour', () => {
   it('is selection orange while selected', async () => {
     resetStore({ normalSelection: new Set([SELECTION_ID]) })
     await renderHelix()
-    expect(lineProps().color).toBe(COLOR_SELECTED)
+    expect(lineProps().color).toEqual(markColor(COLOR_SELECTED))
+  })
+
+  it('is the pick pink while an edit is open', async () => {
+    resetStore({ normalSelection: new Set([SELECTION_ID]), editingFeatureId: 'sweep1' })
+    await renderHelix()
+    expect(lineProps().color).toEqual(markColor(COLOR_SELECTED_EDITING))
   })
 
   it('keeps the selection colour when the selected helix is also hovered', async () => {
     resetStore({ normalSelection: new Set([SELECTION_ID]), hoveredSelectionId: SELECTION_ID })
     await renderHelix()
-    expect(lineProps().color).toBe(COLOR_SELECTED)
+    expect(lineProps().color).toEqual(markColor(COLOR_SELECTED))
   })
 
   it('is the editing blue while its own editor is open', async () => {

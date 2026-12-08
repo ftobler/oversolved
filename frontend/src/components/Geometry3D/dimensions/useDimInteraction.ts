@@ -3,7 +3,8 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { openDimensionEditor } from '@/stores/dimensionEditor'
 import type { Quantity } from '@/utils/fieldUnit'
 import { COLOR_CONSTRAINT, COLOR_CONSTRAINT_DIM, COLOR_CONSTRAINT_DRIVEN } from '@/utils/geometry/sketchHelpers'
-import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useDimensionLabelIdRegistration } from '@/picking/useDimensionLabelIdRegistration'
 import { useDimDispatchRegistration } from './useDimDispatchRegistration'
 import type { PlaneTransform } from '@/types/cad'
@@ -164,11 +165,12 @@ export function useDimInteraction(
 
   const selKey = interaction ? `constraint:${interaction.featureId}:${cid}` : null
   const selected = useSketchEditorStore(s => selKey ? s.normalSelection.has(selKey) : false)
+  const selectedColor = usePartSelectionColor()
 
   // Solve verdicts only tint the idle state: selection and hover still own the
   // label while the user is acting on it (they answer "what am I doing", the
   // verdict answers "what did the solve find").
-  const color = selected ? COLOR_SELECTED
+  const color = selected ? selectedColor
     : hovered ? '#ffffff'
     : interaction?.culprit ? COLOR_ERROR_DEEP
     : interaction?.atExtreme ? COLOR_CONSTRAINT_AT_EXTREME

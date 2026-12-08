@@ -1,3 +1,4 @@
+import type { ColorRepresentation } from 'three'
 import {
   RENDER_ORDER_DEFAULT,
   RENDER_ORDER_EDITING,
@@ -15,6 +16,7 @@ import {
   COLOR_INACTIVE,
   COLOR_HOVER,
   COLOR_SELECTED,
+  COLOR_SELECTED_EDITING,
   COLOR_HINT,
   COLOR_HINT_FAILED,
   HINT_BLEND,
@@ -41,6 +43,8 @@ export {
   COLOR_INACTIVE,
   COLOR_HOVER,
   COLOR_SELECTED,
+  COLOR_SELECTED_EDITING,
+  selectionColor,
   HOVER_BLEND,
   blendWhite,
   blendToward,
@@ -100,7 +104,7 @@ export function highlightState(
 // `depthTest: false` alone is not "on top" (see the band table in
 // utils/core/partColors): the caller states RENDER_ORDER_HIGHLIGHT on the
 // drawn object, or a remounted body's newer material would tie-break over it.
-export function overlayLineMaterialProps(color: string) {
+export function overlayLineMaterialProps(color: ColorRepresentation) {
   return {
     color,
     linewidth: EDGE_HIGHLIGHT_LINE_WIDTH,
@@ -273,7 +277,7 @@ export function partSurfaceLook({
     return {
       // The face goes fully see-through so the doomed body stops obscuring
       // what survives; the removal mark moves to the wireframe, which Part3D
-      // paints pink. Selection still claims the surface so the "click again
+      // paints in the removal colour. Selection still claims the surface so the "click again
       // to un-pick" affordance stays defined -- the visible half of it is the
       // wireframe brightening to the selected edge colour.
       color: selected ? COLOR_PART_SELECTED : COLOR_PART_REMOVED,
@@ -296,13 +300,13 @@ export function partSurfaceLook({
 // removal mark must not be mistakable for any of them -- COLOR_ERROR above all,
 // which paints sketch entities in the same viewport whenever the active sketch
 // is overconstrained. COLOR_PREVIEW_EDGE is deliberately absent: by user
-// decision it IS the mark hue (both #bb5be1), so guarding against it would fail
-// on distance 0 -- the preview overlay and the doomed mark share the pink on
-// purpose.
+// decision it IS the mark hue, so guarding against it would fail on distance 0.
+// Both selection hues are present: the preview shares a scene with the picks of
+// the edit it previews, which is why it left the pick pink.
 const SCENE_COLORS_AGAINST_REMOVED = [
   COLOR_PART_DEFAULT, COLOR_PART_SELECTED, COLOR_PART_EDGE, COLOR_PART_EDGE_SEL,
   COLOR_ERROR, COLOR_SOLVED, COLOR_FULLY_CONSTRAINED, COLOR_INACTIVE,
-  COLOR_HOVER, COLOR_SELECTED, COLOR_CONSTRAINT_HOVER,
+  COLOR_HOVER, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_CONSTRAINT_HOVER,
   COLOR_HINT, COLOR_PREVIEW, COLOR_PROJECTED, COLOR_SNAP,
 ] as const
 
@@ -336,7 +340,9 @@ export function partRemovedColorIsDistinct(): { nearest: string; distance: numbe
 // actually paints; the line colour is COLOR_HINT at full strength.
 export const HINT_COLOR_MIN_DISTANCE = 40
 
-const HINT_RIVALS = [COLOR_HOVER, COLOR_SELECTED, COLOR_PART_REMOVED, COLOR_PART_DEFAULT, COLOR_HINT_FAILED] as const
+const HINT_RIVALS = [
+  COLOR_HOVER, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_PART_REMOVED, COLOR_PART_DEFAULT, COLOR_HINT_FAILED,
+] as const
 
 /** How far the hinted face fill and the hinted line colour sit from every
  *  stronger highlight and from the default body. Shared constants, not
@@ -358,7 +364,7 @@ export function hintColorsAreDistinct(): {
 export const FAILED_HINT_COLOR_MIN_DISTANCE = 40
 
 const FAILED_HINT_RIVALS = [
-  COLOR_HOVER, COLOR_SELECTED, COLOR_HINT, COLOR_PART_REMOVED, COLOR_PART_DEFAULT,
+  COLOR_HOVER, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_HINT, COLOR_PART_REMOVED, COLOR_PART_DEFAULT,
 ] as const
 
 export function failedHintColorsAreDistinct(): {

@@ -6,8 +6,10 @@
 
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import {
-  COLOR_HOVER, COLOR_INACTIVE, COLOR_SELECTED, RENDER_ORDER_HIGHLIGHT, highlightState,
+  COLOR_HOVER, COLOR_INACTIVE, RENDER_ORDER_HIGHLIGHT, highlightState,
 } from '@/components/Geometry3D/constants'
+import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { PlaneLabel, PlaneSurface } from '@/components/Viewport/PlaneVisual'
 import { useOriginMarkerIdRegistration, usePlaneIdRegistration } from '@/picking'
 import { useAssemblyStore } from '@/stores/assemblyStore'
@@ -22,9 +24,10 @@ function AssemblyOriginMarker({ id }: { id: string }) {
   const selected = useAssemblyStore(s => s.entitySelection.has(selId))
   const hoveredEntity = useAssemblyStore(s => s.hoveredEntity)
   useOriginMarkerIdRegistration({ selectionId: selId })
+  const selectedColor = useMarkColor(useAssemblySelectionColor())
 
   const state = highlightState(selected, hoveredEntity === selId)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : COLOR_INACTIVE
   return <Dot x={0} y={0} px={state === 'hovered' ? 6 : 4} color={color} billboard renderOrder={RENDER_ORDER_HIGHLIGHT} depthTest={false} />

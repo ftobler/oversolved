@@ -11,8 +11,9 @@
 // to the renderer's tone mapping or output colour space invalidates the
 // inverse and has to change this module with it.
 //
-// Every value is grey. The ACES matrices preserve the neutral axis, so one
-// channel carries the whole model; the tests still check all three channels.
+// The background model is grey. The ACES matrices preserve the neutral axis, so
+// one channel carries it; the tests still check all three channels. The marks
+// section below is the one coloured use: the transform run backwards.
 
 // The outer R3F `Canvas` div of both viewports paints this (their CANVAS_STYLE).
 // The part presenter clears its opaque beauty target to the same colour, so the
@@ -69,6 +70,66 @@ export function outputSrgb(linear: Rgb, exposure = 1): Rgb {
   const mapped = multiply(ACES_OUTPUT, rgb(rrtAndOdt(aces[0]), rrtAndOdt(aces[1]), rrtAndOdt(aces[2])))
   const clamp = (v: number) => Math.min(1, Math.max(0, v))
   return rgb(srgbOetf(clamp(mapped[0])), srgbOetf(clamp(mapped[1])), srgbOetf(clamp(mapped[2])))
+}
+
+// ─── marks drawn as authored ───
+// A selection mark must show its token exactly, as the chip beside it does in
+// CSS. A material's `toneMapped={false}` cannot say that in the part viewport:
+// the scene renders into the presenter's target, where three tone-maps no
+// material, and the output pass then tone-maps the whole frame. So the mark is
+// handed the linear colour the output transform carries onto the token, which
+// holds in both viewports because the assembly's per-material chain is the same
+// ACES + sRGB at the same exposure. The values leave 0..1 (a saturated token
+// needs a channel above 1 or below 0), which the half-float target and a direct
+// draw both keep; the 8-bit fallback target clamps them and shows a paler mark.
+
+const transpose = (m: Mat3): Mat3 => [
+  rgb(m[0][0], m[1][0], m[2][0]),
+  rgb(m[0][1], m[1][1], m[2][1]),
+  rgb(m[0][2], m[1][2], m[2][2]),
+]
+
+function inverse(m: Mat3): Mat3 {
+  // Row-major cofactors of the column-major matrix, then back to columns.
+  const [[a, b, c], [d, e, f], [g, h, i]] = transpose(m)
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+  return transpose([
+    rgb((e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det),
+    rgb((f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det),
+    rgb((d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det),
+  ])
+}
+
+const ACES_INPUT_INVERSE = inverse(ACES_INPUT)
+const ACES_OUTPUT_INVERSE = inverse(ACES_OUTPUT)
+
+// RRTAndODTFit solved for its input: the fit is a ratio of two quadratics, so
+// y = fit(v) is one quadratic in v whose larger root is the positive branch.
+function rrtAndOdtInverse(y: number): number {
+  const a = 1 - 0.983729 * y
+  const b = 0.0245786 - 0.4329510 * y
+  const c = -(0.000090537 + 0.238081 * y)
+  return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a)
+}
+
+const srgbOetfInverse = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 1 / 0.41666))
+
+/**
+ * The linear colour `outputSrgb` draws as `srgb` at `exposure`: its exact
+ * inverse, for every colour whose tone-mapped value stays below the fit's
+ * asymptote (every token: white needs about 15).
+ */
+export function linearForOutput(srgb: Rgb, exposure = 1): Rgb {
+  const mapped = multiply(ACES_OUTPUT_INVERSE, rgb(srgbOetfInverse(srgb[0]), srgbOetfInverse(srgb[1]), srgbOetfInverse(srgb[2])))
+  const aces = multiply(ACES_INPUT_INVERSE, rgb(rrtAndOdtInverse(mapped[0]), rrtAndOdtInverse(mapped[1]), rrtAndOdtInverse(mapped[2])))
+  const scale = 0.6 / Math.max(exposure, 1e-6)
+  return rgb(aces[0] * scale, aces[1] * scale, aces[2] * scale)
+}
+
+/** A `#rrggbb` token as sRGB 0..1. */
+export function hexSrgb(hex: string): Rgb {
+  const n = parseInt(hex.slice(1), 16)
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255)
 }
 
 // ACES is monotonic on positive input, so bisection finds the one linear value

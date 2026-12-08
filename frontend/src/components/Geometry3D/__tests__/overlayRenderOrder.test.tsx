@@ -3,7 +3,9 @@ import { render } from '@testing-library/react'
 import * as THREE from 'three'
 
 import type { Mesh3D, EdgeData } from '@/types/cad'
-import { COLOR_HOVER, COLOR_SELECTED, RENDER_ORDER_HIGHLIGHT, overlayLineMaterialProps } from '@/components/Geometry3D/constants'
+import {
+  COLOR_HOVER, COLOR_SELECTED, COLOR_SELECTED_EDITING, RENDER_ORDER_HIGHLIGHT, overlayLineMaterialProps,
+} from '@/components/Geometry3D/constants'
 import { HighlightOverlays } from '@/components/Geometry3D/highlightOverlay'
 import { useEditorState } from '@/hooks/useEditorState'
 
@@ -20,6 +22,10 @@ vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
 }))
 
+// The mark's tone-mapping inverse is pinned in viewportSelectionHue.test.ts; here the
+// overlays are found by their hue, which jsdom can only show as a hex string.
+vi.mock('@/components/Viewport/markColor', () => ({ useMarkColor: (hex: string) => hex }))
+
 const mesh: Mesh3D = {
   vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
   faces: new Uint32Array([0, 1, 2]),
@@ -33,6 +39,7 @@ function resetStore(overrides: Record<string, unknown> = {}) {
   useEditorState.setState({
     normalSelection: new Set(),
     selectedPicks: new Map(),
+    editingFeatureId: null,
     hoveredSelectionId: null,
     hoveredPickKey: null,
     ...overrides,
@@ -119,6 +126,14 @@ describe('Part3D overlays share render order and blending', () => {
     const { container } = await renderPart()
 
     const { segments } = overlayFor(container, COLOR_SELECTED)
+    expect(segments.getAttribute('renderorder')).toBe(String(RENDER_ORDER_HIGHLIGHT))
+  })
+
+  it('a selected edge takes the pick pink while an edit is open, at the same order', async () => {
+    resetStore({ normalSelection: new Set([EDGE_QUERY]), editingFeatureId: 'fillet1' })
+    const { container } = await renderPart()
+
+    const { segments } = overlayFor(container, COLOR_SELECTED_EDITING)
     expect(segments.getAttribute('renderorder')).toBe(String(RENDER_ORDER_HIGHLIGHT))
   })
 

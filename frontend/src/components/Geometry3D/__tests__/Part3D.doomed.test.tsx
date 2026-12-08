@@ -21,6 +21,7 @@ import {
 } from '@/components/Geometry3D/constants'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
+import { markColor } from '@/components/Viewport/markColor'
 
 vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
@@ -93,9 +94,10 @@ const faceBase = () => (palettes[0] as HighlightPalette).base
 const edgeBase = () => (palettes[1] as HighlightPalette).base
 
 describe('Part3D draws a doomed body marked', () => {
-  it('marks it with a pink wireframe, overriding the grey edge', async () => {
+  it('marks it with the removal wireframe, overriding the grey edge', async () => {
+    // The wireframe is a mark, drawn exact like the preview overlay it matches.
     await renderPart({ doomed: true })
-    expect(edgeBase()).toEqual(paletteRGB(COLOR_PART_REMOVED))
+    expect(edgeBase()).toEqual(paletteRGB(markColor(COLOR_PART_REMOVED)))
   })
 
   it('keeps an ordinary body its grey wireframe', async () => {
@@ -122,7 +124,7 @@ describe('Part3D draws a doomed body marked', () => {
     expect(Number(material(container)?.getAttribute('opacity'))).toBe(0)
   })
 
-  it('keeps the pink wireframe when a pick chip mirrors the doomed body', async () => {
+  it('keeps the removal wireframe when a pick chip mirrors the doomed body', async () => {
     // Creating a Delete Part arms its Parts chip, and the chip copies the values
     // it holds into the normal selection. That mirror is bookkeeping, not the
     // user pointing at the body, so it must not claim the selected edge colour:
@@ -133,7 +135,7 @@ describe('Part3D draws a doomed body marked', () => {
       chipOwnedSelection: new Set(['@body_ex1']),
     })
     await renderPart({ doomed: true })
-    expect(edgeBase()).toEqual(paletteRGB(COLOR_PART_REMOVED))
+    expect(edgeBase()).toEqual(paletteRGB(markColor(COLOR_PART_REMOVED)))
     // The surface and the wireframe read one decision, so the (invisible) face
     // colour agrees with the visible mark.
     expect(faceBase()).toEqual(paletteRGB(COLOR_PART_REMOVED))

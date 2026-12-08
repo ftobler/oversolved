@@ -2,9 +2,9 @@
 
 The color roles the 3D viewport uses, shown on a sketch edit and in part mode. Not a component you place, but the reference for the renderer.
 
-"Pick" in this system means "select in the viewport". The same click is pink while an edit is open (it feeds the edit, and becomes a pink chip) and orange when none is (it's just selection). Decided by the user, 2026-12-05: pink as drawn, but orange instead of the study's blue outside edits (reasons in RECONCILE). The pink picks must not share a hue with the preview overlay (`#bb5be1` today), which moves when this lands.
+"Pick" in this system means "select in the viewport". The same click is pink while an edit is open (it feeds the edit, and becomes a pink chip) and orange when none is (it's just selection). Decided by the user, 2026-12-05: pink as drawn, but orange instead of the study's blue outside edits (reasons in RECONCILE). The pink picks must not share a hue with the preview overlay, which moved from `#bb5be1` to violet `#a878ff` when this landed (2026-12-08).
 
-**Colour fidelity**: the renderer tone maps almost every material, so the screen does not show the hex that is set (the study's colours were sampled from tone-mapped screenshots). Selection marks (pick edges, selected sketch lines, preview wires) render with `toneMapped={false}`, so they show exactly the token, and the viewport pink matches the chip pink. Shaded face tints stay tone mapped.
+**Colour fidelity**: the renderer tone maps almost every material, so the screen does not show the hex that is set (the study's colours were sampled from tone-mapped screenshots). Selection marks (pick edges, selected sketch lines, preview wires) are drawn in the colour the output transform maps onto their token (`markColor` in the app), so they show exactly the token, and the viewport pink matches the chip pink. A material's `toneMapped={false}` cannot do this in the part viewport, whose output pass tone-maps the whole frame. Shaded face tints stay tone mapped.
 
 **Sketch (only exists inside an edit)**
 - `geo-under` underconstrained entities (blue), `geo-fixed` fully constrained entities and constraint glyphs (white), `geo-dim` dimensions (pale yellow).

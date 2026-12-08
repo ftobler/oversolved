@@ -6,7 +6,8 @@ import { getEntityKind } from '@/types/cad'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { getEntityBounds, ICON_SIZE, ICON_COLS, getIconUrl } from '@/utils/geometry/sketchHelpers'
 import { renderDimension } from '@/components/Geometry3D/dimensions/renderDimension'
-import { COLOR_SELECTED, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET, highlightState } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { findEntitiesAtPoint } from '@/utils/geometry/drawGeometry'
 import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
@@ -18,6 +19,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   const cId = `constraint:${featureId}:${id}`
   const selected = useSketchEditorStore(s => s.normalSelection.has(cId))
   const setHoveredConstraintEntities = useSketchEditorStore(s => s.setHoveredConstraintEntities)
+  const selectedColor = usePartSelectionColor()
 
   const selectSelf = () => {
     const s = useSketchEditorStore.getState()
@@ -36,7 +38,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   // Idle tiles are see-through so the geometry under them stays visible and
   // pickable by eye; only the transient hover / selected states get a fill.
   const state = highlightState(selected, hovered)
-  const bgColor = state === 'selected' ? COLOR_SELECTED
+  const bgColor = state === 'selected' ? selectedColor
     : state === 'hovered' ? '#4e4e4e'
     : 'transparent'
   // A culprit tile is drawn in the deeper error red: the whole sketch already

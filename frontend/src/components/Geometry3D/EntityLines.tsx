@@ -7,7 +7,9 @@ import { sampleArc, sampleArcCCW, sampleEllipse, sampleBezier, ellipseAxisPoints
 import { DashedLine } from '@/components/Geometry3D/dimensions'
 import { fitSplinePolyline } from '@/utils/geometry/fitSpline'
 import { VertexDot } from '@/components/Geometry3D/VertexDots'
-import { COLOR_HOVER, COLOR_SELECTED, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
 
 interface EntityItemProps {
@@ -36,7 +38,8 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
   const e = entity
   const construction = 'construction' in e && e.construction
   const state = highlightState(selected, hovered, hinted)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const selectedColor = useMarkColor(usePartSelectionColor())
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : constraintHovered ? COLOR_CONSTRAINT_HOVER
     : state === 'hinted' ? COLOR_HINT

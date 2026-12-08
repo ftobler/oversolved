@@ -7,13 +7,15 @@
 // The pick bodies arrive at the DRAWN pose (the solved pose plus the live
 // drag/settling offset the viewport already applied), so the highlight follows a
 // settle instead of hanging at the last baked pose. This component only turns
-// their Float32Arrays into three.js buffers and picks the highlight colours --
-// the part editor's COLOR_SELECTED / COLOR_HOVER, so the two editors read the
-// same.
+// their Float32Arrays into three.js buffers and picks the highlight colours:
+// the part editor's selection hue (pink while an editor is open, orange
+// outside) and COLOR_HOVER, so the two editors read the same.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_SELECTED, COLOR_HOVER, RENDER_ORDER_HIGHLIGHT, EDGE_HIGHLIGHT_LINE_WIDTH } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, RENDER_ORDER_HIGHLIGHT, EDGE_HIGHLIGHT_LINE_WIDTH } from '@/components/Geometry3D/constants'
+import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { AssemblySelectionIndex } from '@/utils/assemblySelectionGeometry'
 import { getSectionClipPlaneList } from '@/viewport/sectionClipping'
 import { useSectionActive } from '@/viewport/useSection'
@@ -94,6 +96,10 @@ function usePointsGeometry(points: readonly Vec3[]): THREE.BufferGeometry | null
 export default function AssemblySelectionHighlight({ pickParts, selection, hovered, mateHighlighted, mateRefs }: Props) {
   const sectionActive = useSectionActive()
   const clippingPlanes = sectionActive ? getSectionClipPlaneList() : null
+  // The face tint takes the selection hue as authored and stays tone mapped;
+  // outlines, edges and vertex dots are marks, drawn exact (markColor).
+  const selectionHue = useAssemblySelectionColor()
+  const selectionMark = useMarkColor(selectionHue)
   // The index outlives the pointer: it is keyed on the pick geometry, so a hover
   // change costs only the primitives of the newly hovered entity. Rebuilding it
   // per move (what calling the one-shot helper would do) would walk every
@@ -131,7 +137,7 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
       {selFaces && (
         <mesh geometry={selFaces} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <meshBasicMaterial
-            color={COLOR_SELECTED}
+            color={selectionHue}
             transparent
             opacity={0.35}
             side={THREE.DoubleSide}
@@ -160,7 +166,7 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
       )}
       {selFaceBoundary && (
         <lineSegments geometry={selFaceBoundary} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
-          <lineBasicMaterial color={COLOR_SELECTED} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
+          <lineBasicMaterial color={selectionMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
         </lineSegments>
       )}
       {hovFaceBoundary && (
@@ -170,7 +176,7 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
       )}
       {selEdges && (
         <lineSegments geometry={selEdges} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
-          <lineBasicMaterial color={COLOR_SELECTED} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
+          <lineBasicMaterial color={selectionMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
         </lineSegments>
       )}
       {hovEdges && (
@@ -181,7 +187,7 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
       {selVerts && (
         <points geometry={selVerts} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <pointsMaterial
-            color={COLOR_SELECTED}
+            color={selectionMark}
             size={9}
             sizeAttenuation={false}
             depthTest={false}

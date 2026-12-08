@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import type { Topology } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { COLOR_SELECTED, COLOR_INACTIVE, COLOR_HOVER, COLOR_ERROR, highlightState, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
+import { COLOR_INACTIVE, COLOR_HOVER, COLOR_ERROR, highlightState, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { buildSurfaceShapes } from '@/components/Geometry3D/surfaceShapes'
 
 // 'inactive' = another sketch is being edited (this one is dimmed, no events)
@@ -31,14 +32,17 @@ interface SurfaceMeshProps {
 // pointing at it still reads as a state change, and it ranks below selection,
 // hover and the inactive dimming, which answer the more urgent "what am I
 // acting on". The area stays pickable either way.
+//
+// A selected area is a shaded tint, so it takes the selection hue as authored
+// and stays tone mapped like the face tints; only line marks are drawn exact.
 // eslint-disable-next-line react-refresh/only-export-components -- module exports a pure style helper alongside components
 export function surfaceFillStyle(
-  mode: TopologyMode, isSelected: boolean, isHovered: boolean, buildable = true,
+  selectedColor: string, mode: TopologyMode, isSelected: boolean, isHovered: boolean, buildable = true,
 ): { color: string; opacity: number } {
   // Hover is suppressed while another sketch is being edited ('inactive'), so
   // the state passed to the shared rule is the one the user can act on.
   const state = highlightState(isSelected, isHovered && mode !== 'inactive')
-  if (state === 'selected') return { color: COLOR_SELECTED, opacity: 0.30 }
+  if (state === 'selected') return { color: selectedColor, opacity: 0.30 }
   if (state === 'hovered') return { color: COLOR_HOVER, opacity: 0.20 }
   if (mode === 'inactive') return { color: COLOR_INACTIVE, opacity: 0.10 }
   if (!buildable) return { color: COLOR_ERROR, opacity: 0.18 }
@@ -53,7 +57,8 @@ export function SurfaceMesh({ shape, query, mode, buildable = true }: SurfaceMes
   // collision-id buffer stores (no wrapping) -- same convention as B-rep faces.
   const isSelected = normalSelection.has(query)
   const isHovered = hoveredSelectionId === query
-  const { color, opacity } = surfaceFillStyle(mode, isSelected, isHovered, buildable)
+  const selectedColor = usePartSelectionColor()
+  const { color, opacity } = surfaceFillStyle(selectedColor, mode, isSelected, isHovered, buildable)
   const fillLayer = sketchFillRenderLayer()
 
   // Decoration only -- never a selection path. The collision-id render pass is

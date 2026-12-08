@@ -9,7 +9,7 @@ import {
   COLOR_PART_EDGE, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED,
   partSurfaceLook,
   partMarkSelected,
-  COLOR_SELECTED, COLOR_HOVER, COLOR_HINT, COLOR_HINT_FAILED,
+  COLOR_HOVER, COLOR_HINT, COLOR_HINT_FAILED,
   blendWhite, blendToward, HINT_BLEND,
   POINT_VIS_PIXELS,
   DEFAULT_PART_ROUGHNESS,
@@ -56,15 +56,16 @@ import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
 import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { registerPartCallbacks } from '@/picking/partDispatchCallbacks'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 
 function useDispose<T extends { dispose(): void }>(obj: T | null | undefined): void {
   useEffect(() => { return () => { obj?.dispose() } }, [obj])
 }
 
-// Vertex-dot colours, hoisted out of the frame loop: three.js Color parsing is not
-// free and neither of these ever changes.
+// The hover dot colour, hoisted out of the frame loop: three.js Color parsing is
+// not free and it never changes. The selected dot takes the memoized mark.
 const DOT_COLOR_HOVER = new THREE.Color(COLOR_HOVER)
-const DOT_COLOR_SELECTED = new THREE.Color(COLOR_SELECTED)
 
 // Shared empty default so a body rendered without edges keeps one identity for
 // the prop across renders. A fresh `[]` per render would invalidate every memo
@@ -212,6 +213,13 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   const isPartSelected = partMarkSelected({
     partId, normalSelection, chipOwnedSelection, doomed,
   })
+
+  // The selection hue, as authored for the shaded face tint and as a mark
+  // (drawn exact past the tone mapping) for edges, outlines and vertex dots.
+  // The removal wireframe is a mark too: it must match the preview overlay.
+  const selectionHue = usePartSelectionColor()
+  const selectionMark = useMarkColor(selectionHue)
+  const removedMark = useMarkColor(COLOR_PART_REMOVED)
 
   const partKey = useMemo(() => partKeyFor(featureId, partId), [featureId, partId])
 
@@ -549,13 +557,13 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   useSectionOwnedMaterialClipping(edgeMaterial, sectionActive)
 
   // The wireframe is where the removal mark lives now the doomed face is
-  // see-through: a consumed body's edges turn pink so the mark shows WHICH
+  // see-through: a consumed body's edges take the preview violet so the mark shows WHICH
   // body is leaving. A selection the USER made still outranks removal,
   // mirroring the face precedence in bodySurfaceLook, and a chip's mirror of
   // its own value deliberately does not (partMarkSelected).
   const edgeColor = isPartSelected
     ? COLOR_PART_EDGE_SEL
-    : doomed ? COLOR_PART_REMOVED : COLOR_PART_EDGE
+    : doomed ? removedMark : COLOR_PART_EDGE
 
   // Overlay geometry for a hovered or selected B-rep edge, keyed by edge index
   // (not query) so two edges sharing a query keep distinct overlays instead of
@@ -663,19 +671,19 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // slots are hint tiers: the creator/pick hint and the refused-pick mark.
   const facePalette = useMemo<HighlightPalette>(() => ({
     base: paletteRGB(partColor),
-    selected: paletteRGB(COLOR_SELECTED),
+    selected: paletteRGB(selectionHue),
     hovered: paletteRGB(blendWhite(partColor)),
     hinted: paletteRGB(blendToward(partColor, COLOR_HINT, HINT_BLEND)),
     hintedFailed: paletteRGB(blendToward(partColor, COLOR_HINT_FAILED, HINT_BLEND)),
-  }), [partColor])
+  }), [partColor, selectionHue])
 
   const edgePalette = useMemo<HighlightPalette>(() => ({
     base: paletteRGB(edgeColor),
-    selected: paletteRGB(COLOR_SELECTED),
+    selected: paletteRGB(selectionMark),
     hovered: paletteRGB(COLOR_HOVER),
     hinted: paletteRGB(COLOR_HINT),
     hintedFailed: paletteRGB(COLOR_HINT_FAILED),
-  }), [edgeColor])
+  }), [edgeColor, selectionMark])
 
   // The two hint answers share one colour tier, so they reach the painter as one
   // array. `orFlags` keeps the single-answer reference, which is what a body
@@ -754,7 +762,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
         // lets the painter treat identity as the whole change test.
         selected: vertexSelectionFlags,
         hovered: vertexHoverFlags,
-        selectedColor: DOT_COLOR_SELECTED,
+        selectedColor: selectionMark,
         hoveredColor: DOT_COLOR_HOVER,
       })
     }
@@ -820,7 +828,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
           geos={edgeBoundaryGeos}
           selected={edgeSelectionFlags}
           hovered={edgeHoverFlags}
-          selectedColor={COLOR_SELECTED}
+          selectedColor={selectionMark}
           hoveredColor={COLOR_HOVER}
           clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
           active={edgeOverlayActive}
@@ -834,7 +842,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
           geos={faceBoundaryGeos}
           selected={faceSelectionFlags}
           hovered={faceHoverFlags}
-          selectedColor={COLOR_SELECTED}
+          selectedColor={selectionMark}
           hoveredColor={COLOR_HOVER}
           clippingPlanes={sectionActive ? getSectionClipPlaneList() : null}
           active={faceOverlayActive}

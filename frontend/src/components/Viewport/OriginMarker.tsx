@@ -1,6 +1,8 @@
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
-import { COLOR_HOVER, COLOR_SELECTED, COLOR_INACTIVE, RENDER_ORDER_HIGHLIGHT, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_INACTIVE, RENDER_ORDER_HIGHLIGHT, highlightState } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { useOriginMarkerIdRegistration } from '@/picking'
 
@@ -10,11 +12,12 @@ export default function OriginMarker() {
   const hoveredSelectionId = useSketchEditorStore(s => s.hoveredSelectionId)
 
   const hovered = hoveredSelectionId === selId
+  const selectedColor = useMarkColor(usePartSelectionColor())
 
   useOriginMarkerIdRegistration({ selectionId: selId })
 
   const state = highlightState(selected, hovered)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : COLOR_INACTIVE
 

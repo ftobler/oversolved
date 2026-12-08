@@ -1,49 +1,55 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { surfaceFillStyle } from '@/components/Geometry3D/Surfaces'
 import { buildSurfaceShapes } from '@/components/Geometry3D/surfaceShapes'
-import { COLOR_SELECTED, COLOR_HOVER, COLOR_INACTIVE, COLOR_ERROR } from '@/utils/core/partColors'
+import { COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_HOVER, COLOR_INACTIVE, COLOR_ERROR } from '@/utils/core/partColors'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type { Topology } from '@/types/cad'
 
 describe('surfaceFillStyle', () => {
+  const sel = COLOR_SELECTED
+
   it('selected areas use the selection color (wins over hover)', () => {
-    expect(surfaceFillStyle('view', true, false).color).toBe(COLOR_SELECTED)
-    expect(surfaceFillStyle('view', true, true).color).toBe(COLOR_SELECTED)
+    expect(surfaceFillStyle(sel, 'view', true, false).color).toBe(COLOR_SELECTED)
+    expect(surfaceFillStyle(sel, 'view', true, true).color).toBe(COLOR_SELECTED)
     // Selection stays lit even while another sketch is being edited.
-    expect(surfaceFillStyle('inactive', true, false).color).toBe(COLOR_SELECTED)
+    expect(surfaceFillStyle(sel, 'inactive', true, false).color).toBe(COLOR_SELECTED)
+  })
+
+  it('a selected area takes the hue it is handed, the pick pink inside an edit', () => {
+    expect(surfaceFillStyle(COLOR_SELECTED_EDITING, 'editing', true, false).color).toBe(COLOR_SELECTED_EDITING)
   })
 
   it('hovered areas use the hover color when not inactive', () => {
-    expect(surfaceFillStyle('view', false, true).color).toBe(COLOR_HOVER)
-    expect(surfaceFillStyle('editing', false, true).color).toBe(COLOR_HOVER)
+    expect(surfaceFillStyle(sel, 'view', false, true).color).toBe(COLOR_HOVER)
+    expect(surfaceFillStyle(sel, 'editing', false, true).color).toBe(COLOR_HOVER)
   })
 
   it('hover is suppressed while another sketch is being edited', () => {
-    expect(surfaceFillStyle('inactive', false, true).color).toBe(COLOR_INACTIVE)
+    expect(surfaceFillStyle(sel, 'inactive', false, true).color).toBe(COLOR_INACTIVE)
   })
 
   it('plain areas are white in view mode, dimmed when inactive', () => {
-    expect(surfaceFillStyle('view', false, false).color).toBe('white')
-    expect(surfaceFillStyle('inactive', false, false).color).toBe(COLOR_INACTIVE)
+    expect(surfaceFillStyle(sel, 'view', false, false).color).toBe('white')
+    expect(surfaceFillStyle(sel, 'inactive', false, false).color).toBe(COLOR_INACTIVE)
   })
 
   // An area topologyDecorate could not validate must not look like a normal
   // fill: it is offered to the picker and it will not extrude.
   it('an unbuildable area takes the error hue, MORE visible than the normal fill', () => {
-    const bad = surfaceFillStyle('view', false, false, false)
-    const good = surfaceFillStyle('view', false, false, true)
+    const bad = surfaceFillStyle(sel, 'view', false, false, false)
+    const good = surfaceFillStyle(sel, 'view', false, false, true)
     expect(bad.color).toBe(COLOR_ERROR)
     // The mark has to arrive before the pick does; fainter than normal would
     // invert the affordance.
     expect(bad.opacity).toBeGreaterThan(good.opacity)
     // ...but never louder than hover, which is a live state change.
-    expect(bad.opacity).toBeLessThan(surfaceFillStyle('view', false, true).opacity)
+    expect(bad.opacity).toBeLessThan(surfaceFillStyle(sel, 'view', false, true).opacity)
   })
 
   it('selection, hover and the inactive dimming all outrank the unbuildable mark', () => {
-    expect(surfaceFillStyle('view', true, false, false).color).toBe(COLOR_SELECTED)
-    expect(surfaceFillStyle('view', false, true, false).color).toBe(COLOR_HOVER)
-    expect(surfaceFillStyle('inactive', false, false, false).color).toBe(COLOR_INACTIVE)
+    expect(surfaceFillStyle(sel, 'view', true, false, false).color).toBe(COLOR_SELECTED)
+    expect(surfaceFillStyle(sel, 'view', false, true, false).color).toBe(COLOR_HOVER)
+    expect(surfaceFillStyle(sel, 'inactive', false, false, false).color).toBe(COLOR_INACTIVE)
   })
 
 })

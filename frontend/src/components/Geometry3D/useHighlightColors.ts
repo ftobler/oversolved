@@ -49,9 +49,9 @@ function colorAttribute(geometry: THREE.BufferGeometry): THREE.BufferAttribute |
   return attribute instanceof THREE.BufferAttribute ? attribute : null
 }
 
-/** Hex string -> the RGB triple the painter writes. Parsed once per palette, not
- *  once per primitive. */
-export function paletteRGB(hex: string): RGB {
-  const { r, g, b } = new THREE.Color(hex)
+/** A hex string or a linear colour (a mark) -> the RGB triple the painter
+ *  writes. Parsed once per palette, not once per primitive. */
+export function paletteRGB(color: THREE.ColorRepresentation): RGB {
+  const { r, g, b } = new THREE.Color(color)
   return [r, g, b]
 }

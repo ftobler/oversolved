@@ -4,8 +4,10 @@ import type { EdgeDataSpline } from '@/types/cad'
 import { useEdgeIdRegistration } from '@/picking'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import {
-  COLOR_HINT, COLOR_HOVER, COLOR_INACTIVE, COLOR_PROJECTED, COLOR_SELECTED, COLOR_SOLVED, entityRenderLayer, highlightState,
+  COLOR_HINT, COLOR_HOVER, COLOR_INACTIVE, COLOR_PROJECTED, COLOR_SOLVED, entityRenderLayer, highlightState,
 } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
 
 // A helix is a reference curve, not a body: it renders from the solve result's
@@ -39,6 +41,7 @@ export default function HelixCurve({
   // A selected sweep draws its helix path in the hint colour, the same as the
   // profile sketch lines; the sketch-class helix would otherwise stay grey.
   const hinted = useHintedFeatureIds().has(featureId)
+  const selectedColor = useMarkColor(usePartSelectionColor())
 
   // Identity-stable registration payloads: useEdgeIdRegistration's effect keys
   // on `edges` and `edgeQueries`, so a fresh array every render (a hover flip
@@ -62,7 +65,7 @@ export default function HelixCurve({
   const start = curve.points[0]
 
   const state = highlightState(selected, hovered, hinted)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : state === 'hinted' ? COLOR_HINT
     : isEditing ? COLOR_SOLVED : COLOR_INACTIVE

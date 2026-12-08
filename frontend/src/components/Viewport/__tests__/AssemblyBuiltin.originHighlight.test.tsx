@@ -31,7 +31,8 @@ import AssemblyBuiltin from '@/components/Viewport/assembly/AssemblyBuiltin'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { ASSEMBLY_ORIGIN_ID } from '@/utils/assemblyBuiltins'
 import { assemblyBuiltinEntityKey } from '@/utils/anchorCandidates'
-import { COLOR_HOVER, COLOR_INACTIVE, COLOR_SELECTED } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_INACTIVE, COLOR_SELECTED, COLOR_SELECTED_EDITING } from '@/components/Geometry3D/constants'
+import { markColor } from '@/components/Viewport/markColor'
 
 const originItem = {
   id: ASSEMBLY_ORIGIN_ID, kind: 'origin' as const, label: 'Origin', rotation: [0, 0, 0] as [number, number, number],
@@ -46,7 +47,7 @@ function dotProps() {
 beforeEach(() => {
   MockDot.mockClear()
   registerOrigin.mockClear()
-  useAssemblyStore.setState({ entitySelection: new Set(), hoveredEntity: null })
+  useAssemblyStore.setState({ entitySelection: new Set(), hoveredEntity: null, editingSubject: { kind: 'none' } })
 })
 
 describe('AssemblyBuiltin origin highlight', () => {
@@ -74,14 +75,20 @@ describe('AssemblyBuiltin origin highlight', () => {
     useAssemblyStore.setState({ entitySelection: new Set([key]) })
     render(<AssemblyBuiltin item={originItem} />)
     const props = dotProps()
-    expect(props.color).toBe(COLOR_SELECTED)
+    expect(props.color).toEqual(markColor(COLOR_SELECTED))
     expect(props.px).toBe(4)
+  })
+
+  it('is the pick pink while a mate editor is open, its picks feeding the mate', () => {
+    useAssemblyStore.setState({ entitySelection: new Set([key]), editingSubject: { kind: 'mate', id: 'm1' } })
+    render(<AssemblyBuiltin item={originItem} />)
+    expect(dotProps().color).toEqual(markColor(COLOR_SELECTED_EDITING))
   })
 
   it('lets selection win over hover, as the shared highlight state does', () => {
     useAssemblyStore.setState({ entitySelection: new Set([key]), hoveredEntity: key })
     render(<AssemblyBuiltin item={originItem} />)
-    expect(dotProps().color).toBe(COLOR_SELECTED)
+    expect(dotProps().color).toEqual(markColor(COLOR_SELECTED))
   })
 
   it('ignores a highlight aimed at another entity', () => {

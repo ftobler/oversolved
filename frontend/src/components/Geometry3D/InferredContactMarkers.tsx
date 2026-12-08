@@ -2,7 +2,9 @@ import { Line } from '@react-three/drei'
 import * as THREE from 'three'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
-import { COLOR_SNAP, COLOR_HOVER, COLOR_SELECTED, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_SNAP, COLOR_HOVER, highlightState } from '@/components/Geometry3D/constants'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import type { SnapCandidate } from '@/utils/geometry/snapDetection'
 
 // A hollow ring drawn at constant pixel size, billboarded to face the camera.
@@ -19,7 +21,8 @@ function DockRing({ x, y, px, id }: { x: number; y: number; px: number; id: stri
   const hovered = useSketchEditorStore(s => s.hoveredVertexId === id)
   const selected = useSketchEditorStore(s => s.normalSelection.has(id))
   const state = highlightState(selected, hovered)
-  const color = state === 'selected' ? COLOR_SELECTED
+  const selectedColor = useMarkColor(usePartSelectionColor())
+  const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
     : COLOR_SNAP
   const groupRef = useScreenScale<THREE.Group>(hovered ? px + 1 : px, { billboard: true })

@@ -10,14 +10,16 @@ vi.mock('../Part3D', () => ({
   },
 }))
 
-// Stub Three.js geometry so tests don't need a WebGL context.
-vi.mock('three', () => {
+// Stub Three.js geometry so tests don't need a WebGL context. Colour is plain
+// maths and stays real: the wire's mark colour is built from it.
+vi.mock('three', async (importOriginal) => {
+  const { Color, LinearSRGBColorSpace } = await importOriginal<typeof import('three')>()
   const BufferGeometry = vi.fn(() => ({
     setAttribute: vi.fn(),
     dispose: vi.fn(),
   }))
   const BufferAttribute = vi.fn()
-  return { BufferGeometry, BufferAttribute }
+  return { BufferGeometry, BufferAttribute, Color, LinearSRGBColorSpace }
 })
 
 // Real tessellation, but counted: the overlay must not pass over one edge twice.

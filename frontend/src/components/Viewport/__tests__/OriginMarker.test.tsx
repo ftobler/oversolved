@@ -3,6 +3,7 @@ import { render } from '@testing-library/react'
 
 import { COLOR_HOVER, COLOR_SELECTED, COLOR_INACTIVE } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
+import { markColor } from '@/components/Viewport/markColor'
 
 const MockDot = vi.fn((_props: Record<string, unknown>) => null)
 
@@ -26,6 +27,7 @@ beforeEach(() => {
     normalSelection: new Set(),
     hoveredSelectionId: null,
     activeFeatureId: null,
+    editingFeatureId: null,
     activeTool: null,
     isRotating: false,
     setHoveredSelectionId: vi.fn(),
@@ -68,7 +70,7 @@ describe('OriginMarker render order', () => {
     const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
     render(<OriginMarker />)
     const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(props.color).toBe(COLOR_SELECTED)
+    expect(props.color).toEqual(markColor(COLOR_SELECTED))
     expect(props.px).toBe(4)
   })
 

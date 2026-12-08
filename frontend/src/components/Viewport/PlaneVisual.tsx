@@ -5,6 +5,7 @@ import { useThree, useFrame } from '@react-three/fiber'
 import { Line, Text } from '@react-three/drei'
 import * as THREE from 'three'
 import { LABEL_CHARACTERS, LABEL_FONT } from '@/components/Viewport/labelFont'
+import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 
 const Y_OFFSET = 0.03
 const LABEL_COLOR = '#888888'
@@ -81,10 +82,15 @@ export function planeBorderPoints(size: number): [number, number, number][] {
 
 export type PlaneState = 'default' | 'hovered' | 'selected'
 
-const STATE_STYLES: Record<PlaneState, { fillColor: string; fillOpacity: number; borderColor: string }> = {
-  default: { fillColor: '#444444', fillOpacity: 0.05, borderColor: '#666666' },
-  hovered: { fillColor: '#ffffff', fillOpacity: 0.08, borderColor: '#ffffff' },
-  selected: { fillColor: '#ff9800', fillOpacity: 0.05, borderColor: '#ff9800' },
+interface PlaneStyle { fillColor: string; fillOpacity: number; borderColor: string }
+
+// A selected plane wears the caller's selection hue, which follows whether an
+// edit is open. Its border is a half-transparent tint like the fill, not a
+// solid mark, so both stay tone mapped and take the hue as authored.
+export function planeSurfaceStyle(state: PlaneState, selectionHue: string): PlaneStyle {
+  if (state === 'selected') return { fillColor: selectionHue, fillOpacity: 0.05, borderColor: selectionHue }
+  if (state === 'hovered') return { fillColor: '#ffffff', fillOpacity: 0.08, borderColor: '#ffffff' }
+  return { fillColor: '#444444', fillOpacity: 0.05, borderColor: '#666666' }
 }
 
 interface PlaneSurfaceProps {
@@ -102,7 +108,10 @@ const BORDER_OPACITY = 0.5
 
 export function PlaneSurface({ size, state = 'default', hideMesh }: PlaneSurfaceProps) {
   const points = planeBorderPoints(size)
-  const { fillColor, fillOpacity, borderColor } = STATE_STYLES[state]
+  // Only the part viewport selects a plane (PlaneBody); the assembly's builtin
+  // planes stay in the default state, so the part's edit state is the one
+  // that decides the selected hue.
+  const { fillColor, fillOpacity, borderColor } = planeSurfaceStyle(state, usePartSelectionColor())
 
   return (
     <>

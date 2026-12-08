@@ -15,7 +15,7 @@ import { blendWhite } from '@/utils/core/partColors'
 // The triad's own yellow. Deliberately not one of partColors' hues: it reads as
 // "grabbable handle" against both the default body green and a selected body,
 // which is what the gizmo has to say. If the intent ever becomes "exactly the
-// colour selection is drawn in", import COLOR_SELECTED instead of retyping a
+// colour selection is drawn in", call selectionColor instead of retyping a
 // value here, so the two cannot drift.
 export const TRIAD_COLOR = '#ecad2b'
 

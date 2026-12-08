@@ -14,7 +14,9 @@
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_HOVER, COLOR_SELECTED, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import type { AnchorGizmo } from '@/utils/anchorGizmos'
 import type { Vec3 } from '@/utils/transform3d'
@@ -56,6 +58,7 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
   }, [gizmo.axes])
 
   useEffect(() => () => rings.forEach(g => g.dispose()), [rings])
+  const selectedColor = useMarkColor(useAssemblySelectionColor())
 
   return (
     <group ref={ref} position={gizmo.point}>
@@ -66,7 +69,7 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
       ))}
       <mesh renderOrder={RENDER_ORDER_HIGHLIGHT}>
         <sphereGeometry args={[0.16, 12, 12]} />
-        <meshBasicMaterial color={gizmo.aimed ? COLOR_SELECTED : COLOR_HOVER} depthTest={false} transparent />
+        <meshBasicMaterial color={gizmo.aimed ? selectedColor : COLOR_HOVER} depthTest={false} transparent />
       </mesh>
     </group>
   )

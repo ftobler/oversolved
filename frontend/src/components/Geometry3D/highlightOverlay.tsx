@@ -1,4 +1,4 @@
-import type { Plane } from 'three'
+import type { ColorRepresentation, Plane } from 'three'
 import { highlightState, overlayLineMaterialProps, RENDER_ORDER_HIGHLIGHT } from './constants'
 import type { LazyGeometryCache } from './lazyGeometryCache'
 
@@ -22,8 +22,8 @@ export interface HighlightOverlaysProps {
   geos: LazyGeometryCache | null
   selected: readonly boolean[] | null
   hovered: readonly boolean[] | null
-  selectedColor: string
-  hoveredColor: string
+  selectedColor: ColorRepresentation
+  hoveredColor: ColorRepresentation
   clippingPlanes: Plane[] | null
   // Cheap caller-side gate (HighlightIndex.hasAny): false means no primitive of
   // this layer is active, so the primitive list is never walked.

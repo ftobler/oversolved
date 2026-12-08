@@ -7,7 +7,9 @@
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_SELECTED, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
+import { useMarkColor } from '@/components/Viewport/markColor'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import { buildRollGuide, type RollGuide } from '@/utils/rollGuide'
 import type { Vec3 } from '@/utils/transform3d'
@@ -51,13 +53,14 @@ export default function RollGuideGizmo({ spec }: { spec: RollGuideSpec | null })
   const geometry = useMemo(() => guide && arcGeometry(guide), [guide])
 
   useEffect(() => () => geometry?.dispose(), [geometry])
+  const color = useMarkColor(useAssemblySelectionColor())
 
   if (!spec || !guide || !geometry) return null
 
   return (
     <group ref={ref} position={spec.point}>
       <lineSegments geometry={geometry} renderOrder={RENDER_ORDER_HIGHLIGHT}>
-        <lineBasicMaterial color={COLOR_SELECTED} depthTest={false} transparent />
+        <lineBasicMaterial color={color} depthTest={false} transparent />
       </lineSegments>
     </group>
   )

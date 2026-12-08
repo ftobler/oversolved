@@ -17,6 +17,10 @@ vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
 }))
 
+// The mark's tone-mapping inverse is pinned in viewportSelectionHue.test.ts; here the
+// overlay is found by its hue, which jsdom can only show as the hex string.
+vi.mock('@/components/Viewport/markColor', () => ({ useMarkColor: (hex: string) => hex }))
+
 const { paints } = vi.hoisted(() => ({
   paints: [] as { count: number; colorFloats: number; runs: { count: number; eachRun: (i: number, v: (s: number, c: number) => void) => void } }[],
 }))

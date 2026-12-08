@@ -79,7 +79,7 @@ export function ExtensionLine({ start, end, color, overshootPx = EXTENSION_OVERS
 // Line with dash/gap sizes in pixels, constant regardless of zoom.
 export function DashedLine({ points, color, lineWidth, dashPx = 7.5, gapPx = 4.5, depthTest, renderOrder, transparent, onPointerOver, onPointerOut }: {
   points: [number, number, number][]
-  color: string
+  color: THREE.ColorRepresentation
   lineWidth: number
   dashPx?: number
   gapPx?: number

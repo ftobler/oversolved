@@ -101,7 +101,7 @@ Consequences, each a change from the current app:
 - The **Part/Sketch mode switch** is a neutral segmented control. Pink appears on it only while a sketch is being edited (sketch mode is itself a mutation).
 - **Commit and discard are one joined control**, the commit pair: green check on the left, dark red X on the right, split by a 1px seam. The red is a dark tint (`discard-bg`), not the bright `error`, so it never reads as an error badge.
 - **Unsaved changes** is a small `accent` dot on a neutral save icon, not a yellow icon.
-- **Picked faces and selected parts** stay orange (`pick`) outside edits, with the cyan related edge (`pick-related`) for what is related to them; inside an edit they are pink (`mutation-light`), the colour of the chip they become. Selection marks render without tone mapping, so the screen shows the token exactly.
+- **Picked faces and selected parts** stay orange (`pick`) outside edits, with the cyan related edge (`pick-related`) for what is related to them; inside an edit they are pink (`mutation-light`), the colour of the chip they become. Selection marks are drawn past the tone mapping, so the screen shows the token exactly.
 - The **active selection slot** in a form (the bug report's selection set) shows the focus ring, not an orange outline.
 - **Disabled** is the same element at reduced contrast (`text-disabled`), not a different hue.
 

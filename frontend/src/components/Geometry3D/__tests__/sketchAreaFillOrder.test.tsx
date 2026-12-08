@@ -4,6 +4,9 @@ import type { LineSegment, Sketch, Topology } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { initializeTools } from '@/tools'
+import * as THREE from 'three'
+import { COLOR_SELECTED } from '@/utils/core/partColors'
+import { markColor } from '@/components/Viewport/markColor'
 
 /**
  * The scene probe for a sketch with areas. It mounts the same components the
@@ -190,7 +193,7 @@ describe('sketch area layering under interaction states', () => {
     useEditorState.setState({ normalSelection: new Set(['entity:sk1:l2']) })
     await mountScene({ isEditing: false })
 
-    const selected = captured.lines.find(l => l.color === '#ff9800')
+    const selected = captured.lines.find(l => l.color instanceof THREE.Color && l.color.equals(markColor(COLOR_SELECTED)))
     expect(selected?.transparent).toBe(true)
     expect(selected?.renderOrder).toBe(10)
   })

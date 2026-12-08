@@ -6,21 +6,6 @@ export const COLOR_PART_SELECTED = '#b5a16a'
 export const COLOR_PART_EDGE_SEL = '#ffffff'
 export const DEFAULT_PART_ROUGHNESS = 0.7
 
-// The mark of a body the edit in the editor is about to consume (delete_body,
-// a boolean that swallows its tool). It lives on the doomed body's WIREFRAME:
-// the face is drawn fully transparent, so the pink edges are what show which
-// body is leaving. One look for every removal -- no per-body variants. The hue
-// is the SAME as the preview overlay (COLOR_PREVIEW_EDGE), by user decision:
-// the colour that previews what the edit adds is exactly what the edit will
-// take away. It still has to stay clear of the palette's other claimants --
-// COLOR_ERROR above all, which paints sketch entities in the same scene while
-// an active sketch is on screen, and the selected/edge whites.
-// `bodyRemovedColorIsDistinct` pins that distance.
-//
-// The doomed FACE is always fully transparent, so there is no transparency
-// band to floor or ceiling: the pink wireframe is the mark and stays visible
-// whatever the part was styled at, while the face never obscures what survives.
-export const COLOR_PART_REMOVED = '#bb5be1'
 
 // Geometry color palette
 export const COLOR_SOLVED = '#0288d1'  // darker blue for underconstrained
@@ -40,7 +25,19 @@ export const COLOR_ERROR_DEEP = '#b71c1c'
 export const COLOR_CONSTRAINT_AT_EXTREME = '#29b6f6'
 export const COLOR_INACTIVE = '#3a4048'
 export const COLOR_HOVER = '#ffffff'
+// Selection takes one of two hues, by whether an edit is open (user,
+// 2026-12-05). Inside an edit a pick is an input to it and wears the pink of
+// the chip it becomes (`--mutation-light`); outside, selection is orange
+// (`--pick`), never blue, which the relation hint and the part palette already
+// claim. Every painter asks `selectionColor`, so the two can never split
+// between primitives; `viewportSelectionHue.test.ts` pins both against
+// tokens.css.
 export const COLOR_SELECTED = '#ff9800'
+export const COLOR_SELECTED_EDITING = '#ff8fd0'
+
+export function selectionColor(editOpen: boolean): string {
+  return editOpen ? COLOR_SELECTED_EDITING : COLOR_SELECTED
+}
 // The relation hint: a third, weaker state meaning "this is related to what you
 // selected". Cyan is the vocabulary the assembly cross-highlight already used for
 // its `.related` rows, so the tree and the viewport now speak one colour. It has
@@ -57,7 +54,26 @@ export const COLOR_HINT = '#4fc3f7'
 export const COLOR_HINT_FAILED = '#f44336'
 export const COLOR_CONSTRAINT_HOVER = '#fff176'  // entity highlighted because a constraint on it is hovered
 export const COLOR_PREVIEW = '#aaaaaa'
-export const COLOR_PREVIEW_EDGE = '#bb5be1'  // pink edge-only preview overlay (shared with the doomed-body mark)
+// The edge-only preview overlay: what the open edit will add. Violet, moved off
+// the earlier pink #bb5be1 when picks inside an edit turned pink: the two share
+// a scene and differed only in lightness (RECONCILE, 2026-12-05). The removal
+// mark below shares it, so `partRemovedColorIsDistinct` keeps it apart from both
+// selection hues.
+export const COLOR_PREVIEW_EDGE = '#a878ff'
+// The mark of a body the edit in the editor is about to consume (delete_body,
+// a boolean that swallows its tool). It lives on the doomed body's WIREFRAME:
+// the face is drawn fully transparent, so the edges are what show which body is
+// leaving. One look for every removal, no per-body variants. The hue IS the
+// preview overlay's, by user decision: the colour that previews what the edit
+// adds is exactly what the edit will take away. It still has to stay clear of
+// the palette's other claimants, COLOR_ERROR above all, which paints sketch
+// entities in the same scene while an active sketch is on screen, and the
+// selected/edge whites. `partRemovedColorIsDistinct` pins that distance.
+//
+// The doomed FACE is always fully transparent, so there is no transparency
+// band to floor or ceiling: the wireframe is the mark and stays visible
+// whatever the part was styled at, while the face never obscures what survives.
+export const COLOR_PART_REMOVED = COLOR_PREVIEW_EDGE
 export const COLOR_PROJECTED = '#ffca28'  // amber for projected/reference geometry
 export const COLOR_SNAP = '#aaaaaa'  // snap indicator during drag (same hue as preview by default)
 
