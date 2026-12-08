@@ -56,6 +56,92 @@ fn two_parts() -> AssemblyDoc {
 }
 
 #[test]
+fn every_variant_names_the_undo_row_the_ui_expects() {
+    let cases = [
+        (
+            json!({ "type": "add_part", "docId": "d", "docRev": 1 }),
+            "Add part",
+        ),
+        (json!({ "type": "add_parts", "parts": [] }), "Add part"),
+        (
+            json!({ "type": "duplicate_part", "handle": "a" }),
+            "Duplicate part",
+        ),
+        (
+            json!({ "type": "delete_part", "handle": "a" }),
+            "Delete part",
+        ),
+        (
+            json!({ "type": "set_part_visible", "handle": "a", "visible": true }),
+            "Toggle visibility",
+        ),
+        (
+            json!({ "type": "set_builtin_visible", "id": "AssemblyTop", "visible": true }),
+            "Toggle built-in visibility",
+        ),
+        (
+            json!({ "type": "set_builtin_visible", "id": "AssemblyTop", "visible": true, "label": "Toggle plane visibility" }),
+            "Toggle plane visibility",
+        ),
+        (
+            json!({ "type": "set_part_fixed", "handle": "a", "fixed": true }),
+            "Fix/unfix part",
+        ),
+        (
+            json!({ "type": "set_part_fixed_oneshot", "handle": "a", "fixed": true }),
+            "Fix/unfix part",
+        ),
+        (
+            json!({ "type": "set_part_position", "handle": "a", "pos": { "tx": 0.0, "ty": 0.0, "tz": 0.0 } }),
+            "Set position",
+        ),
+        (
+            json!({ "type": "set_part_rotation", "handle": "a", "euler": { "rx": 0.0, "ry": 0.0, "rz": 0.0 } }),
+            "Set rotation",
+        ),
+        (
+            json!({ "type": "set_part_doc", "handle": "a", "docId": "d" }),
+            "Set part document",
+        ),
+        (
+            json!({ "type": "set_part_transform", "handle": "a", "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 } }),
+            "Move part",
+        ),
+        (
+            json!({ "type": "add_mate", "kind": "fixed", "id": "m" }),
+            "Add mate",
+        ),
+        (
+            json!({ "type": "set_mate_ref", "id": "m", "field": "ref_a", "ref": { "part": "", "anchor": "" } }),
+            "Pick mate reference",
+        ),
+        (
+            json!({ "type": "clear_mate_ref", "id": "m", "field": "ref_a" }),
+            "Clear mate reference",
+        ),
+        (json!({ "type": "delete_mate", "id": "m" }), "Delete mate"),
+        (
+            json!({ "type": "update_mate", "id": "m", "patch": {} }),
+            "Edit mate",
+        ),
+        (
+            json!({ "type": "reorder_part", "movingHandle": "a", "beforeHandle": null }),
+            "Reorder part",
+        ),
+        (
+            json!({ "type": "reorder_mate", "movingId": "m", "beforeId": null }),
+            "Reorder mate",
+        ),
+        (json!({ "type": "rename_mate", "id": "m" }), "Rename mate"),
+    ];
+    for (payload, expected) in cases {
+        let mutation: AssemblyMutation = serde_json::from_value(payload).unwrap();
+        assert_eq!(mutation.label(), expected);
+        assert!(mutation.idempotent());
+    }
+}
+
+#[test]
 fn add_part_appends_the_explicit_placement() {
     let mut document = empty();
     apply(
