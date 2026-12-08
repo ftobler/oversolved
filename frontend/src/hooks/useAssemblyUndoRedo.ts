@@ -110,7 +110,12 @@ export function useAssemblyUndoRedo(
     // pinned. Resolve that transaction as its own ordered entry instead of
     // folding the next step into a stale baseline.
     if (!sessionOpen && pending.current) commitSession()
-    if (!sessionOpen && assemblyHistory.hasOpenEdit()) assemblyHistory.commitEdit()
+    if (assemblyHistory.hasOpenEdit() && (!sessionOpen || !pending.current)) {
+      // A transaction from an unmounted hook (or a force-closed editor) has no
+      // dirty pin here; resolve it as its own ordered entry before the next
+      // step starts from its baseline.
+      assemblyHistory.commitEdit()
+    }
 
     if (!sessionOpen) {
       if (!assemblyHistory.oneShot(mutation)) return false
@@ -145,12 +150,11 @@ export function useAssemblyUndoRedo(
   // A structural one-shot op (rename, reorder, delete, duplicate, visibility)
   // closes the open editor session first, so its own pre-doc is the doc after
   // the session's edits and a later session commit starts from the post-op doc.
-  const mutateOneShot = useCallback((label: AssemblyUndoLabel, mutation: AssemblyMutationWire): boolean => {
+  const mutateOneShot = useCallback((_label: AssemblyUndoLabel, mutation: AssemblyMutationWire): boolean => {
     if (!docRef.current) return false
     if (pending.current) commitSession()
     if (!assemblyHistory.oneShot(mutation)) return false
     if (publishCurrent()) useUnsavedChangesStore.getState().setDirty(true)
-    void label
     return true
   }, [docRef, publishCurrent, commitSession])
 
