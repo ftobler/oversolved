@@ -19,18 +19,18 @@ describe('MessageDialog', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  // The tint is the one thing the shell refuses to do for itself, so it is the
-  // thing most likely to be lost in a refactor.
+  // The variant is the icon's shape only: like every dialog head icon it wears
+  // the title colour, so no variant class reaches the box.
   it.each([
     ['info', 'info'],
     ['success', 'check_circle'],
     ['error', 'error'],
-  ] as const)('gives the %s variant its own icon and tint class', (variant, ligature) => {
+  ] as const)('gives the %s variant its own icon shape', (variant, ligature) => {
     const { container } = render(
       <MessageDialog isOpen title="T" message="m" variant={variant} onClose={vi.fn()} />
     )
-    expect(container.querySelector(`.message-dialog-${variant}`)).toBeInTheDocument()
     expect(container.querySelector('.dialog-component-icon')).toHaveTextContent(ligature)
+    expect(container.querySelector('.dialog-component')!.className).not.toMatch(/message-dialog-/)
   })
 
   it('is a lone OK that closes when there is nothing to confirm', () => {
@@ -128,13 +128,5 @@ describe('MessageDialog', () => {
 
     expect(onConfirm).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
-  })
-
-  it('keeps a caller class alongside the variant class', () => {
-    const { container } = render(
-      <MessageDialog isOpen title="T" message="m" className="disclaimer-dialog" onClose={vi.fn()} />
-    )
-    const box = container.querySelector('.dialog-component')
-    expect(box).toHaveClass('message-dialog', 'message-dialog-info', 'disclaimer-dialog')
   })
 })

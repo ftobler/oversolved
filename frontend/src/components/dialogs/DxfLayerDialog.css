@@ -12,9 +12,8 @@
 .dxf-layer-dialog-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #ddd;
+  gap: var(--space-2);
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -32,6 +31,6 @@
 
 .dxf-layer-dialog-count {
   margin-left: auto;
-  color: #888;
+  color: var(--text-3);
   white-space: nowrap;
 }

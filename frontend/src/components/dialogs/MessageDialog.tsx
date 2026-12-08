@@ -16,7 +16,6 @@ interface MessageDialogProps {
   cancelLabel?: string
   showCancel?: boolean  // confirm-only mode: keep onConfirm semantics but drop the cancel button
   busy?: boolean  // passthrough to the shell, which seals every exit; see below for Enter
-  className?: string  // extra class on the content box so callers can restyle
   extraAction?: { label: string; onClick: () => void; disabled?: boolean }  // third choice, see Dialog
 }
 
@@ -27,10 +26,10 @@ const ICON: Record<MessageVariant, string> = {
 }
 
 // A message box built on the shared dialog shell. What it adds over the shell is
-// the variant tint, Enter-to-acknowledge, and an OK-only mode for dialogs that
-// carry no decision. The tint rides in on the shell's className passthrough: the
-// shell's own icon is deliberately untinted, since a topic icon is not a signal.
-export default function MessageDialog({ isOpen, title, message, variant = 'info', onClose, onConfirm, confirmLabel = 'Confirm', cancelLabel = 'Cancel', showCancel = true, busy = false, className, extraAction }: MessageDialogProps) {
+// the variant's icon shape, Enter-to-acknowledge, and an OK-only mode for
+// dialogs that carry no decision. The icon wears the title colour like every
+// dialog icon: the shape, not a tint, says info, success or error.
+export default function MessageDialog({ isOpen, title, message, variant = 'info', onClose, onConfirm, confirmLabel = 'Confirm', cancelLabel = 'Cancel', showCancel = true, busy = false, extraAction }: MessageDialogProps) {
   // Escape comes from the shell. Enter stays here: it is only safe because a
   // message box holds no field a newline could belong to. It must honour `busy`
   // itself, since the shell only ever sees the buttons it disables: a held
@@ -59,7 +58,7 @@ export default function MessageDialog({ isOpen, title, message, variant = 'info'
       isOpen={isOpen}
       title={title}
       icon={ICON[variant]}
-      className={`message-dialog message-dialog-${variant}${className ? ` ${className}` : ''}`}
+      className="message-dialog"
       onClose={onClose}
       onConfirm={isAcknowledgement ? onClose : onConfirm}
       confirmLabel={isAcknowledgement ? 'OK' : confirmLabel}

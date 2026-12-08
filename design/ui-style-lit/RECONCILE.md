@@ -37,7 +37,7 @@ own classes.
 | Row health is a badge on the icon | Was the label tinted (`.feature-name-error` / `-warning`, a hardcoded red on a sub-assembly child). Done 2026-12-08: every tree row (feature, part, mate, sub-assembly child, drawing view) carries an 8px `warn` / `error` dot on its icon through `RowIcon`; the label keeps its colour. | `components/layout/RowIcon.tsx`, `Part.css` `.row-badge` |
 | Row height `h-sm` 28px | Were 42px (7px padding around 28px buttons). Done 2026-12-07 (60c7c547d): 28px rows, 2px apart. | `Part.css` `.feature-item` |
 | Fields `h-md` 36px, 14px | Were 24px, pink-tinted with a border. Done 2026-12-07 (73f7d88ae): 28px `well`, no border, 12px text (panel controls are `h-sm` by decision). | `Glass.css` `.feature-field-input` |
-| Dialog 24px radius, 16px title | `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons | `pages/Documents.css` |
+| Dialog 24px radius, 16px title | Was `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons, 24px bordered fields, the shell's rules in the documents page sheet. Done 2026-12-08: one shell sheet beside `Dialog.tsx`, the `surface` at `radius-surface` on the `scrim`, a 48px band to the full-bleed `edge` hairline, head icon and close button 26px into their corners, 16px/500 title, `h-md` fields (filled `well`) and footer buttons at `radius-control`, every head icon in the title colour (the message variants' tints are gone). The Export dialog's format tabs and radio pills became Segmented tracks. Button fills stay `.btn`'s; the STEP import cards are not yet ChoiceCards. | `components/dialogs/Dialog.css` |
 
 ## Name map
 

@@ -12,7 +12,7 @@ interface DialogProps {
   confirmLabel?: ReactNode  // a node, not a string, so a busy label can carry a spinner
   cancelLabel?: string
   confirmDisabled?: boolean
-  icon?: string  // material icon ligature, rendered in the title colour (see MessageDialog for the tinted variants)
+  icon?: string  // material icon ligature, in the title colour: its shape carries the meaning
   busy?: boolean
   // Extra class on the dialog box so complex dialogs (e.g. the document
   // browser) can widen the standardized shell without forking its styling.
@@ -127,6 +127,7 @@ export default function Dialog({
             <span className="material-icons">close</span>
           </button>
         </div>
+        <div className="dialog-component-divider" />
         <div className="dialog-component-body">{children}</div>
         {onConfirm && (
           <div className="dialog-component-buttons">

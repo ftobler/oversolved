@@ -1,17 +1,186 @@
-/* The dialog shell's field styling. It lives beside Dialog.tsx rather than in a
-   page sheet: a dialog has to look the same whichever page opened it, and the
-   documents page used to load last and stretch every radio and checkbox into a
-   text field.
+/* The dialog shell: the Lit Dialog (design/ui-style-lit/components/Dialog).
+   It lives beside Dialog.tsx rather than in a page sheet: a dialog has to look
+   the same whichever page opened it. Every dialog in the app is this shell, so
+   a dialog's own sheet only adds its width and the controls that are its own.
 
-   Only text-like fields are styled. `:where` keeps the specificity at one class
-   plus one type, so a dialog's own field rules still win exactly as before. */
-.dialog-component input:where(:not([type='radio'], [type='checkbox'], [type='range'], [type='file'])) {
-  padding: 8px 10px;
-  background: #111;
-  border: 1px solid #333;
-  border-radius: 4px;
-  color: #ccc;
-  font-size: 14px;
-  width: 100%;
+   Controls in a dialog are h-md with 14px text (user, 2026-12-05: the study's
+   h-lg read big); the dense h-sm size is for the panels beside the tree. */
+
+.dialog-component-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 20vh;
+  z-index: 9999;
+}
+
+/* Opaque, not frosted: the scrim already hides what is behind it. The surface
+   pads space-5 all round; the header and the divider reach into that padding. */
+.dialog-component {
   box-sizing: border-box;
+  width: 90%;
+  max-width: 480px;
+  max-height: 80vh;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font: var(--text-body);
+  text-align: left;  /* #root centres text app-wide; dialog copy and labels read ragged-right */
+}
+
+/* The head pulls space-2 up into the padding and sits space-2 over the
+   divider, so the band from the top edge to the line is 48px (user,
+   2026-12-05: the study's 56px read big). It also reaches space-1 out on each
+   side, and the close button another space-1, so the head icon and the close
+   button both centre 26px from their corner's two edges, as far in as down. */
+.dialog-component-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--h-sm);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) var(--space-2);
+}
+
+/* In the title colour: the shape carries the meaning, not a tint. */
+.dialog-component-icon {
+  flex: none;
+  font-size: 20px;
+  color: var(--text);
+}
+
+.dialog-component-title {
+  flex: 1;  /* keeps the close button hard right once an icon joins the row */
+  margin: 0;
+  font: var(--text-title);
+  color: var(--text);
+}
+
+.dialog-component-close-btn {
+  flex: none;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  margin-right: calc(-1 * var(--space-1));
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: transparent;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dialog-component-close-btn:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.dialog-component-close-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.dialog-component-close-btn .material-icons {
+  font-size: 20px;
+}
+
+/* The edge line under the head, full bleed through the surface padding; it
+   gives the dialog its structure. Content starts space-4 below it. */
+.dialog-component-divider {
+  flex: none;
+  height: 1px;
+  margin: 0 calc(-1 * var(--space-5)) var(--space-4);
+  background: var(--edge);
+}
+
+.dialog-component-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  color: var(--text-2);
+}
+
+/* A busy dialog is frozen, not broken: fade the inputs the user can no longer
+   reach, but leave the confirm button at full strength so its spinner reads as
+   progress rather than as a dead control. */
+.dialog-component[aria-busy='true'] .dialog-component-body {
+  opacity: 0.6;
+}
+
+.dialog-component[aria-busy='true'] .btn-primary:disabled {
+  opacity: 1;
+}
+
+/* Links in dialog copy (the welcome dialog's source link): accent with a thin
+   underline, the same after a visit, never the browser's default purple. */
+.dialog-component a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+}
+
+.dialog-component .error-text {
+  margin: 0;
+  font: var(--text-small);
+  color: var(--error-text);
+}
+
+/* Only text-like fields: every other input type paints its own native control,
+   and a full-width padded box turns it into an unusable slab. `:where` keeps
+   the specificity at one class plus one type, so a dialog's own field rule
+   wins. A filled well, no border: the caret marks the field being typed in. */
+.dialog-component input:where(:not([type='radio'], [type='checkbox'], [type='range'], [type='file'])) {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--h-md);
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--well);
+  color: var(--text);
+  font: var(--text-body);
+}
+
+.dialog-component input::placeholder {
+  color: var(--text-3);
+}
+
+/* Right-aligned, primary first. The shape is the dialog's; the fill still
+   comes from the `.btn` variant. */
+.dialog-component-buttons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+/* Footer actions read as a pair: a floor so a short label ("OK") does not
+   shrink to a stub next to a long one. */
+.dialog-component-buttons .btn {
+  min-width: 100px;
+  height: var(--h-md);
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  font: var(--text-body-strong);
+}
+
+@media (max-width: 480px) {
+  /* The unsaved-changes dialog can carry three buttons; three 100px feet plus
+     their gaps do not fit a 320px screen. */
+  .dialog-component-buttons {
+    flex-wrap: wrap;
+  }
 }

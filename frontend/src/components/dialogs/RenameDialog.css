@@ -1,34 +1,29 @@
 /* Only the one field lives here. Overlay, header, footer buttons and the base
    input styling come from the shared dialog shell. */
 
-/* A grid keeps the label in the first column and puts the refusal hint on the
-   input's own line below it, without a wrapper element. */
+/* An inline label: the caption in the first column, the h-md field beside it,
+   and the refusal hint on the field's own line below, without a wrapper. */
 .rename-dialog-field {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  column-gap: 8px;
-  row-gap: 3px;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
 }
 
 .rename-dialog-label {
-  font-size: 12px;
-  color: #888;
   margin: 0;
-  text-align: left;  /* the shell centres its body text; a field caption reads left */
-  white-space: nowrap;  /* the caption sets the row height, the input takes the rest */
+  white-space: nowrap;  /* the caption sets its column, the input takes the rest */
 }
 
 .rename-dialog-field input {
   min-width: 0;
 }
 
-/* The context-menu error colour, so a refused name reads like the app's other
-   inline validation message. */
+/* Dressed like the shell's `.error-text`, so a refused name reads like the
+   app's other inline validation messages. */
 .rename-dialog-hint {
   grid-column: 2;
-  font-size: 12px;
-  line-height: 1.3;
-  color: #e57373;
-  text-align: left;
+  font: var(--text-small);
+  color: var(--error-text);
 }

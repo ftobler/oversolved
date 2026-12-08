@@ -4,7 +4,6 @@ import { useAboutDialogStore } from '@/stores/aboutDialogStore'
 import { useStoragePersistenceStore } from '@/stores/storagePersistenceStore'
 import { durabilityNotice } from '@/adapters/storagePersistence'
 import { hasAcknowledgedDisclaimer, acknowledgeDisclaimer } from './disclaimerConsent'
-import './DisclaimerDialog.css'
 
 // Shown as the full URL rather than a "GitHub" label so it can be read off the
 // dialog and typed elsewhere, not only clicked.
@@ -83,7 +82,6 @@ export default function DisclaimerDialog() {
       title="Welcome to Oversolved"
       message={disclaimerMessage(durabilityNotice(persistence))}
       variant="info"
-      className="disclaimer-dialog"
       onConfirm={acknowledge}
       confirmLabel="OK"
       showCancel={false}

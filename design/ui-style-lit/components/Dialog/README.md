@@ -2,6 +2,8 @@
 
 A modal surface for a decision or a short form: the largest rounded surface in the system.
 
+In the app since 2026-12-08: every dialog is the one shell, `components/dialogs/Dialog.tsx` with its sheet `Dialog.css` (see RECONCILE). Not yet carried over: the lit primary and flat secondary button fills, the ghost-danger Discard, and sentence-case titles.
+
 - **Surface**: opaque `surface` on a `scrim` (dialogs are the one floating surface that is not frosted), `radius-surface`, `space-5` (20px) padding, `shadow-float`. 480px wide for confirmations, up to 1000px for pickers (Insert part).
 - **Header**: optional icon (info circle, warning triangle, pencil for rename), in the same color as the title (`text`); the shape carries the meaning. Title in `title`, ghost close button.
 - **Header hairline** (`.os-divider`): the `edge` line, full bleed under the header. Dialogs keep it; it gives them their structure.

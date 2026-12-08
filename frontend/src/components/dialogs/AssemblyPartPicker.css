@@ -10,10 +10,9 @@
   height: min(80vh, 640px);
 }
 
-/* The body's default padded column would scroll as one block; the browser needs
-   the search box fixed and only the tile grid scrolling. */
+/* The body's default column would scroll as one block; the browser needs the
+   search box fixed and only the tile grid scrolling. */
 .doc-browser-dialog .dialog-component-body {
-  padding: 0;
   overflow: hidden;
 }
 
@@ -29,15 +28,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 16px 0 16px;
   overflow: hidden;
 }
 
 /* The shell's `.dialog-component input` is a class-plus-type selector and so
    outranks `.search-input`, flattening its padding and letting the typed text
    run under the search icon. Restore the gutters at higher specificity, and
-   repeat the pill radius here because the shell's 4px corner would otherwise
-   outrank the base `.search-input` rule. At this height the round ends stay
+   repeat the pill radius here because the shell's control corner would
+   otherwise outrank the base `.search-input` rule. At this height the round ends stay
    clear of the icon (left 10), the text (left 36) and the clear button. */
 .doc-browser-search {
   width: 100%;

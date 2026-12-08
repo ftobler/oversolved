@@ -1,165 +1,137 @@
 /* Only the export-specific controls live here. Overlay, header, footer buttons
-   and the base input styling come from the shared dialog shell.
+   and the file field come from the shared dialog shell.
 
-   Every control is a borderless, filled pill on the shared `--app-radius-pill`, so
-   the tabs, choices, note and file field read as the same family as the Download
-   and Cancel buttons. Selection is carried by a fill, never an outline, and
-   focus draws no ring (index.css). */
+   The format tabs and every radio group are the Lit Segmented control: a flat
+   `track` as tall as the other dialog controls (h-md), the chosen item a lit
+   thumb. No borders anywhere, and focus draws no ring (index.css). */
 
-/* The format tabs and the two part choices need more room than a message box;
+/* The format tabs and the part choices need more room than a message box;
    the shared shell stays at its own width for every other dialog. */
 .dialog-component.export-dialog {
   max-width: 600px;
 }
 
-.export-dialog-tabs {
+.export-dialog-tabs,
+.export-dialog-choices {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: #151515;
   border: none;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--radius-control);
+  background: var(--track);
 }
 
-.export-dialog-tab {
-  flex: 1;
-  padding: 8px 12px;
+.export-dialog-tab,
+.export-dialog-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--h-md);
+  padding: 0 var(--space-4);
   border: none;
-  border-radius: var(--app-radius-pill);
+  border-radius: var(--radius-control);
   background: transparent;
-  color: #888;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  color: var(--text-2);
+  font: var(--text-body-strong);
   cursor: pointer;
 }
 
-.export-dialog-tab:hover:not(:disabled):not([aria-selected='true']) {
-  background: #222;
-  color: #ccc;
+/* The format row fills the dialog's width, its tabs sharing it equally. */
+.export-dialog-tab {
+  flex: 1;
 }
 
-/* The chosen tab is the secondary button's fill, so the tray and its pick read
-   as one segmented pill rather than a boxed control. */
-.export-dialog-tab[aria-selected='true'] {
-  background: #333;
-  color: #f3f4f6;
+/* A radio group hugs its items; a long list of sheets wraps onto more rows. */
+.export-dialog-choices {
+  align-self: flex-start;
+  flex-wrap: wrap;
 }
 
-.export-dialog-tab:disabled {
+.export-dialog-choice {
+  position: relative;
+  gap: var(--space-2);
+}
+
+.export-dialog-tab:hover:not(:disabled),
+.export-dialog-choice:hover:has(input:not(:disabled)) {
+  color: var(--text);
+}
+
+.export-dialog-tab[aria-selected='true'],
+.export-dialog-choice:has(input:checked) {
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+  color: var(--text);
+}
+
+.export-dialog-tab:disabled,
+.export-dialog-choice:has(input:disabled) {
   cursor: default;
   opacity: 0.6;
+}
+
+/* The radio is clipped rather than hidden: it keeps the native radiogroup, its
+   arrow keys and the tab order, while the thumb alone shows the choice. */
+.export-dialog-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.export-dialog-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  color: var(--text-2);
+  font: var(--text-small);
+  text-align: center;
 }
 
 .export-dialog-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   min-height: 64px;
 }
 
 .export-dialog-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .export-dialog-label {
-  font-size: 12px;
-  color: #888;
   margin: 0;
-}
-
-.export-dialog-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* A choice is a small pill rather than a bare radio row: the scope and bundle
-   options carry enough meaning that the selected state should be obvious from
-   the whole pill, not only from the dot. The resting fill matches the STEP
-   import card, dark enough that the shared `--selected-fill` still reads as a
-   highlight rather than a step down. */
-.export-dialog-choice {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  padding: 6px 14px;
-  border: none;
-  border-radius: var(--app-radius-pill);
-  background: #191919;
-  color: #bbb;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.export-dialog-choice:hover:has(input:not(:disabled)) {
-  background: #222;
-  color: #ddd;
-}
-
-.export-dialog-choice:has(input:checked) {
-  background: var(--selected-fill);
-  color: #f3f4f6;
-}
-
-.export-dialog-choice:has(input:disabled) {
-  cursor: default;
-  opacity: 0.55;
-}
-
-/* The shell no longer stretches radios, so only the inline spacing and the
-   accent colour stay here. */
-.export-dialog-choice input {
-  margin: 0;
-  accent-color: #4fc3f7;
-}
-
-.export-dialog-count {
-  min-width: 18px;
-  padding: 1px 5px;
-  border-radius: 9px;
-  background: #333;
-  color: #ccc;
-  font-size: 12px;
-  line-height: 16px;
-  text-align: center;
+  font: var(--text-small-strong);
+  color: var(--text-3);
 }
 
 .export-dialog-hint,
 .export-dialog-note {
   margin: 0;
-  color: #777;
-  font-size: 12px;
-  line-height: 1.4;
+  font: var(--text-small);
+  color: var(--text-3);
 }
 
+/* A multi-line block inside the surface: the block radius, filled, no border. */
 .export-dialog-note {
-  padding: 10px 16px;
+  padding: var(--space-3) var(--space-4);
   border: none;
-  border-radius: var(--app-radius-pill);
-  background: #191919;
+  border-radius: var(--radius-block);
+  background: var(--well);
 }
 
 .export-dialog-filename {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-top: 2px;
+  gap: var(--space-3);
 }
 
-/* The shell styles only text-like fields now, and its 4px corner and 1px border
-   are exactly what this field must not wear. Restating it at class-plus-class
-   specificity outranks the shell. */
+/* A filename is a code-like value, so the shell's field takes the mono face. */
 .export-dialog-filename .export-dialog-filename-input {
   flex: 1;
-  padding: 8px 16px;
-  background: #111;
-  border: none;
-  border-radius: var(--app-radius-pill);
-  font-family: 'Roboto Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 .export-dialog-spinner {

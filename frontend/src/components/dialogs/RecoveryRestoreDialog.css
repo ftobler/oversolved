@@ -1,8 +1,12 @@
+/* A media well: the dialog's block radius and the edge line as its frame. An
+   outline, since an inset shadow paints under the image and never shows. */
 .recovery-restore-thumbnail {
   display: block;
   max-width: 100%;
   max-height: 220px;
-  margin: 12px auto 0;
-  border-radius: 8px;
-  border: 1px solid #333;
+  margin: var(--space-3) auto 0;
+  border-radius: var(--radius-block);
+  background: var(--well);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
 }

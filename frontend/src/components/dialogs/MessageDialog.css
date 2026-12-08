@@ -1,31 +1,15 @@
-/* Only the message body and the variant tint live here. Overlay, header, close
-   button and the footer come from the shared dialog shell. */
+/* Only the message body lives here. Overlay, header, close button, body text
+   and the footer come from the shared dialog shell. The variant picks the head
+   icon's shape and nothing else: like every dialog icon it wears the title
+   colour, so the shape carries the meaning. */
 
 .dialog-component.message-dialog {
   max-width: 440px;
 }
 
-/* The shell keeps its header icon untinted because a topic icon is not a
-   signal. Here it is exactly that, so each variant claims its own colour. */
-.message-dialog-info .dialog-component-icon {
-  color: #4fc3f7;
-}
-
-.message-dialog-success .dialog-component-icon {
-  color: #66bb6a;
-}
-
-.message-dialog-error .dialog-component-icon {
-  color: #ef5350;
-}
-
 .message-dialog-message {
   margin: 0;
-  color: #ccc;
-  font-size: 14px;
-  line-height: 1.5;
   white-space: pre-wrap;
-  text-align: left;  /* index.css centers globally; body copy reads better ragged-right */
 }
 
 .message-dialog-message p {
@@ -37,8 +21,8 @@
 }
 
 /* A failed resolution sits inside a prompt that is still asking its question,
-   so the box keeps its own variant; only the failure line takes the red the
-   error variant uses, so a failed write reads as one wherever it appears. */
+   so the box keeps its own variant; only the failure line takes the error
+   text colour, so a failed write reads as one wherever it appears. */
 .message-dialog-message .message-dialog-failure {
-  color: #ef5350;
+  color: var(--error-text);
 }

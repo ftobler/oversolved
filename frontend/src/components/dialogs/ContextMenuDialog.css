@@ -34,9 +34,6 @@
    never does. */
 .context-menu-dialog .context-menu-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  /* The dialog keeps the old pink field tint until the dialogs move to the
-     Lit look; the radius and height come from the shared `.feature-field-input`. */
-  background: var(--glass-field-bg);
   width: calc(14ch + 34px);
   min-width: calc(14ch + 34px);
   flex: none;

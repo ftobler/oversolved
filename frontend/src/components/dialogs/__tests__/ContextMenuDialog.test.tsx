@@ -434,7 +434,8 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
     expect(inputRule).toMatch(/min-width:\s*calc\(14ch \+ 34px\)/)
     expect(inputRule).toMatch(/width:\s*calc\(14ch \+ 34px\)/)
     expect(inputRule).toMatch(/ui-monospace/)
-    expect(inputRule).toMatch(/background:\s*var\(--glass-field-bg\)/)
+    // The fill is the shared field's well, not the old pink tint of its own.
+    expect(inputRule).not.toMatch(/background/)
 
     // The suffix's own reservation is the shared UnitBox rule: a box with a
     // unit keeps a 30px right padding, so the digits never run under `mm`.
