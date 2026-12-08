@@ -202,7 +202,7 @@ describeReal('assembly reducer parity', () => {
     const engine = Engine!.open(JSON.stringify(start), assemblySeedBytes(0), 50)
     try {
       expect(JSON.parse(engine.execute(JSON.stringify(mutation))).ok).toBe(true)
-      const rust = JSON.parse(engine.doc_json()) as AssemblyDoc
+      const rust: AssemblyDoc = JSON.parse(engine.doc_json())
       const isIdentity = rx === 0 && ry === 0 && rz === 0
       const tsQ = ts.features![0].instance!.transform
       const rustQ = rust.features![0].instance!.transform
