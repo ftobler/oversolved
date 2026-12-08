@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AssemblySession } from '@/session/assemblySession'
 import { docHashOf } from '@/drive/docHash'
+import { seededIdSource } from '@/drive/seededIds'
 import type { AssemblyDoc } from '@/types/cad'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 
@@ -115,6 +116,16 @@ describe('AssemblySession', () => {
     expect(session.undoLength()).toBe(0)
     expect(session.redoLength()).toBe(0)
     expect(session.doc()!.features).toHaveLength(1)
+  })
+
+  it('mints the same sequence the drive id source does', () => {
+    const session = open(0x1234_5678)
+    expect(session.oneShot({ type: 'add_part', docId: 'd', docRev: 1 })).toBe(true)
+    const instance = session.doc()!.features![0].instance!
+    const source = seededIdSource(0x1234_5678)
+    expect(instance.handle).toBe(source(8))
+    expect(session.doc()!.features![0].id).toBe(source(18))
+    expect(session.idCursor()).toBe(26)
   })
 
   it('reseed makes two sessions mint the same ids', () => {
