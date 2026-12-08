@@ -2,7 +2,7 @@ import { Fragment, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingViewStatus } from '@/drawing/status'
 import { statusOfView, statusMark } from '@/drawing/status'
-import { markNameClass } from '@/utils/core/statusMark'
+import { RowIcon } from '@/components/layout/RowIcon'
 import {
   bareRef,
   featureById,
@@ -192,8 +192,8 @@ export function DrawingTree({
         }}
       >
         <div className="feature-item-title">
-          <Icon className="feature-icon" src={iconFor(feature)} />
-          <span className={`feature-name${markNameClass(mark)}${status?.level === 'pending' ? ' feature-name-pending' : ''}`} title={mark.message || undefined}>
+          <RowIcon level={mark.level}><Icon className="feature-icon" src={iconFor(feature)} /></RowIcon>
+          <span className={`feature-name${status?.level === 'pending' ? ' feature-name-pending' : ''}`} title={mark.message || undefined}>
             {label}
           </span>
           <div className="feature-item-actions">

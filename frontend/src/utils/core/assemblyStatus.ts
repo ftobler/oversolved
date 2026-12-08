@@ -29,9 +29,9 @@ export const MATE_RESIDUAL_TOL = 1e-4
 /** The shared item mark (utils/core/statusMark.ts) plus the assembly's cause. */
 export interface AssemblyMark extends StatusMark {
   // Why the row marked, so a consumer can word the cause without re-deriving it
-  // from a partial signal. Every cause renders the same way: the name takes
-  // markNameClass(mark), exactly like a part editor feature row. `empty` is a
-  // part that loaded with no solid body: red, but a mate to its frame anchors
+  // from a partial signal. Every cause renders the same way: the row's icon
+  // takes the level's badge, exactly like a part editor feature row. `empty` is
+  // a part that loaded with no solid body: red, but a mate to its frame anchors
   // is fine.
   cause?: 'error' | 'stale' | 'part' | 'incomplete' | 'empty'
 }

@@ -10,7 +10,7 @@ import {
 import type { AssemblyDoc, PartInstance, MateFeature } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partFailure, assemblyVerdict } from '@/utils/core/assemblyStatus'
-import { markNameClass } from '@/utils/core/statusMark'
+import { RowIcon } from '@/components/layout/RowIcon'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
 import { readSelection, type AssemblySubject } from '@/utils/assemblySelection'
 import {
@@ -57,7 +57,7 @@ export interface AssemblyTreeProps {
   // The assembly's own frame: the origin is always visible, the planes start hidden.
   builtins: AssemblyBuiltinListItem[]
   mates: MateFeature[]
-  // The whole solve verdict. A failed part or mate renders red on its row.
+  // The whole solve verdict. A failed part or mate badges its row's icon.
   status?: AssemblySolveStatus | null
   // Rebuild every part bundle from its current document and re-solve: the part
   // editor's Rebuild action in assembly terms. Absent when no solve hook is
@@ -335,7 +335,7 @@ export function AssemblyTree({
           return (
             <li
               key={child.key}
-              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}${child.failed ? ' failed' : ''}`}
+              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selected}
@@ -357,10 +357,13 @@ export function AssemblyTree({
               }}
             >
               <div className="feature-item-title" style={{ paddingLeft: `${8 + Math.max(0, child.depth - 1) * 14}px` }}>
-                {child.kind === 'assembly'
-                  ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                  : <Icon className="feature-icon" src={featurePartIcon} />}
-                <span className={`feature-name${child.failed ? ' failed' : ''}`}>{child.label}</span>
+                {/* A child document that could not be read is the row's error. */}
+                <RowIcon level={child.failed ? 'error' : null}>
+                  {child.kind === 'assembly'
+                    ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
+                    : <Icon className="feature-icon" src={featurePartIcon} />}
+                </RowIcon>
+                <span className="feature-name">{child.label}</span>
                 {/* The disclosure follows the name so the icon column stays
                     fixed; the indent lives in the title's padding. */}
                 {expandable && (
@@ -426,9 +429,7 @@ export function AssemblyTree({
             data-verdict={verdictMark.verdict}
           >
             <span className="assembly-verdict-name">Assembly</span>
-            <span className={`feature-name${markNameClass(verdictMark)}`}>
-              {verdictMark.message}
-            </span>
+            <span className="assembly-verdict-message">{verdictMark.message}</span>
           </div>
         )}
         <ul
@@ -440,7 +441,7 @@ export function AssemblyTree({
           {builtins.map(b => (
             <li key={b.id} role="presentation" className={`feature-item builtin${b.visible ? '' : ' invisible'}`}>
               <div className="feature-item-title">
-                <Icon className="feature-icon" src={getFeatureIcon(b.kind)} />
+                <RowIcon><Icon className="feature-icon" src={getFeatureIcon(b.kind)} /></RowIcon>
                 <span className="feature-name">{b.label}</span>
                 {/* The origin is the always-drawn datum; the part editor's table
                     already records why its kind has no eye, so both trees share it. */}
@@ -506,11 +507,13 @@ export function AssemblyTree({
                 }}
               >
                 <div className="feature-item-title">
-                  {isAssembly
-                    ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                    : <Icon className="feature-icon" src={featurePartIcon} />}
+                  <RowIcon level={failMark.level}>
+                    {isAssembly
+                      ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
+                      : <Icon className="feature-icon" src={featurePartIcon} />}
+                  </RowIcon>
                   <span
-                    className={`feature-name${markNameClass(failMark)}`}
+                    className="feature-name"
                     title={failMark.message || undefined}
                   >
                     {label}
@@ -658,9 +661,9 @@ export function AssemblyTree({
                 }}
               >
                 <div className="feature-item-title">
-                  <Icon className="feature-icon" src={mateIcon} />
+                  <RowIcon level={mateMark.level}><Icon className="feature-icon" src={mateIcon} /></RowIcon>
                   <span
-                    className={`feature-name${markNameClass(mateMark)}`}
+                    className="feature-name"
                     title={mateMark.message || undefined}
                   >
                     {name}

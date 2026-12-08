@@ -9,8 +9,9 @@
  *     'error' when nothing usable was built, 'warning' when the result is
  *     valid but not everything asked for happened (partial picks, a fallback,
  *     an operation that changed nothing).
- * Every surface renders a mark the same way: the tree row tints its name by
- * level and shows the message on hover, and the open editor shows the same
+ * Every surface renders a mark the same way: the tree row badges its icon by
+ * level (components/layout/RowIcon.tsx) and shows the message on the name's
+ * hover, and the open editor shows the same
  * message in its own status card under the panel
  * (components/shared/StatusPanel.tsx). No consumer invents its own severity or
  * wording.
@@ -39,9 +40,4 @@ export function fieldRefusal(kind: 'Pick' | 'Value', reason: string | null): Sta
  *  `validate` returns the line to print (null accepts). */
 export function refusalText(kind: 'Pick' | 'Value', reason: string | null): string | null {
   return reason === null ? null : fieldRefusal(kind, reason).message
-}
-
-/** The tree-row name modifier for a mark, the same for every row kind. */
-export function markNameClass(mark: Pick<StatusMark, 'level'>): string {
-  return mark.level ? ` feature-name-${mark.level}` : ''
 }

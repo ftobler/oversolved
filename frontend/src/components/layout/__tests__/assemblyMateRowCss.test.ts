@@ -1,6 +1,6 @@
-// One red for an unsolved mate: the row's name takes the shared
-// feature-name-error modifier, so the assembly sheet must not keep a
-// mate-row-only colour beside it. jsdom applies no stylesheet, so the rule is
+// One mark for an unsolved mate: the row's icon takes the shared health
+// badge (RowIcon), so the assembly sheet must not keep a mate-row-only colour
+// on its name. jsdom applies no stylesheet, so the rule is
 // pinned against the sheet itself.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'

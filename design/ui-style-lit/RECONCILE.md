@@ -34,6 +34,7 @@ own classes.
 | Unsaved is a yellow icon | True: `--unsaved-accent: #d8b45a` on the save icon | `AppHeader.css` |
 | Picking slot is orange | Was: `.feature-pick-chip.picking` `#ff9800` outline and tint. Done 2026-12-07 (f92ae2039): the focus ring inside the box, no tint. | `components/sketch/PickChip.css` |
 | Mode switch is pink | True: `.mode-btn.active` `#b83b88` in any mode | `Part.css` |
+| Row health is a badge on the icon | Was the label tinted (`.feature-name-error` / `-warning`, a hardcoded red on a sub-assembly child). Done 2026-12-08: every tree row (feature, part, mate, sub-assembly child, drawing view) carries an 8px `warn` / `error` dot on its icon through `RowIcon`; the label keeps its colour. | `components/layout/RowIcon.tsx`, `Part.css` `.row-badge` |
 | Row height `h-sm` 28px | Were 42px (7px padding around 28px buttons). Done 2026-12-07 (60c7c547d): 28px rows, 2px apart. | `Part.css` `.feature-item` |
 | Fields `h-md` 36px, 14px | Were 24px, pink-tinted with a border. Done 2026-12-07 (73f7d88ae): 28px `well`, no border, 12px text (panel controls are `h-sm` by decision). | `Glass.css` `.feature-field-input` |
 | Dialog 24px radius, 16px title | `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons | `pages/Documents.css` |
@@ -45,6 +46,7 @@ own classes.
 | `.os-surface` (frosted panel) | `.glass-panel` |
 | `.os-row` | `.feature-item`, `.part-item` |
 | `.os-row[aria-selected]`, `.is-related`, `.is-editing`, `.is-dimmed`, `.is-suppressed` | `.selected`, `.related`, `.editing`, `.invisible` / `.rolled-back`, `.feature-name-suppressed` |
+| `.os-ic`, `.os-badge` with `--warn` / `--error` | `.row-icon`, `.row-badge` with `--warning` / `--error` |
 | `.os-rollback` | `.rollback-bar` |
 | `.os-edit`, `.os-edit-head` | `.feature-edit-panel`, `.card-header` |
 | `.os-prop` | `.feature-field-row` + `.feature-field-label` |

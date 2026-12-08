@@ -1,5 +1,6 @@
-// The assembly tree's solve-status marks: a failed part or mate reddens its own
-// row with the real cause, instead of the old hardcoded re-pick tooltip.
+// The assembly tree's solve-status marks: a failed part or mate badges its own
+// row's icon and names the real cause, instead of the old hardcoded re-pick
+// tooltip.
 
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -76,20 +77,26 @@ function nameByName(container: HTMLElement, name: string): HTMLElement {
   return span as HTMLElement
 }
 
+// The row's health as its icon badge announces it: 'Error', 'Warning' or null.
+function healthOf(container: HTMLElement, name: string): string | null {
+  const badge = rowByName(container, name).querySelector('.feature-item-title > .row-icon > .row-badge')
+  return badge?.getAttribute('aria-label') ?? null
+}
+
 describe('AssemblyTree solve-status marks', () => {
-  it('reddens only the failed part row and puts its message on the name', () => {
+  it('badges only the failed part row and puts its message on the name', () => {
     const { container } = renderTree(status({
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     }))
 
     const badRow = rowByName(container, 'doc-hBad')
-    expect(nameByName(container, 'doc-hBad').className).toContain('feature-name-error')
+    expect(healthOf(container, 'doc-hBad')).toBe('Error')
+    // The label keeps its colour: the badge is the only status cue.
+    expect(nameByName(container, 'doc-hBad').className).toBe('feature-name')
     expect(nameByName(container, 'doc-hBad').getAttribute('title')).toBe('part doc not found: hBad')
     expect(badRow.getAttribute('title')).toBeNull()
 
-    const goodRow = rowByName(container, 'doc-hGood')
-    expect(goodRow.className).not.toContain('feature-name-error')
-    expect(nameByName(container, 'doc-hGood').className).not.toContain('feature-name-error')
+    expect(healthOf(container, 'doc-hGood')).toBeNull()
     expect(nameByName(container, 'doc-hGood').getAttribute('title')).toBeNull()
   })
 
@@ -102,17 +109,18 @@ describe('AssemblyTree solve-status marks', () => {
     const title = name.getAttribute('title') ?? ''
     expect(title).toContain('unsupported mate kind')
     expect(title).not.toContain('re-pick')
-    expect(name.className).toContain('feature-name-error')
+    expect(healthOf(container, 'Fixed 1')).toBe('Error')
     expect(rowByName(container, 'Fixed 1').getAttribute('title')).toBeNull()
   })
 
-  it('reddens a stale mate through the shared error class, not a second red', () => {
+  it('badges a stale mate through the shared row badge, not a second red', () => {
     const { container } = renderTree(status({
       mates: { m1: { stale: true, staleRefs: ['ref_b'] } },
     }))
 
     const name = nameByName(container, 'Fixed 1')
-    expect(name.className).toContain('feature-name-error')
+    expect(healthOf(container, 'Fixed 1')).toBe('Error')
+    expect(name.className).toBe('feature-name')
     expect(name.getAttribute('title')).toContain('re-pick')
   })
 
@@ -124,7 +132,7 @@ describe('AssemblyTree solve-status marks', () => {
     const { container } = renderTree(status(), noop, { mates: unpicked })
 
     const name = nameByName(container, 'Unpicked')
-    expect(name.className).toContain('feature-name-error')
+    expect(healthOf(container, 'Unpicked')).toBe('Error')
     expect(name.getAttribute('title')).toBe('Pick both references.')
   })
 
@@ -154,14 +162,14 @@ describe('AssemblyTree solve-status marks', () => {
     expect(name.getAttribute('title')).toBe('The referenced part failed to load.')
   })
 
-  it('reddens an instance with no solid body and keeps its rebind repair', () => {
+  it('badges an instance with no solid body and keeps its rebind repair', () => {
     const { container } = renderTree(status({
       parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
     }))
 
     const row = rowByName(container, 'doc-hEmpty')
     const name = nameByName(container, 'doc-hEmpty')
-    expect(name.className).toContain('feature-name-error')
+    expect(healthOf(container, 'doc-hEmpty')).toBe('Error')
     // The cause rides the name span, as the part editor does; the row stays bare.
     expect(name.getAttribute('title')).toBe('The part has no solid body.')
     expect(row.getAttribute('title')).toBeNull()

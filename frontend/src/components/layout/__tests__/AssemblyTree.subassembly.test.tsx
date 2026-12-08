@@ -113,4 +113,23 @@ describe('AssemblyTree sub-assemblies', () => {
     fireEvent.click(hide)
     expect(onSetLeafVisible).toHaveBeenCalledWith('sub/bolt', false)
   })
+
+  it('badges a child that could not be read instead of tinting its name', () => {
+    const withBroken: AssemblyDoc = {
+      kind: 'assembly',
+      features: [{ id: 'cf3', kind: 'part_instance', instance: instance('lost', 'asm-lost') }],
+    }
+    const { container } = renderTree({
+      subassemblies: { 'asm-sub': withBroken, 'asm-lost': null },
+      docKindOf: docId => (docId.startsWith('asm-') ? 'assembly' : 'part'),
+      docNames: { ...docNames, 'asm-lost': 'Lost' },
+    })
+    fireEvent.click(chevronFor(container, 'Gripper', false))
+    const row = rowByName(container, 'Lost')
+    expect(row.querySelector('.row-badge')?.getAttribute('aria-label')).toBe('Error')
+    expect(row.querySelector('.feature-name')!.className).toBe('feature-name')
+    // The parent read fine: only the child it could not open is marked.
+    const parentIcon = rowByName(container, 'Gripper').querySelector('.feature-item-title > .row-icon')!
+    expect(parentIcon.querySelector('.row-badge')).toBeNull()
+  })
 })

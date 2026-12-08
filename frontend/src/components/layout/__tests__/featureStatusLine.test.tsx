@@ -4,9 +4,9 @@
  * status card under the floating FeatureEditPanel, for every kind. These pin
  * the few states a user can observe so no editor grows its own failure display
  * again:
- *   - healthy: no tint, no line
- *   - error: red row, red line, same words
- *   - warning (partial result or solver fallback): amber row, amber line
+ *   - healthy: no badge, no line
+ *   - error: red badge on the row's icon, red line, same words
+ *   - warning (partial result or solver fallback): amber badge, amber line
  *   - per-pick verdicts of a partial result marked on the chips
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -46,10 +46,11 @@ function renderEditing(feature: PartFeature, solveResults: Record<string, unknow
   )
 }
 
-/** The row name and the editor line must agree on level and words. */
+/** The row badge, the name's hover and the editor line must agree on level
+ *  and words. */
 function expectSameMark(level: 'error' | 'warning', message: string) {
+  expect(document.querySelector(`.feature-item .row-badge--${level}`)).not.toBeNull()
   const name = document.querySelector('.feature-name')!
-  expect(name.classList.contains(`feature-name-${level}`)).toBe(true)
   expect(name.getAttribute('title')).toBe(message)
   const line = document.querySelector('.feature-status-panel .status-message')!
   expect(line).not.toBeNull()
@@ -64,9 +65,9 @@ beforeEach(() => {
 })
 
 describe('feature status line', () => {
-  it('a healthy feature shows no tint and no line', () => {
+  it('a healthy feature shows no badge and no line', () => {
     renderEditing(EXTRUDE, { ex1: { status: 'ok', body_id: 'body_ex1' } })
-    expect(document.querySelector('.feature-name')!.className).not.toMatch(/feature-name-(error|warning)/)
+    expect(document.querySelector('.row-badge')).toBeNull()
     expect(document.querySelector('.status-message')).toBeNull()
   })
 

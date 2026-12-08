@@ -343,7 +343,7 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
 
   // Fail-safe over fail-wrong: the dead ref is retained for a manual re-pick, and
   // the row goes red rather than silently re-targeting a different face.
-  it('a stale ref renders the mate red with the dead reference retained', async () => {
+  it('a stale ref badges the mate as an error with the dead reference retained', async () => {
     await renderWithMate('fixed')
     pick(VERT_A)
     await tick()
@@ -363,7 +363,7 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
 
     const name = [...document.querySelectorAll('.mate-item .feature-name')]
       .find(node => node.textContent === 'Fixed 1')
-    expect(name!.className).toContain('feature-name-error')
+    expect(name!.closest('.mate-item')!.querySelector('.row-badge')?.getAttribute('aria-label')).toBe('Error')
     expect(mateDef().ref_a).toEqual({ part: 'hA', anchor: 'a_v' })
   })
 

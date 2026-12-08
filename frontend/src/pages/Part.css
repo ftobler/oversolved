@@ -640,14 +640,6 @@
   align-items: center;
 }
 
-.feature-name.feature-name-error {
-  color: var(--error-text);
-}
-
-.feature-name.feature-name-warning {
-  color: var(--warn);
-}
-
 /* A row's icon has the colour of the label beside it (Icon tint, user
    2026-12-05), so it follows the row's state instead of the shared icon's rest
    grey. */
@@ -761,11 +753,58 @@
   cursor: grabbing;
 }
 
+/* Health: an 8px dot on the icon's lower right corner (RowIcon) is the row's
+   only status cue; the label keeps its colour. The 2px ring is the row's fill
+   made opaque, so the dot cuts a clean notch out of the icon on every row
+   state. Child combinators keep a parent row's fill off the rings of the rows
+   nested inside it. */
+.row-icon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.row-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.row-badge--warning {
+  background: var(--warn);
+}
+
+.row-badge--error {
+  background: var(--error);
+}
+
+:where(.features-list:not(.features-list--dragging)) .feature-item:hover > .feature-item-title > .row-icon > .row-badge {
+  box-shadow: 0 0 0 2px var(--raised);
+}
+
+.feature-item.related > .feature-item-title > .row-icon > .row-badge {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.feature-item.selected > .feature-item-title > .row-icon > .row-badge {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, var(--surface));
+}
+
+.feature-item.editing > .feature-item-title > .row-icon > .row-badge {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mutation) 30%, var(--surface));
+}
+
 /* Presence: a hidden row (eye off) and a rolled-back row (below the bar) fade
    their icon, label and buttons to 40%, never the fill, so a dimmed row still
-   shows its state. Child combinators keep a sub-assembly's fade off the rows
-   nested inside it. */
-.feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > :is(.feature-icon, .feature-name, .feature-item-actions),
+   shows its state. The health badge stays whole, so a hidden sketch with a
+   warning still shows it. Child combinators keep a sub-assembly's fade off the
+   rows nested inside it. */
+.feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > :is(.feature-name, .feature-item-actions),
+.feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > .row-icon > .feature-icon,
 .part-item.invisible > :is(.part-icon, .part-name, .part-item-actions) {
   opacity: 0.4;
 }
@@ -779,7 +818,7 @@
   position: relative;
 }
 
-.feature-item-title:has(> .feature-name-suppressed) > .feature-icon,
+.feature-item-title:has(> .feature-name-suppressed) > .row-icon > .feature-icon,
 .feature-name.feature-name-suppressed {
   opacity: 0.4;
 }
@@ -1452,8 +1491,8 @@
 
 /* A status mark as a line: a field refusal under its control, or the words in
    the item's status card after the open editor (components/shared/StatusMessage).
-   The colours are the tree row's feature-name-error / -warning, so a mark reads
-   the same in the row, the card and the field. */
+   The colours are the card icon's (.feature-status-icon--error / -warning), so
+   a mark's words and icon read as one. */
 .status-message {
   font-size: 12px;
   padding: 0 4px;

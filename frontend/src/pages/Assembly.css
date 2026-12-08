@@ -179,6 +179,25 @@
   color: #888;
 }
 
+/* The verdict is a status line, not a row: its words take the level colour,
+   as the editor's status message does. */
+.assembly-verdict-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
+}
+
+.assembly-verdict-error .assembly-verdict-message {
+  color: var(--error-text);
+}
+
+.assembly-verdict-warning .assembly-verdict-message {
+  color: var(--warn);
+}
+
 .assembly-verdict-error {
   border-color: #5a2a2a;
   /* The verdict sits on the frosted Parts card, so its tint stays at alpha:
@@ -232,10 +251,6 @@
   padding-left: 14px;
   margin-left: 6px;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.subassembly-row.failed .feature-name {
-  color: #e07070;
 }
 
 .subassembly-row.selected {

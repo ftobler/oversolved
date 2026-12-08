@@ -12,6 +12,8 @@ import '@/components/layout/AppHeader.css'
 import '@/pages/Part.css'
 import '@/components/sketch/PickChip.css'
 import { Icon } from '@/components/shared/Icon'
+import { RowIcon } from '@/components/layout/RowIcon'
+import type { StatusLevel } from '@/utils/core/statusMark'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import renameIcon from '@/assets/icons/rename.svg'
@@ -119,14 +121,14 @@ export function Segmented() {
   )
 }
 
-function featureRow(icon: string, name: string, cls: string, nameCls = '') {
+function featureRow(icon: string, name: string, cls: string, state: StatusLevel | 'suppressed' | null = null) {
   // A suppressed row trades its eye for unsuppress, as FeatureItemActions does.
-  const suppressed = nameCls.includes('feature-name-suppressed')
+  const suppressed = state === 'suppressed'
   return (
     <li className={`feature-item ${cls}`}>
       <div className="feature-item-title">
-        <Icon className="feature-icon" src={icon} />
-        <span className={`feature-name ${nameCls}`}>{name}</span>
+        <RowIcon level={suppressed ? null : state}><Icon className="feature-icon" src={icon} /></RowIcon>
+        <span className={`feature-name${suppressed ? ' feature-name-suppressed' : ''}`}>{name}</span>
         <div className="feature-item-actions">
           {suppressed
             ? <button type="button" className="feature-unsuppress-btn"><Icon src={unsuppressIcon} /></button>
@@ -146,10 +148,10 @@ export function FeatureRow() {
         {featureRow(planeIcon, 'Front (rest)', '')}
         {featureRow(sketchIcon, 'sketch 1 (related)', 'related')}
         {featureRow(extrudeIcon, 'extrude 1 (selected)', 'selected')}
-        {featureRow(shellIcon, 'shell 1 (editing, error)', 'editing', 'feature-name-error')}
-        {featureRow(filletIcon, 'fillet 1 (warning)', '', 'feature-name-warning')}
+        {featureRow(shellIcon, 'shell 1 (editing, error)', 'editing', 'error')}
+        {featureRow(filletIcon, 'fillet 1 (warning)', '', 'warning')}
         {featureRow(sketchIcon, 'sketch 2 (hidden)', 'invisible')}
-        {featureRow(filletIcon, 'fillet 2 (suppressed)', '', 'feature-name-suppressed')}
+        {featureRow(filletIcon, 'fillet 2 (suppressed)', '', 'suppressed')}
         <li className="rollback-bar" />
         {featureRow(extrudeIcon, 'extrude 2 (rolled back)', 'rolled-back')}
       </ul>

@@ -92,18 +92,23 @@ beforeEach(() => {
   })
 })
 
-describe('extrude feature name error state', () => {
-  it('shows neutral name when status ok and mesh present', () => {
+// The health badge on the icon of the row holding `el`: 'Error', 'Warning' or
+// null. The label itself never carries the status.
+function healthOf(el: Element | null): string | null {
+  return el?.closest('.feature-item')?.querySelector('.row-icon > .row-badge')?.getAttribute('aria-label') ?? null
+}
+
+describe('extrude feature health badge', () => {
+  it('shows no badge when status ok and mesh present', () => {
     renderSidebar(
       [extrudeFeature],
       { ex1: { status: 'ok', body_id: 'body_ex1' } },
       TEST_PARTS,
     )
-    const name = document.querySelector('.feature-name')
-    expect(name?.classList.contains('feature-name-error')).toBe(false)
+    expect(healthOf(document.querySelector('.feature-name'))).toBeNull()
   })
 
-  it('shows error name when status ok but no mesh (mesh_error)', () => {
+  it('shows an error badge when status ok but no mesh (mesh_error)', () => {
     const partsWithError: Record<string, PartResult> = {
       body_ex1: { id: 'body_ex1', created_by: 'ex1', modified_by: [], mesh_error: 'no shape' },
     }
@@ -113,22 +118,22 @@ describe('extrude feature name error state', () => {
       partsWithError,
     )
     const name = screen.getByTitle('no shape')
-    expect(name.classList.contains('feature-name-error')).toBe(true)
+    expect(healthOf(name)).toBe('Error')
+    expect(name.className).toBe('feature-name')
   })
 
-  it('shows error name when feature has exception', () => {
+  it('shows an error badge when feature has exception', () => {
     renderSidebar(
       [extrudeFeature],
       { ex1: { status: 'exception', body_id: 'body_ex1', exception: 'sketch not found' } },
       TEST_PARTS,
     )
-    const name = screen.getByTitle('sketch not found')
-    expect(name.classList.contains('feature-name-error')).toBe(true)
+    expect(healthOf(screen.getByTitle('sketch not found'))).toBe('Error')
   })
 
-  it('shows a warning name, not an error, when the feature solved partially', () => {
-    // A partial fillet/chamfer built a valid solid; the row must warn in the
-    // app accent rather than redden like an exception.
+  it('shows a warning badge, not an error, when the feature solved partially', () => {
+    // A partial fillet/chamfer built a valid solid; the row must warn rather
+    // than fail like an exception.
     const filletFeature: PartFeature = { id: 'fil1', kind: 'fillet', fillet: { edges: ['?x'], radius: 1 } }
     renderSidebar(
       [filletFeature],
@@ -136,23 +141,22 @@ describe('extrude feature name error state', () => {
       TEST_PARTS,
     )
     const name = screen.getByTitle('1 edge(s) could not be applied')
-    expect(name.classList.contains('feature-name-warning')).toBe(true)
-    expect(name.classList.contains('feature-name-error')).toBe(false)
+    expect(healthOf(name)).toBe('Warning')
+    expect(name.className).toBe('feature-name')
   })
 
-  it('shows neutral name when no solve result', () => {
+  it('shows no badge when no solve result', () => {
     renderSidebar([extrudeFeature], undefined, undefined)
-    const name = document.querySelector('.feature-name')
-    expect(name?.classList.contains('feature-name-error')).toBe(false)
+    expect(healthOf(document.querySelector('.feature-name'))).toBeNull()
   })
 
-  it('does not redden a sketch for its constraint status', () => {
-    // A sketch's status is its constraint level, never 'ok'. The row must stay
-    // neutral; an underconstrained sketch is the normal state of a new sketch.
+  it('does not fail a sketch for its constraint status', () => {
+    // A sketch's status is its constraint level, never 'ok'. An
+    // underconstrained sketch is the normal state of a new sketch: a warning
+    // at most, never an error.
     const sketchFeature: PartFeature = { id: 'sk1', kind: 'sketch' }
     renderSidebar([sketchFeature], { sk1: { status: 'underconstrained' } }, {})
-    const name = document.querySelector('.feature-name')
-    expect(name?.classList.contains('feature-name-error')).toBe(false)
+    expect(healthOf(document.querySelector('.feature-name'))).not.toBe('Error')
   })
 
   // The row used to consult the solve result only for a hardcoded list of
@@ -164,17 +168,16 @@ describe('extrude feature name error state', () => {
     ['mirror', { id: 'mir1', kind: 'mirror' }, 'no mirror plane'],
     ['plane', { id: 'pl1', kind: 'plane' }, 'reference face gone'],
     ['sketch', { id: 'sk1', kind: 'sketch' }, 'plane not found'],
-  ])('shows error name when a %s feature throws', (_kind, feature, message) => {
+  ])('shows an error badge when a %s feature throws', (_kind, feature, message) => {
     renderSidebar([feature as PartFeature], { [(feature as PartFeature).id]: { status: 'exception', exception: message } }, {})
-    expect(screen.getByTitle(message).classList.contains('feature-name-error')).toBe(true)
+    expect(healthOf(screen.getByTitle(message))).toBe('Error')
   })
 
-  it('does not redden a suppressed feature', () => {
+  it('does not badge a suppressed feature', () => {
     // 'suppressed' is the user switching the feature off, and the row already
     // says so by striking the name through.
     renderSidebar([extrudeFeature], { ex1: { status: 'suppressed' } }, {})
-    const name = document.querySelector('.feature-name')
-    expect(name?.classList.contains('feature-name-error')).toBe(false)
+    expect(healthOf(document.querySelector('.feature-name'))).toBeNull()
   })
 })
 

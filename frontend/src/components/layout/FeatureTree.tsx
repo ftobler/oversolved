@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Keybo
 import { featureFailure } from '@/utils/core/featureFailure'
 import { featureDisplayName } from '@/utils/core/displayNames'
 import type { PartFeature } from '@/types/cad'
-import { markNameClass } from '@/utils/core/statusMark'
+import { RowIcon } from '@/components/layout/RowIcon'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
@@ -301,11 +301,15 @@ export function FeatureTree() {
               {...domHandleProps(`tree:feature:${feature.id}`)}
             >
               <div className="feature-item-title">
-                <Icon
-                  src={getFeatureIcon(feature.kind)}
-                  label={feature.kind || 'feature'}
-                  className="feature-icon"
-                />
+                {/* The solve skips a suppressed feature, so it has no health to
+                    badge even while an older result is still in the store. */}
+                <RowIcon level={feature.suppressed ? null : mark.level}>
+                  <Icon
+                    src={getFeatureIcon(feature.kind)}
+                    label={feature.kind || 'feature'}
+                    className="feature-icon"
+                  />
+                </RowIcon>
                 {(() => {
                   // Variables surface their solved value inline: `width = 100`
                   // and `angle = 45 deg` when the variable carries a unit hint.
@@ -315,7 +319,7 @@ export function FeatureTree() {
                   const varUnit = feature.kind === 'variable' ? feature.variable?.unit : undefined
                   return (
                     <span
-                      className={`feature-name${markNameClass(mark)}${feature.suppressed ? ' feature-name-suppressed' : ''}`}
+                      className={`feature-name${feature.suppressed ? ' feature-name-suppressed' : ''}`}
                       title={mark.message || undefined}
                     >
                       {isBuiltIn ? (feature.label || feature.id) : treeRowName(feature, features)}

@@ -1,6 +1,6 @@
 // The icon column is one shared row grammar: a part editor feature row, the
 // assembly's built-in and mate rows, and its part rows all start their title
-// with `.feature-icon`. A disclosure chevron must not buy its width by pushing
+// with the `.row-icon` column around `.feature-icon`. A disclosure chevron must not buy its width by pushing
 // the part icon to the right.
 import { describe, it, expect } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
@@ -67,13 +67,18 @@ function titleOf(row: HTMLElement): HTMLElement {
   return row.querySelector('.feature-item-title') as HTMLElement
 }
 
+// The title opens with the icon column: the badge wrapper around the icon.
+function leadsWithIcon(title: HTMLElement): boolean {
+  const column = title.firstElementChild
+  return !!column?.classList.contains('row-icon') && !!column.firstElementChild?.classList.contains('feature-icon')
+}
+
 describe('AssemblyTree row icon column', () => {
   it('starts every plain part, builtin and mate title with the icon', () => {
     const { container } = renderTree()
     expect(container.querySelector('.subassembly-chevron-spacer')).toBeNull()
     for (const name of ['Origin', 'Top', 'Alpha', 'Beta', 'Fix 1']) {
-      const first = titleOf(rowByName(container, name)).firstElementChild as HTMLElement
-      expect(first.classList.contains('feature-icon'), `${name} title`).toBe(true)
+      expect(leadsWithIcon(titleOf(rowByName(container, name))), `${name} title`).toBe(true)
     }
   })
 
@@ -90,7 +95,7 @@ describe('AssemblyTree row icon column', () => {
     })
     const subRow = rowByName(container, 'Gripper')
     const subTitle = titleOf(subRow)
-    expect(subTitle.firstElementChild!.classList.contains('feature-icon')).toBe(true)
+    expect(leadsWithIcon(subTitle)).toBe(true)
     const chevron = subTitle.querySelector('.subassembly-chevron') as HTMLButtonElement
     expect(chevron).not.toBeNull()
     const name = subTitle.querySelector('.feature-name')!
@@ -102,7 +107,7 @@ describe('AssemblyTree row icon column', () => {
     fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
     const boltTitle = titleOf(rowByName(container, 'Bolt'))
     expect(boltTitle.getAttribute('style')).toMatch(/padding-left/)
-    expect(boltTitle.firstElementChild!.classList.contains('feature-icon')).toBe(true)
+    expect(leadsWithIcon(boltTitle)).toBe(true)
 
     fireEvent.click(container.querySelector('[aria-label="Collapse Gripper"]')!)
     expect(container.querySelector('.assembly-subtree')).toBeNull()

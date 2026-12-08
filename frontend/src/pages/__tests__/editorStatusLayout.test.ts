@@ -26,12 +26,12 @@ describe('editor status line', () => {
     expect(part).toMatch(/align-self:\s*stretch/)
   })
 
-  it('carries the same level colours as the tree rows and the card icon', () => {
+  it('carries the same level colours as the card icon', () => {
     // Icon and text always match (user, 2026-12-05): one token per level.
-    for (const selector of ['.status-message--error', '.feature-name.feature-name-error', '.feature-status-icon--error']) {
+    for (const selector of ['.status-message--error', '.feature-status-icon--error']) {
       expect(rulePart(selector), selector).toMatch(/color:\s*var\(--error-text\)/)
     }
-    for (const selector of ['.status-message--warning', '.feature-name.feature-name-warning', '.feature-status-icon--warning']) {
+    for (const selector of ['.status-message--warning', '.feature-status-icon--warning']) {
       expect(rulePart(selector), selector).toMatch(/color:\s*var\(--warn\)/)
     }
   })
