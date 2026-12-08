@@ -5,6 +5,8 @@
 //! without diffing the document; a refusal never leaves a partial edit behind,
 //! because the session applies to a clone and swaps only on success.
 
+use std::collections::BTreeSet;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +98,37 @@ pub trait Document: Clone + PartialEq + Serialize + DeserializeOwned + Sized {
     fn rungs() -> &'static [Rung];
 
     fn validate(&self, ctx: &Self::Context) -> Vec<Diagnostic>;
+
+    /// Whether two documents differ for a transaction's push decision. The
+    /// default is exact equality. A kind whose solver writes fields back into
+    /// the document overrides this to compare only the authored content, so a
+    /// write-back cannot manufacture an edit out of nothing.
+    fn differs_for_session(&self, other: &Self) -> bool {
+        self != other
+    }
+}
+
+/// The accumulated state of one open placement gesture. Kept generic so
+/// `doc-core` stays blind: a mutation kind decides which ids belong to its
+/// gesture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementGesture<M> {
+    /// The dimension insert whose label names the gesture's entry.
+    pub mutation: Option<M>,
+    /// The ids the gesture's insert minted, including a substituted one.
+    pub constraint_ids: BTreeSet<String>,
+    /// The projection targets the gesture materialized (`entity:<f>:<e>`).
+    pub projection_targets: BTreeSet<String>,
+}
+
+impl<M> Default for PlacementGesture<M> {
+    fn default() -> Self {
+        Self {
+            mutation: None,
+            constraint_ids: BTreeSet::new(),
+            projection_targets: BTreeSet::new(),
+        }
+    }
 }
 
 /// One replayable document change. `idempotent` is an exhaustive classification
@@ -108,4 +141,118 @@ pub trait Mutation<D: Document>: Serialize + DeserializeOwned {
     fn idempotent(&self) -> bool;
 
     fn apply(&self, doc: &mut D, ctx: &D::Context, ids: &mut IdSource) -> Result<Applied, Refusal>;
+
+    /// The three-valued dead-step rule. The default is the two-valued one every
+    /// early kind used: an idempotent apply that left the document equal is a
+    /// dead step, and a group is dead only when every member is idempotent and
+    /// the whole document is equal. A kind whose creators and deletes can
+    /// legally leave the document equal overrides this without changing the
+    /// classification table.
+    fn dead_step(&self, before: &D, after: &D, group: bool, all_idempotent: bool) -> bool {
+        if group {
+            all_idempotent && before == after
+        } else {
+            self.idempotent() && before == after
+        }
+    }
+
+    /// A policy pass over one applied mutation, run on the clone immediately
+    /// after its reducer. The part kind moves an added row into the slot its
+    /// payload names here, so a later mutation in the same group sees the final
+    /// order. Default: nothing.
+    fn after_apply(&self, _before: &D, _after: &mut D)
+    where
+        Self: Sized,
+    {
+    }
+
+    /// A policy pass over the whole applied set, run on the clone before the
+    /// dead-step test. A kind uses it for document writes that belong to the
+    /// edit rather than to one reducer, such as the rollback mirror. It never
+    /// runs after the compare, so a refused or dead step leaves the document
+    /// exactly as it was.
+    fn finish_set(_before: &D, _after: &mut D, _mutations: &[Self], _ctx: &D::Context)
+    where
+        Self: Sized,
+    {
+    }
+
+    /// Which mutations the open placement gesture withholds. A group is in the
+    /// gesture only when every member belongs to it. Default: nothing joins.
+    fn placement_swallows(_gesture: &PlacementGesture<Self>, _mutations: &[Self]) -> bool
+    where
+        Self: Sized,
+    {
+        false
+    }
+
+    /// Remember what an applied gesture set contributed, after it landed.
+    fn placement_record(
+        _gesture: &mut PlacementGesture<Self>,
+        _mutations: &[Self],
+        _created: &[String],
+    ) where
+        Self: Sized,
+    {
+    }
+
+    /// The label a placement commit lands when no dimension insert was
+    /// recorded. A projection-only gesture names the projection.
+    fn placement_label(_gesture: &PlacementGesture<Self>) -> String
+    where
+        Self: Sized,
+    {
+        "commit placement".to_string()
+    }
+
+    /// Whether this mutation is in the preview's scoped set (a colour change).
+    /// A live preview swallows these and lets anything else escape.
+    fn preview_scope(&self) -> bool {
+        false
+    }
+
+    /// The label a preview commit composes from the fields the preview wrote,
+    /// or None when nothing of that kind changed. Default: no composed label.
+    fn preview_label(_before: &D, _after: &D) -> Option<String>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
+    /// The mutation a preview entry stores as its meta when the composed label
+    /// came from the document diff. Default: use the caller's mutation.
+    fn preview_meta(_label: &str, _composed: bool) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
+    /// The label and meta a resolved preview lands when its diff has nothing to
+    /// compose a label from and the caller handed none (an edit session opening
+    /// over a preview, a redo resolving one).
+    fn preview_fallback() -> Option<(String, Self)>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
+    /// The label an edit session's aggregate entry lands when the caller passed
+    /// none. The part kind reads the edited feature from its context.
+    fn edit_label(_ctx: &D::Context) -> Option<String>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
+    /// The mutation an edit session's aggregate entry stores as its meta.
+    fn edit_meta(_ctx: &D::Context) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
+    }
 }

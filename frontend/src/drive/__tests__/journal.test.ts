@@ -215,18 +215,15 @@ describe('the session seam', () => {
     // A source whose sequence restarts hands out an id another sketch already
     // carries; the session's scope makes it draw the next one, so the document
     // never gains a second entity with that id.
-    const heldId = 'alreadyHeldId00'
-    const freshId = 'freshlyMintedId'
+    const seed = 0x5eed_1234
+    const probe = seededIdSource(seed)
+    const heldId = probe(12)
+    const freshId = probe(12)
     const doc = makeDoc(
       makeSketch('sk1', { entities: [{ id: heldId, kind: 'point' }], initial: { [heldId]: [0, 0] } }),
       makeSketch('sk2'),
     )
-    const drawn = [heldId, freshId]
-    setIdSource(() => {
-      const id = drawn.shift()
-      if (id === undefined) throw new Error('the source was drawn past its sequence')
-      return id
-    })
+    setIdSource(seededIdSource(seed))
     const { session } = makeSession(doc)
     const result = session.execute({ type: 'add_entity', featureId: 'sk2', kind: 'point', params: [1, 1] })
     expect(result).toEqual({ ok: true, createdIds: [freshId] })

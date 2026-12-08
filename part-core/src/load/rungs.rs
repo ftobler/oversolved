@@ -179,7 +179,7 @@ fn step_pattern_source_features(doc: &mut Value, _logs: &mut Vec<String>) -> usi
             continue;
         };
         if sub.get("source_features").is_some_and(Value::is_array) {
-            if sub.remove("source_feature").is_some() {
+            if sub.shift_remove("source_feature").is_some() {
                 rewritten += 1;
             }
             continue;
@@ -193,7 +193,7 @@ fn step_pattern_source_features(doc: &mut Value, _logs: &mut Vec<String>) -> usi
             vec![Value::String(scalar.to_string())]
         };
         sub.insert("source_features".to_string(), Value::Array(list));
-        sub.remove("source_feature");
+        sub.shift_remove("source_feature");
         rewritten += 1;
     }
     rewritten
@@ -325,7 +325,7 @@ fn step_pattern_split(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
             continue;
         };
         let (kind, def) = split_pattern_def(legacy);
-        row.remove("pattern");
+        row.shift_remove("pattern");
         row.insert("kind".to_string(), Value::String(kind.clone()));
         row.insert(kind, Value::Object(def));
         split += 1;
@@ -365,7 +365,7 @@ fn step_instance_pattern_targets(doc: &mut Value, _logs: &mut Vec<String>) -> us
             _ => Vec::new(),
         };
         let had_targets = sub.get("targets").is_some_and(Value::is_array);
-        sub.remove("sketch");
+        sub.shift_remove("sketch");
         if !sketch.is_empty() {
             list.insert(0, Value::String(sketch));
             sub.insert("targets".to_string(), Value::Array(list));
@@ -574,7 +574,7 @@ fn step_plural_part_picks(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
                 rewritten += 1;
             }
         }
-        sub.remove("body");
+        sub.shift_remove("body");
     }
     rewritten
 }
@@ -609,7 +609,7 @@ fn step_drop_redundant_inline_step_payload(doc: &mut Value, _logs: &mut Vec<Stri
             .and_then(Value::as_str)
             .is_some_and(|data| !data.is_empty());
         if has_payload {
-            row.remove("file_data");
+            row.shift_remove("file_data");
             dropped += 1;
         }
     }
@@ -663,7 +663,7 @@ pub(crate) fn normalize_through_all_distance(doc: &mut Value) {
         if !sub.contains_key("distance") && !sub.contains_key("depth") {
             continue;
         }
-        sub.remove("distance");
-        sub.remove("depth");
+        sub.shift_remove("distance");
+        sub.shift_remove("depth");
     }
 }

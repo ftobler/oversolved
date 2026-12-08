@@ -393,8 +393,8 @@ fn instantiate(
     }
     if kind == "fixed" {
         let (x, y) = transform_fixed_override(c.get("x").map(js_num), c.get("y").map(js_num), t)?;
-        cloned.remove("x");
-        cloned.remove("y");
+        cloned.shift_remove("x");
+        cloned.shift_remove("y");
         if let Some(x) = x {
             cloned.insert("x".to_string(), num(x));
         }

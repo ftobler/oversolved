@@ -120,7 +120,7 @@ fn set_handles_word(def: &mut Map<String, Value>, start: Option<Point>, end: Opt
             def.insert("handles".to_string(), Value::from(handles));
         }
         None => {
-            def.remove("handles");
+            def.shift_remove("handles");
         }
     }
 }
@@ -139,8 +139,8 @@ fn write_fit_block(
         .chain(handle_start.iter())
         .chain(handle_end.iter());
     for point in chain {
-        block.push(Value::from(round_stored(point[0])));
-        block.push(Value::from(round_stored(point[1])));
+        block.push(crate::mutations::defs::num(round_stored(point[0])));
+        block.push(crate::mutations::defs::num(round_stored(point[1])));
     }
     let initial = feature
         .entry("initial")

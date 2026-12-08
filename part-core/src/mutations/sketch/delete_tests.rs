@@ -148,7 +148,7 @@ fn fit_point_deletes_apply_high_to_low_and_renumber() {
         None,
     );
     let s = sketch(&doc);
-    assert_eq!(s["initial"]["sp"], json!([0.0, 0.0, 3.0, 2.0, 4.0, 0.0]));
+    assert_eq!(s["initial"]["sp"], json!([0, 0, 3, 2, 4, 0]));
     assert_eq!(
         s["constraints"],
         json!([{ "id": "on3", "kind": "fixed", "target": { "entity": "sp", "point": "fit1" } }]),

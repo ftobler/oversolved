@@ -16,11 +16,13 @@ import {
   applyAddEntityWithConstraint,
   applyMoveVertexWithConstraint,
   applyAddProjectedEntity,
+  resolveAddProjectedEntity,
   applyAddRect,
   applyAddCenterRect,
   applyAddNgon,
   applyAddThreePointArc,
   applyAddOffset,
+  offsetSideFactors,
   applyMirrorEntities,
   applyFilletCorners,
   applySplitEntity,
@@ -36,8 +38,12 @@ import {
 } from '@/utils/yamlMutations'
 import { applyRemoveDanglingContent } from '@/utils/yamlMutations/solveResult'
 import { applyFreezeProjection } from '@/utils/yamlMutations/freezeProjection'
-import { MutationRefusal } from '@/utils/yamlMutations/helpers'
+import { MutationRefusal, allFinite, findSketchFeature, warn } from '@/utils/yamlMutations/helpers'
+import { planAddText, sketchEntityCount } from '@/utils/yamlMutations/sketchText'
+import { parseDxfProfile } from '@/utils/dxfImport'
+import { lengthUnitOf } from '@/utils/lengthUnit'
 import { selectionAidFor } from '@/drive/selectionAids'
+import { classifyBrepOperand } from '@/tools/operandProjection'
 import { applyPortedMutation } from '@/session/partMutationBridge'
 
 type MutationHandlers = {
@@ -251,6 +257,125 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
 }
 
 type DefsType = (typeof DEFS_MUTATION_TYPES)[number]
+
+/** The payload the Rust session applies for one mutation. The session journals
+ *  what it sends and Rust never sees the applier's host-side work, so selector
+ *  aids, later-resolved projections and a face projection's derived member ids
+ *  are resolved here first. A mutation outside this list crosses unchanged. */
+export function resolveMutationForSession(
+  m: Mutation,
+  doc: PartDoc,
+  ctx?: MutationContext,
+): Mutation | null {
+  switch (m.type) {
+    case 'set_feature_plane': {
+      const plane = resolvedQuery(m.plane)
+      if (plane === undefined) throw new Error('set_feature_plane needs a plane')
+      return { ...m, plane }
+    }
+    case 'add_sketch':
+      return { ...m, plane: resolvedQuery(m.plane) }
+    case 'add_plane':
+      return {
+        ...m,
+        definition: m.definition === undefined ? undefined : resolvedPlaneDefinition(m.definition),
+      }
+    case 'set_plane_definition_field':
+      return {
+        ...m,
+        value: resolvedSetterValue(m.type, m.field, m.value) as string | number,
+      }
+    case 'add_projected_entity': {
+      const source = resolvedQuery(m.source)
+      if (source === undefined) throw new Error(UNRESOLVED_PICK)
+      // A face source has no single kind: it derives members instead. Every
+      // other source still needs the pick-time kind.
+      if (m.kind === undefined && !isFaceProjectionSource(source)) {
+        throw new Error(UNRESOLVED_PROJECTION_KIND)
+      }
+      if (!isFaceProjectionSource(source) && ctx?.projectionResolves !== undefined) {
+        const resolved = ctx.projectionResolves(source, m.featureId)
+        if (!resolved.ok) throw new MutationRefusal(resolved.reason)
+      }
+      return resolveAddProjectedEntity(
+        doc, m.featureId, m.kind ?? '', source, m.entityId, m.constraintId,
+        {
+          faceBoundary: ctx?.projectionBoundary,
+          members: m.members,
+          excluded: m.excluded,
+          construction: m.construction,
+        },
+      )
+    }
+    case 'add_text': {
+      // The glyph expander stays on the host; the reducer writes the rows it is
+      // handed. A run that draws nothing is the applier's loud no-op.
+      const plan = planAddText(m, sketchEntityCount(doc, m.featureId))
+      if ('reason' in plan) {
+        warn('applyAddText: refusing text', plan.reason)
+        return null
+      }
+      return {
+        ...m,
+        rows: plan.rows.map(([kind, params]) => ({ kind, params })),
+      } as Mutation
+    }
+    case 'apply_offset': {
+      // The side plan is the viewport's even-odd profile probe; the reducer
+      // reads each source's seed factor instead of re-deriving geometry.
+      const sideFactors = Number.isFinite(m.distance)
+        ? offsetSideFactors(doc, m.featureId, m.sourceIds)
+        : undefined
+      return { ...m, sideFactors } as Mutation
+    }
+    case 'import_dxf': {
+      // The DXF parser owns the file contract; the reducer gets parsed rows in
+      // the internal `entities` field, exactly as the applier handed them.
+      if (findSketchFeature(doc, m.featureId) === undefined) return null
+      let profile
+      try {
+        profile = parseDxfProfile(
+          m.content ?? '',
+          lengthUnitOf(doc.length_unit),
+          m.layers === undefined ? undefined : { layers: m.layers },
+        )
+      } catch (error) {
+        warn('applyImportDxf: refusing DXF', error)
+        return null
+      }
+      const entities = profile.entities
+        .filter(entity => allFinite(entity.params))
+        .map(entity => ({ kind: entity.kind, params: entity.params }))
+      return {
+        type: 'import_dxf',
+        featureId: m.featureId,
+        ...(m.content !== undefined ? { content: m.content } : {}),
+        ...(m.group !== undefined ? { group: m.group } : {}),
+        entities,
+      } as Mutation
+    }
+    default:
+      return (DEFS_MUTATION_TYPES as readonly Mutation['type'][]).includes(m.type)
+        ? resolvedDefsMutation(m as DefsMutation)
+        : m
+  }
+}
+
+/** The `?` B-rep targets the session's context must classify for one apply. */
+export function brepOperandsForMutations(mutations: readonly Mutation[]): string[] {
+  const operands = new Set<string>()
+  const consider = (target: string | undefined): void => {
+    if (target !== undefined && classifyBrepOperand(target) !== null) operands.add(target)
+  }
+  for (const m of mutations) {
+    if (m.type === 'add_constraint') {
+      for (const target of m.targets) consider(target)
+    } else if (m.type === 'move_vertex_with_constraint' || m.type === 'add_entity_with_constraint') {
+      consider(m.snapVertexId ?? m.snapEntityRef)
+    }
+  }
+  return [...operands]
+}
 
 const DEFS_HANDLERS = Object.fromEntries(
   DEFS_MUTATION_TYPES.map((type) => [

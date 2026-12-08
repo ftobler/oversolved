@@ -136,10 +136,12 @@ describe('usePartDoc undo edge cases', () => {
     // The doc changed outside part_style while the popover was open (its Apply
     // still passes set_part_color). With no part_style diff the composed label
     // is null, so commitPreview falls back to the mutation it was handed.
-    docRef.current = {
-      ...docRef.current,
-      features: [{ id: 'extrude-1', kind: 'extrude', label: 'changed' }],
-    } as unknown as PartDoc
+    act(() => {
+      result.current.session.applyDerived({
+        ...docRef.current,
+        features: [{ id: 'extrude-1', kind: 'extrude', label: 'changed' }],
+      } as unknown as PartDoc, result.current.session.docVersion())
+    })
     act(() => { result.current.commitPreview({ type: 'set_part_color', bodyId: 'b1', color: '#ff0000' }) })
 
     expect(result.current.undoStack).toHaveLength(1)

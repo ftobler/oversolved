@@ -111,7 +111,7 @@ pub(crate) fn add_entity(
     }
     let stored: Vec<Value> = params
         .iter()
-        .map(|value| Value::from(round_stored(*value)))
+        .map(|value| crate::mutations::defs::num(round_stored(*value)))
         .collect();
     if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
         initial.insert(eid.clone(), Value::Array(stored));
@@ -258,8 +258,8 @@ pub(crate) fn set_constraint_pos(
     constraint.insert(
         "pos".to_string(),
         Value::Array(vec![
-            Value::from(round_stored(pos[0])),
-            Value::from(round_stored(pos[1])),
+            crate::mutations::defs::num(round_stored(pos[0])),
+            crate::mutations::defs::num(round_stored(pos[1])),
         ]),
     );
 }
@@ -360,7 +360,10 @@ pub(crate) fn set_constraint_value(
         return Ok(());
     };
     if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
-        constraint.insert("value".to_string(), Value::from(round_stored(stored)));
+        constraint.insert(
+            "value".to_string(),
+            crate::mutations::defs::num(round_stored(stored)),
+        );
     }
     Ok(())
 }
@@ -394,7 +397,10 @@ pub(crate) fn set_constraint_driven(
         if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
             constraint.insert("driven".to_string(), Value::Bool(true));
             if let Some(value) = value.filter(|value| value.is_finite()) {
-                constraint.insert("value".to_string(), Value::from(round_stored(value)));
+                constraint.insert(
+                    "value".to_string(),
+                    crate::mutations::defs::num(round_stored(value)),
+                );
             }
         }
         return Ok(());
@@ -404,7 +410,7 @@ pub(crate) fn set_constraint_driven(
             return Ok(());
         };
         if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
-            constraint.remove("driven");
+            constraint.shift_remove("driven");
         }
         return Ok(());
     };
@@ -420,8 +426,11 @@ pub(crate) fn set_constraint_driven(
         return Ok(());
     };
     if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
-        constraint.remove("driven");
-        constraint.insert("value".to_string(), Value::from(round_stored(stored)));
+        constraint.shift_remove("driven");
+        constraint.insert(
+            "value".to_string(),
+            crate::mutations::defs::num(round_stored(stored)),
+        );
     }
     Ok(())
 }

@@ -6,7 +6,7 @@
 // keeps its synchronous shape. A build with no package answers a named load
 // refusal instead of silently loading through a second implementation.
 
-import type { DocWasm, PartLoadEngine } from '@/wasm-kernel/docWasm'
+import type { DocWasm, PartLoadEngine, PartLoadEngineClass } from '@/wasm-kernel/docWasm'
 
 /** The thrown open report, as Rust writes it. `field` is present when the gate
  *  named a document field. */
@@ -41,6 +41,12 @@ export function installPartLoadWasm(module: DocWasm | null): void {
 
 export function partLoadWasmInstalled(): boolean {
   return installed?.PartEngine !== undefined
+}
+
+/** The loaded package's engine class, for the live session handle. Null until a
+ *  host (the browser entry, a Node headless run, the vitest setup) installs it. */
+export function installedPartEngineClass(): PartLoadEngineClass | null {
+  return installed?.PartEngine ?? null
 }
 
 /** Open a part or assembly document text through the Rust gate. */
@@ -96,6 +102,10 @@ export interface PartMutationContext {
   // The `?` constraint targets `classifyBrepOperand` accepts: the query parser
   // stays here, so `add_constraint` reads its answer.
   brepOperands?: string[]
+  // The feature the open editor owns, so the rollback mirror can stand aside.
+  editingFeatureId?: string | null
+  // The store's parked rollback bar, mirrored into the document outside an edit.
+  rollbackPosition?: number | null
 }
 
 /** Apply one typed mutation to a document text. The document comes back typed

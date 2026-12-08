@@ -17,6 +17,7 @@ pub enum RefusalCode {
     PreviewOverSession,
     EditAlreadyOpen,
     UnknownTransaction,
+    StaleDerived,
 }
 
 impl RefusalCode {
@@ -30,6 +31,7 @@ impl RefusalCode {
             Self::PreviewOverSession => "preview-over-session",
             Self::EditAlreadyOpen => "edit-already-open",
             Self::UnknownTransaction => "unknown-transaction",
+            Self::StaleDerived => "stale-derived",
         }
     }
 }

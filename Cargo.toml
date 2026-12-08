@@ -51,7 +51,7 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip makes a decimal double parse to the same IEEE value JavaScript
 # gets; the document hash needs it and the solvers then parse alike natively and
 # in wasm.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 wasm-bindgen = "0.2"
 # Document types and their JSON Schema are generated from one Rust source.
 # doc-core takes them as dev-dependencies only, so neither crate reaches the

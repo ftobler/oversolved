@@ -376,27 +376,27 @@ fn set_extrude_field(doc: &mut Value, payload: &Bag) {
     if sub.get("termination").and_then(Value::as_str) == Some("through_all")
         && (field == "distance" || field == "depth")
     {
-        sub.remove("distance");
-        sub.remove("depth");
+        sub.shift_remove("distance");
+        sub.shift_remove("depth");
     }
     // Taper and twist are hidden off blind and under symmetric, and the
     // kernel refuses them there, so the switch clears them.
     if field == "direction" && value_text == Some("symmetric") {
-        sub.remove("taper");
-        sub.remove("twist");
+        sub.shift_remove("taper");
+        sub.shift_remove("twist");
     }
     if field == "termination" && matches!(value_text, Some("up_to" | "up_to_next" | "through_all"))
     {
-        sub.remove("taper");
-        sub.remove("twist");
+        sub.shift_remove("taper");
+        sub.shift_remove("twist");
     }
     if field == "termination" && !matches!(value_text, Some("up_to" | "up_to_next")) {
-        sub.remove("up_to_start");
+        sub.shift_remove("up_to_start");
     }
     if field == "termination" {
         if value_text == Some("through_all") {
-            sub.remove("distance");
-            sub.remove("depth");
+            sub.shift_remove("distance");
+            sub.shift_remove("depth");
         } else {
             // Leaving through_all settles a legacy `depth` under the current
             // name, then re-seeds the editor default only when neither held one.
@@ -405,7 +405,7 @@ fn set_extrude_field(doc: &mut Value, payload: &Bag) {
                     sub.insert("distance".to_string(), depth);
                 }
             }
-            sub.remove("depth");
+            sub.shift_remove("depth");
             if !sub.contains_key("distance") {
                 sub.insert("distance".to_string(), num(DEFAULT_EXTRUDE_DISTANCE));
             }
@@ -561,7 +561,7 @@ fn ensure_parts(sub: &mut Bag) -> Option<&mut Vec<Value>> {
             _ => Vec::new(),
         };
         sub.insert("bodies".to_string(), Value::Array(seeded));
-        sub.remove("body");
+        sub.shift_remove("body");
     }
     sub.get_mut("bodies")?.as_array_mut()
 }
@@ -833,7 +833,7 @@ fn set_shell_field(doc: &mut Value, payload: &Bag) {
     }
     // Sharp is the default join, stored as the key's absence.
     if field == "join" && value.and_then(Value::as_str) == Some("sharp") {
-        sub.remove("join");
+        sub.shift_remove("join");
         return;
     }
     set_feature_field(sub, field, value);
@@ -880,13 +880,13 @@ fn add_hole(doc: &mut Value, payload: &Bag) {
         .get("target")
         .is_some_and(|target| target.as_str() == Some(""))
     {
-        hole.remove("target");
+        hole.shift_remove("target");
     }
     // A through_all bore is sized by the body it cuts, so the blind default
     // depth is not part of its contract.
     let through_all = hole.get("depth_mode").and_then(Value::as_str) == Some("through_all");
     if through_all && !defined.contains_key("depth") {
-        hole.remove("depth");
+        hole.shift_remove("depth");
     }
     round_numeric_fields(&mut hole);
     push_def(doc, payload, "hole", "Hole", hole);
@@ -917,7 +917,7 @@ fn add_transform(doc: &mut Value, payload: &Bag) {
     // Euler triple, and the kernel refuses the pair.
     let supplied = |key: &str| payload.get(key).is_some_and(|value| !value.is_null());
     if supplied("rotation_euler") && !supplied("rotation_angle") {
-        transform.remove("rotation_angle");
+        transform.shift_remove("rotation_angle");
     }
     push_def(doc, payload, "transform", "Transform", transform);
 }
@@ -1041,7 +1041,7 @@ fn add_helix(doc: &mut Value, payload: &Bag) {
         helix.insert(key.to_string(), value);
     }
     let mut accepted = accepted_of(payload, &HELIX_FIELDS);
-    accepted.remove("auto_hidden");
+    accepted.shift_remove("auto_hidden");
     if refuse_helix_angle("helix_angle", accepted.get("helix_angle")) {
         return;
     }
@@ -1109,7 +1109,7 @@ fn add_sheet_metal_start(doc: &mut Value, payload: &Bag) {
     start.insert("fixed_face".to_string(), Value::String(String::new()));
     start.insert("k_factor".to_string(), num(0.44));
     let mut accepted = accepted_of(payload, &SHEET_METAL_START_FIELDS);
-    if let Some(rips) = accepted.remove("rips") {
+    if let Some(rips) = accepted.shift_remove("rips") {
         if let Some(rips) = sheet_rips(&rips) {
             accepted.insert("rips".to_string(), rips);
         }
@@ -1160,7 +1160,7 @@ fn add_sheet_edge_flange(doc: &mut Value, payload: &Bag) {
         flange.insert(key.to_string(), or_default(payload, key, fallback));
     }
     let mut accepted = accepted_of(payload, &EDGE_FLANGE_FIELDS);
-    accepted.remove("edges");
+    accepted.shift_remove("edges");
     merge_inline(&mut flange, &accepted);
     round_numeric_fields(&mut flange);
     push_def(doc, payload, "sheet_edge_flange", "Edge flange", flange);

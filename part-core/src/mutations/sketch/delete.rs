@@ -379,7 +379,7 @@ fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
                 {
                     // An n-gon survives losing its circumcircle: it stays regular
                     // and only loses its centre.
-                    constraint.remove("circle");
+                    constraint.shift_remove("circle");
                 }
             }
         }

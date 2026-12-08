@@ -16,6 +16,7 @@ export {
   applySetConstraintDriven,
   applyAddEntity,
   applyAddProjectedEntity,
+  resolveAddProjectedEntity,
   applyAddEntityWithConstraint,
   applyMoveVertexWithConstraint,
   applyAddRect,
@@ -23,6 +24,7 @@ export {
   applyAddNgon,
   applyAddThreePointArc,
   applyAddOffset,
+  offsetSideFactors,
 } from './sketch'
 
 export { applyInsertFitPoint, applySetFitSplineHandle, type FitSplineAddOptions } from './fitSpline'

@@ -259,7 +259,7 @@ mod tests {
                 let any_of = union
                     .as_object_mut()
                     .expect("the union is an object")
-                    .remove("anyOf");
+                    .shift_remove("anyOf");
                 if let Some(any_of) = any_of {
                     union
                         .as_object_mut()
@@ -409,7 +409,7 @@ mod tests {
                         // any future `deprecated`/`default`) belongs to the
                         // field, not to the nullable wrapper.
                         let branch = kept.into_iter().next().expect("one branch remains");
-                        object.remove("anyOf");
+                        object.shift_remove("anyOf");
                         if let Some(branch) = branch.as_object() {
                             for (key, entry) in branch {
                                 object.entry(key.clone()).or_insert_with(|| entry.clone());
@@ -456,7 +456,7 @@ mod tests {
                 }
             }
             Value::Object(object) => {
-                object.remove("format");
+                object.shift_remove("format");
                 for entry in object.values_mut() {
                     strip_formats(entry);
                 }
@@ -481,7 +481,7 @@ mod tests {
                 if let Some(Value::Array(entries)) = object.get("enum") {
                     if entries.len() == 1 {
                         let only = entries[0].clone();
-                        object.remove("enum");
+                        object.shift_remove("enum");
                         object.insert("const".to_string(), only);
                     }
                 }

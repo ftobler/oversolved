@@ -428,7 +428,7 @@ fn fold_sources(accepted: &mut Bag) {
             accepted.insert("source_features".to_string(), Value::Array(list));
         }
     }
-    accepted.remove("source_feature");
+    accepted.shift_remove("source_feature");
 }
 
 /// The add's accepted fields with the sources folded and the skip parsed;
@@ -462,7 +462,7 @@ fn body_seed() -> Bag {
 /// defaults to add.
 fn settle_operation(pattern: &mut Bag) {
     if pattern.get("subject").and_then(Value::as_str) == Some("feature") {
-        pattern.remove("operation");
+        pattern.shift_remove("operation");
     } else if !pattern.contains_key("operation") {
         pattern.insert("operation".to_string(), Value::String("add".to_string()));
     }
@@ -574,9 +574,9 @@ fn instance_targets(targets: Option<&Value>, sketch: &str) -> Vec<Value> {
 
 /// Store the one target list, dropping the key when it is empty.
 fn write_instance_targets(sub: &mut Bag, targets: Vec<Value>) {
-    sub.remove("sketch");
+    sub.shift_remove("sketch");
     if targets.is_empty() {
-        sub.remove("targets");
+        sub.shift_remove("targets");
     } else {
         sub.insert("targets".to_string(), Value::Array(targets));
     }
@@ -696,7 +696,7 @@ fn set_pattern_field(
     if !set_sub_field(Some(sub), target_field, stored.as_ref(), Some(allowed)) {
         return None;
     }
-    sub.remove("source_feature");
+    sub.shift_remove("source_feature");
     Some(())
 }
 
@@ -708,12 +708,12 @@ fn set_linear_pattern_field(doc: &mut Value, payload: &Bag) {
     let Some(sub) = kind_sub_mut(doc, text(payload, "featureId"), "linear_pattern") else {
         return;
     };
-    sub.remove("include_source");
+    sub.shift_remove("include_source");
     if field == "second_direction" {
         seed_linear(sub, &BTreeSet::new());
     }
     if field == "subject" && payload.get("value").and_then(Value::as_str) == Some("feature") {
-        sub.remove("operation");
+        sub.shift_remove("operation");
     }
 }
 
@@ -726,7 +726,7 @@ fn set_circular_pattern_field(doc: &mut Value, payload: &Bag) {
         return;
     };
     if field == "subject" && payload.get("value").and_then(Value::as_str) == Some("feature") {
-        sub.remove("operation");
+        sub.shift_remove("operation");
     }
 }
 
@@ -868,8 +868,8 @@ fn add_mirror(doc: &mut Value, payload: &Bag) {
     if feature_mirror {
         // The whole-body flags mean nothing on a feature mirror and the kernel
         // refuses them; a body pick is kept so switching back restores it.
-        accepted.remove("keep_original");
-        accepted.remove("merge");
+        accepted.shift_remove("keep_original");
+        accepted.shift_remove("merge");
         mirror.insert("subject".to_string(), Value::String("feature".to_string()));
         mirror.insert("plane".to_string(), Value::String(String::new()));
     } else {
@@ -905,10 +905,10 @@ fn set_mirror_field(doc: &mut Value, payload: &Bag) {
         return;
     }
     if field == "subject" && value.and_then(Value::as_str) == Some("feature") {
-        sub.remove("keep_original");
-        sub.remove("merge");
+        sub.shift_remove("keep_original");
+        sub.shift_remove("merge");
     }
     if field == "source_features" {
-        sub.remove("source_feature");
+        sub.shift_remove("source_feature");
     }
 }

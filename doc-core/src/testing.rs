@@ -70,7 +70,7 @@ pub const FUZZ_STEPS: usize = 200;
 /// A document kind the fuzz can drive: how to start, what context to give the
 /// reducers, and how to generate one random mutation from the current state.
 pub trait FuzzDocument: Document {
-    type FuzzMutation: Mutation<Self>;
+    type FuzzMutation: Mutation<Self> + Clone;
 
     fn seed_doc() -> Self;
 
@@ -293,7 +293,7 @@ fn fuzz_preview<D: FuzzDocument>(
 
     if rng.next_u32() % 2 == 0 {
         session
-            .commit(&id, Some("preview gesture"))
+            .commit(&id, Some("preview gesture"), None)
             .expect("the open preview commits");
         if changed {
             assert!(
@@ -339,7 +339,9 @@ fn fuzz_edit<D: FuzzDocument>(
         );
     }
     if rng.next_u32() % 2 == 0 {
-        session.commit(&id, None).expect("the edit session commits");
+        session
+            .commit(&id, None, None)
+            .expect("the edit session commits");
     } else {
         session.cancel(&id).expect("the edit session cancels");
         assert_eq!(

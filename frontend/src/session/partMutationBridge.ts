@@ -172,6 +172,11 @@ export const PORTED_MUTATION_TYPES = {
   split_entity: true,
   trim_entity: true,
   extend_entity: true,
+  // session-level carriers and the document/cleanup writes
+  set_rollback: true,
+  remove_dangling_content: true,
+  edit_session: true,
+  preview_commit: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 /** The ported types Rust classifies as idempotent. The runtime test pins this
@@ -243,6 +248,8 @@ export const PORTED_IDEMPOTENT_TYPES = {
   set_fit_spline_handle: true,
   // sketch copies and imports
   import_dxf: true,
+  set_rollback: true,
+  remove_dangling_content: true,
 } satisfies Partial<Record<Mutation['type'], true>>
 
 export function isPortedMutation(type: Mutation['type']): boolean {
@@ -321,7 +328,7 @@ export function applyPortedMutationReport(
   return result.result
 }
 
-function nonFiniteNumberPath(value: unknown, path: string): string | null {
+export function nonFiniteNumberPath(value: unknown, path: string): string | null {
   if (typeof value === 'number') return Number.isFinite(value) ? null : path
   if (Array.isArray(value)) {
     for (let index = 0; index < value.length; index++) {
@@ -455,11 +462,11 @@ function orderedKeys(source: { [key: string]: unknown }, keyOrder: readonly stri
  * aliasing one object. The first visit reconciles it; the second replaces it
  * with the parsed source, so a write under one key cannot leak into the other.
  *
- * The Rust document is a sorted map, so the keys a reducer adds come back in id
- * order. A sketch's `initial` blocks are keyed by entity id, and a reader that
- * walks `Object.entries(initial)` expects creation order, so new blocks are
- * added in the order of the sibling `entities` rows (`keyOrder`); every other
- * new key keeps the source order.
+ * The Rust document preserves the order it was parsed with (the live object's
+ * insertion order), and a reducer's new key lands where the reducer inserted
+ * it; the reconcile still keys a sketch's `initial` blocks by the sibling
+ * `entities` rows, because a reader that walks `Object.entries(initial)`
+ * expects creation order even when a migrated row inserted one in the middle.
  */
 export function reconcile(
   target: unknown,

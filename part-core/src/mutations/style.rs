@@ -67,7 +67,7 @@ fn set_clamped(doc: &mut Value, body_id: &str, field: &str, value: Option<f64>) 
     // refused write would leave an empty entry the old applier never wrote.
     if let Some(clamped) = value.and_then(clamp) {
         if let Some(entry) = entry(doc, body_id) {
-            entry.insert(field.to_string(), Value::from(clamped));
+            entry.insert(field.to_string(), crate::mutations::defs::num(clamped));
         }
     }
 }
@@ -137,9 +137,9 @@ mod tests {
         set_part_roughness(&mut doc, "body_1", Some(-1.0));
         set_part_transmission(&mut doc, "body_1", Option::<f64>::None);
         let entry = &doc["part_style"]["body_1"];
-        assert_eq!(entry["transparency"], json!(1.0));
+        assert_eq!(entry["transparency"], json!(1));
         assert!(entry.get("metalness").is_none());
-        assert_eq!(entry["roughness"], json!(0.0));
+        assert_eq!(entry["roughness"], json!(0));
         assert!(entry.get("transmission").is_none());
     }
 

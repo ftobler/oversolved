@@ -3,12 +3,14 @@
 //! The session owns one live document, its history, its open transactions, the
 //! context its reducers read, and the seeded id source. Every document change
 //! goes through `execute` or `execute_group` (or a transaction boundary), which
-//! is what makes undo, redo and replay a property of one path.
+//! is what makes undo, redo and replay a property of one path. The few rules a
+//! document kind owns are hooks on its `Mutation`: the dead-step test, the
+//! post-apply policy pass, the placement gesture and the preview labels.
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::{Applied, Document, Idempotence, Mutation};
-use crate::history::{History, HistoryMoveOptions};
+use crate::document::{Applied, Document, Mutation, PlacementGesture};
+use crate::history::{History, HistoryEntry, HistoryMoveOptions};
 use crate::ids::IdSource;
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -27,7 +29,8 @@ pub enum TransactionKind {
     Preview,
     /// An edit card. Field edits fold into one entry on OK; Cancel rewinds.
     Edit,
-    /// Reserved for the part port; refused until then.
+    /// A dimension placement gesture: a projection and its insert, banked as
+    /// one entry on commit or rewound on cancel.
     Placement,
 }
 
@@ -36,6 +39,24 @@ pub enum TransactionKind {
 pub struct TransactionSummary {
     pub id: TxnId,
     pub kind: TransactionKind,
+}
+
+/// The direction a history move travelled, for the host's UI events.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveDirection {
+    Undo,
+    Redo,
+}
+
+/// What one history move did, beyond moving the live document. The host reads
+/// this to emit its editor events without keeping a second history.
+#[derive(Clone, Debug)]
+pub struct SessionMove<D, M> {
+    pub direction: MoveDirection,
+    pub entry: HistoryEntry<D, M>,
+    /// True when the move stayed inside an open unsuppressed edit session.
+    pub in_session: bool,
 }
 
 /// Options `begin` takes. `suppressed` is the edit-card form where every apply
@@ -57,7 +78,7 @@ impl<D> Default for BeginOptions<D> {
 }
 
 #[derive(Clone, Debug)]
-struct Transaction<D> {
+struct Transaction<D, M> {
     id: TxnId,
     kind: TransactionKind,
     baseline: D,
@@ -67,20 +88,27 @@ struct Transaction<D> {
     /// The redo depth when the edit opened; an in-session redo never reaches
     /// entries the pre-session timeline left behind.
     foreign_redo: usize,
+    /// A preview that swallowed at least one scoped apply.
+    touched: bool,
+    /// A suppressed edit that swallowed a part-style write, which the session
+    /// diff cannot see because it strips that field.
+    style_touched: bool,
+    /// The open placement's accumulated state.
+    gesture: Option<PlacementGesture<M>>,
 }
 
-pub struct Session<D: Document, M: Mutation<D>> {
+pub struct Session<D: Document, M: Mutation<D> + Clone> {
     doc: D,
     ctx: D::Context,
-    history: History<D>,
+    history: History<D, M>,
     ids: IdSource,
     version: u64,
-    transactions: Vec<Transaction<D>>,
+    transactions: Vec<Transaction<D, M>>,
     next_txn: u64,
-    marker: std::marker::PhantomData<fn() -> M>,
+    last_move: Option<SessionMove<D, M>>,
 }
 
-impl<D: Document, M: Mutation<D>> Session<D, M> {
+impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
     pub fn new(doc: D, ctx: D::Context, seed: u32) -> Self {
         Self::with_cap(doc, ctx, seed, DEFAULT_HISTORY_CAP)
     }
@@ -94,7 +122,7 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
             version: 0,
             transactions: Vec::new(),
             next_txn: 0,
-            marker: std::marker::PhantomData,
+            last_move: None,
         }
     }
 
@@ -116,7 +144,7 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         self.version
     }
 
-    pub fn history(&self) -> &History<D> {
+    pub fn history(&self) -> &History<D, M> {
         &self.history
     }
 
@@ -128,8 +156,21 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         self.history.redo_labels()
     }
 
+    pub fn undo_entries(&self) -> &[HistoryEntry<D, M>] {
+        self.history.undo_entries()
+    }
+
+    pub fn redo_entries(&self) -> &[HistoryEntry<D, M>] {
+        self.history.redo_entries()
+    }
+
     pub fn id_index(&self) -> u64 {
         self.ids.index()
+    }
+
+    /// Move the id stream to a recorded position, the replay hook.
+    pub fn seek_id(&mut self, index: u64) {
+        self.ids.seek(index);
     }
 
     /// Replace the id sequence, the hook a drive step uses: `reseed(
@@ -148,6 +189,11 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
             .collect()
     }
 
+    pub fn transaction_baseline(&self, id: &str) -> Option<&D> {
+        self.transaction_index(id)
+            .map(|index| &self.transactions[index].baseline)
+    }
+
     pub fn can_undo(&self) -> bool {
         match self.edit_txn() {
             Some(txn) if !txn.suppressed => self.history.undo_len() > txn.floor,
@@ -162,29 +208,17 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         }
     }
 
+    /// The move the last `undo` or `redo` performed, when it was a history
+    /// move. A placement cancelled by undo has no entry and reports None.
+    pub fn last_move(&self) -> Option<&SessionMove<D, M>> {
+        self.last_move.as_ref()
+    }
+
     /// Apply one mutation. A refused apply leaves the document, version and
-    /// both stacks untouched; an open preview commits first, as `DocSession`
+    /// both stacks untouched; an open preview escapes first, as `DocSession`
     /// lets an edit escape a non-modal preview.
     pub fn execute(&mut self, mutation: &M) -> Result<Applied, Refusal> {
-        let current = self.doc.clone();
-        let mut next = current.clone();
-        let applied = mutation.apply(&mut next, &self.ctx, &mut self.ids)?;
-        if Idempotence::of(mutation.idempotent()).is_idempotent() && next == current {
-            return Ok(Applied::empty());
-        }
-        // The escape only happens after the apply succeeded and changed the
-        // document: a refused or dead step must leave the preview open and the
-        // stacks untouched.
-        if self.preview_index().is_some() {
-            self.commit_preview_for_escape(&mutation.label())?;
-        }
-        if self.is_suppressed_edit() {
-            self.doc = next;
-            self.version += 1;
-        } else {
-            self.record(mutation.label(), current, next);
-        }
-        Ok(applied)
+        self.apply_set(std::slice::from_ref(mutation), false, false)
     }
 
     /// Apply one gesture mutation inside an open preview. It records nothing;
@@ -194,15 +228,7 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         if self.preview_index().is_none() {
             return Err(Refusal::refused("no preview is open"));
         }
-        let current = self.doc.clone();
-        let mut next = current.clone();
-        let applied = mutation.apply(&mut next, &self.ctx, &mut self.ids)?;
-        if Idempotence::of(mutation.idempotent()).is_idempotent() && next == current {
-            return Ok(Applied::empty());
-        }
-        self.doc = next;
-        self.version += 1;
-        Ok(applied)
+        self.apply_set(std::slice::from_ref(mutation), false, true)
     }
 
     /// All or nothing, one entry. An empty group is an ok with no entry.
@@ -210,27 +236,85 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         if mutations.is_empty() {
             return Ok(Applied::empty());
         }
+        self.apply_set(mutations, true, false)
+    }
+
+    fn apply_set(
+        &mut self,
+        mutations: &[M],
+        group: bool,
+        preview_gesture: bool,
+    ) -> Result<Applied, Refusal> {
         let current = self.doc.clone();
         let mut next = current.clone();
         let mut applied = Applied::empty();
         let mut all_idempotent = true;
         for mutation in mutations {
+            // A group's later mutation sees what the earlier ones wrote, so its
+            // pre-apply document is the running clone. A single apply's is the
+            // starting document.
+            let step_before = group.then(|| next.clone());
+            let before_ref = step_before.as_ref().unwrap_or(&current);
             let part = mutation.apply(&mut next, &self.ctx, &mut self.ids)?;
+            mutation.after_apply(before_ref, &mut next);
             applied.created.extend(part.created);
             applied.touched.extend(part.touched);
             all_idempotent &= mutation.idempotent();
         }
-        if all_idempotent && next == current {
+        // The kind's own write that belongs to the edit rather than one reducer
+        // runs on the clone, before the dead-step test: a refused or dead step
+        // must leave the whole document untouched.
+        M::finish_set(&current, &mut next, mutations, &self.ctx);
+        let dead = mutations[0].dead_step(&current, &next, group, all_idempotent);
+        if dead {
             return Ok(Applied::empty());
         }
-        if self.preview_index().is_some() {
-            self.commit_preview_for_escape(&mutations[0].label())?;
+        // A preview open with this apply is an escape unless every mutation is
+        // in its scope: the popover is non-modal, so an edit mid-preview folds
+        // the pending colour into its own entry. An explicit gesture apply
+        // (`apply_preview`) never escapes.
+        let in_preview_scope = mutations.iter().all(|mutation| mutation.preview_scope());
+        if !preview_gesture && self.preview_index().is_some() && !in_preview_scope {
+            self.commit_preview_for_escape(&mutations[0].label(), Some(mutations[0].clone()));
         }
+        // A placement resolves before any ordinary push. Its own gesture
+        // mutations are withheld; anything else commits it first, so half a
+        // gesture can never be left open behind an unrelated edit.
+        let mut placement_scope = false;
+        if let Some(index) = self.placement_index() {
+            let gesture = self.transactions[index].gesture.clone().unwrap_or_default();
+            if M::placement_swallows(&gesture, mutations) {
+                placement_scope = true;
+            } else {
+                self.commit_at(index, None, None);
+            }
+        }
+        if placement_scope {
+            let index = self.placement_index().expect("a placement just swallowed");
+            let gesture = self.transactions[index]
+                .gesture
+                .as_mut()
+                .expect("a placement owns a gesture");
+            M::placement_record(gesture, mutations, &applied.created);
+        }
+        let label = mutations[0].label();
         if self.is_suppressed_edit() {
+            if mutations.iter().any(|mutation| mutation.preview_scope()) {
+                if let Some(index) = self.edit_index() {
+                    self.transactions[index].style_touched = true;
+                }
+            }
+            self.doc = next;
+            self.version += 1;
+        } else if placement_scope {
+            self.doc = next;
+            self.version += 1;
+        } else if let Some(index) = self.preview_index() {
+            self.transactions[index].touched = true;
             self.doc = next;
             self.version += 1;
         } else {
-            self.record(mutations[0].label(), current, next);
+            self.record(label, Some(mutations[0].clone()), current, next);
         }
         Ok(applied)
     }
@@ -259,7 +343,7 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
                     ));
                 }
                 let baseline = options.baseline.unwrap_or_else(|| self.doc.clone());
-                Ok(self.open_transaction(kind, baseline, false, 0, 0))
+                Ok(self.open_transaction(kind, baseline, false, 0, 0, None))
             }
             TransactionKind::Edit => {
                 if self.edit_txn().is_some() {
@@ -271,49 +355,78 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
                 // A preview open at session start is a defined edge: resolve it
                 // first, with its own entry, so the baseline is taken after it.
                 if self.preview_index().is_some() {
-                    self.commit_preview_for_escape("commit preview")?;
+                    self.commit_preview_for_fallback();
                 }
                 let baseline = self.doc.clone();
                 let floor = self.history.undo_len();
                 let foreign_redo = self.history.redo_len();
                 self.history.save_snapshot();
-                Ok(self.open_transaction(kind, baseline, options.suppressed, floor, foreign_redo))
+                Ok(self.open_transaction(
+                    kind,
+                    baseline,
+                    options.suppressed,
+                    floor,
+                    foreign_redo,
+                    None,
+                ))
             }
-            TransactionKind::Placement => Err(Refusal::refused(
-                "placement transactions are not implemented until the part document port",
-            )),
+            TransactionKind::Placement => {
+                if let Some(index) = self.placement_index() {
+                    let empty = self.transactions[index]
+                        .gesture
+                        .as_ref()
+                        .is_some_and(|gesture| gesture.constraint_ids.is_empty());
+                    // A later pick in the same gesture joins the open placement:
+                    // re-beginning must not move the baseline cancel promised.
+                    if empty {
+                        return Ok(self.transactions[index].id.clone());
+                    }
+                    // The previous insert's editor was never resolved: its
+                    // gesture is finished and banks its entry.
+                    self.commit_at(index, None, None);
+                }
+                let baseline = self.doc.clone();
+                Ok(self.open_transaction(
+                    kind,
+                    baseline,
+                    false,
+                    0,
+                    0,
+                    Some(PlacementGesture::default()),
+                ))
+            }
         }
     }
 
     /// Finish a transaction. `label` names a preview's entry and a suppressed
     /// edit's aggregate; an unsuppressed edit already recorded each action.
-    pub fn commit(&mut self, id: &str, label: Option<&str>) -> Result<(), Refusal> {
+    /// Returns true when the commit pushed an entry.
+    pub fn commit(
+        &mut self,
+        id: &str,
+        label: Option<&str>,
+        meta: Option<M>,
+    ) -> Result<bool, Refusal> {
         let index = self.transaction_index(id).ok_or_else(unknown_transaction)?;
-        self.commit_at(index, label.map(str::to_string));
-        Ok(())
+        Ok(self.commit_at(index, label.map(str::to_string), meta))
     }
 
-    pub fn cancel(&mut self, id: &str) -> Result<(), Refusal> {
+    /// Cancel a transaction. Returns true when the rewind changed the document.
+    pub fn cancel(&mut self, id: &str) -> Result<bool, Refusal> {
         let index = self.transaction_index(id).ok_or_else(unknown_transaction)?;
-        self.cancel_at(index);
-        Ok(())
+        Ok(self.cancel_at(index))
     }
 
-    /// Undo. An open preview is cancelled (the gesture disappears, no entry); a
-    /// suppressed edit is committed first when it would push; an unsuppressed
-    /// edit moves inside its own window and keeps the transaction, while a move
-    /// at its floor is a dead keystroke.
+    /// Undo, exactly as `DocSession.move('undo')`: an open placement is the
+    /// gesture's own undo, open work is resolved first, and an unsuppressed
+    /// edit moves inside its own window.
     pub fn undo(&mut self) -> bool {
-        if let Some(index) = self.preview_index() {
+        self.last_move = None;
+        if let Some(index) = self.placement_index() {
             self.cancel_at(index);
             return true;
         }
-        if let Some(index) = self
-            .edit_index()
-            .filter(|_| self.suppressed_edit_would_push())
-        {
-            self.commit_at(index, None);
-        }
+        self.commit_open_work_before_history();
         if self.edit_txn().is_some_and(|txn| !txn.suppressed) {
             if !self.can_undo() {
                 return false;
@@ -324,15 +437,11 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
     }
 
     pub fn redo(&mut self) -> bool {
-        if let Some(index) = self.preview_index() {
-            self.commit_at(index, Some("commit preview".to_string()));
+        self.last_move = None;
+        if let Some(index) = self.placement_index() {
+            self.commit_at(index, None, None);
         }
-        if let Some(index) = self
-            .edit_index()
-            .filter(|_| self.suppressed_edit_would_push())
-        {
-            self.commit_at(index, None);
-        }
+        self.commit_open_work_before_history();
         if self.edit_txn().is_some_and(|txn| !txn.suppressed) {
             if !self.can_redo() {
                 return false;
@@ -342,38 +451,130 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         self.move_outside_session(false)
     }
 
-    fn commit_preview_for_escape(&mut self, label: &str) -> Result<(), Refusal> {
-        if let Some(index) = self.preview_index() {
-            self.commit_at(index, Some(label.to_string()));
+    /// A typed, non-recording write of solver-derived content: bake solved
+    /// geometry, install a resolved kind, reconcile the derived style. It bumps
+    /// the version and records no history entry, and it is refused when the
+    /// caller's captured base version is stale, exactly as the browser drops a
+    /// stale solve response. An open transaction does not make it ambiguous:
+    /// transaction push decisions compare authored content only.
+    pub fn apply_derived(&mut self, doc: D, base_version: u64) -> Result<(), Refusal> {
+        if base_version != self.version {
+            return Err(Refusal::new(
+                RefusalCode::StaleDerived,
+                "the derived write is based on a stale document version",
+            ));
         }
+        if doc == self.doc {
+            return Ok(());
+        }
+        self.doc = doc;
+        self.version += 1;
         Ok(())
     }
 
-    fn commit_at(&mut self, index: usize, label: Option<String>) {
-        let txn = self.transactions.remove(index);
-        match txn.kind {
-            TransactionKind::Preview => {
-                if self.doc != txn.baseline {
-                    let label = label.unwrap_or_else(|| "commit preview".to_string());
-                    self.history.push_snapshot(label, txn.baseline, None);
-                    self.version += 1;
-                }
-            }
-            TransactionKind::Edit => {
-                let push = txn.suppressed && self.doc != txn.baseline;
-                self.history.clear_snapshot();
-                if push {
-                    let label = label.unwrap_or_else(|| "edit".to_string());
-                    self.history.push_snapshot(label, txn.baseline, None);
-                    self.version += 1;
-                }
-            }
-            TransactionKind::Placement => {}
+    /// Record a caller-supplied snapshot as an edit entry. The host's contract
+    /// suite uses it directly; the transaction paths push through `record`.
+    pub fn push_undo(&mut self, label: &str, doc: D, meta: Option<M>) -> usize {
+        let trimmed = self.history.push_snapshot(label.to_string(), doc, meta);
+        self.note_push(trimmed);
+        trimmed
+    }
+
+    fn commit_preview_for_escape(&mut self, label: &str, meta: Option<M>) {
+        if let Some(index) = self.preview_index() {
+            self.commit_at(index, Some(label.to_string()), meta);
         }
     }
 
-    fn cancel_at(&mut self, index: usize) {
+    fn commit_preview_for_fallback(&mut self) {
+        if let Some(index) = self.preview_index() {
+            match M::preview_fallback() {
+                Some((label, meta)) => {
+                    self.commit_at(index, Some(label), Some(meta));
+                }
+                None => {
+                    self.commit_at(index, Some("commit preview".to_string()), None);
+                }
+            }
+        }
+    }
+
+    fn commit_at(&mut self, index: usize, label: Option<String>, meta: Option<M>) -> bool {
         let txn = self.transactions.remove(index);
+        match txn.kind {
+            TransactionKind::Preview => {
+                let composed = M::preview_label(&txn.baseline, &self.doc);
+                let differs = self.doc.differs_for_session(&txn.baseline);
+                if differs || (txn.touched && composed.is_some()) {
+                    let label = composed
+                        .clone()
+                        .or(label)
+                        .unwrap_or_else(|| "commit preview".to_string());
+                    let meta = M::preview_meta(&label, composed.is_some()).or(meta);
+                    self.history.push_snapshot(label, txn.baseline, meta);
+                    self.version += 1;
+                    return true;
+                }
+                false
+            }
+            TransactionKind::Edit => {
+                // A placement still open at the session boundary is resolved
+                // here: its entry must land before the aggregate's cancel point,
+                // or it would outlive the session and bank a second entry later.
+                // A suppressed session already swallowed its mutations, so its
+                // aggregate covers them and the transaction is only dropped.
+                if let Some(placement) = self.placement_index() {
+                    if txn.suppressed {
+                        self.transactions.remove(placement);
+                    } else {
+                        self.commit_at(placement, None, None);
+                    }
+                }
+                let push = txn.suppressed
+                    && (self.doc.differs_for_session(&txn.baseline) || txn.style_touched);
+                self.history.clear_snapshot();
+                if push {
+                    let label = label
+                        .or_else(|| M::edit_label(&self.ctx))
+                        .unwrap_or_else(|| "edit".to_string());
+                    let meta = meta.or_else(|| M::edit_meta(&self.ctx));
+                    self.history.push_snapshot(label, txn.baseline, meta);
+                    self.version += 1;
+                    true
+                } else {
+                    false
+                }
+            }
+            TransactionKind::Placement => {
+                if self.doc.differs_for_session(&txn.baseline) {
+                    let gesture = txn.gesture.unwrap_or_default();
+                    let label = M::placement_label(&gesture);
+                    let meta = gesture
+                        .mutation
+                        .clone()
+                        .or_else(|| M::preview_meta(&label, false))
+                        .or(meta);
+                    self.history.push_snapshot(label, txn.baseline, meta);
+                    self.version += 1;
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    fn cancel_at(&mut self, index: usize) -> bool {
+        let txn = self.transactions.remove(index);
+        // The session baseline predates any open placement, so the rewind below
+        // removes that gesture's work too; dropping it keeps a cancelled
+        // boundary from leaving a transaction open against a doc it no longer
+        // describes.
+        if txn.kind == TransactionKind::Edit {
+            if let Some(placement) = self.placement_index() {
+                self.transactions.remove(placement);
+            }
+        }
         let rewound = self.doc != txn.baseline;
         if rewound {
             self.doc = txn.baseline;
@@ -382,6 +583,28 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         if txn.kind == TransactionKind::Edit {
             self.history.restore_snapshot();
         }
+        rewound
+    }
+
+    /// The `DocSession` rule before any history move: a suppressed edit whose
+    /// aggregate would push commits first, otherwise a changed preview commits.
+    fn commit_open_work_before_history(&mut self) {
+        if self.suppressed_edit_would_push() {
+            if let Some(index) = self.edit_index() {
+                self.commit_at(index, None, None);
+            }
+        } else if let Some(index) = self.preview_index() {
+            let push = self.would_push_preview(index);
+            if push {
+                self.commit_preview_for_fallback();
+            }
+        }
+    }
+
+    fn would_push_preview(&self, index: usize) -> bool {
+        let txn = &self.transactions[index];
+        let composed = M::preview_label(&txn.baseline, &self.doc);
+        self.doc.differs_for_session(&txn.baseline) || (txn.touched && composed.is_some())
     }
 
     fn move_in_session(&mut self, undo: bool) -> bool {
@@ -395,8 +618,17 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         };
         match entry {
             Some(entry) => {
-                self.doc = entry.doc;
+                self.doc = entry.doc.clone();
                 self.version += 1;
+                self.last_move = Some(SessionMove {
+                    direction: if undo {
+                        MoveDirection::Undo
+                    } else {
+                        MoveDirection::Redo
+                    },
+                    entry,
+                    in_session: true,
+                });
                 true
             }
             None => false,
@@ -421,24 +653,40 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         };
         match entry {
             Some(entry) => {
-                self.doc = entry.doc;
+                self.doc = entry.doc.clone();
                 self.version += 1;
+                self.last_move = Some(SessionMove {
+                    direction: if undo {
+                        MoveDirection::Undo
+                    } else {
+                        MoveDirection::Redo
+                    },
+                    entry,
+                    in_session: false,
+                });
                 true
             }
             None => false,
         }
     }
 
-    fn record(&mut self, label: String, before: D, after: D) -> usize {
-        let trimmed = self.history.push(label, &before, None);
-        if let Some(index) = self.edit_index() {
-            let txn = &mut self.transactions[index];
-            txn.foreign_redo = 0;
-            txn.floor = txn.floor.saturating_sub(trimmed);
-        }
+    fn record(&mut self, label: String, meta: Option<M>, before: D, after: D) -> usize {
+        let trimmed = self.history.push(label, &before, meta);
+        self.note_push(trimmed);
         self.doc = after;
         self.version += 1;
         trimmed
+    }
+
+    /// Keep an open session's floor and foreign-redo markers true after a push.
+    fn note_push(&mut self, trimmed: usize) {
+        if let Some(index) = self.edit_index() {
+            let txn = &mut self.transactions[index];
+            txn.foreign_redo = 0;
+            if trimmed > 0 {
+                txn.floor = txn.floor.saturating_sub(trimmed);
+            }
+        }
     }
 
     fn open_transaction(
@@ -448,6 +696,7 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
         suppressed: bool,
         floor: usize,
         foreign_redo: usize,
+        gesture: Option<PlacementGesture<M>>,
     ) -> TxnId {
         self.next_txn += 1;
         let id = format!("txn-{}", self.next_txn);
@@ -458,6 +707,9 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
             suppressed,
             floor,
             foreign_redo,
+            touched: false,
+            style_touched: false,
+            gesture,
         });
         id
     }
@@ -474,7 +726,13 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
             .position(|txn| txn.kind == TransactionKind::Edit)
     }
 
-    fn edit_txn(&self) -> Option<&Transaction<D>> {
+    fn placement_index(&self) -> Option<usize> {
+        self.transactions
+            .iter()
+            .position(|txn| txn.kind == TransactionKind::Placement)
+    }
+
+    fn edit_txn(&self) -> Option<&Transaction<D, M>> {
         self.edit_index().map(|index| &self.transactions[index])
     }
 
@@ -487,8 +745,9 @@ impl<D: Document, M: Mutation<D>> Session<D, M> {
     /// transaction teardown, exactly as `DocSession` keeps it open on a dead
     /// keystroke.
     fn suppressed_edit_would_push(&self) -> bool {
-        self.edit_txn()
-            .is_some_and(|txn| txn.suppressed && self.doc != txn.baseline)
+        self.edit_txn().is_some_and(|txn| {
+            txn.suppressed && (self.doc.differs_for_session(&txn.baseline) || txn.style_touched)
+        })
     }
 
     fn transaction_index(&self, id: &str) -> Option<usize> {

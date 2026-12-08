@@ -1,9 +1,9 @@
 import type { PartDoc, Mutation } from '@/types/cad'
 
-// The no-op slice guard, shared by the hook funnel and the DocSession so the
-// two paths cannot classify a dead step differently. Lifted verbatim from
-// usePartDoc when the session layer was added; the classification table it
-// binds to is IDEMPOTENT_MUTATION in hooks/mutationIdempotence.ts.
+// The no-op slice guard helpers, retained for the guard's contract tests. The
+// classification that selects a slice is Rust's `PartMutation::idempotent`
+// now (see `hooks/mutationIdempotence.ts`); the session's dead-step test runs
+// inside Rust, so the mutation funnel no longer calls this compare.
 
 // The body-style mutations, used by the session to tell a user colour change
 // from a part_style entry the solve fabricated. Their payload boundary is Rust

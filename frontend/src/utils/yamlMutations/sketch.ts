@@ -15,7 +15,7 @@ import { applyPortedMutation, applyPortedMutationReport } from '@/session/partMu
 // The rect/ngon/offset sugar lives in a sibling module so this file stays a
 // focused set of the core sketch mutations. Re-exported here so the historical
 // `@/utils/yamlMutations/sketch` import path keeps naming all of them.
-export { applyAddRect, applyAddCenterRect, applyAddNgon, applyAddThreePointArc, applyAddOffset } from './sketchSugar'
+export { applyAddRect, applyAddCenterRect, applyAddNgon, applyAddThreePointArc, applyAddOffset, offsetSideFactors } from './sketchSugar'
 
 // ─── Sketch mutations ───
 
@@ -334,7 +334,12 @@ export interface AddedFaceProjection {
   members: Record<string, string>
 }
 
-export function applyAddProjectedEntity(
+/** The `add_projected_entity` payload the reducer reads, after the host has
+ *  resolved the selector, checked that the source can ever resolve, and derived
+ *  a face projection's member ids. Applying it is the same crossing; the
+ *  session needs the resolved form as well, because it journals what it sends
+ *  and Rust never sees the applier's derived report. */
+export function resolveAddProjectedEntity(
   doc: PartDoc,
   featureId: string,
   kind: string,
@@ -342,7 +347,7 @@ export function applyAddProjectedEntity(
   entityId?: string,
   constraintId?: string,
   options: AddProjectionOptions = {},
-): AddedFaceProjection | undefined {
+): Mutation {
   // A sketch source names a document row the solve must later resolve. Refuse
   // one that can never do so (self, missing sketch/entity, a later sketch, a $
   // chain that closes on itself) before any container is materialized, so the
@@ -359,14 +364,29 @@ export function applyAddProjectedEntity(
   const face = isFaceProjectionSource(source)
     ? faceProjectionPlan(doc, featureId, source, constraintId, options)
     : { constraintId, members: options.members }
-  const report = applyPortedMutationReport(doc, {
+  return {
     type: 'add_projected_entity', featureId, kind, source,
     ...(entityId !== undefined ? { entityId } : {}),
     ...(face.constraintId !== undefined ? { constraintId: face.constraintId } : {}),
     ...(face.members !== undefined ? { members: face.members } : {}),
     ...(options.excluded !== undefined ? { excluded: options.excluded } : {}),
     ...(options.construction !== undefined ? { construction: options.construction } : {}),
-  })
+  }
+}
+
+export function applyAddProjectedEntity(
+  doc: PartDoc,
+  featureId: string,
+  kind: string,
+  source: string,
+  entityId?: string,
+  constraintId?: string,
+  options: AddProjectionOptions = {},
+): AddedFaceProjection | undefined {
+  const wired = resolveAddProjectedEntity(
+    doc, featureId, kind, source, entityId, constraintId, options,
+  )
+  const report = applyPortedMutationReport(doc, wired)
   if (report === null || typeof report !== 'object') return undefined
   return report as AddedFaceProjection
 }

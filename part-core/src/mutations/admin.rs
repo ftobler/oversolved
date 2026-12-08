@@ -207,13 +207,13 @@ fn round_numeric_fields(definition: &mut Value) -> bool {
         }
         if let Some(number) = value.as_f64() {
             match stored_number(number) {
-                Some(stored) => *value = Value::from(stored),
+                Some(stored) => *value = crate::mutations::defs::num(stored),
                 None => return false,
             }
         } else if let Some(items) = value.as_array_mut() {
             for item in items {
                 if let Some(number) = item.as_f64() {
-                    *item = Value::from(round_stored(number));
+                    *item = crate::mutations::defs::num(round_stored(number));
                 }
             }
         }
@@ -290,7 +290,7 @@ pub(crate) fn set_plane_definition_field(
                 return Ok(());
             };
             match stored_number(number) {
-                Some(stored) => Value::from(stored),
+                Some(stored) => crate::mutations::defs::num(stored),
                 // A non-finite number would seed NaN into the document and
                 // survive every reload, so the write is refused whole.
                 None => return Ok(()),
@@ -416,7 +416,7 @@ pub(crate) fn set_length_unit(doc: &mut Value, unit: LengthUnit) {
     };
     match unit {
         LengthUnit::Mm => {
-            root.remove("length_unit");
+            root.shift_remove("length_unit");
         }
         LengthUnit::Inch => {
             root.insert("length_unit".to_string(), json!("inch"));
@@ -609,9 +609,9 @@ pub(crate) fn ensure_pattern_sources(
     sub: &mut Map<String, Value>,
     with_legacy: bool,
 ) -> Option<&mut Vec<Value>> {
-    let list = match sub.remove("source_features") {
+    let list = match sub.shift_remove("source_features") {
         Some(Value::Array(list)) => {
-            sub.remove("source_feature");
+            sub.shift_remove("source_feature");
             list
         }
         other => {
@@ -628,7 +628,7 @@ pub(crate) fn ensure_pattern_sources(
                         None
                     }
                 });
-            sub.remove("source_feature");
+            sub.shift_remove("source_feature");
             single
                 .filter(|text| !text.is_empty())
                 .map(|text| vec![Value::String(text)])

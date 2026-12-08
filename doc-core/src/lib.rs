@@ -26,7 +26,7 @@ pub mod testing;
 #[cfg(test)]
 mod types;
 
-pub use document::{Applied, Diagnostic, Document, Idempotence, Mutation, Rung};
+pub use document::{Applied, Diagnostic, Document, Idempotence, Mutation, PlacementGesture, Rung};
 pub use history::{History, HistoryEntry, HistoryMark, HistoryMoveOptions};
 pub use ids::{drive_seed_for, mix_text, step_seed_for, IdSource, DRIVE_ID_SEED};
 pub use load::{load, LoadReport, Loaded};

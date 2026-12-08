@@ -2,18 +2,21 @@ import { stringify as stringifyYaml } from 'yaml'
 import type { PartDoc, Mutation, PartFeature, SketchData } from '@/types/cad'
 import { mutationHandlers } from '@/hooks/mutationDispatch'
 import type { MutationContext } from '@/hooks/mutationDispatch'
+import {
+  brepOperandsForMutations,
+  resolveMutationForSession,
+} from '@/hooks/mutationDispatch'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
-import { isIdempotentMutation } from '@/hooks/mutationIdempotence'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
-import { applySetRollback, setIdScope } from '@/utils/yamlMutations'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
 import { threePointArcVertexKeys } from '@/utils/yamlMutations/sketchSugar'
+import { getIdSource } from '@/utils/yamlMutations'
+import { warn, MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { isDimensionKind } from '@/registry/constraintRegistry'
 import { MAX_UNDO_DEPTH } from '@/config/undoConfig'
-import { History, type HistoryEntry } from '@/session/History'
 import { unresolvedSelectionAid } from '@/drive/selectionAids'
-import { PART_STYLE_MUTATION_TYPES, noOpSliceFor } from '@/session/noOpGuard'
+import type { SeededIdSource } from '@/drive/seededIds'
 import { CREATING_MUTATION_TYPES } from '@/types/mutationKinds'
 import { reconcileDirty, type DirtyFacts, type DirtyPin } from '@/session/dirty'
 import {
@@ -28,13 +31,19 @@ import {
   type SessionSuccess,
 } from '@/session/result'
 import type { SolveOptions, SolveOutcome, SolveScheduler, SolveSchedulerState } from '@/session/SolveScheduler'
+import { NO_FALLBACK_BREP_KINDS, featureKindOf } from '@/session/sessionDiff'
+import { nonFiniteNumberPath, reconcile } from '@/session/partMutationBridge'
 import {
-  PREVIEW_SCOPE,
-  NO_FALLBACK_BREP_KINDS,
-  docDiffersForSession,
-  featureKindOf,
-  previewMutationFor,
-} from '@/session/sessionDiff'
+  openPartSession,
+  partFailureFromThrown,
+  type PartHistoryEntry,
+  type PartResult,
+  type PartSessionHandle,
+} from '@/session/partSession'
+import type { PartMutationContext } from '@/persistence/partLoad'
+import { installedPartEngineClass } from '@/persistence/partLoad'
+import { allConsumedSketchIds } from '@/utils/query/consumedSketches'
+import { docVisibleFeatureIds } from '@/utils/featureVisibility'
 
 // The editor state the session does not own: the rollback bar position and the
 // open feature editor are injected so the rollback mirror and the
@@ -123,6 +132,14 @@ export interface DocSessionDeps {
   // supplies one in every build, because the recovery autosave borrows its
   // repro tail.
   journal?: SessionJournalSink
+  // The id seed the live engine opens with. The app passes a crypto generation
+  // seed; a suite leaves it at zero.
+  idSeed?: number
+  // The history cap, defaulting to the module constant `undoEngine.test` mocks.
+  historyCap?: number
+  // The engine class, for a host that installed a package the module cannot
+  // see; the browser and the Node setup both install it once.
+  engineClass?: import('@/wasm-kernel/docWasm').PartLoadEngineClass | null
 }
 
 export interface SessionDiagnostic {
@@ -167,6 +184,14 @@ export interface SessionInspection {
   parts?: unknown
 }
 
+// One history entry as the adapter reads it: the label, the snapshot a move
+// restores, and the optional mutation behind the label.
+export interface SessionHistoryEntry {
+  label: string
+  doc: PartDoc
+  meta?: Mutation
+}
+
 // The events L1 emits. `historyRestored` is an undo/redo move and carries the
 // entry the adapter needs for its editor writes; `inSession` says the move
 // stayed inside an open unsuppressed session (the editor keeps its feature, and
@@ -178,7 +203,7 @@ export type SessionEvent =
   | {
     type: 'historyRestored'
     direction: 'undo' | 'redo'
-    entry: HistoryEntry<PartDoc, Mutation>
+    entry: SessionHistoryEntry
     inSession: boolean
   }
   | { type: 'transactionsDropped' }
@@ -220,32 +245,9 @@ export function insertFeatureAt(doc: PartDoc, featureId: string, insertAt: numbe
   return true
 }
 
-// The bar position just past the last inserted row, or undefined when the
-// apply inserted nothing (the editor facts then decide). A refused add is not
-// in the list, so it cannot move the bar on its own.
-function rollbackAfterInsertions(doc: PartDoc, insertedIds: readonly string[]): number | undefined {
-  const features = doc.features ?? []
-  let last = -1
-  for (const id of insertedIds) last = Math.max(last, features.findIndex(f => f.id === id))
-  return last < 0 ? undefined : last + 1
-}
-
 // The label a preview commit falls back to when no caller mutation is handed
 // in and the part_style diff is empty.
 const PREVIEW_COMMIT_FALLBACK: Mutation = { type: 'preview_commit', description: 'apply previewed color' }
-
-// A placement that only materialized a brep projection (no dimension landed)
-// labels its commit like the projection it banked before placements existed.
-const PLACEMENT_COMMIT_FALLBACK: Mutation = { type: 'preview_commit', description: 'add projected edge' }
-
-// The sketch target a projection mutation names in a scratch delete. A face
-// projection has no entity row, but the planner still mints a phantom entity id
-// and a replaced pick's delete names that same phantom; tracking it keeps the
-// harmless cleanup inside the gesture. Returning null for a face source would
-// resolve the placement on that delete instead.
-function projectionTarget(m: Extract<Mutation, { type: 'add_projected_entity' }>): string | null {
-  return m.entityId === undefined ? null : `entity:${m.featureId}:${m.entityId}`
-}
 
 // The mutations that can add a doc-addressable id (a feature, an entity, a
 // constraint). The id set is only diffed for dispatches that contain one, so
@@ -401,106 +403,43 @@ type AnyHandler = (
   ctx?: MutationContext,
 ) => Mutation | void
 
-// The result of running a mutation set on one clone, with the pruned solve
-// results and the whole-feature snapshots a failing re-solve can restore.
-interface AppliedMutations {
-  next: PartDoc
-  restorable: Record<string, SketchData> | null
-  nextSolveResults: Record<string, SketchData>
-  /** The mutations as journaled: an applier may hand back an enriched copy (a
-   *  face projection records the member ids it derived), which replays without
-   *  a live solve. The caller's mutation objects are never edited. */
-  mutations: Mutation[]
-}
-
-interface TransactionBase {
-  id: TransactionId
-  kind: TransactionKind
-}
-
-interface PreviewTransaction extends TransactionBase {
-  kind: 'preview'
-  baseline: PartDoc
-  touched: boolean
-  dirty: DirtyPin
-}
-
-interface EditTransaction extends TransactionBase {
-  kind: 'edit'
-  baseline: PartDoc
-  suppressed: boolean
-  styleTouched: boolean
-  dirty: DirtyPin
-  // The undo depth at session begin, taken after any preview resolution pushed
-  // its own entry. Entries below the floor belong to the document before the
-  // session, so an in-session undo stops there. A capped push trims the bottom
-  // of the stack, and the floor follows the trim down.
-  floor: number
-  // The redo depth at session begin: entries the pre-session timeline left
-  // behind, which an in-session redo must never reach. The first push inside
-  // the session clears the redo branch, so it drops to zero there.
-  foreignRedo: number
-}
-
-// The dimension-placement gesture. A brep pick projects an edge into the sketch
-// and the placement click inserts the dimension that measures it; both are one
-// gesture from the user's point of view, so neither records an entry until the
-// editor commits. `baseline` is the doc the gesture started from (captured at
-// begin), so cancel restores it with nothing on the undo stack, and commit
-// banks exactly one entry from it to the live doc. `mutation` is the dimension
-// add, kept to label that entry; a projection-only placement labels the
-// projection instead. `constraintIds` are the ids the insert minted, so the
-// editor's follow-up value/sign edit stays inside the gesture while any other
-// constraint's edit resolves it first.
-interface PlacementTransaction extends TransactionBase {
-  kind: 'placement'
-  baseline: PartDoc
-  dirty: DirtyPin
-  mutation: Mutation | null
-  constraintIds: Set<string>
-  // The projected entity targets this gesture materialized (`entity:<fid>:<eid>`).
-  // A scratch delete is only part of the gesture when every one of its targets
-  // is in here; a Delete of an ordinary selected entity is a steal.
-  projectionTargets: Set<string>
-}
-
-type Transaction = PreviewTransaction | EditTransaction | PlacementTransaction
-
-// The framework-free L1 session: it owns the history, the transaction stack,
-// the dirty policy and solve scheduling; every doc write goes through execute,
-// executeGroup, a transaction boundary or undo/redo. It imports no React and no
-// store, so it runs headless in node; the UI adapter mirrors its state into
-// React and the stores.
+// The framework-free L1 session: it owns solve scheduling, the dirty policy,
+// the journal sink and the events; the document, history, transactions and
+// floor live in the Rust part session behind `deps.doc`. Every doc write goes
+// through execute, executeGroup, a transaction boundary or undo/redo. It
+// imports no React and no store, so it runs headless in node; the UI adapter
+// mirrors its state into React and the stores.
 export class DocSession {
   private readonly deps: DocSessionDeps
   private readonly cloneDoc: (doc: PartDoc) => PartDoc
-  private readonly history: History<PartDoc, Mutation>
   private readonly listeners = new Set<(event: SessionEvent) => void>()
   private readonly diagnosticsLog: SessionDiagnostic[] = []
-  // The stack of open transactions, oldest first. Preview and edit are
-  // mutually exclusive by begin's rules; a placement nests inside either (a
-  // sketch edit is unsuppressed, and its dimension gesture records no entry of
-  // its own until the editor commits).
-  private openTransactions: Transaction[] = []
+  // One Rust session per editor, created lazily from the live document. It
+  // owns the history and the open transactions; the TS object stays the object
+  // every consumer reads, reconciled from the engine snapshot per version.
+  private engine: PartSessionHandle | null = null
+  // The transaction facts the dirty policy needs, keyed by the engine id. The
+  // engine owns the transactions; this is only the pin taken at begin.
+  private readonly txnInfo = new Map<string, {
+    kind: 'preview' | 'edit' | 'placement'
+    suppressed: boolean
+    pin: DirtyPin
+  }>()
   // Retained pruned solve results, keyed by feature id, held across the undo
   // boundary. Edits hand their pruned snapshot to their own re-solve, but an
   // undo carries no solve results, so this stash is the one fallback a restored
   // entry can render from when the re-solve fails.
   private restoreStash: Record<string, SketchData> = {}
   private dirtyOverride: boolean | null = null
-  private idCounter = 0
   private versionCounter = 0
 
   constructor(deps: DocSessionDeps) {
     this.deps = deps
-    // Capture the injected cloner and call it free. DocSession invokes it
-    // directly in runMutations and at transaction begin as well as through
-    // History, so guarding only History would leave those calls exposed if a
-    // native cloner is ever injected. The production dep is cloneDocForUndo (a
-    // plain function), but the same rule must hold for every owner.
+    // Capture the injected cloner and call it free. The session invokes it
+    // directly for the before-doc copy and the transaction baselines the host
+    // hands the engine.
     const cloneDoc = deps.cloneDoc
     this.cloneDoc = doc => cloneDoc(doc)
-    this.history = new History({ cloneDoc: this.cloneDoc, cap: MAX_UNDO_DEPTH })
   }
 
   getDoc(): PartDoc | null {
@@ -517,6 +456,11 @@ export class DocSession {
   // Bumps on every emitted event; the adapter's useSyncExternalStore snapshot.
   version(): number {
     return this.versionCounter
+  }
+
+  // The live document version the engine holds, the solver write-back's base.
+  docVersion(): number {
+    return this.engine?.version() ?? 0
   }
 
   // ─── Editing ───
@@ -538,16 +482,12 @@ export class DocSession {
     return this.move('redo')
   }
 
-  // Whether a move would do anything, from the same floor rule move() applies.
-  // The command table greys Undo/Redo from this, so a sketch standing on its
-  // first entry does not offer a keystroke that resolves to nothing, and a redo
-  // branch made entirely of pre-session entries reads as unavailable too.
   canUndo(): boolean {
-    return this.moveAvailable('undo')
+    return this.engine?.canUndo() ?? false
   }
 
   canRedo(): boolean {
-    return this.moveAvailable('redo')
+    return this.engine?.canRedo() ?? false
   }
 
   idle(): Promise<void> {
@@ -578,53 +518,111 @@ export class DocSession {
   }
 
   // Records a caller-supplied snapshot as an edit entry. The transaction paths
-  // push through here too; the shared undo-contract suite drives it directly
-  // with fixture docs.
+  // push through the engine too; the shared undo-contract suite drives it
+  // directly with fixture docs.
   pushUndo(label: string, doc: PartDoc, meta?: Mutation): void {
-    this.pushHistory(label, doc, meta, false)
+    let engine = this.ensureEngine()
+    if (!engine && installedPartEngineClass()?.open_live !== undefined) {
+      // The contract suite pushes onto a history with no live document. The
+      // history still has to exist; undo and redo stay no-ops until a doc does.
+      const empty: PartDoc = {}
+      this.engine = this.createEngine(empty)
+      engine = this.engine
+    }
+    if (engine) {
+      engine.pushUndo(label, doc, meta)
+      this.pruneTxnInfo(engine)
+    }
     this.emit({ type: 'changed' })
   }
 
-  historyEntries(): { undo: readonly HistoryEntry<PartDoc, Mutation>[]; redo: readonly HistoryEntry<PartDoc, Mutation>[] } {
-    return { undo: this.history.undoEntries(), redo: this.history.redoEntries() }
+  historyEntries(): { undo: readonly SessionHistoryEntry[]; redo: readonly SessionHistoryEntry[] } {
+    if (!this.engine) return { undo: [], redo: [] }
+    const entries = this.engine.historyEntries()
+    return { undo: entries.undo.map(toSessionEntry), redo: entries.redo.map(toSessionEntry) }
   }
 
   // ─── Transactions ───
 
   begin(kind: TransactionKind, opts: BeginOptions = {}): OpenedResult {
-    switch (kind) {
-      case 'preview': return this.beginPreview(opts)
-      case 'edit': return this.beginEdit(opts)
-      case 'placement': return this.beginPlacement()
+    const engine = this.ensureEngine()
+    if (!engine) {
+      const why = kind === 'preview' ? 'preview refused: no document'
+        : kind === 'edit' ? 'edit session refused: no document'
+          : 'placement refused: no document'
+      return this.fault('no-document', why)
+    }
+    try {
+      const id = engine.begin(kind, {
+        ...(opts.baseline !== undefined && { baseline: opts.baseline }),
+        ...(opts.suppressed !== undefined && { suppressed: opts.suppressed }),
+      })
+      this.txnInfo.set(id, { kind, suppressed: opts.suppressed ?? false, pin: this.pinDirty() })
+      this.pruneTxnInfo(engine)
+      this.emit({ type: 'changed' })
+      return openedResult(id)
+    } catch (error) {
+      const failure = partFailureFromThrown(error)
+      return this.fault(failure.code, failure.message)
     }
   }
 
   commit(id: TransactionId, opts: CommitOptions = {}): Result {
-    const txn = this.findById(id)
-    if (!txn) {
+    const engine = this.engine
+    const info = this.txnInfo.get(id)
+    if (!engine || !info) {
       return this.fault('unknown-transaction', `no open transaction with id '${id}'`)
     }
-    switch (txn.kind) {
-      case 'preview': return this.commitPreviewTransaction(txn, opts.mutation)
-      case 'edit': return this.commitEditTransaction(txn)
-      case 'placement': return this.commitPlacementTransaction(txn)
+    let label: string | undefined
+    let meta: Mutation | undefined
+    if (info.kind === 'preview') {
+      const fallback = opts.mutation ?? PREVIEW_COMMIT_FALLBACK
+      label = describeMutation(fallback)
+      meta = fallback
+    } else if (info.kind === 'edit') {
+      const featureId = this.deps.editorFacts().editingFeatureId ?? ''
+      const mutation: Mutation = { type: 'edit_session', featureId }
+      label = describeMutation(mutation)
+      meta = mutation
     }
+    const reply = engine.commit(id, label, meta)
+    this.txnInfo.delete(id)
+    this.pruneTxnInfo(engine)
+    if (!reply.ok) return this.fault(reply.code, reply.message)
+    const current = this.deps.doc.get()
+    if (!reply.pushed && info.kind === 'edit' && info.suppressed && current) {
+      // A suppressed session that netted to zero pushes no entry, but each of
+      // its mutations set the dirty flag on the way through.
+      this.reconcile(info.pin, false, current)
+    }
+    this.emit({ type: 'changed' })
+    return okResult()
   }
 
   cancel(id: TransactionId): Result {
-    const txn = this.findById(id)
-    if (!txn) {
+    const engine = this.engine
+    const info = this.txnInfo.get(id)
+    if (!engine || !info) {
       return this.fault('unknown-transaction', `no open transaction with id '${id}'`)
     }
-    switch (txn.kind) {
-      case 'preview': return this.cancelPreviewTransaction(txn)
-      case 'edit': return this.cancelEditTransaction(txn)
-      case 'placement': return this.cancelPlacementTransaction(txn)
+    const reply = engine.cancel(id)
+    this.txnInfo.delete(id)
+    this.pruneTxnInfo(engine)
+    if (!reply.ok) return this.fault(reply.code, reply.message)
+    const current = this.deps.doc.get()
+    if (current) {
+      const next = this.reconcileEngineDoc(engine, current, 'fresh')
+      if (reply.rewound) this.deps.journal?.onDocReset()
+      this.reconcile(info.pin, reply.rewound, next)
+      void this.requestSolve()
     }
+    this.emit({ type: 'changed' })
+    return okResult()
   }
 
   transactions(): TransactionSummary[] {
-    return this.openTransactions.map(txn => ({ id: txn.id, kind: txn.kind }))
+    if (!this.engine) return []
+    return this.engine.transactions().map(txn => ({ id: txn.id, kind: txn.kind }))
   }
 
   // ─── Dirty policy ───
@@ -634,26 +632,20 @@ export class DocSession {
   }
 
   // The dirty decision the last session call produced, if any, handed to the
-  // adapter exactly once for the store mirror. Consuming it is what keeps a
-  // no-op call from re-asserting a stale decision over a newer external set:
-  // the workspace seam can move the live flag between session calls, and the
-  // old funnel left the store untouched on a no-op dispatch.
+  // adapter exactly once for the store mirror.
   takeDirtyDecision(): boolean | null {
     const decision = this.dirtyOverride
     this.dirtyOverride = null
     return decision
   }
 
-  // The pin reads the live facts, exactly as the hook's store.pinDirty() did:
-  // an external clear (a save without the save count moving, a test) must be
-  // the pin, not the session's own stale view of its last edit.
+  // The pin reads the live facts, exactly as the hook's store.pinDirty() did.
   pinDirty(): DirtyPin {
     const facts = this.deps.dirtyFacts()
     return { dirty: facts.dirty, saves: facts.saves }
   }
 
-  // A save landed: the facts now describe the stored bytes, so the session's
-  // override (if any) has done its job and the live flag decides again.
+  // A save landed: the facts now describe the stored bytes.
   noteSaved(): void {
     this.dirtyOverride = null
   }
@@ -669,13 +661,14 @@ export class DocSession {
     const facts = this.deps.editorFacts()
     const validation = this.deps.getValidation?.()
     const parts = this.deps.getParts?.()
+    const history = this.engine?.historyLabels() ?? { undo: [], redo: [] }
     return {
       docId: this.deps.docId ?? null,
       dirty: this.isDirty(),
       featureCount: doc?.features?.length ?? 0,
       rollback: doc?.rollback ?? null,
       editingFeatureId: facts.editingFeatureId,
-      history: { undo: this.history.undoLabels(), redo: this.history.redoLabels() },
+      history,
       transactions: this.transactions(),
       solve: this.deps.solve.state(),
       ...(validation !== undefined && { validation }),
@@ -692,55 +685,127 @@ export class DocSession {
     }
     // The union makes a missing handler unreachable inside the app, but the
     // drive surface casts untyped JSON to Mutation. Refuse before any clone,
-    // journal entry or history push, in every build: a missing handler is a
-    // bug wherever it appears, never a silent no-op.
+    // journal entry or id draw, in every build.
     const handlers = mutationHandlers as Record<string, AnyHandler | undefined>
     for (const mutation of mutations) {
-      // hasOwn, not a truthy lookup: 'constructor' and '__proto__' resolve
-      // through Object.prototype and would otherwise pass as handlers.
       if (!Object.hasOwn(handlers, mutation.type)) {
         return this.fault('unknown-mutation', `no handler for mutation type '${mutation.type}'`)
       }
     }
     const unsyncedRollback = this.unsyncedRollback(mutations)
     if (unsyncedRollback) {
-      // The payload is advisory: the store owns the position and the mirror
-      // writes it into the doc, so a dispatch without a pre-synced store would
-      // silently no-op while still pushing an entry. Abort in every
-      // environment; the adapter voices the pinned failLoud message.
       return this.fault('rollback-unsynced', 'set_rollback dispatched with the rollback store not pre-synced')
     }
+    const engine = this.ensureEngine()
+    if (!engine) return this.fault('no-document', 'execute called with no document')
+
+    // Everything the host knows before the crossing: a selector that never
+    // resolved is loud, a non-finite number cannot cross JSON, and a face
+    // projection's derived ids are solved here.
+    const resolved: Mutation[] = []
+    for (const mutation of mutations) {
+      const nonFinite = nonFiniteNumberPath(mutation, 'mutation')
+      if (nonFinite !== null) {
+        warn(`applyPortedMutation: refusing ${nonFinite}: it is not a finite number`)
+        return noOpResult()
+      }
+      const unresolved = unresolvedSelectionAid(mutation)
+      if (unresolved !== null) {
+        throw new Error(`a {selector} pick reached ${unresolved} unresolved; the drive resolves it before the step runs`)
+      }
+      const one = resolveMutationForSession(mutation, current, {
+        projectionBoundary: this.deps.projectionBoundary,
+        projectionResolves: this.deps.projectionResolves,
+      })
+      if (one === null) continue
+      resolved.push(one)
+    }
+    if (resolved.length === 0) return noOpResult()
+
     // Read the solve state before this apply requests its own solve: a busy
     // solve means the live doc is still authored, which the journal marks.
     const unsettled = this.solveBusy()
-    // The journal opens its generation (and installs its id source) before the
-    // handlers run, so an id a handler mints internally is a function of the
-    // recorded seed.
+    const before = this.cloneDoc(current)
     this.deps.journal?.onBeforeApply(this.deps.docId ?? null)
-    const applied = this.runMutations(current, mutations)
-    const appliedMutations = applied.mutations
-    if (this.isNoOp(appliedMutations, current, applied.next, group)) {
-      // The result says so explicitly: a headless step has to report a refused
-      // creator instead of the ok the UI wants (a refused add must record no
-      // undo entry). A placement stays open: its gesture's next mutation may
-      // still land.
-      return noOpResult()
+    this.syncEngineSource(engine)
+    engine.setContext(JSON.stringify(this.contextFor(resolved)))
+    let reply: PartResult
+    try {
+      reply = group ? engine.executeGroup(resolved) : engine.execute(resolved[0])
+    } catch (error) {
+      this.syncSourceForward(engine)
+      const failure = partFailureFromThrown(error)
+      if (failure.code === 'no-document') {
+        return this.fault(failure.code, failure.message)
+      }
+      // The type is known (the pre-check above), so this is a malformed
+      // payload: the applier refusal the UI routes to its toast.
+      throw new MutationRefusal(failure.message)
     }
-    const result = this.landMutations(appliedMutations, current, applied)
-    this.reportDocChange(appliedMutations, group, current, applied.next, unsettled)
-    return result
+    this.syncSourceForward(engine)
+    this.pruneTxnInfo(engine)
+    if (!reply.ok) {
+      if (reply.code === 'no-document') {
+        return this.fault(reply.code, reply.message)
+      }
+      throw new MutationRefusal(reply.message)
+    }
+    if (reply.noOp) return noOpResult()
+
+    // The engine recorded and bumped its version; reconcile the snapshot into
+    // the caller's object so identity and key order survive.
+    const next = this.reconcileEngineDoc(engine, current)
+    let nextSolveResults = this.deps.solveResults.get()
+    let restorable: Record<string, SketchData> | null = null
+    for (const mutation of resolved) {
+      const pruned = pruneSolveResults(mutation, nextSolveResults)
+      nextSolveResults = pruned.next
+      if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
+    }
+    const created = this.createdIdsFor(resolved, before, next)
+    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled)
+    return created
+  }
+
+  // The doc swap and the solve request, shared by every path that lands a
+  // mutation set.
+  private landApplied(
+    before: PartDoc,
+    next: PartDoc,
+    mutations: Mutation[],
+    nextSolveResults: Record<string, SketchData>,
+    restorable: Record<string, SketchData> | null,
+    unsettled: boolean,
+  ): void {
+    // Every doc edit funnels through here, so this is the one place that flags
+    // the document as having changes not yet saved.
+    this.dirtyOverride = true
+    if (nextSolveResults !== this.deps.solveResults.get()) {
+      this.deps.solveResults.set(nextSolveResults)
+    }
+    this.stashRestorable(before, restorable)
+    this.deps.doc.set(next)
+    this.solveAfterMutation(next, mutations, restorable)
+    this.reportDocChange(mutations, before, next, unsettled)
+    this.emit({ type: 'changed' })
   }
 
   // Hand one durable apply to the journal sink with the docs as they stood
-  // around it. Synchronous by construction: no solve can write back between
-  // the apply and the sink's hash, which is the state a replay hashes too.
-  private reportDocChange(mutations: Mutation[], group: boolean, before: PartDoc, after: PartDoc, unsettled: boolean): void {
+  // around it, synchronously inside the apply before any solve writes back.
+  private reportDocChange(
+    mutations: Mutation[],
+    before: PartDoc,
+    after: PartDoc,
+    unsettled: boolean,
+  ): void {
     const journal = this.deps.journal
     if (!journal) return
+    const group = mutations.length > 1
+    const journaled = mutations.map(journalForm)
     journal.onDocChange({
       docId: this.deps.docId ?? null,
       kind: group ? 'batch' : 'mutation',
-      payload: group ? mutations : mutations[0],
+      payload: group ? journaled : journaled[0],
       label: describeMutation(mutations[0]),
       beforeDoc: before,
       afterDoc: after,
@@ -749,179 +814,12 @@ export class DocSession {
   }
 
   // Whether a solve is still in flight as an apply lands. One worker, so
-  // pending and running are the same slot; either means the live doc has not
-  // received its write-back yet.
+  // pending and running are the same slot.
   private solveBusy(): boolean {
     const state = this.deps.solve.state()
     return state.pending || state.running
   }
 
-  // The shared tail of both funnels, run once the mutations are known to
-  // change the doc: the dirty flag, the solve-result prune and its stash, then
-  // the transaction branch (swallow, preview escape, or push), then the doc
-  // swap and the re-solve.
-  private landMutations(mutations: Mutation[], current: PartDoc, applied: AppliedMutations): Result {
-    // A mutation the color preview cannot produce while a preview is open is an
-    // escape: the popover is non-modal, so a sketch edit mid-preview folds the
-    // pending color into its own entry and then pushes normally below, instead
-    // of being swallowed and destroyed by a later cancel. A group made entirely
-    // of preview-scope mutations is a preview frame and stays swallowed.
-    const inPreviewScope = mutations.every(m => PREVIEW_SCOPE.has(m.type))
-    const preview = this.findTransaction('preview')
-    if (preview && !inPreviewScope) {
-      this.commitPreviewTransaction(preview, mutations[0])
-    }
-    // A placement resolves before the ordinary push. Its own gesture mutations
-    // (the projection, a scratch delete, the insert and the editor's edit of
-    // the inserted constraint) are withheld; anything else commits the placement
-    // first, so half a gesture can never be left open behind an unrelated edit.
-    const created = this.createdIdsFor(mutations, current, applied.next)
-    const placement = this.findTransaction('placement')
-    const placementScope = placement !== null && this.placementSwallows(placement, mutations)
-    if (placement && !placementScope) {
-      this.commitPlacementTransaction(placement)
-    }
-    if (placementScope) {
-      this.recordPlacementMutations(placement, mutations, created.ok ? created.createdIds : [])
-    }
-    // Re-read the stack after the escapes: the commits above removed their
-    // transactions, so the branches below see the world the mutation is
-    // actually landing in.
-    const edit = this.findTransaction('edit')
-    if (edit?.suppressed) {
-      // A suppressed session swallows every mutation: it owns the doc until
-      // commit or cancel, and its aggregate entry reverts the work wholesale.
-      // A swallowed part_style mutation is a real user change the session diff
-      // cannot see (it strips part_style), so remember it.
-      if (mutations.some(m => PART_STYLE_MUTATION_TYPES.has(m.type))) {
-        edit.styleTouched = true
-      }
-    } else {
-      const livePreview = this.findTransaction('preview')
-      if (livePreview) {
-        // A live top-level preview swallows only the part_style mutations it
-        // produces; anything else escaped above. The touched flag is what lets
-        // the commit gate tell a user color change from a part_style entry the
-        // solve fabricated.
-        livePreview.touched = true
-      } else if (!placementScope) {
-        // The first mutation names the entry so the undo tooltip has a label;
-        // redo round-trips it, so only the doc matters, never the list itself.
-        this.pushHistory(describeMutation(mutations[0]), current, mutations[0], false)
-      }
-    }
-
-    this.landApplied(current, mutations, applied)
-    this.emit({ type: 'changed' })
-    return created
-  }
-
-  // The doc swap and the solve request, shared by every path that lands a
-  // mutation set.
-  private landApplied(current: PartDoc, mutations: Mutation[], applied: AppliedMutations): void {
-    const { next, restorable, nextSolveResults } = applied
-    // Every doc edit funnels through here, so this is the one place that flags
-    // the document as having changes not yet saved.
-    this.dirtyOverride = true
-    if (nextSolveResults !== this.deps.solveResults.get()) {
-      this.deps.solveResults.set(nextSolveResults)
-    }
-    this.stashRestorable(current, restorable)
-    this.deps.doc.set(next)
-    this.solveAfterMutation(next, mutations, restorable)
-  }
-
-  private runMutations(current: PartDoc, mutations: Mutation[]): AppliedMutations {
-    const next = this.cloneDoc(current)
-    const handlers = mutationHandlers as Record<string, AnyHandler | undefined>
-    // A copy: an applier that enriches its mutation (a face projection's derived
-    // member ids) replaces the entry here, and the journal records the enriched
-    // form without editing the caller's object.
-    const appliedMutations = [...mutations]
-    let restorable: Record<string, SketchData> | null = null
-    let nextSolveResults = this.deps.solveResults.get()
-    // The features this apply inserted. The bar lands just past the last one.
-    const insertedIds: string[] = []
-    let attemptedInsertion = false
-    // A minted id must not duplicate one the document already holds, or a
-    // document-wide lookup (delete, createdIds) conflates the two. The scope is
-    // the starting document's ids plus every id this apply mints; a source that
-    // restarts at a recorded position (replay, a per-document seed) draws past a
-    // collision instead of handing it out, and the same draws happen on replay
-    // because the starting document is the same.
-    const outerScope = setIdScope(contentIds(current))
-    try {
-      for (let index = 0; index < appliedMutations.length; index++) {
-        const m = appliedMutations[index]
-        const handler = Object.hasOwn(handlers, m.type) ? handlers[m.type] : undefined
-        // Every covered pick field is resolved by the headless drive before the
-        // session, and the value rules refuse one on the bridge. A selector that
-        // arrives here came through an internal caller, so fail loudly rather
-        // than let an applier store an authoring aid in the document.
-        const unresolvedPick = unresolvedSelectionAid(m)
-        if (unresolvedPick !== null) {
-          throw new Error(
-            `a {selector} pick reached ${unresolvedPick} unresolved; the drive resolves it before the step runs`,
-          )
-        }
-        // A feature add may carry the rollback bar's slot. The handler appends it
-        // like every other add, then the row moves into place. Detecting the
-        // creation (the id was absent before the handler) keeps this keyed on the
-        // document rather than a hand-maintained list of add kinds; a mutation
-        // that edits an existing feature and happens to carry the field moves
-        // nothing. Check the slot first so the drag path never pays for a scan.
-        const insertAt = 'insertAt' in m ? m.insertAt : undefined
-        if (insertAt !== undefined) attemptedInsertion = true
-        const addedId = insertAt !== undefined && 'featureId' in m && !next.features?.some(f => f.id === m.featureId)
-          ? m.featureId
-          : null
-        const enriched = handler?.(next, m, {
-          projectionBoundary: this.deps.projectionBoundary,
-          projectionResolves: this.deps.projectionResolves,
-        })
-        if (enriched !== undefined) appliedMutations[index] = enriched
-        if (addedId !== null && insertAt !== undefined && insertFeatureAt(next, addedId, insertAt)) {
-          insertedIds.push(addedId)
-        }
-        // Content-removing edits invalidate the affected features' last solve;
-        // prune it so stale geometry cannot linger while the re-solve is in
-        // flight. Only whole-feature removals carry a restorable snapshot.
-        const pruned = pruneSolveResults(m, nextSolveResults)
-        nextSolveResults = pruned.next
-        if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
-      }
-    } finally {
-      setIdScope(outerScope)
-    }
-
-    // The rollback bar is document content, but only a user-parked position
-    // is: during an edit the bar is pinned just after the edited feature, which
-    // is transient. Outside an edit the mirror runs so an append or delete can
-    // never leave a stale position behind.
-    //
-    // An insertion derives the bar from the rows it actually added, not only
-    // from the editor facts: the mutation payload is then self-describing, so a
-    // journal replay (whose editor facts are empty) writes the same position
-    // the recording did. The added rows are located after every mutation so a
-    // group that deletes earlier features cannot leave the bar one row off.
-    // A refused add added no row: the store may have staged a position for it,
-    // so keep the doc's existing park instead of moving the bar for nothing.
-    const facts = this.deps.editorFacts()
-    if (facts.editingFeatureId === null) {
-      if (insertedIds.length > 0) {
-        applySetRollback(next, rollbackAfterInsertions(next, insertedIds) ?? facts.rollbackPosition)
-      } else if (attemptedInsertion) {
-        applySetRollback(next, current.rollback ?? null)
-      } else {
-        applySetRollback(next, facts.rollbackPosition)
-      }
-    }
-    return { next, restorable, nextSolveResults, mutations: appliedMutations }
-  }
-
-  // The pre-sync guard the mirror comment promises: outside an edit, a
-  // set_rollback payload that disagrees with the store means the store was
-  // never synced and the dispatch would no-op while looking like a real edit.
   private unsyncedRollback(mutations: Mutation[]): boolean {
     const facts = this.deps.editorFacts()
     if (facts.editingFeatureId !== null) return false
@@ -931,38 +829,13 @@ export class DocSession {
     return rollback !== undefined && facts.rollbackPosition !== rollback.position
   }
 
-  private isNoOp(mutations: Mutation[], current: PartDoc, next: PartDoc, group: boolean): boolean {
-    // The group funnel always compares the whole doc: a group can mix kinds
-    // the O(touched) slice does not cover.
-    if (group) return JSON.stringify(current) === JSON.stringify(next)
-    const m = mutations[0]
-    if (isIdempotentMutation(m)) {
-      const slice = noOpSliceFor(m, current)
-      return JSON.stringify(slice) === JSON.stringify(noOpSliceFor(m, next))
-    }
-    if (m.type === 'delete' || CREATING_MUTATION_TYPES.has(m.type)) {
-      // These are classified false because their real targets can span
-      // features; their handlers can still leave the doc byte-identical, so
-      // compare the whole doc. A create handler that refuses a pick (a
-      // duplicate projection, an unrecognizable midpoint) writes nothing, and
-      // the noOp result is what tells a headless step that was a refusal.
-      return JSON.stringify(current) === JSON.stringify(next)
-    }
-    return false
-  }
-
   private createdIdsFor(mutations: Mutation[], before: PartDoc, after: PartDoc): SessionSuccess {
     // A freeze's reply names the fixed constraints that now pin the geometry.
-    // A face freeze also writes member entity rows; those keep derived ids the
-    // caller already knows, and reporting them would bury the pins.
     if (mutations.length > 0 && mutations.every(m => m.type === 'freeze_projection')) {
       return okResult(createdFixedConstraintIds(before, after))
     }
     if (!mutations.some(m => CREATING_MUTATION_TYPES.has(m.type))) return okResult()
     const created = createdIdsBetween(before, after)
-    // An import's group is a constraint, not an imported entity: the reply
-    // names it separately so `createdCount` keeps meaning rows. It is in
-    // `created` (a new sketch child), so drop it from the id list.
     const groupId = mutations.some(m => m.type === 'import_dxf')
       ? createdGroupId(before, after)
       : undefined
@@ -975,12 +848,6 @@ export class DocSession {
     if (!mutations.every(m => COMPACT_CREATED_TYPES.has(m.type))) {
       return withGroup(okResult(entityIds, undefined, vertexKeys))
     }
-    // A rect, n-gon, mirror, pattern or fillet mints several constraints beside
-    // its entities. The ids list keeps the entities in minting order and the
-    // constraints collapse to a count; the document resource has their ids.
-    // Only constraints this apply CREATED count: filtering against every
-    // constraint in the document would drop an authored entity id that happens
-    // to match another sketch's constraint id.
     const createdConstraintIds = new Set<string>()
     for (const feature of after.features ?? []) {
       if (feature.kind !== 'sketch') continue
@@ -996,7 +863,11 @@ export class DocSession {
     return withGroup(okResult(ids, entityIds.length - ids.length, undefined, replacedDimensions(before, after)))
   }
 
-  private solveAfterMutation(doc: PartDoc, mutations: Mutation[], restorable: Record<string, SketchData> | null): void {
+  private solveAfterMutation(
+    doc: PartDoc,
+    mutations: Mutation[],
+    restorable: Record<string, SketchData> | null,
+  ): void {
     let opts: SolveOptions
     if (mutations.length > 1) {
       opts = { _suppressFirstSolve: true }
@@ -1010,129 +881,67 @@ export class DocSession {
 
   // ─── Undo / redo ───
 
-  // Every push goes through here so the open session's floor and foreign-redo
-  // markers stay true. A push clears the redo branch, so any redo entry left
-  // afterwards is one the session's own undos produced; and a capped push that
-  // trims the oldest entry moves the floor down with it, or the first
-  // in-session undo would look blocked (or reach past the session).
-  private pushHistory(label: string, doc: PartDoc, meta: Mutation | undefined, snapshot: boolean): void {
-    const trimmed = snapshot
-      ? this.history.pushSnapshot(label, doc, meta)
-      : this.history.push(label, doc, meta)
-    const edit = this.findTransaction('edit')
-    if (!edit) return
-    edit.foreignRedo = 0
-    if (trimmed > 0) edit.floor = Math.max(0, edit.floor - trimmed)
-  }
-
   private move(direction: 'undo' | 'redo'): boolean {
-    // An open placement resolves before the history move: undo cancels the
-    // gesture (the dimension and its projections go back to the baseline with
-    // no entry) and is that gesture's undo, while redo keeps the dimension by
-    // committing it first.
-    const placement = this.findTransaction('placement')
-    if (placement) {
-      if (direction === 'undo') {
-        this.cancelPlacementTransaction(placement)
-        return true
-      }
-      this.commitPlacementTransaction(placement)
-    }
-    const committed = this.commitOpenWorkBeforeHistory()
+    const engine = this.engine
     const current = this.deps.doc.get()
-    // An unsuppressed edit session (a sketch) owns its own per-action entries,
-    // so a move whose target is above the session floor stays inside it.
-    const edit = this.findTransaction('edit')
-    const inSession = edit !== null && !edit.suppressed
-    if (edit && inSession) {
-      if (!this.moveAvailable(direction) || !current) {
-        // At the floor (or with only a foreign redo branch left) the keystroke
-        // is dead: the session stays open, nothing is emitted and no editor is
-        // torn down.
-        return false
-      }
-      return this.moveInSession(direction, current)
-    }
-    const stackLength = direction === 'undo' ? this.history.undoLength() : this.history.redoLength()
-    if (stackLength === 0 || !current) {
-      // The one exception to a dead keystroke: a caller that just resolved open
-      // work had that push clear this very branch, so the move is a no-op
-      // BECAUSE of the work it consumed. The editor that work opened still has
-      // to come down.
-      if (committed) {
-        this.history.clearSnapshot()
-        this.dropAllTransactions()
+    if (!engine || !current) return false
+    const beforeTransactions = engine.transactions()
+    const versionBefore = engine.version()
+    const moved = direction === 'undo' ? engine.undo() : engine.redo()
+    if (!moved) {
+      // The move itself was dead, but resolving open work (a suppressed edit's
+      // aggregate, a preview commit) still pushed an entry. It is the editor
+      // teardown the old engine emitted after the commit, and the state did
+      // change, so the adapter has to re-render.
+      if (engine.version() !== versionBefore) {
+        this.pruneTxnInfo(engine)
+        this.emit({ type: 'transactionsDropped' })
+        this.emit({ type: 'changed' })
       }
       return false
     }
-    this.history.clearSnapshot()
-    this.dropAllTransactions()
-    const entry = direction === 'undo' ? this.history.undo(current) : this.history.redo(current)
-    if (!entry) return false
-    // The restored doc is no longer the saved content, so it counts unsaved
-    // until the user saves again.
-    this.dirtyOverride = true
-    this.deps.doc.set(entry.doc)
-    // A history move installs a whole doc no mutation chain produced, so the
-    // journal's recorded suffix no longer leads to the live doc: restart it.
+    const last = engine.lastMove()
+    const placementPin = last === null
+      ? this.cancelledPlacementPin(beforeTransactions, engine)
+      : null
+    this.pruneTxnInfo(engine)
+    if (last) {
+      // The editor teardown runs before the doc swap: the page callback still
+      // sees the departing document (the old engine emitted it there).
+      if (!last.inSession) this.emit({ type: 'transactionsDropped' })
+      const next = this.reconcileEngineDoc(engine, current, direction === 'undo' ? 'fresh' : 'snapshot')
+      // The restored doc is no longer the saved content, so it counts unsaved
+      // until the user saves again.
+      this.dirtyOverride = true
+      // A history move installs a whole doc no mutation chain produced.
+      this.deps.journal?.onDocReset()
+      this.emit({
+        type: 'historyRestored',
+        direction,
+        inSession: last.inSession,
+        entry: toSessionEntry(last.entry),
+      })
+      this.emit({ type: 'changed' })
+      this.restoreAwareSolve(next)
+      return true
+    }
+    // A placement cancelled by undo: no entry, only the gesture's rewind.
+    const next = this.reconcileEngineDoc(engine, current, 'fresh')
     this.deps.journal?.onDocReset()
-    this.emit({ type: 'historyRestored', direction, entry, inSession: false })
+    if (placementPin) this.reconcile(placementPin, true, next)
+    void this.requestSolve()
     this.emit({ type: 'changed' })
-    this.restoreAwareSolve(entry.doc)
     return true
   }
 
-  // The in-session move: the same doc swap and re-solve, without the teardown
-  // and without consuming the parked pre-session snapshot. The stacks below the
-  // floor never move, so a later cancel still rewinds to the doc it promised.
-  private moveInSession(direction: 'undo' | 'redo', current: PartDoc): boolean {
-    const entry = direction === 'undo'
-      ? this.history.undo(current, { preserveSnapshot: true })
-      : this.history.redo(current, { preserveSnapshot: true })
-    if (!entry) return false
-    this.dirtyOverride = true
-    this.deps.doc.set(entry.doc)
-    this.deps.journal?.onDocReset()
-    this.emit({ type: 'historyRestored', direction, entry, inSession: true })
-    this.emit({ type: 'changed' })
-    this.restoreAwareSolve(entry.doc)
-    return true
-  }
-
-  // The one availability rule, shared with the in-session branch of move(): a
-  // move inside an unsuppressed session is limited by the session's own
-  // window; anywhere else the plain stack length decides.
-  private moveAvailable(direction: 'undo' | 'redo'): boolean {
-    const edit = this.findTransaction('edit')
-    if (edit && !edit.suppressed) {
-      return direction === 'undo'
-        ? this.history.undoLength() > edit.floor
-        : this.history.redoLength() > edit.foreignRedo
-    }
-    return direction === 'undo' ? this.history.undoLength() > 0 : this.history.redoLength() > 0
-  }
-
-  // An undo or redo mid-edit first commits the open work as its own entry, so
-  // the history move reverts (undo) or reaches (redo) exactly that work. The
-  // placement gesture is resolved by move() itself (undo cancels it, redo
-  // commits it), so it is not open work here. Returns true exactly when it
-  // pushed open work.
-  private commitOpenWorkBeforeHistory(): boolean {
-    let committed = false
-    const editNow = this.findTransaction('edit')
-    if (editNow?.suppressed) {
-      if (this.sessionWouldPush(editNow)) {
-        this.commitEditTransaction(editNow)
-        committed = true
-      }
-    } else {
-      const preview = this.findTransaction('preview')
-      if (preview && this.previewWouldPush(preview)) {
-        this.commitPreviewTransaction(preview, PREVIEW_COMMIT_FALLBACK)
-        committed = true
-      }
-    }
-    return committed
+  private cancelledPlacementPin(
+    before: readonly PartTransactionLike[],
+    engine: PartSessionHandle,
+  ): DirtyPin | null {
+    const placement = before.find(txn => txn.kind === 'placement')
+    if (!placement) return null
+    if (engine.transactions().some(txn => txn.id === placement.id)) return null
+    return this.txnInfo.get(placement.id)?.pin ?? null
   }
 
   private restoreAwareSolve(doc: PartDoc): void {
@@ -1145,299 +954,124 @@ export class DocSession {
     void this.deps.solve.request(doc, restoreKeys.length > 0 ? { _restoreSolveResults: restore } : undefined)
   }
 
-  // ─── Transaction internals ───
+  // ─── Engine plumbing ───
 
-  private beginPreview(opts: BeginOptions): OpenedResult {
-    if (this.findTransaction('preview')) {
-      return this.fault('preview-already-open', 'preview refused: a preview is already open')
-    }
-    if (this.findTransaction('edit')) {
-      return this.fault('preview-over-session', 'preview refused: an edit session owns the document')
-    }
-    const source = opts.baseline ?? this.deps.doc.get()
-    if (!source) {
-      return this.fault('no-document', 'preview refused: no document')
-    }
-    const txn: PreviewTransaction = {
-      id: this.freshId(),
-      kind: 'preview',
-      baseline: this.cloneDoc(source),
-      touched: false,
-      dirty: this.pinDirty(),
-    }
-    this.openTransaction(txn)
-    return openedResult(txn.id)
-  }
-
-  private beginEdit(opts: BeginOptions): OpenedResult {
-    const current = this.deps.doc.get()
-    if (!current) {
-      return this.fault('no-document', 'edit session refused: no document')
-    }
-    if (this.findTransaction('edit')) {
-      return this.fault('edit-already-open', 'edit session refused: an edit session is already open')
-    }
-    // A preview open at session start is a defined edge, not an error: resolve
-    // it FIRST, with its own entry, so the baseline below is taken after it
-    // (color kept, with its own entry).
-    const preview = this.findTransaction('preview')
-    if (preview) {
-      this.commitPreviewTransaction(preview, PREVIEW_COMMIT_FALLBACK)
-    }
-    const txn: EditTransaction = {
-      id: this.freshId(),
-      kind: 'edit',
-      baseline: this.cloneDoc(current),
-      suppressed: opts.suppressed ?? false,
-      styleTouched: false,
-      dirty: this.pinDirty(),
-      // Taken after the preview above resolved: its entry is pre-session work,
-      // so the floor sits above it and an in-session undo never reverts it.
-      floor: this.history.undoLength(),
-      foreignRedo: this.history.redoLength(),
-    }
-    this.openTransaction(txn)
-    // The pre-session restore point; cancel restores it and commit drops it.
-    this.history.saveSnapshot()
-    return openedResult(txn.id)
-  }
-
-  private beginPlacement(): OpenedResult {
-    const existing = this.findTransaction('placement')
-    if (existing?.constraintIds.size === 0) {
-      // A later pick in the same gesture joins the open placement: re-beginning
-      // must not move the baseline the cancel path promised to restore.
-      return openedResult(existing.id)
-    }
-    if (existing) {
-      // The previous insert's editor was never resolved (a stray second
-      // placement or a double-clicked label): its gesture is finished and banks
-      // its entry, and the new placement starts from the doc it leaves behind.
-      this.commitPlacementTransaction(existing)
-    }
-    const current = this.deps.doc.get()
-    if (!current) return this.fault('no-document', 'placement refused: no document')
-    const txn: PlacementTransaction = {
-      id: this.freshId(),
-      kind: 'placement',
-      baseline: this.cloneDoc(current),
-      dirty: this.pinDirty(),
-      mutation: null,
-      constraintIds: new Set(),
-      projectionTargets: new Set(),
-    }
-    this.openTransaction(txn)
-    return openedResult(txn.id)
-  }
-
-  private commitPreviewTransaction(txn: PreviewTransaction, handedMutation?: Mutation): Result {
-    const current = this.deps.doc.get()
-    if (current && this.previewWouldPush(txn)) {
-      // The popover applies set_part_color no matter what was edited, so the
-      // label is composed from the actual part_style diff; a preview whose
-      // change was elsewhere keeps the mutation it was handed.
-      // `txn.baseline` is already an independent throwaway clone, so the
-      // snapshot push skips the redundant re-clone.
-      const label = previewMutationFor(txn.baseline, current) ?? handedMutation ?? PREVIEW_COMMIT_FALLBACK
-      this.pushHistory(describeMutation(label), txn.baseline, label, true)
-    }
-    this.removeTransaction(txn)
-    this.emit({ type: 'changed' })
-    return okResult()
-  }
-
-  private previewWouldPush(txn: PreviewTransaction): boolean {
-    const current = this.deps.doc.get()
-    if (!current) return false
-    return docDiffersForSession(txn.baseline, current)
-      || (txn.touched && previewMutationFor(txn.baseline, current) !== null)
-  }
-
-  private commitEditTransaction(txn: EditTransaction): Result {
-    // A placement still open at the session boundary is resolved here: its
-    // entry must land before the aggregate's cancel point, or it would outlive
-    // the session and bank a second entry later. A suppressed session already
-    // swallowed the placement's mutations, so its aggregate covers them and the
-    // transaction is only dropped.
-    const placement = this.findTransaction('placement')
-    if (placement) {
-      if (txn.suppressed) this.removeTransaction(placement)
-      else this.commitPlacementTransaction(placement)
-    }
-    const push = this.sessionWouldPush(txn)
-    this.removeTransaction(txn)
-    if (push) {
-      // The editor facts still hold the edited feature here (the caller
-      // commits before its exit cleanup clears it), so the label names it.
-      const featureId = this.deps.editorFacts().editingFeatureId ?? ''
-      const mutation: Mutation = { type: 'edit_session', featureId }
-      this.pushHistory(describeMutation(mutation), txn.baseline, mutation, true)
-    } else if (txn.suppressed) {
-      // A suppressed session that netted to zero pushes no entry, but each of
-      // its mutations set the dirty flag on the way through. The committed doc
-      // equals the baseline modulo the solve-written fields, so reconcile the
-      // flag the same way the cancel twin does: there is nothing left to save.
-      this.reconcile(txn.dirty, false, txn.baseline)
-    }
-    // No preview can be open here: the stack never holds a session and a
-    // preview together, so there is no second entry to fold in after the
-    // aggregate.
-    this.history.clearSnapshot()
-    this.emit({ type: 'changed' })
-    return okResult()
-  }
-
-  // Whether committing the open suppressed (feature) session would push its
-  // aggregate entry. A sketch session already left one undo entry per action;
-  // an aggregate on top would double-record the same work, so only a
-  // suppressed session needs the collapse into one step.
-  private sessionWouldPush(txn: EditTransaction): boolean {
-    const current = this.deps.doc.get()
-    if (!txn.suppressed || !current) return false
-    return docDiffersForSession(txn.baseline, current) || txn.styleTouched
-  }
-
-  private commitPlacementTransaction(txn: PlacementTransaction): Result {
-    const current = this.deps.doc.get()
-    const changed = current !== null && docDiffersForSession(txn.baseline, current)
-    this.removeTransaction(txn)
-    if (changed) {
-      // The insert names the entry exactly like an ordinary add; a placement
-      // that only projected an edge keeps the projection's own label. The
-      // baseline is already the transaction's own clone and the transaction is
-      // dropped below, so the push takes it without cloning the whole doc again.
-      const mutation = txn.mutation ?? PLACEMENT_COMMIT_FALLBACK
-      this.pushHistory(describeMutation(mutation), txn.baseline, mutation, true)
-    }
-    this.emit({ type: 'changed' })
-    return okResult()
-  }
-
-  // A preview cancel rewinds to its baseline. Doc rewind and the dirty
-  // reconcile are one unit; the re-solve below owns the viewport.
-  private cancelPreviewTransaction(txn: PreviewTransaction): Result {
-    const current = this.deps.doc.get()
-    if (current) {
-      // The write-back installs a fresh doc object on every solve, so object
-      // identity says nothing here and the rewind is judged on content.
-      const rewound = JSON.stringify(txn.baseline) !== JSON.stringify(current)
-      this.deps.doc.set(txn.baseline)
-      // A rewind discards the mutations recorded since the transaction opened;
-      // the journal restarts from the doc the user is left with.
-      if (rewound) this.deps.journal?.onDocReset()
-      this.reconcile(txn.dirty, rewound, txn.baseline)
-      void this.deps.solve.request(txn.baseline)
-    }
-    this.removeTransaction(txn)
-    this.emit({ type: 'changed' })
-    return okResult()
-  }
-
-  private cancelEditTransaction(txn: EditTransaction): Result {
-    // The session baseline predates any open placement, so the rewind below
-    // removes that gesture's work too; dropping it keeps a cancelled boundary
-    // from leaving a transaction open against a doc it no longer describes.
-    const placement = this.findTransaction('placement')
-    if (placement) this.removeTransaction(placement)
-    const current = this.deps.doc.get()
-    // Doc rewind and stack restore are ONE unit (the pairing contract): the
-    // stacks only describe the pre-session doc again once the live doc has
-    // been rewound to it. The baseline is restored even from a null live doc,
-    // exactly as the old engine did (its JSON compare read null as rewound):
-    // the session baseline is the doc the cancel promised.
-    const rewound = JSON.stringify(txn.baseline) !== JSON.stringify(current)
-    this.deps.doc.set(txn.baseline)
-    this.history.restoreSnapshot()
-    // The session's mutations are gone with the rewind, so the journal's
-    // recorded suffix no longer leads here: restart it from the baseline.
-    if (rewound) this.deps.journal?.onDocReset()
-    this.reconcile(txn.dirty, rewound, txn.baseline)
-    this.removeTransaction(txn)
-    // Rewinding the doc is this path's own doing, so it owns the re-solve too;
-    // an exit with no session still refreshes the viewport.
+  private ensureEngine(): PartSessionHandle | null {
+    if (this.engine) return this.engine
     const doc = this.deps.doc.get()
-    if (doc) void this.deps.solve.request(doc)
-    this.emit({ type: 'changed' })
-    return okResult()
+    if (!doc) return null
+    this.engine = this.createEngine(doc)
+    return this.engine
   }
 
-  // A placement cancel rewinds to its baseline with no entry, which removes
-  // the inserted constraint and every scratch projection in one doc write. The
-  // dirty reconcile and the re-solve mirror the preview cancel.
-  private cancelPlacementTransaction(txn: PlacementTransaction): Result {
-    const current = this.deps.doc.get()
-    const rewound = JSON.stringify(txn.baseline) !== JSON.stringify(current)
-    this.deps.doc.set(txn.baseline)
-    if (rewound) this.deps.journal?.onDocReset()
-    this.reconcile(txn.dirty, rewound, txn.baseline)
-    this.removeTransaction(txn)
-    const doc = this.deps.doc.get()
-    if (doc) void this.deps.solve.request(doc)
-    this.emit({ type: 'changed' })
-    return okResult()
-  }
-
-  // Which mutations the open placement withholds. The gesture is a brep pick's
-  // projection, the scratch delete that replaces such a projection, the
-  // dimension insert, and the editor's own edit of the constraint that insert
-  // minted. Anything else is a steal that resolves the placement first: a
-  // constraint command, a Delete of an ordinary selected entity, a rename.
-  private placementSwallows(txn: PlacementTransaction, mutations: Mutation[]): boolean {
-    const projections = new Set(txn.projectionTargets)
-    const constraintIds = new Set(txn.constraintIds)
-    for (const m of mutations) {
-      switch (m.type) {
-        case 'add_projected_entity': {
-          const target = projectionTarget(m)
-          if (target !== null) projections.add(target)
-          break
-        }
-        case 'delete':
-          // Every target must be a projection this placement materialized; a
-          // delete that touches authored geometry is not scratch cleanup.
-          if (!m.targets.every(t => projections.has(t))) return false
-          break
-        case 'add_constraint':
-          // A dimension add the caller named (the editor addresses that id).
-          // A value-less or id-less add is a command or a script, not this
-          // gesture's insert.
-          if (!isDimensionKind(m.kind) || m.id === undefined) return false
-          constraintIds.add(m.id)
-          break
-        case 'set_constraint_value':
-        case 'set_constraint_sign':
-        case 'set_constraint_driven':
-          if (!constraintIds.has(m.constraintId)) return false
-          break
-        default:
-          return false
-      }
+  private createEngine(doc: PartDoc): PartSessionHandle {
+    const engineClass = this.deps.engineClass ?? installedPartEngineClass()
+    if (!engineClass?.open_live) {
+      throw new Error('the doc-wasm package has no PartEngine.open_live; run `just wasm`')
     }
+    return openPartSession(
+      engineClass,
+      doc,
+      this.deps.idSeed ?? 0,
+      this.deps.historyCap ?? MAX_UNDO_DEPTH,
+    )
+  }
+
+  // Reconcile the engine's snapshot into the caller's live object, so
+  // insertion order and array element identity survive. A rewind installs the
+  // stored snapshot as a fresh object, exactly as the old History did: the
+  // restored document is a whole stored state, not an edit to this one.
+  private reconcileEngineDoc(
+    engine: PartSessionHandle,
+    target: PartDoc,
+    mode: 'live' | 'fresh' | 'snapshot' = 'live',
+  ): PartDoc {
+    const source: PartDoc = JSON.parse(engine.docJson())
+    if (mode === 'fresh') {
+      // A rewind installs the stored snapshot as a new object, exactly as the
+      // old History did: the departing object must stay what the teardown saw.
+      this.deps.doc.set(source)
+      return source
+    }
+    if (mode === 'snapshot') {
+      // A redo re-applies a newer snapshot to the older object's key order:
+      // reconciling a copy reproduces the order the forward edit had, without
+      // mutating the object the teardown probe still holds.
+      const snapshot = this.cloneDoc(target)
+      reconcile(snapshot, source)
+      this.deps.doc.set(snapshot)
+      return snapshot
+    }
+    reconcile(target, source)
+    return this.publishDoc(target)
+  }
+
+  // The adapter's document state is consumed through identity-keyed memos
+  // (`useMemo(() => extractFeatures(doc), [doc])`), so a change installs a
+  // shallow snapshot: key order and nested row identity survive, while a
+  // selector can see that the document moved.
+  private publishDoc(target: PartDoc): PartDoc {
+    const snapshot: PartDoc = {
+      ...target,
+      ...(target.features !== undefined && { features: [...target.features] }),
+    }
+    this.deps.doc.set(snapshot)
+    return snapshot
+  }
+
+  // The journal and the drive install a seeded id source; the engine must draw
+  // from the same sequence, then hand the consumed position back so the next
+  // apply starts where the recording says.
+  private syncEngineSource(engine: PartSessionHandle): void {
+    const source = getIdSource()
+    if (isSeededSource(source)) {
+      engine.reseed(source.seed)
+      engine.seekId(source.index())
+    }
+  }
+
+  private syncSourceForward(engine: PartSessionHandle): void {
+    const source = getIdSource()
+    if (isSeededSource(source)) source.seek(engine.idCursor())
+  }
+
+  private contextFor(mutations: readonly Mutation[]): PartMutationContext {
+    const doc = this.deps.doc.get()
+    const facts = this.deps.editorFacts()
+    return {
+      consumedSketchIds: [...allConsumedSketchIds(doc?.features ?? [])],
+      visibleFeatureIds: [...docVisibleFeatureIds(doc?.features ?? [])],
+      brepOperands: brepOperandsForMutations(mutations),
+      editingFeatureId: facts.editingFeatureId,
+      rollbackPosition: facts.rollbackPosition,
+    }
+  }
+
+  private pruneTxnInfo(engine: PartSessionHandle): void {
+    const open = new Set(engine.transactions().map(txn => txn.id))
+    for (const id of [...this.txnInfo.keys()]) {
+      if (!open.has(id)) this.txnInfo.delete(id)
+    }
+  }
+
+  /**
+   * The one non-recording doc write: the solver write-back. The host computes
+   * the derived document; the engine type-checks it against its captured base
+   * version, bumps its version and records no history entry. `pruneStyle`
+   * records which part_style reconciliation the host ran (the headless path
+   * prunes consumed bodies, the editor reconciles additively).
+   */
+  applyDerived(doc: PartDoc, baseVersion: number, pruneStyle = false): boolean {
+    const engine = this.ensureEngine()
+    const current = this.deps.doc.get()
+    if (!engine || !current) return false
+    const versionBefore = engine.version()
+    const reply = engine.applyDerived(doc, baseVersion, pruneStyle)
+    if (!reply.ok) return false
+    if (engine.version() === versionBefore) return true
+    this.reconcileEngineDoc(engine, current)
+    this.emit({ type: 'changed' })
     return true
-  }
-
-  // Remembers the dimension add (for the commit label), the ids it minted (the
-  // applier may substitute on collision, so the created id is the real one) and
-  // the projection targets a following scratch delete may name.
-  private recordPlacementMutations(
-    txn: PlacementTransaction,
-    mutations: Mutation[],
-    createdIds: readonly string[],
-  ): void {
-    for (const m of mutations) {
-      if (m.type === 'add_projected_entity') {
-        const target = projectionTarget(m)
-        if (target !== null) txn.projectionTargets.add(target)
-        continue
-      }
-      if (m.type !== 'add_constraint') continue
-      txn.mutation = m
-      if (createdIds.length > 0) {
-        for (const id of createdIds) txn.constraintIds.add(id)
-      } else if (m.id !== undefined) {
-        txn.constraintIds.add(m.id)
-      }
-    }
   }
 
   // ─── Solve-result retention ───
@@ -1473,38 +1107,6 @@ export class DocSession {
     )
   }
 
-  // ─── Small helpers ───
-
-  private openTransaction(txn: Transaction): void {
-    this.openTransactions.push(txn)
-    this.emit({ type: 'changed' })
-  }
-
-  private findTransaction<K extends TransactionKind>(kind: K): Extract<Transaction, { kind: K }> | null {
-    return (this.openTransactions.find(txn => txn.kind === kind) as Extract<Transaction, { kind: K }> | undefined) ?? null
-  }
-
-  private findById(id: TransactionId): Transaction | null {
-    return this.openTransactions.find(txn => txn.id === id) ?? null
-  }
-
-  private removeTransaction(txn: Transaction): void {
-    const index = this.openTransactions.indexOf(txn)
-    if (index >= 0) this.openTransactions.splice(index, 1)
-  }
-
-  private dropAllTransactions(): void {
-    this.openTransactions = []
-    // Emitted unconditionally on the move path, exactly as the old engine's
-    // teardown ran unconditionally: a move tears the editor down even when
-    // nothing was open, so the page callback sees every move.
-    this.emit({ type: 'transactionsDropped' })
-  }
-
-  private freshId(): TransactionId {
-    return `txn-${++this.idCounter}`
-  }
-
   private emit(event: SessionEvent): void {
     this.versionCounter++
     for (const listener of [...this.listeners]) listener(event)
@@ -1514,6 +1116,42 @@ export class DocSession {
     this.diagnosticsLog.push({ code, message })
     return errorResult(code, message)
   }
+}
+
+interface PartTransactionLike {
+  id: string
+  kind: 'preview' | 'edit' | 'placement'
+}
+
+function toSessionEntry(entry: PartHistoryEntry): SessionHistoryEntry {
+  return {
+    label: entry.label,
+    doc: entry.doc,
+    ...(entry.meta !== undefined && { meta: entry.meta }),
+  }
+}
+
+function isSeededSource(source: ReturnType<typeof getIdSource>): source is SeededIdSource {
+  return source !== null
+    && typeof source === 'function'
+    && 'seed' in source
+    && 'index' in source
+    && 'seek' in source
+}
+
+// The journal records the public payload, not the host-expanded one: the
+// drive's DXF parser and text expander fill internal `entities`/`rows` fields
+// the catalog does not list, and replay re-derives them from `content`/`text`.
+function journalForm(mutation: Mutation): Mutation {
+  if (mutation.type === 'import_dxf') {
+    const { entities: _entities, ...rest } = mutation as typeof mutation & { entities?: unknown }
+    return rest
+  }
+  if (mutation.type === 'add_text') {
+    const { rows: _rows, ...rest } = mutation as typeof mutation & { rows?: unknown }
+    return rest
+  }
+  return mutation
 }
 
 export function createDocSession(deps: DocSessionDeps): DocSession {
