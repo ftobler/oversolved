@@ -142,6 +142,9 @@ export interface HeadlessAssembly {
   files(): Record<string, Uint8Array>
   solve(): Promise<AssemblyBuildResponse>
   run(steps: readonly AssemblyScriptStep[]): Promise<ScriptRunOutcome>
+  /** Free the Rust session. A caller that keeps the returned session must
+   *  call this; the kernel worker disposes after the reply is extracted. */
+  dispose(): void
 }
 
 // The memo's capacity: a session's binding is small, and 32 is the same bound
@@ -792,6 +795,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     files: () => Object.fromEntries(files),
     solve,
     run,
+    dispose: () => history.close(),
   }
 }
 

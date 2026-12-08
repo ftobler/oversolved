@@ -197,13 +197,14 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       const a = req.args as KernelAssemblyRunArgs
       // The live session holds a History and a command registry, neither of
       // which is structured-cloneable; the reply is the data-only half.
-      const { session: _session, ...result } = await runAssemblyHeadless({
+      const { session, ...result } = await runAssemblyHeadless({
         doc: a.doc,
         parts: new Map(Object.entries(a.parts)),
         steps: a.steps,
         ...(a.baseline === true && { baseline: true }),
         ...(a.files && { files: a.files }),
       })
+      session.dispose()
       return result
     }
     case 'assemblyMeasureFlat': {
