@@ -118,14 +118,11 @@
   resize: vertical;
 }
 
-.drawing-check {
+/* A switch is short enough to sit beside its label instead of under it. */
+.drawing-field--switch {
   flex-direction: row;
   align-items: center;
   gap: 8px;
-}
-
-.drawing-check input[type='checkbox'] {
-  width: auto;
 }
 
 .drawing-scale-row,

@@ -22,6 +22,7 @@ import { ExpressionInput } from '@/components/editors/widgets/ExpressionInput'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusMessage } from '@/components/shared/StatusMessage'
+import { Switch } from '@/components/shared/Switch'
 import '@/components/layout/Glass.css'
 import '@/components/Viewport/SectionPanel.css'
 import sectionIcon from '@/assets/icons/feature-section.svg'
@@ -235,15 +236,12 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
 
             <div className="feature-field-row">
               <span className="feature-field-label">Reverse</span>
-              <label className="section-panel-check">
-                <input
-                  type="checkbox"
-                  checked={flipped}
-                  title="Keep the other half"
-                  onChange={e => setFlipped(e.target.checked)}
-                />
-                Reverse direction
-              </label>
+              <Switch
+                label="Reverse direction"
+                title="Keep the other half"
+                checked={flipped}
+                onChange={setFlipped}
+              />
             </div>
           </>
         )}

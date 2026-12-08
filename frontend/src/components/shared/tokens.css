@@ -85,7 +85,7 @@
   --space-8: 32px; /* Between dialog sections. */
   --radius-control: 9px; /* Every one-line control at h-md and h-lg: buttons, icon buttons, fields, selects, search, segmented track, pick-chip slot. */
   --radius-control-sm: 7px; /* One-line things at h-sm or nested in a track: rows, menu items, chips, small icon buttons, and every one-line control in the edit panel. */
-  --radius-pill: 999px; /* Only things that are round by nature: toggle switches, color swatches, badges and dots, slider tracks and thumbs. Not for controls in this system. The app's older pill controls read --app-radius-pill (buttons.css) until they move. */
+  --radius-pill: 999px; /* Only things that are round by nature: color swatches, badges and dots, slider tracks and thumbs. Not for controls in this system. The app's older pill controls read --app-radius-pill (buttons.css) until they move. */
   --radius-menu: 12px; /* Menus, popovers and dropdown lists: small surfaces made of 7px rows. 7px item + 5px padding = 12px, so items and corner nest exactly. 24px looks bloated around rows this small. */
   --radius-panel: 15px; /* Floating panels made of rows and controls: Features and Parts panels, edit panel, docked status message. 7px rows + 8px panel padding = 15px, so rows nest exactly. 24px looked bloated around rows this small. */
   --radius-surface: 24px; /* Dialogs only: the large, calm surfaces on the scrim. Panels use radius-panel, menus radius-menu. */

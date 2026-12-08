@@ -360,7 +360,7 @@ describe('AssemblyEditor undo/redo', () => {
     expect(useAssemblyStore.getState().instances[0].fixed).toBeFalsy()
   })
 
-  // The editor's Fixed checkbox is a session edit (it folds into the coalesced
+  // The editor's Fixed switch is a session edit (it folds into the coalesced
   // step the Accept commits), so a Cancel that reverts it must not charge a
   // phantom entry to the stack. The earlier test (Stage 6b) pins the flag
   // revert; this pins the stack stays exactly as it was.
@@ -372,7 +372,7 @@ describe('AssemblyEditor undo/redo', () => {
     expect(undoStack()).toHaveLength(1)
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Fixed' }))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
     // The toggle pinned a coalescing session but pushed nothing on its own.

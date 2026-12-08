@@ -1,0 +1,48 @@
+/* The Lit study's switch: a flat 30x16 track with the grey lit knob covering
+   one half. The knob never changes colour; the track carries the state. It
+   flips instantly, without the study's 120ms slide: the app has no UI
+   transitions (knowledge base, "No animations and no transitions"). */
+.switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: var(--track);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.switch-knob {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 15px;
+  height: 16px;
+  border-radius: 5px;
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+}
+
+/* Accent over the first 75% only: it runs under the knob's left half, so no
+   seam shows at the knob's left edge, but stops short of the right edge, so
+   the knob's anti-aliased corners, which meet the track's there, show grey
+   instead of a blue fringe (user, 2026-12-05: 50% was too little). */
+.switch[aria-checked='true'] {
+  background: linear-gradient(90deg, var(--accent) 75%, var(--track) 75%);
+}
+
+.switch[aria-checked='true'] .switch-knob {
+  transform: translateX(15px);
+}
+
+.switch:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

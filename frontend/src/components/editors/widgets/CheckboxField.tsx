@@ -1,6 +1,9 @@
 import type { Mutation } from '@/types/cad'
+import { Switch } from '@/components/shared/Switch'
 import type { CheckboxFieldWidgetProps } from './fieldTypes'
 
+// A schema `checkbox` field is a binary property that takes effect straight
+// away in the preview, so it draws as the shared switch.
 export function CheckboxFieldWidget({
   field, data, fid, onMutation, mutationType,
 }: CheckboxFieldWidgetProps) {
@@ -9,20 +12,15 @@ export function CheckboxFieldWidget({
   return (
     <div className="feature-field-row">
       <span className="feature-field-label">{field.label}</span>
-      <input
-        type="checkbox"
-        // The visible label is a sibling span, not a <label>, so name the box
-        // itself the way NumberField names its input: an editor with two
-        // checkboxes is otherwise two anonymous controls.
-        aria-label={field.label}
+      <Switch
+        label={field.label}
         checked={checked as boolean}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => {
+        onChange={(next) => {
           if (field.getMutation) {
-            const m = field.getMutation(e.target.checked, data)
+            const m = field.getMutation(next, data)
             onMutation({ type: mutationType, featureId: fid, ...m } as Mutation)
           } else {
-            onMutation({ type: mutationType, featureId: fid, field: field.key, value: e.target.checked } as Mutation)
+            onMutation({ type: mutationType, featureId: fid, field: field.key, value: next } as Mutation)
           }
         }}
       />

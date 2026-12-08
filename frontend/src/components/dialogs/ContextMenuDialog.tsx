@@ -10,6 +10,7 @@ import { clampMenuPosition } from '@/components/dialogs/menuPosition'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
+import { Switch } from '@/components/shared/Switch'
 import '@/components/layout/Glass.css'
 import '@/components/dialogs/ContextMenuDialog.css'
 
@@ -166,18 +167,13 @@ export default function ContextMenuDialog() {
         />
       </UnitBox>
       {dialog.toggle && (
-        <label
-          className="context-menu-toggle"
-          title={dialog.toggle.hint}
-          style={{ opacity: dialog.toggle.locked ? 0.75 : 1, cursor: dialog.toggle.locked ? 'default' : 'pointer' }}
-        >
-          <input
-            type="checkbox"
+        <label className="context-menu-toggle" title={dialog.toggle.hint}>
+          <span>{dialog.toggle.label}</span>
+          <Switch
+            label={dialog.toggle.label}
             checked={toggleValue}
             disabled={dialog.toggle.locked}
-            onChange={(e) => {
-              if (dialog.toggle!.locked) return
-              const next = e.target.checked
+            onChange={(next) => {
               // A refused un-drive leaves the switch where it was: the value
               // box stays read-only and the user sees why through the message.
               if (dialog.toggle!.onChange?.(next) === false) return
@@ -190,7 +186,6 @@ export default function ContextMenuDialog() {
               setToggleValue(next)
             }}
           />
-          <span>{dialog.toggle.label}</span>
         </label>
       )}
       <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><Icon src={okIcon} label="OK" /></button>

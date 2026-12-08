@@ -54,14 +54,9 @@
 .context-menu-dialog .context-menu-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: #c8c8c8;
+  gap: 6px;
+  color: var(--text-2);
   user-select: none;
-}
-
-.context-menu-dialog .context-menu-toggle input {
-  accent-color: #9aa0a6;
-  margin: 0;
 }
 
 .context-menu-toggle-hint {

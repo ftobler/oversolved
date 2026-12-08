@@ -6,7 +6,7 @@
  * intended edge or face.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, act, screen } from '@testing-library/react'
+import { render, fireEvent, act, screen, within } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { LINEAR_PATTERN_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -183,7 +183,7 @@ describe('body pattern direction pick (via FeatureEditor)', () => {
     renderEditor(makeFeature(), onMutation)
     const rows = [...document.querySelectorAll<HTMLElement>('.feature-field-row')]
     const invertRow = rows.find((r) => r.querySelector('.feature-field-label')?.textContent === 'Invert')!
-    fireEvent.click(invertRow.querySelector('input[type="checkbox"]')!)
+    fireEvent.click(within(invertRow).getByRole('switch'))
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_linear_pattern_field', featureId: 'pt1', field: 'invert', value: true,
     })

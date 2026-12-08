@@ -21,6 +21,7 @@ import { useState } from 'react'
 import type { PartInstance, Transform3D } from '@/types/cad'
 import { rotationFromTransform, type EulerDeg } from '@/utils/assemblyMutations'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
+import { Switch } from '@/components/shared/Switch'
 
 interface PartInstanceEditorProps {
   instance: PartInstance
@@ -167,11 +168,7 @@ export function PartInstanceEditor({
       )}
       <label className="feature-field-row">
         <span className="feature-field-label instance-label--wide">Fixed</span>
-        <input
-          type="checkbox"
-          checked={!!instance.fixed}
-          onChange={e => onSetFixed(e.target.checked)}
-        />
+        <Switch label="Fixed" checked={!!instance.fixed} onChange={onSetFixed} />
       </label>
       <VectorFieldRows
         label="Position"

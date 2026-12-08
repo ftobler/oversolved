@@ -326,7 +326,7 @@ describe('termination select', () => {
         editingFeatureId: 'ex1',
       })
       expect(screen.getByRole('textbox', { name: 'Offset, millimetres' })).toBeInTheDocument()
-      expect(screen.getByRole('checkbox', { name: 'Emboss from surface' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Emboss from surface' })).toBeInTheDocument()
       expect(screen.queryByRole('textbox', { name: 'Distance, millimetres' })).toBeNull()
       unmount()
     }
@@ -343,7 +343,7 @@ describe('termination select', () => {
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    const toggle = screen.getByRole('checkbox', { name: 'Emboss from surface' })
+    const toggle = screen.getByRole('switch', { name: 'Emboss from surface' })
     expect(toggle).toBeChecked()
     fireEvent.click(toggle)
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({

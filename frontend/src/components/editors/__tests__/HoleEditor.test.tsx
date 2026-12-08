@@ -204,7 +204,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
 
   describe('thread depth', () => {
     const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
-    const tapFull = () => screen.queryByLabelText('Tap full depth') as HTMLInputElement | null
+    const tapFull = () => screen.queryByRole('switch', { name: 'Tap full depth' })
 
     it('shows nothing about the tapped depth without a thread', () => {
       render(<FeatureEditor feature={makeFeature()} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)
@@ -214,7 +214,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
 
     it('taps the full bore by default and hides the number', () => {
       render(<FeatureEditor feature={makeFeature({ thread: M6 })} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)
-      expect(tapFull()?.checked).toBe(true)
+      expect(tapFull()).toBeChecked()
       expect(screen.queryByLabelText('Thread depth, millimetres')).toBeNull()
     })
 
@@ -236,7 +236,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
     it('edits a stored depth, and checking full depth clears it', () => {
       const onMutation = vi.fn()
       render(<FeatureEditor feature={makeFeature({ thread: M6, thread_depth: 15 })} onMutation={onMutation} schema={HOLE_SCHEMA} />)
-      expect(tapFull()?.checked).toBe(false)
+      expect(tapFull()).not.toBeChecked()
       const input = screen.getByDisplayValue('15')
       fireEvent.change(input, { target: { value: '12' } })
       fireEvent.blur(input)

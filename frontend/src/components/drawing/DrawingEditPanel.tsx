@@ -14,6 +14,7 @@ import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
+import { Switch } from '@/components/shared/Switch'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
@@ -277,13 +278,13 @@ export function DrawingEditPanel({
           allowSheet
           onChange={value => execute({ type: 'set_view_field', target, field: 'scale', value })}
         />
-        <label className="drawing-field drawing-check">
-          <input
-            type="checkbox"
-            checked={view.hidden_lines !== false}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: event.target.checked })}
-          />
+        <label className="drawing-field drawing-field--switch">
           <span>Hidden lines</span>
+          <Switch
+            label="Hidden lines"
+            checked={view.hidden_lines !== false}
+            onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
+          />
         </label>
         <label className="drawing-field">
           <span>Tangent edges</span>
@@ -330,13 +331,13 @@ export function DrawingEditPanel({
           <span>From</span>
           <span className="drawing-readonly">{sheetSideLabel(view.from)}</span>
         </div>
-        <label className="drawing-field drawing-check">
-          <input
-            type="checkbox"
-            checked={view.hidden_lines !== false}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: event.target.checked })}
-          />
+        <label className="drawing-field drawing-field--switch">
           <span>Hidden lines</span>
+          <Switch
+            label="Hidden lines"
+            checked={view.hidden_lines !== false}
+            onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
+          />
         </label>
         <label className="drawing-field">
           <span>Tangent edges</span>
@@ -404,13 +405,13 @@ export function DrawingEditPanel({
             value: value === '' ? null : { letter: value },
           })}
         />
-        <label className="drawing-field drawing-check">
-          <input
-            type="checkbox"
-            checked={view.hidden_lines === true}
-            onChange={event => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: event.target.checked })}
-          />
+        <label className="drawing-field drawing-field--switch">
           <span>Hidden lines</span>
+          <Switch
+            label="Hidden lines"
+            checked={view.hidden_lines === true}
+            onChange={next => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: next })}
+          />
         </label>
       </>
     )))

@@ -841,7 +841,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(useAssemblyStore.getState().contextMenu).toBeNull()
   })
 
-  it('opens the floating edit card for an edited instance and fixes via its checkbox', async () => {
+  it('opens the floating edit card for an edited instance and fixes via its switch', async () => {
     await renderLoaded()
     await insertPart('Bracket')
     fireEvent.click(screen.getByLabelText('Edit part instance'))
@@ -850,8 +850,8 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(document.querySelector('.feature-item.editing')).not.toBeNull()
     expect(document.querySelector('.feature-item.editing input')).toBeNull()
     expect(document.querySelector('.feature-edit-panel')).not.toBeNull()
-    const fixed = screen.getByRole('checkbox', { name: 'Fixed' }) as HTMLInputElement
-    expect(fixed.checked).toBe(false)
+    const fixed = screen.getByRole('switch', { name: 'Fixed' })
+    expect(fixed).not.toBeChecked()
     fireEvent.click(fixed)
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
@@ -861,7 +861,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await renderLoaded()
     await insertPart('Bracket')
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Fixed' }))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
 
@@ -883,7 +883,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(useUnsavedChangesStore.getState().dirty).toBe(false)
 
     fireEvent.click(screen.getByLabelText('Edit part instance'))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Fixed' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Fixed' }))
     await tick()
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
 

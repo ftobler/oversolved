@@ -37,6 +37,7 @@ own classes.
 | Row health is a badge on the icon | Was the label tinted (`.feature-name-error` / `-warning`, a hardcoded red on a sub-assembly child). Done 2026-12-08: every tree row (feature, part, mate, sub-assembly child, drawing view) carries an 8px `warn` / `error` dot on its icon through `RowIcon`; the label keeps its colour. | `components/layout/RowIcon.tsx`, `Part.css` `.row-badge` |
 | Row height `h-sm` 28px | Were 42px (7px padding around 28px buttons). Done 2026-12-07 (60c7c547d): 28px rows, 2px apart. | `Part.css` `.feature-item` |
 | Fields `h-md` 36px, 14px | Were 24px, pink-tinted with a border. Done 2026-12-07 (73f7d88ae): 28px `well`, no border, 12px text (panel controls are `h-sm` by decision). | `Glass.css` `.feature-field-input` |
+| Switch replaces the "Sections" checkbox | The app had no switch: every binary property was a native checkbox (schema `checkbox` fields such as Sections, Reverse, Invert; mate Flip; instance Fixed; the section card's Reverse; the drawing views' Hidden lines; the value dialog's Driven, there a grey `accent-color`). Done 2026-12-08: all of them are the one shared switch, `components/shared/Switch.tsx`, a `role="switch"` button: 30x16 `track` at 5px corners, the grey lit knob over one half, `accent` over the first 75% when on, 40% when disabled. It flips instantly: the study's 120ms slide is left out under the app's no-transitions rule. Item lists stay checkboxes (bug report attachments, DXF layers), as do the debug panel and the icon docs page. | `components/shared/Switch.css` |
 | Dialog 24px radius, 16px title | Was `.dialog-component`: `#1e1e1e`, 16px radius, 14px/600 title, `#333` header hairline, pill buttons, 24px bordered fields, the shell's rules in the documents page sheet. Done 2026-12-08: one shell sheet beside `Dialog.tsx`, the `surface` at `radius-surface` on the `scrim`, a 48px band to the full-bleed `edge` hairline, head icon and close button 26px into their corners, 16px/500 title, `h-md` fields (filled `well`) and footer buttons at `radius-control`, every head icon in the title colour (the message variants' tints are gone). The Export dialog's format tabs and radio pills became Segmented tracks. Button fills stay `.btn`'s; the STEP import cards are not yet ChoiceCards. | `components/dialogs/Dialog.css` |
 
 ## Name map
@@ -66,7 +67,8 @@ own classes.
 | `.os-gap` (toolbar) | `.toolbar-group-gap` |
 | `.os-crumb` | `.breadcrumb` |
 | `.os-swatch`, `.os-slider` | `.part-color-swatch`, `.part-slider` |
-| `.os-switch`, `.os-choice` | none yet (Switch is new; ChoiceCard is the STEP import dialog's options) |
+| `.os-switch`, `.os-switch-knob` | `.switch`, `.switch-knob` (`components/shared/Switch.tsx`) |
+| `.os-choice` | none yet (ChoiceCard is the STEP import dialog's options) |
 
 ## Token name clashes
 

@@ -169,22 +169,20 @@ describe('FeatureEditor checkbox field', () => {
     fields: [{ type: 'checkbox', key: 'enabled', label: 'Enabled', default: false }],
   }
 
-  it('renders checkbox unchecked', () => {
+  it('renders the field as a switch, off', () => {
     render(<FeatureEditor feature={makeFeature('test', 'test', { enabled: false })} onMutation={vi.fn()} schema={schema} />)
-    const cb = screen.getByRole('checkbox') as HTMLInputElement
-    expect(cb.checked).toBe(false)
+    expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked()
   })
 
-  it('renders checkbox checked when value is true', () => {
+  it('renders the switch on when value is true', () => {
     render(<FeatureEditor feature={makeFeature('test', 'test', { enabled: true })} onMutation={vi.fn()} schema={schema} />)
-    const cb = screen.getByRole('checkbox') as HTMLInputElement
-    expect(cb.checked).toBe(true)
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked()
   })
 
   it('dispatches onMutation on change', () => {
     const onMutation = vi.fn()
     render(<FeatureEditor feature={makeFeature('test', 'test', { enabled: false })} onMutation={onMutation} schema={schema} />)
-    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('switch'))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_test_field', featureId: 'f1', field: 'enabled', value: true })
   })
 })
@@ -240,7 +238,7 @@ describe('FeatureEditor chamfer kinds', () => {
 
   it('toggling Reverse emits exactly one set_chamfer_field', () => {
     const onMutation = renderChamfer({ edges: [], distance: 1, kind: 'angle_distance', angle: 45, reverse: false })
-    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('switch'))
     expect(onMutation).toHaveBeenCalledTimes(1)
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_chamfer_field', featureId: 'f1', field: 'reverse', value: true,

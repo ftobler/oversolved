@@ -112,8 +112,8 @@ describe('ContextMenuDialog validation', () => {
     })
     render(<ContextMenuDialog />)
 
-    const toggle = screen.getByRole('checkbox', { name: 'Driven' }) as HTMLInputElement
-    expect(toggle.checked).toBe(false)
+    const toggle = screen.getByRole('switch', { name: 'Driven' })
+    expect(toggle).not.toBeChecked()
     expect(toggle.closest('label')?.getAttribute('title')).toBe('Only measures; does not constrain.')
     expect(screen.getByText('Only measures; does not constrain.')).toBeInTheDocument()
     const input = screen.getByRole('textbox') as HTMLInputElement
@@ -121,7 +121,7 @@ describe('ContextMenuDialog validation', () => {
 
     fireEvent.click(toggle)
     expect(onChange).toHaveBeenCalledWith(true)
-    expect((screen.getByRole('checkbox', { name: 'Driven' }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByRole('switch', { name: 'Driven' })).toBeChecked()
     expect((screen.getByRole('textbox') as HTMLInputElement).readOnly).toBe(true)
   })
 
@@ -141,7 +141,7 @@ describe('ContextMenuDialog validation', () => {
 
     const input = screen.getByRole('textbox') as HTMLInputElement
     fireEvent.change(input, { target: { value: '25' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Driven' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Driven' }))
 
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('10')
     fireEvent.click(screen.getByRole('button', { name: 'OK' }))
@@ -166,9 +166,9 @@ describe('ContextMenuDialog validation', () => {
     })
     render(<ContextMenuDialog />)
 
-    const toggle = screen.getByRole('checkbox', { name: 'Driven' }) as HTMLInputElement
-    expect(toggle.checked).toBe(true)
-    expect(toggle.disabled).toBe(true)
+    const toggle = screen.getByRole('switch', { name: 'Driven' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toBeDisabled()
     expect(screen.getByText(/this dimension can only measure/)).toBeInTheDocument()
     expect((screen.getByRole('textbox') as HTMLInputElement).readOnly).toBe(true)
     fireEvent.click(toggle)

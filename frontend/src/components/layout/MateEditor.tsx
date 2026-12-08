@@ -19,6 +19,7 @@
 import { useState } from 'react'
 import removeIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
+import { Switch } from '@/components/shared/Switch'
 import '@/components/sketch/PickChip.css'
 import type { MateFeatureDef, MateOffsetVec, MateRef, MateRefField } from '@/types/cad'
 import type { MateResult } from '@/kernel/solveAssembly'
@@ -240,10 +241,10 @@ export function MateEditor({
       return (
         <label key={param} className="feature-field-row">
           <span className="feature-field-label">{MATE_PARAM_LABELS.flip}</span>
-          <input
-            type="checkbox"
+          <Switch
+            label={MATE_PARAM_LABELS.flip}
             checked={!!mate.flip}
-            onChange={e => onUpdate({ flip: e.target.checked || undefined })}
+            onChange={next => onUpdate({ flip: next || undefined })}
           />
         </label>
       )

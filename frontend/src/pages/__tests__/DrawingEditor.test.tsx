@@ -260,8 +260,8 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    const hidden = within(panel).getByLabelText('Hidden lines') as HTMLInputElement
-    expect(hidden.checked).toBe(true)
+    const hidden = within(panel).getByRole('switch', { name: 'Hidden lines' })
+    expect(hidden).toBeChecked()
     fireEvent.click(hidden)
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
@@ -274,7 +274,7 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect((within(reopened).getByLabelText('Hidden lines') as HTMLInputElement).checked).toBe(true)
+    expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
   it('runs the p and n shortcuts: a projected ghost and a note card', async () => {
