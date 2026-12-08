@@ -1,5 +1,5 @@
 import type { PartFeature } from '@/types/cad'
-import type { ContextMenuItem } from '@/components/dialogs/RightClickMenu'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import { partDisplayName } from '@/utils/core/partDisplayName'
@@ -355,7 +355,7 @@ function deleteFeatureItem(ctx: BoardContext, callbacks: BuildContextMenuCallbac
   return {
     label: 'Delete',
     icon: contextDeleteIcon,
-    className: 'right-click-menu-item--delete',
+    danger: true,
     disabled: !ctx.canManage,
     onClick: () => {
       if (ctx.canManage && ctx.featureId) callbacks.onDeleteFeature(ctx.featureId)
@@ -367,7 +367,7 @@ function deletePartItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks)
   return {
     label: 'Delete',
     icon: contextDeleteIcon,
-    className: 'right-click-menu-item--delete',
+    danger: true,
     disabled: ctx.part === null,
     onClick: () => {
       if (ctx.part) callbacks.onDeletePart(ctx.part.partId)

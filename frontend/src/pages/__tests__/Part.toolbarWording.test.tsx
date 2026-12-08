@@ -21,8 +21,8 @@ vi.mock('../../components/layout/AppHeader', () => ({
 vi.mock('../../components/layout/MeasurementDisplay', () => ({ default: () => null }))
 vi.mock('../../components/dialogs/ExportDialog', () => ({ default: () => null }))
 vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null }))
-vi.mock('../../components/dialogs/RightClickMenu', async () =>
-  (await import('@/__tests__/test-utils')).rightClickMenuMockModule())
+vi.mock('../../components/dialogs/TileMenu', async () =>
+  (await import('@/__tests__/test-utils')).tileMenuMockModule())
 
 vi.mock('@/kernel/worker/solverClient', () => ({
   solveViaWorker: vi.fn(async () => ({ result: {}, bodies: {}, _build_state: null })),

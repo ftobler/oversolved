@@ -29,7 +29,7 @@ import {
   useRowReorderGesture,
 } from '@/components/layout/useRowReorderGesture'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
-import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import TileMenu from '@/components/dialogs/TileMenu'
 import { Icon } from '@/components/shared/Icon'
 import {
   assemblyMenuItems,
@@ -133,7 +133,7 @@ export interface AssemblyTreeProps {
 // cards. An edited row keeps the pink `.editing` highlight and its own
 // OK/Cancel pair, but grows no form: the editor body lives in the right card
 // (AssemblyEditPanel.tsx). Row actions use the part editor's svg glyphs, and the
-// tridot opens the same RightClickMenu. Presentational only; all mutations flow
+// tridot opens the same TileMenu. Presentational only; all mutations flow
 // back through the callbacks so the logic stays viewport-free and testable.
 export function AssemblyTree({
   instances,
@@ -720,7 +720,7 @@ export function AssemblyTree({
       </div>
 
       {menu && menuItems && (
-        <RightClickMenu
+        <TileMenu
           items={menuItems}
           position={menu.position}
           onClose={() => setMenu(null)}

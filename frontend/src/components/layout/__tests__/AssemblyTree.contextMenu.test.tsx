@@ -74,7 +74,7 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
 }
 
 function openLabels(): string[] {
-  return [...document.querySelectorAll('.right-click-menu-item')].map(node => node.textContent ?? '')
+  return [...document.querySelectorAll('.tile-menu-tile')].map(node => node.getAttribute('aria-label') ?? '')
 }
 
 function dotsLabels(container: HTMLElement, ariaLabel: string): string[] {
@@ -143,8 +143,8 @@ describe('AssemblyTree right-click menus', () => {
     const onToggleFixed = vi.fn()
     const { container } = renderTree({ onToggleFixed })
     fireEvent.contextMenu(rowByName(container, 'doc-h1'))
-    const fix = [...document.querySelectorAll('.right-click-menu-item')]
-      .find(node => node.textContent === 'Fix') as HTMLButtonElement
+    const fix = [...document.querySelectorAll('.tile-menu-tile')]
+      .find(node => node.getAttribute('aria-label') === 'Fix') as HTMLButtonElement
     expect(fix).toBeTruthy()
     fireEvent.click(fix)
     expect(onToggleFixed).toHaveBeenCalledWith('h1', true)

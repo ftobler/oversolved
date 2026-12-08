@@ -53,7 +53,7 @@ import { MateEditor } from '@/components/layout/MateEditor'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
 import RenameDialog from '@/components/dialogs/RenameDialog'
-import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
 import RawDocumentDialog from '@/components/dialogs/RawDocumentDialog'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
@@ -1225,7 +1225,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       {/* One menu for the page-owned surfaces. The tree draws its own beside
           its rows; both resolve their items through the shared builders. */}
       {contextMenu && viewportMenuItems && (
-        <RightClickMenu
+        <TileMenu
           items={viewportMenuItems}
           position={contextMenu.position}
           onClose={closeContextMenu}

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { buildContextMenu, canManageFeature, canRenameFeature } from '@/pages/buildContextMenu'
 import type { BuildContextMenuInput, BuildContextMenuCallbacks, RenameTarget } from '@/pages/buildContextMenu'
-import type { ContextMenuItem } from '@/components/dialogs/RightClickMenu'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import type { PartFeature } from '@/types/cad'
 
 function makeFeature(overrides: Partial<PartFeature> & { id: string; kind: string }): PartFeature {

@@ -94,8 +94,8 @@ vi.mock('../../components/layout/MeasurementDisplay', () => ({ default: () => nu
 vi.mock('../../components/dialogs/ExportDialog', () => ({ default: () => null }))
 vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null }))
 
-vi.mock('../../components/dialogs/RightClickMenu', async () =>
-  (await import('@/__tests__/test-utils')).rightClickMenuMockModule())
+vi.mock('../../components/dialogs/TileMenu', async () =>
+  (await import('@/__tests__/test-utils')).tileMenuMockModule())
 
 // A navigator stand-in with the page callbacks this suite drives: the body
 // context menu (which opens the popover), the live color edit the popover's

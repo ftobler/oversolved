@@ -4,7 +4,11 @@ import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
 import Dialog from '@/components/dialogs/Dialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
-import RightClickMenu, { type ContextMenuItem } from '@/components/dialogs/RightClickMenu'
+import TileMenu from '@/components/dialogs/TileMenu'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
+import importFileIcon from '@/assets/icons/import-file.svg'
+import importFolderIcon from '@/assets/icons/import-folder.svg'
+import importArchiveIcon from '@/assets/icons/import-archive.svg'
 import { ErrorBanner } from '@/components/shared/ErrorBanner'
 import { LoadingState } from '@/components/shared/LoadingState'
 import DocTilePreview from '@/components/shared/DocTilePreview'
@@ -452,13 +456,13 @@ export default function Workspaces() {
   // The menu lists only the gestures this browser can actually perform; the
   // folder and archive entries appear exactly when their pickers do.
   const importItems: ContextMenuItem[] = [
-    { label: 'Import file', onClick: () => fileInputRef.current?.click() },
+    { label: 'Import file', icon: importFileIcon, onClick: () => fileInputRef.current?.click() },
   ]
   if (canPickDirectory()) {
-    importItems.push({ label: 'Import folder', onClick: () => { void handleImportFolder() } })
+    importItems.push({ label: 'Import folder', icon: importFolderIcon, onClick: () => { void handleImportFolder() } })
   }
   if (canPickWorkspaceZip()) {
-    importItems.push({ label: 'Open archive', onClick: () => { void handleOpenZip() } })
+    importItems.push({ label: 'Open archive', icon: importArchiveIcon, onClick: () => { void handleOpenZip() } })
   }
 
   return (
@@ -744,7 +748,7 @@ export default function Workspaces() {
       </div>
 
       {importMenu && (
-        <RightClickMenu
+        <TileMenu
           items={importItems}
           position={importMenu}
           onClose={() => setImportMenu(null)}

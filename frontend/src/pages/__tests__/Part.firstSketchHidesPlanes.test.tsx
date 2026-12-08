@@ -35,8 +35,8 @@ vi.mock('../../components/Viewport', async () => {
   }
 })
 
-vi.mock('@/components/dialogs/RightClickMenu', async () =>
-  (await import('@/__tests__/test-utils')).rightClickMenuMockModule())
+vi.mock('@/components/dialogs/TileMenu', async () =>
+  (await import('@/__tests__/test-utils')).tileMenuMockModule())
 
 const shown = (id: string) => usePartEditorStore.getState().visibleFeatures.has(id)
 const feature = (id: string) => usePartEditorStore.getState().features.find(f => f.id === id)

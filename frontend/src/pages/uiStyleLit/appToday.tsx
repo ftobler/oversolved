@@ -7,10 +7,11 @@ import '@/components/layout/Glass.css'
 import '@/components/layout/CardHeader.css'
 import '@/components/shared/buttons.css'
 import '@/components/shared/SortToggle.css'
-import '@/components/dialogs/RightClickMenu.css'
+import '@/components/dialogs/TileMenu.css'
 import '@/components/layout/AppHeader.css'
 import '@/pages/Part.css'
 import '@/components/sketch/PickChip.css'
+import type { CSSProperties } from 'react'
 import { Icon } from '@/components/shared/Icon'
 import { RowIcon } from '@/components/layout/RowIcon'
 import type { StatusLevel } from '@/utils/core/statusMark'
@@ -27,10 +28,11 @@ import eyeIcon from '@/assets/icons/icon-eye.svg'
 import eyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import dotsIcon from '@/assets/icons/dots.svg'
 import unsuppressIcon from '@/assets/icons/context-unsuppress.svg'
-import editIcon from '@/assets/icons/context-edit.svg'
 import deleteIcon from '@/assets/icons/context-delete.svg'
 import hideIcon from '@/assets/icons/context-hide.svg'
-import exitIcon from '@/assets/icons/context-exit.svg'
+import cameraIcon from '@/assets/icons/context-camera.svg'
+import rebuildIcon from '@/assets/icons/context-rebuild.svg'
+import suppressIcon from '@/assets/icons/context-suppress.svg'
 import warnIcon from '@/assets/icons/status-warning.svg'
 import errorIcon from '@/assets/icons/status-error.svg'
 import selectIcon from '@/assets/icons/toolbar-select.svg'
@@ -263,19 +265,29 @@ export function StatusMessage() {
   )
 }
 
-export function Menu() {
-  const item = (icon: string, label: string, extra = '', disabled = false) => (
-    <button type="button" className={`right-click-menu-item ${extra}`} disabled={disabled}>
-      <Icon className="right-click-menu-icon" src={icon} />{label}
+// A feature row's board, with Rename's hover label held open (the gallery has
+// no pointer on it).
+export function TileMenu() {
+  const tile = (icon: string, label: string, opts: { danger?: boolean; disabled?: boolean; tip?: boolean } = {}) => (
+    <button
+      type="button"
+      className={opts.danger ? 'tile-menu-tile tile-menu-tile--danger' : 'tile-menu-tile'}
+      disabled={opts.disabled}
+      aria-label={label}
+    >
+      <Icon src={icon} />
+      <span className="tile-menu-tip" style={opts.tip ? { visibility: 'visible' } : undefined}>{label}</span>
     </button>
   )
   return (
-    <div className="right-click-menu dl-static">
-      {item(editIcon, 'Edit')}
-      {item(hideIcon, 'Hide')}
-      {item(deleteIcon, 'Delete')}
-      {item(deleteIcon, 'Delete body', '', true)}
-      {item(exitIcon, 'Exit sketch', 'right-click-menu-item--exit')}
+    <div className="tile-menu dl-static" style={{ '--tile-columns': 4 } as CSSProperties}>
+      {tile(sketchIcon, 'New Sketch', { disabled: true })}
+      {tile(cameraIcon, 'Normal to', { disabled: true })}
+      {tile(rebuildIcon, 'Rebuild')}
+      {tile(hideIcon, 'Hide')}
+      {tile(suppressIcon, 'Suppress')}
+      {tile(renameIcon, 'Rename', { tip: true })}
+      {tile(deleteIcon, 'Delete', { danger: true })}
     </div>
   )
 }

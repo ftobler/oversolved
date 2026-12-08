@@ -17,8 +17,12 @@ import {
   viewParent,
 } from '@/drawing/viewModel'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
-import RightClickMenu from '@/components/dialogs/RightClickMenu'
+import TileMenu from '@/components/dialogs/TileMenu'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
+import iconRenameIcon from '@/assets/icons/rename.svg'
+import contextHideIcon from '@/assets/icons/context-hide.svg'
+import contextShowIcon from '@/assets/icons/context-show.svg'
+import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
@@ -128,18 +132,18 @@ export function DrawingTree({
     return [
       {
         label: 'Rename',
-        icon: 'edit',
+        icon: iconRenameIcon,
         onClick: () => { setMenu(null); onRename(id, label) },
       },
       ...(canHide ? [{
         label: feature.visible === false ? 'Show' : 'Hide',
-        icon: feature.visible === false ? 'visibility' : 'visibility_off',
+        icon: feature.visible === false ? contextShowIcon : contextHideIcon,
         onClick: () => { setMenu(null); onToggleVisible(id, feature.visible === false) },
       }] : []),
       {
         label: 'Delete',
-        icon: 'delete',
-        className: 'danger',
+        icon: contextDeleteIcon,
+        danger: true,
         onClick: () => { setMenu(null); onDelete(id) },
       },
     ]
@@ -276,7 +280,7 @@ export function DrawingTree({
         )}
       </div>
       {menu && (
-        <RightClickMenu
+        <TileMenu
           items={menuItems(menu.id)}
           position={menu.position}
           onClose={() => setMenu(null)}

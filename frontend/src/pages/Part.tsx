@@ -25,8 +25,8 @@ import { useEditorState, editorState } from '@/hooks/useEditorState'
 import { syncRollbackFromDoc } from '@/stores/editorState'
 import { usePartDoc } from '@/hooks/usePartDoc'
 import { capturePreview } from '@/persistence/previewStore/capture'
-import RightClickMenu from '@/components/dialogs/RightClickMenu'
-import type { ContextMenuItem } from '@/components/dialogs/RightClickMenu'
+import TileMenu from '@/components/dialogs/TileMenu'
+import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import { SheetBendTablePanel } from '@/components/layout/SheetBendTablePanel'
@@ -1825,7 +1825,7 @@ export default function Part() {
       </PartEditorProvider>
 
       {contextMenu && (
-        <RightClickMenu
+        <TileMenu
           items={contextMenu.items}
           position={contextMenu.position}
           onClose={() => setContextMenu(null)}

@@ -17,6 +17,7 @@ import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import contextHideIcon from '@/assets/icons/context-hide.svg'
+import contextShowIcon from '@/assets/icons/context-show.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'
 import constraintFixedIcon from '@/assets/icons/constraint-fixed.svg'
 
@@ -98,7 +99,7 @@ export function partMenuItems(
     },
     {
       label: ctx.visible ? 'Hide' : 'Show',
-      icon: contextHideIcon,
+      icon: ctx.visible ? contextHideIcon : contextShowIcon,
       onClick: () => callbacks.onToggleVisible(inst.handle, !ctx.visible),
     },
     ...(ctx.flatAvailable
@@ -116,7 +117,7 @@ export function partMenuItems(
     {
       label: 'Delete',
       icon: contextDeleteIcon,
-      className: 'danger',
+      danger: true,
       onClick: () => callbacks.onDeleteInstance(inst.handle),
     },
   ]
@@ -126,7 +127,7 @@ export function partMenuItems(
 export function mateMenuItems(mate: MateMenuSubject, callbacks: MateMenuCallbacks): ContextMenuItem[] {
   return [
     { label: 'Rename', icon: iconRenameIcon, onClick: () => callbacks.onRequestRenameMate(mate.id, mate.name) },
-    { label: 'Delete', icon: contextDeleteIcon, className: 'danger', onClick: () => callbacks.onDeleteMate(mate.id) },
+    { label: 'Delete', icon: contextDeleteIcon, danger: true, onClick: () => callbacks.onDeleteMate(mate.id) },
   ]
 }
 

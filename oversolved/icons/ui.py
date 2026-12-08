@@ -220,6 +220,69 @@ def import_assembly_parts(ctx):
     stroke(ctx, 1.5)
 
 
+def _page(ctx, x0, y0, x1, y1, ear):
+    # A sheet with its top right corner folded over: the shape that says "a
+    # file" before anything is drawn on it.
+    ctx.move_to(x0, y0)
+    ctx.line_to(x1 - ear, y0)
+    ctx.line_to(x1, y0 + ear)
+    ctx.line_to(x1, y1)
+    ctx.line_to(x0, y1)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    ctx.move_to(x1 - ear, y0)
+    ctx.line_to(x1 - ear, y0 + ear)
+    ctx.line_to(x1, y0 + ear)
+    stroke(ctx, 1.5)
+
+
+@icon("frontend/src/assets/icons/import-file.svg")
+def import_file(ctx):
+    """Icon for the workspace import menu's Import file: one sheet, with an
+    arrow coming down into it, so the three import sources share the arrow and
+    differ only in what they bring in."""
+    _page(ctx, 0.22, 0.12, 0.78, 0.88, 0.2)
+    ctx.move_to(0.5, 0.36)
+    ctx.line_to(0.5, 0.64)
+    stroke(ctx, 1.5)
+    _arrowhead(ctx, 0.5, 0.74, 90, px(5))
+
+
+@icon("frontend/src/assets/icons/import-folder.svg")
+def import_folder(ctx):
+    """Icon for Import folder: a folder with its tab, the same arrow inside."""
+    ctx.move_to(0.1, 0.82)
+    ctx.line_to(0.1, 0.18)
+    ctx.line_to(0.4, 0.18)
+    ctx.line_to(0.48, 0.28)
+    ctx.line_to(0.9, 0.28)
+    ctx.line_to(0.9, 0.82)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.5, 0.4)
+    ctx.line_to(0.5, 0.6)
+    stroke(ctx, 1.5)
+    _arrowhead(ctx, 0.5, 0.7, 90, px(5))
+
+
+@icon("frontend/src/assets/icons/import-archive.svg")
+def import_archive(ctx):
+    """Icon for Open archive: the sheet with a zipper down its middle, the
+    common mark of a zip file, and a pull at the zipper's foot."""
+    _page(ctx, 0.22, 0.12, 0.78, 0.88, 0.2)
+    # Teeth alternate sides edge to edge from the sheet's top, so they read as
+    # one zipper rather than as loose dashes.
+    tooth_w, tooth_h = px(3), px(2)
+    for i in range(5):
+        x = 0.5 - tooth_w if i % 2 == 0 else 0.5
+        ctx.rectangle(x, 0.12 + i * tooth_h, tooth_w, tooth_h)
+        ctx.fill()
+    ctx.rectangle(0.42, 0.58, 0.16, 0.18)
+    stroke(ctx, 1.5)
+
+
 @icon("frontend/src/assets/icons/exit-sketch.svg")
 def exit_sketch(ctx):
     """Icon for Exit sketch context menu entry: simple X cross."""

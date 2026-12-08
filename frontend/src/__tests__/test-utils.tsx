@@ -266,11 +266,11 @@ interface MenuItem {
 }
 
 /**
- * Module shape for `vi.mock('.../components/dialogs/RightClickMenu', ...)`: the
- * menu flattened to plain buttons, so a test clicks an item by index instead of
- * driving a portal-hosted MUI menu.
+ * Module shape for `vi.mock('.../components/dialogs/TileMenu', ...)`: the menu
+ * flattened to plain buttons named by their labels, so a test clicks an item
+ * by name or index without the grid's focus and keyboard handling.
  */
-export function rightClickMenuMockModule() {
+export function tileMenuMockModule() {
   return {
     default: vi.fn(({ items }: { items: MenuItem[] }) => (
       <div data-testid="context-menu">

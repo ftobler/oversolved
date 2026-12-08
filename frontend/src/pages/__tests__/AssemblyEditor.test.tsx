@@ -830,12 +830,12 @@ describe('AssemblyEditor (Stage 6b)', () => {
     const handle = useAssemblyStore.getState().instances[0].handle
     act(() => { useAssemblyStore.getState().openContextMenu([40, 60], { kind: 'part', handle }) })
 
-    const menu = document.querySelector('.right-click-menu') as HTMLElement
+    const menu = document.querySelector('.tile-menu') as HTMLElement
     expect(menu).toBeTruthy()
-    expect([...menu.querySelectorAll('.right-click-menu-item')].map(node => node.textContent))
+    expect([...menu.querySelectorAll('.tile-menu-tile')].map(node => node.getAttribute('aria-label')))
       .toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
 
-    fireEvent.click(within(menu).getByText('Fix'))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Fix' }))
     await tick()
     expect(useAssemblyStore.getState().instances[0].fixed).toBe(true)
     expect(useAssemblyStore.getState().contextMenu).toBeNull()

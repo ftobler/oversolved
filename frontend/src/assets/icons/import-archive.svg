@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.220052 0.119954 L 0.580078 0.119954 L 0.779948 0.319987 L 0.779948 0.880046 L 0.220052 0.880046 Z M 0.220052 0.119954 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.580078 0.119954 L 0.580078 0.319987 L 0.779948 0.319987 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 0%)" fill-opacity="1" d="M 9 2.878906 L 12 2.878906 L 12 4.878906 L 9 4.878906 Z M 9 2.878906 "/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 0%)" fill-opacity="1" d="M 12 4.878906 L 15 4.878906 L 15 6.878906 L 12 6.878906 Z M 12 4.878906 "/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 0%)" fill-opacity="1" d="M 9 6.878906 L 12 6.878906 L 12 8.878906 L 9 8.878906 Z M 9 6.878906 "/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 0%)" fill-opacity="1" d="M 12 8.878906 L 15 8.878906 L 15 10.878906 L 12 10.878906 Z M 12 8.878906 "/>
+<path fill-rule="nonzero" fill="rgb(0%, 0%, 0%)" fill-opacity="1" d="M 9 10.878906 L 12 10.878906 L 12 12.878906 L 9 12.878906 Z M 9 10.878906 "/>
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.419922 0.580078 L 0.579915 0.580078 L 0.579915 0.760091 L 0.419922 0.760091 Z M 0.419922 0.580078 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+</svg>

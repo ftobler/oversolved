@@ -25,7 +25,7 @@ own classes.
 | Contrast ratios on viewport tokens | Computed against tone-mapped samples, so they do not hold for the constants. Recompute against the constants, or against a rendered frame, not both mixed. The `body-default` open decision is the same mix-up. | |
 | One family, 400 and 500 | Roboto 400, 500 and 700 are loaded (700 only for the cube gizmo's canvas labels). 29 rules in 9 sheets ask for 600, which renders as 700. | `main.tsx` |
 | Three sizes 16/14/12 | Rows, menus, dialog copy 14; fields, labels, tabs, buttons (`.btn`) 12; card and dialog titles 14. Status lines and hints were 11, field units 10: folded into 12 (2026-12-07, 62453decb). | `Part.css`, `Glass.css`, `buttons.css` |
-| Context menu renders in mono | True: `.right-click-menu-item` sets Roboto Mono | `dialogs/RightClickMenu.css` |
+| Context menu renders in mono | Was: `.right-click-menu-item`, a `#1e1e1e` list of icon and Roboto Mono label rows, with a `--delete` class that drew nothing. Done 2026-12-08: every command menu (part boards, assembly tree and viewport, drawing tree, workspace import menu) is one TileMenu, `dialogs/TileMenu.tsx`: frosted, 40px tiles four a row, the label as a hover tip after 300ms (instant once one opened, and on keyboard focus), Delete in `error-text`. The import menu's three tiles got generator icons (`import-file`, `import-folder`, `import-archive`); the drawing tree's menu, which passed font-icon names the masked `Icon` cannot draw, got the context icons. Arrows walk the grid; the keyboard tile keeps its fill and tip. | `dialogs/TileMenu.css` |
 | No uppercase anywhere | `text-transform: uppercase` is used in 9 sheets (pick chip tag, view options, bug report, documents, registry, ...) | |
 | Icons inherit `currentColor` | Were generated black SVGs shown as `<img>` and tinted with `filter: invert()` chains. Done 2026-12-07: every icon renders through the masked `<Icon>` and takes `currentColor`; the SVGs stay generated and black only. | `oversolved/icons/`, `components/shared/Icon.tsx` |
 | 71 tool icons, names partly guessed | The app has 112, named by family (`feature-*`, `toolbar-*`, `constraint-*`, `context-*`, `mate-*`, `drawing-*`). The study's set is an independent take and is not adopted (see Decided); if one of its ideas is ever taken for an app icon, it is redrawn in the Python generator, never copied as an SVG file. | `oversolved/icons/` |
@@ -58,14 +58,15 @@ own classes.
 | `.os-pair` with `--commit` / `--discard` | `.feature-ok-btn` + `.feature-cancel-btn` |
 | `.os-btn`, `--primary` | `.btn`, `.btn-primary`, `.btn-secondary` |
 | `.os-icon-btn` | `.editor-btn`, `.toolbar-btn`, `.feature-*-btn` (several families) |
-| `.os-menu`, `.os-menu-item` | `.right-click-menu`, `.right-click-menu-item` |
+| `.os-menu`, `.os-menu-item` | none (the app's one list menu, `.right-click-menu`, became the TileMenu) |
+| `.os-tiles`, `.os-tile`, `.os-tile-tip` | `.tile-menu`, `.tile-menu-tile`, `.tile-menu-tip` |
 | `.os-dialog` | `.dialog-component` |
 | `.os-appbar` | `.app-header` |
 | `.os-toolbar` / `.os-toolband` | `.editor-toolbar` |
 | `.os-gap` (toolbar) | `.toolbar-group-gap` |
 | `.os-crumb` | `.breadcrumb` |
 | `.os-swatch`, `.os-slider` | `.part-color-swatch`, `.part-slider` |
-| `.os-switch`, `.os-tiles`, `.os-choice` | none yet (Switch and TileMenu are new; ChoiceCard is the STEP import dialog's options) |
+| `.os-switch`, `.os-choice` | none yet (Switch is new; ChoiceCard is the STEP import dialog's options) |
 
 ## Token name clashes
 

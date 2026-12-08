@@ -1,0 +1,100 @@
+/* The Lit TileMenu (design/ui-style-lit/components/TileMenu): every command
+   menu in the app, the context menus, the row ⋮ menus and the workspace
+   import menu. A frosted small surface holding a grid of 40px icon tiles,
+   7px tile corners in 5px padding so the corners nest in the 12px menu
+   radius. TileMenu.tsx sets --tile-columns (four, or fewer for a short menu). */
+.tile-menu {
+  position: fixed;
+  z-index: 9999;
+  display: grid;
+  grid-template-columns: repeat(var(--tile-columns), 40px);
+  gap: 2px;
+  padding: 5px;
+  border-radius: var(--radius-menu);
+  background: var(--surface-frost);
+  /* Unprefixed last: the build minifier keeps only the later of the pair
+     (see .glass-panel in Glass.css). */
+  -webkit-backdrop-filter: blur(var(--frost-blur));
+  backdrop-filter: blur(var(--frost-blur));
+  box-shadow: var(--shadow-float);
+  pointer-events: all;
+}
+
+/* Flat and borderless like a row: hover and keyboard focus show `raised`. The
+   focus fill is the keyboard's only marker here (no focus ring, RECONCILE.md
+   "Focus ring"), so it stays. */
+.tile-menu-tile {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tile-menu-tile:not(:disabled):hover,
+.tile-menu-tile:not(:disabled):focus-visible {
+  background: var(--raised);
+}
+
+.tile-menu-tile:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.tile-menu-tile--danger:not(:disabled) {
+  color: var(--error-text);
+}
+
+.tile-menu-tile .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* The label under a tile: the action's name in the small type, floating over
+   the row below (or past the menu's bottom edge) so the menu never changes
+   size. It names a greyed tile too, so it keeps the text colour; Delete's is
+   error-text, matching its icon. It opens after 300ms of hover (a disabled
+   tile still takes :hover); visibility is the transitioned property, so a
+   hidden label hides at once, and once one has opened the warmed menu
+   (.is-warm, TileMenu.tsx) opens the next without the delay. Keyboard focus
+   opens it at once. */
+.tile-menu-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control-sm);
+  background: var(--control);
+  color: var(--text);
+  font: var(--text-small);
+  white-space: nowrap;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.tile-menu-tile--danger .tile-menu-tip {
+  color: var(--error-text);
+}
+
+.tile-menu-tile:hover .tile-menu-tip {
+  visibility: visible;
+  transition: visibility 0s linear 300ms;
+}
+
+.tile-menu.is-warm .tile-menu-tile:hover .tile-menu-tip,
+.tile-menu-tile:focus-visible .tile-menu-tip {
+  visibility: visible;
+  transition: none;
+}

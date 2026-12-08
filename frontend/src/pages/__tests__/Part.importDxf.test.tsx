@@ -61,8 +61,8 @@ vi.mock('@/components/Viewport', async () =>
 vi.mock('@/components/layout/PartDocumentPanel', () => ({ PartDocumentPanel: () => null }))
 vi.mock('@/components/layout/MeasurementDisplay', () => ({ default: () => null }))
 vi.mock('@/components/dialogs/LoadingOverlay', () => ({ default: () => null }))
-vi.mock('@/components/dialogs/RightClickMenu', async () =>
-  (await import('@/__tests__/test-utils')).rightClickMenuMockModule())
+vi.mock('@/components/dialogs/TileMenu', async () =>
+  (await import('@/__tests__/test-utils')).tileMenuMockModule())
 vi.mock('@/hooks/useWorkspaceName', () => ({ useWorkspaceName: () => 'WS' }))
 vi.mock('@/pages/PartExportImport', async () => {
   const React = await import('react')
