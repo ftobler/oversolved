@@ -1,0 +1,256 @@
+/* The Part Color popover in the Lit style (design/ui-style-lit Dialog and
+   ColorControls): an opaque surface with the dialog's radius and padding, the
+   edge hairline under its head, a shared label column so every track lines up,
+   lit sliders and swatches, and the dialog footer's lit primary. It moved out of
+   Part.css, which only the part and assembly pages load, together with its
+   dialog-sized palette. */
+.part-color-popover {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-float);
+  font: var(--text-body);
+  color: var(--text-2);
+}
+
+/* The head pulls into the padding like the dialog's: icon, title, ghost close,
+   and the full-bleed hairline under it. */
+.part-color-popover-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) var(--space-2);
+}
+
+.part-color-popover-icon {
+  flex-shrink: 0;
+  font-size: 20px;
+  color: var(--text);
+}
+
+.part-color-popover-title {
+  margin: 0;
+  flex: 1;
+  font: var(--text-title);
+  color: var(--text);
+  /* index.css centers globally. */
+  text-align: left;
+}
+
+.part-color-popover-close-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  margin-right: -4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.part-color-popover-close-btn:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.part-color-popover-close-btn .material-icons {
+  font-size: 20px;
+}
+
+/* The edge line, full bleed through the padding; content starts space-4 below. */
+.part-color-popover-divider {
+  height: 1px;
+  margin: 0 calc(-1 * var(--space-5)) var(--space-4);
+  background: var(--edge);
+}
+
+.part-color-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* One label column for the whole group, so the tracks line up. */
+.part-color-popover-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--h-md);
+}
+
+.part-color-popover-label {
+  font: var(--text-body);
+  color: var(--text-2);
+}
+
+/* The hex field: a well with its swatch at the start and the code in mono,
+   right-aligned in its row. No border. */
+.part-color-field {
+  grid-column: 2 / 4;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 140px;
+  height: var(--h-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control-sm);
+  background: var(--well);
+}
+
+.part-color-swatch-mini {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.part-color-input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-family: 'Roboto Mono', monospace;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.part-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* A 28px chip in its own colour with the lit finish laid over it: the finish
+   is a ::after so the colour can be any inline background. */
+.part-color-swatch {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 2px 3px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+}
+
+.part-color-swatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.07));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+/* Selection is blue: a 2px accent ring with a 2px surface gap. */
+.part-color-swatch.selected {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent), 0 3px 4px rgba(0, 0, 0, 0.25);
+}
+
+.part-color-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+/* The dialog footer's buttons: h-md, the lit accent primary, flat control
+   secondary (Dialog.css `.dialog-component-buttons`). */
+.part-color-popover-actions .btn {
+  min-width: 100px;
+  height: var(--h-md);
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  font: var(--text-body-strong);
+}
+
+.part-color-popover-actions .btn-primary {
+  background: linear-gradient(var(--accent-top), var(--accent-bottom));
+  box-shadow: var(--shadow-lit-color);
+  color: var(--on-accent);
+}
+
+.part-color-popover-actions .btn-secondary {
+  background: var(--control);
+  color: var(--text);
+}
+
+.part-color-popover-actions .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.part-color-popover-actions .btn-secondary:hover:not(:disabled) {
+  background: var(--control);
+  filter: brightness(1.18);
+}
+
+.part-color-popover-actions .btn:disabled {
+  background: var(--raised);
+  box-shadow: none;
+  color: var(--text-disabled);
+  filter: none;
+}
+
+/* The slider is built like the switch: a 16px track with 5px corners, accent up
+   to the thumb (--v, set inline) and track grey after, and a 16px lit square
+   thumb as the only lifted part. */
+.part-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  background: linear-gradient(to right, var(--accent) 0 var(--v, 50%), var(--track) var(--v, 50%) 100%);
+  cursor: pointer;
+}
+
+.part-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+  cursor: pointer;
+}
+
+.part-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+  cursor: pointer;
+}
+
+/* Right-aligned tabular figures: one of the specified exceptions to left
+   alignment. */
+.part-slider-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}

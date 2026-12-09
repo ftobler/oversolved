@@ -1,4 +1,5 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, type CSSProperties } from 'react'
+import './PartColorPopover.css'
 import type { Mutation } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { DEFAULT_PART_ROUGHNESS, normalizeHexColor, PART_COLOR_PALETTE } from '@/utils/core/partColors'
@@ -43,6 +44,8 @@ function MaterialSlider({
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
         className="part-slider"
+        // The accent part of the track runs to the thumb.
+        style={{ '--v': `${value * 100}%` } as CSSProperties}
       />
       <span className="part-slider-value">{display(value)}</span>
     </div>
@@ -135,31 +138,38 @@ function PartColorPopoverInner({
           <span className="material-icons">close</span>
         </button>
       </div>
+      <div className="part-color-popover-divider" />
       <div className="part-color-popover-body">
         <div className="part-color-popover-row">
           <span className="part-color-popover-label">Color</span>
-          <input
-            type="text"
-            className="part-color-input"
-            value={colorDraft}
-            onChange={(e) => {
-              const val = e.target.value.toUpperCase()
-              setColorDraft(val)
-              const normalized = normalizeHexColor(val)
-              if (normalized) {
-                onColorSet(popover.partId, normalized)
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                const normalized = normalizeHexColor(colorDraft)
+          <div className="part-color-field">
+            <span
+              className="part-color-swatch-mini"
+              style={{ background: normalizeHexColor(colorDraft) || 'transparent' }}
+            />
+            <input
+              type="text"
+              className="part-color-input"
+              value={colorDraft}
+              onChange={(e) => {
+                const val = e.target.value.toUpperCase()
+                setColorDraft(val)
+                const normalized = normalizeHexColor(val)
                 if (normalized) {
-                  onApply({ type: 'set_part_color', bodyId: popover.partId, color: normalized })
+                  onColorSet(popover.partId, normalized)
                 }
-              }
-            }}
-            placeholder="#RRGGBB"
-          />
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const normalized = normalizeHexColor(colorDraft)
+                  if (normalized) {
+                    onApply({ type: 'set_part_color', bodyId: popover.partId, color: normalized })
+                  }
+                }
+              }}
+              placeholder="#RRGGBB"
+            />
+          </div>
         </div>
         <MaterialSlider
           label="Opacity"
