@@ -112,6 +112,30 @@ export function BrandMark({ className, hover = false }: StaticBrandMarkProps) {
   )
 }
 
+/**
+ * The OS mark in one ink: the README's white twin, for a surface that is dark
+ * whatever the OS colour scheme says (the welcome dialog). One plate cut by the
+ * same letter mask, so the slash stays a hole and the surface shows through it.
+ */
+export function MonoBrandMark({ className }: BrandMarkProps) {
+  const mask = useMaskId('os-mono')
+  const [x, y, width, height] = OS_VIEWBOX.split(' ')
+  return (
+    <svg
+      className={className ? `brand-mark ${className}` : 'brand-mark'}
+      viewBox={OS_VIEWBOX}
+      aria-hidden="true"
+      focusable="false"
+      data-testid="brand-mono-mark"
+    >
+      <defs>
+        <LetterMask id={mask} />
+      </defs>
+      <rect x={x} y={y} width={width} height={height} fill="#fff" mask={`url(#${mask})`} />
+    </svg>
+  )
+}
+
 interface BrandLoadingMarkProps extends BrandMarkProps {
   // The load done, 0 to 1. It is the wave's height and nothing else moves it.
   progress: number
