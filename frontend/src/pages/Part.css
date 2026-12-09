@@ -413,7 +413,9 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  padding: var(--space-1) var(--space-2) var(--space-1) calc(2 * var(--space-2));
+  /* space-2 above, like the list's side inset, so the title is not jammed
+     against the card's top edge (space-1 left it at 4px). */
+  padding: var(--space-2) var(--space-2) var(--space-1) calc(2 * var(--space-2));
   font: var(--text-small-strong);
   color: var(--text-3);
 }
