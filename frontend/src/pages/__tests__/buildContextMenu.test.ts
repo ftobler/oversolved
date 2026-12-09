@@ -158,11 +158,10 @@ describe('buildContextMenu board selection', () => {
   })
 
   it('lights the tree board of a built-in plane row and greys its management verbs', () => {
-    // The row door exists on the built-in planes too (featureRowDoor.ts), so
-    // their board must serve them: New Sketch, Normal to and Hide are live,
-    // while Suppress / Rename / Delete stay greyed because a built-in has no
-    // author. The query the live slot carries is pinned in the surface-target
-    // suite below.
+    // Every row opens this board, the built-in planes included: New Sketch,
+    // Normal to and Hide are live while Suppress / Rename / Delete stay greyed
+    // because a built-in has no author. The query the live slot carries is
+    // pinned in the surface-target suite below.
     const features = [makeFeature({ id: 'Front', kind: 'plane' })]
     const result = buildContextMenu(
       defaultInput({
@@ -178,6 +177,24 @@ describe('buildContextMenu board selection', () => {
       'New Sketch', 'Normal to', 'Rebuild', 'Hide', 'Suppress', 'Rename', 'Delete',
     ])
     expect(enabledLabels(result.items)).toEqual(['New Sketch', 'Normal to', 'Rebuild', 'Hide'])
+  })
+
+  it('gives the Origin the ordinary tree board with only Rebuild live', () => {
+    // The Origin is a datum point with no eye, sketch surface or author, so
+    // every slot on its board greys; the fixed list still holds them in place.
+    const features = [makeFeature({ id: 'Origin', kind: 'origin' })]
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'Origin',
+        features,
+        builtInIds: new Set(['Origin']),
+        visibleFeatures: new Set(['Origin']),
+      }),
+      defaultCallbacks(),
+    )
+    expect(result.items.map(i => i.label)).toEqual(TREE_BOARD)
+    expect(enabledLabels(result.items)).toEqual(['Rebuild'])
   })
 
   it('uses the explicit parts surface for a Parts card row', () => {
@@ -618,6 +635,27 @@ describe('part board surface target', () => {
     )
     findLabel(result.items, 'New Sketch')!.onClick()
     expect(plane).toBe('@builtin_plane_front')
+  })
+
+  it('never offers New Sketch or Normal to for a mistyped origin', () => {
+    // A document may mistype the Origin as kind `plane`; neither the tree row
+    // nor a hover of its marker may bind a sketch to `@builtin_origin`. The row
+    // door used to carry this guard before every row opened a board.
+    const features = [makeFeature({ id: 'Origin', kind: 'plane' })]
+    const builtInIds = new Set(['Origin'])
+    const tree = buildContextMenu(
+      defaultInput({ surface: 'tree', targetId: 'Origin', features, builtInIds }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(tree.items, 'New Sketch')!.disabled).toBe(true)
+    expect(findLabel(tree.items, 'Normal to')!.disabled).toBe(true)
+
+    const hovered = buildContextMenu(
+      defaultInput({ hoveredSelectionId: '@builtin_origin', features, builtInIds }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(hovered.items, 'New Sketch')!.disabled).toBe(true)
+    expect(findLabel(hovered.items, 'Normal to')!.disabled).toBe(true)
   })
 
   it('offers New Sketch when a plane is hovered in the viewport', () => {

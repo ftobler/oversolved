@@ -48,7 +48,9 @@ export function findPlaneByQuery(
   features: PartFeature[],
   builtInIds: Set<string>,
 ): PartFeature | undefined {
-  return features.find(f => f.kind === 'plane' && planeQuery(f.id, builtInIds) === query)
+  // The Origin names the world datum, never a sketchable surface, even when a
+  // document mistypes its kind as `plane`; its query would be `@builtin_origin`.
+  return features.find(f => f.kind === 'plane' && f.id !== 'Origin' && planeQuery(f.id, builtInIds) === query)
 }
 
 // A rename gesture only names its subject here. Collecting the new label is the
@@ -609,7 +611,7 @@ function resolveSurfaceTarget(
   // in the viewport (hover is not cleared when the pointer leaves the canvas).
   const hoveredInViewport = targetId ? null : hoveredSelectionId
 
-  if (target?.kind === 'plane') {
+  if (target?.kind === 'plane' && target.id !== 'Origin') {
     return { kind: 'plane', featureId: target.id, query: planeQuery(target.id, builtInIds) }
   }
   if (hoveredInViewport) {

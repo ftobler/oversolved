@@ -7,7 +7,6 @@ import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { EDIT_LABELS } from '@/components/layout/featureItemKinds'
 import { Icon } from '@/components/shared/Icon'
-import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 import type { ContextMenuSurface } from '@/pages/buildContextMenu'
 
 interface FeatureItemActionsProps {
@@ -117,17 +116,16 @@ export function FeatureItemActions({
           <Icon src={contextUnsuppressIcon} label="Unsuppress" />
         </button>
       )}
-      {/* The tridot is the row's door to its context board (hasRowContextDoor);
-          the row's own right-click opens the same board from the same rule. */}
-      {hasRowContextDoor(featureKind, featureId, isBuiltIn) && (
-        <button
-          className="feature-context-btn"
-          onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], featureId, 'tree') }}
-          title="More options"
-        >
-          <Icon src={iconDotsIcon} label="Options" />
-        </button>
-      )}
+      {/* Every row keeps this door: the board's slots grey what a row cannot
+          take, so the Origin and any other built-in still open the same fixed
+          list. The row's own right-click opens it too. */}
+      <button
+        className="feature-context-btn"
+        onClick={(e) => { e.stopPropagation(); onRightClick([e.clientX, e.clientY], featureId, 'tree') }}
+        title="More options"
+      >
+        <Icon src={iconDotsIcon} label="Options" />
+      </button>
     </div>
   )
 }

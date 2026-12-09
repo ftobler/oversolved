@@ -7,7 +7,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
-import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 
 type Handlers = ReturnType<typeof makeHandlers>
 
@@ -116,24 +115,17 @@ describe('FeatureItemActions click isolation', () => {
     expect(rowClick).not.toHaveBeenCalled()
   })
 
-  it('keeps the Origin row doorless: no slot on the board acts on a datum point', () => {
+  it('gives the Origin row the same door as every other row', () => {
     const handlers = makeHandlers()
-    // hasVisibility false matches the tree: the origin kind has no eye.
-    renderRow({ featureKind: 'origin', featureId: 'Origin', isBuiltIn: true, hasVisibility: false }, handlers)
-    expect(document.querySelector('.feature-context-btn')).toBeNull()
-  })
-
-  it('pins the door rule both gestures share', () => {
-    // The row's right-click (FeatureTree) asks the same question the tridot
-    // answers. A built-in mistyped as a plane stays doorless through the id,
-    // so no gesture can bind a sketch to `@builtin_origin`.
-    expect(hasRowContextDoor('plane', 'Front', true)).toBe(true)
-    expect(hasRowContextDoor('plane', 'p1', false)).toBe(true)
-    expect(hasRowContextDoor('extrude', 'ex1', false)).toBe(true)
-    expect(hasRowContextDoor('origin', 'Origin', true)).toBe(false)
-    expect(hasRowContextDoor('plane', 'Origin', true)).toBe(false)
-    expect(hasRowContextDoor(undefined, 'Origin', true)).toBe(false)
-    expect(hasRowContextDoor(undefined, 'weird', false)).toBe(true)
+    // hasVisibility false matches the tree: the origin kind has no eye, so its
+    // tridot sits first in the cluster like any other non-editable row's.
+    const rowClick = renderRow(
+      { featureKind: 'origin', featureId: 'Origin', isBuiltIn: true, hasVisibility: false },
+      handlers,
+    )
+    fireEvent.click(document.querySelector('.feature-context-btn')!)
+    expect(handlers.onRightClick).toHaveBeenCalledWith(expect.any(Array), 'Origin', 'tree')
+    expect(rowClick).not.toHaveBeenCalled()
   })
 
   it('shows the OK/Cancel pair in the row while the feature is edited', () => {

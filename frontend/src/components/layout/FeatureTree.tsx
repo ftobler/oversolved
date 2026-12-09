@@ -10,7 +10,6 @@ import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 import { featureTimingRows } from '@/components/rebuild/timingRows'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
-import { hasRowContextDoor } from '@/components/layout/featureRowDoor'
 import { isEditableFeatureKind } from '@/components/layout/featureItemKinds'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import { RollbackSlider } from '@/components/layout/RollbackSlider'
@@ -270,11 +269,9 @@ export function FeatureTree() {
                 if (featureReorder.suppressClick()) return  // the drag's release, not a select
                 onToggleSelect(selectionId)
               }}
-              // The row's own right-click opens the same board its tridot does.
-              // The gate is the tridot's rule (hasRowContextDoor), so a built-in
-              // row that shows no door keeps its native browser menu instead.
+              // Every row's own right-click opens the same board its tridot
+              // does; an unusable slot on that board is greyed, never absent.
               onContextMenu={(e) => {
-                if (!hasRowContextDoor(feature.kind, feature.id, isBuiltIn)) return
                 e.preventDefault()
                 onRightClick([e.clientX, e.clientY], feature.id, 'tree')
               }}

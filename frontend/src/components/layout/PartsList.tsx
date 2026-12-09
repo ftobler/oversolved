@@ -47,6 +47,11 @@ export function PartsList() {
                 key={bodyId}
                 className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
                 onClick={() => handleClick(bodyId)}
+                // The row's own right-click opens the same board its dots do.
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onRightClick([e.clientX, e.clientY], `body:${bodyId}`, 'parts')
+                }}
               >
                 <Icon className="part-icon" src={featurePartIcon} />
                 <span className="part-name">{partLabel}</span>
