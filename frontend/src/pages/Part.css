@@ -1085,6 +1085,7 @@
 /* The mode switch is a segmented track at the tools' own size, so every
    button in the header rows is one size. */
 .mode-selector {
+  position: relative;
   display: flex;
   flex: none;
   height: var(--h-md);
@@ -1120,8 +1121,40 @@
   background: #3f3f3f;
 }
 
-.mode-btn.active {
-  background: #b83b88;
+/* The active segment is one thumb that slides under the buttons (so the move
+   animates) and wears the lit finish in the mutation colour. The buttons stay
+   transparent on top of it; the first slot is sketch, the second feature. */
+.mode-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--h-md);
+  height: var(--h-md);
+  border-radius: var(--radius-control);
+  background: var(--mutation);
+  box-shadow: var(--shadow-lit-color);
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+.mode-selector[data-mode='feature'] .mode-thumb {
+  transform: translateX(var(--h-md));
+}
+
+.mode-btn {
+  position: relative;
+  transition: color 0.2s ease;
+}
+
+.mode-btn.active,
+.mode-btn.active:hover {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-thumb {
+    transition: none;
+  }
 }
 
 /* A ghost icon button at h-md, the app bar's size. */

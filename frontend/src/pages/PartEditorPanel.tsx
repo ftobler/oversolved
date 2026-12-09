@@ -103,7 +103,8 @@ export default function PartEditorPanel({
       <div className="doc-editor">
         <div className="editor-toolbar">
           <PanelsToggle open={panelsOpen} onToggle={() => setPanelsOpen(v => !v)} />
-          <div className="mode-selector">
+          <div className="mode-selector" data-mode={mode}>
+            <span className="mode-thumb" aria-hidden="true" />
             <button className={`mode-btn ${mode === 'sketch' ? 'active' : ''}`} onClick={() => setMode('sketch')} title="Sketch mode">
               <Icon src={featureSketchIcon} label="Sketch" />
             </button>

@@ -49,6 +49,14 @@ describe('docked tool band', () => {
     expect(rulePart(PART_CSS, '.mode-selector')).toMatch(/height:\s*var\(--h-md\);/)
   })
 
+  it('slides one lit thumb under the mode switch instead of filling the active button', () => {
+    const thumb = rulePart(PART_CSS, '.mode-thumb')
+    expect(thumb).toMatch(/box-shadow:\s*var\(--shadow-lit-color\);/)
+    expect(thumb).toMatch(/transition:\s*transform/)
+    expect(rulePart(PART_CSS, ".mode-selector[data-mode='feature'] .mode-thumb")).toMatch(/translateX\(var\(--h-md\)\)/)
+    expect(rulePart(PART_CSS, '.mode-btn')).not.toMatch(/#b83b88/)
+  })
+
   it('marks the active tool and an on toggle with the flat selection fill', () => {
     for (const [sheet, selector] of [[HEADER_CSS, '.toolbar-btn.active'], [PART_CSS, '.editor-btn.active']]) {
       expect(rulePart(sheet, selector)).toMatch(/background:\s*var\(--select-bg\);/)

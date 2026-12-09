@@ -103,7 +103,8 @@ export function Select() {
 export function Segmented() {
   return (
     <div className="dl-col">
-      <div className="mode-selector dl-fit">
+      <div className="mode-selector dl-fit" data-mode="feature">
+        <span className="mode-thumb" />
         <button type="button" className="mode-btn"><Icon src={partIcon} label="Part" /></button>
         <button type="button" className="mode-btn active"><Icon src={sketchIcon} label="Sketch" /></button>
       </div>
@@ -296,7 +297,8 @@ export function Toolbar() {
   return (
     <div className="editor-toolbar">
       <button type="button" className="toolbar-btn"><Icon src={menuIcon} /></button>
-      <div className="mode-selector">
+      <div className="mode-selector" data-mode="feature">
+        <span className="mode-thumb" />
         <button type="button" className="mode-btn"><Icon src={partIcon} /></button>
         <button type="button" className="mode-btn active"><Icon src={sketchIcon} /></button>
       </div>
