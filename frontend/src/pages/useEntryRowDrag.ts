@@ -144,6 +144,11 @@ export function useEntryRowDrag(onDrop: (id: string, groupIds: readonly string[]
     }
 
     const onCancel = (e: PointerEvent) => { if (ownsPointer(e)) finish() }
+    // A touch long press on the row's image raises the browser's own menu and,
+    // on Android, cancels the pointer as it opens. The menu is only refused for
+    // a touch gesture: a mouse's own right click (including a Mac's ctrl-click,
+    // which reports button 0) is not this gesture's business.
+    const onContextMenu = (e: Event) => { if (pointerType === 'touch') e.preventDefault() }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && active) {
         e.preventDefault()
@@ -155,6 +160,7 @@ export function useEntryRowDrag(onDrop: (id: string, groupIds: readonly string[]
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('contextmenu', onContextMenu)
     window.addEventListener('keydown', onKeyDown)
     return () => {
       if (timer !== null) window.clearTimeout(timer)
@@ -162,6 +168,7 @@ export function useEntryRowDrag(onDrop: (id: string, groupIds: readonly string[]
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [gesture])

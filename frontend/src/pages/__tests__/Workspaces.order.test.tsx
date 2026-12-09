@@ -88,6 +88,10 @@ describe('Workspaces custom order', () => {
     expect(document.querySelector('.doc-tile.dragging')).toBeTruthy()
     move(10, 40)
     expect(visibleNames()).toEqual(['C', 'A', 'B'])
+    // C is drawn at slot 0, 240px right of where it was pressed, and the
+    // pointer is 280px left of the press. The lift cancels that cell move
+    // instead of adding to it, so the tile stays under the cursor.
+    expect(tile('C').style.transform).toBe('translate(-40px, 0px)')
     release(10, 40)
 
     await waitFor(() => expect(moveSpy).toHaveBeenCalledTimes(1))
@@ -173,6 +177,74 @@ describe('Workspaces custom order', () => {
     move(10, 40)
     release(10, 40)
     expect(moveSpy).not.toHaveBeenCalled()
+  })
+
+  it('refuses the native drag on tiles in Custom, and only there', async () => {
+    const [a] = await seed(['Alpha'])
+    stubGrid([a])
+    renderWorkspaces()
+    await waitFor(() => expect(tile('Alpha')).toBeTruthy())
+    const preview = () => tile('Alpha').querySelector('.doc-tile-preview') as HTMLElement
+    const link = () => tile('Alpha').querySelector('.doc-tile-link') as HTMLElement
+
+    // Date keeps the browser's native link drag.
+    expect(fireEvent.dragStart(preview())).toBe(true)
+    expect(fireEvent.dragStart(link())).toBe(true)
+
+    choose('Custom')
+    expect(tile('Alpha')).toHaveClass('draggable')
+    expect(fireEvent.dragStart(preview())).toBe(false)
+    expect(fireEvent.dragStart(link())).toBe(false)
+  })
+
+  it('keeps the native drag on tiles in the trash and while searching', async () => {
+    const [a] = await seed(['Alpha'])
+    stubGrid([a])
+    renderWorkspaces()
+    await waitFor(() => expect(tile('Alpha')).toBeTruthy())
+    const preview = () => tile('Alpha').querySelector('.doc-tile-preview') as HTMLElement
+    choose('Custom')
+    expect(tile('Alpha')).toHaveClass('draggable')
+
+    // A search turns dragging off, so the native drag comes back with it.
+    fireEvent.change(screen.getByPlaceholderText('Search workspaces...'), { target: { value: 'alpha' } })
+    expect(tile('Alpha')).not.toHaveClass('draggable')
+    expect(fireEvent.dragStart(preview())).toBe(true)
+    // The debounce lands inside act, so its timer cannot fire into a later test.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
+    fireEvent.click(screen.getByTitle('Clear search'))
+    await waitFor(() => expect(tile('Alpha')).toHaveClass('draggable'))
+
+    // The trash keeps its tiles put even in Custom.
+    await act(async () => { await seedStore().trash(a) })
+    fireEvent.click(screen.getByText('Trash'))
+    await waitFor(() => expect(tile('Alpha')).toBeTruthy())
+    expect(tile('Alpha')).not.toHaveClass('draggable')
+    expect(fireEvent.dragStart(preview())).toBe(true)
+  })
+
+  it('refuses the touch callout menu while a gesture is pending, so a hold cannot cancel it', async () => {
+    const [a, b] = await seed(['Alpha', 'Beta'])
+    stubGrid([a, b])
+    renderWorkspaces()
+    await waitFor(() => expect(tile('Alpha')).toBeTruthy())
+    choose('Custom')
+    const preview = () => tile('Alpha').querySelector('.doc-tile-preview') as HTMLElement
+
+    // No gesture, so a right click still opens the browser's menu.
+    expect(fireEvent.contextMenu(preview())).toBe(true)
+
+    // A mouse press is not the touch hold, so its menu is untouched either.
+    press(tile('Alpha'), 50, 40)
+    expect(fireEvent.contextMenu(preview())).toBe(true)
+    release(50, 40)
+
+    // The long press that a finger needs to start a drag must not raise the
+    // link's callout menu, which would cancel the pointer.
+    press(tile('Alpha'), 50, 40, 'touch')
+    expect(fireEvent.contextMenu(preview())).toBe(false)
+    release(50, 40)
+    expect(fireEvent.contextMenu(preview())).toBe(true)
   })
 
   it('still opens a workspace when the tile is clicked without movement', async () => {

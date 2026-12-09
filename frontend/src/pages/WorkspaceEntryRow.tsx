@@ -83,6 +83,10 @@ export default function EntryRow({
       className={`workspace-entry-row${openable ? ' openable' : ''}${onGrab ? ' draggable' : ''}${dragging ? ' dragging' : ''}`}
       data-entry-id={entry.id}
       onPointerDown={onGrab}
+      // The row's face holds the tile's image and it is natively draggable.
+      // Left alone, the browser's drag takes over as soon as the pointer moves
+      // and fires pointercancel, killing the reorder gesture before it drops.
+      onDragStart={onGrab ? e => e.preventDefault() : undefined}
     >
       {openable ? (
         // The label is the entry's name and nothing else. Without it the
