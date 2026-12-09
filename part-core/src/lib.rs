@@ -18,6 +18,8 @@ pub mod hash;
 pub mod kinds;
 pub mod load;
 pub mod mutations;
+#[cfg(test)]
+mod schema;
 pub mod session;
 pub mod shared;
 

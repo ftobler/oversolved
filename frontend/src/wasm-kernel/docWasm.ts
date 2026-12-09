@@ -71,6 +71,7 @@ export interface AssemblyWasmEngine {
   authored_hash(): string
   history_json(): string
   id_cursor(): number
+  seek_id(index: number): void
   reseed(seed: number): void
   clear_history(): void
   free(): void

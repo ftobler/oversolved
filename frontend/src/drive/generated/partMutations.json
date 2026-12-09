@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "note": "The examples are one ordered sequence on a single base document, not standalone scripts: an example may name a feature an earlier one created. Run them in catalog order.",
   "mutations": [
     {
       "type": "rename_part",

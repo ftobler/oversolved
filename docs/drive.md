@@ -295,6 +295,8 @@ An assembly repro is its own payload kind:
   "version": 1,
   "docHash": "sha256 of the baseline assembly",
   "doc": { /* the baseline document */ },
+  "seed": 1875250360,
+  "idCursor": 0,
   "parts": { /* the part binding the run solved with, when one was passed */ },
   "journal": [
     { "mutation": { /* wire mutation */ }, "id_cursor": 0, "id_cursor_after": 2,
@@ -307,12 +309,16 @@ An assembly repro is its own payload kind:
 pays nothing. Each document-changing apply records the engine hash, id cursor
 and current seed; undo, redo, a cancelled edit or preview, `clear()` and a
 session open restart or re-baseline the journal, because each installs a whole
-document no mutation chain produced. `replayAssemblyJournal` opens a fresh
-session, reseeds at each recorded seed change, checks the cursor, applies one
+document no mutation chain produced. The baseline carries the seed and cursor
+it starts from (a rewind can leave the id source past the origin), and replay
+restores both before its first entry. `replayAssemblyJournal` takes a fresh
+session from the caller, installs that baseline state, reseeds only when the
+recorded seed changes, seeks to a recorded nonzero cursor, applies one
 `oneShot` per entry and verifies the after hash. There is no MCP `repro` reply
-field and no assembly CLI run yet: the replay gate records through
-`createHeadlessAssembly({ journal })` (the `pin_on_plate` example in the real
-kernel suite) and replays that payload.
+field and no `drive run --kind assembly` writer yet: the replay gate records
+through `createHeadlessAssembly({ journal })` (the `pin_on_plate` example and
+the pattern step whose second apply starts at a nonzero cursor), while
+`drive replay` already accepts the payload.
 
 ### Journal versus crash recovery
 
@@ -946,7 +952,11 @@ banner on stdout, so a client config must use the direct node invocation.
   fully generated: `just doc-types` writes `drive/generated/partMutations.json`
   from `PartMutation` (one row per variant: doc comment, payload schema and a
   runnable example, executed in order by a `part-core` test), and the
-  hand-written table only overlays the semantic field notes. The assembly
+  hand-written table only overlays the semantic field notes. The part rows'
+  `example` is a member of one ordered sequence on the catalog's base document,
+  not a standalone script: run the rows in catalog order, because a later
+  example may name a feature an earlier one created (the drawing catalog's
+  precedent, and the cargo test executes them in that order). The assembly
   rows overlay their summaries from `drive/generated/assemblyMutationSchema.json`
   the same way, while `assemblyExamples.ts` stays TypeScript because its
   examples need built part bundles and OCC anchors to resolve their refs. The catalog is generated where it can

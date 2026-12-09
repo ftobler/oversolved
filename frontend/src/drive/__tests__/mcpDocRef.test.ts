@@ -126,6 +126,21 @@ describe('runReply', () => {
     expect(documents.get(reply.docHash as string)).toEqual(source.doc)
   })
 
+  it('mints the handle from the supplied engine hash when it wins', () => {
+    const documents = new DocHandleStore()
+    const reply = runReply({ ...source, docHash: 'engine-authored-hash' }, false, documents)
+    expect(reply.docHash).toBe('engine-authored-hash')
+    // The stored content is the reply's document, readable at the engine hash.
+    expect(documents.get('engine-authored-hash')).toEqual(source.doc)
+  })
+
+  it('hashes the document when the reply carries no engine hash', () => {
+    const documents = new DocHandleStore()
+    const reply = runReply({ ...source, docHash: null }, false, documents)
+    expect(reply.docHash).toBe(docHashOf(source.doc!))
+    expect(documents.get(reply.docHash as string)).toEqual(source.doc)
+  })
+
   it('passes the per-feature deltas through when the solve measured them', () => {
     const documents = new DocHandleStore()
     const featureDeltas = [{

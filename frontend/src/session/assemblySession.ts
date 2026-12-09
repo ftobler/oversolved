@@ -60,11 +60,12 @@ export interface AssemblyJournalChange {
 /** The assembly session's journal port. Optional: the editor passes none and
  *  pays nothing; the headless drive records through it. */
 export interface AssemblyJournalSink {
-  // A fresh document is open; it is the replay baseline.
-  onDocument(doc: unknown, docHash: string): void
+  // A fresh document is open; it is the replay baseline, together with the id
+  // source state a replay must install before its first entry.
+  onDocument(doc: unknown, docHash: string, seed: number | null, idCursor: number): void
   onDocChange(change: AssemblyJournalChange): void
   // A rewind installed a document no mutation chain produced.
-  onDocReset(doc: unknown, docHash: string): void
+  onDocReset(doc: unknown, docHash: string, seed: number | null, idCursor: number): void
 }
 
 /** A refusal from the reducer. The preflight catches the known errors (a
@@ -122,6 +123,12 @@ function parseHistory(text: string): AssemblySessionStacks {
   }
 }
 
+// The uint32 the engine reads. The journal records this value, so a caller's
+// out-of-range seed must not reach the payload unmasked.
+function maskSeed(seed: number | undefined): number {
+  return (seed ?? 0) >>> 0
+}
+
 export class AssemblySession {
   private handle: AssemblyWasmEngine | null = null
   private docVersion = -1
@@ -162,14 +169,15 @@ export class AssemblySession {
     this.cachedHistory = { undo: [], redo: [] }
     this.edit = null
     this.preview = null
-    this.seed = options.seed ?? 0
+    this.seed = maskSeed(options.seed)
     // The engine serialises the document it actually opened (a default may
     // have been seeded), so the baseline is that text, not the caller's input.
     const handle = this.handle
     if (handle && this.journal) {
       const snapshot = JSON.parse(handle.doc_json())
-      if (this.documented) this.journal.onDocReset(snapshot, handle.doc_hash())
-      else this.journal.onDocument(snapshot, handle.doc_hash())
+      const cursor = handle.id_cursor()
+      if (this.documented) this.journal.onDocReset(snapshot, handle.doc_hash(), this.seed, cursor)
+      else this.journal.onDocument(snapshot, handle.doc_hash(), this.seed, cursor)
       this.documented = true
     }
     this.emit()
@@ -237,8 +245,13 @@ export class AssemblySession {
   }
 
   reseed(seed: number): void {
-    this.seed = seed >>> 0
+    this.seed = maskSeed(seed)
     this.handle?.reseed(this.seed)
+  }
+
+  // Move the engine's id source to a recorded position (replay only).
+  seekId(index: number): void {
+    this.handle?.seek_id(index)
   }
 
   hasOpenEdit(): boolean {
@@ -554,7 +567,7 @@ export class AssemblySession {
   // A rewind installs a document no mutation chain produced; the journal
   // restarts from it so what remains is always replayable.
   private resetJournal(handle: AssemblyWasmEngine): void {
-    this.journal?.onDocReset(JSON.parse(handle.doc_json()), handle.doc_hash())
+    this.journal?.onDocReset(JSON.parse(handle.doc_json()), handle.doc_hash(), this.seed, handle.id_cursor())
   }
 
   /** A version move is a document change. `historyChanged` is false for a fold

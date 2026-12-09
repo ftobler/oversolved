@@ -1,10 +1,10 @@
 //! Generated-type wiring for the part and assembly documents.
 //!
 //! Five checked-in files come from this module: the TypeScript view of the
-//! document types, one JSON Schema per document kind, the mutation schema and
-//! the mutation catalog.
-//! The drift test compares the generated text with the committed file and fails
-//! by name; `just doc-types` rewrites them.
+//! document types, one JSON Schema per document kind, the executable part
+//! mutation catalog and the assembly mutation schema. The drift test compares
+//! the generated text with the committed file and fails by name; `just
+//! doc-types` rewrites them.
 
 #[cfg(test)]
 mod tests {
@@ -13,6 +13,8 @@ mod tests {
 
     use serde_json::{json, Value};
     use ts_rs::{Config, TS};
+
+    use crate::schema::{strip_formats, strip_nulls};
 
     use crate::assembly::*;
     use crate::doc::features::hole::{HoleFeatureDef, ThreadSpec};
@@ -384,88 +386,6 @@ mod tests {
         }]);
     }
 
-    /// Remove the null branch `schemars` adds for `Option`. Every optional
-    /// document field serialises by omission, so the schema must not admit a
-    /// written null either.
-    fn strip_nulls(value: &mut Value) {
-        match value {
-            Value::Array(entries) => {
-                for entry in entries {
-                    strip_nulls(entry);
-                }
-            }
-            Value::Object(object) => {
-                for entry in object.values_mut() {
-                    strip_nulls(entry);
-                }
-                if let Some(branches) = object.get("anyOf").and_then(Value::as_array) {
-                    let kept: Vec<Value> = branches
-                        .iter()
-                        .filter(|branch| !is_null_schema(branch))
-                        .cloned()
-                        .collect();
-                    if kept.len() == 1 {
-                        // Fold the surviving branch into the field's own object
-                        // rather than replacing it: the outer description (and
-                        // any future `deprecated`/`default`) belongs to the
-                        // field, not to the nullable wrapper.
-                        let branch = kept.into_iter().next().expect("one branch remains");
-                        object.shift_remove("anyOf");
-                        if let Some(branch) = branch.as_object() {
-                            for (key, entry) in branch {
-                                object.entry(key.clone()).or_insert_with(|| entry.clone());
-                            }
-                        }
-                    } else if kept.len() != branches.len() {
-                        object.insert("anyOf".to_string(), Value::Array(kept));
-                    }
-                }
-                if let Some(types) = object.get("type").and_then(Value::as_array) {
-                    let kept: Vec<Value> = types
-                        .iter()
-                        .filter(|entry| entry.as_str() != Some("null"))
-                        .cloned()
-                        .collect();
-                    if kept.len() == 1 {
-                        object.insert(
-                            "type".to_string(),
-                            kept.into_iter().next().expect("one type remains"),
-                        );
-                    } else if kept.len() != types.len() {
-                        object.insert("type".to_string(), Value::Array(kept));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn is_null_schema(value: &Value) -> bool {
-        value
-            .as_object()
-            .is_some_and(|object| object.len() == 1 && object.contains_key("type"))
-            && value.get("type").and_then(Value::as_str) == Some("null")
-    }
-
-    /// Numeric `format` is a schema annotation no reader here needs, and Ajv
-    /// refuses an unknown format name, so the published schema omits it.
-    fn strip_formats(value: &mut Value) {
-        match value {
-            Value::Array(entries) => {
-                for entry in entries {
-                    strip_formats(entry);
-                }
-            }
-            Value::Object(object) => {
-                object.shift_remove("format");
-                for entry in object.values_mut() {
-                    strip_formats(entry);
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// A one-variant enum is a discriminator: spell it as `const`, which is the
     /// spelling the feature union and the catalog already read.
     fn single_enum_to_const(value: &mut Value) {
@@ -489,14 +409,6 @@ mod tests {
             }
             _ => {}
         }
-    }
-
-    fn mutation_schema() -> Value {
-        let schema = schemars::schema_for!(crate::mutations::PartMutation);
-        let mut value = serde_json::to_value(&schema).expect("the mutation schema serialises");
-        strip_nulls(&mut value);
-        strip_formats(&mut value);
-        value
     }
 
     /// The assembly mutation schema. It is the Rust twin of the drive's wire
@@ -526,14 +438,10 @@ mod tests {
             "frontend/src/persistence/generated/assemblyDocSchema.json",
             &schema_text(&document_schema(false)),
         );
-        // The mutation catalog's ported rows are tethered to this schema: its
-        // variant doc comments are the summaries the drive and MCP publish.
-        compare_or_write(
-            "frontend/src/drive/generated/partMutationSchema.json",
-            &schema_text(&mutation_schema()),
-        );
         // The executable catalog: one row per variant with a runnable example,
-        // generated from the same schema and examples list.
+        // generated from the same schema and examples list. It supersedes the
+        // standalone `partMutationSchema.json`: every row carries its variant's
+        // payload schema and the catalog root carries the shared `$defs`.
         compare_or_write(
             "frontend/src/drive/generated/partMutations.json",
             &crate::catalog::catalog(),

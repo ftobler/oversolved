@@ -94,12 +94,28 @@ export interface EngineJournalStep {
   docHashAfter: string
 }
 
-/** The engine seams both engine journals replay through. */
+/** The engine seams both engine journals replay through. A journal whose
+ *  entries never start at the seed origin (a re-baselined assembly journal)
+ *  needs `seek`; a drawing's entries always start where its own reseed left the
+ *  source, so it passes none. */
 export interface EngineReplayEngine<E extends EngineJournalStep> {
   hash(): string
   idCursor(): number
   reseed(seed: number): void
+  seek?(index: number): void
+  /** The drawing journal opens one seed per entry, so its recording always
+   *  starts a source; an assembly entry inside a step continues the previous
+   *  entry's sequence. */
+  reseedEach?: boolean
   apply(entry: E): { ok: boolean; code?: string; message?: string }
+}
+
+/** The id-source state at a re-baselined journal's baseline. A fresh replay
+ *  engine starts at its open seed and cursor 0; an assembly baseline may have
+ *  been recorded after an undo or clear, at a nonzero cursor. */
+export interface EngineReplayBaseline {
+  seed: number | null
+  idCursor: number
 }
 
 export interface EngineReplayStepResult {
@@ -135,8 +151,41 @@ export type AssemblyReplayOutcome = EngineReplayOutcome
 function replayEngineJournal<E extends EngineJournalStep>(
   repro: { docHash: string; journal: readonly E[] },
   engine: EngineReplayEngine<E>,
+  baseline?: EngineReplayBaseline,
 ): EngineReplayOutcome {
   const steps: EngineReplayStepResult[] = []
+  // Install the recorded baseline source state before the first entry. A
+  // drawing passes none (its first entry reseeds to a cursor 0); an assembly
+  // that was re-baselined after an undo or clear may start past the origin.
+  let activeSeed: number | null = null
+  if (baseline !== undefined) {
+    const baselineSeed = baseline.seed
+    const seedOk = baselineSeed === null
+      || (Number.isInteger(baselineSeed) && baselineSeed >= 0 && baselineSeed <= 0xffffffff)
+    if (!seedOk || !Number.isInteger(baseline.idCursor) || baseline.idCursor < 0) {
+      return {
+        ok: false,
+        baselineHash: engine.hash(),
+        expectedBaselineHash: repro.docHash,
+        steps: [{
+          index: 0,
+          ok: false,
+          expectedBeforeHash: repro.docHash,
+          actualBeforeHash: engine.hash(),
+          expectedHash: repro.docHash,
+          actualHash: engine.hash(),
+          error: {
+            code: 'invalid-baseline',
+            message: `the baseline seed/cursor (${String(baselineSeed)}, ${String(baseline.idCursor)}) is not a uint32/position pair`,
+          },
+        }],
+        finalHash: engine.hash(),
+      }
+    }
+    if (baselineSeed !== null) engine.reseed(baselineSeed)
+    if (engine.idCursor() !== baseline.idCursor) engine.seek?.(baseline.idCursor)
+    activeSeed = baselineSeed
+  }
   const baselineHash = engine.hash()
   let ok = baselineHash === repro.docHash
   if (ok) {
@@ -173,23 +222,35 @@ function replayEngineJournal<E extends EngineJournalStep>(
         ok = false
         break
       }
-      if (seed !== undefined && seed !== null) engine.reseed(seed)
+      // Reseed only when the recording changed sources, unless this journal
+      // reseeds every entry. Entries of one assembly step share its seed and
+      // continue its sequence, so reseeding every entry would rewind the cursor
+      // a second minting apply had advanced.
+      if (seed !== undefined && seed !== null
+        && (engine.reseedEach === true || seed !== activeSeed)) {
+        engine.reseed(seed)
+        activeSeed = seed
+      }
       const cursor = entry.id_cursor
       if (!Number.isInteger(cursor) || cursor < 0 || engine.idCursor() !== cursor) {
-        steps.push({
-          index,
-          ok: false,
-          expectedBeforeHash: expectedBefore,
-          actualBeforeHash: actualBefore,
-          expectedHash: entry.docHashAfter,
-          actualHash: actualBefore,
-          error: {
-            code: 'invalid-cursor',
-            message: `entry ${index} starts at id cursor ${String(entry.id_cursor)} but the engine is at ${engine.idCursor()}`,
-          },
-        })
-        ok = false
-        break
+        if (Number.isInteger(cursor) && cursor >= 0 && engine.seek !== undefined) {
+          engine.seek(cursor)
+        } else {
+          steps.push({
+            index,
+            ok: false,
+            expectedBeforeHash: expectedBefore,
+            actualBeforeHash: actualBefore,
+            expectedHash: entry.docHashAfter,
+            actualHash: actualBefore,
+            error: {
+              code: 'invalid-cursor',
+              message: `entry ${index} starts at id cursor ${String(entry.id_cursor)} but the engine is at ${engine.idCursor()}`,
+            },
+          })
+          ok = false
+          break
+        }
       }
       let result: { ok: boolean; code?: string; message?: string }
       try {
@@ -255,6 +316,7 @@ export function replayDrawingJournal(
     hash: () => engine.hash(),
     idCursor: () => engine.idCursor(),
     reseed: seed => engine.reseed(seed),
+    reseedEach: true,
     apply: entry => engine.execute(entry.mutation),
   })
 }
@@ -265,13 +327,14 @@ export interface AssemblyReplaySession {
   docHash(): string
   idCursor(): number
   reseed(seed: number): void
+  seekId(index: number): void
   oneShot(mutation: unknown): boolean
 }
 
 /**
- * Replay a recorded assembly: each entry is applied as its own one-shot under
- * the recorded seed, and its before/after hashes and id cursors are verified.
- * A refusal throws and is reported as that step's error.
+ * Replay a recorded assembly: restore the baseline's id source state, then
+ * apply each entry as its own one-shot under the recorded seed and verify its
+ * before/after hashes and cursors. A refusal throws and is that step's error.
  */
 export function replayAssemblyJournal(
   repro: AssemblyReproPayload,
@@ -281,11 +344,12 @@ export function replayAssemblyJournal(
     hash: () => session.docHash(),
     idCursor: () => session.idCursor(),
     reseed: seed => session.reseed(seed),
+    seek: index => session.seekId(index),
     apply: (entry) => {
       session.oneShot(entry.mutation)
       return { ok: true }
     },
-  })
+  }, { seed: repro.seed, idCursor: repro.idCursor })
 }
 
 export async function replayJournal(

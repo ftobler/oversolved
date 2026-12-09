@@ -183,6 +183,11 @@ export interface AssemblyReproPayload {
   version: 1
   docHash: string
   doc: unknown
+  // The id source the baseline starts from. A recorder that was re-baselined
+  // after an undo or a clear may hold a nonzero cursor, so replay installs both
+  // before its first entry.
+  seed: number | null
+  idCursor: number
   // The part binding the run solved with, when the recorder was handed one. A
   // replay does not need it (it applies the document, not the solve), but a
   // repro reader does.
@@ -198,20 +203,20 @@ export interface AssemblyReproPayload {
  */
 export class AssemblyJournal implements AssemblyJournalSink {
   private entries: AssemblyJournalEntry[] = []
-  private baseline: { doc: unknown; docHash: string } | null = null
+  private baseline: { doc: unknown; docHash: string; seed: number | null; idCursor: number } | null = null
 
-  onDocument(doc: unknown, docHash: string): void {
+  onDocument(doc: unknown, docHash: string, seed: number | null, idCursor: number): void {
     if (this.baseline !== null) return
-    this.baseline = { doc: snapshotJson(doc), docHash }
+    this.baseline = { doc: snapshotJson(doc), docHash, seed, idCursor }
   }
 
   onDocChange(change: AssemblyJournalEntry): void {
     this.entries.push(snapshotJson(change))
   }
 
-  onDocReset(doc: unknown, docHash: string): void {
+  onDocReset(doc: unknown, docHash: string, seed: number | null, idCursor: number): void {
     this.entries = []
-    this.baseline = { doc: snapshotJson(doc), docHash }
+    this.baseline = { doc: snapshotJson(doc), docHash, seed, idCursor }
   }
 
   size(): number {
@@ -225,6 +230,8 @@ export class AssemblyJournal implements AssemblyJournalSink {
       version: 1,
       docHash: this.baseline.docHash,
       doc: snapshotJson(this.baseline.doc),
+      seed: this.baseline.seed,
+      idCursor: this.baseline.idCursor,
       ...(parts !== undefined && { parts: snapshotJson(parts) }),
       journal: this.entries.map(entry => snapshotJson(entry)),
     }

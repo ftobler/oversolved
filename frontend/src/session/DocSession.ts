@@ -94,7 +94,8 @@ export interface EngineApplyHashes {
 
 // The journal's view of the session. The sink is optional, so a session
 // without one does no journal bookkeeping at all.
-export interface SessionJournalSink {  // Called synchronously before a mutation set runs, so the journal can open a
+export interface SessionJournalSink {
+  // Called synchronously before a mutation set runs, so the journal can open a
   // generation (draw its seed and install its id source) before any handler
   // mints an id, and note the source position the entry will start from.
   onBeforeApply(docId: string | null): void
@@ -764,13 +765,18 @@ export class DocSession {
     // solve means the live doc is still authored, which the journal marks.
     const unsettled = this.solveBusy()
     const before = this.cloneDoc(current)
-    // The engine's own hashes at the entry edge. The journal sink hashes
-    // synchronously inside this apply, so a version capture would read a doc
-    // the settle already wrote back; the engine hash is the authored state the
-    // apply is about to change.
-    const beforeAuthoredHash = engine.authoredHash()
-    const beforeHash = engine.hash()
-    this.deps.journal?.onBeforeApply(this.deps.docId ?? null)
+    // The engine's own hashes at the entry edge, read only when a journal sink
+    // will record them. The sink hashes synchronously inside this apply, so a
+    // version capture would read a doc the settle already wrote back; the
+    // engine hash is the authored state the apply is about to change. A
+    // journal-less session (the fuzz and action-matrix harnesses, measure and
+    // export) must not pay for hashes it discards, nor require a package that
+    // predates `authored_hash`.
+    const journal = this.deps.journal
+    const beforeEngineHashes = journal === undefined
+      ? null
+      : { beforeAuthoredHash: engine.authoredHash(), beforeHash: engine.hash() }
+    journal?.onBeforeApply(this.deps.docId ?? null)
     this.syncEngineSource(engine)
     engine.setContext(JSON.stringify(this.contextFor(resolved)))
     let reply: PartResult
@@ -795,8 +801,12 @@ export class DocSession {
       throw new MutationRefusal(reply.message)
     }
     if (reply.noOp) return noOpResult()
-    const afterAuthoredHash = engine.authoredHash()
-    const afterHash = engine.hash()
+    const afterEngineHashes = beforeEngineHashes === null
+      ? null
+      : { afterAuthoredHash: engine.authoredHash(), afterHash: engine.hash() }
+    const engineHashes: EngineApplyHashes | null = beforeEngineHashes === null || afterEngineHashes === null
+      ? null
+      : { ...beforeEngineHashes, ...afterEngineHashes }
 
     // The engine recorded and bumped its version; reconcile the snapshot into
     // the caller's object so identity and key order survive.
@@ -809,12 +819,7 @@ export class DocSession {
       if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
     }
     const created = this.createdIdsFor(resolved, before, next)
-    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, {
-      beforeHash,
-      afterHash,
-      beforeAuthoredHash,
-      afterAuthoredHash,
-    })
+    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes)
     return created
   }
 
@@ -827,7 +832,7 @@ export class DocSession {
     nextSolveResults: Record<string, SketchData>,
     restorable: Record<string, SketchData> | null,
     unsettled: boolean,
-    engineHashes: EngineApplyHashes,
+    engineHashes: EngineApplyHashes | null,
   ): void {
     // Every doc edit funnels through here, so this is the one place that flags
     // the document as having changes not yet saved.
@@ -849,7 +854,7 @@ export class DocSession {
     before: PartDoc,
     after: PartDoc,
     unsettled: boolean,
-    engineHashes: EngineApplyHashes,
+    engineHashes: EngineApplyHashes | null,
   ): void {
     const journal = this.deps.journal
     if (!journal) return
@@ -863,7 +868,7 @@ export class DocSession {
       beforeDoc: before,
       afterDoc: after,
       unsettled,
-      ...engineHashes,
+      ...(engineHashes ?? {}),
     })
   }
 

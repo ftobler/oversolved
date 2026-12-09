@@ -722,6 +722,7 @@ pub fn catalog() -> String {
         .collect();
     let mut catalog = json!({
         "format": 1,
+        "note": "The examples are one ordered sequence on a single base document, not standalone scripts: an example may name a feature an earlier one created. Run them in catalog order.",
         "mutations": rows,
     });
     // The row schemas reference the mutation schema's shared definitions, so
@@ -733,15 +734,11 @@ pub fn catalog() -> String {
     serde_json::to_string_pretty(&catalog).expect("the catalog serialises") + "\n"
 }
 
-/// The mutation schema with the same three normalisations the part document
-/// schema applies: no optional null branch, no numeric `format`, and a
-/// one-value enum spelled as the `const` discriminator the readers match.
-pub(crate) fn mutation_schema() -> Value {
-    let schema = schemars::schema_for!(crate::mutations::PartMutation);
-    let mut value = serde_json::to_value(&schema).expect("the mutation schema serialises");
-    strip_nulls(&mut value);
-    strip_formats(&mut value);
-    value
+/// The mutation schema with the same normalisations the document schemas
+/// apply. The helpers live in `schema.rs` so a row's embedded schema and the
+/// standalone published schema cannot diverge.
+fn mutation_schema() -> Value {
+    crate::schema::mutation_schema()
 }
 
 fn payload_schema(variant: &Value) -> Value {
@@ -756,79 +753,6 @@ fn payload_schema(variant: &Value) -> Value {
         }
     }
     schema
-}
-
-fn strip_nulls(value: &mut Value) {
-    match value {
-        Value::Array(entries) => {
-            for entry in entries {
-                strip_nulls(entry);
-            }
-        }
-        Value::Object(object) => {
-            for entry in object.values_mut() {
-                strip_nulls(entry);
-            }
-            if let Some(branches) = object.get("anyOf").and_then(Value::as_array) {
-                let kept: Vec<Value> = branches
-                    .iter()
-                    .filter(|branch| !is_null_schema(branch))
-                    .cloned()
-                    .collect();
-                if kept.len() == 1 {
-                    let branch = kept.into_iter().next().expect("one branch remains");
-                    object.shift_remove("anyOf");
-                    if let Some(branch) = branch.as_object() {
-                        for (key, entry) in branch {
-                            object.entry(key.clone()).or_insert_with(|| entry.clone());
-                        }
-                    }
-                } else if kept.len() != branches.len() {
-                    object.insert("anyOf".to_string(), Value::Array(kept));
-                }
-            }
-            if let Some(types) = object.get("type").and_then(Value::as_array) {
-                let kept: Vec<Value> = types
-                    .iter()
-                    .filter(|entry| entry.as_str() != Some("null"))
-                    .cloned()
-                    .collect();
-                if kept.len() == 1 {
-                    object.insert(
-                        "type".to_string(),
-                        kept.into_iter().next().expect("one type remains"),
-                    );
-                } else if kept.len() != types.len() {
-                    object.insert("type".to_string(), Value::Array(kept));
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn is_null_schema(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|object| object.len() == 1 && object.contains_key("type"))
-        && value.get("type").and_then(Value::as_str) == Some("null")
-}
-
-fn strip_formats(value: &mut Value) {
-    match value {
-        Value::Array(entries) => {
-            for entry in entries {
-                strip_formats(entry);
-            }
-        }
-        Value::Object(object) => {
-            object.shift_remove("format");
-            for entry in object.values_mut() {
-                strip_formats(entry);
-            }
-        }
-        _ => {}
-    }
 }
 
 #[cfg(test)]
@@ -882,7 +806,21 @@ mod tests {
         }
 
         // The examples run in order on one base document, so a later example
-        // may name what an earlier one created.
+        // may name what an earlier one created. The catalog order is the
+        // execution order; a reordered list would change what the snippets mean.
+        let rows = super::catalog();
+        let catalog: Value = serde_json::from_str(&rows).expect("the catalog parses");
+        let row_types: Vec<&str> = catalog["mutations"]
+            .as_array()
+            .expect("rows are a list")
+            .iter()
+            .filter_map(|row| row["type"].as_str())
+            .collect();
+        assert_eq!(
+            row_types, names,
+            "the catalog rows are not in example order"
+        );
+
         let mut session = session();
         for (kind, example) in examples {
             let mutation: PartMutation = serde_json::from_value(example.clone())
