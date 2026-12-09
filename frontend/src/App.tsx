@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import DisclaimerDialog from '@/components/dialogs/DisclaimerDialog'
 import SplashScreen from '@/components/SplashScreen'
+import { TooltipLayer } from '@/components/shared/TooltipLayer'
 import { useKernelReady } from '@/hooks/useKernelReady'
 import Workspaces from '@/pages/Workspaces'
 import WorkspacePage from '@/pages/WorkspacePage'
@@ -26,6 +27,7 @@ function App() {
           no matter which page they land on. */}
       <DisclaimerDialog />
       <SplashScreen />
+      <TooltipLayer />
       {kernelReady && (
       <Routes>
         {/* The workspace grid is the app: every visit lands on it, reading this
