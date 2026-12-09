@@ -374,3 +374,48 @@ describe('useRowReorderGesture stable slot', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 })
+
+// The list renders the preview order while a row is held, so a gesture whose
+// release never arrives leaves the list showing an order the document does not
+// hold. Nothing may outlive the gesture: the page losing the pointer stream is
+// an abandon, and a press carrying the same pointer proves the release was lost.
+describe('useRowReorderGesture stranded release', () => {
+  it('abandons the preview when the window loses focus', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress(container.querySelector('.preview-row') as Element, 10)
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    fireEvent(window, new Event('blur'))
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+
+    // The release that finally arrives (and any later one) commits nothing: the
+    // gesture it belonged to is over.
+    previewRelease(100)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('abandons the stranded gesture when the same pointer presses again', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress(container.querySelector('.preview-row') as Element, 10)
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    // A mouse cannot press while its previous press is still down, so this press
+    // proves the release was lost. It must abandon the preview, not inherit it.
+    previewPress([...container.querySelectorAll('.preview-row')][2], 150)  // c
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+
+    previewMove(30)  // c before b, below a's midpoint: slot 1
+    expect(previewRowIds(container)).toEqual(['a', 'c', 'b'])
+
+    previewRelease(30)
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'c', fromIndex: 2, slot: 1 })
+    // The harness applies no mutation, so the release clears the preview and the
+    // list returns to the order it was given.
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+  })
+})
