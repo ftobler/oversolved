@@ -222,7 +222,11 @@
   height: 16px;
   margin: 0;
   border-radius: 5px;
-  background: linear-gradient(to right, var(--accent) 0 var(--v, 50%), var(--track) var(--v, 50%) 100%);
+  /* --v is the value as 0..1. The thumb travels the track less its own width,
+     so the fill stops at the thumb's centre, not at value x full width, which
+     bled past the thumb's edge. */
+  --fill: calc(8px + (100% - 16px) * var(--v, 0.5));
+  background: linear-gradient(to right, var(--accent) 0 var(--fill), var(--track) var(--fill) 100%);
   cursor: pointer;
 }
 

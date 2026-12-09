@@ -44,8 +44,8 @@ function MaterialSlider({
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
         className="part-slider"
-        // The accent part of the track runs to the thumb.
-        style={{ '--v': `${value * 100}%` } as CSSProperties}
+        // The accent part of the track runs to the thumb's centre (CSS --fill).
+        style={{ '--v': value } as CSSProperties}
       />
       <span className="part-slider-value">{display(value)}</span>
     </div>
