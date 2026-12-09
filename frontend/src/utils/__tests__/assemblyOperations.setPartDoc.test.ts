@@ -11,11 +11,9 @@ import {
   mateFeatures,
   setInstancePartDoc,
 } from '@/utils/assemblyMutations'
-import {
-  planAssemblyOperation,
-  runAssemblyOperation,
-  type AssemblyOperationHost,
-} from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 function docWith(leftDocId = 'old-part'): AssemblyDoc {

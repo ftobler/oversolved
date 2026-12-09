@@ -9,7 +9,8 @@ import type { AssemblyDoc, Transform3D } from '../../types/cad'
 import { solveAssembly } from '../solveAssembly'
 import { bundleCachePut } from '../bundleCache'
 import { mateSpecs } from '@/utils/assemblySolveInput'
-import { planAssemblyOperation } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import {
   makeRelay, makeAxialBundle, identityTransform, translationTransform, makeCaptureSolver, freshDb,
 } from '../solveAssemblyTestUtils'

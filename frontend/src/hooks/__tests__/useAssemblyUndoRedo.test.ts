@@ -203,6 +203,92 @@ describe('useAssemblyUndoRedo', () => {
     expect(after.subject).toBeNull()
   })
 
+  it('undo of a delete clears the selection naming the vanished body', () => {
+    const initial = docWith(['p1', 'p2'])
+    openAt(initial)
+    expect(assemblyHistory.oneShot({ type: 'delete_part', handle: 'p2' })).toBe(true)
+    const { view } = mount()
+    const bFace = assemblyEntityKey('p2', 0, 'face', 0)
+    act(() => {
+      useAssemblyStore.getState().selectPart('p2')
+      useAssemblyStore.setState({
+        entitySelection: new Set([bFace]),
+        hoveredEntity: bFace,
+      })
+    })
+
+    act(() => { view.result.current.handleUndo() })
+
+    expect(findInstance(assemblyHistory.doc()!, 'p2')).toBeDefined()
+    const after = useAssemblyStore.getState()
+    expect(after.subject).toBeNull()
+    expect(after.entitySelection.size).toBe(0)
+    expect(after.hoveredEntity).toBeNull()
+  })
+
+  it('cancel survives an in-place mutation of the cached document snapshot', () => {
+    openAt(docWith(['a']))
+    const docA = assemblyHistory.doc()!
+    const { docRef, view } = mount()
+    act(() => { useAssemblyStore.getState().openInstanceEditor('a') })
+    act(() => { view.result.current.mutate('Set position', setPosition('a', 3)) })
+    // A stray in-place edit of the snapshot this test holds must not rewrite
+    // the engine's baseline.
+    const cached = assemblyHistory.doc()!
+    cached.features![0].instance!.handle = 'corrupted'
+
+    act(() => { view.result.current.cancelSession() })
+
+    expect(docRef.current).toEqual(docA)
+  })
+
+  it('committing one editor then cancelling a later editor keeps both steps separate', () => {
+    openAt(docWith(['a']))
+    const { view } = mount()
+    act(() => { useAssemblyStore.getState().openInstanceEditor('a') })
+    act(() => { view.result.current.mutate('Set position', setPosition('a', 1)) })
+    act(() => { view.result.current.commitSession() })
+    expect(view.result.current.undoStack.map(e => e.label)).toEqual(['Set position'])
+
+    act(() => { view.result.current.mutate('Set position', setPosition('a', 4)) })
+    act(() => { view.result.current.cancelSession() })
+
+    expect(view.result.current.undoStack.map(e => e.label)).toEqual(['Set position'])
+    expect(view.result.current.redoStack).toHaveLength(0)
+    expect(findInstance(assemblyHistory.doc()!, 'a')!.transform.tx).toBe(1)
+  })
+
+  it('two ref picks fold into one entry', () => {
+    const initial: AssemblyDoc = {
+      kind: 'assembly',
+      features: [
+        { id: 'fp1', kind: 'part_instance', instance: {
+          handle: 'p1', doc_id: 'd1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true,
+        } },
+        { id: 'fp2', kind: 'part_instance', instance: {
+          handle: 'p2', doc_id: 'd2', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true,
+        } },
+        { id: 'm1', kind: 'mate', mate: {
+          kind: 'fixed', label: 'Fixed 1',
+          ref_a: { part: '', anchor: '' }, ref_b: { part: '', anchor: '' },
+        } },
+      ],
+    }
+    openAt(initial)
+    const { view } = mount()
+    act(() => { useAssemblyStore.getState().openMateEditor('m1') })
+    act(() => { view.result.current.mutate('Pick mate reference', {
+      type: 'set_mate_ref', id: 'm1', field: 'ref_a', ref: { part: 'p1', anchor: 'a1' },
+    }) })
+    act(() => { view.result.current.mutate('Pick mate reference', {
+      type: 'set_mate_ref', id: 'm1', field: 'ref_b', ref: { part: 'p2', anchor: 'b1' },
+    }) })
+    act(() => { view.result.current.commitSession() })
+
+    expect(view.result.current.undoStack.map(e => e.label)).toEqual(['Pick mate reference'])
+    expect(findMate(assemblyHistory.doc()!, 'm1')!.ref_b).toEqual({ part: 'p2', anchor: 'b1' })
+  })
+
   it('a fold records nothing until the close and commit lands one entry', () => {
     openAt(docWith(['a']))
     const { view } = mount()
@@ -339,7 +425,7 @@ describe('useAssemblyUndoRedo', () => {
     openAt(docWith(['a']))
     const docA = assemblyHistory.doc()!
     const { view } = mount()
-    act(() => { view.result.current.recordSessionEdit(docA, 'Set position') })
+    act(() => { view.result.current.recordSessionEditForTest(docA, 'Set position') })
     useUnsavedChangesStore.getState().markSaved(hashSavedText(stringifyYaml(docA)))
 
     act(() => { view.result.current.cancelSession() })
@@ -359,6 +445,19 @@ describe('useAssemblyUndoRedo', () => {
     act(() => { view.result.current.cancelSession() })
 
     expect(assemblyHistory.doc()).toEqual(docA)
+    expect(useUnsavedChangesStore.getState().dirty).toBe(true)
+  })
+
+  it('cancel after a save and a later edit still leaves the rewound doc dirty', () => {
+    openAt(docWith(['a']))
+    const { view } = mount()
+    act(() => { useAssemblyStore.getState().openInstanceEditor('a') })
+    act(() => { view.result.current.mutate('Set position', setPosition('a', 3)) })
+    useUnsavedChangesStore.getState().markSaved()
+    useUnsavedChangesStore.getState().setDirty(true)
+
+    act(() => { view.result.current.cancelSession() })
+
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
   })
 

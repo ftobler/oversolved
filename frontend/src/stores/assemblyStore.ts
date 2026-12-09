@@ -931,6 +931,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // Rust bakes the other seeds and writes this transform in one step, in the
     // same order the old TS funnel did.
     const commit = commitManipulation(doc, manipulation, solvedGrab)
+    if (!commit.changed) return
     const transform = findInstance(commit.doc, manipulation.handle)?.transform
     if (!transform) return
     const moved = get().movedParts

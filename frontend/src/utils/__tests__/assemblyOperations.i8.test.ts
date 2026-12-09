@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
-import { planAssemblyOperation, runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import type { AssemblyDoc } from '@/types/cad'
 

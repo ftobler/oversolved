@@ -1,14 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import {
-  ASSEMBLY_OPERATIONS,
-  planAssemblyOperation,
-  runAssemblyOperation,
-  type AssemblyOperationHost,
-  type AssemblyOperationId,
-  type AssemblyOperationInputs,
-} from '@/utils/assemblyOperations'
+import { ASSEMBLY_OPERATIONS, runAssemblyOperation, type AssemblyOperationHost, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import {
   AssemblyOriginAlwaysVisibleError,
+  assemblyDocEquals,
   findInstance,
   findMate,
   setBuiltinVisible,
@@ -139,7 +135,6 @@ describe('ASSEMBLY_OPERATIONS table', () => {
       expect(typeof def.bake).toBe('boolean')
       expect(['one-shot', 'fold']).toContain(def.undo)
       expect(['solve', 'defer', 'skip']).toContain(def.solve)
-      expect(typeof def.apply).toBe('function')
     }
   })
 })
@@ -298,13 +293,13 @@ describe('runAssemblyOperation effect dispatch', () => {
       transforms: {},
       applySession: vi.fn((_label, mutation) => {
         const next = applyAssemblyWire(current, mutation)
-        const changed = next !== current
+        const changed = !assemblyDocEquals(current, next)
         current = next
         return changed
       }),
       applyOneShot: vi.fn((_label, mutation) => {
         const next = applyAssemblyWire(current, mutation)
-        const changed = next !== current
+        const changed = !assemblyDocEquals(current, next)
         current = next
         return changed
       }),
@@ -341,26 +336,30 @@ describe('runAssemblyOperation effect dispatch', () => {
     }
   })
 
-  it('a value no-op touches no effect', () => {
+  it('a value no-op is decided by the engine and spends no solve', () => {
     const host = fakeHost()
     host.doc = docWithInstances(['p1'])
     runAssemblyOperation('set_part_visible', { handle: 'p1', visible: true }, host)
-    expect(host.applyOneShot).not.toHaveBeenCalled()
+    // The preflight no longer applies the document; the engine's applied result
+    // is the one no-op decision, and the solve cell fires only after it.
+    expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+    expect(host.applyOneShot.mock.results[0]?.value).toBe(false)
     expect(host.applySession).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
     expect(host.requestSolveOrDefer).not.toHaveBeenCalled()
   })
 
-  it('a no-op against the live doc requests no solve and applies nothing', () => {
+  it('a no-op against the live doc requests no solve after the engine answer', () => {
     // The preflight reads the engine's live doc, not the page mirror. The live
-    // doc already sits at the requested position, so the operation is a value
-    // no-op before any transaction opens and no solve is owed.
+    // doc already sits at the requested position, so the applied result is
+    // false and the solve cell does not fire.
     const mirror = docWithInstances(['p1'])
     const live = setInstancePosition(mirror, 'p1', { tx: 3, ty: 0, tz: 0 })
     const host = fakeHost(mirror, live)
     runAssemblyOperation('set_part_position', { handle: 'p1', pos: { tx: 3, ty: 0, tz: 0 } }, host)
 
-    expect(host.applySession).not.toHaveBeenCalled()
+    expect(host.applySession).toHaveBeenCalledTimes(1)
+    expect(host.applySession.mock.results[0]?.value).toBe(false)
     expect(host.applyOneShot).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
     expect(host.requestSolveOrDefer).not.toHaveBeenCalled()
@@ -377,7 +376,8 @@ describe('runAssemblyOperation effect dispatch', () => {
       p2: { ...IDENTITY_TRANSFORM, tx: 7 },
     }
     runAssemblyOperation('set_part_fixed_oneshot', { handle: 'p1', fixed: true }, host)
-    expect(host.applyOneShot).not.toHaveBeenCalled()
+    expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+    expect(host.applyOneShot.mock.results[0]?.value).toBe(false)
     expect(host.applySession).not.toHaveBeenCalled()
   })
 
@@ -394,8 +394,9 @@ describe('runAssemblyOperation effect dispatch', () => {
         instance: { handle: 'p1', doc_id: 'd-p1', doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true },
       }] }
       runAssemblyOperation(id, { handle: 'p1', fixed: false }, host)
-      expect(host.applyOneShot, id).not.toHaveBeenCalled()
-      expect(host.applySession, id).not.toHaveBeenCalled()
+      const applied = id === 'set_part_fixed' ? host.applySession : host.applyOneShot
+      expect(applied, id).toHaveBeenCalledTimes(1)
+      expect(applied.mock.results[0]?.value, id).toBe(false)
     }
   })
 
@@ -437,7 +438,8 @@ describe('runAssemblyOperation effect dispatch', () => {
 
       runAssemblyOperation('add_parts', [], host)
 
-      expect(host.applyOneShot).not.toHaveBeenCalled()
+      expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+      expect(host.applyOneShot.mock.results[0]?.value).toBe(false)
       expect(host.requestSolve).not.toHaveBeenCalled()
     })
   })

@@ -4,7 +4,9 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { AssemblyDoc, MateRef } from '@/types/cad'
-import { ASSEMBLY_OPERATIONS, buildAssemblyMutation, planAssemblyOperation } from '../assemblyOperations'
+import { ASSEMBLY_OPERATIONS, buildAssemblyMutation } from '../assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { appendMate, findMate, setMateRef } from '../assemblyMutations'
 import { assemblyHistory } from '@/stores/assemblyHistory'
 import { isMateRefEmpty } from '../mateKinds'

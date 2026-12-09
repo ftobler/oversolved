@@ -203,17 +203,22 @@ describeReal('assembly reducer parity', () => {
     try {
       expect(JSON.parse(engine.execute(JSON.stringify(mutation))).ok).toBe(true)
       const rust: AssemblyDoc = JSON.parse(engine.doc_json())
-      const isIdentity = rx === 0 && ry === 0 && rz === 0
+      const key = `${rx}/${ry}/${rz}`
+      // These are the angles where V8's sin/cos and hypot differ from the
+      // platform libm in the last bit, so only the quaternion spelling moves.
+      const lastBitSensitive = new Set([
+        '0/0/15', '0/0/30', '30/0/0', '0/30/0', '30/45/60',
+      ]).has(key)
+      if (!lastBitSensitive) {
+        expect(engine.doc_hash(), `angle ${key}`).toBe(docHashOf(ts))
+        return
+      }
       const tsQ = ts.features![0].instance!.transform
       const rustQ = rust.features![0].instance!.transform
-      if (isIdentity) {
-        expect(rustQ).toEqual(tsQ)
-      } else {
-        const dot = tsQ.qx * rustQ.qx + tsQ.qy * rustQ.qy + tsQ.qz * rustQ.qz + tsQ.qw * rustQ.qw
-        expect(Math.abs(dot)).toBeCloseTo(1, 12)
-        for (const field of ['tx', 'ty', 'tz'] as const) {
-          expect(rustQ[field]).toBeCloseTo(tsQ[field], 12)
-        }
+      const dot = tsQ.qx * rustQ.qx + tsQ.qy * rustQ.qy + tsQ.qz * rustQ.qz + tsQ.qw * rustQ.qw
+      expect(Math.abs(dot)).toBeCloseTo(1, 12)
+      for (const field of ['tx', 'ty', 'tz'] as const) {
+        expect(rustQ[field]).toBeCloseTo(tsQ[field], 12)
       }
     } finally {
       engine.free()

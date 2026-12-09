@@ -34,9 +34,16 @@ export interface AssemblySessionOpenOptions {
   cap?: number
 }
 
+export interface AssemblySessionOpenFailure {
+  ok: false
+  stage: string
+  message: string
+  field?: string
+}
+
 export type AssemblySessionOpen =
   | { ok: true }
-  | { ok: false; message: string }
+  | AssemblySessionOpenFailure
 
 /** A refusal from the reducer. The preflight catches the known errors (a
  *  cycle, an empty rebind, the assembly origin); this is what is left over and
@@ -63,6 +70,26 @@ function parseEngineResult(text: string): EngineResult {
   } catch {
     return { ok: false, code: 'refused', message: 'the assembly engine answered unreadable JSON' }
   }
+}
+
+/** The engine throws its load report as JSON text. A caller must show the
+ *  human message, not the wire object, so the shape is parsed once here. */
+function openFailure(error: unknown): AssemblySessionOpenFailure {
+  const text = error instanceof Error ? error.message : String(error)
+  try {
+    const report = JSON.parse(text) as { stage?: unknown; message?: unknown; field?: unknown }
+    if (typeof report.message === 'string') {
+      return {
+        ok: false,
+        stage: typeof report.stage === 'string' ? report.stage : 'refused',
+        message: report.message,
+        ...(typeof report.field === 'string' && { field: report.field }),
+      }
+    }
+  } catch {
+    // Not a report: keep the raw text as the message.
+  }
+  return { ok: false, stage: 'refused', message: text }
 }
 
 function parseHistory(text: string): AssemblySessionStacks {
@@ -95,7 +122,7 @@ export class AssemblySession {
       this.handle = openAssemblyHandle(JSON.stringify(doc), options)
     } catch (error) {
       this.handle = null
-      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+      return openFailure(error)
     }
     this.docVersion = -1
     this.cachedDoc = null
@@ -175,6 +202,12 @@ export class AssemblySession {
     return this.edit !== null
   }
 
+  /** Land an open edit as its own entry, or nothing when none is open. The
+   *  undo/redo availability read must see the stacks after this resolution. */
+  resolveEdit(): { pushed: boolean } {
+    return this.edit ? this.commitEdit() : { pushed: false }
+  }
+
   // ─── one-shot and folded edits ───
 
   /** Apply an operation as its own undo step. An open edit session is resolved
@@ -186,7 +219,9 @@ export class AssemblySession {
     if (this.edit) this.commitEdit()
     const before = handle.version()
     this.apply(handle, mutation)
-    return this.finishMutation(before, true)
+    const changed = this.finishMutation(before, true)
+    if (changed) this.emit()
+    return changed
   }
 
   /** Fold one operation into the open editor session, opening the session on
@@ -210,7 +245,6 @@ export class AssemblySession {
     try {
       const id = handle.begin('edit')
       this.edit = { id, label }
-      this.emit()
       return id
     } catch (error) {
       throw new AssemblyMutationRefusal(
@@ -235,8 +269,10 @@ export class AssemblySession {
       throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the edit could not be committed')
     }
     const pushed = handle.version() !== before
-    if (pushed) this.historyDirty = true
-    this.emit()
+    if (pushed) {
+      this.historyDirty = true
+      this.emit()
+    }
     return { pushed }
   }
 
@@ -253,7 +289,6 @@ export class AssemblySession {
       throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the edit could not be cancelled')
     }
     this.historyDirty = true
-    this.emit()
     return this.doc()
   }
 
@@ -266,7 +301,6 @@ export class AssemblySession {
     if (this.edit) this.commitEdit()
     try {
       this.preview = handle.begin('preview')
-      this.emit()
       return true
     } catch (error) {
       throw new AssemblyMutationRefusal(
@@ -299,8 +333,10 @@ export class AssemblySession {
       throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the preview could not be committed')
     }
     const pushed = handle.version() !== before
-    if (pushed) this.historyDirty = true
-    this.emit()
+    if (pushed) {
+      this.historyDirty = true
+      this.emit()
+    }
     return pushed
   }
 
@@ -317,7 +353,6 @@ export class AssemblySession {
     }
     const rewound = handle.version() !== before
     this.historyDirty = true
-    this.emit()
     return rewound
   }
 
@@ -417,8 +452,7 @@ export class AssemblySession {
    *  cached mirror stays valid. */
   private finishMutation(before: number, historyChanged: boolean): boolean {
     const changed = (this.handle?.version() ?? before) !== before
-    if (historyChanged) this.historyDirty = true
-    this.emit()
+    if (changed && historyChanged) this.historyDirty = true
     return changed
   }
 

@@ -122,7 +122,13 @@ export function useAssemblyDoc(uuid: string | undefined, workspace?: string) {
           seed: cryptoGenerationSeed(),
         })
         if (!opened.ok) {
-          installFailedAssembly(sink, new Error(opened.message))
+          const failure: DocLoadError = {
+            docName: data.name,
+            field: opened.field ?? 'document',
+            message: opened.message,
+            rawText: data.content,
+          }
+          installFailedAssembly(sink, new Error(docLoadErrorMessage(failure)), failure)
           return
         }
         installLoadedAssembly(sink, assemblyHistory.doc() ?? parsed, data.name)

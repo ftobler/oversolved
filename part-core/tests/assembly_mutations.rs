@@ -6,6 +6,7 @@
 use doc_core::document::Mutation;
 use doc_core::ids::IdSource;
 use part_core::assembly::AssemblyDoc;
+use part_core::mutations::assembly::parse_mutation;
 use part_core::mutations::AssemblyMutation;
 use serde_json::{json, Value};
 
@@ -53,6 +54,32 @@ fn two_parts() -> AssemblyDoc {
             part_feature("f2", "p2", 2.0)
         ]
     }))
+}
+
+#[test]
+fn an_unknown_wire_key_is_refused_by_name() {
+    let cases = [
+        (
+            json!({ "type": "add_part", "docId": "d", "docRev": 1, "docIdd": "typo" }),
+            "docIdd",
+        ),
+        (
+            json!({ "type": "add_parts", "parts": [{ "docId": "d", "docRev": 1, "docIdd": "typo" }] }),
+            "docIdd",
+        ),
+        (
+            json!({ "type": "add_mate", "kind": "fixed", "id": "m", "labell": "typo" }),
+            "labell",
+        ),
+        (
+            json!({ "type": "set_part_position", "handle": "a", "pos": { "tx": 0.0, "ty": 0.0, "tz": 0.0 }, "position": "typo" }),
+            "position",
+        ),
+    ];
+    for (payload, key) in cases {
+        let error = parse_mutation(&payload.to_string()).unwrap_err();
+        assert!(error.contains(key), "{error}");
+    }
 }
 
 #[test]

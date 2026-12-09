@@ -11,6 +11,7 @@ import type { AssemblyDoc } from '@/types/cad'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 
 const EMPTY: AssemblyDoc = { version: 10, kind: 'assembly', features: [] }
+const TRANSFORM = { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
 
 function addPart(handle: string): AssemblyMutationWire {
   return { type: 'add_part', docId: `d-${handle}`, docRev: 1, handle, featureId: handle }
@@ -28,6 +29,24 @@ function open(seed = 0, cap = 50): AssemblySession {
 }
 
 describe('AssemblySession', () => {
+  it('turns a refused open into a typed failure, not the wire report', () => {
+    const session = new AssemblySession()
+    const doc = { version: 10, kind: 'assembly', features: [], bogus: 1 } as AssemblyDoc
+    const opened = session.open(doc)
+    expect(opened.ok).toBe(false)
+    if (!opened.ok) {
+      expect(opened.stage).toBe('validate')
+      expect(opened.message).toContain('bogus')
+    }
+  })
+
+  it('refuses a document whose kind is missing', () => {
+    const session = new AssemblySession()
+    const opened = session.open({ version: 10, features: [] } as unknown as AssemblyDoc)
+    expect(opened.ok).toBe(false)
+    if (!opened.ok) expect(opened.message).toContain('kind')
+  })
+
   it('opens a document and reports its content and authored hashes', () => {
     const session = open()
     expect(session.ready()).toBe(true)
@@ -51,6 +70,35 @@ describe('AssemblySession', () => {
     expect(session.redoLabels()).toEqual(['Add part'])
     expect(session.redo()).toBe(true)
     expect(session.doc()!.features).toHaveLength(1)
+  })
+
+  it('a bake-only difference records nothing and does not bump the version', () => {
+    const session = new AssemblySession()
+    const start: AssemblyDoc = {
+      version: 10,
+      kind: 'assembly',
+      features: [
+        { id: 'f1', kind: 'part_instance', instance: {
+          handle: 'p1', doc_id: 'd-p1', doc_rev: 1, transform: { ...TRANSFORM, tx: 1 }, visible: true,
+        } },
+        { id: 'f2', kind: 'part_instance', instance: {
+          handle: 'p2', doc_id: 'd-p2', doc_rev: 1, transform: { ...TRANSFORM, tx: 2 }, visible: true,
+        } },
+      ],
+    }
+    expect(session.open(start).ok).toBe(true)
+    const version = session.version()
+    const hash = session.docHash()
+    expect(session.oneShot({
+      type: 'set_part_position',
+      handle: 'p1',
+      pos: { tx: 1, ty: 0, tz: 0 },
+      transforms: { p2: { ...TRANSFORM, tx: 9 } },
+      moved: ['p2'],
+    })).toBe(false)
+    expect(session.version()).toBe(version)
+    expect(session.docHash()).toBe(hash)
+    expect(session.undoEntries()).toEqual([])
   })
 
   it('a value no-op records nothing and does not bump the version', () => {
@@ -107,6 +155,18 @@ describe('AssemblySession', () => {
     expect(session.cancelPreview()).toBe(true)
     expect(session.doc()!.features).toHaveLength(2)
     expect(session.undoLength()).toBe(1)
+  })
+
+  it('clear keeps the id stream past the ids already in the document', () => {
+    const session = open()
+    expect(session.oneShot({ type: 'add_part', docId: 'd', docRev: 1 })).toBe(true)
+    const first = session.doc()!.features![0].id
+    const cursor = session.idCursor()
+    session.clear()
+    expect(session.undoLength()).toBe(0)
+    expect(session.oneShot({ type: 'add_part', docId: 'd', docRev: 1 })).toBe(true)
+    expect(session.doc()!.features![1].id).not.toBe(first)
+    expect(session.idCursor()).toBeGreaterThan(cursor)
   })
 
   it('clear empties both stacks without touching the document', () => {

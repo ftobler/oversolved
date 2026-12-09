@@ -147,7 +147,7 @@ impl AssemblyEngine {
     }
 
     pub fn execute_group(&mut self, mutations_json: &str) -> String {
-        let mutations: Vec<AssemblyMutation> = match serde_json::from_str(mutations_json) {
+        let mutations = match part_core::mutations::assembly::parse_mutations(mutations_json) {
             Ok(mutations) => mutations,
             Err(error) => {
                 return failure(
@@ -270,13 +270,21 @@ impl AssemblyEngine {
     /// The editor calls this on a document swap, where the engine is reopened
     /// anyway, and a test resets the module singleton with it.
     pub fn clear_history(&mut self) {
+        let index = self.session.id_index();
         let doc = self.session.doc().clone();
         self.session = Session::with_cap(doc, (), self.seed, self.cap);
+        // A rebuilt session starts its id source at the seed origin; replaying
+        // that sequence over the retained document would mint a feature id it
+        // already holds. Move the source to the old cursor. The internal apply
+        // leaves the document equal, so it records nothing and moves no version.
+        self.session
+            .execute(&AssemblyMutation::SeekIds { index })
+            .expect("moving the id source is never refused");
     }
 }
 
 fn parse_mutation(mutation_json: &str) -> Result<AssemblyMutation, String> {
-    serde_json::from_str(mutation_json).map_err(|error| {
+    part_core::mutations::assembly::parse_mutation(mutation_json).map_err(|error| {
         failure(
             RefusalCode::UnknownMutation,
             format!("the mutation cannot be read: {error}"),
@@ -391,6 +399,34 @@ mod tests {
     }
 
     #[test]
+    fn a_bake_only_diff_records_nothing() {
+        let start = r#"{"version":10,"kind":"assembly","features":[
+            {"id":"f1","kind":"part_instance","instance":{"handle":"p1","doc_id":"d-p1","doc_rev":1,"transform":{"tx":1.0,"ty":0.0,"tz":0.0,"qx":0.0,"qy":0.0,"qz":0.0,"qw":1.0},"visible":true}},
+            {"id":"f2","kind":"part_instance","instance":{"handle":"p2","doc_id":"d-p2","doc_rev":1,"transform":{"tx":2.0,"ty":0.0,"tz":0.0,"qx":0.0,"qy":0.0,"qz":0.0,"qw":1.0},"visible":true}}
+        ]}"#;
+        let mut engine = AssemblyEngine::open(start, 7).expect("opens");
+        let before = engine.doc_hash();
+        let result = execute(
+            &mut engine,
+            json!({
+                "type": "set_part_position",
+                "handle": "p1",
+                "pos": { "tx": 1.0, "ty": 0.0, "tz": 0.0 },
+                "transforms": { "p2": {
+                    "tx": 9.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0
+                } },
+                "moved": ["p2"]
+            }),
+        );
+        assert_eq!(result["ok"], json!(true));
+        assert_eq!(engine.version(), 0.0);
+        assert!(!engine.can_undo());
+        assert_eq!(engine.doc_hash(), before);
+        let history: Value = serde_json::from_str(&engine.history_json()).unwrap();
+        assert_eq!(history["undo"], json!([]));
+    }
+
+    #[test]
     fn a_value_noop_records_nothing() {
         let mut engine = engine();
         execute(
@@ -494,6 +530,36 @@ mod tests {
         let mut check = doc_core::ids::IdSource::new(7);
         assert_eq!(check.mint(8), handle);
         assert_eq!(check.mint(18), feature);
+    }
+
+    #[test]
+    fn clear_history_keeps_the_id_stream_past_the_retained_ids() {
+        let mut engine = AssemblyEngine::open(EMPTY, 7).expect("opens");
+        execute(
+            &mut engine,
+            json!({ "type": "add_part", "docId": "d-a", "docRev": 1 }),
+        );
+        let first = doc(&engine)["features"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let cursor = engine.id_cursor();
+
+        engine.clear_history();
+        assert_eq!(engine.version(), 0.0);
+        assert!(!engine.can_undo());
+        assert_eq!(doc(&engine)["features"].as_array().unwrap().len(), 1);
+
+        execute(
+            &mut engine,
+            json!({ "type": "add_part", "docId": "d-b", "docRev": 1 }),
+        );
+        let second = doc(&engine)["features"][1]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(second, first, "a rebuilt session replayed the retained id");
+        assert!(engine.id_cursor() > cursor);
     }
 
     #[test]

@@ -18,14 +18,8 @@ import { okResult } from '@/session/result'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandName } from '@/utils/core/commandNames'
 import { ASSEMBLY_COMMAND_SPECS, type AssemblyCommandContext } from '@/session/assemblyCommandSpecs'
-import {
-  planAssemblyOperation,
-  runAssemblyOperation,
-  type AddPartInput,
-  type AssemblyOperationHost,
-  type AssemblyOperationId,
-  type AssemblyOperationInputs,
-} from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AddPartInput, type AssemblyOperationHost, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
@@ -798,6 +792,3 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     dispose: () => history.close(),
   }
 }
-
-// Re-exported so the drive entry points import one module for the session story.
-export { planAssemblyOperation }

@@ -51,10 +51,10 @@ export function useAssemblyUndoRedo(
     return doc
   }, [publishDoc])
 
-  /** Open the engine transaction and take the dirty pin without applying an
-   *  edit. The page's first fold calls this; a test that wants a pinned session
-   *  with no edit may call it directly. */
-  const recordSessionEdit = useCallback((_doc: AssemblyDoc | null, label: AssemblyUndoLabel) => {
+  /** Test-only seam: pin a session without applying an edit, so Cancel/commit
+   *  bookkeeping can be exercised on its own. Production reaches the pin through
+   *  `mutate`'s first fold. */
+  const recordSessionEditForTest = useCallback((_doc: AssemblyDoc | null, label: AssemblyUndoLabel) => {
     if (!_doc || !docRef.current || pending.current) return
     pending.current = {
       label,
@@ -160,8 +160,12 @@ export function useAssemblyUndoRedo(
 
   const applyUndoRedo = useCallback((direction: 'undo' | 'redo') => {
     // An undo mid-edit first lands the session as its own entry, so the undo
-    // reverts exactly the editor's edits.
+    // reverts exactly the editor's edits. A remount loses the dirty pin but not
+    // the engine transaction; resolve that one too before reading availability,
+    // or an edit on an otherwise empty stack would be dropped as "nothing to
+    // undo".
     if (pending.current) commitSession()
+    assemblyHistory.resolveEdit()
     const available = direction === 'undo' ? assemblyHistory.canUndo() : assemblyHistory.canRedo()
     // An empty stack is a no-op that leaves the open editor alone.
     if (!available) return
@@ -183,7 +187,7 @@ export function useAssemblyUndoRedo(
   return {
     undoStack,
     redoStack,
-    recordSessionEdit,
+    recordSessionEditForTest,
     commitSession,
     cancelSession,
     mutate,

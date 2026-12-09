@@ -165,6 +165,33 @@ describe('assembly history mirror', () => {
     expectMirrorMatchesHistory()
   })
 
+  // A remount loses the hook's dirty pin but not the engine's open edit. Undo
+  // must resolve that edit before it reads availability, or an edit on an
+  // otherwise empty stack is dropped as "nothing to undo".
+  it('a remounted engine still undoes an edit whose pin was lost', () => {
+    openAt(docWith(['a']))
+    const docA = assemblyHistory.doc()!
+    const docRef = { current: docA }
+    const first = renderHookStrict(() => useAssemblyUndoRedo(
+      docRef as React.MutableRefObject<AssemblyDoc | null>,
+      vi.fn((d: React.SetStateAction<AssemblyDoc | null>) => { docRef.current = d as AssemblyDoc }),
+      vi.fn(),
+    ))
+    act(() => { useAssemblyStore.getState().openInstanceEditor('a') })
+    act(() => { first.result.current.mutate('Set position', setPosition('a', 5)) })
+    expect(assemblyHistory.undoLength()).toBe(0)
+    first.unmount()
+
+    const secondSet = vi.fn((d: React.SetStateAction<AssemblyDoc | null>) => { docRef.current = d as AssemblyDoc })
+    const second = renderHookStrict(() => useAssemblyUndoRedo(
+      docRef as React.MutableRefObject<AssemblyDoc | null>, secondSet, vi.fn(),
+    ))
+    act(() => { second.result.current.handleUndo() })
+
+    expect(assemblyHistory.doc()).toEqual(docA)
+    expect(second.result.current.redoStack.map(e => e.label)).toEqual(['Set position'])
+  })
+
   // The dirty pin is hook state, so a remounted engine has nothing to rewind.
   // Its cancel must leave the engine's transaction and the stacks alone.
   it('a cancel on a remounted engine with no pin leaves the stacks alone', () => {

@@ -8,15 +8,16 @@
 //!
 //! Bake-then-apply is part of the variant that owns it, not a caller step: the
 //! bake writes the last solve's poses into the seeds, then the operation edits
-//! the baked document. A value no-op discards the bake entirely, exactly as
-//! `planAssemblyOperation` measures `changed` against the baked doc and returns
-//! before the mutation funnel. That is why every variant classifies as
-//! content-idempotent: a document that did not move must never earn an undo
-//! entry, and the session's no-op guard is the whole decision.
+//! the baked document. A value no-op discards the bake entirely: the reducer
+//! compares the operation's result against the baked doc and leaves the live
+//! document alone. That is why every variant classifies as content-idempotent:
+//! a document that did not move must never earn an undo entry, and the session's
+//! no-op guard is the whole decision.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use doc_core::document::{Applied, Diagnostic, Document, Mutation, Rung};
 use doc_core::ids::IdSource;
@@ -48,7 +49,7 @@ const IDENTITY_TRANSFORM: Transform3D = Transform3D {
 /// minted handle and identity drop; a drive step passes the whole placement so
 /// one step is one deterministic undo entry.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AddPartInput {
     #[serde(rename = "docId")]
     pub doc_id: String,
@@ -155,8 +156,18 @@ where
 pub enum AssemblyMutation {
     /// Append one part instance for a workspace document.
     AddPart {
-        #[serde(flatten)]
-        part: AddPartInput,
+        #[serde(rename = "docId")]
+        doc_id: String,
+        #[serde(rename = "docRev")]
+        doc_rev: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handle: Option<String>,
+        #[serde(default, rename = "featureId", skip_serializing_if = "Option::is_none")]
+        feature_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transform: Option<Transform3D>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fixed: Option<bool>,
         #[serde(default)]
         transforms: BTreeMap<String, Transform3D>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,19 +211,12 @@ pub enum AssemblyMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
-    /// Toggle the instance-level fixed flag, folding into the open editor.
+    /// Toggle the instance-level fixed flag. The editor checkbox folds into the
+    /// open session; the options menu calls the same payload as a one-shot.
+    /// `set_part_fixed_oneshot` is the older wire spelling, accepted as an
+    /// alias so the drive and the editor keep their payloads unchanged.
+    #[serde(alias = "set_part_fixed_oneshot")]
     SetPartFixed {
-        handle: String,
-        fixed: bool,
-        #[serde(default)]
-        transforms: BTreeMap<String, Transform3D>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        moved: Option<Vec<String>>,
-    },
-    /// The options-menu toggle: its own step even while an editor session is
-    /// open. It shares the body and differs only in the caller's undo policy.
-    #[serde(rename = "set_part_fixed_oneshot")]
-    SetPartFixedOneShot {
         handle: String,
         fixed: bool,
         #[serde(default)]
@@ -313,6 +317,100 @@ pub enum AssemblyMutation {
         #[serde(default)]
         label: Option<String>,
     },
+    /// Internal only: move the session's id stream to a recorded index. The
+    /// engine's history clear rebuilds the session and uses this to keep ids
+    /// from replaying over the retained document. It is not a wire payload and
+    /// `parse_mutation` refuses it.
+    SeekIds { index: u64 },
+}
+
+/// The keys each wire variant accepts. The enum itself cannot carry
+/// `deny_unknown_fields`: a misspelled key would otherwise deserialise as a
+/// default and report ok while changing nothing, which an MCP caller cannot
+/// tell from a real no-op. The whitelist is checked before the typed parse.
+fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "add_part" => &[
+            "type",
+            "docId",
+            "docRev",
+            "handle",
+            "featureId",
+            "transform",
+            "fixed",
+            "transforms",
+            "moved",
+        ],
+        "add_parts" => &["type", "parts", "transforms", "moved"],
+        "duplicate_part" => &[
+            "type",
+            "handle",
+            "newHandle",
+            "featureId",
+            "transforms",
+            "moved",
+        ],
+        "delete_part" => &["type", "handle", "transforms", "moved"],
+        "set_part_visible" => &["type", "handle", "visible"],
+        "set_builtin_visible" => &["type", "id", "visible", "label"],
+        "set_part_fixed" | "set_part_fixed_oneshot" => {
+            &["type", "handle", "fixed", "transforms", "moved"]
+        }
+        "set_part_position" => &["type", "handle", "pos", "transforms", "moved"],
+        "set_part_rotation" => &["type", "handle", "euler", "transforms", "moved"],
+        "set_part_doc" => &["type", "handle", "docId", "transforms", "moved"],
+        "set_part_transform" => &["type", "handle", "transform", "transforms", "moved"],
+        "add_mate" => &["type", "kind", "id", "label", "ref_a", "ref_b", "patch"],
+        "set_mate_ref" => &["type", "id", "field", "ref", "patch", "snap"],
+        "clear_mate_ref" => &["type", "id", "field"],
+        "delete_mate" => &["type", "id"],
+        "update_mate" => &["type", "id", "patch"],
+        "reorder_part" => &["type", "movingHandle", "beforeHandle"],
+        "reorder_mate" => &["type", "movingId", "beforeId"],
+        "rename_mate" => &["type", "id", "label"],
+        _ => return None,
+    })
+}
+
+fn check_keys(value: &Value) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Err("the mutation must be an object".to_string());
+    };
+    let Some(kind) = object.get("type").and_then(Value::as_str) else {
+        // Let serde produce the missing-tag diagnostic.
+        return Ok(());
+    };
+    let Some(allowed) = allowed_keys(kind) else {
+        if kind == "seek_ids" {
+            return Err("unknown variant `seek_ids`".to_string());
+        }
+        // Let serde produce the unknown-variant diagnostic.
+        return Ok(());
+    };
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(format!("unknown field `{key}` in `{kind}` mutation"));
+        }
+    }
+    Ok(())
+}
+
+/// Parse one mutation with the wire-key whitelist. Everything the engine
+/// accepts from a journal, a drive step or MCP crosses this function.
+pub fn parse_mutation(json: &str) -> Result<AssemblyMutation, String> {
+    let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    parse_mutation_value(value)
+}
+
+pub fn parse_mutation_value(value: Value) -> Result<AssemblyMutation, String> {
+    check_keys(&value)?;
+    serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
+/// Parse an `execute_group` payload, checking every element's keys.
+pub fn parse_mutations(json: &str) -> Result<Vec<AssemblyMutation>, String> {
+    let values: Vec<Value> = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    values.into_iter().map(parse_mutation_value).collect()
 }
 
 impl AssemblyMutation {
@@ -328,7 +426,7 @@ impl AssemblyMutation {
             Self::SetBuiltinVisible { label, .. } => {
                 label.as_deref().unwrap_or("Toggle built-in visibility")
             }
-            Self::SetPartFixed { .. } | Self::SetPartFixedOneShot { .. } => "Fix/unfix part",
+            Self::SetPartFixed { .. } => "Fix/unfix part",
             Self::SetPartPosition { .. } => "Set position",
             Self::SetPartRotation { .. } => "Set rotation",
             Self::SetPartDoc { .. } => "Set part document",
@@ -341,6 +439,7 @@ impl AssemblyMutation {
             Self::ReorderPart { .. } => "Reorder part",
             Self::ReorderMate { .. } => "Reorder mate",
             Self::RenameMate { .. } => "Rename mate",
+            Self::SeekIds { .. } => "Seek ids",
         }
         .to_string()
     }
@@ -359,7 +458,6 @@ impl AssemblyMutation {
             | Self::SetPartVisible { .. }
             | Self::SetBuiltinVisible { .. }
             | Self::SetPartFixed { .. }
-            | Self::SetPartFixedOneShot { .. }
             | Self::SetPartPosition { .. }
             | Self::SetPartRotation { .. }
             | Self::SetPartDoc { .. }
@@ -371,18 +469,35 @@ impl AssemblyMutation {
             | Self::UpdateMate { .. }
             | Self::ReorderPart { .. }
             | Self::ReorderMate { .. }
-            | Self::RenameMate { .. } => true,
+            | Self::RenameMate { .. }
+            | Self::SeekIds { .. } => true,
         }
     }
 
     fn apply_reducer(&self, doc: &mut AssemblyDoc, ids: &mut IdSource) -> Result<(), Refusal> {
         match self {
             Self::AddPart {
-                part,
+                doc_id,
+                doc_rev,
+                handle,
+                feature_id,
+                transform,
+                fixed,
                 transforms,
                 moved,
             } => with_bake(doc, transforms, moved.as_deref(), |next| {
-                append_part_instance(next, part, ids);
+                append_part_instance(
+                    next,
+                    &AddPartInput {
+                        doc_id: doc_id.clone(),
+                        doc_rev: *doc_rev,
+                        handle: handle.clone(),
+                        feature_id: feature_id.clone(),
+                        transform: transform.clone(),
+                        fixed: *fixed,
+                    },
+                    ids,
+                );
                 Ok(())
             }),
             Self::AddParts {
@@ -425,12 +540,6 @@ impl AssemblyMutation {
             }
             Self::SetBuiltinVisible { id, visible, .. } => set_builtin_visible(doc, id, *visible),
             Self::SetPartFixed {
-                handle,
-                fixed,
-                transforms,
-                moved,
-            }
-            | Self::SetPartFixedOneShot {
                 handle,
                 fixed,
                 transforms,
@@ -544,6 +653,10 @@ impl AssemblyMutation {
             }
             Self::RenameMate { id, label } => {
                 set_mate_label(doc, id, label.as_deref());
+                Ok(())
+            }
+            Self::SeekIds { index } => {
+                ids.seek(*index);
                 Ok(())
             }
         }
@@ -966,12 +1079,12 @@ fn default_mate_name(doc: &AssemblyDoc, kind: MateKind, except_id: Option<&str>)
             continue;
         };
         if !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()) {
-            if let Ok(ordinal) = suffix.parse::<u64>() {
+            if let Ok(ordinal) = suffix.parse::<u128>() {
                 used.insert(ordinal);
             }
         }
     }
-    let mut ordinal = 1;
+    let mut ordinal: u128 = 1;
     while used.contains(&ordinal) {
         ordinal += 1;
     }

@@ -6,7 +6,9 @@
 import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc } from '@/types/cad'
 import { validateSelector } from '@/kernel/select'
-import { ASSEMBLY_OPERATIONS, planAssemblyOperation, type AssemblyOperationId } from '@/utils/assemblyOperations'
+import { ASSEMBLY_OPERATIONS, type AssemblyOperationId } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import {
   ASSEMBLY_MUTATION_CATALOG,
   ASSEMBLY_MUTATION_FAMILY,
