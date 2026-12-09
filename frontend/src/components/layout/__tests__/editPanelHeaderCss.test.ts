@@ -73,8 +73,10 @@ describe('edit card header buttons', () => {
 describe('edit card header grid', () => {
   const header = /\.card-header\s*\{([^}]*)\}/.exec(CARD_HEADER_CSS)![1]
 
-  it('is an h-sm row with the icon-to-title gap of space-2', () => {
-    expect(header).toMatch(/height:\s*var\(--h-sm\)/)
+  it('is an h-sm row plus its space-2 bands and hairline (border-box), with the icon-to-title gap of space-2', () => {
+    // A bare h-sm height would leave 12px of content and let the 28px buttons
+    // overflow the band onto the card's top edge.
+    expect(header).toMatch(/height:\s*calc\(var\(--h-sm\)\s*\+\s*2\s*\*\s*var\(--space-2\)\s*\+\s*1px\)/)
     expect(header).toMatch(/gap:\s*var\(--space-2\)/)
   })
 
