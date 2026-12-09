@@ -7,8 +7,6 @@
      group nested inside a side (the editors' undo/redo pair) spaces its own
      buttons the same as the side spaces its children. */
   --toolbar-gap: 2px;
-  /* The unsaved-edits colour, carried by the Save button's icon. */
-  --unsaved-accent: #d8b45a;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -95,11 +93,24 @@
   flex: none;
 }
 
-/* Unsaved edits tint the Save button's icon; that tint is the whole indicator.
-   It holds on hover so the state does not vanish under the pointer. */
-.toolbar-btn.save-btn.dirty,
-.toolbar-btn.save-btn.dirty:hover {
-  color: var(--unsaved-accent);
+/* Unsaved edits draw a 7px accent dot on the Save button; the icon keeps its
+   colour (amber means warning, design/ui-style-lit IconButton). The chrome ring
+   cuts the dot out of the icon behind it, as the Lit study's `.os-dot` does. */
+.toolbar-btn.save-btn {
+  position: relative;
+}
+
+.toolbar-btn.save-btn.dirty::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--chrome);
+  pointer-events: none;
 }
 
 /* The workspace trail: `<workspace> / <document>`, one segment per route

@@ -47,7 +47,8 @@ describe.each([
     expect(saveButtons()).toHaveLength(1)
     expect(saveButtons()[0].getAttribute('data-dirty')).toBeNull()
     expect(saveButtons()[0].classList.contains('dirty')).toBe(false)
-    expect(saveButtons()[0].getAttribute('title')).toBe('Save')
+    expect(saveButtons()[0].getAttribute('title')).toBe('Save (Ctrl+S)')
+    expect(saveButtons()[0].getAttribute('aria-description')).toBeNull()
     expect(container.querySelector('.header-dirty-dot')).toBeNull()
   })
 
@@ -63,7 +64,10 @@ describe.each([
     expect(button.getAttribute('aria-label')).toBe('Save')
     expect(button.getAttribute('data-dirty')).toBe('true')
     expect(button.classList.contains('dirty')).toBe(true)
-    expect(button.getAttribute('title')).toBe('Save (unsaved changes)')
+    // The hover tip always names the shortcut; the pending state is the dot
+    // (AppHeader.css) and the description.
+    expect(button.getAttribute('title')).toBe('Save (Ctrl+S)')
+    expect(button.getAttribute('aria-description')).toBe('Unsaved changes')
     expect(container.querySelector('.header-dirty-dot')).toBeNull()
     expect(container.querySelector('.workspace-dirty')).toBeNull()
   })

@@ -8,10 +8,10 @@ interface SaveButtonProps {
 }
 
 // The one Save control, rendered by the part and assembly toolbars. It carries
-// the unsaved-changes state itself by tinting its icon, so there is no separate
-// dot beside it and no second save button in the header. Its accessible name
-// stays "Save" in both states; the title (read as its description) says when
-// edits are pending.
+// the unsaved-changes state itself with a dot drawn on the button (the icon
+// colour never changes, design/ui-style-lit IconButton), so there is no second
+// save button in the header. Its accessible name stays "Save" in both states;
+// the description says when edits are pending, and the hover tip names Ctrl+S.
 export default function SaveButton({ save }: SaveButtonProps) {
   const dirty = useUnsavedChangesStore(s => s.dirty)
   const [saveState, setSaveState] = useState<'idle' | 'success'>('idle')
@@ -64,7 +64,9 @@ export default function SaveButton({ save }: SaveButtonProps) {
       className={dirty ? 'toolbar-btn save-btn dirty' : 'toolbar-btn save-btn'}
       data-dirty={dirty ? 'true' : undefined}
       aria-label="Save"
-      title={dirty ? 'Save (unsaved changes)' : 'Save'}
+      // The hover tip (TooltipLayer) turns the "(Ctrl+S)" into a key cap.
+      title="Save (Ctrl+S)"
+      aria-description={dirty ? 'Unsaved changes' : undefined}
       onClick={() => { void handleClick() }}
       disabled={saving}
     >
