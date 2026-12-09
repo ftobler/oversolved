@@ -24,7 +24,9 @@
   width: var(--sort-toggle-slot);
   height: var(--sort-toggle-slot);
   border-radius: 5px;
-  background: #3a3a40;
+  /* The one lit finish of a selected segment (design/ui-style-lit). */
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
   transition: transform 0.2s ease;
 }
 
