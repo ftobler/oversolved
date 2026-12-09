@@ -17,6 +17,7 @@ const storeMock = vi.hoisted(() => ({
   cloneEntry: vi.fn(async () => 'clone-id'),
   removeEntry: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
+  checkpoint: vi.fn(async () => {}),
   duplicate: vi.fn(async () => ({ workspace: 'ws2' })),
   trash: vi.fn(async () => {}),
   export: vi.fn(async () => []),

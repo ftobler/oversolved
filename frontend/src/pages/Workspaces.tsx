@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
 import Dialog from '@/components/dialogs/Dialog'
@@ -60,6 +60,7 @@ interface TileDragView {
 // opened and a save writes a preview (A9); the cover entry is metadata only.
 export default function Workspaces() {
   const store = getWorkspaceStore()
+  const navigate = useNavigate()
   const [summaries, setSummaries] = useState<WorkspaceSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -146,6 +147,10 @@ export default function Workspaces() {
   }, [refresh, trashView, debouncedSearch])
 
   const handleCreate = async () => {
+    // Enter in the name field does not go through the disabled button, so a
+    // second press while the first create is still writing would create a
+    // second workspace. The busy key is the seal.
+    if (isBusy('create')) return
     if (!newName.trim()) {
       setAddError('Workspace name cannot be empty')
       return
@@ -153,11 +158,14 @@ export default function Workspaces() {
     try {
       await withBusy('create', async () => {
         const text = newKind === 'drawing' ? await newDrawingText(preferences.drawing_standard) : undefined
-        await store.create(newName.trim(), { docKind: newKind, text })
+        const { workspace } = await store.create(newName.trim(), { docKind: newKind, text })
         setNewName('')
         setAddError(null)
         setShowCreate(false)
-        await refresh(false, debouncedSearch)
+        // A create lands the user in the document, not back on the grid. The
+        // new workspace and its one document share the uuid, so the id create
+        // answered with addresses both.
+        navigate(`/workspaces/${workspace}/entries/${workspace}`)
       })
     } catch (e) {
       setAddError(errorMessage(e, 'Failed to create workspace'))

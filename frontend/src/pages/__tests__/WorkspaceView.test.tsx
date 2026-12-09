@@ -14,6 +14,7 @@ const storeMock = vi.hoisted(() => ({
   cloneEntry: vi.fn(async () => 'clone-id'),
   removeEntry: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
+  checkpoint: vi.fn(async () => {}),
   duplicate: vi.fn(async () => ({ workspace: 'ws2' })),
   trash: vi.fn(async () => {}),
   export: vi.fn(async () => []),
@@ -175,6 +176,8 @@ describe('WorkspaceView', () => {
     fireEvent.change(screen.getByLabelText('Entry name'), { target: { value: 'Plate' } })
     fireEvent.click(screen.getByText('Rename'))
     await waitFor(() => expect(storeMock.renameEntry).toHaveBeenCalledWith('ws', 'p1', 'Plate'))
+    // The write is finished on this page, so it is checkpointed at once.
+    await waitFor(() => expect(storeMock.checkpoint).toHaveBeenCalledWith('ws'))
   })
 
   it('duplicates an entry through the store', async () => {

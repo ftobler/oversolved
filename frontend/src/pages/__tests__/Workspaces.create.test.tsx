@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { freshLocalDb, seedStore } from './workspacesHarness'
 import Workspaces from '@/pages/Workspaces'
+
+// The drawing seed is the Rust engine's in the app; this suite is about the
+// route a create lands on, so a drawing body that parses is enough.
+vi.mock('@/drawing/newDocument', () => ({ newDrawingText: async () => 'kind: drawing\n' }))
 
 // The create dialog carries the kind on the entry now, not in the body: a
 // workspace is the unit, and its cover entry's `docKind` is what the editor
@@ -124,5 +128,68 @@ describe('Workspaces create dialog', () => {
     expect(summary.docKind).toBe('part')
     const opened = await store.open(summary.workspace)
     expect(opened.tree.contents.get(summary.coverEntry!)?.text).toBe('')
+  })
+})
+
+function EntrySentinel() {
+  const { workspaceId, entryId } = useParams<{ workspaceId: string; entryId: string }>()
+  return <div>EDITOR {workspaceId} {entryId}</div>
+}
+
+// The overview has a route below it: a create lands in the new workspace's
+// document editor, not back on the grid.
+function renderApp() {
+  return render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<Workspaces />} />
+        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<EntrySentinel />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('Workspaces create opens the new document', () => {
+  it.each([
+    ['New part workspace', 'part'],
+    ['New assembly workspace', 'assembly'],
+    ['New drawing workspace', 'drawing'],
+  ])('opening a %s lands on its document route', async (buttonTitle, kind) => {
+    renderApp()
+    await waitFor(() => expect(screen.getByText('Workspaces', { selector: '.sidebar-item-label' })).toBeInTheDocument())
+
+    await act(async () => { fireEvent.click(screen.getByTitle(buttonTitle)) })
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText('Workspace name'), { target: { value: `ws-${kind}` } })
+    })
+    await act(async () => { fireEvent.click(screen.getByText('Create')) })
+
+    const editor = await screen.findByText(/^EDITOR /)
+    const [, workspaceId, entryId] = (editor.textContent ?? '').split(' ')
+    // A new workspace's one document shares its uuid, which is what makes the
+    // entry route addressable from the id create answers with.
+    expect(workspaceId).toBe(entryId)
+    const [summary] = await seedStore().list()
+    expect(summary.workspace).toBe(workspaceId)
+    expect(summary.docKind).toBe(kind)
+  })
+
+  it('creates one workspace when Enter lands twice in the name field', async () => {
+    renderApp()
+    await waitFor(() => expect(screen.getByText('Workspaces', { selector: '.sidebar-item-label' })).toBeInTheDocument())
+
+    await act(async () => { fireEvent.click(screen.getByTitle('New part workspace')) })
+    const input = screen.getByPlaceholderText('Workspace name')
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'bracket' } })
+    })
+    // The field's Enter bypasses the disabled button, so the first press must
+    // seal the dialog before the second can reach the store.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('Create')).toBeDisabled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await screen.findByText(/^EDITOR /)
+    expect(await seedStore().list()).toHaveLength(1)
   })
 })

@@ -15,6 +15,7 @@ const storeMock = vi.hoisted(() => ({
   cloneEntry: vi.fn(async () => 'clone-id'),
   removeEntry: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
+  checkpoint: vi.fn(async () => {}),
   duplicate: vi.fn(async () => ({ workspace: 'ws2' })),
   trash: vi.fn(async () => {}),
   export: vi.fn(),
@@ -147,6 +148,9 @@ describe('WorkspaceView identity-card verbs', () => {
     fireEvent.click(within(dialog()).getByText('Rename'))
 
     await waitFor(() => expect(storeMock.rename).toHaveBeenCalledWith('ws', 'Renamed'))
+    // The rename is a finished write here, not an open session: adopting it as
+    // the checkpoint keeps the workspace from reading as unsaved.
+    expect(storeMock.checkpoint).toHaveBeenCalledWith('ws')
     await waitFor(() => expect(screen.queryByText('Rename Workspace')).toBeNull())
   })
 
