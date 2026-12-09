@@ -29,7 +29,7 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { newDrawingText } from '@/drawing/newDocument'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
-import { gridSlotAt, type GridTileRect } from '@/pages/workspaceGridSlot'
+import { gridSlotAt, liftedTileOffset, type GridPoint, type GridTileRect } from '@/pages/workspaceGridSlot'
 import { SortToggle } from '@/components/shared/SortToggle'
 import '@/pages/Documents.css'
 
@@ -331,17 +331,25 @@ export default function Workspaces() {
     let timer: number | null = null
     let blocker: ((e: TouchEvent) => void) | null = null
     let rects: GridTileRect[] = []
+    // Every tile's origin, the dragged one included: the lifted tile is
+    // rendered at its slot, so the offset needs both cells to cancel the move.
+    let cells: GridPoint[] = []
+    let originalIndex = -1
     let remaining: WorkspaceSummary[] = []
     const ownsPointer = (e: PointerEvent) => e.pointerId === pointerId
     const draggedTile = () => Array.from(gridRef.current?.querySelectorAll<HTMLElement>('.doc-tile') ?? [])
       .find(el => el.dataset.workspace === workspace)
 
-    const updateView = (x: number, y: number) => setDragView({
-      workspace,
-      slot: gridSlotAt(rects, { x, y }),
-      dx: x - gesture.startX,
-      dy: y - gesture.startY,
-    })
+    const updateView = (x: number, y: number) => {
+      const slot = gridSlotAt(rects, { x, y })
+      const offset = liftedTileOffset(
+        { x: x - gesture.startX, y: y - gesture.startY },
+        cells,
+        originalIndex,
+        slot,
+      )
+      setDragView({ workspace, slot, dx: offset.x, dy: offset.y })
+    }
 
     const finish = () => {
       active = false
@@ -367,6 +375,11 @@ export default function Workspaces() {
           const rect = el.getBoundingClientRect()
           return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
         })
+      cells = tiles.map(el => {
+        const rect = el.getBoundingClientRect()
+        return { x: rect.left, y: rect.top }
+      })
+      originalIndex = visibleRef.current.findIndex(summary => summary.workspace === workspace)
       active = true
       if (pointerType === 'touch') {
         // Only the activated hold blocks a touchmove, so a quick swipe still
@@ -427,6 +440,11 @@ export default function Workspaces() {
     }
 
     const onCancel = (e: PointerEvent) => { if (ownsPointer(e)) finish() }
+    // A touch long press on the tile's link or image raises the browser's own
+    // menu and, on Android, cancels the pointer as it opens. The menu is only
+    // refused for a touch gesture: a mouse's own right click (including a
+    // Mac's ctrl-click, which reports button 0) is not this gesture's business.
+    const onContextMenu = (e: Event) => { if (pointerType === 'touch') e.preventDefault() }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && active) {
         e.preventDefault()
@@ -438,6 +456,7 @@ export default function Workspaces() {
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('contextmenu', onContextMenu)
     window.addEventListener('keydown', onKeyDown)
     return () => {
       if (timer !== null) window.clearTimeout(timer)
@@ -445,6 +464,7 @@ export default function Workspaces() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [gesture, store, refresh, trashView, debouncedSearch])
@@ -658,6 +678,11 @@ export default function Workspaces() {
                     ? { transform: `translate(${dragView.dx}px, ${dragView.dy}px)`, zIndex: 5 }
                     : undefined}
                   onPointerDown={draggable ? e => beginDrag(e, summary.workspace) : undefined}
+                  // The tile is a link around an image, and both are natively
+                  // draggable. Left alone, the browser's drag takes over as soon
+                  // as the pointer moves and fires pointercancel, killing the
+                  // reorder gesture before it can drop. Date keeps native drag.
+                  onDragStart={draggable ? e => e.preventDefault() : undefined}
                 >
                   {trashView ? (
                     <div className="doc-tile-link">

@@ -162,6 +162,10 @@
    until the long press turns it into a drag (useEntryRowDrag). */
 .workspace-entry-row.draggable {
   cursor: grab;
+  /* A press that becomes a drag must not paint a text selection over the row,
+     and a touch hold must not raise the image's callout menu mid-gesture. */
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* The row being moved, lifted above the others at its drop slot. */

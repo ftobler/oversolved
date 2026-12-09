@@ -60,3 +60,27 @@ export function gridSlotAt(rects: ReadonlyArray<GridTileRect>, pointer: GridPoin
   }
   return slot
 }
+
+// The translation that keeps a lifted tile under the pointer. The page renders
+// the dragged tile at its drop slot, so the tile's own cell moves from
+// `originalIndex` to `slot` while the pointer travels `pointerDelta`; adding
+// the raw delta to that new cell would count the cell movement twice and leave
+// the tile one or more cells away from the cursor.
+//
+// `cells` holds the origin of every tile in reading order, the dragged one
+// included. A slot counts only the other tiles, so the highest slot is the last
+// cell: a drop after the last row lands on that cell, never past the list.
+export function liftedTileOffset(
+  pointerDelta: GridPoint,
+  cells: ReadonlyArray<GridPoint>,
+  originalIndex: number,
+  slot: number,
+): GridPoint {
+  const original = cells[originalIndex]
+  const target = cells[slot]
+  if (original === undefined || target === undefined) return pointerDelta
+  return {
+    x: pointerDelta.x - (target.x - original.x),
+    y: pointerDelta.y - (target.y - original.y),
+  }
+}

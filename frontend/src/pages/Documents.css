@@ -219,6 +219,10 @@
   cursor: grab;
   /* Vertical scrolling stays native until a long press claims the gesture. */
   touch-action: pan-y;
+  /* A press that becomes a drag must not paint a text selection over the tile,
+     and a touch hold must not raise the link's callout menu mid-gesture. */
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .doc-tile.dragging {
