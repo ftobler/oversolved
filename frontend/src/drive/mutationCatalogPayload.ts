@@ -344,13 +344,17 @@ export function mutationCatalogPayload(): MutationCatalogPayload {
         ...(field.shape !== undefined && { shape: field.shape }),
       }
     }
+    // The generated catalog's runnable example for this variant, when one is
+    // published. The field notes explain the payload; the example shows one
+    // accepted value.
+    const example = partMutationExample(type)
     families[MUTATION_FAMILY[type]].push({
       type,
       summary: info.summary,
       ...(info.note !== undefined && { note: info.note }),
       ...(info.deprecated !== undefined && { deprecated: info.deprecated }),
       fields,
-      ...(partMutationExample(type) !== undefined && { example: partMutationExample(type) }),
+      ...(example !== undefined && { example }),
     })
   }
   return {

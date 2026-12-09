@@ -720,10 +720,16 @@ pub fn catalog() -> String {
             })
         })
         .collect();
-    let catalog = json!({
+    let mut catalog = json!({
         "format": 1,
         "mutations": rows,
     });
+    // The row schemas reference the mutation schema's shared definitions, so
+    // the catalog carries them at its own root and each row stays a resolvable
+    // schema on its own (the drawing catalog's shape).
+    if let Some(defs) = schema.get("$defs") {
+        catalog["$defs"] = defs.clone();
+    }
     serde_json::to_string_pretty(&catalog).expect("the catalog serialises") + "\n"
 }
 

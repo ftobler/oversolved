@@ -5202,5 +5202,129 @@
         "distance": 2
       }
     }
-  ]
+  ],
+  "$defs": {
+    "NullableNumber": {
+      "type": "number"
+    },
+    "LengthUnit": {
+      "description": "The unit a part document's numbers are written in.",
+      "type": "string",
+      "enum": [
+        "mm",
+        "inch"
+      ]
+    },
+    "DanglingContent": {
+      "description": "One feature's cleanup plan: the projection constraint ids and the\nsuperfluous constraint ids the last solve flagged. Both lists are matched by\nid inside that sketch.",
+      "type": "object",
+      "properties": {
+        "projections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "projections",
+        "constraints"
+      ]
+    },
+    "Given": {},
+    "Lenient": {},
+    "DragMember": {
+      "description": "One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)\nor a single point of it.",
+      "type": "object",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "entityId",
+        "vertexKey"
+      ]
+    },
+    "MaterializedMember": {
+      "description": "One solved face-projection member written back as an ordinary row.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "params"
+      ]
+    },
+    "FreezeMode": {
+      "description": "Whether a freeze pins what it froze (`fixed`, the default) or leaves it free.",
+      "type": "string",
+      "enum": [
+        "fixed",
+        "free"
+      ]
+    },
+    "FitSplineEnd": {
+      "description": "Which end of a fit spline a handle edit names.",
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "AuthoredNumber": {
+      "type": "number"
+    },
+    "FilletCornerPick": {
+      "description": "One requested corner (`FilletCorner`). The vertex keys stay loose strings,\nas the TypeScript planner read them: anything but `start` is the line end.",
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        },
+        "aVertex": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        },
+        "bVertex": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "aVertex",
+        "b",
+        "bVertex"
+      ]
+    }
+  }
 }
