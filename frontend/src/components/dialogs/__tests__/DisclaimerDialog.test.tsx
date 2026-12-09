@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import DisclaimerDialog from '@/components/dialogs/DisclaimerDialog'
 import { hasAcknowledgedDisclaimer, acknowledgeDisclaimer } from '@/components/dialogs/disclaimerConsent'
 import { useAboutDialogStore } from '@/stores/aboutDialogStore'
 import { resetStoragePersistenceRequest } from '@/stores/storagePersistenceStore'
+
+const DIALOG_CSS = readFileSync(join(__dirname, '../DisclaimerDialog.css'), 'utf8')
 
 function clearDisclaimerCookie() {
   document.cookie = 'oversolved_disclaimer_ack=; max-age=0; path=/'
@@ -120,6 +124,30 @@ describe('DisclaimerDialog', () => {
   it('shows no cancel button, only OK', () => {
     render(<DisclaimerDialog />)
     expect(screen.queryByText('Cancel')).not.toBeInTheDocument()
+  })
+
+  // One ink, because this surface is dark whatever the OS colour scheme says.
+  it('shows the mono mark on the first-visit greeting', () => {
+    render(<DisclaimerDialog />)
+    expect(screen.getByTestId('brand-mono-mark')).toBeInTheDocument()
+  })
+
+  it('shows the mono mark when reopened as the about box', () => {
+    acknowledgeDisclaimer()
+    render(<DisclaimerDialog />)
+    expect(screen.queryByTestId('brand-mono-mark')).not.toBeInTheDocument()
+
+    act(() => { useAboutDialogStore.getState().openAbout() })
+    expect(screen.getByTestId('brand-mono-mark')).toBeInTheDocument()
+  })
+
+  // BrandMark.css sizes .brand-mark by height (1em), which would collapse this
+  // mark. The dialog's two-class selector has to outrank it rather than depend
+  // on which sheet the bundler loads last.
+  it('sizes its mark past the shared brand-mark rule', () => {
+    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*display:\s*block;/)
+    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*width:\s*180px;[^}]*height:\s*auto;/)
+    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*margin:\s*0 auto var\(--space-4\);/)
   })
 
   // The same notice doubles as the app's about box (the documents-overview

@@ -1,0 +1,10 @@
+/* The welcome dialog's mark: the bare white OS letters above the greeting copy.
+   It sets its own width, and the two-class selector outranks the shared
+   .brand-mark height rule whatever order the sheets load in; the height follows
+   the viewBox's aspect ratio. */
+.brand-mark.disclaimer-logo {
+  display: block;
+  width: 180px;
+  height: auto;
+  margin: 0 auto var(--space-4);
+}

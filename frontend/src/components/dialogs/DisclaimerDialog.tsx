@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import MessageDialog from './MessageDialog'
+import { MonoBrandMark } from '@/components/brand/BrandMark'
 import { useAboutDialogStore } from '@/stores/aboutDialogStore'
 import { useStoragePersistenceStore } from '@/stores/storagePersistenceStore'
 import { durabilityNotice } from '@/adapters/storagePersistence'
 import { hasAcknowledgedDisclaimer, acknowledgeDisclaimer } from './disclaimerConsent'
+import './DisclaimerDialog.css'
 
 // Shown as the full URL rather than a "GitHub" label so it can be read off the
 // dialog and typed elsewhere, not only clicked.
@@ -16,6 +18,7 @@ const GITHUB_URL = 'https://github.com/ftobler/oversolved'
 function disclaimerMessage(durability: string | null) {
   return (
     <>
+      <MonoBrandMark className="disclaimer-logo" />
       <p>Welcome to Oversolved, a 100% client side based browser CAD.</p>
       <p>
         This is an early development version. Things are expected to break

@@ -13,8 +13,10 @@ import {
   BRAND_PINK_HOVER,
   BrandLoadingMark,
   BrandMark,
+  MonoBrandMark,
 } from '@/components/brand/BrandMark'
 import { WAVE_LIFT_EMPTY, WAVE_LIFT_FULL, waveLift } from '@/components/brand/waveLift'
+import { OS_VIEWBOX } from '@/components/brand/osGlyphs'
 
 const MARK_CSS = readFileSync(join(__dirname, '../BrandMark.css'), 'utf8')
 
@@ -86,6 +88,53 @@ describe('BrandMark', () => {
     const reduced = MARK_CSS.slice(MARK_CSS.indexOf('prefers-reduced-motion'))
     expect(reduced).toMatch(/\.brand-shutter\s*\{\s*transition:\s*none;/)
     expect(reduced).toMatch(/\.brand-wave-flow\s*\{\s*animation:\s*none;/)
+  })
+})
+
+describe('MonoBrandMark', () => {
+  it('paints one white plate across the viewBox, cut by the letter mask', () => {
+    const { getByTestId } = render(<MonoBrandMark />)
+    const svg = getByTestId('brand-mono-mark')
+    expect(svg).toHaveAttribute('aria-hidden', 'true')
+
+    // The mask is the shared one: white letters with the slash cut black.
+    const mask = svg.querySelector('mask')!
+    expect(fills(mask)).toEqual(['#fff', '#000'])
+
+    // Outside it exactly one rect paints, white, and it is cut by that mask.
+    const plates = [...svg.querySelectorAll('rect')].filter(r => r.closest('mask') === null)
+    expect(plates).toHaveLength(1)
+    expect(plates[0]).toHaveAttribute('fill', '#fff')
+    expect(plates[0].getAttribute('mask')).toBe(`url(#${mask.id})`)
+    const [x, y, width, height] = OS_VIEWBOX.split(' ')
+    expect(plates[0]).toHaveAttribute('x', x)
+    expect(plates[0]).toHaveAttribute('y', y)
+    expect(plates[0]).toHaveAttribute('width', width)
+    expect(plates[0]).toHaveAttribute('height', height)
+  })
+
+  it('uses no brand colour, so it reads on any surface', () => {
+    const { container } = render(<MonoBrandMark />)
+    const painted = fills(container.querySelector('svg')!)
+    for (const colour of [BRAND_GREEN, BRAND_PINK, BRAND_GREEN_HOVER, BRAND_PINK_HOVER]) {
+      expect(painted).not.toContain(colour)
+    }
+  })
+
+  it('masks each instance by its own id', () => {
+    const { container } = render(
+      <>
+        <MonoBrandMark />
+        <MonoBrandMark />
+      </>,
+    )
+    const ids = [...container.querySelectorAll('mask')].map(m => m.id)
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+    for (const id of ids) {
+      expect(id).toMatch(/^os-mono-[A-Za-z0-9_-]+$/)
+      expect(container.querySelector(`[mask="url(#${id})"]`)).not.toBeNull()
+    }
   })
 })
 
