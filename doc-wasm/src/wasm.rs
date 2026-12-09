@@ -280,6 +280,11 @@ impl AssemblyEngine {
         self.inner.id_cursor()
     }
 
+    #[wasm_bindgen(js_name = seek_id)]
+    pub fn seek_id(&mut self, index: f64) {
+        self.inner.seek_id(index);
+    }
+
     pub fn reseed(&mut self, seed: u32) {
         self.inner.reseed(seed);
     }
@@ -433,6 +438,12 @@ impl PartEngine {
     #[wasm_bindgen(js_name = doc_hash)]
     pub fn doc_hash(&self) -> String {
         self.inner.doc_hash()
+    }
+
+    /// The authored projection's hash, the engine side of the drive journal.
+    #[wasm_bindgen(js_name = authored_hash)]
+    pub fn authored_hash(&self) -> String {
+        self.inner.authored_hash()
     }
 
     /// The rung ids that changed something, as a JSON array of strings.

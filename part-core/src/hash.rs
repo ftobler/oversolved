@@ -16,16 +16,22 @@ use crate::doc::PartDoc;
 
 /// The hash of what the author wrote, invariant under the solver write-back.
 pub fn authored_hash(doc: &PartDoc) -> String {
-    let mut value = serde_json::to_value(doc).expect("a part document always serialises to JSON");
-    strip_derived(&mut value);
-    doc_core::hash::doc_hash(&value)
+    let value = serde_json::to_value(doc).expect("a part document always serialises to JSON");
+    authored_hash_value(&value)
 }
 
 /// The assembly counterpart. An assembly feature is never a sketch, so only the
 /// `part_style` table is derived on it.
 pub fn assembly_authored_hash(doc: &AssemblyDoc) -> String {
-    let mut value =
-        serde_json::to_value(doc).expect("an assembly document always serialises to JSON");
+    let value = serde_json::to_value(doc).expect("an assembly document always serialises to JSON");
+    authored_hash_value(&value)
+}
+
+/// The authored hash over an already-serialised document. The live part engine
+/// holds its document as a `Value`, so it must not serialise and re-read a typed
+/// copy per hash; this is the one projection both entry points share.
+pub fn authored_hash_value(document: &Value) -> String {
+    let mut value = document.clone();
     strip_derived(&mut value);
     doc_core::hash::doc_hash(&value)
 }

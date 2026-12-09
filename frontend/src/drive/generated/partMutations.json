@@ -1,0 +1,5331 @@
+{
+  "format": 1,
+  "note": "The examples are one ordered sequence on a single base document, not standalone scripts: an example may name a feature an earlier one created. Run them in catalog order.",
+  "mutations": [
+    {
+      "type": "rename_part",
+      "description": "Rename a part (the `bodyId` field names the stored part).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "name"
+        ]
+      },
+      "example": {
+        "type": "rename_part",
+        "bodyId": "body_ex1",
+        "name": "Plate"
+      }
+    },
+    {
+      "type": "set_part_color",
+      "description": "Set a part colour.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "color"
+        ]
+      },
+      "example": {
+        "type": "set_part_color",
+        "bodyId": "body_ex1",
+        "color": "#3366cc"
+      }
+    },
+    {
+      "type": "set_part_transparency",
+      "description": "Set a part transparency.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "transparency": {
+            "$ref": "#/$defs/NullableNumber"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "transparency"
+        ]
+      },
+      "example": {
+        "type": "set_part_transparency",
+        "bodyId": "body_ex1",
+        "transparency": 50
+      }
+    },
+    {
+      "type": "set_part_metalness",
+      "description": "Set a part metalness.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "metalness": {
+            "$ref": "#/$defs/NullableNumber"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "metalness"
+        ]
+      },
+      "example": {
+        "type": "set_part_metalness",
+        "bodyId": "body_ex1",
+        "metalness": 0.4
+      }
+    },
+    {
+      "type": "set_part_roughness",
+      "description": "Set a part roughness.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "roughness": {
+            "$ref": "#/$defs/NullableNumber"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "roughness"
+        ]
+      },
+      "example": {
+        "type": "set_part_roughness",
+        "bodyId": "body_ex1",
+        "roughness": 0.6
+      }
+    },
+    {
+      "type": "set_part_transmission",
+      "description": "Set a part transmission.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "transmission": {
+            "$ref": "#/$defs/NullableNumber"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "transmission"
+        ]
+      },
+      "example": {
+        "type": "set_part_transmission",
+        "bodyId": "body_ex1",
+        "transmission": 0.1
+      }
+    },
+    {
+      "type": "set_body_visibility",
+      "description": "Show or hide a part.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "visible"
+        ]
+      },
+      "example": {
+        "type": "set_body_visibility",
+        "bodyId": "body_ex1",
+        "visible": false
+      }
+    },
+    {
+      "type": "set_feature_plane",
+      "description": "Move a sketch to another plane.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "plane": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "plane"
+        ]
+      },
+      "example": {
+        "type": "set_feature_plane",
+        "featureId": "sk1",
+        "plane": "@builtin_plane_top"
+      }
+    },
+    {
+      "type": "add_sketch",
+      "description": "Add a sketch feature, optionally on a plane.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "plane": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sketch",
+        "featureId": "sk9",
+        "label": "New sketch",
+        "plane": "@builtin_plane_front"
+      }
+    },
+    {
+      "type": "delete_feature",
+      "description": "Delete a feature; dependents stay and report the missing input.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "delete_feature",
+        "featureId": "st1"
+      }
+    },
+    {
+      "type": "set_feature_visibility",
+      "description": "Show or hide a feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "visible"
+        ]
+      },
+      "example": {
+        "type": "set_feature_visibility",
+        "featureId": "ex1",
+        "visible": false
+      }
+    },
+    {
+      "type": "add_plane",
+      "description": "Add a construction plane feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "definition": true,
+          "before": {
+            "description": "Insert the new plane directly above this feature.",
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_plane",
+        "featureId": "pl2",
+        "label": "Second offset",
+        "definition": {
+          "mode": "offset",
+          "parent": "@builtin_plane_top",
+          "offset": 20
+        }
+      }
+    },
+    {
+      "type": "set_plane_definition_field",
+      "description": "Set one field of a construction plane definition.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_plane_definition_field",
+        "featureId": "pl2",
+        "field": "offset",
+        "value": 30
+      }
+    },
+    {
+      "type": "rename_feature",
+      "description": "Rename a feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "label"
+        ]
+      },
+      "example": {
+        "type": "rename_feature",
+        "featureId": "ex1",
+        "label": "Base extrude"
+      }
+    },
+    {
+      "type": "toggle_sketch_plane_visibility",
+      "description": "Toggle every sketch plane overlay.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "example": {
+        "type": "toggle_sketch_plane_visibility"
+      }
+    },
+    {
+      "type": "toggle_plane_visibility",
+      "description": "Toggle every construction plane overlay.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "example": {
+        "type": "toggle_plane_visibility"
+      }
+    },
+    {
+      "type": "reorder_features",
+      "description": "Move a feature to an absolute index in the log, or directly before or\nafter another feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "toIndex": {
+            "type": "integer"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "reorder_features",
+        "featureId": "ex2",
+        "toIndex": 3
+      }
+    },
+    {
+      "type": "reorder_pick_field",
+      "description": "Reorder one pick field of a feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fromIndex": {
+            "type": "integer"
+          },
+          "toIndex": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "fromIndex",
+          "toIndex"
+        ]
+      },
+      "example": {
+        "type": "reorder_pick_field",
+        "featureId": "fi1",
+        "field": "edges",
+        "fromIndex": 0,
+        "toIndex": 1
+      }
+    },
+    {
+      "type": "clear_pick_field",
+      "description": "Empty one pick field of a feature in a single undo step.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field"
+        ]
+      },
+      "example": {
+        "type": "clear_pick_field",
+        "featureId": "fi1",
+        "field": "edges"
+      }
+    },
+    {
+      "type": "set_feature_suppression",
+      "description": "Suppress or unsuppress a feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "suppressed"
+        ]
+      },
+      "example": {
+        "type": "set_feature_suppression",
+        "featureId": "cp1",
+        "suppressed": true
+      }
+    },
+    {
+      "type": "set_length_unit",
+      "description": "Set the unit the document's stored numbers are written in.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "unit": {
+            "$ref": "#/$defs/LengthUnit"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "unit"
+        ]
+      },
+      "example": {
+        "type": "set_length_unit",
+        "unit": "inch"
+      }
+    },
+    {
+      "type": "set_rollback",
+      "description": "Park the feature-tree rollback bar; the position is advisory because the\nsession's mirror owns the document write.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "$ref": "#/$defs/NullableNumber"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "position"
+        ]
+      },
+      "example": {
+        "type": "set_rollback",
+        "position": 1
+      }
+    },
+    {
+      "type": "remove_dangling_content",
+      "description": "Remove the projections and superfluous constraints a solve flagged as\ndangling, per the cleanup plan the caller derived from its last solve.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "features": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/DanglingContent"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "features"
+        ]
+      },
+      "example": {
+        "type": "remove_dangling_content",
+        "features": {
+          "sk1": {
+            "projections": [],
+            "constraints": [
+              "c13"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "edit_session",
+      "description": "The undo-only marker that collapses an edit session into one entry.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "edit_session",
+        "featureId": "ex1",
+        "description": "edit Base extrude"
+      }
+    },
+    {
+      "type": "preview_commit",
+      "description": "A label carrier: its entry's document is what matters, the payload names\nthe change the label was composed from.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "description"
+        ]
+      },
+      "example": {
+        "type": "preview_commit",
+        "description": "previewed colour"
+      }
+    },
+    {
+      "type": "add_extrude",
+      "description": "Extrude a sketch along its plane normal, optionally with its direction, termination, operation and merge target.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "sketchQuery": {
+            "type": "string"
+          },
+          "distance": {
+            "$ref": "#/$defs/Given"
+          },
+          "taper": {
+            "$ref": "#/$defs/Given"
+          },
+          "twist": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "termination": {
+            "$ref": "#/$defs/Given"
+          },
+          "up_to": {
+            "$ref": "#/$defs/Given"
+          },
+          "up_to_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "up_to_start": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "merge_target": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery"
+        ]
+      },
+      "example": {
+        "type": "add_extrude",
+        "featureId": "ex3",
+        "label": "Boss",
+        "sketchQuery": "$sk2",
+        "distance": 12,
+        "operation": "new"
+      }
+    },
+    {
+      "type": "set_extrude_field",
+      "description": "Set one extrude field (distance, direction, operation, ...).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_extrude_field",
+        "featureId": "ex1",
+        "field": "distance",
+        "value": 14
+      }
+    },
+    {
+      "type": "add_extrude_profile",
+      "description": "Add a profile sketch to an extrude.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sketchQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery"
+        ]
+      },
+      "example": {
+        "type": "add_extrude_profile",
+        "featureId": "ex1",
+        "sketchQuery": "$sk2"
+      }
+    },
+    {
+      "type": "remove_extrude_profile",
+      "description": "Remove a profile from an extrude by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_extrude_profile",
+        "featureId": "ex1",
+        "index": 1
+      }
+    },
+    {
+      "type": "add_revolve",
+      "description": "Revolve a sketch about a picked axis, optionally with its direction, operation and merge target.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "sketchQuery": {
+            "type": "string"
+          },
+          "angle": {
+            "$ref": "#/$defs/Lenient"
+          },
+          "axis": {
+            "$ref": "#/$defs/Lenient"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "merge_target": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery",
+          "angle",
+          "axis"
+        ]
+      },
+      "example": {
+        "type": "add_revolve",
+        "featureId": "rv2",
+        "label": "Turned",
+        "sketchQuery": "$sk2",
+        "angle": 270,
+        "axis": "@builtin_axis_y"
+      }
+    },
+    {
+      "type": "set_revolve_field",
+      "description": "Set one revolve field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_revolve_field",
+        "featureId": "rv1",
+        "field": "angle",
+        "value": 180
+      }
+    },
+    {
+      "type": "add_wrap",
+      "description": "Wrap a sketch footprint onto a cylinder, cone, sphere or torus face and add or cut it by a height.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "sketchQuery": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/$defs/Given"
+          },
+          "height": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "merge_target": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery"
+        ]
+      },
+      "example": {
+        "type": "add_wrap",
+        "featureId": "wr2",
+        "label": "Wrapped",
+        "sketchQuery": "$sk2",
+        "target": "?f1",
+        "height": 3
+      }
+    },
+    {
+      "type": "set_wrap_field",
+      "description": "Set one wrap field (target, height, operation, merge_target).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_wrap_field",
+        "featureId": "wr1",
+        "field": "height",
+        "value": 5
+      }
+    },
+    {
+      "type": "add_revolve_profile",
+      "description": "Add a profile sketch to a revolve.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sketchQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery"
+        ]
+      },
+      "example": {
+        "type": "add_revolve_profile",
+        "featureId": "rv1",
+        "sketchQuery": "$sk1"
+      }
+    },
+    {
+      "type": "remove_revolve_profile",
+      "description": "Remove a profile from a revolve by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_revolve_profile",
+        "featureId": "rv1",
+        "index": 1
+      }
+    },
+    {
+      "type": "add_sweep",
+      "description": "Sweep a profile sketch along a path sketch, carrying the profile's holes, optionally with its transition, multisection, operation and merge target.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "sketchQuery": {
+            "type": "string"
+          },
+          "pathQuery": {
+            "type": "string"
+          },
+          "transition": {
+            "$ref": "#/$defs/Given"
+          },
+          "multisection": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "merge_target": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery",
+          "pathQuery"
+        ]
+      },
+      "example": {
+        "type": "add_sweep",
+        "featureId": "sw2",
+        "label": "Rail",
+        "sketchQuery": "$sk1",
+        "pathQuery": "$sk3"
+      }
+    },
+    {
+      "type": "set_sweep_field",
+      "description": "Set one sweep field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sweep_field",
+        "featureId": "sw1",
+        "field": "transition",
+        "value": "round"
+      }
+    },
+    {
+      "type": "add_sweep_profile",
+      "description": "Add a profile sketch to a sweep.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sketchQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sketchQuery"
+        ]
+      },
+      "example": {
+        "type": "add_sweep_profile",
+        "featureId": "sw1",
+        "sketchQuery": "$sk2"
+      }
+    },
+    {
+      "type": "remove_sweep_profile",
+      "description": "Remove a sweep profile by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_sweep_profile",
+        "featureId": "sw1",
+        "index": 1
+      }
+    },
+    {
+      "type": "add_sweep_path",
+      "description": "Add a path sketch to a sweep.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "pathQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "pathQuery"
+        ]
+      },
+      "example": {
+        "type": "add_sweep_path",
+        "featureId": "sw1",
+        "pathQuery": "$sk2"
+      }
+    },
+    {
+      "type": "remove_sweep_path",
+      "description": "Remove a sweep path by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_sweep_path",
+        "featureId": "sw1",
+        "index": 1
+      }
+    },
+    {
+      "type": "add_import_step",
+      "description": "Import a STEP file as a feature.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "fileId": {
+            "type": "string"
+          },
+          "scale": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "fileId"
+        ]
+      },
+      "example": {
+        "type": "add_import_step",
+        "featureId": "st2",
+        "label": "Imported",
+        "fileId": "f1",
+        "scale": 1
+      }
+    },
+    {
+      "type": "add_fillet",
+      "description": "Add a fillet feature, optionally with its edges and radius in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "edges": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_fillet",
+        "featureId": "fi2",
+        "label": "Round",
+        "edges": [
+          "?e1"
+        ],
+        "radius": 2
+      }
+    },
+    {
+      "type": "add_chamfer",
+      "description": "Add a chamfer feature, optionally with its edges, distance and kind in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "edges": {
+            "$ref": "#/$defs/Given"
+          },
+          "distance": {
+            "$ref": "#/$defs/Given"
+          },
+          "kind": {
+            "$ref": "#/$defs/Given"
+          },
+          "distance2": {
+            "$ref": "#/$defs/Given"
+          },
+          "angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "reverse": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_chamfer",
+        "featureId": "ch2",
+        "label": "Bevel",
+        "distance": 2,
+        "kind": "equal_distance"
+      }
+    },
+    {
+      "type": "set_fillet_field",
+      "description": "Set one fillet field, e.g. radius.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_fillet_field",
+        "featureId": "fi1",
+        "field": "radius",
+        "value": 3
+      }
+    },
+    {
+      "type": "set_chamfer_field",
+      "description": "Set one chamfer field, e.g. distance.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_chamfer_field",
+        "featureId": "ch1",
+        "field": "distance",
+        "value": 2
+      }
+    },
+    {
+      "type": "add_fillet_edge",
+      "description": "Add an edge to fillet.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "edgeQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "edgeQuery"
+        ]
+      },
+      "example": {
+        "type": "add_fillet_edge",
+        "featureId": "fi1",
+        "edgeQuery": "?e3"
+      }
+    },
+    {
+      "type": "remove_fillet_edge",
+      "description": "Remove a fillet edge by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_fillet_edge",
+        "featureId": "fi1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_chamfer_edge",
+      "description": "Add an edge to chamfer.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "edgeQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "edgeQuery"
+        ]
+      },
+      "example": {
+        "type": "add_chamfer_edge",
+        "featureId": "ch1",
+        "edgeQuery": "?e2"
+      }
+    },
+    {
+      "type": "remove_chamfer_edge",
+      "description": "Remove a chamfer edge by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_chamfer_edge",
+        "featureId": "ch1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_shell",
+      "description": "Add a shell feature, optionally with its removed faces, thickness, direction and join in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "faces": {
+            "$ref": "#/$defs/Given"
+          },
+          "thickness": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "join": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_shell",
+        "featureId": "sh2",
+        "label": "Hollow",
+        "faces": [
+          "?f1"
+        ],
+        "thickness": 2
+      }
+    },
+    {
+      "type": "set_shell_field",
+      "description": "Set one shell field, e.g. thickness.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_shell_field",
+        "featureId": "sh1",
+        "field": "thickness",
+        "value": 1.5
+      }
+    },
+    {
+      "type": "add_shell_face",
+      "description": "Add a face to remove in a shell.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "faceQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "faceQuery"
+        ]
+      },
+      "example": {
+        "type": "add_shell_face",
+        "featureId": "sh1",
+        "faceQuery": "?f2"
+      }
+    },
+    {
+      "type": "remove_shell_face",
+      "description": "Remove a shell face pick by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_shell_face",
+        "featureId": "sh1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_move_face",
+      "description": "Add a move-face feature, optionally with its faces and distance in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "faces": {
+            "$ref": "#/$defs/Given"
+          },
+          "distance": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_move_face",
+        "featureId": "mf2",
+        "label": "Push",
+        "faces": [
+          "?f1"
+        ],
+        "distance": 2
+      }
+    },
+    {
+      "type": "set_move_face_field",
+      "description": "Set one move-face field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_move_face_field",
+        "featureId": "mf1",
+        "field": "distance",
+        "value": 3
+      }
+    },
+    {
+      "type": "add_move_face_ref",
+      "description": "Add a face for move-face.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "faceQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "faceQuery"
+        ]
+      },
+      "example": {
+        "type": "add_move_face_ref",
+        "featureId": "mf1",
+        "faceQuery": "?f2"
+      }
+    },
+    {
+      "type": "remove_move_face_ref",
+      "description": "Remove a move-face pick by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_move_face_ref",
+        "featureId": "mf1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_delete_face",
+      "description": "Add a delete-face feature, optionally naming faces.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "faces": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_delete_face",
+        "featureId": "df2",
+        "label": "Open",
+        "faces": [
+          "?f1"
+        ]
+      }
+    },
+    {
+      "type": "add_delete_face_ref",
+      "description": "Add a face to delete.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "faceQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "faceQuery"
+        ]
+      },
+      "example": {
+        "type": "add_delete_face_ref",
+        "featureId": "df1",
+        "faceQuery": "?f2"
+      }
+    },
+    {
+      "type": "remove_delete_face_ref",
+      "description": "Remove a delete-face pick by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_delete_face_ref",
+        "featureId": "df1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_boolean",
+      "description": "Add a boolean feature, optionally with its operation, target, tools, keep_tools and clearance in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "target": {
+            "$ref": "#/$defs/Given"
+          },
+          "tools": {
+            "$ref": "#/$defs/Given"
+          },
+          "keep_tools": {
+            "$ref": "#/$defs/Given"
+          },
+          "clearance": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_boolean",
+        "featureId": "bo2",
+        "label": "Join",
+        "operation": "union",
+        "target": "body_ex1",
+        "tools": [
+          "body_ex2"
+        ]
+      }
+    },
+    {
+      "type": "set_boolean_field",
+      "description": "Set one boolean field, e.g. operation.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_boolean_field",
+        "featureId": "bo1",
+        "field": "keep_tools",
+        "value": true
+      }
+    },
+    {
+      "type": "add_boolean_tool",
+      "description": "Add one part to a boolean: the first pick of an empty union becomes its base (target), later picks are tools.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "tool"
+        ]
+      },
+      "example": {
+        "type": "add_boolean_tool",
+        "featureId": "bo1",
+        "tool": "body_ex3"
+      }
+    },
+    {
+      "type": "remove_boolean_tool",
+      "description": "Remove a part from a boolean; removing a union base promotes the next part in its list.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "tool"
+        ]
+      },
+      "example": {
+        "type": "remove_boolean_tool",
+        "featureId": "bo1",
+        "tool": "body_ex3"
+      }
+    },
+    {
+      "type": "add_linear_pattern",
+      "description": "Add a linear pattern of a part or one earlier feature, optionally along a second direction.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_feature": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "count": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered": {
+            "$ref": "#/$defs/Given"
+          },
+          "skip": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert": {
+            "$ref": "#/$defs/Given"
+          },
+          "second_direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "count_2": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered_2": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch_2": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_2_mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_2": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_2_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert_2": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_linear_pattern",
+        "featureId": "lp2",
+        "label": "Rows",
+        "subject": "body",
+        "source_body": "body_ex1",
+        "count": 3,
+        "pitch": 20,
+        "direction": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "type": "set_linear_pattern_field",
+      "description": "Set one linear pattern field, e.g. count, pitch or second direction.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_linear_pattern_field",
+        "featureId": "lp1",
+        "field": "count",
+        "value": 4
+      }
+    },
+    {
+      "type": "add_circular_pattern",
+      "description": "Add a circular pattern of a part or one earlier feature, optionally with its angle.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_feature": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "count": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered": {
+            "$ref": "#/$defs/Given"
+          },
+          "skip": {
+            "$ref": "#/$defs/Given"
+          },
+          "angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "equal_spacing": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis_origin": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis_direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert_axis": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_circular_pattern",
+        "featureId": "cp2",
+        "label": "Ring",
+        "subject": "body",
+        "source_body": "body_ex1",
+        "count": 4,
+        "angle": 360
+      }
+    },
+    {
+      "type": "set_circular_pattern_field",
+      "description": "Set one circular pattern field, e.g. count, angle or axis.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_circular_pattern_field",
+        "featureId": "cp1",
+        "field": "count",
+        "value": 5
+      }
+    },
+    {
+      "type": "add_curve_pattern",
+      "description": "Add a curve pattern of a part or one earlier feature along a path.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_feature": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "pathQuery": {
+            "description": "The TypeScript applier defaulted a missing path to none, so a\nmissing key is the empty path here too.",
+            "$ref": "#/$defs/Lenient"
+          },
+          "count": {
+            "$ref": "#/$defs/Given"
+          },
+          "spacing": {
+            "$ref": "#/$defs/Given"
+          },
+          "distance": {
+            "$ref": "#/$defs/Given"
+          },
+          "reverse": {
+            "$ref": "#/$defs/Given"
+          },
+          "orientation": {
+            "$ref": "#/$defs/Given"
+          },
+          "normal_ref": {
+            "$ref": "#/$defs/Given"
+          },
+          "skip": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "pathQuery"
+        ]
+      },
+      "example": {
+        "type": "add_curve_pattern",
+        "featureId": "cur2",
+        "label": "Along path",
+        "subject": "body",
+        "source_body": "body_ex1",
+        "pathQuery": "$sk3",
+        "count": 3
+      }
+    },
+    {
+      "type": "set_curve_pattern_field",
+      "description": "Set one curve pattern field, e.g. count, spacing, distance or orientation.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_curve_pattern_field",
+        "featureId": "cur1",
+        "field": "count",
+        "value": 4
+      }
+    },
+    {
+      "type": "add_curve_pattern_path",
+      "description": "Add a path curve to a curve pattern.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "pathQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "pathQuery"
+        ]
+      },
+      "example": {
+        "type": "add_curve_pattern_path",
+        "featureId": "cur1",
+        "pathQuery": "$sk2"
+      }
+    },
+    {
+      "type": "remove_curve_pattern_path",
+      "description": "Remove a curve pattern path by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_curve_pattern_path",
+        "featureId": "cur1",
+        "index": 1
+      }
+    },
+    {
+      "type": "add_instance_pattern",
+      "description": "Add an instance pattern: copy the source onto a list of points.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_feature": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "sketch": {
+            "$ref": "#/$defs/Given"
+          },
+          "targets": {
+            "$ref": "#/$defs/Given"
+          },
+          "reference": {
+            "$ref": "#/$defs/Given"
+          },
+          "orientation": {
+            "$ref": "#/$defs/Given"
+          },
+          "reverse_normal": {
+            "$ref": "#/$defs/Given"
+          },
+          "skip": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_instance_pattern",
+        "featureId": "ip2",
+        "label": "Points",
+        "subject": "body",
+        "source_body": "body_ex1",
+        "targets": [
+          "?v1"
+        ]
+      }
+    },
+    {
+      "type": "set_instance_pattern_field",
+      "description": "Set one instance pattern field, e.g. targets, reference or orientation.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_instance_pattern_field",
+        "featureId": "ip1",
+        "field": "orientation",
+        "value": "keep"
+      }
+    },
+    {
+      "type": "add_instance_pattern_target",
+      "description": "Add a target pick to an instance pattern.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "targetQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "targetQuery"
+        ]
+      },
+      "example": {
+        "type": "add_instance_pattern_target",
+        "featureId": "ip1",
+        "targetQuery": "?v2"
+      }
+    },
+    {
+      "type": "remove_instance_pattern_target",
+      "description": "Remove an instance pattern target by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_instance_pattern_target",
+        "featureId": "ip1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_pattern",
+      "description": "Add a pattern of a part or one earlier feature. Deprecated: use add_linear_pattern or add_circular_pattern.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_feature": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "count": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered_x": {
+            "$ref": "#/$defs/Given"
+          },
+          "centered_y": {
+            "$ref": "#/$defs/Given"
+          },
+          "skip": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert": {
+            "$ref": "#/$defs/Given"
+          },
+          "count_x": {
+            "$ref": "#/$defs/Given"
+          },
+          "count_y": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch_x": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch_y": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_x": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_x_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert_x": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_y": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction_y_query": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert_y": {
+            "$ref": "#/$defs/Given"
+          },
+          "step_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis_origin": {
+            "$ref": "#/$defs/Given"
+          },
+          "axis_direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "invert_axis": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_pattern",
+        "featureId": "pat2",
+        "label": "Legacy rows",
+        "subject": "body",
+        "source_body": "body_ex1",
+        "mode": "linear",
+        "count": 2,
+        "pitch": 10
+      }
+    },
+    {
+      "type": "add_pattern_source",
+      "description": "Add a source feature to a feature pattern (toggles an already-listed source out).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sourceFeature": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sourceFeature"
+        ]
+      },
+      "example": {
+        "type": "add_pattern_source",
+        "featureId": "lp1",
+        "sourceFeature": "ex1"
+      }
+    },
+    {
+      "type": "remove_pattern_source",
+      "description": "Remove a pattern source by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_pattern_source",
+        "featureId": "lp1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_delete_body",
+      "description": "Add a delete-part feature, optionally naming parts.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "bodies": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_delete_body",
+        "featureId": "db2",
+        "label": "Remove",
+        "bodies": [
+          "body_ex2"
+        ]
+      }
+    },
+    {
+      "type": "add_delete_body_ref",
+      "description": "Add a part to delete.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "bodyQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "bodyQuery"
+        ]
+      },
+      "example": {
+        "type": "add_delete_body_ref",
+        "featureId": "db1",
+        "bodyQuery": "body_ex3"
+      }
+    },
+    {
+      "type": "remove_delete_body_ref",
+      "description": "Remove a delete-part pick by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_delete_body_ref",
+        "featureId": "db1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_hole",
+      "description": "Add a hole feature, optionally configured in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "sketch": {
+            "$ref": "#/$defs/Given"
+          },
+          "diameter": {
+            "$ref": "#/$defs/Given"
+          },
+          "depth_mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "depth": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "target": {
+            "$ref": "#/$defs/Given"
+          },
+          "style": {
+            "$ref": "#/$defs/Given"
+          },
+          "cb_diameter": {
+            "$ref": "#/$defs/Given"
+          },
+          "cb_depth": {
+            "$ref": "#/$defs/Given"
+          },
+          "cs_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "tip": {
+            "$ref": "#/$defs/Given"
+          },
+          "tip_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "thread": {
+            "$ref": "#/$defs/Given"
+          },
+          "thread_depth": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_hole",
+        "featureId": "ho2",
+        "label": "Bore",
+        "sketch": "$sk2",
+        "diameter": 8,
+        "depth_mode": "blind",
+        "depth": 12
+      }
+    },
+    {
+      "type": "set_hole_field",
+      "description": "Set one hole field, e.g. diameter or depth.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_hole_field",
+        "featureId": "ho1",
+        "field": "diameter",
+        "value": 7
+      }
+    },
+    {
+      "type": "add_transform",
+      "description": "Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "bodies": {
+            "$ref": "#/$defs/Given"
+          },
+          "operation": {
+            "$ref": "#/$defs/Given"
+          },
+          "translation": {
+            "$ref": "#/$defs/Given"
+          },
+          "translation_from": {
+            "$ref": "#/$defs/Given"
+          },
+          "translation_to": {
+            "$ref": "#/$defs/Given"
+          },
+          "rotation_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "rotation_euler": {
+            "$ref": "#/$defs/Given"
+          },
+          "rotation_axis_origin": {
+            "$ref": "#/$defs/Given"
+          },
+          "rotation_axis_direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "rotation_axis": {
+            "$ref": "#/$defs/Given"
+          },
+          "scale": {
+            "$ref": "#/$defs/Given"
+          },
+          "scale_center": {
+            "$ref": "#/$defs/Given"
+          },
+          "scale_center_from": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_transform",
+        "featureId": "tr2",
+        "label": "Shift",
+        "bodies": [
+          "body_ex1"
+        ],
+        "operation": "translate",
+        "translation": [
+          10,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "type": "set_transform_field",
+      "description": "Set one transform field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_transform_field",
+        "featureId": "tr1",
+        "field": "translation",
+        "value": [
+          15,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "type": "add_transform_body",
+      "description": "Add a part to a transform.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "bodyQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "bodyQuery"
+        ]
+      },
+      "example": {
+        "type": "add_transform_body",
+        "featureId": "tr1",
+        "bodyQuery": "body_ex2"
+      }
+    },
+    {
+      "type": "remove_transform_body",
+      "description": "Remove a transform part by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_transform_body",
+        "featureId": "tr1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_mirror",
+      "description": "Add a mirror feature, optionally with its subject, picks, plane and merge flags.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "subject": {
+            "$ref": "#/$defs/Given"
+          },
+          "body": {
+            "$ref": "#/$defs/Given"
+          },
+          "source_features": {
+            "$ref": "#/$defs/Given"
+          },
+          "target_body": {
+            "$ref": "#/$defs/Given"
+          },
+          "plane": {
+            "$ref": "#/$defs/Given"
+          },
+          "keep_original": {
+            "$ref": "#/$defs/Given"
+          },
+          "merge": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_mirror",
+        "featureId": "mi2",
+        "label": "Mirror",
+        "subject": "body",
+        "body": "body_ex1",
+        "plane": "@builtin_plane_right"
+      }
+    },
+    {
+      "type": "set_mirror_field",
+      "description": "Set one mirror field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_mirror_field",
+        "featureId": "mi1",
+        "field": "keep_original",
+        "value": false
+      }
+    },
+    {
+      "type": "add_mirror_source",
+      "description": "Add a source feature to a feature-subject mirror (toggles an already-listed source out).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sourceFeature": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sourceFeature"
+        ]
+      },
+      "example": {
+        "type": "add_mirror_source",
+        "featureId": "mi1",
+        "sourceFeature": "ex1"
+      }
+    },
+    {
+      "type": "remove_mirror_source",
+      "description": "Remove a mirror source by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_mirror_source",
+        "featureId": "mi1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_split",
+      "description": "Add a split feature, optionally with its parts, plane and kept side.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "bodies": {
+            "$ref": "#/$defs/Given"
+          },
+          "plane": {
+            "$ref": "#/$defs/Given"
+          },
+          "keep": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_split",
+        "featureId": "sp2",
+        "label": "Cut",
+        "bodies": [
+          "body_ex1"
+        ],
+        "plane": "@builtin_plane_top",
+        "keep": "above"
+      }
+    },
+    {
+      "type": "set_split_field",
+      "description": "Set one split field, e.g. plane or keep.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_split_field",
+        "featureId": "sp1",
+        "field": "keep",
+        "value": "both"
+      }
+    },
+    {
+      "type": "add_split_body",
+      "description": "Add a part to a split.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "bodyQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "bodyQuery"
+        ]
+      },
+      "example": {
+        "type": "add_split_body",
+        "featureId": "sp1",
+        "bodyQuery": "body_ex2"
+      }
+    },
+    {
+      "type": "remove_split_body",
+      "description": "Remove a split part by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_split_body",
+        "featureId": "sp1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_sheet_edge_flange",
+      "description": "Add an edge flange to a tracked sheet: outline edges, length, angle and direction.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "edges": {
+            "$ref": "#/$defs/Given"
+          },
+          "length": {
+            "$ref": "#/$defs/Given"
+          },
+          "length_ref": {
+            "$ref": "#/$defs/Given"
+          },
+          "angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "k": {
+            "$ref": "#/$defs/Given"
+          },
+          "position": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_edge_flange",
+        "featureId": "sef2",
+        "label": "Lip",
+        "edges": [
+          "?e1"
+        ],
+        "length": 12,
+        "angle": 90,
+        "direction": "up"
+      }
+    },
+    {
+      "type": "set_sheet_edge_flange_field",
+      "description": "Set one edge-flange field, e.g. length, angle or direction.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_edge_flange_field",
+        "featureId": "sef1",
+        "field": "length",
+        "value": 15
+      }
+    },
+    {
+      "type": "add_sheet_edge_flange_edge",
+      "description": "Add an outline edge to an edge flange (toggles an already-listed edge out).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "edgeQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "edgeQuery"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_edge_flange_edge",
+        "featureId": "sef1",
+        "edgeQuery": "?e2"
+      }
+    },
+    {
+      "type": "remove_sheet_edge_flange_edge",
+      "description": "Remove an edge-flange edge by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_sheet_edge_flange_edge",
+        "featureId": "sef1",
+        "index": 0
+      }
+    },
+    {
+      "type": "add_sheet_metal_start",
+      "description": "Convert a body to sheet metal from a fixed face.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "fixed_face": {
+            "$ref": "#/$defs/Given"
+          },
+          "thickness": {
+            "$ref": "#/$defs/Given"
+          },
+          "k_factor": {
+            "$ref": "#/$defs/Given"
+          },
+          "default_radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "rips": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_metal_start",
+        "featureId": "sms2",
+        "label": "Convert",
+        "fixed_face": "?f1",
+        "thickness": 1
+      }
+    },
+    {
+      "type": "set_sheet_metal_start_field",
+      "description": "Set one Convert field, e.g. thickness or k_factor.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_metal_start_field",
+        "featureId": "sms1",
+        "field": "thickness",
+        "value": 1.5
+      }
+    },
+    {
+      "type": "set_sheet_view",
+      "description": "Set the Convert view (folded or flat).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "view"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_view",
+        "featureId": "sms1",
+        "view": "flat"
+      }
+    },
+    {
+      "type": "add_sheet_metal_end",
+      "description": "End a tracked sheet, frozen at End or recognized on the final body.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "start": {
+            "$ref": "#/$defs/Given"
+          },
+          "flat": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_metal_end",
+        "featureId": "sme2",
+        "label": "End",
+        "start": "sms1"
+      }
+    },
+    {
+      "type": "set_sheet_metal_end_field",
+      "description": "Set one End field, e.g. flat.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_metal_end_field",
+        "featureId": "sme1",
+        "field": "flat",
+        "value": true
+      }
+    },
+    {
+      "type": "add_variable",
+      "description": "Add a variable feature, optionally with its expression in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "expression": {
+            "$ref": "#/$defs/Given"
+          },
+          "value": {
+            "$ref": "#/$defs/Given"
+          },
+          "unit": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_variable",
+        "featureId": "var2",
+        "label": "height",
+        "expression": "20",
+        "unit": "mm"
+      }
+    },
+    {
+      "type": "set_variable_field",
+      "description": "Set one variable field, e.g. expression.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_variable_field",
+        "featureId": "var1",
+        "field": "expression",
+        "value": "60"
+      }
+    },
+    {
+      "type": "add_helix",
+      "description": "Add a helix feature, optionally from a picked reference and with its fields in the same call.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "reference": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius_mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "mode": {
+            "$ref": "#/$defs/Given"
+          },
+          "hand": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "height_from_reference": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "pitch": {
+            "$ref": "#/$defs/Given"
+          },
+          "turns": {
+            "$ref": "#/$defs/Given"
+          },
+          "height": {
+            "$ref": "#/$defs/Given"
+          },
+          "helix_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "start_angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "auto_hidden": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_helix",
+        "featureId": "hx2",
+        "label": "Spring",
+        "radius": 5,
+        "pitch": 2,
+        "turns": 3
+      }
+    },
+    {
+      "type": "set_helix_field",
+      "description": "Set one helix field.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_helix_field",
+        "featureId": "hx1",
+        "field": "pitch",
+        "value": 4
+      }
+    },
+    {
+      "type": "toggle_construction",
+      "description": "Flip the construction flag on whole entities and face-projection wires.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "targets"
+        ]
+      },
+      "example": {
+        "type": "toggle_construction",
+        "targets": [
+          "entity:sk3:line2"
+        ]
+      }
+    },
+    {
+      "type": "set_constraint_pos",
+      "description": "Move a dimension label to a stored position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "pos": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "constraintId",
+          "pos"
+        ]
+      },
+      "example": {
+        "type": "set_constraint_pos",
+        "featureId": "sk1",
+        "constraintId": "c9",
+        "pos": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "type": "set_constraint_sign",
+      "description": "Flip a signed dimension: sets +1 or -1; any negative value is -1, anything else +1.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "sign": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "constraintId",
+          "sign"
+        ]
+      },
+      "example": {
+        "type": "set_constraint_sign",
+        "featureId": "sk1",
+        "constraintId": "c11",
+        "sign": -1
+      }
+    },
+    {
+      "type": "set_constraint_value",
+      "description": "Set a dimension's value.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "constraintId",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_constraint_value",
+        "featureId": "sk1",
+        "constraintId": "c9",
+        "value": 50
+      }
+    },
+    {
+      "type": "set_constraint_driven",
+      "description": "Flip a dimension between a driver and a reference measurement.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "driven": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "constraintId",
+          "driven"
+        ]
+      },
+      "example": {
+        "type": "set_constraint_driven",
+        "featureId": "sk1",
+        "constraintId": "c9",
+        "driven": true
+      }
+    },
+    {
+      "type": "move_vertex",
+      "description": "Drop one sketch point onto a position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "vertexKey": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "solvedGeometry": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "vertexKey",
+          "to"
+        ]
+      },
+      "example": {
+        "type": "move_vertex",
+        "featureId": "sk3",
+        "entityId": "line1",
+        "vertexKey": "start",
+        "to": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "type": "move_entity",
+      "description": "Translate one whole entity by a delta.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "solvedGeometry": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "delta"
+        ]
+      },
+      "example": {
+        "type": "move_entity",
+        "featureId": "sk3",
+        "entityId": "line1",
+        "delta": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "type": "move_sketch_group",
+      "description": "Translate a dragged selection in one step.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DragMember"
+            }
+          },
+          "delta": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "solvedGeometry": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "members",
+          "delta"
+        ]
+      },
+      "example": {
+        "type": "move_sketch_group",
+        "featureId": "sk3",
+        "members": [
+          {
+            "entityId": "line1",
+            "vertexKey": "edge"
+          }
+        ],
+        "delta": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "type": "resize_circle",
+      "description": "Change a pinned circle's radius from a rim drag.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "radius": {
+            "type": "number"
+          },
+          "solvedGeometry": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "radius"
+        ]
+      },
+      "example": {
+        "type": "resize_circle",
+        "featureId": "sk2",
+        "entityId": "circle1",
+        "radius": 6
+      }
+    },
+    {
+      "type": "add_entity",
+      "description": "Add one sketch entity of a kind with numeric params.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "boolean"
+          },
+          "tangents": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "tangentScale": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "kind",
+          "params"
+        ]
+      },
+      "example": {
+        "type": "add_entity",
+        "featureId": "sk3",
+        "kind": "line",
+        "params": [
+          0,
+          20,
+          10,
+          20
+        ],
+        "entityId": "line9"
+      }
+    },
+    {
+      "type": "insert_fit_point",
+      "description": "Insert one fit point into a fit spline at a positional index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "point": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "index",
+          "point"
+        ]
+      },
+      "example": {
+        "type": "insert_fit_point",
+        "featureId": "sk3",
+        "entityId": "spline1",
+        "index": 1,
+        "point": [
+          5,
+          20
+        ]
+      }
+    },
+    {
+      "type": "set_fit_spline_handle",
+      "description": "Set or remove one end handle of a fit spline.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "end": {
+            "$ref": "#/$defs/FitSplineEnd"
+          },
+          "handle": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "end",
+          "handle"
+        ]
+      },
+      "example": {
+        "type": "set_fit_spline_handle",
+        "featureId": "sk3",
+        "entityId": "spline1",
+        "end": "start",
+        "handle": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "type": "delete",
+      "description": "Delete sketch entities, vertices or constraints by `targets` refs (entity:/vertex:/constraint: <sketchId>:...), not featureId + ids.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "materialize": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MaterializedMember"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "targets"
+        ]
+      },
+      "example": {
+        "type": "delete",
+        "targets": [
+          "entity:sk3:extra1"
+        ]
+      }
+    },
+    {
+      "type": "add_projected_entity",
+      "description": "Project a part edge, face or another sketch's geometry into a sketch as a live projection constraint.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "members": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "excluded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "construction": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "source"
+        ]
+      },
+      "example": {
+        "type": "add_projected_entity",
+        "featureId": "sk3",
+        "kind": "line",
+        "source": "$sk2",
+        "entityId": "pe2",
+        "constraintId": "pc2"
+      }
+    },
+    {
+      "type": "freeze_projection",
+      "description": "Convert a projected entity or projection constraint to ordinary geometry, fixed by default.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/$defs/FreezeMode"
+          },
+          "materialize": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MaterializedMember"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "target"
+        ]
+      },
+      "example": {
+        "type": "freeze_projection",
+        "featureId": "sk3",
+        "target": "pc1"
+      }
+    },
+    {
+      "type": "add_constraint",
+      "description": "Add a sketch constraint over entity refs.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "value": {
+            "$ref": "#/$defs/AuthoredNumber"
+          },
+          "pos": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "sign": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "driven": {
+            "type": "boolean"
+          },
+          "hold": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "kind",
+          "targets"
+        ]
+      },
+      "example": {
+        "type": "add_constraint",
+        "featureId": "sk3",
+        "kind": "horizontal",
+        "targets": [
+          "entity:sk3:line1"
+        ],
+        "id": "c9"
+      }
+    },
+    {
+      "type": "add_entity_with_constraint",
+      "description": "Add a sketch entity and pin one of its vertices to a snap target.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "vertexKey": {
+            "type": "string"
+          },
+          "snapVertexId": {
+            "type": "string"
+          },
+          "snapEntityRef": {
+            "type": "string"
+          },
+          "constraintKind": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "tangents": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "tangentScale": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "kind",
+          "params",
+          "vertexKey",
+          "constraintKind"
+        ]
+      },
+      "example": {
+        "type": "add_entity_with_constraint",
+        "featureId": "sk3",
+        "kind": "line",
+        "params": [
+          0,
+          0,
+          5,
+          5
+        ],
+        "vertexKey": "start",
+        "constraintKind": "coincident",
+        "snapVertexId": "@builtin_origin",
+        "entityId": "line10"
+      }
+    },
+    {
+      "type": "move_vertex_with_constraint",
+      "description": "Drag a sketch vertex and pin it to a snap target (gesture plumbing).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "vertexKey": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "constraintKind": {
+            "type": "string"
+          },
+          "snapVertexId": {
+            "type": "string"
+          },
+          "snapEntityRef": {
+            "type": "string"
+          },
+          "solvedGeometry": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "vertexKey",
+          "to",
+          "constraintKind"
+        ]
+      },
+      "example": {
+        "type": "move_vertex_with_constraint",
+        "featureId": "sk3",
+        "entityId": "line1",
+        "vertexKey": "start",
+        "to": [
+          0,
+          0
+        ],
+        "constraintKind": "coincident",
+        "snapVertexId": "@builtin_origin"
+      }
+    },
+    {
+      "type": "mirror_entities",
+      "description": "Mirror sketch entities about a line of the same sketch, adding the mirrored copies as authored geometry.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "line": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sourceIds",
+          "line"
+        ]
+      },
+      "example": {
+        "type": "mirror_entities",
+        "featureId": "sk3",
+        "sourceIds": [
+          "line2"
+        ],
+        "line": "mirrorLine"
+      }
+    },
+    {
+      "type": "pattern_entities",
+      "description": "Repeat sketch entities as authored copies: linear, grid, rotate, or one transformed copy (optionally into another sketch on the same plane).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "count2": {
+            "type": "number"
+          },
+          "pitch": {
+            "type": "number"
+          },
+          "pitch2": {
+            "type": "number"
+          },
+          "direction": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "direction2": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "angle_deg": {
+            "type": "number"
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "translate": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "targetFeatureId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sourceIds",
+          "mode"
+        ]
+      },
+      "example": {
+        "type": "pattern_entities",
+        "featureId": "sk3",
+        "sourceIds": [
+          "line1"
+        ],
+        "mode": "linear",
+        "count": 2,
+        "pitch": 10,
+        "direction": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "type": "paste_sketch_entities",
+      "description": "Paste a clipboard clip of sketch entities, with the constraints that stay inside it, as authored geometry.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "clip": true,
+          "offset": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "clip"
+        ]
+      },
+      "example": {
+        "type": "paste_sketch_entities",
+        "featureId": "sk3",
+        "clip": {
+          "length_unit": "mm",
+          "entities": [
+            {
+              "id": "pe1",
+              "kind": "line"
+            }
+          ],
+          "initial": {
+            "pe1": [
+              0,
+              0,
+              5,
+              0
+            ]
+          },
+          "constraints": []
+        },
+        "offset": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "type": "import_dxf",
+      "description": "Import the entities of an ASCII DXF profile into a sketch.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "group": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "import_dxf",
+        "featureId": "sk3",
+        "content": "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n5\n21\n0\n0\nENDSEC\n0\nEOF\n"
+      }
+    },
+    {
+      "type": "add_text",
+      "description": "Write a string into a sketch as authored glyph outlines (lines and cubic splines).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "size": {
+            "type": "number"
+          },
+          "angle": {
+            "type": "number"
+          },
+          "align": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "text"
+        ]
+      },
+      "example": {
+        "type": "add_text",
+        "featureId": "sk3",
+        "text": "H7",
+        "origin": [
+          0,
+          30
+        ],
+        "size": 5
+      }
+    },
+    {
+      "type": "fillet_corners",
+      "description": "Round one or more sketch corners by trimming both straight sides and adding a tangent arc.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "radius": {
+            "type": "number"
+          },
+          "corners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FilletCornerPick"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "radius",
+          "corners"
+        ]
+      },
+      "example": {
+        "type": "fillet_corners",
+        "featureId": "sk1",
+        "radius": 2,
+        "corners": [
+          {
+            "a": "bottom",
+            "aVertex": "end",
+            "b": "right",
+            "bVertex": "start"
+          }
+        ]
+      }
+    },
+    {
+      "type": "split_entity",
+      "description": "Split one sketch curve at one or more points into entities meeting there; the shape does not change.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "at"
+        ]
+      },
+      "example": {
+        "type": "split_entity",
+        "featureId": "sk3",
+        "entityId": "line1",
+        "at": [
+          [
+            5,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "type": "trim_entity",
+      "description": "Remove the piece of one sketch curve between the two nearest cuts (or the whole curve when nothing cuts it).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "from": {
+            "description": "One bound of a `trim_entity` piece (`TrimCut`): the sketch-plane point and\nthe cutter there, null at the entity's own crossing.",
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "by": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "by"
+            ]
+          },
+          "to": {
+            "description": "One bound of a `trim_entity` piece (`TrimCut`): the sketch-plane point and\nthe cutter there, null at the entity's own crossing.",
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "by": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "by"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "from",
+          "to"
+        ]
+      },
+      "example": {
+        "type": "trim_entity",
+        "featureId": "sk3",
+        "entityId": "line2",
+        "from": {
+          "at": [
+            2,
+            5
+          ],
+          "by": null
+        },
+        "to": {
+          "at": [
+            8,
+            5
+          ],
+          "by": null
+        }
+      }
+    },
+    {
+      "type": "extend_entity",
+      "description": "Grow one open end of a line or an arc along its own carrier to the first boundary, and tie it there.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "by": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "entityId",
+          "end",
+          "to",
+          "by"
+        ]
+      },
+      "example": {
+        "type": "extend_entity",
+        "featureId": "sk3",
+        "entityId": "line1",
+        "end": "end",
+        "to": [
+          12,
+          0
+        ],
+        "by": "x"
+      }
+    },
+    {
+      "type": "add_rect",
+      "description": "Add an axis-aligned rectangle with its lines and constraints; the created line ids are ordered bottom, right, top, left.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "p0": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "p1": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "p0Ref": {
+            "type": "string"
+          },
+          "p1Ref": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "boolean"
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "p0",
+          "p1"
+        ]
+      },
+      "example": {
+        "type": "add_rect",
+        "featureId": "sk3",
+        "p0": [
+          20,
+          0
+        ],
+        "p1": [
+          30,
+          10
+        ]
+      }
+    },
+    {
+      "type": "add_center_rect",
+      "description": "Add a rectangle by centre and corner.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "corner": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "centerRef": {
+            "type": "string"
+          },
+          "cornerRef": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "boolean"
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "center",
+          "corner"
+        ]
+      },
+      "example": {
+        "type": "add_center_rect",
+        "featureId": "sk3",
+        "center": [
+          40,
+          20
+        ],
+        "corner": [
+          45,
+          25
+        ]
+      }
+    },
+    {
+      "type": "add_ngon",
+      "description": "Add a regular polygon by centre, corner and side count.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "corner": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "sides": {
+            "type": "number"
+          },
+          "centerRef": {
+            "type": "string"
+          },
+          "cornerRef": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "boolean"
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "center",
+          "corner",
+          "sides"
+        ]
+      },
+      "example": {
+        "type": "add_ngon",
+        "featureId": "sk3",
+        "center": [
+          50,
+          50
+        ],
+        "corner": [
+          55,
+          50
+        ],
+        "sides": 6
+      }
+    },
+    {
+      "type": "add_three_point_arc",
+      "description": "Add an arc through three points: a start, a point on the arc, and an end.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "start": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "through": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "end": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "startRef": {
+            "type": "string"
+          },
+          "endRef": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "start",
+          "through",
+          "end"
+        ]
+      },
+      "example": {
+        "type": "add_three_point_arc",
+        "featureId": "sk3",
+        "start": [
+          0,
+          40
+        ],
+        "through": [
+          5,
+          45
+        ],
+        "end": [
+          10,
+          40
+        ]
+      }
+    },
+    {
+      "type": "apply_offset",
+      "description": "Offset sketch entities by a distance. Each sourceId must name an entity in the featureId sketch; a connected chain (coincident or coordinate-joined) is refitted corner to corner: every rebuilt joint gets a coincident on the two copy vertices, a sharp joint is mitred on the offset curves, and a joint the sources already meet tangentially keeps the coincident plus a `tangent`.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "distance": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "sourceIds",
+          "distance"
+        ]
+      },
+      "example": {
+        "type": "apply_offset",
+        "featureId": "sk3",
+        "sourceIds": [
+          "line1"
+        ],
+        "distance": 2
+      }
+    }
+  ],
+  "$defs": {
+    "NullableNumber": {
+      "type": "number"
+    },
+    "LengthUnit": {
+      "description": "The unit a part document's numbers are written in.",
+      "type": "string",
+      "enum": [
+        "mm",
+        "inch"
+      ]
+    },
+    "DanglingContent": {
+      "description": "One feature's cleanup plan: the projection constraint ids and the\nsuperfluous constraint ids the last solve flagged. Both lists are matched by\nid inside that sketch.",
+      "type": "object",
+      "properties": {
+        "projections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "projections",
+        "constraints"
+      ]
+    },
+    "Given": {},
+    "Lenient": {},
+    "DragMember": {
+      "description": "One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)\nor a single point of it.",
+      "type": "object",
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "vertexKey": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "entityId",
+        "vertexKey"
+      ]
+    },
+    "MaterializedMember": {
+      "description": "One solved face-projection member written back as an ordinary row.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "params"
+      ]
+    },
+    "FreezeMode": {
+      "description": "Whether a freeze pins what it froze (`fixed`, the default) or leaves it free.",
+      "type": "string",
+      "enum": [
+        "fixed",
+        "free"
+      ]
+    },
+    "FitSplineEnd": {
+      "description": "Which end of a fit spline a handle edit names.",
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "AuthoredNumber": {
+      "type": "number"
+    },
+    "FilletCornerPick": {
+      "description": "One requested corner (`FilletCorner`). The vertex keys stay loose strings,\nas the TypeScript planner read them: anything but `start` is the line end.",
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        },
+        "aVertex": {
+          "type": "string"
+        },
+        "b": {
+          "type": "string"
+        },
+        "bVertex": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "aVertex",
+        "b",
+        "bVertex"
+      ]
+    }
+  }
+}

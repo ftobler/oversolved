@@ -36,15 +36,16 @@ import { loadSolverFresh } from '@/wasm-kernel/loadSolver'
 import { setSketchSolverLoader } from '@/kernel/features/sketch'
 import type { PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
-import { docLoadErrorMessage, loadPartDoc } from '@/persistence/docSchema'
+import { docLoadErrorMessage, loadAssemblyDoc, loadPartDoc } from '@/persistence/docSchema'
 import { createHeadlessPart } from '@/drive/headlessPart'
 import { runHeadless, measureHeadless, compareHeadless, exportHeadless, seedBuiltins, emptyDriveDoc, runDrawing, measureDrawing, exportDrawing } from '@/drive/headlessOps'
 import { drawingCommandCatalog, ensureNodeDrawingWasm } from '@/drive/headlessDrawing'
 import { replyUnits, stampLoadedDoc } from '@/drive/mcpDocRef'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { PART_COMMAND_SPECS } from '@/session/partCommandSpecs'
-import { createDriveJournal, type DrawingReproPayload, type ReproPayload } from '@/drive/journal'
-import { replayDrawingJournal, replayJournal } from '@/drive/replay'
+import { createDriveJournal, type AssemblyReproPayload, type DrawingReproPayload, type ReproPayload } from '@/drive/journal'
+import { replayAssemblyJournal, replayDrawingJournal, replayJournal } from '@/drive/replay'
+import { AssemblySession } from '@/session/assemblySession'
 import { openDrawing } from '@/drawing/engine'
 import { parseReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
@@ -481,6 +482,22 @@ async function replayCommand(args: Args): Promise<number> {
   const file = args.positional[0]
   if (!file) throw new UsageError('replay needs a repro file')
   const raw = readYamlFile(file) as { kind?: unknown; journal?: unknown }
+  if (raw?.kind === 'oversolved-assembly-repro') {
+    const repro = raw as AssemblyReproPayload
+    if (!Array.isArray(repro.journal)) throw new Error(`${file}: not an oversolved assembly repro payload`)
+    const baseline = loadAssemblyDoc(repro.doc, { name: file })
+    if (!baseline.ok) throw new Error(docLoadErrorMessage(baseline.error))
+    const session = new AssemblySession()
+    const opened = session.open(baseline.doc)
+    if (!opened.ok) throw new Error(opened.message)
+    try {
+      const outcome = replayAssemblyJournal(repro, session)
+      printJson(outcome)
+      return outcome.ok ? 0 : 1
+    } finally {
+      session.close()
+    }
+  }
   if (raw?.kind === 'oversolved-drawing-repro') {
     const repro = raw as DrawingReproPayload
     if (!Array.isArray(repro.journal)) throw new Error(`${file}: not an oversolved drawing repro payload`)

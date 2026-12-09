@@ -14,6 +14,10 @@ import { partInstances } from '@/utils/assemblyMutations'
 import { rotateVector, transformQuat } from '@/utils/transform3d'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type InjectedBundle } from '../headlessAssembly'
 import type { AssemblyScriptStep } from '../headlessAssembly'
+import { AssemblyJournal } from '../journal'
+import { replayAssemblyJournal } from '../replay'
+import { AssemblySession } from '@/session/assemblySession'
+import type { AssemblyDoc } from '@/types/cad'
 
 const HOLES = 7
 const RADIUS = 20
@@ -63,11 +67,16 @@ function bundleOf(docId: string, points: Array<[number, number, number]>): Injec
 
 // The bundle memo is keyed by part content, so each wall variant gets its own
 // content or a later session would reuse an earlier session's holes.
-function session(wallPoints = Array.from({ length: HOLES }, (_, i) => ringPoint(i)), variant = 'ring') {
+function session(
+  wallPoints = Array.from({ length: HOLES }, (_, i) => ringPoint(i)),
+  variant = 'ring',
+  journal?: AssemblyJournal,
+) {
   return createHeadlessAssembly({
     doc: emptyDriveAssemblyDoc(),
     parts: new Map([['wall_part', partDoc(`wall_${variant}`)], ['nut_part', partDoc('nut_part')]]),
     bundleSource: async docId => (docId === 'wall_part' ? bundleOf(docId, wallPoints) : bundleOf(docId, [[0, 0, 0]])),
+    ...(journal !== undefined && { journal }),
   })
 }
 
@@ -207,5 +216,28 @@ describe('add_part_pattern', () => {
     expect(wrongType.steps[0].error?.message).toContain('ref_b.anchor must be a non-empty string')
     const withQuery = await s.run([{ mutation: { ...base, ref_a: { part: 'wall', query: 'q_wall_part_0' } } as never }])
     expect(withQuery.steps[0].error?.message).toContain('selector')
+  })
+
+  it('records a pattern step and replays every expanded apply', async () => {
+    setMateSolver(makeEchoSolver())
+    const journal = new AssemblyJournal()
+    const s = session(undefined, 'replay', journal)
+    const outcome = await s.run([WALL, PATTERN])
+    expect(outcome.ok).toBe(true)
+    const repro = s.repro()
+    expect(repro).not.toBeNull()
+    expect(repro!.journal.length).toBeGreaterThan(2)
+    s.dispose()
+
+    const fresh = new AssemblySession()
+    const opened = fresh.open(repro!.doc as AssemblyDoc)
+    expect(opened.ok).toBe(true)
+    try {
+      const replay = replayAssemblyJournal(repro!, fresh)
+      expect(replay.ok).toBe(true)
+      expect(replay.steps.map(step => step.ok)).toEqual(repro!.journal.map(() => true))
+    } finally {
+      fresh.close()
+    }
   })
 })

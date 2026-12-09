@@ -44,6 +44,7 @@ import type { PartMutationContext } from '@/persistence/partLoad'
 import { installedPartEngineClass } from '@/persistence/partLoad'
 import { allConsumedSketchIds } from '@/utils/query/consumedSketches'
 import { docVisibleFeatureIds } from '@/utils/featureVisibility'
+import { authoredHashOf, docHashOf } from '@/drive/docHash'
 
 // The editor state the session does not own: the rollback bar position and the
 // open feature editor are injected so the rollback mirror and the
@@ -71,6 +72,24 @@ export interface SessionJournalChange {
   // reach a baked state this entry cannot chain onto. False for every apply of
   // a script or CLI run, which settles each step before the next.
   unsettled: boolean
+  // The engine's own hashes at the apply edges, read synchronously inside the
+  // apply before any settle. The journal prefers them and falls back to hashing
+  // the docs for a double or an older host. They are equal to
+  // `authoredHashOf(beforeDoc)` and `docHashOf(beforeDoc)` by the phase-1
+  // parity, so a recorded hash never moves.
+  beforeAuthoredHash?: string
+  afterAuthoredHash?: string
+  beforeHash?: string
+  afterHash?: string
+}
+
+// The engine's hashes around one apply, read synchronously so the journal
+// records the authored state rather than a settled one.
+export interface EngineApplyHashes {
+  beforeHash: string
+  afterHash: string
+  beforeAuthoredHash: string
+  afterAuthoredHash: string
 }
 
 // The journal's view of the session. The sink is optional, so a session
@@ -464,6 +483,23 @@ export class DocSession {
     return this.engine?.version() ?? 0
   }
 
+  /** The whole-document hash of the live document: the engine's own when one
+   *  is open, the TypeScript function over `getDoc()` otherwise (a unit double
+   *  or a session that never applied). */
+  docHash(): string | null {
+    if (this.engine) return this.engine.hash()
+    const doc = this.deps.doc.get()
+    return doc ? docHashOf(doc) : null
+  }
+
+  /** The authored projection's hash, invariant under the solver write-back.
+   *  Same source preference as `docHash`. */
+  authoredHash(): string | null {
+    if (this.engine) return this.engine.authoredHash()
+    const doc = this.deps.doc.get()
+    return doc ? authoredHashOf(doc) : null
+  }
+
   // ─── Editing ───
 
   execute(mutation: Mutation): Result {
@@ -729,7 +765,18 @@ export class DocSession {
     // solve means the live doc is still authored, which the journal marks.
     const unsettled = this.solveBusy()
     const before = this.cloneDoc(current)
-    this.deps.journal?.onBeforeApply(this.deps.docId ?? null)
+    // The engine's own hashes at the entry edge, read only when a journal sink
+    // will record them. The sink hashes synchronously inside this apply, so a
+    // version capture would read a doc the settle already wrote back; the
+    // engine hash is the authored state the apply is about to change. A
+    // journal-less session (the fuzz and action-matrix harnesses, measure and
+    // export) must not pay for hashes it discards, nor require a package that
+    // predates `authored_hash`.
+    const journal = this.deps.journal
+    const beforeEngineHashes = journal === undefined
+      ? null
+      : { beforeAuthoredHash: engine.authoredHash(), beforeHash: engine.hash() }
+    journal?.onBeforeApply(this.deps.docId ?? null)
     this.syncEngineSource(engine)
     engine.setContext(JSON.stringify(this.contextFor(resolved)))
     let reply: PartResult
@@ -754,6 +801,12 @@ export class DocSession {
       throw new MutationRefusal(reply.message)
     }
     if (reply.noOp) return noOpResult()
+    const afterEngineHashes = beforeEngineHashes === null
+      ? null
+      : { afterAuthoredHash: engine.authoredHash(), afterHash: engine.hash() }
+    const engineHashes: EngineApplyHashes | null = beforeEngineHashes === null || afterEngineHashes === null
+      ? null
+      : { ...beforeEngineHashes, ...afterEngineHashes }
 
     // The engine recorded and bumped its version; reconcile the snapshot into
     // the caller's object so identity and key order survive.
@@ -766,7 +819,7 @@ export class DocSession {
       if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
     }
     const created = this.createdIdsFor(resolved, before, next)
-    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled)
+    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes)
     return created
   }
 
@@ -779,6 +832,7 @@ export class DocSession {
     nextSolveResults: Record<string, SketchData>,
     restorable: Record<string, SketchData> | null,
     unsettled: boolean,
+    engineHashes: EngineApplyHashes | null,
   ): void {
     // Every doc edit funnels through here, so this is the one place that flags
     // the document as having changes not yet saved.
@@ -789,7 +843,7 @@ export class DocSession {
     this.stashRestorable(before, restorable)
     this.deps.doc.set(next)
     this.solveAfterMutation(next, mutations, restorable)
-    this.reportDocChange(mutations, before, next, unsettled)
+    this.reportDocChange(mutations, before, next, unsettled, engineHashes)
     this.emit({ type: 'changed' })
   }
 
@@ -800,6 +854,7 @@ export class DocSession {
     before: PartDoc,
     after: PartDoc,
     unsettled: boolean,
+    engineHashes: EngineApplyHashes | null,
   ): void {
     const journal = this.deps.journal
     if (!journal) return
@@ -813,6 +868,7 @@ export class DocSession {
       beforeDoc: before,
       afterDoc: after,
       unsettled,
+      ...(engineHashes ?? {}),
     })
   }
 

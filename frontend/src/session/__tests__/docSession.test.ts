@@ -20,6 +20,7 @@ import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import { createFakeSolveScheduler, type FakeSolveScheduler } from './fakeSolveScheduler'
 import { sketchAt } from '@/testing/featureAccess'
+import { PartSessionHandle } from '@/session/partSession'
 
 const baseDoc = (): PartDoc => ({
   version: 1,
@@ -1298,5 +1299,26 @@ describe('add_three_point_arc reply', () => {
     const below = run([1, -1]).vertexKeys!
     expect(above).not.toEqual(below)
     expect({ ...below, start: below.end, end: below.start }).toEqual(above)
+  })
+})
+
+describe('engine hashing on a journal-less session', () => {
+  it('reads no doc or authored hash when no sink records them', () => {
+    // The fuzz and action-matrix harnesses run without a journal sink. Their
+    // applies must cost exactly one engine execute, not two full hashes each
+    // (and must not require a package that predates `authored_hash`).
+    const h = makeSession(pointSketchDoc())
+    const authored = vi.spyOn(PartSessionHandle.prototype, 'authoredHash')
+    const full = vi.spyOn(PartSessionHandle.prototype, 'hash')
+    try {
+      const result = h.session.execute({ type: 'rename_feature', featureId: 'sk1', label: 'Renamed' })
+      expect(result.ok).toBe(true)
+      expect(authored).not.toHaveBeenCalled()
+      expect(full).not.toHaveBeenCalled()
+      expect(labelOf(h.doc.current)).toBe('Renamed')
+    } finally {
+      authored.mockRestore()
+      full.mockRestore()
+    }
   })
 })

@@ -49,6 +49,7 @@ const IDENTITY_TRANSFORM: Transform3D = Transform3D {
 /// minted handle and identity drop; a drive step passes the whole placement so
 /// one step is one deterministic undo entry.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct AddPartInput {
     #[serde(rename = "docId")]
@@ -64,6 +65,7 @@ pub struct AddPartInput {
 
 /// A numeric position written by the inline instance editor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct InstancePosition {
     pub tx: f64,
@@ -73,6 +75,7 @@ pub struct InstancePosition {
 
 /// An orientation in degrees, the mate editor's authoring unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EulerDeg {
     pub rx: f64,
@@ -82,6 +85,7 @@ pub struct EulerDeg {
 
 /// A pose written in the same step as a mate reference.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SnapPose {
     pub handle: String,
@@ -95,6 +99,7 @@ pub struct SnapPose {
 /// an absent key and a deleted key must stay distinguishable or a keystroke
 /// that clears one parameter would silently preserve it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct MatePatch {
     #[serde(
@@ -152,6 +157,7 @@ where
 
 /// One replayable assembly change, tagged by `type`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AssemblyMutation {
     /// Append one part instance for a workspace document.
@@ -321,6 +327,7 @@ pub enum AssemblyMutation {
     /// engine's history clear rebuilds the session and uses this to keep ids
     /// from replaying over the retained document. It is not a wire payload and
     /// `parse_mutation` refuses it.
+    #[cfg_attr(test, schemars(skip))]
     SeekIds { index: u64 },
 }
 

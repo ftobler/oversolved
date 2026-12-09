@@ -17,6 +17,9 @@ import { partFrameAnchorId } from '@/kernel/partBundle'
 import { EMPTY_PART_ERROR } from '@/kernel/solveAssembly'
 import { partFailure } from '@/utils/core/assemblyStatus'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type AssemblyScriptStep } from '../headlessAssembly'
+import { AssemblyJournal } from '../journal'
+import { replayAssemblyJournal } from '../replay'
+import { AssemblySession } from '@/session/assemblySession'
 import { runAssemblyHeadless } from '../headlessOps'
 import { instancePoses } from '../assemblyOutcome'
 import { ASSEMBLY_MUTATION_EXAMPLES } from '../assemblyExamples'
@@ -428,6 +431,53 @@ describeReal('headless assembly with the real mate solver', () => {
     // the picked face anchor, never to the frame anchor that shares its origin.
     expect(frames.ref_a!.anchor).not.toBe(partFrameAnchorId('Origin'))
     expect(frames.ref_b!.anchor).not.toBe(partFrameAnchorId('Origin'))
+  }, 180_000)
+
+  it('records the served pin_on_plate example and replays it through a fresh session', async () => {
+    const example = ASSEMBLY_MUTATION_EXAMPLES.find(e => e.name === 'pin_on_plate')!
+    const journal = new AssemblyJournal()
+    const run = await runAssemblyHeadless({
+      doc: emptyDriveAssemblyDoc(),
+      parts: binding(),
+      steps: example.steps,
+      journal,
+    })
+    expect(run.ok).toBe(true)
+    const repro = run.session.repro()
+    expect(repro).not.toBeNull()
+    expect(repro!.journal.length).toBe(example.steps.length)
+    expect(repro!.docHash).toBe(docHashOf(repro!.doc as AssemblyDoc))
+    run.session.dispose()
+
+    const fresh = new AssemblySession()
+    const opened = fresh.open(repro!.doc as AssemblyDoc)
+    expect(opened.ok).toBe(true)
+    try {
+      const replay = replayAssemblyJournal(repro!, fresh)
+      expect(replay.ok).toBe(true)
+      expect(replay.steps.map(step => step.ok)).toEqual(example.steps.map(() => true))
+      expect(replay.finalHash).toBe(docHashOf(run.doc))
+      expect(fresh.docHash()).toBe(replay.finalHash)
+    } finally {
+      fresh.close()
+    }
+
+    // A perturbed entry must stop the replay at that boundary, with the prefix
+    // before it verified: the chain is what proves the reproduction.
+    const tampered = structuredClone(repro!)
+    tampered.journal[1].docHashAfter = 'deadbeef'
+    const second = new AssemblySession()
+    const reopened = second.open(tampered.doc as AssemblyDoc)
+    expect(reopened.ok).toBe(true)
+    try {
+      const diverged = replayAssemblyJournal(tampered, second)
+      expect(diverged.ok).toBe(false)
+      expect(diverged.steps[0].ok).toBe(true)
+      expect(diverged.steps[1].ok).toBe(false)
+      expect(diverged.steps[1].actualHash).not.toBe('deadbeef')
+    } finally {
+      second.close()
+    }
   }, 180_000)
 
   it('mates a pin to a plate by their own frame Origin with a +Z offset', async () => {

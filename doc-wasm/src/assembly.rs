@@ -260,6 +260,15 @@ impl AssemblyEngine {
         self.session.id_index() as f64
     }
 
+    /// Move the id source to a recorded position. The journal replay uses it to
+    /// restore the source state a re-baselined journal recorded at its first
+    /// entry, which may be past the origin.
+    pub fn seek_id(&mut self, index: f64) {
+        if index.is_finite() && index >= 0.0 {
+            self.session.seek_id(index as u64);
+        }
+    }
+
     pub fn reseed(&mut self, seed: u32) {
         self.session.reseed(seed);
     }
@@ -560,6 +569,33 @@ mod tests {
             .to_string();
         assert_ne!(second, first, "a rebuilt session replayed the retained id");
         assert!(engine.id_cursor() > cursor);
+    }
+
+    #[test]
+    fn seek_id_restores_a_recorded_source_position() {
+        let mut engine = AssemblyEngine::open(EMPTY, 7).expect("opens");
+        execute(
+            &mut engine,
+            json!({ "type": "add_part", "docId": "d-a", "docRev": 1 }),
+        );
+        assert_eq!(engine.id_cursor(), 26.0);
+        engine.seek_id(0.0);
+        assert_eq!(engine.id_cursor(), 0.0);
+        execute(
+            &mut engine,
+            json!({ "type": "add_part", "docId": "d-b", "docRev": 1 }),
+        );
+        let after = doc(&engine);
+        let handle = after["features"][1]["instance"]["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // The seek restarted the sequence; the session's id scope steps over
+        // the retained document's own handle, so the cursor advances again.
+        let mut check = doc_core::ids::IdSource::new(7);
+        let first = check.mint(8);
+        assert_ne!(handle, first);
+        assert!(engine.id_cursor() > 26.0);
     }
 
     #[test]

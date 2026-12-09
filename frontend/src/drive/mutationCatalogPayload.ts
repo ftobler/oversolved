@@ -6,6 +6,7 @@ import type { Mutation } from '@/types/cad'
 import { MUTATION_CATALOG, MUTATION_FAMILY, mutationInfoOf, type FieldInfo, type MutationFamily } from '@/drive/mutationCatalog'
 import type { JsonSchema } from '@/persistence/partDocSchema'
 import { MUTATION_EXAMPLES, type MutationExample } from '@/drive/mutationExamples'
+import { partMutationExample } from '@/drive/partMutationCatalog'
 import {
   ASSEMBLY_MUTATION_CATALOG,
   ASSEMBLY_MUTATION_FAMILIES,
@@ -39,6 +40,10 @@ export interface CatalogMutationListing {
   // A retired row kept for one release; the listing says what replaced it.
   deprecated?: string
   fields: Record<string, CatalogFieldListing>
+  // The generated catalog's runnable example for this variant, in Rust
+  // declaration order. The field notes above explain the payload; the example
+  // shows one accepted value.
+  example?: unknown
 }
 
 export interface MutationCatalogPayload {
@@ -339,12 +344,17 @@ export function mutationCatalogPayload(): MutationCatalogPayload {
         ...(field.shape !== undefined && { shape: field.shape }),
       }
     }
+    // The generated catalog's runnable example for this variant, when one is
+    // published. The field notes explain the payload; the example shows one
+    // accepted value.
+    const example = partMutationExample(type)
     families[MUTATION_FAMILY[type]].push({
       type,
       summary: info.summary,
       ...(info.note !== undefined && { note: info.note }),
       ...(info.deprecated !== undefined && { deprecated: info.deprecated }),
       fields,
+      ...(example !== undefined && { example }),
     })
   }
   return {

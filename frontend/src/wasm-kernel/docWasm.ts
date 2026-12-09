@@ -71,6 +71,7 @@ export interface AssemblyWasmEngine {
   authored_hash(): string
   history_json(): string
   id_cursor(): number
+  seek_id(index: number): void
   reseed(seed: number): void
   clear_history(): void
   free(): void
@@ -114,6 +115,7 @@ export interface PartSessionEngine extends PartLoadEngine {
   id_cursor(): number
   seek_id(index: number): void
   reseed(seed: number): void
+  authored_hash(): string
   apply_derived(docJson: string, baseVersion: number, pruneStyle: boolean): string
   push_undo(label: string, docJson: string, metaJson?: string): string
 }

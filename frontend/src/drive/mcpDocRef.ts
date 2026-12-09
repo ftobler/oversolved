@@ -446,7 +446,13 @@ export function runReply(
   documents: DocHandleStore,
 ): { ok: boolean; [key: string]: unknown } {
   const finalDoc = result.doc
-  const docHash = finalDoc ? documents.put(finalDoc) : result.docHash
+  // The engine's own hash mints the handle when the caller carries one; the
+  // TypeScript hash is the fallback for a reply that has no live session (a
+  // stalled prefix, a fixture). Phase 1 pinned the two equal, so the handle
+  // value is unchanged.
+  const docHash = finalDoc
+    ? documents.putAs(result.docHash ?? docHashOf(finalDoc), finalDoc)
+    : result.docHash
   const features = result.features
   // A stopped script is worded from the state it holds: a settle that ran lists
   // its live set and where it stopped, one that never ran says so. The step's
