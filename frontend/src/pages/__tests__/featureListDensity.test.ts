@@ -242,18 +242,19 @@ describe('side panel height split', () => {
     // headers.
     const top = px(declared(DRAWER, '--left-top-floor'))
     const bottom = px(declared(DRAWER, '--left-bottom-floor'))
-    // The head is its 16px text line between space-1 above and below; the
-    // rebuild button overhangs that line instead of setting the height.
+    // The head is its 16px text line under space-2 (clear of the card's top
+    // edge) and above space-1; the rebuild button overhangs that line instead
+    // of setting the height.
     expect(declared('.sidebar-header', 'padding'))
-      .toBe('var(--space-1) var(--space-2) var(--space-1) calc(2 * var(--space-2))')
+      .toBe('var(--space-2) var(--space-2) var(--space-1) calc(2 * var(--space-2))')
     expect(declared('.sidebar-header', 'font')).toBe('var(--text-small-strong)')
     expect(TOKENS_CSS).toMatch(/--text-small-strong:\s*500 12px\/16px /)
-    const header = 16 + 2 * sheetToken('--space-1')
-    expect(header).toBe(24)
+    const header = 16 + sheetToken('--space-2') + sheetToken('--space-1')
+    expect(header).toBe(28)
     expect(top).toBe(96)
     expect(bottom).toBe(96)
-    expect(top - (header + rowPitch())).toBe(42)
-    expect(bottom - (header + rowPitch())).toBe(42)
+    expect(top - (header + rowPitch())).toBe(38)
+    expect(bottom - (header + rowPitch())).toBe(38)
 
     const pair = panelFloor(top, bottom)
     expect(pair).toBe(208)
