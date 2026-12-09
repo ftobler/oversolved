@@ -25,6 +25,7 @@ import {
   IDENTITY_TRANSFORM, rotateTransformAboutPoint, transformsEqual, type Vec3,
 } from '@/utils/transform3d'
 import type { Ray } from '@/utils/gizmoMath'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const DEG = Math.PI / 180
 const P: PointerRef = { id: 1, button: 0 }
@@ -124,8 +125,8 @@ function mountReplay(doc: AssemblyDoc, onSolve?: () => void) {
   const requestSolve = vi.fn(() => onSolve?.())
   const host = { doc }
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => { host.doc = fn(host.doc) },
-    mutateDocSession: (_label, fn) => { host.doc = fn(host.doc) },
+    mutateDoc: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
+    mutateDocSession: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },
     requestSolve,
   })
   useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc })

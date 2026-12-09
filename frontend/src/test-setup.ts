@@ -27,11 +27,15 @@ setSheetFlatDxfBytes(loadSheetFlatDxf())
 // test's own resetSketchSolver (which preserves the topology loader), so the
 // Rust path stays wired for the solve.
 const { installPartLoadWasm } = await import('./persistence/partLoad')
+const { installAssemblyWasm } = await import('./session/assemblyEngine')
 const { loadDocWasmNode } = await import('./wasm-kernel/loadDocWasmNode')
-// The document load gate is Rust now, so every loader suite needs the Node
-// build. A fresh checkout without `just wasm` leaves it uninstalled and the
-// loader reports its own named refusal rather than silently using a TS twin.
-installPartLoadWasm(loadDocWasmNode())
+// The document load gate and the assembly session are Rust now, so every suite
+// that opens either needs the Node build. A fresh checkout without `just wasm`
+// leaves the parts uninstalled and the caller reports its own named refusal
+// rather than silently using a TS twin.
+const docWasmNode = loadDocWasmNode()
+installPartLoadWasm(docWasmNode)
+installAssemblyWasm(docWasmNode)
 beforeEach(async () => {
   const [{ setSketchTopology }, { loadTopology }] = await Promise.all([
     import('./kernel/features/sketch'),

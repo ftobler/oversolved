@@ -8,6 +8,7 @@ import { createRef, useEffect } from 'react'
 import { render, act } from '@testing-library/react'
 import * as THREE from 'three'
 import { GIZMO_HANDLE_LAYER_NAME } from '@/picking'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const h = vi.hoisted(() => {
   const domElement = document.createElement('canvas')
@@ -143,8 +144,8 @@ beforeEach(() => {
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   useAssemblyStore.setState({ pickGeometryPose: {}, entitySelection: new Set(), bodies: {} } as never)
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => fn(useAssemblyStore.getState().doc!),
-    mutateDocSession: (_label, fn) => fn(useAssemblyStore.getState().doc!),
+    mutateDoc: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
+    mutateDocSession: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
     requestSolve: h.requestSolve,
   })
 })

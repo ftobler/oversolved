@@ -5,7 +5,9 @@
 
 import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc, MateRef } from '@/types/cad'
-import { ASSEMBLY_OPERATIONS, planAssemblyOperation } from '../assemblyOperations'
+import { ASSEMBLY_OPERATIONS } from '../assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { appendMate, appendPartInstance, findInstance, findMate, setInstanceFixed } from '../assemblyMutations'
 
 const EMPTY: AssemblyDoc = { kind: 'assembly', features: [] }

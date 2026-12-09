@@ -10,6 +10,7 @@ import { CommandRegistry } from '@/utils/core/commandSpec'
 import { runAssemblyOperation, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import type { AssemblyDoc } from '@/types/cad'
 import { assemblyContext } from './commandFixtures'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 describe('assembly command integration: add_part end to end', () => {
   it('runs through the registry into the real operation, appends the instance and requests the solve', () => {
@@ -18,9 +19,10 @@ describe('assembly command integration: add_part end to end', () => {
     const runOperation = vi.fn(<K extends AssemblyOperationId>(id: K, payload: AssemblyOperationInputs[K]) => {
       runAssemblyOperation(id, payload, {
         doc,
+        liveDoc: () => doc,
         transforms: {},
-        mutateSession: (_label, apply) => { doc = apply(doc) },
-        mutateOneShot: (_label, apply) => { doc = apply(doc) },
+        applySession: (_label, mutation) => { doc = applyAssemblyWire(doc, mutation); return true },
+        applyOneShot: (_label, mutation) => { doc = applyAssemblyWire(doc, mutation); return true },
         requestSolve: () => { effects.push('solve') },
         requestSolveOrDefer: () => { effects.push('defer') },
       })
@@ -48,10 +50,11 @@ describe('assembly command integration: add_part end to end', () => {
     const runOperation = vi.fn(<K extends AssemblyOperationId>(id: K, payload: AssemblyOperationInputs[K]) => {
       runAssemblyOperation(id, payload, {
         doc,
+        liveDoc: () => doc,
         transforms: {},
         knownPartIds: new Set(['part-1']),
-        mutateSession: (_label, apply) => { doc = apply(doc) },
-        mutateOneShot: (_label, apply) => { doc = apply(doc) },
+        applySession: (_label, mutation) => { doc = applyAssemblyWire(doc, mutation); return true },
+        applyOneShot: (_label, mutation) => { doc = applyAssemblyWire(doc, mutation); return true },
         requestSolve: () => {},
         requestSolveOrDefer: () => {},
       })

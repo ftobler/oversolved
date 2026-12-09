@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
 import { render, fireEvent, act } from '@testing-library/react'
 import { GIZMO_HANDLE_LAYER_NAME, FACE_LAYER_NAME } from '@/picking'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const { pipeline, fakeGl } = vi.hoisted(() => {
   const canvas = {
@@ -122,8 +123,8 @@ beforeEach(() => {
   })
   seedStore()
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => fn(useAssemblyStore.getState().doc!),
-    mutateDocSession: (_label, fn) => fn(useAssemblyStore.getState().doc!),
+    mutateDoc: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
+    mutateDocSession: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
     requestSolve: vi.fn(),
   })
 })

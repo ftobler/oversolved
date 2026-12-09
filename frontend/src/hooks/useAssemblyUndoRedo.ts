@@ -1,13 +1,15 @@
-// Snapshot-based undo/redo for the assembly editor, mirroring the part editor's
-// useUndoRedo but with the stacks held by the module-level History in
-// stores/assemblyHistory.ts so a page remount cannot tear them down. Each entry
-// is the pre-mutation AssemblyDoc plus a short label for the toolbar tooltip;
-// assemblyStore mirrors the stacks for the toolbar and tree readers.
+// The assembly editor's adapter over the module-level Rust session.
 //
-// The page's `mutate` funnel decides when a step is recorded. Most operations
-// push immediately. A mate or instance editor is a coalescing session: typing an
-// offset fires a mutate per keystroke, so the session's first mutation pins the
-// pre-session doc and the close commits exactly one entry.
+// The document and both undo stacks live in `assemblyHistory` (one session for
+// the page's lifetime, because a drag's pointer-up commit can outlive a
+// remount). This hook keeps only the UI side of a coalescing session: the dirty
+// flag pin, taken at the first folded edit, and the doc callback the page
+// renders from.
+//
+// Most operations push immediately. A mate or instance editor is a coalescing
+// `edit` transaction: typing an offset fires a fold per keystroke, the session
+// swallows them, and the close commits exactly one aggregate entry or cancels
+// back to the baseline.
 
 import { useCallback, useRef } from 'react'
 import { stringify as stringifyYaml } from 'yaml'
@@ -18,213 +20,174 @@ import { useUnsavedChangesStore, reconcileDirtyAfterRewind, type PinnedDirty } f
 import { assemblyDocEquals } from '@/utils/assemblyMutations'
 import { isSessionOpen } from '@/utils/assemblyEditingSubject'
 import type { AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
-import { applyAssemblyEdit } from '@/utils/assemblyEdit'
-
-export { decideAssemblyMutation, type AssemblyMutationDecision } from '@/utils/assemblyEdit'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 
 export function useAssemblyUndoRedo(
   docRef: React.MutableRefObject<AssemblyDoc | null>,
   setDoc: React.Dispatch<React.SetStateAction<AssemblyDoc | null>>,
   requestSolve: () => void,
 ) {
-  // The coalesced pre-session doc of the open editor, or null between sessions.
-  // The first mutation pins it; a close commits it as one entry, a cancel rewinds
-  // to it. The unsaved-changes flag rides along so the cancel can put it back:
-  // pinning it here rather than when the editor opened is what makes it right, as
-  // a one-shot landing between the open and the first session edit dirties the doc
-  // for a reason the cancel has no business undoing.
-  const pendingSession = useRef<{ doc: AssemblyDoc; label: AssemblyUndoLabel; dirty: PinnedDirty } | null>(null)
+  // The dirty-flag pin of the open editor session, or null between sessions.
+  // The engine owns the document baseline; this record only remembers what the
+  // flag and save count were before the session's first fold, so Cancel can put
+  // them back. Pinning here rather than when the editor opened is what makes it
+  // right, as a one-shot landing between the open and the first session edit
+  // dirties the doc for a reason the cancel has no business undoing.
+  const pending = useRef<{ label: AssemblyUndoLabel; dirty: PinnedDirty } | null>(null)
 
-  // Read the History's mirror so the hook re-renders (and tests can assert)
-  // exactly like the part editor's hook does; the History stays the only writer.
+  // Read the session's mirror so the hook re-renders (and tests can assert)
+  // exactly as the toolbar does; the engine stays the only writer.
   const undoStack = useAssemblyStore(s => s.undoStack)
   const redoStack = useAssemblyStore(s => s.redoStack)
 
-  const pushUndo = useCallback((doc: AssemblyDoc, label: AssemblyUndoLabel) => {
-    // The entry holds a snapshot, never a reference: every caller passes the
-    // live docRef object, and History's cloneDoc (structuredClone) snapshots it
-    // so any path that mutates the live doc in place cannot rewrite history.
-    // AssemblyDoc holds no shared import payloads (the part doc's are why
-    // cloneDocForUndo exists), so the full clone is the correct snapshot here.
-    assemblyHistory.push(label, doc)
-  }, [])
+  const publishDoc = useCallback((doc: AssemblyDoc | null) => {
+    docRef.current = doc
+    setDoc(doc)
+  }, [setDoc, docRef])
 
-  const recordSessionEdit = useCallback((doc: AssemblyDoc, label: AssemblyUndoLabel) => {
-    // The page's `mutate` calls this BEFORE it applies the mutation and before it
-    // sets the doc dirty, so both the doc and the flag read here are still the
-    // pre-session ones cancelSession has to restore.
-    // The pin is a clone, not the live object: the copy-on-write mutators keep the
-    // pre-session doc intact today, but nothing enforces that, and a future in-place
-    // edit of the live doc would rewrite the target cancel restores. Same snapshot
-    // rule as pushUndo.
-    if (!pendingSession.current) {
-      pendingSession.current = { doc: structuredClone(doc), label, dirty: useUnsavedChangesStore.getState().pinDirty() }
-    }
-  }, [])
+  const publishCurrent = useCallback(() => {
+    const doc = assemblyHistory.doc()
+    if (doc) publishDoc(doc)
+    return doc
+  }, [publishDoc])
 
-  const commitSession = useCallback(() => {
-    const pending = pendingSession.current
-    pendingSession.current = null
-    if (!pending) return
-    // The live doc is gone (a teardown after a failed load, an unmount after
-    // the doc already left): pushing would record an entry keyed to a doc that
-    // does not exist, so the pin is dropped instead. Mirrors applyUndoRedo's
-    // empty-stack/null-doc no-op.
-    if (!docRef.current) return
-    // A session that left the doc exactly as it found it (typed back to its
-    // start value) must not charge an entry: the pre-session doc and the
-    // current doc are structurally equal, so undoing it would restore an
-    // identical document. Mirrors docDiffersForSession's whole-doc guard.
-    if (assemblyDocEquals(pending.doc, docRef.current)) {
-      // No entry lands, so nothing in the history represents the session's
-      // edits; but each of them set the dirty flag on the way through, so the
-      // frame would stay flagged unsaved with nothing to save. Reconcile the
-      // flag exactly as the cancel twin does, with `rewound` false because the
-      // session netted to zero and threw nothing away.
-      reconcileDirtyAfterRewind(pending.dirty, false, () => stringifyYaml(pending.doc))
-      return
+  /** Test-only seam: pin a session without applying an edit, so Cancel/commit
+   *  bookkeeping can be exercised on its own. Production reaches the pin through
+   *  `mutate`'s first fold. */
+  const recordSessionEditForTest = useCallback((_doc: AssemblyDoc | null, label: AssemblyUndoLabel) => {
+    if (!_doc || !docRef.current || pending.current) return
+    pending.current = {
+      label,
+      dirty: useUnsavedChangesStore.getState().pinDirty(),
     }
-    // The pin is already an independent clone, so the snapshot push skips the
-    // re-clone History.push would do; the pin is dropped here and nothing else
-    // holds a reference to it.
-    assemblyHistory.pushSnapshot(pending.label, pending.doc)
+    assemblyHistory.beginEdit(label)
   }, [docRef])
 
-  // Cancel rewinds the WHOLE doc to the pinned pre-session one. Reverting only
-  // the feature whose editor is open under-reverts: the instance editor's
-  // position, rotation and fixed controls each bake every non-fixed instance's
-  // solved pose into its seed (bakeSolvedTransforms), so the other instances'
-  // rewritten seeds would stay in the document with no undo entry to reach them
-  // and a restored clean flag telling the guard there was nothing to warn about.
-  //
-  // Doc rewind, pin drop and dirty restore are ONE unit, mirroring useUndoRedo's
-  // snapshot PAIRING CONTRACT and usePartDoc's cancelEditSession. The undo stacks
-  // need no adjustment: a pinned session pushed nothing (that is what the pin is
-  // for), so they already describe the pre-session doc, which is exactly the doc
-  // becoming live again. The re-solve is left to the callers, which owe one
-  // whether or not anything was pinned.
-  const cancelSession = useCallback(() => {
-    const pending = pendingSession.current
-    pendingSession.current = null
-    // No pin means the session mutated nothing: there is nothing to rewind, and
-    // no dirty flag was set on its behalf to restore.
-    if (!pending) return
-    // Same null-doc guard as commitSession: the live doc is gone (a teardown
-    // after a failed load), so there is nothing left to rewind.
+  const commitSession = useCallback(() => {
+    const pinned = pending.current
+    pending.current = null
+    if (!pinned) return
+    // The live doc went away (a teardown after a failed load): the pin is
+    // dropped rather than committed against a document that no longer exists.
     if (!docRef.current) return
-    // The write-back and the copy-on-write mutators install fresh doc objects,
-    // so the rewind is judged on content, not identity. The same test drives the
-    // dirty reconcile: a session the save actually stored, and the rewind throws
-    // nothing away, must not be left flagged dirty forever.
-    const rewound = !assemblyDocEquals(pending.doc, docRef.current)
-    docRef.current = pending.doc
-    setDoc(pending.doc)
-    // Doc rewind and flag reconcile are one unit, mirroring usePartDoc's
-    // cancelEditSession: a save that published its fingerprint decides the flag,
-    // and only a caller with no fingerprint falls back to the pinned save count.
-    reconcileDirtyAfterRewind(pending.dirty, rewound, () => stringifyYaml(pending.doc))
-  }, [docRef, setDoc])
+    const pushed = assemblyHistory.commitEdit(pinned.label).pushed
+    const doc = publishCurrent()
+    if (pushed) return
+    // A session that left the doc exactly as it found it records nothing. Each
+    // keystroke set the dirty flag on the way through, so reconcile it against
+    // the committed doc exactly as the cancel twin does.
+    if (doc) {
+      reconcileDirtyAfterRewind(pinned.dirty, false, () => stringifyYaml(doc))
+    }
+  }, [docRef, publishCurrent])
 
-  // Apply a pure AssemblyDoc mutation and flag the doc dirty. The pre-mutation
-  // doc is captured outside the setDoc updater: reading the store doc here
-  // breaks under React batching, where two mutations in one event both see the
-  // same stale pre-doc. The undo decision is the shared pure one, and the
-  // session-open flag comes from the store, so no caller passes it.
-  const mutate = useCallback((label: AssemblyUndoLabel, fn: (d: AssemblyDoc) => AssemblyDoc) => {
+  // Cancel rewinds the WHOLE doc to the engine's baseline. Reverting only the
+  // feature whose editor is open under-reverts: the instance editor's position,
+  // rotation and fixed controls each bake every non-fixed instance's solved pose
+  // into its seed, so the other instances' rewritten seeds would stay in the
+  // document with no undo entry to reach them.
+  const cancelSession = useCallback(() => {
+    const pinned = pending.current
+    pending.current = null
+    if (!pinned) return
+    if (!docRef.current) return
+    const before = assemblyHistory.doc()
+    const restored = assemblyHistory.cancelEdit()
+    if (!restored) return
+    const rewound = before === null || !assemblyDocEquals(before, restored)
+    publishDoc(restored)
+    reconcileDirtyAfterRewind(pinned.dirty, rewound, () => stringifyYaml(restored))
+  }, [docRef, publishDoc])
+
+  // Apply one operation and flag the doc dirty. The session's no-op guard
+  // already decided whether it changed anything; `false` means no pin and no
+  // publish, so a value no-op cannot charge an undo step or a re-render.
+  const mutate = useCallback((label: AssemblyUndoLabel, mutation: AssemblyMutationWire): boolean => {
+    if (!docRef.current) return false
     const sessionOpen = isSessionOpen(useAssemblyStore.getState().editingSubject)
     // A pin can outlive its editor: setSnapshot force-closes one whose subject
-    // vanished from an external doc change without knowing a session was pinned.
-    // Committing it here resolves that pin as an ordered entry instead of letting
-    // the push below key the new step to the stale pre-session doc, which would
-    // later charge a second, out-of-order entry and strand those edits from undo.
-    if (!sessionOpen && pendingSession.current) commitSession()
-    const current = docRef.current
-    if (!current) return
-    const next = fn(current)
-    const outcome = applyAssemblyEdit(assemblyHistory, current, label, next, sessionOpen)
-    if (outcome.decision === 'noop' || !outcome.doc) return
-    if (outcome.decision === 'fold') recordSessionEdit(current, label)
-    docRef.current = outcome.doc
-    setDoc(outcome.doc)
-    useUnsavedChangesStore.getState().setDirty(true)
-  }, [setDoc, docRef, recordSessionEdit, commitSession])
+    // vanished from an external doc change without knowing a session was
+    // pinned. Resolve that transaction as its own ordered entry instead of
+    // folding the next step into a stale baseline.
+    if (!sessionOpen && pending.current) commitSession()
+    if (assemblyHistory.hasOpenEdit() && (!sessionOpen || !pending.current)) {
+      // A transaction from an unmounted hook (or a force-closed editor) has no
+      // dirty pin here; resolve it as its own ordered entry before the next
+      // step starts from its baseline.
+      assemblyHistory.commitEdit()
+    }
+
+    if (!sessionOpen) {
+      if (!assemblyHistory.oneShot(mutation)) return false
+      if (publishCurrent()) useUnsavedChangesStore.getState().setDirty(true)
+      return true
+    }
+
+    // The pin is taken before the apply's dirty write; a no-op must not pin at
+    // all, so capture it and drop it if the engine reports no change.
+    const dirty = pending.current ? null : useUnsavedChangesStore.getState().pinDirty()
+    let changed: boolean
+    try {
+      changed = assemblyHistory.fold(label, mutation)
+    } catch (error) {
+      // The transaction was opened before the refused apply; drop the empty
+      // baseline so a later Cancel does not rewind to it.
+      if (!pending.current && assemblyHistory.hasOpenEdit()) assemblyHistory.cancelEdit()
+      throw error
+    }
+    if (!changed) {
+      // A direct caller can hand a fold a value no-op; the preflight normally
+      // rejects it before this point, and the empty transaction it just opened
+      // must not outlive the call.
+      if (!pending.current && assemblyHistory.hasOpenEdit()) assemblyHistory.cancelEdit()
+      return false
+    }
+    if (!pending.current && dirty) pending.current = { label, dirty }
+    if (publishCurrent()) useUnsavedChangesStore.getState().setDirty(true)
+    return true
+  }, [docRef, publishCurrent, commitSession])
 
   // A structural one-shot op (rename, reorder, delete, duplicate, visibility)
-  // pushes its own step even while an editor session is open: the session's
-  // coalesced step closes first, so the one-shot's pre-doc captures the doc
-  // AFTER the session's edits and a later session commit starts from the
-  // post-op doc - pre-docs stay distinct and in order.
-  const mutateOneShot = useCallback((label: AssemblyUndoLabel, fn: (d: AssemblyDoc) => AssemblyDoc) => {
-    commitSession()
-    const current = docRef.current
-    if (!current) return
-    const next = fn(current)
-    const outcome = applyAssemblyEdit(assemblyHistory, current, label, next, false)
-    if (outcome.decision === 'noop' || !outcome.doc) return
-    docRef.current = outcome.doc
-    setDoc(outcome.doc)
-    useUnsavedChangesStore.getState().setDirty(true)
-  }, [setDoc, docRef, commitSession])
+  // closes the open editor session first, so its own pre-doc is the doc after
+  // the session's edits and a later session commit starts from the post-op doc.
+  const mutateOneShot = useCallback((_label: AssemblyUndoLabel, mutation: AssemblyMutationWire): boolean => {
+    if (!docRef.current) return false
+    if (pending.current) commitSession()
+    if (!assemblyHistory.oneShot(mutation)) return false
+    if (publishCurrent()) useUnsavedChangesStore.getState().setDirty(true)
+    return true
+  }, [docRef, publishCurrent, commitSession])
 
   const applyUndoRedo = useCallback((direction: 'undo' | 'redo') => {
-    // An undo mid-edit first closes the open session as its own entry, so the
-    // undo reverts exactly the editor's edits. Dropping the pin instead left
-    // those edits in the doc with no entry of their own: on an empty stack they
-    // could never be undone, and otherwise they rode along with the previous
-    // step's restore. A redo mid-edit commits too, and the fresh entry clears
-    // the redo branch the way any edit does.
-    commitSession()
-    // Read after the commit, which may have pushed onto the undo stack.
-    const length = direction === 'undo' ? assemblyHistory.undoLength() : assemblyHistory.redoLength()
-    // An empty stack is a no-op that leaves the open editor alone, matching the
-    // part engine. A non-empty stack with no current doc is a no-op too: the
-    // history describes a doc that does not exist, and popping would orphan the
-    // counterpart entry and permanently desync the paired stacks.
-    if (length === 0) return
+    // An undo mid-edit first lands the session as its own entry, so the undo
+    // reverts exactly the editor's edits. A remount loses the dirty pin but not
+    // the engine transaction; resolve that one too before reading availability,
+    // or an edit on an otherwise empty stack would be dropped as "nothing to
+    // undo".
+    if (pending.current) commitSession()
+    assemblyHistory.resolveEdit()
+    const available = direction === 'undo' ? assemblyHistory.canUndo() : assemblyHistory.canRedo()
+    // An empty stack is a no-op that leaves the open editor alone.
+    if (!available) return
     if (!docRef.current) return
-    const preDoc = docRef.current
-    // Undo/redo exits the open editor (the restore below would not reset the
-    // subject otherwise). The rest of the transient state is reset by
-    // resetTransientAssemblyState later.
     useAssemblyStore.getState().closeEditor()
-    // The doc we are leaving becomes the counterpart entry, so the same label
-    // round-trips in both directions. History clones the departing doc with the
-    // same cloneDoc that snapshots every push, so the parked entry never aliases
-    // the live document.
-    const entry = direction === 'undo' ? assemblyHistory.undo(preDoc) : assemblyHistory.redo(preDoc)
-    if (!entry) return
-    // Restoring an earlier doc moves it away from the saved content, so it
-    // counts as unsaved until the user saves again.
+    const moved = direction === 'undo' ? assemblyHistory.undo() : assemblyHistory.redo()
+    if (!moved) return
     useUnsavedChangesStore.getState().setDirty(true)
-    // A restored doc may no longer contain the mate being authored, the B-rep
-    // entities being selected or the instance the tree has selected; the armed
-    // field, its owed solve, its candidates and the selection state must not
-    // aim into a vanished feature. The page's safety effects clear the subject
-    // for the same reason. A mid-drag
-    // undo must not leave the session behind either: pointer-up would
-    // otherwise commit the drag onto the restored doc. Delegated to the
-    // store's own reset (rather than hand-listing the fields here) so this
-    // call site can't drift from STORE_OWNED_FIELDS. It deliberately skips the
-    // two undo stacks, whose mirror the History move above just republished.
-    // The view options (including the collision-debug overlay) are browser
-    // preference, not assembly state, so they stay across an undo by design.
     useAssemblyStore.getState().resetTransientAssemblyState()
-    docRef.current = entry.doc
-    setDoc(entry.doc)
+    publishCurrent()
     // The store still holds the post-drag solved scene, so the viewport would
     // render the dragged pose until this solve re-bakes the restored doc.
     requestSolve()
-  }, [docRef, setDoc, requestSolve, commitSession])
+  }, [docRef, publishCurrent, requestSolve, commitSession])
 
   const handleUndo = useCallback(() => { applyUndoRedo('undo') }, [applyUndoRedo])
-
   const handleRedo = useCallback(() => { applyUndoRedo('redo') }, [applyUndoRedo])
 
   return {
     undoStack,
     redoStack,
-    pushUndo,
-    recordSessionEdit,
+    recordSessionEditForTest,
     commitSession,
     cancelSession,
     mutate,

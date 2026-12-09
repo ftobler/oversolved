@@ -5,6 +5,7 @@ import { errorMessage } from '@/utils/core/errorMessage'
 import { useAssemblySolve } from '@/hooks/useAssemblySolve'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
+import { assemblyHistory } from '@/stores/assemblyHistory'
 import { useAssemblyStore, setAssemblyCallbacks, DEFAULT_ASSEMBLY_EDITOR_DATA, type MateFieldTarget } from '@/stores/assemblyStore'
 import { useSolverStore } from '@/stores/solverStore'
 import { ErrorBanner } from '@/components/shared/ErrorBanner'
@@ -527,6 +528,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const runOperation = useCallback(<K extends AssemblyOperationId>(id: K, payload: AssemblyOperationInputs[K]) => {
     runAssemblyOperation(id, payload, {
       doc: docRef.current,
+      liveDoc: () => assemblyHistory.doc(),
       transforms: useAssemblyStore.getState().settledPoses(),
       // I8: the outward link a part instance authors is refused at the mutation
       // unless the doc it names is a live part or assembly entry in this
@@ -539,8 +541,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       references: effectiveReferences,
       nameOf: (docId: string) => docNames[docId],
       assemblyDocId: uuid,
-      mutateSession: mutate,
-      mutateOneShot,
+      applySession: mutate,
+      applyOneShot: mutateOneShot,
       requestSolve,
       requestSolveOrDefer: () => useAssemblyStore.getState().requestSolveOrDefer(),
     })

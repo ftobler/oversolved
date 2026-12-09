@@ -4,10 +4,11 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { AssemblyDoc, MateRef } from '@/types/cad'
-import { ASSEMBLY_OPERATIONS, planAssemblyOperation } from '../assemblyOperations'
+import { ASSEMBLY_OPERATIONS, buildAssemblyMutation } from '../assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { appendMate, findMate, setMateRef } from '../assemblyMutations'
 import { assemblyHistory } from '@/stores/assemblyHistory'
-import { applyAssemblyEdit } from '../assemblyEdit'
 import { isMateRefEmpty } from '../mateKinds'
 
 const EMPTY: AssemblyDoc = { kind: 'assembly', features: [] }
@@ -53,15 +54,20 @@ describe('clear_mate_ref operation', () => {
   it('records one undo entry that restores the cleared ref exactly', () => {
     const doc = docWithBothRefs()
     const plan = clearRef(doc, 'ref_b')
-    const outcome = applyAssemblyEdit(assemblyHistory, doc, plan.label, plan.doc, false)
-    expect(outcome.pushed).toBe(true)
+    const opened = assemblyHistory.open(doc, { cap: 100 })
+    expect(opened.ok).toBe(true)
+    const mutation = buildAssemblyMutation('clear_mate_ref', { id: 'm1', field: 'ref_b' }, plan.label, {
+      transforms: {},
+    })
+    expect(assemblyHistory.oneShot(mutation)).toBe(true)
     expect(assemblyHistory.undoLength()).toBe(1)
     expect(assemblyHistory.undoEntries()[0].label).toBe('Clear mate reference')
 
-    const restored = assemblyHistory.undo(doc)!
-    expect(restored.doc).toEqual(doc)
-    expect(findMate(restored.doc, 'm1')!.ref_b).toEqual(REF_B)
-    expect(findMate(restored.doc, 'm1')!.ref_b.anchor_descriptor).toEqual(REF_B.anchor_descriptor)
+    expect(assemblyHistory.undo()).toBe(true)
+    const restored = assemblyHistory.doc()!
+    expect(restored).toEqual(doc)
+    expect(findMate(restored, 'm1')!.ref_b).toEqual(REF_B)
+    expect(findMate(restored, 'm1')!.ref_b.anchor_descriptor).toEqual(REF_B.anchor_descriptor)
   })
 
   it('is a no-op on a slot that is already empty', () => {

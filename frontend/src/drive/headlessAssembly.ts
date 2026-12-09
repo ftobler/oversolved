@@ -13,23 +13,17 @@
 // does, because that is the operation's contract.
 
 import type { AssemblyDoc, PartResult, PartDoc, Transform3D } from '@/types/cad'
-import { History } from '@/session/History'
+import { AssemblySession } from '@/session/assemblySession'
 import { okResult } from '@/session/result'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandName } from '@/utils/core/commandNames'
 import { ASSEMBLY_COMMAND_SPECS, type AssemblyCommandContext } from '@/session/assemblyCommandSpecs'
-import {
-  planAssemblyOperation,
-  runAssemblyOperation,
-  type AddPartInput,
-  type AssemblyOperationHost,
-  type AssemblyOperationId,
-  type AssemblyOperationInputs,
-} from '@/utils/assemblyOperations'
-import { applyAssemblyEdit } from '@/utils/assemblyEdit'
-import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
+import { runAssemblyOperation, type AddPartInput, type AssemblyOperationHost, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
+import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
-import { findInstance, findMate, partInstances, setInstanceFixedFromSolved } from '@/utils/assemblyMutations'
+import { findInstance, findMate, partInstances } from '@/utils/assemblyMutations'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
 import { solveLocally, splitStepLocally } from '@/kernel/solveLocally'
@@ -117,9 +111,17 @@ export type AssemblyScriptStep =
   | { command: string; params?: unknown; continueOnError?: boolean }
   | { mutation: AssemblyWireMutation; continueOnError?: boolean }
 
+/** The read-only history view a drive script's tests inspect. */
+export interface AssemblyHistoryView {
+  undoLength(): number
+  redoLength(): number
+  undoLabels(): string[]
+  redoLabels(): string[]
+}
+
 export interface HeadlessAssembly {
   getDoc(): AssemblyDoc
-  history: History<AssemblyDoc>
+  history: AssemblyHistoryView
   registry: CommandRegistry<AssemblyCommandContext>
   lastSolve(): AssemblyBuildResponse | null
   // The problems each bound part's build reported, keyed by doc_id. A part with
@@ -134,6 +136,9 @@ export interface HeadlessAssembly {
   files(): Record<string, Uint8Array>
   solve(): Promise<AssemblyBuildResponse>
   run(steps: readonly AssemblyScriptStep[]): Promise<ScriptRunOutcome>
+  /** Free the Rust session. A caller that keeps the returned session must
+   *  call this; the kernel worker disposes after the reply is extracted. */
+  dispose(): void
 }
 
 // The memo's capacity: a session's binding is small, and 32 is the same bound
@@ -223,7 +228,13 @@ function uiOnlyRefusal(command: string): ScriptFailure | null {
 }
 
 export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessAssembly {
-  const docBox: { current: AssemblyDoc } = { current: opts.doc }
+  // Each drive session owns its own Rust handle: the app's module singleton is
+  // the editor's and must never see a headless run's document.
+  const history = new AssemblySession()
+  const opened = history.open(opts.doc, { cap: 200 })
+  if (!opened.ok) throw new Error(`the assembly session cannot be opened: ${opened.message}`)
+  // The live document. The engine is the only copy; callers read it fresh.
+  const docNow = (): AssemblyDoc => history.doc() ?? opts.doc
   // A STEP import binds a part mid-run, so the binding is this session's own
   // map rather than the caller's read-only input.
   const binding = new Map<string, PartDoc>(opts.parts)
@@ -231,13 +242,15 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   // STEP bytes it wrote, so a later step in the same run finds them.
   const files = new Map<string, Uint8Array>(opts.files ?? [])
   const fileIds = opts.files === undefined ? null : new Set(opts.files.keys())
-  const history = new History<AssemblyDoc>({ cloneDoc: doc => structuredClone(doc), cap: 200 })
   const partOutcomes: Record<string, PartOutcome> = {}
   let last: AssemblyBuildResponse | null = null
   // The doc reference the last solve ran against. Solving does not change the
   // document (D6), so equality is the whole staleness test.
   let lastSolvedDoc: AssemblyDoc | null = null
   let needsSolve = false
+  // The pattern's atomic step: while true, every operation's apply lands in the
+  // open preview instead of its own undo entry.
+  let previewing = false
 
   // The split adds file ids mid-run, so the key is read when a build needs it,
   // not once at session creation: a part built before and after a split must not
@@ -339,7 +352,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   // synchronous resolver has an index in hand. Memoized, so only the first step
   // pays.
   async function ensureBundles(): Promise<void> {
-    for (const instance of partInstances(docBox.current)) {
+    for (const instance of partInstances(docNow())) {
       const part = binding.get(instance.doc_id)
       if (!part) continue
       await bundleFor(instance.doc_id, part)
@@ -347,7 +360,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   }
 
   function indexFor(handle: string): PartAnchorIndex | Error {
-    const instance = partInstances(docBox.current).find(candidate => candidate.handle === handle)
+    const instance = partInstances(docNow()).find(candidate => candidate.handle === handle)
     if (!instance) return new Error(`no instance "${handle}"`)
     const part = binding.get(instance.doc_id)
     if (!part) return new Error(`part "${instance.doc_id}" is not bound`)
@@ -358,7 +371,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   }
 
   function resolveRef(ref: DriveMateRef): ResolvedDriveRef {
-    return resolveDriveRef(ref, docBox.current, indexFor)
+    return resolveDriveRef(ref, docNow(), indexFor)
   }
 
   // A part's local bundle anchors for the seed table, or nothing when its
@@ -388,7 +401,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     mutation: AssemblyWireMutation,
     input: AssemblyOperationInputs[AssemblyOperationId],
   ): { input: AssemblyOperationInputs[AssemblyOperationId]; captured: MateCapture } | null {
-    const seedTable = seedAnchorTable(docBox.current, localAnchorsFor)
+    const seedTable = seedAnchorTable(docNow(), localAnchorsFor)
     if (mutation.type === 'add_mate') {
       const added = input as AssemblyOperationInputs['add_mate']
       if (!added.ref_a || !added.ref_b) return null
@@ -408,7 +421,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
         : { input: { ...added, patch: { ...added.patch, ...capture.patch } }, captured: capture.captured }
     }
     if (mutation.type !== 'set_mate_ref') return null
-    const existing = findMate(docBox.current, mutation.featureId)
+    const existing = findMate(docNow(), mutation.featureId)
     if (!existing) return null
     const aimed = input as AssemblyOperationInputs['set_mate_ref']
     const capture = captureMateAtSeeds({
@@ -423,7 +436,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   }
 
   function solve(): Promise<AssemblyBuildResponse> {
-    const doc = docBox.current
+    const doc = docNow()
     const relay = {
       // The relay's spec is ignored: the binding is the one source of part
       // content, so the bundle key and the build use the same document.
@@ -434,30 +447,29 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     }
     return solveAssembly(partSpecs(doc), {}, mateSpecs(doc), relay, mateSolver).then((response) => {
       last = response
-      lastSolvedDoc = docBox.current
+      lastSolvedDoc = docNow()
       needsSolve = false
       return response
     })
   }
 
-  function applyEdit(label: AssemblyUndoLabel, fn: (doc: AssemblyDoc) => AssemblyDoc): void {
-    const current = docBox.current
-    const next = fn(current)
-    // Headless has no open editor session, so a fold cell lands as a push: the
-    // same decision the editor makes with no editor open (D11).
-    const outcome = applyAssemblyEdit(history, current, label, next, false)
-    if (outcome.decision === 'noop' || !outcome.doc) return
-    docBox.current = outcome.doc
+  /** Apply one operation's mutation. Headless has no open editor session, so a
+   *  fold cell lands as a push: the same decision the editor makes with no
+   *  editor open (D11). Inside a pattern the apply lands in the open preview,
+   *  so the whole ring is one entry. */
+  function applyMutation(_label: string, mutation: AssemblyMutationWire): boolean {
+    return previewing ? history.previewApply(mutation) : history.oneShot(mutation)
   }
 
   function host(): AssemblyOperationHost {
     return {
-      doc: docBox.current,
+      doc: docNow(),
+      liveDoc: docNow,
       transforms: last?.transforms ?? {},
       moved: new Set(last?.movedParts ?? []),
       knownPartIds: new Set(binding.keys()),
-      mutateSession: applyEdit,
-      mutateOneShot: applyEdit,
+      applySession: applyMutation,
+      applyOneShot: applyMutation,
       requestSolve: () => { needsSolve = true },
       requestSolveOrDefer: () => { needsSolve = true },
     }
@@ -470,14 +482,10 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       runAssemblyOperation(id, payload, host())
     },
     undo: () => {
-      const entry = history.undo(docBox.current)
-      if (entry) docBox.current = entry.doc
-      needsSolve = true
+      if (history.undo()) needsSolve = true
     },
     redo: () => {
-      const entry = history.redo(docBox.current)
-      if (entry) docBox.current = entry.doc
-      needsSolve = true
+      if (history.redo()) needsSolve = true
     },
     deleteSelected: () => {},
     cancelEdit: () => {},
@@ -513,9 +521,9 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     // The pre-step document is the diff base for the reply's createdIds: one
     // snapshot here covers the operation path and the set_part_fixed edit path,
     // so a later mutation cannot forget to report what it wrote.
-    const before = docBox.current
+    const before = docNow()
     const validated = validateAssemblyMutation(mutation, {
-      doc: docBox.current,
+      doc: docNow(),
       boundPartIds: new Set(binding.keys()),
       ...(fileIds !== null && { fileIds }),
       resolveRef,
@@ -543,7 +551,13 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       // already-correct flag is absorbed as a no-op instead of materializing a
       // permanent `fixed: false` key and charging a dead undo entry.
       const { handle, fixed } = mutation
-      applyEdit(ASSEMBLY_UNDO_LABELS.fixUnfixPart, doc => setInstanceFixedFromSolved(doc, handle, fixed, {}, new Set()))
+      applyMutation(ASSEMBLY_UNDO_LABELS.fixUnfixPart, {
+        type: 'set_part_fixed',
+        handle,
+        fixed,
+        transforms: {},
+        moved: [],
+      })
       poseKept = 'seed'
     } else {
       runAssemblyOperation(validated.operation, input as never, host())
@@ -552,7 +566,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       // authored one; anything else took the bake path.
       if (mutation.type === 'set_part_fixed') poseKept = last === null ? 'seed' : 'solved'
     }
-    const created = createdAssemblyFeatureIds(before, docBox.current)
+    const created = createdAssemblyFeatureIds(before, docNow())
     if (needsSolve && solveAfter) await solve()
     return {
       ...okResult(created),
@@ -636,8 +650,8 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
           + `file "${solidFile}"; bind the STEP under a fresh file id`)
       }
       const handle = `${request.handle}_${suffix}`
-      if (findInstance(docBox.current, handle) !== undefined
-          || (docBox.current.features ?? []).some(feature => feature.id === `inst_${handle}`)) {
+      if (findInstance(docNow(), handle) !== undefined
+          || (docNow().features ?? []).some(feature => feature.id === `inst_${handle}`)) {
         return failure('invalid-mutation', `handle "${handle}" already exists in this assembly; the split derives `
           + `${request.handle}_1..${solids.length} from the step's handle`)
       }
@@ -677,38 +691,48 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     // add_part bakes the last solve into every non-fixed seed, so the pose the
     // holes sit at once the copies are in is the solved one, not the stale seed.
     const poseOf = (handle: string): Transform3D | undefined => {
-      const instance = findInstance(docBox.current, handle)
+      const instance = findInstance(docNow(), handle)
       return instance?.fixed === true ? instance.transform : (last?.transforms[handle] ?? instance?.transform)
     }
-    const expansion = expandPartPattern(request, { doc: docBox.current, indexFor, partIndex: entry.index, poseOf })
+    const expansion = expandPartPattern(request, { doc: docNow(), indexFor, partIndex: entry.index, poseOf })
     if (!expansion.ok) return failure(expansion.code, expansion.message)
-    const before = docBox.current
-    const mark = history.mark()
+    // One preview transaction is the atomic step: a refusal cancels the whole
+    // ring back to its pre-step document, and the commit banks the copies and
+    // their mates as one entry under the pattern's label.
+    if (!history.beginPreview()) {
+      return failure('unsupported', 'the assembly session is not open')
+    }
+    previewing = true
     needsSolve = false
-    for (const copy of expansion.copies) {
-      runAssemblyOperation('add_part', {
-        docId: request.part,
-        docRev: 0,
-        handle: copy.handle,
-        featureId: copy.featureId,
-        transform: copy.transform,
-      }, host())
-    }
     const captured: MateCapture[] = []
-    for (const copy of expansion.copies) {
-      const result = await runMutation(copy.mate, false)
-      if (!result.ok) {
-        docBox.current = before
-        history.rollbackTo(mark)
-        needsSolve = false
-        return failure(result.code, `${copy.handle}: ${result.message}`)
+    try {
+      for (const copy of expansion.copies) {
+        runAssemblyOperation('add_part', {
+          docId: request.part,
+          docRev: 0,
+          handle: copy.handle,
+          featureId: copy.featureId,
+          transform: copy.transform,
+        }, host())
       }
-      if (result.captured !== undefined) captured.push(result.captured)
+      for (const copy of expansion.copies) {
+        const result = await runMutation(copy.mate, false)
+        if (!result.ok) {
+          previewing = false
+          history.cancelPreview()
+          needsSolve = false
+          return failure(result.code, `${copy.handle}: ${result.message}`)
+        }
+        if (result.captured !== undefined) captured.push(result.captured)
+      }
+    } catch (error) {
+      previewing = false
+      history.cancelPreview()
+      needsSolve = false
+      return failure('refused', error instanceof Error ? error.message : String(error))
     }
-    // One undo entry for the whole ring: restore the stacks, then push the
-    // pre-pattern doc under the pattern's label.
-    history.rollbackTo(mark)
-    history.push(ASSEMBLY_UNDO_LABELS.addPartPattern, before)
+    previewing = false
+    history.commitPreview(ASSEMBLY_UNDO_LABELS.addPartPattern)
     await solve()
     return {
       ...okResult(expansion.copies.flatMap(copy => [copy.featureId, copy.mate.featureId])),
@@ -724,7 +748,11 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     const outcome = await runScript(
       steps,
       async (step) => {
-        const seed = stepSeedFor(docHashOf(docBox.current), step)
+        const seed = stepSeedFor(docHashOf(docNow()), step)
+        // The assembly document's ids mint in Rust now; the TypeScript source
+        // still feeds the part documents a STEP import synthesizes, so both are
+        // reseeded from the same step seed.
+        history.reseed(seed)
         setIdSource(seededIdSource(seed))
         if ('command' in step) {
           const refusal = uiOnlyRefusal(step.command)
@@ -742,13 +770,18 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     )
     // The run always ends with a solve of the final document, but a step that
     // just solved does not need a second identical solve (the doc did not move).
-    if (last === null || lastSolvedDoc !== docBox.current) await solve()
+    if (last === null || lastSolvedDoc !== docNow()) await solve()
     return outcome
   }
 
   return {
-    getDoc: () => docBox.current,
-    history,
+    getDoc: docNow,
+    history: {
+      undoLength: () => history.undoLength(),
+      redoLength: () => history.redoLength(),
+      undoLabels: () => history.undoLabels(),
+      redoLabels: () => history.redoLabels(),
+    },
     registry,
     lastSolve: () => last,
     partOutcomes: () => ({ ...partOutcomes }),
@@ -756,8 +789,6 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     files: () => Object.fromEntries(files),
     solve,
     run,
+    dispose: () => history.close(),
   }
 }
-
-// Re-exported so the drive entry points import one module for the session story.
-export { planAssemblyOperation }

@@ -9,12 +9,14 @@
 // field closes.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import type { AssemblyDoc, PartInstance } from '@/types/cad'
+import type { PartInstance } from '@/types/cad'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
 import type { AssemblySolveResult } from '@/stores/assemblyStore'
 import { assemblyEntityKey, type EntityMateRefs } from '@/utils/anchorCandidates'
 import type { AnchorTable } from '@/utils/anchorGizmos'
 import { appendMate, findMate } from '@/utils/assemblyMutations'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
 import { instanceLabel } from '@/utils/instanceLabel'
 import { mateRefLabel } from '@/utils/mateKinds'
@@ -68,9 +70,10 @@ const { getState } = useAssemblyStore
 const requestSolve = vi.fn()
 
 /** Stands in for the AssemblyEditor: applies the mutation and re-syncs the store. */
-function mutateDoc(_label: string, fn: (doc: AssemblyDoc) => AssemblyDoc): void {
-  const next = fn(getState().doc!)
+function mutateDoc(_label: string, mutation: AssemblyMutationWire): boolean {
+  const next = applyAssemblyWire(getState().doc!, mutation)
   getState().setSnapshot({ ...getState(), doc: next })
+  return true
 }
 
 function currentMate(id: string) {
@@ -251,9 +254,10 @@ describe('auto-advance after a pick', () => {
     // chip's Remove button does.
     runAssemblyOperation('clear_mate_ref', { id: 'm1', field: 'ref_b' }, {
       doc: getState().doc,
+      liveDoc: () => getState().doc,
       transforms: getState().settledPoses(),
-      mutateSession: mutateDoc,
-      mutateOneShot: mutateDoc,
+      applySession: mutateDoc,
+      applyOneShot: mutateDoc,
       requestSolve,
       requestSolveOrDefer: () => getState().requestSolveOrDefer(),
     })
@@ -461,8 +465,8 @@ describe('pose capture on pick', () => {
 
     expect(mutateSession).toHaveBeenCalledTimes(1)
     expect(mutateSession.mock.calls[0][0]).toBe('Pick mate reference')
-    const apply = mutateSession.mock.calls[0][1] as (doc: AssemblyDoc) => AssemblyDoc
-    const written = findMate(apply(getState().doc!), 'm1')!
+    const mutation = mutateSession.mock.calls[0][1] as AssemblyMutationWire
+    const written = findMate(applyAssemblyWire(getState().doc!, mutation), 'm1')!
     expect(written.ref_b).toEqual({ part: 'h2', anchor: 'b_f' })
     expect(written.flip).toBe(true)
     expect('angle' in written).toBe(false)

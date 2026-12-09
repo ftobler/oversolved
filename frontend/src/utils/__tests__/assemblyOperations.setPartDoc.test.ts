@@ -5,18 +5,15 @@
 
 import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc } from '@/types/cad'
-import { History } from '@/session/History'
-import { applyAssemblyEdit } from '@/utils/assemblyEdit'
+import { AssemblySession } from '@/session/assemblySession'
 import {
   findInstance,
   mateFeatures,
   setInstancePartDoc,
 } from '@/utils/assemblyMutations'
-import {
-  planAssemblyOperation,
-  runAssemblyOperation,
-  type AssemblyOperationHost,
-} from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 function docWith(leftDocId = 'old-part'): AssemblyDoc {
@@ -117,38 +114,30 @@ describe('set_part_doc operation', () => {
   })
 
   it('rewinds with the open session and undoes after that session commits', () => {
-    const history = new History<AssemblyDoc>({ cloneDoc: d => structuredClone(d), cap: 100 })
-    let current = docWith()
-    // The hook's session pin: the first fold of an open editor pins the
-    // pre-session doc, and closing the editor pushes that pin as one entry.
-    let pinned: AssemblyDoc | null = null
+    const history = new AssemblySession()
+    const opened = history.open(docWith(), { cap: 100 })
+    expect(opened.ok).toBe(true)
     const host: AssemblyOperationHost = {
-      doc: current,
+      doc: history.doc(),
+      liveDoc: () => history.doc(),
       transforms: {},
       knownPartIds: new Set(['new-part']),
-      mutateSession: (label, fn) => {
-        const next = fn(current)
-        const outcome = applyAssemblyEdit(history, current, label, next, true)
-        if (!outcome.doc) return
-        if (outcome.decision === 'fold' && pinned === null) pinned = current
-        current = outcome.doc
-      },
-      mutateOneShot: () => {
+      applySession: (label, mutation) => history.fold(label, mutation),
+      applyOneShot: () => {
         throw new Error('set_part_doc must fold, not push')
       },
       requestSolve: () => undefined,
       requestSolveOrDefer: () => undefined,
     }
     runAssemblyOperation('set_part_doc', { handle: 'left', docId: 'new-part' }, host)
-    expect(findInstance(current, 'left')!.doc_id).toBe('new-part')
+    expect(findInstance(history.doc()!, 'left')!.doc_id).toBe('new-part')
     // The open session owns the edit until it closes, which is what makes the
     // editor's Cancel a rewind instead of a second history entry.
     expect(history.undoLength()).toBe(0)
 
-    expect(pinned).not.toBeNull()
-    history.push('Set part document', pinned!)
+    expect(history.commitEdit('Set part document').pushed).toBe(true)
     expect(history.undoLabels()).toEqual(['Set part document'])
-    current = history.undo(current)!.doc
-    expect(findInstance(current, 'left')!.doc_id).toBe('old-part')
+    expect(history.undo()).toBe(true)
+    expect(findInstance(history.doc()!, 'left')!.doc_id).toBe('old-part')
   })
 })

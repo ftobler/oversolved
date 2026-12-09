@@ -9,7 +9,8 @@ import type { AssemblyEntityFacts } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { cycleIndex, resolveCandidates, sameCandidateSet, type EntityMateRefs } from '@/utils/anchorCandidates'
 import { hoverScopeEntity, lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
-import { bakeSolvedTransforms, findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
+import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { reduceEditingSubject, type EditingSubject } from '@/utils/assemblyEditingSubject'
 import type { AssemblySubject } from '@/utils/assemblySelection'
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
@@ -320,9 +321,9 @@ const STORE_OWNED_FIELDS = [
  */
 export interface AssemblyCallbacks {
   // One-shot mutations push an undo step immediately.
-  mutateDoc: (label: AssemblyUndoLabel, fn: (doc: AssemblyDoc) => AssemblyDoc) => void
+  mutateDoc: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
   // A ref pick mid-authoring folds into the open edit session's coalesced step.
-  mutateDocSession: (label: AssemblyUndoLabel, fn: (doc: AssemblyDoc) => AssemblyDoc) => void
+  mutateDocSession: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
   requestSolve: () => void
 }
 
@@ -753,10 +754,11 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       ...(snap !== undefined && { snap }),
     }, {
       doc,
+      liveDoc: () => assemblyHistory.doc() ?? get().doc,
       transforms: get().settledPoses(),
       moved: get().movedParts,
-      mutateSession: callbacks.mutateDocSession,
-      mutateOneShot: callbacks.mutateDoc,
+      applySession: callbacks.mutateDocSession,
+      applyOneShot: callbacks.mutateDoc,
       requestSolve: callbacks.requestSolve,
       requestSolveOrDefer: () => get().requestSolveOrDefer(),
     })
@@ -925,7 +927,21 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // relax the whole assembly off the pose the drag just previewed. Baking
     // first (commitManipulation then overwrites the grabbed part) keeps the
     // seeds in step with the screen, the same discipline the fix toggle uses.
-    callbacks.mutateDoc(ASSEMBLY_UNDO_LABELS.movePart, d => commitManipulation(bakeSolvedTransforms(d, solved, get().movedParts), manipulation, solvedGrab).doc)
+    // The committed pose is the manipulation's own, independent of the bake.
+    // Rust bakes the other seeds and writes this transform in one step, in the
+    // same order the old TS funnel did.
+    const commit = commitManipulation(doc, manipulation, solvedGrab)
+    if (!commit.changed) return
+    const transform = findInstance(commit.doc, manipulation.handle)?.transform
+    if (!transform) return
+    const moved = get().movedParts
+    callbacks.mutateDoc(ASSEMBLY_UNDO_LABELS.movePart, {
+      type: 'set_part_transform',
+      handle: manipulation.handle,
+      transform,
+      transforms: solved,
+      ...(moved !== undefined && { moved: [...moved] }),
+    })
     callbacks.requestSolve()  // one cold solve per pointer-up; no per-frame mate solve
   },
 
@@ -960,10 +976,11 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     if (!doc || !callbacks) return
     const host = {
       doc,
+      liveDoc: () => assemblyHistory.doc() ?? get().doc,
       transforms: get().settledPoses(),
       moved: get().movedParts,
-      mutateSession: callbacks.mutateDocSession,
-      mutateOneShot: callbacks.mutateDoc,
+      applySession: callbacks.mutateDocSession,
+      applyOneShot: callbacks.mutateDoc,
       requestSolve: callbacks.requestSolve,
       requestSolveOrDefer: () => get().requestSolveOrDefer(),
     }

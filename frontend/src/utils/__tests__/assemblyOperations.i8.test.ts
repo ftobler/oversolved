@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
-import { planAssemblyOperation, runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AssemblyOperationHost } from '@/utils/assemblyOperations'
+import { planAssemblyOperation } from '@/testing/assemblyPlanOracle'
+
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import type { AssemblyDoc } from '@/types/cad'
 
@@ -60,15 +62,16 @@ describe('I8: add_part is refused at the mutation', () => {
   it('runAssemblyOperation refuses before touching a host effect', () => {
     const host: AssemblyOperationHost = {
       doc,
+      liveDoc: () => doc,
       transforms: {},
       knownPartIds: new Set(['part-1']),
-      mutateSession: vi.fn(),
-      mutateOneShot: vi.fn(),
+      applySession: vi.fn(),
+      applyOneShot: vi.fn(),
       requestSolve: vi.fn(),
       requestSolveOrDefer: vi.fn(),
     }
     expect(() => runAssemblyOperation('add_part', { docId: 'ghost', docRev: 1 }, host)).toThrow(/not a live entry/)
-    expect(host.mutateOneShot).not.toHaveBeenCalled()
+    expect(host.applyOneShot).not.toHaveBeenCalled()
     expect(host.requestSolve).not.toHaveBeenCalled()
   })
 

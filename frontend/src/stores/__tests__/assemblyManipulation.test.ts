@@ -11,6 +11,7 @@ import {
 import { findInstance } from '@/utils/assemblyMutations'
 import { getAssemblyPartGroups } from '@/utils/assemblyRender'
 import { composeTransforms, IDENTITY_TRANSFORM, makeTransform, rotateVector } from '@/utils/transform3d'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const HALF_PI = Math.PI / 2
 
@@ -60,13 +61,15 @@ function mountHost(initial: AssemblyDoc) {
   // the pre-doc, so the harness records it the same way for drag-undo tests.
   const pushes: Array<{ doc: AssemblyDoc; label: string }> = []
   setAssemblyCallbacks({
-    mutateDoc: (label, fn) => {
+    mutateDoc: (label, mutation) => {
       pushes.push({ doc: host.doc, label })
-      host.doc = fn(host.doc)
+      host.doc = applyAssemblyWire(host.doc, mutation)
+      return true
     },
-    mutateDocSession: (label, fn) => {
+    mutateDocSession: (label, mutation) => {
       pushes.push({ doc: host.doc, label })
-      host.doc = fn(host.doc)
+      host.doc = applyAssemblyWire(host.doc, mutation)
+      return true
     },
     requestSolve,
   })

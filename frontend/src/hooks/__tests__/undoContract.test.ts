@@ -1,24 +1,15 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest'
-import { act } from '@testing-library/react'
-import { renderHookStrict } from '@/testing/renderHookStrict'
+import { describe, it, expect } from 'vitest'
 import { createDocSession } from '@/session/DocSession'
 import { cloneDocForUndo } from '@/utils/yamlMutations/undoSnapshot'
 import { createFakeSolveScheduler } from '@/session/__tests__/fakeSolveScheduler'
-import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
 import { assemblyHistory } from '@/stores/assemblyHistory'
-import {
-  useAssemblyStore,
-  DEFAULT_ASSEMBLY_EDITOR_DATA,
-  setAssemblyCallbacks,
-} from '@/stores/assemblyStore'
 import { usePartEditorStore, DEFAULT_PART_EDITOR_DATA } from '@/stores/partEditorStore'
-import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { MAX_UNDO_DEPTH } from '@/config/undoConfig'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import type { AssemblyDoc, Mutation, PartDoc, SketchData } from '@/types/cad'
-import type { AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
 import { editorState } from '@/stores/editorState'
+import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 
 // The part engine (the DocSession history) and the assembly engine
 // (useAssemblyUndoRedo) expose different APIs over different document types,
@@ -62,24 +53,6 @@ function partEntryId(doc: PartDoc): string {
   return doc.features?.[0]?.id ?? ''
 }
 
-function assemblyEntryId(doc: AssemblyDoc): string {
-  return doc.features?.[0]?.instance?.handle ?? ''
-}
-
-// The assembly stacks live in the module-level History, so each case starts by
-// clearing it (setSnapshot deliberately preserves the store-owned mirror).
-function resetAssemblyStore() {
-  useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
-  useAssemblyStore.getState().clearAssemblyHistory()
-  useAssemblyStore.setState({
-    subject: null, activeMateField: null, mateFieldDirty: false,
-    pickCandidates: [], pickIndex: -1,
-    editingSubject: { kind: 'none' },
-  })
-  useUnsavedChangesStore.getState().setDirty(false)
-  setAssemblyCallbacks(null)
-}
-
 function createPartHarness(): UndoContractHarness {
   usePartEditorStore.setState(DEFAULT_PART_EDITOR_DATA)
   editorState.getState().resetEditorState()
@@ -114,39 +87,8 @@ function createPartHarness(): UndoContractHarness {
   }
 }
 
-function createAssemblyHarness(): UndoContractHarness {
-  resetAssemblyStore()
-
-  const docRef: { current: AssemblyDoc | null } = { current: null }
-  const setDoc = vi.fn((d: React.SetStateAction<AssemblyDoc | null>) => { docRef.current = d as AssemblyDoc | null })
-  const view = renderHookStrict(() => useAssemblyUndoRedo(
-    docRef as React.MutableRefObject<AssemblyDoc | null>, setDoc, vi.fn(),
-  ))
-
-  return {
-    setLive: (doc) => { docRef.current = doc as AssemblyDoc | null },
-    push: (doc) => {
-      const label = assemblyEntryId(doc as AssemblyDoc) as AssemblyUndoLabel
-      act(() => view.result.current.pushUndo(doc as AssemblyDoc, label))
-    },
-    undo: () => { act(() => view.result.current.handleUndo()) },
-    redo: () => { act(() => view.result.current.handleRedo()) },
-    // Reads go through the same History object the hook writes: the store
-    // fields the UI reads are only its mirror, so a parallel stack would be
-    // invisible here. The pushes above still drive the engine's public hook.
-    undoIds: () => assemblyHistory.undoEntries().map(e => assemblyEntryId(e.doc)),
-    redoIds: () => assemblyHistory.redoEntries().map(e => assemblyEntryId(e.doc)),
-    live: () => docRef.current,
-    corruptFeatureId: (doc) => {
-      const instance = (doc as AssemblyDoc).features?.[0]?.instance
-      if (instance) instance.handle = 'corrupted'
-    },
-  }
-}
-
 const engines = [
   { name: 'DocSession history (part)', makeDoc: makePartDoc, createHarness: createPartHarness },
-  { name: 'useAssemblyUndoRedo (assembly)', makeDoc: makeAssemblyDoc, createHarness: createAssemblyHarness },
 ]
 
 describe.each(engines)('undo engine contract: $name', ({ makeDoc, createHarness }) => {
@@ -233,5 +175,89 @@ describe.each(engines)('undo engine contract: $name', ({ makeDoc, createHarness 
     h.redo()
     expect(h.undoIds()).toHaveLength(0)
     expect(h.redoIds()).toHaveLength(1)
+  })
+})
+
+describe('assembly session undo contract', () => {
+  function openAt(doc: AssemblyDoc): void {
+    const opened = assemblyHistory.open(doc, { cap: MAX_UNDO_DEPTH })
+    expect(opened.ok).toBe(true)
+  }
+
+  const addPart = (handle: string) => ({
+    type: 'add_part' as const, docId: `d-${handle}`, docRev: 1, handle, featureId: handle,
+  })
+
+  it('a fresh one-shot clears the redo branch', () => {
+    openAt(makeAssemblyDoc('a'))
+    expect(assemblyHistory.oneShot(addPart('b'))).toBe(true)
+    expect(assemblyHistory.undo()).toBe(true)
+    expect(assemblyHistory.redoLength()).toBe(1)
+
+    expect(assemblyHistory.oneShot(addPart('c'))).toBe(true)
+    expect(assemblyHistory.redoLength()).toBe(0)
+    expect(assemblyHistory.undoLength()).toBe(1)
+  })
+
+  it('undo then redo round-trips the document value', () => {
+    openAt(makeAssemblyDoc('a'))
+    expect(assemblyHistory.oneShot(addPart('b'))).toBe(true)
+    const post = assemblyHistory.doc()
+
+    expect(assemblyHistory.undo()).toBe(true)
+    expect(assemblyHistory.doc()).toEqual(makeAssemblyDoc('a'))
+
+    expect(assemblyHistory.redo()).toBe(true)
+    expect(assemblyHistory.doc()).toEqual(post)
+  })
+
+  it('entries hold snapshots, not references, so mutating the source cannot rewrite history', () => {
+    openAt(makeAssemblyDoc('a'))
+    expect(assemblyHistory.oneShot(addPart('b'))).toBe(true)
+    const live = assemblyHistory.doc()!
+    const post = JSON.parse(JSON.stringify(live)) as AssemblyDoc
+    expect(assemblyHistory.undo()).toBe(true)
+
+    // The object this test still holds is only a parsed snapshot. Mutating it
+    // cannot reach the Rust entry redo will restore.
+    live.features![0].instance!.handle = 'corrupted'
+
+    expect(assemblyHistory.redo()).toBe(true)
+    expect(assemblyHistory.doc()).toEqual(post)
+  })
+
+  it('the cap drops the oldest entries and keeps the newest', () => {
+    openAt(makeAssemblyDoc('f0'))
+    const pushes = MAX_UNDO_DEPTH + 3
+    for (let i = 0; i < pushes; i++) {
+      expect(assemblyHistory.oneShot(addPart(`f${i + 1}`))).toBe(true)
+    }
+    // Each entry is the pre-add document, so the oldest survivor is the doc
+    // with (pushes - depth) parts and the newest is the one before the last add.
+    const counts = assemblyHistory.undoEntries().map(entry => entry.doc.features?.length ?? 0)
+    expect(counts).toHaveLength(MAX_UNDO_DEPTH)
+    expect(counts[0]).toBe(pushes - MAX_UNDO_DEPTH + 1)
+    expect(counts[counts.length - 1]).toBe(pushes)
+  })
+
+  it('a move shifts exactly one entry, so undo plus redo stays constant', () => {
+    openAt(makeAssemblyDoc('f0'))
+    for (let i = 0; i < 5; i++) expect(assemblyHistory.oneShot(addPart(`f${i + 1}`))).toBe(true)
+
+    const total = assemblyHistory.undoLength() + assemblyHistory.redoLength()
+    expect(total).toBe(5)
+    for (let i = 0; i < 3; i++) {
+      assemblyHistory.undo()
+      assemblyHistory.redo()
+      expect(assemblyHistory.undoLength() + assemblyHistory.redoLength()).toBe(total)
+    }
+  })
+
+  it('with no session open, undo and redo are no-ops that leave empty stacks', () => {
+    assemblyHistory.close()
+    expect(assemblyHistory.undo()).toBe(false)
+    expect(assemblyHistory.redo()).toBe(false)
+    expect(assemblyHistory.undoLength()).toBe(0)
+    expect(assemblyHistory.redoLength()).toBe(0)
   })
 })

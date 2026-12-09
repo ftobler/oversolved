@@ -17,6 +17,8 @@ import { setSketchSolverLoader } from '@/kernel/features/sketch'
 import { onFeatureStart } from '@/kernel/featureProgress'
 import { KernelFault } from '@/kernel/errors'
 import { setMateSolver } from '@/drive/headlessAssembly'
+import { installAssemblyWasm } from '@/session/assemblyEngine'
+import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import type { Selector } from '@/kernel/select'
 import type { TranslationReference } from '@/translations/corpus'
@@ -40,6 +42,9 @@ export function bootHeadlessKernel(): void {
   setOccLoader(loadOcc, resetOcc)
   setSketchSolverLoader(loadSolverFresh)
   setMateSolver(loadPkgNodeExport<(input: Uint8Array) => Uint8Array>('solve_mate_bytes', PKG_MATE))
+  // The assembly document and its undo history live in the doc-wasm Node build
+  // now; the worker installs it once for every headless assembly session.
+  installAssemblyWasm(loadDocWasmNode())
 }
 
 /** The `worker_threads` parentPort surface this module needs. */
@@ -192,13 +197,14 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       const a = req.args as KernelAssemblyRunArgs
       // The live session holds a History and a command registry, neither of
       // which is structured-cloneable; the reply is the data-only half.
-      const { session: _session, ...result } = await runAssemblyHeadless({
+      const { session, ...result } = await runAssemblyHeadless({
         doc: a.doc,
         parts: new Map(Object.entries(a.parts)),
         steps: a.steps,
         ...(a.baseline === true && { baseline: true }),
         ...(a.files && { files: a.files }),
       })
+      session.dispose()
       return result
     }
     case 'assemblyMeasureFlat': {

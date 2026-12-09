@@ -765,8 +765,9 @@ export async function runAssemblyHeadless(opts: HeadlessAssemblyRunOptions): Pro
   if (opts.baseline === true) {
     // A starting document that does not solve (a stale mate the script repairs)
     // has no baseline; the run itself still reports its own solve.
+    let start: ReturnType<typeof createHeadlessAssembly> | null = null
     try {
-      const start = createHeadlessAssembly({
+      start = createHeadlessAssembly({
         doc: opts.doc,
         parts: opts.parts,
         ...(opts.files && { files: opts.files }),
@@ -775,6 +776,8 @@ export async function runAssemblyHeadless(opts: HeadlessAssemblyRunOptions): Pro
       baselineInstances = instancePoses(opts.doc, (await start.solve()).transforms)
     } catch {
       baselineInstances = null
+    } finally {
+      start?.dispose()
     }
   }
   const session = createHeadlessAssembly({
@@ -817,12 +820,14 @@ export async function measureAssemblyHeadless(
 ): Promise<HeadlessAssemblyMeasure | null> {
   const session = createHeadlessAssembly({ doc, parts, ...(opts.files && { files: opts.files }) })
   const response = await session.solve()
+  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts))
+  session.dispose()
   const measures = await measureAssemblyLocally(assemblySpecs(doc, parts, response.transforms), opts.files)
   if (measures === null) return null
   return {
     ok: !solveFailed(response.status),
     measures,
-    state: assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts)),
+    state,
   }
 }
 
@@ -903,6 +908,7 @@ export async function measureAssemblyBetweenHeadless(
 ): Promise<LocalPickMeasure | null> {
   const session = createHeadlessAssembly({ doc, parts, ...(opts.files && { files: opts.files }) })
   const response = await session.solve()
+  session.dispose()
   const { readout, ask } = assemblySelectionResolved(new Set(between), {
     shapeFacts: toEntityFacts(response.bodies),
     anchors: buildAnchorTable(response.anchors),
@@ -1003,6 +1009,7 @@ export async function exportAssemblyHeadless(
   const session = createHeadlessAssembly({ doc, parts, ...(opts.files && { files: opts.files }) })
   const response = await session.solve()
   const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts))
+  session.dispose()
   const { files, ...exportOpts } = opts
   const bytes = await exportAssemblyLocally(assemblySpecs(doc, parts, response.transforms), exportOpts, files)
   return {

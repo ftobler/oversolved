@@ -12,10 +12,9 @@ import { assemblyBuiltinEntityKey, assemblyEntityKey, type EntityMateRefs } from
 import type { AnchorPose } from '@/kernel/partBundle'
 import type { AnchorTable } from '@/utils/anchorGizmos'
 import { appendMate, appendPartInstance, findInstance, findMate } from '@/utils/assemblyMutations'
+import { AssemblySession } from '@/session/assemblySession'
+import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_FRONT_ID, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
-import { History } from '@/session/History'
-import { applyAssemblyEdit } from '@/utils/assemblyEdit'
-import type { AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
 import {
   IDENTITY_TRANSFORM, makeTransform, quatFromAxisAngle, quatMultiply, rotateVector,
   transformQuat, transformTranslation, transformsEqual,
@@ -86,19 +85,22 @@ const { getState } = useAssemblyStore
 const requestSolve = vi.fn()
 
 interface Host {
-  history: History<AssemblyDoc>
+  history: AssemblySession
 }
 
-/** Stands in for the AssemblyEditor: the real mutate funnel and History, so an
- *  undo here restores exactly what one step wrote. */
+/** Stands in for the AssemblyEditor: the real Rust session, so an undo here
+ *  restores exactly what one step wrote. */
 function mountHost(initial: AssemblyDoc): Host {
-  const history = new History<AssemblyDoc>({ cloneDoc: structuredClone, cap: 200 })
-  const mutate = (label: AssemblyUndoLabel, fn: (d: AssemblyDoc) => AssemblyDoc) => {
-    const current = getState().doc
-    if (!current) return
-    const outcome = applyAssemblyEdit(history, current, label, fn(current), false)
-    if (outcome.decision === 'noop' || !outcome.doc) return
-    getState().setSnapshot({ ...getState(), doc: outcome.doc })
+  const history = new AssemblySession()
+  const opened = history.open(initial, { cap: 200 })
+  if (!opened.ok) throw new Error(opened.message)
+  const mutate = (_label: string, mutation: AssemblyMutationWire) => {
+    const changed = history.oneShot(mutation)
+    if (changed) {
+      const doc = history.doc()
+      if (doc) getState().setSnapshot({ ...getState(), doc })
+    }
+    return changed
   }
   setAssemblyCallbacks({ mutateDoc: mutate, mutateDocSession: mutate, requestSolve })
   getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: initial })
@@ -208,10 +210,11 @@ describe('a completing pick snaps one part', () => {
     // the completing pick is the last one and carries the snap.
     expect(history.undoLength()).toBe(2)
 
-    const entry = history.undo(getState().doc!)!
-    expect(findMate(entry.doc, 'm1')!.ref_b).toEqual({ part: '', anchor: '' })
-    expect(findMate(entry.doc, 'm1')!.ref_a.part).toBe('p1')
-    expect(findInstance(entry.doc, 'p2')!.transform).toEqual(TURNED_POSE)
+    expect(history.undo()).toBe(true)
+    const restored = history.doc()!
+    expect(findMate(restored, 'm1')!.ref_b).toEqual({ part: '', anchor: '' })
+    expect(findMate(restored, 'm1')!.ref_a.part).toBe('p1')
+    expect(findInstance(restored, 'p2')!.transform).toEqual(TURNED_POSE)
   })
 
   it('keeps flip from the pose so the snap is the smaller motion', () => {
@@ -298,19 +301,14 @@ describe('picking against the assembly frame', () => {
 
 describe('a re-pick snaps to the params the mate holds', () => {
   it('keeps a typed offset and snaps to it on a re-pick', () => {
-    mountHost(docWith('fixed'))
+    const { history } = mountHost(docWith('fixed'))
     getState().setSolveResult(solveWith(TURNED_POSE))
     pickPair()
     // The editor types 5 into the offset box (the solve is deferred by the
-    // armed field), then the user re-picks B.
-    const doc = getState().doc!
-    const typed = {
-      ...doc,
-      features: (doc.features ?? []).map(f => (
-        f.kind === 'mate' && f.id === 'm1' ? { ...f, mate: { ...f.mate!, offset: 5 } } : f
-      )),
-    }
-    getState().setSnapshot({ ...getState(), doc: typed })
+    // armed field), then the user re-picks B. The parameter edit is a real
+    // mutation, so the engine's live doc carries it into the next step.
+    expect(history.oneShot({ type: 'update_mate', id: 'm1', patch: { offset: 5 } })).toBe(true)
+    getState().setSnapshot({ ...getState(), doc: history.doc()! })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: ENTITY_B }])
 

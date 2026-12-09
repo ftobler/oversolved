@@ -85,6 +85,20 @@ describe('useAssemblyDoc', () => {
     expect(result.current.loading).toBe(false)
   })
 
+  it('shows the engine refusal text, not its JSON load report', async () => {
+    const { result } = renderHookStrict(() => useAssemblyDoc('U'))
+    await tick()
+    await act(async () => {
+      h.loads.U.resolve({ content: 'kind: assembly\nfeatures: []\nbogus: 1', name: 'Typo' })
+    })
+    await tick()
+    expect(result.current.doc).toBeNull()
+    expect(result.current.error).toContain('Could not open "Typo"')
+    expect(result.current.error).toContain('bogus')
+    expect(result.current.error).not.toContain('"ok":false')
+    expect(result.current.loadFailure?.field).toBe('document')
+  })
+
   it('prepends assembly built-ins (not part built-ins) to an empty-feature assembly', async () => {
     const { result } = renderHookStrict(() => useAssemblyDoc('B'))
     await tick()

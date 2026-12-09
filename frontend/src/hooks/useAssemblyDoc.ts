@@ -4,6 +4,9 @@ import { errorMessage } from '@/utils/core/errorMessage'
 import { backendBundle } from '@/adapters/backend'
 import { docLoadErrorMessage, loadAssemblyDocText, type DocLoadError } from '@/persistence/docSchema'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
+import { ensureAssemblyWasm, assemblyWasmInstalled } from '@/session/assemblyEngine'
+import { ASSEMBLY_HISTORY_CAP, assemblyHistory } from '@/stores/assemblyHistory'
+import { cryptoGenerationSeed } from '@/drive/seededIds'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { mateFeatures, partInstances } from '@/utils/assemblyMutations'
@@ -52,10 +55,10 @@ function installFailedAssembly(sink: AssemblyLoadSink, e: unknown, failure: DocL
   sink.docRef.current = null
   sink.setDoc(null)
   sink.setDocName('')
-  // A failed load must not leave a previous document's history in the
-  // module store: Ctrl+Z after the error would otherwise restore the old
-  // document's content into the one that failed to load. Clearing on a
-  // first mount with no prior doc is a harmless empty write.
+  // A failed load must not leave a previous document (or its history) behind
+  // the module-level session: Ctrl+Z after the error would otherwise restore
+  // the old document's content into the one that failed to load.
+  assemblyHistory.close()
   useAssemblyStore.getState().clearAssemblyHistory()
   sink.setLoading(false)
 }
@@ -103,7 +106,32 @@ export function useAssemblyDoc(uuid: string | undefined, workspace?: string) {
         if (!parsed.features || parsed.features.length === 0) {
           parsed.features = ASSEMBLY_BUILTIN_DEFAULTS.map(f => ({ ...f }))
         }
-        installLoadedAssembly(sink, parsed, data.name)
+        // The document and its history live in Rust from here on. Open before
+        // publishing so a refused open leaves the previous doc's terminal panel
+        // in place rather than mounting an editor without a session.
+        await ensureAssemblyWasm()
+        if (cancelled) return
+        if (!assemblyWasmInstalled()) {
+          installFailedAssembly(sink, new Error(
+            'the assembly document package is not available in this build; run `just wasm`',
+          ))
+          return
+        }
+        const opened = assemblyHistory.open(parsed, {
+          cap: ASSEMBLY_HISTORY_CAP,
+          seed: cryptoGenerationSeed(),
+        })
+        if (!opened.ok) {
+          const failure: DocLoadError = {
+            docName: data.name,
+            field: opened.field ?? 'document',
+            message: opened.message,
+            rawText: data.content,
+          }
+          installFailedAssembly(sink, new Error(docLoadErrorMessage(failure)), failure)
+          return
+        }
+        installLoadedAssembly(sink, assemblyHistory.doc() ?? parsed, data.name)
       })
       .catch(e => {
         if (cancelled) return

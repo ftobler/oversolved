@@ -7,6 +7,7 @@
 //! wasm32; the plain helpers below keep native `cargo test` on the same code the
 //! browser calls.
 
+pub mod assembly;
 pub mod drawing;
 pub mod part;
 

@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useEffect } from 'react'
 import { render, act, fireEvent } from '@testing-library/react'
 import { FACE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME } from '@/picking'
+import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const { pipeline, fakeGl, missedFn } = vi.hoisted(() => {
   const canvas = {
@@ -121,8 +122,8 @@ beforeEach(() => {
   pipeline.resolveAllSync.mockReset()
   pipeline.resolveAllSync.mockImplementation(() => [])
   setAssemblyCallbacks({
-    mutateDoc: (_label, fn) => fn(useAssemblyStore.getState().doc!),
-    mutateDocSession: (_label, fn) => fn(useAssemblyStore.getState().doc!),
+    mutateDoc: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
+    mutateDocSession: (_label, mutation) => { applyAssemblyWire(useAssemblyStore.getState().doc!, mutation); return true },
     requestSolve: vi.fn(),
   })
 })
