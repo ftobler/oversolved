@@ -177,6 +177,43 @@
   font: var(--text-body-strong);
 }
 
+/* The Lit fills (design/ui-style-lit Button): the one primary wears the lit
+   accent finish, every other footer button is the flat control fill. Scoped to
+   the footer so the pill `.btn` variants other pages still use are untouched. */
+.dialog-component-buttons .btn-primary {
+  background: linear-gradient(var(--accent-top), var(--accent-bottom));
+  box-shadow: var(--shadow-lit-color);
+  color: var(--on-accent);
+}
+
+.dialog-component-buttons .btn-secondary {
+  background: var(--control);
+  color: var(--text);
+}
+
+.dialog-component-buttons .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.dialog-component-buttons .btn-secondary:hover:not(:disabled) {
+  background: var(--control);
+  filter: brightness(1.18);
+}
+
+.dialog-component-buttons .btn:disabled {
+  background: var(--raised);
+  box-shadow: none;
+  color: var(--text-disabled);
+  filter: none;
+}
+
+/* The busy confirm keeps its lit fill so its spinner reads as progress. */
+.dialog-component[aria-busy='true'] .dialog-component-buttons .btn-primary:disabled {
+  background: linear-gradient(var(--accent-top), var(--accent-bottom));
+  box-shadow: var(--shadow-lit-color);
+  color: var(--on-accent);
+}
+
 @media (max-width: 480px) {
   /* The unsaved-changes dialog can carry three buttons; three 100px feet plus
      their gaps do not fit a 320px screen. */

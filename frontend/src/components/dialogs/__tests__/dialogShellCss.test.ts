@@ -95,4 +95,13 @@ describe('dialog shell CSS', () => {
     expect(declaration(TEXT_FIELD, 'font')).toBe('var(--text-body)')
     expect(declaration('.dialog-component-buttons .btn', 'font')).toBe('var(--text-body-strong)')
   })
+
+  it('draws the primary in the lit accent finish and the rest as flat control fills', () => {
+    expect(declaration('.dialog-component-buttons .btn-primary', 'background'))
+      .toBe('linear-gradient(var(--accent-top), var(--accent-bottom))')
+    expect(declaration('.dialog-component-buttons .btn-primary', 'box-shadow')).toBe('var(--shadow-lit-color)')
+    expect(declaration('.dialog-component-buttons .btn-primary', 'color')).toBe('var(--on-accent)')
+    expect(declaration('.dialog-component-buttons .btn-secondary', 'background')).toBe('var(--control)')
+    expect(rule('.dialog-component-buttons .btn-secondary')).not.toMatch(/box-shadow/)
+  })
 })
