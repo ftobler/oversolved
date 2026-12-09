@@ -67,6 +67,34 @@ fn opens_a_current_part_and_reports_its_hash() {
 }
 
 #[test]
+fn the_live_engine_authored_hash_is_the_typed_one() {
+    let mut engine = PartEngine::open_live(
+        r#"{"version":10,"kind":"part","features":[{"id":"s1","kind":"sketch","entities":[{"id":"l1","kind":"line"}],"initial":{"l1":[0,0,10,0]}}]}"#,
+        "part",
+        7,
+        50,
+    )
+    .expect("the document opens live");
+    let value: Value = serde_json::from_str(&engine.doc_json()).expect("valid JSON");
+    let typed: part_core::PartDoc =
+        serde_json::from_value(value.clone()).expect("the snapshot is a part document");
+    assert_eq!(
+        engine.authored_hash(),
+        part_core::hash::authored_hash(&typed)
+    );
+    // The solve write-back is the one field set the authored hash ignores; the
+    // live session's own apply must move it exactly as the typed hash does.
+    engine.execute(r#"{"type":"rename_feature","featureId":"s1","label":"Renamed"}"#);
+    let value: Value = serde_json::from_str(&engine.doc_json()).expect("valid JSON");
+    let typed: part_core::PartDoc =
+        serde_json::from_value(value).expect("the snapshot is a part document");
+    assert_eq!(
+        engine.authored_hash(),
+        part_core::hash::authored_hash(&typed)
+    );
+}
+
+#[test]
 fn heals_a_legacy_document_and_lists_the_rung() {
     let engine = PartEngine::open(
         r#"{"features":[{"id":"t1","kind":"transform","transform":{"body":"@ex1"}}]}"#,

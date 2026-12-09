@@ -7,6 +7,12 @@
 // the package for it. An absent package leaves the loader's own named refusal.
 
 import { installPartLoadWasm } from '@/persistence/partLoad'
+import { installAssemblyWasm } from '@/session/assemblyEngine'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 
-installPartLoadWasm(loadDocWasmNode())
+const docWasm = loadDocWasmNode()
+installPartLoadWasm(docWasm)
+// The assembly replay and any headless assembly call open the same package
+// through `session/assemblyEngine.ts`; installing it here keeps a process that
+// only replays a repro from loading it twice.
+installAssemblyWasm(docWasm)

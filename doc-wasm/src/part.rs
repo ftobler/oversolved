@@ -267,6 +267,16 @@ impl PartEngine {
         }
     }
 
+    /// The authored projection's hash, invariant under the solver write-back.
+    /// The live session holds the document the drive journals, so this is the
+    /// engine side of `drive/docHash.ts` `authoredHashOf`.
+    pub fn authored_hash(&self) -> String {
+        match &self.session {
+            Some(session) => part_core::hash::authored_hash_value(session.doc().as_value()),
+            None => part_core::hash::authored_hash_value(&self.doc),
+        }
+    }
+
     /// The ids of the rungs that changed something, in run order.
     pub fn migrations_json(&self) -> String {
         serde_json::to_string(&self.migrations).expect("a string list always serialises")

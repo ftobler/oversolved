@@ -35,6 +35,7 @@
 
 import type { PartDoc } from '@/types/cad'
 import type { SessionJournalChange, SessionJournalSink } from '@/session/DocSession'
+import type { AssemblyJournalChange, AssemblyJournalSink } from '@/session/assemblySession'
 import { setIdSource } from '@/utils/yamlMutations'
 import { authoredHashOf, docHashOf } from './docHash'
 import { driveSeedFor, cryptoGenerationSeed, seededIdSource, type SeededIdSource } from './seededIds'
@@ -169,6 +170,67 @@ export class DrawingJournal {
   }
 }
 
+/** One recorded assembly apply. The assembly engine has no solve write-back (D6:
+ *  solved poses stay in the reply), so the before and after hashes are the
+ *  document at both edges of the apply; the cursor and seed are where the
+ *  engine's id source stood before it. */
+export type AssemblyJournalEntry = AssemblyJournalChange
+
+/** The JSON payload an assembly repro writes. It replays through a fresh
+ *  AssemblySession, one oneShot per entry, with a hash check on each edge. */
+export interface AssemblyReproPayload {
+  kind: 'oversolved-assembly-repro'
+  version: 1
+  docHash: string
+  doc: unknown
+  // The part binding the run solved with, when the recorder was handed one. A
+  // replay does not need it (it applies the document, not the solve), but a
+  // repro reader does.
+  parts?: Record<string, PartDoc>
+  journal: AssemblyJournalEntry[]
+}
+
+/**
+ * The headless assembly recorder, the assembly twin of `DrawingJournal`. Each
+ * run step opens a seed, the session applies one mutation per entry and records
+ * the engine hashes around it, so a replay reseeds at each entry and verifies
+ * every boundary.
+ */
+export class AssemblyJournal implements AssemblyJournalSink {
+  private entries: AssemblyJournalEntry[] = []
+  private baseline: { doc: unknown; docHash: string } | null = null
+
+  onDocument(doc: unknown, docHash: string): void {
+    if (this.baseline !== null) return
+    this.baseline = { doc: snapshotJson(doc), docHash }
+  }
+
+  onDocChange(change: AssemblyJournalEntry): void {
+    this.entries.push(snapshotJson(change))
+  }
+
+  onDocReset(doc: unknown, docHash: string): void {
+    this.entries = []
+    this.baseline = { doc: snapshotJson(doc), docHash }
+  }
+
+  size(): number {
+    return this.entries.length
+  }
+
+  repro(parts?: Record<string, PartDoc>): AssemblyReproPayload | null {
+    if (this.entries.length === 0 || this.baseline === null) return null
+    return {
+      kind: 'oversolved-assembly-repro',
+      version: 1,
+      docHash: this.baseline.docHash,
+      doc: snapshotJson(this.baseline.doc),
+      ...(parts !== undefined && { parts: snapshotJson(parts) }),
+      journal: this.entries.map(entry => snapshotJson(entry)),
+    }
+  }
+}
+
 /** A detached JSON-shaped copy; falls back through JSON when structuredClone
  *  refuses a value (a repro read back from disk is plain JSON either way). */
 export function snapshotJson<T>(value: T): T {
@@ -197,6 +259,10 @@ export class CommandJournal {
   private readonly seedSource: () => number
   private ring: JournalEntry[] = []
   private baselineDoc: unknown | null = null
+  // The engine's full hash of the baseline, read at the first recorded apply.
+  // The repro's `docHash` is this value; the fallback hashes the baseline doc
+  // for a host double that carries no engine hashes.
+  private baselineHash: string | null = null
   private currentDocId: string | null = null
   // The generation the ring belongs to. Null until the first generation opens.
   private generationSeed: number | null = null
@@ -234,6 +300,7 @@ export class CommandJournal {
   reset(docId: string | null = null): void {
     this.ring = []
     this.baselineDoc = null
+    this.baselineHash = null
     this.currentDocId = docId
     this.stepSeed = null
     this.openGeneration(this.seedSource())
@@ -263,6 +330,7 @@ export class CommandJournal {
       // the document.
       this.ring = []
       this.baselineDoc = null
+      this.baselineHash = null
       this.currentDocId = docId
       if (this.stepSeed !== null) {
         if (this.generationSeed === null) this.generationSeed = this.seedSource()
@@ -298,10 +366,15 @@ export class CommandJournal {
     // before that write-back, so hashing the whole document would make the
     // chain depend on when a solve happened. A style-only change still has two
     // equal authored hashes but a different full document, so the no-op test
-    // reads the full hash before dropping the entry.
-    const beforeHash = authoredHashOf(change.beforeDoc)
-    const afterHash = authoredHashOf(change.afterDoc)
-    if (beforeHash === afterHash && docHashOf(change.beforeDoc) === docHashOf(change.afterDoc)) return
+    // reads the full hash before dropping the entry. The engine's own hashes
+    // are preferred: they were read synchronously inside the apply, before any
+    // settle, and phase 1 pinned them equal to the TypeScript pair. A host
+    // double without an engine falls back to hashing the docs here.
+    const beforeHash = change.beforeAuthoredHash ?? authoredHashOf(change.beforeDoc)
+    const afterHash = change.afterAuthoredHash ?? authoredHashOf(change.afterDoc)
+    const beforeFullHash = change.beforeHash ?? docHashOf(change.beforeDoc)
+    const afterFullHash = change.afterHash ?? docHashOf(change.afterDoc)
+    if (beforeHash === afterHash && beforeFullHash === afterFullHash) return
     const mintIndex = this.pendingMintIndex ?? generation.index()
     this.pendingMintIndex = null
     if (this.ring.length >= this.capacity) {
@@ -309,6 +382,7 @@ export class CommandJournal {
       // entry alone, because a suffix without its baseline cannot be replayed.
       this.ring = []
       this.baselineDoc = null
+      this.baselineHash = null
       if (this.stepSeed !== null) {
         // The step's own source covers the handlers that just ran and the
         // entries that follow continue its sequence, so the restart keeps it.
@@ -323,7 +397,10 @@ export class CommandJournal {
         this.openGeneration(this.seedSource())
       }
     }
-    if (this.ring.length === 0) this.baselineDoc = snapshotJson(change.beforeDoc)
+    if (this.ring.length === 0) {
+      this.baselineDoc = snapshotJson(change.beforeDoc)
+      this.baselineHash = beforeFullHash
+    }
     this.ring.push(snapshotJson({
       kind: change.kind,
       payload: change.payload,
@@ -350,6 +427,7 @@ export class CommandJournal {
   clear(): void {
     this.ring = []
     this.baselineDoc = null
+    this.baselineHash = null
     this.stepSeed = null
     this.openGeneration(this.seedSource())
   }
@@ -364,7 +442,7 @@ export class CommandJournal {
     return {
       kind: 'oversolved-repro',
       version,
-      docHash: docHashOf(this.baselineDoc),
+      docHash: this.baselineHash ?? docHashOf(this.baselineDoc),
       doc: snapshotJson(this.baselineDoc),
       seed: this.generationSeed,
       warnings: this.warnings(),

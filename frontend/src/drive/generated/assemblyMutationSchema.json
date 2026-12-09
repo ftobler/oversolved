@@ -1,0 +1,827 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AssemblyMutation",
+  "description": "One replayable assembly change, tagged by `type`.",
+  "oneOf": [
+    {
+      "description": "Append one part instance for a workspace document.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "add_part"
+        },
+        "docId": {
+          "type": "string"
+        },
+        "docRev": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "handle": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform3D"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "docId",
+        "docRev"
+      ]
+    },
+    {
+      "description": "The split STEP import's batch twin: one entry and one solve for the set.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "add_parts"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AddPartInput"
+          }
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "parts"
+      ]
+    },
+    {
+      "description": "Copy an instance at its own pose; `fixed` and mates do not ride along.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "duplicate_part"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "newHandle": {
+          "type": "string"
+        },
+        "featureId": {
+          "type": "string"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle"
+      ]
+    },
+    {
+      "description": "Drop the part-instance feature carrying this handle.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "delete_part"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle"
+      ]
+    },
+    {
+      "description": "Show or hide one instance.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_visible"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "visible"
+      ]
+    },
+    {
+      "description": "Show or hide one built-in plane. `label` is the undo row's text, resolved\nfrom the document by the TypeScript preflight that still owns the row.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_builtin_visible"
+        },
+        "id": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "visible"
+      ]
+    },
+    {
+      "description": "Toggle the instance-level fixed flag. The editor checkbox folds into the\nopen session; the options menu calls the same payload as a one-shot.\n`set_part_fixed_oneshot` is the older wire spelling, accepted as an\nalias so the drive and the editor keep their payloads unchanged.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_fixed"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "fixed"
+      ]
+    },
+    {
+      "description": "Write the instance's translation from the inline editor.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_position"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "pos": {
+          "$ref": "#/$defs/InstancePosition"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "pos"
+      ]
+    },
+    {
+      "description": "Write the instance's orientation from the inline editor, in degrees.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_rotation"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "euler": {
+          "$ref": "#/$defs/EulerDeg"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "euler"
+      ]
+    },
+    {
+      "description": "Point an instance at another part document.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_doc"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "docId": {
+          "type": "string"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "docId"
+      ]
+    },
+    {
+      "description": "A whole manipulated pose (a drag or gizmo commit), with the bake the\ngesture path composes before the write.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_part_transform"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform3D"
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "handle",
+        "transform"
+      ]
+    },
+    {
+      "description": "Insert a mate. `id` is caller-minted so the same event can select it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "add_mate"
+        },
+        "kind": {
+          "$ref": "#/$defs/MateKind"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "ref_a": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "ref_b": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "patch": {
+          "$ref": "#/$defs/MatePatch"
+        }
+      },
+      "required": [
+        "type",
+        "kind",
+        "id"
+      ]
+    },
+    {
+      "description": "One reference write, optionally with its parameter patch and the snapped\nmoving pose, so undo restores ref, params and pose together.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_mate_ref"
+        },
+        "id": {
+          "type": "string"
+        },
+        "field": {
+          "$ref": "#/$defs/MateRefField"
+        },
+        "ref": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "patch": {
+          "$ref": "#/$defs/MatePatch"
+        },
+        "snap": {
+          "$ref": "#/$defs/SnapPose"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "field",
+        "ref"
+      ]
+    },
+    {
+      "description": "Release one slot back to its freshly-authored state.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "clear_mate_ref"
+        },
+        "id": {
+          "type": "string"
+        },
+        "field": {
+          "$ref": "#/$defs/MateRefField"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "field"
+      ]
+    },
+    {
+      "description": "Remove a mate.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "delete_mate"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    {
+      "description": "Patch a mate's tunable parameters.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "update_mate"
+        },
+        "id": {
+          "type": "string"
+        },
+        "patch": {
+          "$ref": "#/$defs/MatePatch",
+          "default": {}
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    {
+      "description": "Move a part instance before another handle, or last among the parts.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "reorder_part"
+        },
+        "movingHandle": {
+          "type": "string"
+        },
+        "beforeHandle": {
+          "type": "string",
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "movingHandle"
+      ]
+    },
+    {
+      "description": "Move a mate feature before another, or last among the mates.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "reorder_mate"
+        },
+        "movingId": {
+          "type": "string"
+        },
+        "beforeId": {
+          "type": "string",
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "movingId"
+      ]
+    },
+    {
+      "description": "Rename a mate; an absent or blank name re-mints its stable default.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "rename_mate"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    }
+  ],
+  "$defs": {
+    "Transform3D": {
+      "description": "A part instance's rigid placement in the assembly frame.",
+      "type": "object",
+      "properties": {
+        "tx": {
+          "type": "number"
+        },
+        "ty": {
+          "type": "number"
+        },
+        "tz": {
+          "type": "number"
+        },
+        "qx": {
+          "type": "number"
+        },
+        "qy": {
+          "type": "number"
+        },
+        "qz": {
+          "type": "number"
+        },
+        "qw": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tx",
+        "ty",
+        "tz",
+        "qx",
+        "qy",
+        "qz",
+        "qw"
+      ]
+    },
+    "AddPartInput": {
+      "description": "The explicit half of a new instance. The UI passes none of it and keeps the\nminted handle and identity drop; a drive step passes the whole placement so\none step is one deterministic undo entry.",
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string",
+          "default": ""
+        },
+        "docRev": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "handle": {
+          "type": "string",
+          "default": null
+        },
+        "featureId": {
+          "type": "string",
+          "default": null
+        },
+        "transform": {
+          "default": null,
+          "$ref": "#/$defs/Transform3D"
+        },
+        "fixed": {
+          "type": "boolean",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "InstancePosition": {
+      "description": "A numeric position written by the inline instance editor.",
+      "type": "object",
+      "properties": {
+        "tx": {
+          "type": "number"
+        },
+        "ty": {
+          "type": "number"
+        },
+        "tz": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tx",
+        "ty",
+        "tz"
+      ]
+    },
+    "EulerDeg": {
+      "description": "An orientation in degrees, the mate editor's authoring unit.",
+      "type": "object",
+      "properties": {
+        "rx": {
+          "type": "number"
+        },
+        "ry": {
+          "type": "number"
+        },
+        "rz": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    "MateKind": {
+      "type": "string",
+      "enum": [
+        "fixed",
+        "sliding",
+        "rotating",
+        "sliding_rotating",
+        "spherical",
+        "parallel",
+        "parallel_plane_distance",
+        "tangential",
+        "copy_rotation"
+      ]
+    },
+    "MateRef": {
+      "type": "object",
+      "properties": {
+        "part": {
+          "type": "string"
+        },
+        "anchor": {
+          "type": "string"
+        },
+        "anchor_descriptor": {
+          "$ref": "#/$defs/MateAnchorDescriptor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "part",
+        "anchor"
+      ]
+    },
+    "MateAnchorDescriptor": {
+      "description": "The geometric identity of a mate's element, captured when it is first\nauthored.",
+      "type": "object",
+      "properties": {
+        "geom_hash": {
+          "description": "The element's construction token, the strongest cross-edit key.",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "created_by": {
+          "description": "The body's creating feature, the tier-2 scope.",
+          "type": "string"
+        },
+        "point": {
+          "description": "The anchor point in the part's local frame at capture.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "geom_hash",
+        "kind",
+        "created_by",
+        "point"
+      ]
+    },
+    "MatePatch": {
+      "description": "The tunable half of a mate. `None` leaves a key untouched, `Some(None)`\ndeletes it and `Some(Some(value))` writes it. The outer and inner option are\nseparate because the TypeScript patch spells a clear as an explicitly\n`undefined` key, which this crate's JSON normalisation sends as `null`;\nan absent key and a deleted key must stay distinguishable or a keystroke\nthat clears one parameter would silently preserve it.",
+      "type": "object",
+      "properties": {
+        "flip": {
+          "type": "boolean"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "offset": {
+          "$ref": "#/$defs/MateOffset"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_min": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_max": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "additionalProperties": false
+    },
+    "MateOffset": {
+      "description": "A mate offset in either authoring form. A bare number is a signed distance\nalong body A's anchor axis, which is the vector `offset * axis_a` in that\nsame local frame; a vector is in body A's local frame, and a missing\ncomponent is 0. B's anchor sits at A's anchor plus the offset (fixed);\nparallel_plane_distance reads it as the plane separation along A's normal\nand tangential as a surface clearance. Mate expressions are refused by the\nsolve today; send numbers.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/MateOffsetVec"
+        }
+      ]
+    },
+    "MateOffsetVec": {
+      "description": "A mate offset authored as a vector in body A's local frame. Components are\nindividually optional; a missing component is 0. Mate expressions are\nrefused by the solve today; send numbers.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "y": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "z": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "additionalProperties": false
+    },
+    "NumberOrExpr": {
+      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "MateRefField": {
+      "description": "The two reference slots of a mate.",
+      "type": "string",
+      "enum": [
+        "ref_a",
+        "ref_b"
+      ]
+    },
+    "SnapPose": {
+      "description": "A pose written in the same step as a mate reference.",
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform3D"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "handle",
+        "transform"
+      ]
+    }
+  }
+}

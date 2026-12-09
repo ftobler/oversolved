@@ -29,7 +29,7 @@ import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
-import type { CommandJournal } from '@/drive/journal'
+import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
 import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } from '@/drive/headlessAssembly'
 import { assemblySelectionResolved } from '@/utils/assemblyMeasurements'
@@ -248,7 +248,7 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
     solved,
     outcome,
     doc,
-    docHash: doc ? docHashOf(doc) : null,
+    docHash: doc ? part.session.docHash() ?? docHashOf(doc) : null,
     solve: lastError === null ? schedulerState : { ...schedulerState, lastError },
     bodies: part.bodyIds(),
     features,
@@ -740,6 +740,8 @@ export interface HeadlessAssemblyRunOptions {
   // Test seam, never set across the kernel worker boundary: build a part bundle
   // without OCC.
   bundleSource?: (docId: string, partDoc: PartDoc) => Promise<InjectedBundle | null>
+  // Record the run's applies into this journal (the replay gate).
+  journal?: AssemblyJournal
 }
 
 export interface HeadlessAssemblyRunResult extends AssemblyState {
@@ -785,6 +787,7 @@ export async function runAssemblyHeadless(opts: HeadlessAssemblyRunOptions): Pro
     parts: opts.parts,
     ...(opts.files && { files: opts.files }),
     ...(opts.bundleSource && { bundleSource: opts.bundleSource }),
+    ...(opts.journal && { journal: opts.journal }),
   })
   const outcome = await session.run(opts.steps)
   const doc = session.getDoc()

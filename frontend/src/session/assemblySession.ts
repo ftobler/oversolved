@@ -45,6 +45,28 @@ export type AssemblySessionOpen =
   | { ok: true }
   | AssemblySessionOpenFailure
 
+/** One recorded assembly apply, the shape the drive's AssemblyJournal stores.
+ *  The session has no solve write-back, so these hashes are the document at the
+ *  apply's edges; the cursor and seed are the id source's state before it. */
+export interface AssemblyJournalChange {
+  mutation: unknown
+  id_cursor: number
+  id_cursor_after: number
+  seed: number | null
+  docHashBefore: string
+  docHashAfter: string
+}
+
+/** The assembly session's journal port. Optional: the editor passes none and
+ *  pays nothing; the headless drive records through it. */
+export interface AssemblyJournalSink {
+  // A fresh document is open; it is the replay baseline.
+  onDocument(doc: unknown, docHash: string): void
+  onDocChange(change: AssemblyJournalChange): void
+  // A rewind installed a document no mutation chain produced.
+  onDocReset(doc: unknown, docHash: string): void
+}
+
 /** A refusal from the reducer. The preflight catches the known errors (a
  *  cycle, an empty rebind, the assembly origin); this is what is left over and
  *  must not be swallowed. */
@@ -109,9 +131,19 @@ export class AssemblySession {
   private edit: { id: string; label: string } | null = null
   private preview: string | null = null
   private readonly onChange: (() => void) | undefined
+  private readonly journal: AssemblyJournalSink | undefined
+  // The id seed the engine is running under. The headless drive reseeds per
+  // step; the editor's engine keeps its open seed. The journal records it so a
+  // replay installs the same sequence before each entry.
+  private seed: number | null = null
+  // Whether this adapter has already handed the journal a baseline. A second
+  // open on the same adapter installs a new document, which restarts the
+  // journal rather than appending onto the old baseline.
+  private documented = false
 
-  constructor(onChange?: () => void) {
+  constructor(onChange?: () => void, journal?: AssemblyJournalSink) {
     this.onChange = onChange
+    this.journal = journal
   }
 
   /** Open (or replace) the session document. The caller owns the previous
@@ -130,6 +162,16 @@ export class AssemblySession {
     this.cachedHistory = { undo: [], redo: [] }
     this.edit = null
     this.preview = null
+    this.seed = options.seed ?? 0
+    // The engine serialises the document it actually opened (a default may
+    // have been seeded), so the baseline is that text, not the caller's input.
+    const handle = this.handle
+    if (handle) {
+      const snapshot = JSON.parse(handle.doc_json())
+      if (this.documented) this.journal?.onDocReset(snapshot, handle.doc_hash())
+      else this.journal?.onDocument(snapshot, handle.doc_hash())
+      this.documented = true
+    }
     this.emit()
     return { ok: true }
   }
@@ -195,7 +237,8 @@ export class AssemblySession {
   }
 
   reseed(seed: number): void {
-    this.handle?.reseed(seed)
+    this.seed = seed >>> 0
+    this.handle?.reseed(this.seed)
   }
 
   hasOpenEdit(): boolean {
@@ -223,7 +266,6 @@ export class AssemblySession {
     if (changed) this.emit()
     return changed
   }
-
   /** Fold one operation into the open editor session, opening the session on
    *  the first fold. A caller with no editor open uses `oneShot`, which is the
    *  same decision the old funnel made with `sessionOpen: false`. */
@@ -283,11 +325,13 @@ export class AssemblySession {
     const edit = this.edit
     if (!handle || !edit) return this.doc()
     this.edit = null
+    const before = handle.version()
     const result = parseEngineResult(handle.cancel(edit.id))
     if (!result.ok) {
       this.emit()
       throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the edit could not be cancelled')
     }
+    if (handle.version() !== before) this.resetJournal(handle)
     this.historyDirty = true
     return this.doc()
   }
@@ -314,10 +358,7 @@ export class AssemblySession {
     const handle = this.handle
     if (!handle || !this.preview) return false
     const before = handle.version()
-    const result = parseEngineResult(handle.preview(JSON.stringify(mutation)))
-    if (!result.ok) {
-      throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the preview step was refused')
-    }
+    this.applyPreview(handle, mutation)
     return this.finishMutation(before, false)
   }
 
@@ -352,6 +393,7 @@ export class AssemblySession {
       throw new AssemblyMutationRefusal(result.code ?? 'refused', result.message ?? 'the preview could not be cancelled')
     }
     const rewound = handle.version() !== before
+    if (rewound) this.resetJournal(handle)
     this.historyDirty = true
     return rewound
   }
@@ -365,8 +407,11 @@ export class AssemblySession {
     // exactly that entry. This is the session's own rule; doing it explicitly
     // keeps the adapter's `edit` bookkeeping in step.
     if (this.edit) this.commitEdit()
+    const before = handle.version()
     const moved = handle.undo()
     if (moved) this.historyDirty = true
+    // A history move installs a whole stored document, not a mutation chain.
+    if (handle.version() !== before) this.resetJournal(handle)
     this.emit()
     return moved
   }
@@ -375,8 +420,10 @@ export class AssemblySession {
     const handle = this.handle
     if (!handle) return false
     if (this.edit) this.commitEdit()
+    const before = handle.version()
     const moved = handle.redo()
     if (moved) this.historyDirty = true
+    if (handle.version() !== before) this.resetJournal(handle)
     this.emit()
     return moved
   }
@@ -426,6 +473,7 @@ export class AssemblySession {
   // Empty both stacks without touching the document.
   clear(): void {
     this.handle?.clear_history()
+    if (this.handle) this.resetJournal(this.handle)
     this.docVersion = -1
     this.cachedDoc = null
     this.edit = null
@@ -438,6 +486,9 @@ export class AssemblySession {
   // ─── internals ───
 
   private apply(handle: AssemblyWasmEngine, mutation: unknown): void {
+    const before = handle.version()
+    const cursor = handle.id_cursor()
+    const beforeHash = handle.doc_hash()
     const result = parseEngineResult(handle.execute(JSON.stringify(mutation)))
     if (!result.ok) {
       throw new AssemblyMutationRefusal(
@@ -445,6 +496,46 @@ export class AssemblySession {
         result.message ?? 'the assembly mutation was refused',
       )
     }
+    // A value no-op is not a document change, so it earns no journal entry:
+    // replay would apply the same no-op and verify an identical hash, but the
+    // repro would claim a change that never happened.
+    if (handle.version() !== before) this.record(mutation, cursor, beforeHash, handle)
+  }
+
+  private applyPreview(handle: AssemblyWasmEngine, mutation: unknown): void {
+    const before = handle.version()
+    const cursor = handle.id_cursor()
+    const beforeHash = handle.doc_hash()
+    const result = parseEngineResult(handle.preview(JSON.stringify(mutation)))
+    if (!result.ok) {
+      throw new AssemblyMutationRefusal(
+        result.code ?? 'refused',
+        result.message ?? 'the preview step was refused',
+      )
+    }
+    if (handle.version() !== before) this.record(mutation, cursor, beforeHash, handle)
+  }
+
+  private record(
+    mutation: unknown,
+    cursor: number,
+    beforeHash: string,
+    handle: AssemblyWasmEngine,
+  ): void {
+    this.journal?.onDocChange({
+      mutation,
+      id_cursor: cursor,
+      id_cursor_after: handle.id_cursor(),
+      seed: this.seed,
+      docHashBefore: beforeHash,
+      docHashAfter: handle.doc_hash(),
+    })
+  }
+
+  // A rewind installs a document no mutation chain produced; the journal
+  // restarts from it so what remains is always replayable.
+  private resetJournal(handle: AssemblyWasmEngine): void {
+    this.journal?.onDocReset(JSON.parse(handle.doc_json()), handle.doc_hash())
   }
 
   /** A version move is a document change. `historyChanged` is false for a fold

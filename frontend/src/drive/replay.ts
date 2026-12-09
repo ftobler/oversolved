@@ -31,7 +31,7 @@ import { setIdSource, getIdSource } from '@/utils/yamlMutations'
 import { DRIVE_ID_SEED, seededIdSource } from './seededIds'
 import { authoredHashOf, docHashOf } from './docHash'
 import { validateMutation } from './mutationCatalog'
-import type { DrawingReproPayload, ReproPayload } from './journal'
+import type { DrawingReproPayload, AssemblyReproPayload, ReproPayload } from './journal'
 
 // The largest source position a payload may seek to. A session's journal holds
 // at most JOURNAL_CAPACITY entries and one apply mints a few hundred steps at
@@ -63,11 +63,15 @@ export interface ReplayOutcome {
 }
 
 // The session-shaped executor. Structural, so the CLI's DocSession satisfies it
-// without a cast and a test can pass a minimal double.
+// without a cast and a test can pass a minimal double. The engine hash
+// accessors are optional: a live session reads the Rust engine, a double or an
+// older host falls back to hashing `getDoc()` with the TypeScript functions.
 export interface ReplaySession {
   getDoc(): PartDoc | null
   execute(mutation: Mutation): Result
   executeGroup(mutations: Mutation[]): Result
+  docHash?(): string | null
+  authoredHash?(): string | null
 }
 
 /** The drawing engine operations a replay needs. Structural, so the wasm
@@ -79,7 +83,26 @@ export interface DrawingReplayEngine {
   execute(mutation: unknown): { ok: boolean; code?: string; message?: string }
 }
 
-export interface DrawingReplayStepResult {
+/** One engine-journal entry, shared by the drawing and assembly payloads. A
+ *  `seed` of null or undefined means the recording installed no new source at
+ *  that entry. */
+export interface EngineJournalStep {
+  id_cursor: number
+  id_cursor_after?: number
+  seed?: number | null
+  docHashBefore: string
+  docHashAfter: string
+}
+
+/** The engine seams both engine journals replay through. */
+export interface EngineReplayEngine<E extends EngineJournalStep> {
+  hash(): string
+  idCursor(): number
+  reseed(seed: number): void
+  apply(entry: E): { ok: boolean; code?: string; message?: string }
+}
+
+export interface EngineReplayStepResult {
   index: number
   ok: boolean
   expectedBeforeHash: string
@@ -89,25 +112,31 @@ export interface DrawingReplayStepResult {
   error?: { code: string; message: string }
 }
 
-export interface DrawingReplayOutcome {
+export interface EngineReplayOutcome {
   ok: boolean
   baselineHash: string
   expectedBaselineHash: string
-  steps: DrawingReplayStepResult[]
+  steps: EngineReplayStepResult[]
   finalHash: string
 }
 
+export type DrawingReplayStepResult = EngineReplayStepResult
+export type DrawingReplayOutcome = EngineReplayOutcome
+export type AssemblyReplayStepResult = EngineReplayStepResult
+export type AssemblyReplayOutcome = EngineReplayOutcome
+
 /**
- * Replay a recorded drawing: each entry's before hash must match the running
+ * Replay an engine journal: each entry's before hash must match the running
  * engine, its apply must succeed and its after hash must match the recording.
  * The engine has no solve write-back, so unlike a part replay there is no
- * settle between entries and no authored/whole-document distinction.
+ * settle between entries and no authored/whole-document distinction. The
+ * drawing and assembly journals share this loop; only the apply seam differs.
  */
-export function replayDrawingJournal(
-  repro: DrawingReproPayload,
-  engine: DrawingReplayEngine,
-): DrawingReplayOutcome {
-  const steps: DrawingReplayStepResult[] = []
+function replayEngineJournal<E extends EngineJournalStep>(
+  repro: { docHash: string; journal: readonly E[] },
+  engine: EngineReplayEngine<E>,
+): EngineReplayOutcome {
+  const steps: EngineReplayStepResult[] = []
   const baselineHash = engine.hash()
   let ok = baselineHash === repro.docHash
   if (ok) {
@@ -130,7 +159,7 @@ export function replayDrawingJournal(
       // A payload read from disk is external input: a seed outside the uint32
       // space addresses no generator this engine can install.
       const seed = entry.seed
-      if (seed !== undefined
+      if (seed !== undefined && seed !== null
         && (typeof seed !== 'number' || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
         steps.push({
           index,
@@ -144,7 +173,7 @@ export function replayDrawingJournal(
         ok = false
         break
       }
-      if (seed !== undefined) engine.reseed(seed)
+      if (seed !== undefined && seed !== null) engine.reseed(seed)
       const cursor = entry.id_cursor
       if (!Number.isInteger(cursor) || cursor < 0 || engine.idCursor() !== cursor) {
         steps.push({
@@ -164,7 +193,7 @@ export function replayDrawingJournal(
       }
       let result: { ok: boolean; code?: string; message?: string }
       try {
-        result = engine.execute(entry.mutation)
+        result = engine.apply(entry)
       } catch (e) {
         steps.push({
           index,
@@ -217,18 +246,67 @@ export function replayDrawingJournal(
   }
 }
 
+/** Replay a recorded drawing through its own engine. */
+export function replayDrawingJournal(
+  repro: DrawingReproPayload,
+  engine: DrawingReplayEngine,
+): DrawingReplayOutcome {
+  return replayEngineJournal(repro, {
+    hash: () => engine.hash(),
+    idCursor: () => engine.idCursor(),
+    reseed: seed => engine.reseed(seed),
+    apply: entry => engine.execute(entry.mutation),
+  })
+}
+
+/** The assembly session operations a replay needs. Structural, so the live
+ *  AssemblySession satisfies it without a cast and a test can pass a double. */
+export interface AssemblyReplaySession {
+  docHash(): string
+  idCursor(): number
+  reseed(seed: number): void
+  oneShot(mutation: unknown): boolean
+}
+
+/**
+ * Replay a recorded assembly: each entry is applied as its own one-shot under
+ * the recorded seed, and its before/after hashes and id cursors are verified.
+ * A refusal throws and is reported as that step's error.
+ */
+export function replayAssemblyJournal(
+  repro: AssemblyReproPayload,
+  session: AssemblyReplaySession,
+): AssemblyReplayOutcome {
+  return replayEngineJournal(repro, {
+    hash: () => session.docHash(),
+    idCursor: () => session.idCursor(),
+    reseed: seed => session.reseed(seed),
+    apply: (entry) => {
+      session.oneShot(entry.mutation)
+      return { ok: true }
+    },
+  })
+}
+
 export async function replayJournal(
   repro: ReproPayload,
   session: ReplaySession,
   settle?: () => Promise<void> | void,
 ): Promise<ReplayOutcome> {
-  const hashDoc = (): string | null => (session.getDoc() ? docHashOf(session.getDoc()) : null)
+  const hashDoc = (): string | null => {
+    if (session.docHash) return session.docHash()
+    const doc = session.getDoc()
+    return doc ? docHashOf(doc) : null
+  }
   // A version-3 entry hash covers the authored projection, because the solve
   // write-back between entries changes `initial` and `part_style`; versions 1
   // and 2 hashed the whole document. The baseline and the final hash stay the
-  // full document hash for both, so they compare with a reply's docHash.
+  // full document hash for both, so they compare with a reply's docHash. The
+  // engine's authored hash is the same value (phase 1 parity) and is read at
+  // the same seam the recording read it.
   const hashEntryDoc = repro.version === 3
     ? (): string | null => {
+        if (session.authoredHash) return session.authoredHash()
         const doc = session.getDoc()
         return doc ? authoredHashOf(doc) : null
       }

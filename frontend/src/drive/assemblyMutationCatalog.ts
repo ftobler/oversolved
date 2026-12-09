@@ -19,6 +19,7 @@ import { MATE_KINDS, mateParams, normalizeMateLimitDeg } from '@/utils/mateKinds
 import { quatFromEulerXyz } from '@/utils/transform3d'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import type { DriveMateRef, DriveRefFailure, ResolvedDriveRef } from '@/drive/assemblyRefs'
+import generatedSchema from './generated/assemblyMutationSchema.json' with { type: 'json' }
 
 export type Vec3Tuple = [number, number, number]
 
@@ -1109,7 +1110,27 @@ function validateValues(
   return fail('unknown-mutation', `unknown assembly mutation type "${type}"`)
 }
 
-/** The wire fields an example or a caller sees, for the payload and tests. */
+/**
+ * The Rust `AssemblyMutation` doc comments, keyed by wire type. They are the
+ * generated schema's branch descriptions; `add_step_part` and
+ * `add_part_pattern` are drive macros with no Rust variant and keep their
+ * hand-written summaries. The drift test pins every shared wire type to a row.
+ */
+export const ASSEMBLY_RUST_DESCRIPTIONS: ReadonlyMap<string, string> = new Map(
+  (((generatedSchema as { oneOf?: Array<{ properties?: { type?: { const?: string } }; description?: string }> }).oneOf) ?? [])
+    .flatMap(branch => {
+      const type = branch.properties?.type?.const
+      return type !== undefined && branch.description !== undefined
+        ? [[type, branch.description] as const]
+        : []
+    }),
+)
+
+/** The wire fields an example or a caller sees, for the payload and tests.
+ *  A shared row's summary is the Rust variant's doc comment, so the published
+ *  contract cannot drift from the reducer. */
 export function assemblyMutationInfoOf(type: AssemblyWireType): AssemblyMutationInfo {
-  return ASSEMBLY_MUTATION_CATALOG[type] as AssemblyMutationInfo
+  const info = ASSEMBLY_MUTATION_CATALOG[type] as AssemblyMutationInfo
+  const summary = ASSEMBLY_RUST_DESCRIPTIONS.get(type)
+  return summary === undefined ? info : { ...info, summary }
 }

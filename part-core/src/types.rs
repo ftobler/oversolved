@@ -1,9 +1,10 @@
 //! Generated-type wiring for the part and assembly documents.
 //!
-//! Three checked-in files come from this module: the TypeScript view of the
-//! document types, and one JSON Schema per document kind. The drift test
-//! compares the generated text with the committed file and fails by name;
-//! `just doc-types` rewrites them.
+//! Five checked-in files come from this module: the TypeScript view of the
+//! document types, one JSON Schema per document kind, the mutation schema and
+//! the mutation catalog.
+//! The drift test compares the generated text with the committed file and fails
+//! by name; `just doc-types` rewrites them.
 
 #[cfg(test)]
 mod tests {
@@ -498,6 +499,18 @@ mod tests {
         value
     }
 
+    /// The assembly mutation schema. It is the Rust twin of the drive's wire
+    /// vocabulary: the catalog overlays each shared row's summary from here and
+    /// a drift test pins the two together. `seek_ids` is skipped by the type
+    /// itself because it is internal plumbing, never a wire payload.
+    fn assembly_mutation_schema() -> Value {
+        let schema = schemars::schema_for!(crate::mutations::AssemblyMutation);
+        let mut value = serde_json::to_value(&schema).expect("the mutation schema serialises");
+        strip_nulls(&mut value);
+        strip_formats(&mut value);
+        value
+    }
+
     fn schema_text(value: &Value) -> String {
         serde_json::to_string_pretty(value).expect("the schema serialises") + "\n"
     }
@@ -518,6 +531,18 @@ mod tests {
         compare_or_write(
             "frontend/src/drive/generated/partMutationSchema.json",
             &schema_text(&mutation_schema()),
+        );
+        // The executable catalog: one row per variant with a runnable example,
+        // generated from the same schema and examples list.
+        compare_or_write(
+            "frontend/src/drive/generated/partMutations.json",
+            &crate::catalog::catalog(),
+        );
+        // The assembly vocabulary's Rust twin: the drive catalog overlays each
+        // shared row's summary from this schema.
+        compare_or_write(
+            "frontend/src/drive/generated/assemblyMutationSchema.json",
+            &schema_text(&assembly_mutation_schema()),
         );
     }
 

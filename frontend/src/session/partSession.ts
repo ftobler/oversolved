@@ -87,6 +87,11 @@ export class PartSessionHandle {
     return this.engine.doc_hash()
   }
 
+  // The authored projection's hash, invariant under the solver write-back.
+  authoredHash(): string {
+    return this.engine.authored_hash()
+  }
+
   setContext(contextJson: string): void {
     const text = this.engine.set_context(contextJson)
     const reply = JSON.parse(text) as { ok?: boolean; message?: string }

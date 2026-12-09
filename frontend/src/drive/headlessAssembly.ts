@@ -38,6 +38,7 @@ import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { stepSeedFor, seededIdSource } from '@/drive/seededIds'
 import { randomId, setIdSource } from '@/utils/yamlMutations'
 import { buildStepDoc } from '@/persistence/stepImport'
+import type { AssemblyJournal, AssemblyReproPayload } from '@/drive/journal'
 import { runScript, type AnnotatedSuccess, type KeptPose, type MateCapture, type ScriptRunOutcome, type ScriptFailure, type StepPartBinding } from '@/drive/scriptRunner'
 import type { AssemblyWireMutation, PartPatternRequest, StepPartRequest } from '@/drive/assemblyMutationCatalog'
 import { expandPartPattern } from '@/drive/assemblyPatternExpand'
@@ -83,6 +84,9 @@ export interface HeadlessAssemblyOptions {
    * through solveLocally.
    */
   bundleSource?: (docId: string, partDoc: PartDoc) => Promise<InjectedBundle | null>
+  // When given, every document-changing apply is recorded into it (and
+  // `repro()` answers the payload); otherwise the run records nothing.
+  journal?: AssemblyJournal
 }
 
 export interface InjectedBundle {
@@ -136,6 +140,9 @@ export interface HeadlessAssembly {
   files(): Record<string, Uint8Array>
   solve(): Promise<AssemblyBuildResponse>
   run(steps: readonly AssemblyScriptStep[]): Promise<ScriptRunOutcome>
+  /** The recorded repro, or null when no journal was supplied or no change
+   *  landed. The part binding is the session's own after any STEP import. */
+  repro(): AssemblyReproPayload | null
   /** Free the Rust session. A caller that keeps the returned session must
    *  call this; the kernel worker disposes after the reply is extracted. */
   dispose(): void
@@ -230,12 +237,11 @@ function uiOnlyRefusal(command: string): ScriptFailure | null {
 export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessAssembly {
   // Each drive session owns its own Rust handle: the app's module singleton is
   // the editor's and must never see a headless run's document.
-  const history = new AssemblySession()
+  const history = new AssemblySession(undefined, opts.journal)
   const opened = history.open(opts.doc, { cap: 200 })
   if (!opened.ok) throw new Error(`the assembly session cannot be opened: ${opened.message}`)
   // The live document. The engine is the only copy; callers read it fresh.
-  const docNow = (): AssemblyDoc => history.doc() ?? opts.doc
-  // A STEP import binds a part mid-run, so the binding is this session's own
+  const docNow = (): AssemblyDoc => history.doc() ?? opts.doc  // A STEP import binds a part mid-run, so the binding is this session's own
   // map rather than the caller's read-only input.
   const binding = new Map<string, PartDoc>(opts.parts)
   // This session's solve file map. A split import grows it with the per-solid
@@ -789,6 +795,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     files: () => Object.fromEntries(files),
     solve,
     run,
+    repro: () => opts.journal?.repro(Object.fromEntries(binding)) ?? null,
     dispose: () => history.close(),
   }
 }

@@ -535,7 +535,10 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           // dispatches follow the step. The authored hash ignores the solve
           // write-back, so the seed cannot tell a deferred document from a
           // settled one: the same step mints the same ids under any chunking.
-          const seed = stepSeedFor(authoredHashOf(docBox.current ?? opts.doc), step)
+          const seed = stepSeedFor(
+            session.authoredHash() ?? authoredHashOf(docBox.current ?? opts.doc),
+            step,
+          )
           if (opts.journal) opts.journal.beginStep(seed)
           else setIdSource(seededIdSource(seed))
           if ('command' in step) {

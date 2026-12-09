@@ -164,13 +164,17 @@ build, because the recovery autosave reads the tail):
 
 - The session reports each apply it lands with the docs as they stood before
   and after, synchronously inside the apply and before any solve can write
-  back; the sink hashes them there. The entry hash is the authored projection
-  (`authoredHashOf`: the document without `part_style` and each feature's
-  `initial`), so it is invariant under the solve write-back and a deferred run
-  chains the same way a settled one does. That is what makes drawing and
-  gestures (which dispatch mutations without a command) journaled, and what
-  keeps the solver write-back out (it never goes through the session). A no-op
-  apply (whole-document hashes equal) records nothing.
+  back; the sink records them there. Alongside the docs it carries the live
+  engine's own `doc_hash` and `authored_hash` at both edges, read at the same
+  seam; the journal prefers those and falls back to hashing the docs with
+  `authoredHashOf`/`docHashOf` for a test double or an older host. Phase 1
+  pinned the Rust and TypeScript values equal, so a recorded hash never moved.
+  The entry hash is the authored projection (the document without `part_style`
+  and each feature's `initial`), so it is invariant under the solve write-back
+  and a deferred run chains the same way a settled one does. That is what makes
+  drawing and gestures (which dispatch mutations without a command) journaled,
+  and what keeps the solver write-back out (it never goes through the session).
+  A no-op apply (whole-document hashes equal) records nothing.
 - An apply that lands while a solve is pending or running is marked
   `unsettled: true`: the live doc is still authored at that moment, so a
   replay (which settles each step) reaches a baked state this entry cannot
@@ -186,8 +190,11 @@ build, because the recovery autosave reads the tail):
   serializer from `frontend/src/kernel/builderHash.ts`) hashed with
   `sha256Hex`. `authoredHashOf` hashes the same way over a shallow projection
   without `part_style` and each feature's `initial`, the two fields the solve
-  write-back writes; a repro's baseline and final hash stay the full hash. The
-  dirty fingerprint over saved YAML text
+  write-back writes; a repro's baseline and final hash stay the full hash. In
+  the drive, journal and replay path the value is the live engine's own
+  `doc_hash`/`authored_hash` (the same bytes by the phase-1 parity); the
+  TypeScript pair stays for the UI, recovery and the browser. The dirty
+  fingerprint over saved YAML text
   (`frontend/src/session/dirty.ts`) is a different mechanism on the save path.
 
 `repro()` returns the payload `downloadRepro` writes:
@@ -247,7 +254,8 @@ The seed travels in the payload (`frontend/src/drive/seededIds.ts`):
   (`driveSeedFor`), so a repeat of the same document and script is
   byte-identical while a call chained onto the previous reply (a different
   starting document) draws a different sequence. A script step's own seed uses
-  `authoredHashOf` of the document before it, so a deferred step that never got
+  the live engine's authored hash (the TypeScript `authoredHashOf` when a host
+  has no engine) of the document before it, so a deferred step that never got
   the previous solve's write-back still mints what the same step mid-chunk mints.
   `randomId` and every mint site
   that routes through it (`uniqueConstraintId`, `freshEntityIds`, `mintEntityId`
@@ -263,6 +271,48 @@ The seed travels in the payload (`frontend/src/drive/seededIds.ts`):
   source position the apply started from. That covers ids minted outside the
   session (UI feature ids) that advanced the source without being replayed,
   and mutations with embedded ids, which replay applies verbatim.
+
+`replayJournal` prefers the session's own `docHash()`/`authoredHash()` (the
+`DocSession` reads them from the live engine), so the baseline and every entry
+edge are verified against Rust. A session double without them falls back to the
+TypeScript pair. `headlessPart` seeds each step from the same engine authored
+hash.
+
+### The drawing and assembly engine journals
+
+The drawing and assembly engines have no solve write-back, so their journals
+record the engine document hash at both edges of each apply and replay through
+the same engine. `DrawingJournal` (headless drawing runs) and `AssemblyJournal`
+(headless assembly runs, `drive/journal.ts`) share one replay loop in
+`drive/replay.ts`; only the apply seam differs (`execute` for a drawing,
+`oneShot` for an assembly).
+
+An assembly repro is its own payload kind:
+
+```jsonc
+{
+  "kind": "oversolved-assembly-repro",
+  "version": 1,
+  "docHash": "sha256 of the baseline assembly",
+  "doc": { /* the baseline document */ },
+  "parts": { /* the part binding the run solved with, when one was passed */ },
+  "journal": [
+    { "mutation": { /* wire mutation */ }, "id_cursor": 0, "id_cursor_after": 2,
+      "seed": 1875250360, "docHashBefore": "...", "docHashAfter": "..." }
+  ]
+}
+```
+
+`AssemblySession` takes an optional journal sink; the editor passes none and
+pays nothing. Each document-changing apply records the engine hash, id cursor
+and current seed; undo, redo, a cancelled edit or preview, `clear()` and a
+session open restart or re-baseline the journal, because each installs a whole
+document no mutation chain produced. `replayAssemblyJournal` opens a fresh
+session, reseeds at each recorded seed change, checks the cursor, applies one
+`oneShot` per entry and verifies the after hash. There is no MCP `repro` reply
+field and no assembly CLI run yet: the replay gate records through
+`createHeadlessAssembly({ journal })` (the `pin_on_plate` example in the real
+kernel suite) and replays that payload.
 
 ### Journal versus crash recovery
 
@@ -424,7 +474,9 @@ npm run drive -- replay repro.json
 - `replay` applies the recorded mutations to a fresh session under the
   payload's seed, verifies each step's before and after hash (the authored
   projection for a version-3 payload, the whole document for older ones) and
-  exits nonzero on divergence.
+  exits nonzero on divergence. It detects all three payload kinds:
+  `oversolved-repro` (the part journal), `oversolved-drawing-repro` (the drawing
+  engine) and `oversolved-assembly-repro` (a fresh `AssemblySession`).
 - `--file <id>=<path>` (repeatable) supplies the bytes for an `import_step`
   feature's `file_id` or for an `import_dxf` step's `file`, the same map the
   browser's file registry hands the worker. The path resolves through the same
@@ -884,10 +936,20 @@ banner on stdout, so a client config must use the direct node invocation.
   canonical spellings (feature refs are `@id`, params nest under the kind key).
 - `mutations` is the discovery path for the script vocabulary: `commands` act
   on the current selection, while mutation steps author geometry with explicit
-  feature and entity ids. Each visible entry carries its fields and a summary,
-  and the examples are seven scripts (`box`, `filleted-box`, `tapered-block`,
+  feature and entity ids. Each visible entry carries its fields, a summary and
+  (for the part vocabulary) the generated `example` for that one mutation, so a
+  caller can see one accepted payload without running `select` first. The
+  examples list also carries seven whole scripts (`box`, `filleted-box`,
+  `tapered-block`,
   `twisted-bar`, `projection`, `projection-freeze`, `emboss-on-cylinder`); the
-  catalog tests build all seven through the real kernel. The catalog is generated where it can
+  catalog tests build all seven through the real kernel. The part catalog is
+  fully generated: `just doc-types` writes `drive/generated/partMutations.json`
+  from `PartMutation` (one row per variant: doc comment, payload schema and a
+  runnable example, executed in order by a `part-core` test), and the
+  hand-written table only overlays the semantic field notes. The assembly
+  rows overlay their summaries from `drive/generated/assemblyMutationSchema.json`
+  the same way, while `assemblyExamples.ts` stays TypeScript because its
+  examples need built part bundles and OCC anchors to resolve their refs. The catalog is generated where it can
   be: `add_entity`
   lists the params slot order of every entity kind from the entity registry
   (`line [x1, y1, x2, y2]`, `circle [cx, cy, r]`,

@@ -435,6 +435,12 @@ impl PartEngine {
         self.inner.doc_hash()
     }
 
+    /// The authored projection's hash, the engine side of the drive journal.
+    #[wasm_bindgen(js_name = authored_hash)]
+    pub fn authored_hash(&self) -> String {
+        self.inner.authored_hash()
+    }
+
     /// The rung ids that changed something, as a JSON array of strings.
     #[wasm_bindgen(js_name = migrations_json)]
     pub fn migrations_json(&self) -> String {

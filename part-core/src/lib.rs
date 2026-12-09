@@ -11,6 +11,8 @@
 //! none. Every field is plain document data.
 
 pub mod assembly;
+#[cfg(test)]
+mod catalog;
 pub mod doc;
 pub mod hash;
 pub mod kinds;
