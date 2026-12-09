@@ -62,6 +62,7 @@ describe('repro version compatibility', () => {
     // carry only a position in its sequence, and hashes over the whole document.
     // Built by hand because the current journal only writes version 3.
     const doc = sketchDoc()
+    const baseline = structuredClone(doc)
     const before = docHashOf(doc)
     const seed = driveSeedFor(before)
     const journal = new CommandJournal(JOURNAL_CAPACITY, Date.now, () => seed)
@@ -72,7 +73,7 @@ describe('repro version compatibility', () => {
       kind: 'oversolved-repro',
       version: 1,
       docHash: before,
-      doc: structuredClone(doc),
+      doc: baseline,
       seed,
       warnings: [],
       journal: [{

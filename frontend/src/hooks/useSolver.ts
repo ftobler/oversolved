@@ -86,11 +86,20 @@ type WorldState =
 // the hook's existing importers working.
 export { pickPartColor, reconcilePartStyle } from '@/utils/core/partStyle'
 
+export interface SolveWriteBackPort {
+  // The one non-recording doc write. Present in the editor and the headless
+  // CLI; absent in the solver suites that drive `setDoc` directly.
+  applyDerived?: (doc: PartDoc, baseVersion: number) => boolean
+  // The live engine version captured when a solve is requested.
+  docVersion?: () => number
+}
+
 export function useSolver(
   uuid: string | undefined,
   { onFirstSolve, onSolveApplied }: { onFirstSolve?: () => void; onSolveApplied?: (featureIds: string[]) => void } = {},
   docRef: React.MutableRefObject<PartDoc | null>,
   setDoc: React.Dispatch<React.SetStateAction<PartDoc | null>>,
+  writeBack?: SolveWriteBackPort,
 ) {
   const [solveResults, setSolveResults] = useState<Record<string, SketchData>>({})
   // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
@@ -123,7 +132,7 @@ export function useSolver(
   const requestIdRef = useRef(0)
   const cancelledRef = useRef(false)
 
-  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number): PartDoc => {
+  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0): PartDoc => {
     const result = data.result as Record<string, {
       geometry?: Record<string, number[]>
       entity_moved?: string[]
@@ -363,20 +372,27 @@ export function useSolver(
     // and rounds a fresh array only when the write would change the stored
     // bytes. So identity swaps here exactly when there was a real change.
     if (!(docRef.current !== null && JSON.stringify(cloned) === JSON.stringify(docRef.current))) {
-      setDoc(cloned)
-      docRef.current = cloned
+      // The editor and the headless CLI route the write through the Rust
+      // session, which bumps its version and records no entry. The solver
+      // suites pass no port and keep the direct setDoc shape they pin.
+      if (writeBack?.applyDerived) {
+        writeBack.applyDerived(cloned, baseVersion)
+      } else {
+        setDoc(cloned)
+        docRef.current = cloned
+      }
     }
     setSolveError(null)
     if (solveTimeMs !== undefined) {
       setSolveTime(solveTimeMs)
     }
     return cloned
-  }, [docRef, setDoc, onSolveApplied])
+  }, [docRef, setDoc, onSolveApplied, writeBack])
 
-  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number): PartDoc | null => {
+  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number, baseVersion = 0): PartDoc | null => {
     // Stale-guard: if a newer reSolve has been issued, discard this response.
     if (expectedRequestId !== undefined && expectedRequestId !== requestIdRef.current) return null
-    const cloned = applySolveResult(d, data, solveTimeMs)
+    const cloned = applySolveResult(d, data, solveTimeMs, baseVersion)
     // Single set, the world transitions atomically.
     // Every solve requested with an in-range pick_boundary carries pick_bodies,
     // {} when the checkpoint is unavailable or the boundary is 0 (the empty doc
@@ -418,6 +434,9 @@ export function useSolver(
     const startTime = performance.now()
 
     const currentRequestId = ++requestIdRef.current
+    // The session version the solve was requested against; the write-back is
+    // refused if an edit landed first, the same staleness the request id sees.
+    const baseVersion = writeBack?.docVersion?.() ?? 0
     const isStale = () => currentRequestId !== requestIdRef.current
     const isCurrent = () => currentRequestId === requestIdRef.current && !cancelledRef.current
     // The first solve to land claims the first-solve slot whether or not the
@@ -567,7 +586,7 @@ export function useSolver(
       // pick_boundary was requested, pick_bodies (the "before" state). The TS
       // kernel tessellates the pick checkpoint's bodies, so pick_bodies carry
       // real mesh/edge geometry to pick against while editing.
-      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId)
+      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId, baseVersion)
       markSolveApplyMeasure(applyStart)
       markFirstSolve(opts)
       if (!cancelledRef.current) setSolving(false)
@@ -586,7 +605,7 @@ export function useSolver(
     } finally {
       if (isCurrent()) setSolving(false)
     }
-  }, [onFirstSolve, uuid, applyBuildResponse])
+  }, [onFirstSolve, uuid, applyBuildResponse, writeBack])
 
   useEffect(() => {
     cancelledRef.current = false

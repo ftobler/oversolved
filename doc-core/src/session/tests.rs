@@ -131,7 +131,7 @@ fn a_preview_records_many_applies_as_one_labelled_entry() {
         })
         .unwrap();
     assert_eq!(session.undo_labels(), Vec::<String>::new());
-    session.commit(&txn, Some("drag view")).unwrap();
+    session.commit(&txn, Some("drag view"), None).unwrap();
     assert_eq!(session.undo_labels(), ["drag view"]);
     assert!(session.transactions().is_empty());
     assert!(session.undo());
@@ -275,7 +275,7 @@ fn a_suppressed_edit_folds_into_one_entry_on_commit() {
         })
         .unwrap();
     assert_eq!(session.undo_labels(), Vec::<String>::new());
-    session.commit(&txn, Some("edit card")).unwrap();
+    session.commit(&txn, Some("edit card"), None).unwrap();
     assert_eq!(session.undo_labels(), ["edit card"]);
     assert!(session.undo());
     assert_eq!(doc_hash_of(session.doc()), baseline);
@@ -321,17 +321,21 @@ fn transaction_refusals_use_the_session_codes() {
     session.cancel(&edit).unwrap();
 
     assert_eq!(
-        session.commit("nope", None).unwrap_err().code,
+        session.commit("nope", None, None).unwrap_err().code,
         RefusalCode::UnknownTransaction
     );
     assert_eq!(
         session.cancel("nope").unwrap_err().code,
         RefusalCode::UnknownTransaction
     );
+    // A placement opens like any other transaction; a second begin with an
+    // untouched gesture joins the open one instead of moving its baseline.
+    let placement = session.begin(TransactionKind::Placement).unwrap();
     assert_eq!(
-        session.begin(TransactionKind::Placement).unwrap_err().code,
-        RefusalCode::Refused
+        session.begin(TransactionKind::Placement).unwrap(),
+        placement
     );
+    session.cancel(&placement).unwrap();
 }
 
 #[test]
@@ -403,7 +407,7 @@ impl Document for CtxDoc {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct ReadContext;
 
 impl Mutation<CtxDoc> for ReadContext {
@@ -460,7 +464,7 @@ impl Document for MintDoc {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Mint;
 
 impl Mutation<MintDoc> for Mint {

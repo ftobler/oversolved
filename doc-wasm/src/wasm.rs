@@ -212,6 +212,123 @@ impl PartEngine {
             .map_err(|report| JsValue::from_str(&report))
     }
 
+    /// Open a live part session. `id_seed` is the four little-endian seed bytes
+    /// the TS source draws from; the host syncs it before every apply.
+    #[wasm_bindgen(js_name = open_live)]
+    pub fn open_live(
+        doc_json: &str,
+        kind: &str,
+        id_seed: &[u8],
+        history_cap: u32,
+    ) -> Result<PartEngine, JsValue> {
+        let seed = crate::part::seed_from_bytes(id_seed);
+        crate::part::PartEngine::open_live(doc_json, kind, seed, history_cap.max(1) as usize)
+            .map(|inner| Self { inner })
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    #[wasm_bindgen(js_name = set_context)]
+    pub fn set_context(&mut self, context_json: &str) -> String {
+        self.inner.set_context(context_json)
+    }
+
+    pub fn execute(&mut self, mutation_json: &str) -> String {
+        self.inner.execute(mutation_json)
+    }
+
+    pub fn preview(&mut self, mutation_json: &str) -> String {
+        self.inner.preview(mutation_json)
+    }
+
+    pub fn execute_group(&mut self, mutations_json: &str) -> String {
+        self.inner.execute_group(mutations_json)
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.inner.undo()
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.inner.redo()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.inner.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.inner.can_redo()
+    }
+
+    #[wasm_bindgen(js_name = last_move_json)]
+    pub fn last_move_json(&self) -> String {
+        self.inner.last_move_json()
+    }
+
+    pub fn begin(&mut self, kind: &str, options_json: Option<String>) -> Result<String, JsValue> {
+        self.inner
+            .begin(kind, options_json.as_deref())
+            .map_err(|report| JsValue::from_str(&report))
+    }
+
+    pub fn commit(&mut self, id: &str, label: Option<String>, meta_json: Option<String>) -> String {
+        self.inner
+            .commit(id, label.as_deref(), meta_json.as_deref())
+    }
+
+    pub fn cancel(&mut self, id: &str) -> String {
+        self.inner.cancel(id)
+    }
+
+    pub fn version(&self) -> f64 {
+        self.inner.version()
+    }
+
+    #[wasm_bindgen(js_name = history_json)]
+    pub fn history_json(&self) -> String {
+        self.inner.history_json()
+    }
+
+    #[wasm_bindgen(js_name = history_entries_json)]
+    pub fn history_entries_json(&self) -> String {
+        self.inner.history_entries_json()
+    }
+
+    #[wasm_bindgen(js_name = transactions_json)]
+    pub fn transactions_json(&self) -> String {
+        self.inner.transactions_json()
+    }
+
+    #[wasm_bindgen(js_name = id_cursor)]
+    pub fn id_cursor(&self) -> f64 {
+        self.inner.id_cursor()
+    }
+
+    #[wasm_bindgen(js_name = seek_id)]
+    pub fn seek_id(&mut self, index: f64) {
+        self.inner.seek_id(index);
+    }
+
+    pub fn reseed(&mut self, seed: u32) {
+        self.inner.reseed(seed);
+    }
+
+    #[wasm_bindgen(js_name = apply_derived)]
+    pub fn apply_derived(
+        &mut self,
+        doc_json: &str,
+        base_version: f64,
+        prune_style: bool,
+    ) -> String {
+        self.inner
+            .apply_derived(doc_json, base_version, prune_style)
+    }
+
+    #[wasm_bindgen(js_name = push_undo)]
+    pub fn push_undo(&mut self, label: &str, doc_json: &str, meta_json: Option<String>) -> String {
+        self.inner.push_undo(label, doc_json, meta_json.as_deref())
+    }
+
     #[wasm_bindgen(js_name = doc_json)]
     pub fn doc_json(&self) -> String {
         self.inner.doc_json()
@@ -264,6 +381,12 @@ impl PartEngine {
     #[wasm_bindgen(js_name = mutation_idempotent)]
     pub fn mutation_idempotent(mutation_json: &str) -> String {
         crate::part::PartEngine::mutation_idempotent(mutation_json)
+    }
+
+    /// The undo label for one mutation, pinned against `describeMutation`.
+    #[wasm_bindgen(js_name = mutation_label)]
+    pub fn mutation_label(mutation_json: &str) -> String {
+        crate::part::PartEngine::mutation_label(mutation_json)
     }
 
     /// The constraint kind to display word table refusal texts name rows

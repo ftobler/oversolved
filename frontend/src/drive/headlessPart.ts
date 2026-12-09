@@ -330,7 +330,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
   // The ids this call's files map supplies, fixed for the session's lifetime
   // like the bytes themselves: an import_dxf `file` step may only name one.
   const fileIds = opts.files === undefined ? null : new Set(opts.files.keys())
-  const docBox: { current: PartDoc | null } = { current: opts.doc }
+  // The session owns the working copy; the caller's document stays the
+  // baseline it passed (the old session also applied to clones).
+  const docBox: { current: PartDoc | null } = { current: structuredClone(opts.doc) }
   const solveResultsBox: { current: Record<string, SketchData> } = { current: {} }
   // What the last settle published per feature, by id: the browser adapter
   // fills the session's SketchData map here, and headlessly the kernel's own
@@ -344,8 +346,14 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
   const settleNoteBox: { current: FeatureNote | null } = { current: null }
   const solvedBox = { current: false }
   const dirtyFacts = { dirty: false, saves: 0, savedHash: null as number | null }
+  // The session is created after this closure (it is the solve scheduler's
+  // owner), but `reSolve` only runs after it exists.
+  const sessionRef: { current: DocSession | null } = { current: null }
 
   const reSolve: ReSolveFn = async (doc, solveOpts?: SolveOptions) => {
+    // The engine version this solve is based on. The write-back is a typed,
+    // non-recording apply and refuses to overwrite a document edited since.
+    const baseVersion = sessionRef.current?.docVersion() ?? 0
     // Before the call, not after: a faulted or stalled solve still attempted an
     // answer for this document, and the cutoff decides whether the reply may
     // name the missing verdicts at all.
@@ -396,7 +404,14 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       if (!written.geometryMoved) break
     }
     if (response === null) throw new Error('Local solver unavailable (OCC.js failed to load)')
-    docBox.current = current
+    // The write-back is the one non-recording doc write. The headless path
+    // prunes part_style entries for consumed bodies, so it says so; the engine
+    // records the derived document without an undo entry.
+    // A false answer is a stale write-back: the live document moved after the
+    // solve was requested, so the derived document is dropped whole. Only a
+    // host with no session (a unit double) installs it directly.
+    const applied = sessionRef.current?.applyDerived(current, baseVersion, true)
+    if (applied === undefined) docBox.current = current
     outcomesBox.current = readSolveOutcomes(response.result)
     responseBox.current = response
     // The live body set of this solve, recorded before any later feature or
@@ -440,6 +455,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     projectionResolves: partProjectionResolveCheck(() => responseBox.current),
     ...(opts.journal && { journal: journalSink(opts.journal) }),
   })
+  sessionRef.current = session
 
   // Command-driven adds take the first free `${kind}_<n>` in the live document,
   // not a counter that restarts with each `run` call: a script split across

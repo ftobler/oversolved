@@ -19,6 +19,7 @@
 
 pub mod admin;
 pub mod defs;
+mod labels;
 pub mod names;
 pub mod sketch;
 pub mod style;
@@ -282,7 +283,7 @@ impl schemars::JsonSchema for Lenient {
 /// (`utils/query/consumedSketches.ts`) and the derived visibility rule
 /// (`utils/featureVisibility.ts`). Those two derivations stay with the query and
 /// viewport code for now; the visibility reducers consume their answer here.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PartContext {
     pub consumed_sketch_ids: Vec<String>,
@@ -291,6 +292,12 @@ pub struct PartContext {
     /// projectable B-rep edge or vertex (`classifyBrepOperand`). The parser
     /// stays in TypeScript, so `add_constraint` reads its answer here.
     pub brep_operands: Vec<String>,
+    /// The feature the open editor owns, or None outside an edit. The rollback
+    /// mirror is the one document write that reads it.
+    pub editing_feature_id: Option<String>,
+    /// The store's parked rollback position, mirrored into the document when no
+    /// editor is open. Absent is end-of-stack.
+    pub rollback_position: Option<f64>,
 }
 
 impl PartContext {
@@ -301,6 +308,17 @@ impl PartContext {
     pub fn has_visible(&self, id: &str) -> bool {
         self.visible_feature_ids.iter().any(|held| held == id)
     }
+}
+
+/// One feature's cleanup plan: the projection constraint ids and the
+/// superfluous constraint ids the last solve flagged. Both lists are matched by
+/// id inside that sketch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DanglingContent {
+    pub projections: Vec<String>,
+    pub constraints: Vec<String>,
 }
 
 /// One replayable part change, tagged by `type`.
@@ -418,6 +436,23 @@ pub enum PartMutation {
     },
     /// Set the unit the document's stored numbers are written in.
     SetLengthUnit { unit: LengthUnit },
+    /// Park the feature-tree rollback bar; the position is advisory because the
+    /// session's mirror owns the document write.
+    SetRollback { position: NullableNumber },
+    /// Remove the projections and superfluous constraints a solve flagged as
+    /// dangling, per the cleanup plan the caller derived from its last solve.
+    RemoveDanglingContent {
+        features: std::collections::BTreeMap<String, DanglingContent>,
+    },
+    /// The undo-only marker that collapses an edit session into one entry.
+    EditSession {
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+    /// A label carrier: its entry's document is what matters, the payload names
+    /// the change the label was composed from.
+    PreviewCommit { description: String },
 
     // ─── feature definitions ───
     //
@@ -1771,6 +1806,8 @@ impl PartMutation {
             | Self::ClearPickField { .. }
             | Self::SetFeatureSuppression { .. }
             | Self::SetLengthUnit { .. } => true,
+            Self::SetRollback { .. } | Self::RemoveDanglingContent { .. } => true,
+            Self::EditSession { .. } | Self::PreviewCommit { .. } => false,
             Self::AddSketch { .. }
             | Self::DeleteFeature { .. }
             | Self::AddPlane { .. }
@@ -1912,9 +1949,14 @@ impl PartMutation {
         }
     }
 
+    /// The undo tooltip's label, the TypeScript `describeMutation` port.
+    pub fn label(&self) -> String {
+        labels::describe(&self.payload())
+    }
+
     /// The payload as the JSON bag the feature-definition reducers read: the
     /// caller's keys, with an explicit null kept apart from an absent key.
-    fn payload(&self) -> Map<String, Value> {
+    pub(crate) fn payload(&self) -> Map<String, Value> {
         match serde_json::to_value(self) {
             Ok(Value::Object(map)) => map,
             _ => Map::new(),
@@ -2575,6 +2617,16 @@ impl PartMutation {
                 sketch::delete::delete(doc, targets, materialize.as_deref());
                 Ok(())
             }
+            Self::SetRollback { position } => {
+                set_rollback_value(doc, position.0);
+                Ok(())
+            }
+            Self::RemoveDanglingContent { features } => {
+                remove_dangling_content(doc, features);
+                Ok(())
+            }
+            // Undo-only carriers: the entry they push is the whole effect.
+            Self::EditSession { .. } | Self::PreviewCommit { .. } => Ok(()),
             // Minting reducers are answered by `apply_with_ids` before this.
             Self::AddEntity { .. }
             | Self::FreezeProjection { .. }
@@ -2691,6 +2743,81 @@ fn apply_json_with_ids(
 /// The default plane a fresh construction plane carries.
 pub(crate) fn default_plane_definition() -> Value {
     json!({ "mode": "offset", "plane": "@builtin_plane_front" })
+}
+
+/// Write the rollback bar, the port of `applySetRollback`: end-of-stack is the
+/// absence of the key, a non-finite position is ignored whole.
+fn set_rollback_value(doc: &mut Value, position: Option<f64>) {
+    if let Some(value) = position {
+        if !value.is_finite() {
+            return;
+        }
+    }
+    let feature_count = doc
+        .get("features")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    let Some(map) = doc.as_object_mut() else {
+        return;
+    };
+    match position {
+        None => {
+            map.shift_remove("rollback");
+        }
+        Some(value) if value >= feature_count as f64 => {
+            map.shift_remove("rollback");
+        }
+        Some(value) => {
+            let value = value.max(0.0);
+            let number = if value.fract() == 0.0 {
+                Value::from(value as u64)
+            } else {
+                Value::from(value)
+            };
+            map.insert("rollback".to_string(), number);
+        }
+    }
+}
+
+/// Remove the projections and superfluous constraints a cleanup plan names,
+/// exactly as `applyRemoveDanglingContent` filtered them: a driven or held row
+/// and a live face projection stay.
+fn remove_dangling_content(
+    doc: &mut Value,
+    plans: &std::collections::BTreeMap<String, DanglingContent>,
+) {
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for feature in features.iter_mut() {
+        if feature.get("kind").and_then(Value::as_str) != Some("sketch") {
+            continue;
+        }
+        let Some(feature_id) = feature.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(plan) = plans.get(feature_id) else {
+            continue;
+        };
+        let projections: std::collections::HashSet<&str> =
+            plan.projections.iter().map(String::as_str).collect();
+        let superfluous: std::collections::HashSet<&str> =
+            plan.constraints.iter().map(String::as_str).collect();
+        let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        constraints.retain(|constraint| {
+            let id = constraint.get("id").and_then(Value::as_str).unwrap_or("");
+            let driven = constraint.get("driven").and_then(Value::as_bool) == Some(true);
+            let held = constraint.get("hold").and_then(Value::as_bool) == Some(true);
+            let keep = driven || held || !superfluous.contains(id);
+            let live_projection = projections.contains(id)
+                && constraint.get("kind").and_then(Value::as_str) == Some("projection")
+                && constraint.get("target").is_some();
+            keep && !live_projection
+        });
+    }
 }
 
 /// The features array as a mutable list, when the document already has one.

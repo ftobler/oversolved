@@ -111,7 +111,7 @@ fn a_derived_member_is_excluded_and_a_frozen_projection_writes_its_rows() {
         s["entities"],
         json!([{ "id": "m2", "kind": "line", "construction": true }])
     );
-    assert_eq!(s["initial"], json!({ "m2": [1.0, 0.0, 1.0, 1.0] }));
+    assert_eq!(s["initial"], json!({ "m2": [1, 0, 1, 1] }));
     assert_eq!(s["constraints"], json!([]));
 }
 
@@ -148,7 +148,7 @@ fn fit_point_deletes_apply_high_to_low_and_renumber() {
         None,
     );
     let s = sketch(&doc);
-    assert_eq!(s["initial"]["sp"], json!([0.0, 0.0, 3.0, 2.0, 4.0, 0.0]));
+    assert_eq!(s["initial"]["sp"], json!([0, 0, 3, 2, 4, 0]));
     assert_eq!(
         s["constraints"],
         json!([{ "id": "on3", "kind": "fixed", "target": { "entity": "sp", "point": "fit1" } }]),

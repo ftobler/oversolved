@@ -145,7 +145,7 @@ pub(super) fn step_projection_constraint(doc: &mut Value, _logs: &mut Vec<String
                     Some(Value::String(text)) if text.is_empty() => continue,
                     Some(source) => {
                         let source = source.clone();
-                        entity.remove("source");
+                        entity.shift_remove("source");
                         source
                     }
                 }

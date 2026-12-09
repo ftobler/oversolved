@@ -106,6 +106,12 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     session.clearStashForSolved(featureIds)
   }, [session])
 
+  // The solver write-back port: the session's one non-recording doc write.
+  const solveWriteBack = useMemo(() => ({
+    applyDerived: (derived: PartDoc, baseVersion: number) => session.applyDerived(derived, baseVersion),
+    docVersion: () => session.docVersion(),
+  }), [session])
+
   // The session-bound solve every non-mutation path uses (load, edit enter and
   // exit, Rebuild, Clear cache). useSolver's own reSolve stays behind the
   // scheduler, so these requests count toward pending/idle.
@@ -118,7 +124,13 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     solving, solveError, setSolveError,
     featureTimings, reSolve,
     validation,
-  } = useSolver(uuid, { onFirstSolve, onSolveApplied: clearStashForSolved }, docRef, setDoc)
+  } = useSolver(
+    uuid,
+    { onFirstSolve, onSolveApplied: clearStashForSolved },
+    docRef,
+    setDoc,
+    solveWriteBack,
+  )
 
   useEffect(() => { reSolveRef.current = reSolve }, [reSolve])
   useEffect(() => { solveRef.current = requestSolve }, [requestSolve])
@@ -324,15 +336,19 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
   // The session facts the viewport and panels read are published here once per
   // change, so the session stays their single writer and no second hook copies
   // React state through a snapshot merge. The store's publishSession is the
-  // only writer of these fields.
+  // only writer of these fields. The document object is reconciled in place
+  // (its identity is what the save guard watches), so the publication takes a
+  // shallow snapshot with a fresh features array: a store selector keyed on
+  // identity must still see the mutation.
   useEffect(() => {
+    const features = doc?.features ?? []
     usePartEditorStore.getState().publishSession({
-      doc,
-      features: doc?.features ?? [],
+      doc: doc ? { ...doc, features: [...features] } : doc,
+      features: [...features],
       undoStack,
       redoStack,
     })
-  }, [doc, undoStack, redoStack])
+  }, [doc, undoStack, redoStack, version])
 
   return {
     doc,

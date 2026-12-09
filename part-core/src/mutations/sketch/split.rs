@@ -211,7 +211,7 @@ pub(crate) fn apply_piece_rewrite(
                 row.insert("kind".to_string(), Value::from(kind));
             }
             for field in &rewrite.clear {
-                row.remove(*field);
+                row.shift_remove(*field);
             }
             for (field, target) in &rewrite.set {
                 let id = id_of(target.piece)?;

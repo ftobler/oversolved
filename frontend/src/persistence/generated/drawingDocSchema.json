@@ -3,31 +3,31 @@
   "title": "DrawingDoc",
   "type": "object",
   "properties": {
-    "features": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/DrawingFeature"
-      }
-    },
-    "kind": {
-      "$ref": "#/$defs/DrawingKind"
-    },
-    "length_unit": {
-      "description": "Absent means millimetres.",
-      "$ref": "#/$defs/LengthUnit"
-    },
     "oversolved": {
       "description": "The document format number this build writes.",
       "type": "integer",
       "format": "uint32",
       "minimum": 0
     },
+    "kind": {
+      "$ref": "#/$defs/DrawingKind"
+    },
+    "standard": {
+      "$ref": "#/$defs/Standard"
+    },
     "projection": {
       "description": "Absent means the standard's default.",
       "$ref": "#/$defs/ProjectionAngle"
     },
-    "standard": {
-      "$ref": "#/$defs/Standard"
+    "length_unit": {
+      "description": "Absent means millimetres.",
+      "$ref": "#/$defs/LengthUnit"
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DrawingFeature"
+      }
     }
   },
   "additionalProperties": false,
@@ -38,18 +38,673 @@
     "features"
   ],
   "$defs": {
+    "DrawingKind": {
+      "description": "The document's format discriminator. It is a unit enum rather than a free\nstring so a part or assembly file cannot be opened as a drawing by accident.",
+      "type": "string",
+      "enum": [
+        "drawing"
+      ]
+    },
+    "Standard": {
+      "description": "ISO or ANSI selects the default projection angle, the line widths, the\nsheet margins and the title block layout.",
+      "type": "string",
+      "enum": [
+        "iso",
+        "ansi"
+      ]
+    },
+    "ProjectionAngle": {
+      "description": "The angle the drawing is projected under. The stored value is the authored\nchoice; a missing value means the standard's default.",
+      "type": "string",
+      "enum": [
+        "first_angle",
+        "third_angle"
+      ]
+    },
+    "LengthUnit": {
+      "description": "Dimension text formatting. Paper geometry stays in millimetres; the unit\nonly decides how a number is written.",
+      "type": "string",
+      "enum": [
+        "mm",
+        "inch"
+      ]
+    },
+    "DrawingFeature": {
+      "description": "One entry of the ordered feature log, tagged by `kind` with the base fields\nflat and the kind's parameters under the kind key.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sheet"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "sheet": {
+              "$ref": "#/$defs/SheetDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "sheet"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "base_view"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "base_view": {
+              "$ref": "#/$defs/BaseViewDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "base_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "projected_view"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "projected_view": {
+              "$ref": "#/$defs/ProjectedViewDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "projected_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "section_view"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "section_view": {
+              "$ref": "#/$defs/SectionViewDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "section_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "detail_view"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "detail_view": {
+              "$ref": "#/$defs/DetailViewDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "detail_view"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "note"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "note": {
+              "$ref": "#/$defs/NoteDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "note"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "dimension"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "dimension": {
+              "$ref": "#/$defs/DimensionDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "dimension"
+          ]
+        }
+      ]
+    },
+    "SheetDef": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/SheetSize"
+        },
+        "orientation": {
+          "$ref": "#/$defs/Orientation"
+        },
+        "scale": {
+          "$ref": "#/$defs/Ratio"
+        },
+        "title_block": {
+          "$ref": "#/$defs/TitleBlock"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "size",
+        "orientation",
+        "scale",
+        "title_block"
+      ]
+    },
+    "SheetSize": {
+      "description": "A standard sheet size, or a custom millimetre pair. The named sizes are\nstored in millimetres in the context table.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "A0",
+            "A1",
+            "A2",
+            "A3",
+            "A4",
+            "AnsiA",
+            "AnsiB",
+            "AnsiC",
+            "AnsiD",
+            "AnsiE"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "custom": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "height": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Orientation": {
+      "type": "string",
+      "enum": [
+        "landscape",
+        "portrait"
+      ]
+    },
+    "Ratio": {
+      "description": "An integer drawing scale as `[numerator, denominator]`, both at least one.",
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "TitleBlock": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "number": {
+          "type": "string",
+          "default": ""
+        },
+        "revision": {
+          "type": "string",
+          "default": ""
+        },
+        "material": {
+          "type": "string",
+          "default": ""
+        },
+        "drawn_by": {
+          "type": "string",
+          "default": ""
+        },
+        "checked_by": {
+          "type": "string",
+          "default": ""
+        },
+        "date": {
+          "type": "string",
+          "default": ""
+        },
+        "company": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BaseViewDef": {
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "$ref": "#/$defs/Ref"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "orientation": {
+          "$ref": "#/$defs/ViewOrientation"
+        },
+        "scale": {
+          "$ref": "#/$defs/Ratio"
+        },
+        "at": {
+          "description": "Sheet millimetres, the view centre.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "hidden_lines": {
+          "type": "boolean"
+        },
+        "tangent_edges": {
+          "$ref": "#/$defs/TangentEdges"
+        },
+        "algo": {
+          "$ref": "#/$defs/HlrAlgo"
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instances": {
+          "description": "Assembly instance handle paths (`top/child/...`) this view narrows to.\nAbsent draws every visible instance, matching the assembly viewport.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "centre_marks": {
+          "description": "Absent means marks and centre lines, derived from the projection.",
+          "$ref": "#/$defs/CentreMarks"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sheet",
+        "source",
+        "orientation",
+        "at"
+      ]
+    },
+    "Ref": {
+      "type": "string"
+    },
+    "SourceRef": {
+      "description": "Which document a view projects. The `doc_id` is a workspace entry id, never\na path, so renaming the source keeps the drawing valid.",
+      "type": "object",
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SourceKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "doc_id",
+        "kind"
+      ]
+    },
+    "SourceKind": {
+      "type": "string",
+      "enum": [
+        "part",
+        "assembly"
+      ]
+    },
+    "ViewOrientation": {
+      "description": "A view direction: a named orientation, or an explicit direction and up\nvector in model space.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "named": {
+              "$ref": "#/$defs/NamedView"
+            }
+          },
+          "required": [
+            "named"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dir": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "up": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "dir",
+            "up"
+          ]
+        }
+      ]
+    },
+    "NamedView": {
+      "type": "string",
+      "enum": [
+        "front",
+        "back",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "iso"
+      ]
+    },
+    "TangentEdges": {
+      "type": "string",
+      "enum": [
+        "hidden",
+        "thin",
+        "visible"
+      ]
+    },
+    "HlrAlgo": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "poly"
+      ]
+    },
+    "CentreMarks": {
+      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
+      "type": "string",
+      "enum": [
+        "none",
+        "marks",
+        "marks_and_lines"
+      ]
+    },
+    "ProjectedViewDef": {
+      "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its offset. Scale, source and orientation basis are the\nparent's, and its sheet side is derived, so no coordinate can be overruled.",
+      "type": "object",
+      "properties": {
+        "parent": {
+          "$ref": "#/$defs/Ref"
+        },
+        "from": {
+          "$ref": "#/$defs/Side"
+        },
+        "offset": {
+          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
+          "type": "number",
+          "format": "double"
+        },
+        "hidden_lines": {
+          "type": "boolean"
+        },
+        "tangent_edges": {
+          "$ref": "#/$defs/TangentEdges"
+        },
+        "centre_marks": {
+          "description": "Absent means marks and centre lines, derived from the projection.",
+          "$ref": "#/$defs/CentreMarks"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "from",
+        "offset"
+      ]
+    },
+    "Side": {
+      "description": "Where the viewer stands relative to the parent view. This is the view's\ncontent; its sheet side is derived from this and the projection angle.",
+      "type": "string",
+      "enum": [
+        "left",
+        "right",
+        "above",
+        "below"
+      ]
+    },
+    "SectionViewDef": {
+      "description": "A section view: a parent view, a cut line in it, where the viewer stands to\nlook at the cut, and its offset from the parent. Scale, source, tangent and\nalgorithm are inherited; the plane contains the line and the parent's view\nnormal, and the material between the viewer and that plane is removed.",
+      "type": "object",
+      "properties": {
+        "parent": {
+          "$ref": "#/$defs/Ref"
+        },
+        "line": {
+          "$ref": "#/$defs/SectionLine"
+        },
+        "from": {
+          "$ref": "#/$defs/Side"
+        },
+        "offset": {
+          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
+          "type": "number",
+          "format": "double"
+        },
+        "letter": {
+          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ). An add resolves and stores the letter, so a deleted view's letter is\nfree for the next new one and never reshuffles the ones already placed.",
+          "type": "string"
+        },
+        "hidden_lines": {
+          "description": "Absent means false: ISO practice draws a section without hidden lines.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "line",
+        "from",
+        "offset"
+      ]
+    },
+    "SectionLine": {
+      "description": "Where a section's cut line is in its parent view. `Through` keeps a query\nidentity and follows what it names; `At` is a fixed model coordinate.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "through"
+            },
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "anchor": {
+              "$ref": "#/$defs/Anchor"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "orientation",
+            "anchor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "at"
+            },
+            "orientation": {
+              "$ref": "#/$defs/LineOrientation"
+            },
+            "position": {
+              "description": "Model units along the parent's perpendicular axis from the\nprojection's box centre.",
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "orientation",
+            "position"
+          ]
+        }
+      ]
+    },
+    "LineOrientation": {
+      "description": "Which way a section line runs across its parent view. A vertical line is a\nconstant x in the parent, so its cut plane is perpendicular to the parent's\nx axis; a horizontal line is the mirror image.",
+      "type": "string",
+      "enum": [
+        "horizontal",
+        "vertical"
+      ]
+    },
     "Anchor": {
       "description": "One end of a dimension. `instance` names an assembly instance and stays\nunused until step 10; it is stored, so a future pick can fill it without a\nformat change.",
       "type": "object",
       "properties": {
-        "instance": {
-          "type": "string"
-        },
         "ref": {
           "type": "string"
         },
         "role": {
           "$ref": "#/$defs/AnchorRole"
+        },
+        "instance": {
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -88,10 +743,10 @@
               ]
             }
           },
-          "additionalProperties": false,
           "required": [
             "outline"
-          ]
+          ],
+          "additionalProperties": false
         },
         {
           "description": "The cut curve of a face in a section view. The anchor's `ref` names the\nface; a face cut into several curves is ambiguous until an `extreme`\nnames the side, the outline rule of step 8.",
@@ -106,95 +761,29 @@
               }
             }
           },
-          "additionalProperties": false,
           "required": [
             "section_edge"
-          ]
+          ],
+          "additionalProperties": false
         }
       ]
     },
-    "BaseViewDef": {
-      "type": "object",
-      "properties": {
-        "algo": {
-          "$ref": "#/$defs/HlrAlgo"
-        },
-        "at": {
-          "description": "Sheet millimetres, the view centre.",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "bodies": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "centre_marks": {
-          "description": "Absent means marks and centre lines, derived from the projection.",
-          "$ref": "#/$defs/CentreMarks"
-        },
-        "hidden_lines": {
-          "type": "boolean"
-        },
-        "instances": {
-          "description": "Assembly instance handle paths (`top/child/...`) this view narrows to.\nAbsent draws every visible instance, matching the assembly viewport.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "orientation": {
-          "$ref": "#/$defs/ViewOrientation"
-        },
-        "scale": {
-          "$ref": "#/$defs/Ratio"
-        },
-        "sheet": {
-          "$ref": "#/$defs/Ref"
-        },
-        "source": {
-          "$ref": "#/$defs/SourceRef"
-        },
-        "tangent_edges": {
-          "$ref": "#/$defs/TangentEdges"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "sheet",
-        "source",
-        "orientation",
-        "at"
-      ]
-    },
-    "CentreMarks": {
-      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
+    "Extreme": {
+      "description": "Which extreme of a face's projected outline an `Outline` anchor names, in\nthe view's own (x right, y up) frame.",
       "type": "string",
       "enum": [
-        "none",
-        "marks",
-        "marks_and_lines"
+        "x_min",
+        "x_max",
+        "y_min",
+        "y_max"
       ]
     },
     "DetailViewDef": {
       "description": "A detail view: a circle on its parent, drawn again enlarged and placed\nfreely. It has no projection of its own, so scale and position are the\nwhole of its placement.",
       "type": "object",
       "properties": {
-        "at": {
-          "description": "Sheet millimetres, the detail's own centre.",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
+        "parent": {
+          "$ref": "#/$defs/Ref"
         },
         "center": {
           "description": "View-local sheet millimetres from the parent's projected model origin.",
@@ -203,15 +792,8 @@
             "type": "number",
             "format": "double"
           },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ), the same sequence sections use.",
-          "type": "string"
-        },
-        "parent": {
-          "$ref": "#/$defs/Ref"
+          "minItems": 2,
+          "maxItems": 2
         },
         "radius": {
           "description": "Sheet millimetres in the parent, greater than zero.",
@@ -223,6 +805,20 @@
         },
         "sheet": {
           "$ref": "#/$defs/Ref"
+        },
+        "at": {
+          "description": "Sheet millimetres, the detail's own centre.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "letter": {
+          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ), the same sequence sections use.",
+          "type": "string"
         }
       },
       "additionalProperties": false,
@@ -233,6 +829,113 @@
         "scale",
         "sheet",
         "at"
+      ]
+    },
+    "NoteDef": {
+      "type": "object",
+      "properties": {
+        "attach": {
+          "$ref": "#/$defs/NoteAttach"
+        },
+        "at": {
+          "description": "Sheet millimetres for a sheet note, view-local for a view note.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "text": {
+          "type": "string"
+        },
+        "height": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attach",
+        "at",
+        "text"
+      ]
+    },
+    "NoteAttach": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sheet": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "sheet"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "view": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "DimensionDef": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/Ref"
+        },
+        "kind": {
+          "$ref": "#/$defs/DimKind"
+        },
+        "a": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "b": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "text_at": {
+          "description": "View-local sheet millimetres from the projected model origin.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "text": {
+          "description": "An override for the measured value. `<>` stands for the value.",
+          "type": "string"
+        },
+        "precision": {
+          "description": "Decimals; absent means the standard's default (style.rs).",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "tolerance": {
+          "$ref": "#/$defs/Tolerance"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "kind",
+        "a",
+        "text_at"
       ]
     },
     "DimKind": {
@@ -246,666 +949,6 @@
         "diameter",
         "angle"
       ]
-    },
-    "DimensionDef": {
-      "type": "object",
-      "properties": {
-        "a": {
-          "$ref": "#/$defs/Anchor"
-        },
-        "b": {
-          "$ref": "#/$defs/Anchor"
-        },
-        "kind": {
-          "$ref": "#/$defs/DimKind"
-        },
-        "precision": {
-          "description": "Decimals; absent means the standard's default (style.rs).",
-          "type": "integer",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0
-        },
-        "text": {
-          "description": "An override for the measured value. `<>` stands for the value.",
-          "type": "string"
-        },
-        "text_at": {
-          "description": "View-local sheet millimetres from the projected model origin.",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "tolerance": {
-          "$ref": "#/$defs/Tolerance"
-        },
-        "view": {
-          "$ref": "#/$defs/Ref"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "view",
-        "kind",
-        "a",
-        "text_at"
-      ]
-    },
-    "DrawingFeature": {
-      "description": "One entry of the ordered feature log, tagged by `kind` with the base fields\nflat and the kind's parameters under the kind key.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "sheet"
-            },
-            "label": {
-              "type": "string"
-            },
-            "sheet": {
-              "$ref": "#/$defs/SheetDef"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "sheet"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "base_view": {
-              "$ref": "#/$defs/BaseViewDef"
-            },
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "base_view"
-            },
-            "label": {
-              "type": "string"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "base_view"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "projected_view"
-            },
-            "label": {
-              "type": "string"
-            },
-            "projected_view": {
-              "$ref": "#/$defs/ProjectedViewDef"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "projected_view"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "section_view"
-            },
-            "label": {
-              "type": "string"
-            },
-            "section_view": {
-              "$ref": "#/$defs/SectionViewDef"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "section_view"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "detail_view": {
-              "$ref": "#/$defs/DetailViewDef"
-            },
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "detail_view"
-            },
-            "label": {
-              "type": "string"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "detail_view"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "note"
-            },
-            "label": {
-              "type": "string"
-            },
-            "note": {
-              "$ref": "#/$defs/NoteDef"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "note"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "dimension": {
-              "$ref": "#/$defs/DimensionDef"
-            },
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "const": "dimension"
-            },
-            "label": {
-              "type": "string"
-            },
-            "visible": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "id",
-            "dimension"
-          ]
-        }
-      ]
-    },
-    "DrawingKind": {
-      "description": "The document's format discriminator. It is a unit enum rather than a free\nstring so a part or assembly file cannot be opened as a drawing by accident.",
-      "type": "string",
-      "enum": [
-        "drawing"
-      ]
-    },
-    "Extreme": {
-      "description": "Which extreme of a face's projected outline an `Outline` anchor names, in\nthe view's own (x right, y up) frame.",
-      "type": "string",
-      "enum": [
-        "x_min",
-        "x_max",
-        "y_min",
-        "y_max"
-      ]
-    },
-    "HlrAlgo": {
-      "type": "string",
-      "enum": [
-        "exact",
-        "poly"
-      ]
-    },
-    "LengthUnit": {
-      "description": "Dimension text formatting. Paper geometry stays in millimetres; the unit\nonly decides how a number is written.",
-      "type": "string",
-      "enum": [
-        "mm",
-        "inch"
-      ]
-    },
-    "LineOrientation": {
-      "description": "Which way a section line runs across its parent view. A vertical line is a\nconstant x in the parent, so its cut plane is perpendicular to the parent's\nx axis; a horizontal line is the mirror image.",
-      "type": "string",
-      "enum": [
-        "horizontal",
-        "vertical"
-      ]
-    },
-    "NamedView": {
-      "type": "string",
-      "enum": [
-        "front",
-        "back",
-        "top",
-        "bottom",
-        "left",
-        "right",
-        "iso"
-      ]
-    },
-    "NoteAttach": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "sheet": {
-              "$ref": "#/$defs/Ref"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "sheet"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "view": {
-              "$ref": "#/$defs/Ref"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "view"
-          ]
-        }
-      ]
-    },
-    "NoteDef": {
-      "type": "object",
-      "properties": {
-        "at": {
-          "description": "Sheet millimetres for a sheet note, view-local for a view note.",
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "attach": {
-          "$ref": "#/$defs/NoteAttach"
-        },
-        "height": {
-          "type": "number",
-          "format": "double"
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "attach",
-        "at",
-        "text"
-      ]
-    },
-    "Orientation": {
-      "type": "string",
-      "enum": [
-        "landscape",
-        "portrait"
-      ]
-    },
-    "ProjectedViewDef": {
-      "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its offset. Scale, source and orientation basis are the\nparent's, and its sheet side is derived, so no coordinate can be overruled.",
-      "type": "object",
-      "properties": {
-        "centre_marks": {
-          "description": "Absent means marks and centre lines, derived from the projection.",
-          "$ref": "#/$defs/CentreMarks"
-        },
-        "from": {
-          "$ref": "#/$defs/Side"
-        },
-        "hidden_lines": {
-          "type": "boolean"
-        },
-        "offset": {
-          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
-          "type": "number",
-          "format": "double"
-        },
-        "parent": {
-          "$ref": "#/$defs/Ref"
-        },
-        "tangent_edges": {
-          "$ref": "#/$defs/TangentEdges"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "parent",
-        "from",
-        "offset"
-      ]
-    },
-    "ProjectionAngle": {
-      "description": "The angle the drawing is projected under. The stored value is the authored\nchoice; a missing value means the standard's default.",
-      "type": "string",
-      "enum": [
-        "first_angle",
-        "third_angle"
-      ]
-    },
-    "Ratio": {
-      "description": "An integer drawing scale as `[numerator, denominator]`, both at least one.",
-      "type": "array",
-      "maxItems": 2,
-      "minItems": 2,
-      "prefixItems": [
-        {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      ]
-    },
-    "Ref": {
-      "type": "string"
-    },
-    "SectionLine": {
-      "description": "Where a section's cut line is in its parent view. `Through` keeps a query\nidentity and follows what it names; `At` is a fixed model coordinate.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "anchor": {
-              "$ref": "#/$defs/Anchor"
-            },
-            "orientation": {
-              "$ref": "#/$defs/LineOrientation"
-            },
-            "type": {
-              "type": "string",
-              "const": "through"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "orientation",
-            "anchor"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "orientation": {
-              "$ref": "#/$defs/LineOrientation"
-            },
-            "position": {
-              "description": "Model units along the parent's perpendicular axis from the\nprojection's box centre.",
-              "type": "number",
-              "format": "double"
-            },
-            "type": {
-              "type": "string",
-              "const": "at"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "orientation",
-            "position"
-          ]
-        }
-      ]
-    },
-    "SectionViewDef": {
-      "description": "A section view: a parent view, a cut line in it, where the viewer stands to\nlook at the cut, and its offset from the parent. Scale, source, tangent and\nalgorithm are inherited; the plane contains the line and the parent's view\nnormal, and the material between the viewer and that plane is removed.",
-      "type": "object",
-      "properties": {
-        "from": {
-          "$ref": "#/$defs/Side"
-        },
-        "hidden_lines": {
-          "description": "Absent means false: ISO practice draws a section without hidden lines.",
-          "type": "boolean"
-        },
-        "letter": {
-          "description": "Absent means the next free letter in log order (A, B, ... skipping I, O,\nQ). An add resolves and stores the letter, so a deleted view's letter is\nfree for the next new one and never reshuffles the ones already placed.",
-          "type": "string"
-        },
-        "line": {
-          "$ref": "#/$defs/SectionLine"
-        },
-        "offset": {
-          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
-          "type": "number",
-          "format": "double"
-        },
-        "parent": {
-          "$ref": "#/$defs/Ref"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "parent",
-        "line",
-        "from",
-        "offset"
-      ]
-    },
-    "SheetDef": {
-      "type": "object",
-      "properties": {
-        "orientation": {
-          "$ref": "#/$defs/Orientation"
-        },
-        "scale": {
-          "$ref": "#/$defs/Ratio"
-        },
-        "size": {
-          "$ref": "#/$defs/SheetSize"
-        },
-        "title_block": {
-          "$ref": "#/$defs/TitleBlock"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "size",
-        "orientation",
-        "scale",
-        "title_block"
-      ]
-    },
-    "SheetSize": {
-      "description": "A standard sheet size, or a custom millimetre pair. The named sizes are\nstored in millimetres in the context table.",
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "A0",
-            "A1",
-            "A2",
-            "A3",
-            "A4",
-            "AnsiA",
-            "AnsiB",
-            "AnsiC",
-            "AnsiD",
-            "AnsiE"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "custom": {
-              "type": "object",
-              "properties": {
-                "height": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "width": {
-                  "type": "number",
-                  "format": "double"
-                }
-              },
-              "required": [
-                "width",
-                "height"
-              ]
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "custom"
-          ]
-        }
-      ]
-    },
-    "Side": {
-      "description": "Where the viewer stands relative to the parent view. This is the view's\ncontent; its sheet side is derived from this and the projection angle.",
-      "type": "string",
-      "enum": [
-        "left",
-        "right",
-        "above",
-        "below"
-      ]
-    },
-    "SourceKind": {
-      "type": "string",
-      "enum": [
-        "part",
-        "assembly"
-      ]
-    },
-    "SourceRef": {
-      "description": "Which document a view projects. The `doc_id` is a workspace entry id, never\na path, so renaming the source keeps the drawing valid.",
-      "type": "object",
-      "properties": {
-        "doc_id": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/SourceKind"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "doc_id",
-        "kind"
-      ]
-    },
-    "Standard": {
-      "description": "ISO or ANSI selects the default projection angle, the line widths, the\nsheet margins and the title block layout.",
-      "type": "string",
-      "enum": [
-        "iso",
-        "ansi"
-      ]
-    },
-    "TangentEdges": {
-      "type": "string",
-      "enum": [
-        "hidden",
-        "thin",
-        "visible"
-      ]
-    },
-    "TitleBlock": {
-      "type": "object",
-      "properties": {
-        "checked_by": {
-          "type": "string",
-          "default": ""
-        },
-        "company": {
-          "type": "string"
-        },
-        "date": {
-          "type": "string",
-          "default": ""
-        },
-        "drawn_by": {
-          "type": "string",
-          "default": ""
-        },
-        "material": {
-          "type": "string",
-          "default": ""
-        },
-        "number": {
-          "type": "string",
-          "default": ""
-        },
-        "revision": {
-          "type": "string",
-          "default": ""
-        },
-        "title": {
-          "type": "string",
-          "default": ""
-        }
-      },
-      "additionalProperties": false
     },
     "Tolerance": {
       "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written. `symmetric` is one\nnon-negative bound (`+/- value`); `deviation` and `limits` carry two signed\ndeviations from the measured value, and `limits` only changes the spelling\n(value + upper / value + lower instead of +upper / -lower).",
@@ -926,10 +969,10 @@
               ]
             }
           },
-          "additionalProperties": false,
           "required": [
             "symmetric"
-          ]
+          ],
+          "additionalProperties": false
         },
         {
           "type": "object",
@@ -937,11 +980,11 @@
             "deviation": {
               "type": "object",
               "properties": {
-                "lower": {
+                "upper": {
                   "type": "number",
                   "format": "double"
                 },
-                "upper": {
+                "lower": {
                   "type": "number",
                   "format": "double"
                 }
@@ -952,10 +995,10 @@
               ]
             }
           },
-          "additionalProperties": false,
           "required": [
             "deviation"
-          ]
+          ],
+          "additionalProperties": false
         },
         {
           "type": "object",
@@ -963,11 +1006,11 @@
             "limits": {
               "type": "object",
               "properties": {
-                "lower": {
+                "upper": {
                   "type": "number",
                   "format": "double"
                 },
-                "upper": {
+                "lower": {
                   "type": "number",
                   "format": "double"
                 }
@@ -978,53 +1021,10 @@
               ]
             }
           },
-          "additionalProperties": false,
           "required": [
             "limits"
-          ]
-        }
-      ]
-    },
-    "ViewOrientation": {
-      "description": "A view direction: a named orientation, or an explicit direction and up\nvector in model space.",
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "named": {
-              "$ref": "#/$defs/NamedView"
-            }
-          },
-          "required": [
-            "named"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "dir": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "format": "double"
-              },
-              "maxItems": 3,
-              "minItems": 3
-            },
-            "up": {
-              "type": "array",
-              "items": {
-                "type": "number",
-                "format": "double"
-              },
-              "maxItems": 3,
-              "minItems": 3
-            }
-          },
-          "required": [
-            "dir",
-            "up"
-          ]
+          ],
+          "additionalProperties": false
         }
       ]
     }

@@ -135,9 +135,9 @@ mod tests {
     fn payload_schema(variant: &Value) -> Value {
         let mut schema = variant.clone();
         if let Some(object) = schema.as_object_mut() {
-            object.remove("description");
+            object.shift_remove("description");
             if let Some(Value::Object(properties)) = object.get_mut("properties") {
-                properties.remove("type");
+                properties.shift_remove("type");
             }
             if let Some(Value::Array(required)) = object.get_mut("required") {
                 required.retain(|entry| entry.as_str() != Some("type"));

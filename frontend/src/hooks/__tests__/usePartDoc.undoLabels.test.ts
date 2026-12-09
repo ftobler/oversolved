@@ -39,12 +39,13 @@ const colorDoc = (): PartDoc => ({
 // a change is there matters here -- the wording under test is the fallback
 // commitPreview uses when the diff has nothing to compose a label from. The
 // session reads the ref directly, so the ref is the write-back seam.
-const installSolvedDoc = () => {
+const installSolvedDoc = (result: { current: ReturnType<typeof usePartDoc> }) => {
   act(() => {
-    docRef.current = {
+    const next = {
       ...structuredClone(docRef.current),
       features: [{ ...docRef.current!.features![0], label: 'solved' }],
     }
+    result.current.session.applyDerived(next as PartDoc, result.current.session.docVersion())
   })
 }
 
@@ -56,7 +57,7 @@ describe('undo labels for the label-only resolution entries', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
 
     act(() => { result.current.startPreviewMode(structuredClone(docRef.current)) })
-    installSolvedDoc()
+    installSolvedDoc(result)
     act(() => { result.current.startEditSession(true) })
 
     expect(result.current.undoStack).toHaveLength(1)
@@ -73,7 +74,7 @@ describe('undo labels for the label-only resolution entries', () => {
     expect(result.current.redoStack).toHaveLength(1)
 
     act(() => { result.current.startPreviewMode(structuredClone(docRef.current)) })
-    installSolvedDoc()
+    installSolvedDoc(result)
     // A redo arriving while the popover is open resolves the preview first, so
     // the history move would carry exactly that work; the push clears the redo
     // branch, so the entry stays on the undo stack.

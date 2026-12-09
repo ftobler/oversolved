@@ -34,7 +34,7 @@ fn strip_derived(value: &mut Value) {
     let Some(document) = value.as_object_mut() else {
         return;
     };
-    document.remove("part_style");
+    document.shift_remove("part_style");
     let Some(features) = document.get_mut("features").and_then(Value::as_array_mut) else {
         return;
     };
@@ -45,7 +45,7 @@ fn strip_derived(value: &mut Value) {
         if feature.get("kind").and_then(Value::as_str) != Some("sketch") {
             continue;
         }
-        feature.remove("initial");
+        feature.shift_remove("initial");
         let mut held: HashSet<String> = HashSet::new();
         if let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
             for constraint in constraints {
@@ -57,7 +57,7 @@ fn strip_derived(value: &mut Value) {
                         held.insert(target.strip_prefix('$').unwrap_or(target).to_string());
                     }
                 }
-                constraint.remove("members");
+                constraint.shift_remove("members");
             }
         }
         if held.is_empty() {
@@ -73,7 +73,7 @@ fn strip_derived(value: &mut Value) {
                     .and_then(Value::as_str)
                     .is_some_and(|id| held.contains(id));
                 if is_held {
-                    entity.remove("kind");
+                    entity.shift_remove("kind");
                 }
             }
         }

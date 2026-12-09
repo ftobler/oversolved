@@ -16,6 +16,7 @@ pub mod hash;
 pub mod kinds;
 pub mod load;
 pub mod mutations;
+pub mod session;
 pub mod shared;
 
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub use load::{
     load, DocKind, LoadRefusal, Loaded, CURRENT_DOC_VERSION, MAX_ARRAY_CELLS, MAX_ARRAY_COUNT,
     MAX_EXPRESSION_LENGTH, MAX_FEATURES, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS,
 };
+pub use session::PartDocument;
 pub use shared::{NumberOrExpr, Ref, RefOrList, SkipEntry, TrueLiteral};
 
 /// Deserialise a part document and return the stable JSON of the typed value.

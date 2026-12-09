@@ -44,6 +44,8 @@ vi.mock('@/hooks/mutationDispatch', () => ({
   // so the preview fixture needs a handler even though this suite only checks
   // the session transaction guards.
   mutationHandlers: { set_part_color: () => {} },
+  resolveMutationForSession: (mutation: unknown) => mutation,
+  brepOperandsForMutations: () => [],
 }))
 
 describe('usePartDoc edit session guards', () => {

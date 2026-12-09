@@ -115,7 +115,7 @@ export function applyAddThreePointArc(
  *  factor (positive out of a closed region, or to the left of an open chain's
  *  walk), plus the branch warning. Read on the document as the applier saw it,
  *  before any clone is written. */
-function offsetSideFactors(
+export function offsetSideFactors(
   doc: PartDoc,
   featureId: string,
   sourceIds: readonly string[],

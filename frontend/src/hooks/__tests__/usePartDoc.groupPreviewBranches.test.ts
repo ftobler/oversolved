@@ -126,8 +126,14 @@ describe('preview mutation label over part_style diffs', () => {
     act(() => { result.current.startPreviewMode(structuredClone(docRef.current!)) })
     // A preview-scope edit marks the preview as touched.
     act(() => { result.current.handleMutation({ type: 'set_part_color', bodyId: 'b1', color: '#00ff00' }) })
-    // Meanwhile the solver fabricates b2 and drops b3.
-    docRef.current!.part_style = { b1: { color: '#00ff00' }, b2: { color: '#00ff00' } }
+    // Meanwhile the solver fabricates b2 and drops b3 through the one
+    // non-recording write.
+    act(() => {
+      result.current.session.applyDerived({
+        ...docRef.current!,
+        part_style: { b1: { color: '#00ff00' }, b2: { color: '#00ff00' } },
+      } as unknown as PartDoc, result.current.session.docVersion())
+    })
 
     act(() => { result.current.commitPreview({ type: 'set_part_color', bodyId: 'b1', color: '#00ff00' }) })
 
@@ -146,18 +152,13 @@ describe('preview mutation label over part_style diffs', () => {
 
     const original = structuredClone(docRef.current!)
     act(() => { result.current.startPreviewMode(original) })
-    // A change outside part_style while the preview is open.
-    docRef.current = {
-      ...docRef.current, features: [{ id: 'ex1', kind: 'extrude', label: 'changed' }],
-    } as unknown as PartDoc
 
     act(() => { result.current.handleMutation(renameTo('renamed')) })
 
-    // preview_commit (label falls back to the rename it was handed) then the
-    // escaped mutation's own entry.
-    expect(result.current.undoStack).toHaveLength(2)
+    // A preview with no scoped change and no authored diff is dropped without
+    // an entry; only the escaped rename lands.
+    expect(result.current.undoStack).toHaveLength(1)
     expect(result.current.undoStack[0].mutation.type).toBe('rename_feature')
-    expect(result.current.undoStack[1].mutation.type).toBe('rename_feature')
   })
 })
 
@@ -194,11 +195,9 @@ describe('group preview scope and suppression', () => {
     const { result } = renderPartDoc()
 
     act(() => { result.current.startPreviewMode(structuredClone(docRef.current!)) })
-    // The group changes something outside part_style: previewMutationFor is null,
-    // so the group's first mutation names the escaped entry.
-    docRef.current = {
-      ...docRef.current, features: [{ id: 'sk1', kind: 'sketch', label: 'edited' }],
-    } as unknown as PartDoc
+    // A previewed colour change, then a group outside the preview scope: the
+    // colour is banked as its own entry before the group lands.
+    act(() => { result.current.handleMutation({ type: 'set_part_color', bodyId: 'b1', color: '#00ff00' }) })
 
     act(() => {
       result.current.commitMutationGroup([
@@ -207,7 +206,7 @@ describe('group preview scope and suppression', () => {
     })
 
     expect(result.current.undoStack).toHaveLength(2)
-    expect(result.current.undoStack[0].mutation.type).toBe('add_entity')
+    expect(result.current.undoStack[0].mutation.type).toBe('preview_commit')
     expect(result.current.undoStack[1].mutation.type).toBe('add_entity')
   })
 

@@ -63,6 +63,33 @@ export interface PartLoadEngine {
   free(): void
 }
 
+/** The live session methods the part editor uses. `open_live` owns the
+ *  document, history, transactions and id source; the host reconciles its
+ *  snapshot into its own object once per version. */
+export interface PartSessionEngine extends PartLoadEngine {
+  set_context(contextJson: string): string
+  execute(mutationJson: string): string
+  preview(mutationJson: string): string
+  execute_group(mutationsJson: string): string
+  undo(): boolean
+  redo(): boolean
+  can_undo(): boolean
+  can_redo(): boolean
+  last_move_json(): string
+  begin(kind: string, optionsJson?: string): string
+  commit(id: string, label?: string, metaJson?: string): string
+  cancel(id: string): string
+  version(): number
+  history_json(): string
+  history_entries_json(): string
+  transactions_json(): string
+  id_cursor(): number
+  seek_id(index: number): void
+  reseed(seed: number): void
+  apply_derived(docJson: string, baseVersion: number, pruneStyle: boolean): string
+  push_undo(label: string, docJson: string, metaJson?: string): string
+}
+
 /** The id source a Rust part reducer draws from: `bytes` random bytes as a
  *  base64url id. The editor binds it to `randomId`. */
 export interface PartIdMint {
@@ -73,6 +100,8 @@ export interface PartIdMint {
  *  `mutation_idempotent` are static methods on it. */
 export interface PartLoadEngineClass {
   open(docJson: string, kind: string): PartLoadEngine
+  // Open the live editor session. Absent in a package built before phase 4.
+  open_live?: (docJson: string, kind: string, idSeed: Uint8Array, historyCap: number) => PartSessionEngine
   migrate(docJson: string, fromVersion: number): PartLoadEngine
   // Apply one typed mutation; the answer is the `{ doc, result }` envelope JSON
   // and a refusal throws the `{ok:false,...}` text. `ids.mint` is called for
@@ -80,6 +109,8 @@ export interface PartLoadEngineClass {
   apply?: (docJson: string, mutationJson: string, contextJson: string, ids: PartIdMint) => string
   // `true`, `false` or `unported` for one mutation payload.
   mutation_idempotent?: (mutationJson: string) => string
+  // The undo label for one mutation payload.
+  mutation_label?: (mutationJson: string) => string
   // The closed pick-field key set, as a JSON array of strings.
   pick_field_names?: () => string
   // `{ kind: word }` for the constraint names a refusal uses.

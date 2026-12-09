@@ -193,7 +193,7 @@ fn a_dock_handle_materializes_one_point_and_reuses_it() {
         .trim_start_matches('$')
         .trim_end_matches("xy")
         .to_string();
-    assert_eq!(doc["features"][0]["initial"][&point], json!([5.0, 0.0]));
+    assert_eq!(doc["features"][0]["initial"][&point], json!([5, 0]));
     run(
         &mut doc,
         ConstraintAdd::plain("horizontal", targets(&["dock:sk:t1", "vertex:sk:l1:start"])),
@@ -337,10 +337,7 @@ fn a_snapped_entity_lands_before_its_constraint() {
         tangent_scale: None,
     };
     add_entity_with_constraint(&mut doc, "sk", &add, &mut env).unwrap();
-    assert_eq!(
-        doc["features"][0]["initial"]["l9"],
-        json!([10.0, 0.0, 20.0, 0.0])
-    );
+    assert_eq!(doc["features"][0]["initial"]["l9"], json!([10, 0, 20, 0]));
     assert_eq!(rows(&doc)[0]["a"], "$l9start");
     assert_eq!(rows(&doc)[0]["b"], "$l1end");
 }
@@ -422,7 +419,7 @@ fn a_dock_inserts_a_point_at_the_contact_once() {
     let pid = first.unwrap();
     assert_eq!(second.as_deref(), Some(pid.as_str()));
     assert_eq!(points(&doc), vec![pid.clone()]);
-    assert_eq!(doc["features"][0]["initial"][&pid], json!([5.0, 0.0]));
+    assert_eq!(doc["features"][0]["initial"][&pid], json!([5, 0]));
     let dock = rows(&doc).iter().find(|c| c["kind"] == "dock").unwrap();
     assert_eq!(dock["host"], "t1");
     assert_eq!(dock["point"], format!("${pid}xy"));
@@ -489,7 +486,7 @@ fn an_intersection_with_one_locus_is_a_free_point_and_writes_no_constraints() {
     let mut doc = json!({ "features": [{ "id": "sk", "kind": "sketch" }] });
     let (pid, _) = with_env(|env| add_point_at_intersection(&mut doc, "sk", [2.0, 3.0], &[], env));
     let pid = pid.unwrap().unwrap();
-    assert_eq!(doc["features"][0]["initial"][&pid], json!([2.0, 3.0]));
+    assert_eq!(doc["features"][0]["initial"][&pid], json!([2, 3]));
     assert!(doc["features"][0].get("constraints").is_none());
 }
 
@@ -540,9 +537,9 @@ fn a_snapped_drop_moves_the_vertex_then_ties_it() {
     );
     assert!(warnings.is_empty());
     let initial = &doc["features"][0]["initial"];
-    assert_eq!(initial["l1"], json!([0, 0, 20.0, 5.0]));
+    assert_eq!(initial["l1"], json!([0, 0, 20, 5]));
     // The drag frame is baked before the drop, as `move_vertex` does.
-    assert_eq!(initial["l2"], json!([0.0, 6.0, 10.0, 6.0]));
+    assert_eq!(initial["l2"], json!([0, 6, 10, 6]));
     assert_eq!(rows(&doc).len(), 1);
     assert_eq!(rows(&doc)[0]["a"], "$l1end");
     assert_eq!(rows(&doc)[0]["b"], "$c1center");
@@ -561,7 +558,7 @@ fn the_vertex_id_wins_and_an_empty_one_hides_the_entity_ref() {
             "snapVertexId": "", "snapEntityRef": "entity:sk:l2",
         }),
     );
-    assert_eq!(doc["features"][0]["initial"]["l1"][0], json!(1.0));
+    assert_eq!(doc["features"][0]["initial"]["l1"][0], json!(1));
     assert!(rows(&doc).is_empty());
 
     apply_snap(
@@ -602,7 +599,7 @@ fn a_repeated_snapped_drop_moves_again_but_stores_one_row() {
     let warnings = apply_snap(&mut doc, snap([4.0, 5.0]));
     assert_eq!(rows(&doc).len(), 1);
     assert_eq!(warnings.len(), 1, "the duplicate is reported: {warnings:?}");
-    assert_eq!(doc["features"][0]["initial"]["l1"], json!([0, 0, 4.0, 5.0]));
+    assert_eq!(doc["features"][0]["initial"]["l1"], json!([0, 0, 4, 5]));
 }
 
 #[test]

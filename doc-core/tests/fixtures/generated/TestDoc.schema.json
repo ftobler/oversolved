@@ -3,7 +3,7 @@
   "title": "TestDoc",
   "type": "object",
   "properties": {
-    "counter": {
+    "oversolved": {
       "type": "integer",
       "format": "uint32",
       "minimum": 0
@@ -14,7 +14,7 @@
         "$ref": "#/$defs/TestFeature"
       }
     },
-    "oversolved": {
+    "counter": {
       "type": "integer",
       "format": "uint32",
       "minimum": 0

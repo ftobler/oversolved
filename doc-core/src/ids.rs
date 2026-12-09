@@ -36,7 +36,7 @@ fn step_content(step: &Value) -> Value {
     match step {
         Value::Object(map) => {
             let mut content = map.clone();
-            content.remove("continueOnError");
+            content.shift_remove("continueOnError");
             Value::Object(content)
         }
         other => other.clone(),

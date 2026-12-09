@@ -28,7 +28,11 @@ vi.mock('@/hooks/useSolver', () => ({
   }),
 }))
 
-vi.mock('@/hooks/mutationDispatch', () => ({ mutationHandlers: {} }))
+vi.mock('@/hooks/mutationDispatch', () => ({
+  mutationHandlers: {},
+  resolveMutationForSession: (mutation: unknown) => mutation,
+  brepOperandsForMutations: () => [],
+}))
 
 describe('commitEditSession undo entry', () => {
   beforeEach(() => {
@@ -47,7 +51,7 @@ describe('commitEditSession undo entry', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
     useEditorState.getState().setEditingFeatureId('extrude-1')
     act(() => { result.current.startEditSession(true) })
-    docRef.current = { features: [{ id: 'extrude-1' }] } as unknown as PartDoc
+    act(() => { result.current.session.applyDerived({ features: [{ id: 'extrude-1' }] } as unknown as PartDoc, result.current.session.docVersion()) })
     act(() => { result.current.commitEditSession() })
 
     expect(result.current.undoStack).toHaveLength(1)
@@ -63,7 +67,7 @@ describe('commitEditSession undo entry', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
     useEditorState.getState().setEditingFeatureId('extrude-1')
     act(() => { result.current.startEditSession(true) })
-    docRef.current = { features: [], part_style: { b1: { color: '#ff0000' } } } as unknown as PartDoc
+    act(() => { result.current.session.applyDerived({ features: [], part_style: { b1: { color: '#ff0000' } } } as unknown as PartDoc, result.current.session.docVersion()) })
     act(() => { result.current.commitEditSession() })
 
     expect(result.current.undoStack).toHaveLength(0)
@@ -75,7 +79,7 @@ describe('commitEditSession undo entry', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
     useEditorState.getState().setEditingFeatureId('extrude-1')
     act(() => { result.current.startEditSession(true) })
-    docRef.current = { features: [], rollback: 2 } as unknown as PartDoc
+    act(() => { result.current.session.applyDerived({ features: [], rollback: 2 } as unknown as PartDoc, result.current.session.docVersion()) })
     act(() => { result.current.commitEditSession() })
 
     expect(result.current.undoStack).toHaveLength(0)
@@ -87,10 +91,10 @@ describe('commitEditSession undo entry', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
     useEditorState.getState().setEditingFeatureId('extrude-1')
     act(() => { result.current.startEditSession(true) })
-    docRef.current = {
+    act(() => { result.current.session.applyDerived({
       features: [{ id: 'extrude-1' }],
       part_style: { b1: { color: '#ff0000' } },
-    } as unknown as PartDoc
+    } as unknown as PartDoc, result.current.session.docVersion()) })
     act(() => { result.current.commitEditSession() })
 
     expect(result.current.undoStack).toHaveLength(1)

@@ -612,12 +612,18 @@ pub(crate) fn add_constraint(
             }
         }
         if let Some(value) = stored_value.filter(|value| value.is_finite()) {
-            c.insert("value".to_string(), Value::from(round_stored(value)));
+            c.insert(
+                "value".to_string(),
+                crate::mutations::defs::num(round_stored(value)),
+            );
         }
         if let Some(pos) = stored_pos.filter(|pos| pos[0].is_finite() && pos[1].is_finite()) {
             c.insert(
                 "pos".to_string(),
-                json!([round_stored(pos[0]), round_stored(pos[1])]),
+                json!([
+                    crate::mutations::defs::num(round_stored(pos[0])),
+                    crate::mutations::defs::num(round_stored(pos[1]))
+                ]),
             );
         }
         if let Some(sign) = add.sign.filter(|sign| sign.is_finite()) {
@@ -778,7 +784,7 @@ pub(crate) fn add_entity_with_constraint(
         let stored: Vec<Value> = add
             .params
             .iter()
-            .map(|value| Value::from(round_stored(*value)))
+            .map(|value| crate::mutations::defs::num(round_stored(*value)))
             .collect();
         if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
             initial.insert(eid.clone(), Value::Array(stored));
