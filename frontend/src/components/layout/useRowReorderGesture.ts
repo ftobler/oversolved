@@ -98,6 +98,12 @@ export interface RowReorderGesture {
  * pointer as it should. The release writes the slot the last move previewed,
  * never a fresh read at the release point, so it can only commit an order the
  * user was shown; the list rect still cancels a release outside it.
+ *
+ * A release that never arrives must not leave the list in its preview order
+ * under a document that kept the committed one: the window losing focus
+ * abandons the gesture, and a later press carrying the tracked pointer is proof
+ * the release was lost, so it abandons the stranded gesture before its own
+ * release can commit that stale preview.
  */
 export function useRowReorderGesture({
   listRef,
@@ -118,6 +124,9 @@ export function useRowReorderGesture({
   // timer just after, so a click the browser delivers elsewhere cannot eat a
   // later one; any new press clears it too.
   const suppressRowClickRef = useRef(false)
+  // The live gesture's own abandon, so a press can end a gesture whose release
+  // never arrived before that press's release can commit its stale preview.
+  const finishRef = useRef<((scheduleClickClear?: boolean) => void) | null>(null)
   // The drag effect must not re-subscribe (and drop a pending touch hold) every
   // time a solve or a rebuild re-renders the list.
   const onDropRef = useRef(onDrop)
@@ -132,7 +141,15 @@ export function useRowReorderGesture({
     suppressRowClickRef.current = false
     if (canDrag !== undefined && !canDrag(row.id, row.index)) return
     if (event.button !== 0 || event.isPrimary === false) return
-    if (gesture !== null) return
+    if (gesture !== null) {
+      // The window press listener abandons a gesture whose release was lost
+      // before this handler runs; the call here is idempotent and lets this
+      // press start a fresh gesture instead of being swallowed by the stale one.
+      // A genuinely second pointer (a second finger) keeps its own id and is
+      // ignored.
+      if (gesture.pointerId !== event.pointerId) return
+      finishRef.current?.(false)
+    }
     if (event.target instanceof Element && event.target.closest(pressIgnoreSelector)) return
     dragRowRef.current = event.currentTarget as HTMLElement
     setGesture({
@@ -200,7 +217,7 @@ export function useRowReorderGesture({
       setSlot(run.cueSlot)
     }
 
-    const finish = () => {
+    const finish = (scheduleClickClear = true) => {
       const wasActive = run.active
       run.active = false
       run.scrollDir = 0
@@ -212,12 +229,17 @@ export function useRowReorderGesture({
       // The release's click is dispatched in the same task as pointerup. Clear
       // the flag on the next task so that click is still suppressed, while a
       // later click delivered elsewhere (another row, the edited row) is not
-      // eaten.
-      if (wasActive) window.setTimeout(() => { suppressRowClickRef.current = false }, 0)
+      // eaten. An abandoned gesture produced no click of its own to consume the
+      // flag, and a timer armed here could clear the suppression of a gesture
+      // the next press starts, so it arms none.
+      if (wasActive && scheduleClickClear) {
+        window.setTimeout(() => { suppressRowClickRef.current = false }, 0)
+      }
       setDraggedId(null)
       setSlot(null)
       setGesture(null)
     }
+    finishRef.current = finish
 
     // Native DnD scrolled a long list near its edges; a gesture that can only
     // reach the visible rows would strand the rows past them.
@@ -326,22 +348,41 @@ export function useRowReorderGesture({
       e.preventDefault()
       finish()
     }
+    // A window that loses focus may never deliver the release at all, which
+    // would strand the list in its preview order under a document that kept the
+    // committed one. Abandon the gesture when the page can no longer see the
+    // pointer.
+    const onBlur = () => finish(false)
+    // The same pointer pressing again is the other proof the release was lost: a
+    // left button cannot go down twice without coming up between. Capture phase,
+    // so a press anywhere (a row, the bar, the empty tail) abandons the stranded
+    // gesture before its own release could commit that preview; a genuine second
+    // pointer (a second finger) keeps its own id and is ignored.
+    const onPressDown = (e: PointerEvent) => {
+      if (e.button !== 0 || e.pointerId !== run.pointerId) return
+      finish(false)
+    }
 
     if (run.pointerType === 'touch') run.timer = window.setTimeout(activate, TOUCH_LONG_PRESS_MS)
+    window.addEventListener('pointerdown', onPressDown, { capture: true })
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('lostpointercapture', onLostCapture)
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('blur', onBlur)
     return () => {
       if (run.timer !== null) window.clearTimeout(run.timer)
       if (run.blocker !== null) window.removeEventListener('touchmove', run.blocker)
       if (run.frame !== null) cancelAnimationFrame(run.frame)
+      window.removeEventListener('pointerdown', onPressDown, { capture: true })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('lostpointercapture', onLostCapture)
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('blur', onBlur)
+      finishRef.current = null
     }
   }, [gesture, listRef, rowSelector, minSlot])
 
