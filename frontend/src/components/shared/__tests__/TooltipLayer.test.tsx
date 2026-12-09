@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
-import { TooltipLayer, parseTip } from '../TooltipLayer'
+import { TooltipLayer } from '../TooltipLayer'
+import { parseTip } from '../tooltipText'
 
 afterEach(() => { vi.useRealTimers() })
 

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { parseTip, type TipContent } from './tooltipText'
 import './TooltipLayer.css'
 
 // The toolbar's icon buttons name themselves with a `title`, which the browser
@@ -12,17 +13,6 @@ const SHOW_DELAY_MS = 300
 // Gap between the button and the tip, and the margin kept to the window edge.
 const GAP = 6
 const EDGE = 8
-
-export interface TipContent {
-  label: string
-  shortcut: string | null
-}
-
-/** Splits "Dimension (D)" into the label and its shortcut; no suffix, no chip. */
-export function parseTip(text: string): TipContent {
-  const m = /^(.*\S)\s+\(([^()]+)\)$/.exec(text)
-  return m ? { label: m[1], shortcut: m[2] } : { label: text, shortcut: null }
-}
 
 interface Shown extends TipContent {
   x: number
