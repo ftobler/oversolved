@@ -201,15 +201,15 @@ impl AssemblyEngine {
     }
 
     pub fn commit(&mut self, id: &str, label: Option<&str>) -> String {
-        match self.session.commit(id, label) {
-            Ok(()) => ack_json(),
+        match self.session.commit(id, label, None) {
+            Ok(_) => ack_json(),
             Err(refusal) => refusal_json(&refusal),
         }
     }
 
     pub fn cancel(&mut self, id: &str) -> String {
         match self.session.cancel(id) {
-            Ok(()) => ack_json(),
+            Ok(_) => ack_json(),
             Err(refusal) => refusal_json(&refusal),
         }
     }
