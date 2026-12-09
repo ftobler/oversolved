@@ -14,6 +14,7 @@ import '@/components/sketch/PickChip.css'
 import type { CSSProperties } from 'react'
 import { Icon } from '@/components/shared/Icon'
 import { RowIcon } from '@/components/layout/RowIcon'
+import PartColorPopover from '@/pages/PartColorPopover'
 import type { StatusLevel } from '@/utils/core/statusMark'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -253,6 +254,27 @@ export function EditPanel() {
         </div>
       </div>
       {statusCard('warning', 'Underconstrained: 5 degrees of freedom. Free: circle 1, line 1.')}
+    </div>
+  )
+}
+
+// The live Part Color popover (it needs only the editor store, which has no
+// style for this id), held in a box: the transform makes the box the containing
+// block of the popover's fixed position.
+export function ColorControls() {
+  const noop = () => {}
+  return (
+    <div style={{ position: 'relative', height: 460, transform: 'translateZ(0)' }}>
+      <PartColorPopover
+        popover={{ partId: 'gallery', position: [0, 230] }}
+        onColorSet={noop}
+        onTransparencySet={noop}
+        onMetalnessSet={noop}
+        onRoughnessSet={noop}
+        onTransmissionSet={noop}
+        onCancel={noop}
+        onApply={noop}
+      />
     </div>
   )
 }
