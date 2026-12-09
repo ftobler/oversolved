@@ -498,7 +498,8 @@ async function replayCommand(args: Args): Promise<number> {
       session.close()
     }
   }
-  if (raw?.kind === 'oversolved-drawing-repro') {    const repro = raw as DrawingReproPayload
+  if (raw?.kind === 'oversolved-drawing-repro') {
+    const repro = raw as DrawingReproPayload
     if (!Array.isArray(repro.journal)) throw new Error(`${file}: not an oversolved drawing repro payload`)
     if (!ensureNodeDrawingWasm()) throw new Error('the drawing document package is not available in this build')
     const opened = openDrawing(JSON.stringify(repro.doc))

@@ -166,10 +166,10 @@ export class AssemblySession {
     // The engine serialises the document it actually opened (a default may
     // have been seeded), so the baseline is that text, not the caller's input.
     const handle = this.handle
-    if (handle) {
+    if (handle && this.journal) {
       const snapshot = JSON.parse(handle.doc_json())
-      if (this.documented) this.journal?.onDocReset(snapshot, handle.doc_hash())
-      else this.journal?.onDocument(snapshot, handle.doc_hash())
+      if (this.documented) this.journal.onDocReset(snapshot, handle.doc_hash())
+      else this.journal.onDocument(snapshot, handle.doc_hash())
       this.documented = true
     }
     this.emit()
@@ -486,16 +486,17 @@ export class AssemblySession {
   // ─── internals ───
 
   private apply(handle: AssemblyWasmEngine, mutation: unknown): void {
+    // The editor passes no journal: its apply path must cost exactly what it
+    // did before (one execute), so the hashes and cursor are only read when a
+    // recorder is attached.
+    if (!this.journal) {
+      this.executeOrThrow(handle, mutation)
+      return
+    }
     const before = handle.version()
     const cursor = handle.id_cursor()
     const beforeHash = handle.doc_hash()
-    const result = parseEngineResult(handle.execute(JSON.stringify(mutation)))
-    if (!result.ok) {
-      throw new AssemblyMutationRefusal(
-        result.code ?? 'refused',
-        result.message ?? 'the assembly mutation was refused',
-      )
-    }
+    this.executeOrThrow(handle, mutation)
     // A value no-op is not a document change, so it earns no journal entry:
     // replay would apply the same no-op and verify an identical hash, but the
     // repro would claim a change that never happened.
@@ -503,9 +504,28 @@ export class AssemblySession {
   }
 
   private applyPreview(handle: AssemblyWasmEngine, mutation: unknown): void {
+    if (!this.journal) {
+      this.previewOrThrow(handle, mutation)
+      return
+    }
     const before = handle.version()
     const cursor = handle.id_cursor()
     const beforeHash = handle.doc_hash()
+    this.previewOrThrow(handle, mutation)
+    if (handle.version() !== before) this.record(mutation, cursor, beforeHash, handle)
+  }
+
+  private executeOrThrow(handle: AssemblyWasmEngine, mutation: unknown): void {
+    const result = parseEngineResult(handle.execute(JSON.stringify(mutation)))
+    if (!result.ok) {
+      throw new AssemblyMutationRefusal(
+        result.code ?? 'refused',
+        result.message ?? 'the assembly mutation was refused',
+      )
+    }
+  }
+
+  private previewOrThrow(handle: AssemblyWasmEngine, mutation: unknown): void {
     const result = parseEngineResult(handle.preview(JSON.stringify(mutation)))
     if (!result.ok) {
       throw new AssemblyMutationRefusal(
@@ -513,7 +533,6 @@ export class AssemblySession {
         result.message ?? 'the preview step was refused',
       )
     }
-    if (handle.version() !== before) this.record(mutation, cursor, beforeHash, handle)
   }
 
   private record(

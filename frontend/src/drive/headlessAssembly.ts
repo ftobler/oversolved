@@ -241,7 +241,8 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   const opened = history.open(opts.doc, { cap: 200 })
   if (!opened.ok) throw new Error(`the assembly session cannot be opened: ${opened.message}`)
   // The live document. The engine is the only copy; callers read it fresh.
-  const docNow = (): AssemblyDoc => history.doc() ?? opts.doc  // A STEP import binds a part mid-run, so the binding is this session's own
+  const docNow = (): AssemblyDoc => history.doc() ?? opts.doc
+  // A STEP import binds a part mid-run, so the binding is this session's own
   // map rather than the caller's read-only input.
   const binding = new Map<string, PartDoc>(opts.parts)
   // This session's solve file map. A split import grows it with the per-solid
