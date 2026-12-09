@@ -69,11 +69,10 @@ describe('library sidebar style', () => {
     )
   })
 
-  it('hovers the tile action buttons in the active row fill', () => {
-    // Opaque and the same token: a translucent black over the card read
-    // darker than the rail (user, 2026-12-03).
+  it('hovers the tile action buttons as Lit ghost icon buttons', () => {
+    // Opaque `raised` on a rounded square, like every ghost icon button.
     const hover = rulePart('.btn-tile-action:hover,\n.btn-delete-tile:hover')
-    expect(hover).toMatch(/background:\s*var\(--sidebar-active\b/)
+    expect(hover).toMatch(/background:\s*var\(--raised\)/)
     expect(hover).not.toMatch(/rgba/)
   })
 

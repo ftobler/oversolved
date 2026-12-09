@@ -295,15 +295,18 @@
   z-index: 1;
 }
 
-.btn-tile-action,
-.btn-delete-tile {
+/* `.btn.` outranks the shared pill `.btn` radius whatever the sheet order. */
+.btn.btn-tile-action,
+.btn.btn-delete-tile {
   flex-shrink: 0;
+  /* The Lit ghost icon button (design/ui-style-lit IconButton): a flat
+     rounded square at h-md, text-2 at rest, `raised` and full text on hover. */
   background: transparent;
-  color: #555;
+  color: var(--text-2);
   border: none;
-  border-radius: 4px;
-  width: 40px;
-  height: 40px;
+  border-radius: var(--radius-control);
+  width: var(--h-md);
+  height: var(--h-md);
   padding: 0;
   display: flex;
   align-items: center;
@@ -311,16 +314,10 @@
   cursor: pointer;
 }
 
-.doc-tile:hover .btn-tile-action,
-.doc-tile:hover .btn-delete-tile {
-  color: #888;
-}
-
-/* The selected sidebar row's fill, opaque: a translucent black over the
-   card read darker than the rail it should match. */
 .btn-tile-action:hover,
 .btn-delete-tile:hover {
-  background: var(--sidebar-active, #08080a);
+  background: var(--raised);
+  color: var(--text);
 }
 
 .btn-tile-action .material-icons,

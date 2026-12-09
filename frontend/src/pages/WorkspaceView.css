@@ -78,32 +78,12 @@
 }
 
 /* No negative margin here, unlike the tile sheet: in this bundle order
-   `.btn-tile-action`'s `width: 40px; padding: 0` does win, so the buttons are a
-   true 40x40 and pulling them together would overlap their hit boxes -- the
+   `.btn-tile-action`'s `width: var(--h-md); padding: 0` does win, so the buttons are a
+   true h-md square and pulling them together would overlap their hit boxes -- the
    later sibling hit-tests on top, so the right edge of Duplicate fired Delete. */
 .workspace-identity-actions,
 .workspace-entry-actions {
   gap: 0;
-}
-
-/* The tile icons are #555 and only `.doc-tile:hover` brightens them. Nothing
-   here is a `.doc-tile`, so all eight controls sat at 2.4:1 permanently, under
-   the 3:1 floor for a control. These rows carry no hover-to-reveal contract, so
-   the base is lifted and hover goes further rather than rescuing it. */
-.workspace-identity-actions .btn-tile-action,
-.workspace-identity-actions .btn-delete-tile,
-.workspace-entries-header .btn-tile-action,
-.workspace-entry-actions .btn-tile-action,
-.workspace-entry-actions .btn-delete-tile {
-  color: #8b8b95;
-}
-
-.workspace-identity-card:hover .btn-tile-action,
-.workspace-identity-card:hover .btn-delete-tile,
-.workspace-entry-row:hover .btn-tile-action,
-.workspace-entry-row:hover .btn-delete-tile,
-.workspace-entries-header .btn-tile-action:hover {
-  color: #fff;
 }
 
 .workspace-entries {

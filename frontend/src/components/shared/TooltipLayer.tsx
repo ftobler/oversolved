@@ -7,7 +7,7 @@ import './TooltipLayer.css'
 // (TileMenu.css `.tile-menu-tip`) for those buttons, with the trailing
 // "(D)" of the title pulled out as a shortcut chip. One layer for the whole
 // app, so a button only needs its `title`.
-const TIP_TARGET = '.editor-btn[title], .toolbar-btn[title], .mode-btn[title], [data-tip]'
+const TIP_TARGET = '.editor-btn[title], .toolbar-btn[title], .mode-btn[title], .btn-tile-action[title], .btn-delete-tile[title], [data-tip]'
 const SHOW_DELAY_MS = 300
 // Gap between the button and the tip, and the margin kept to the window edge.
 const GAP = 6
