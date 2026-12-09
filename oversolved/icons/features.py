@@ -556,10 +556,11 @@ def context_camera(ctx):
     ctx.rectangle(0.125, 0.25, 0.75, 0.583333)
     # Wound against the rectangle, so the nonzero fill leaves the disc open.
     ctx.new_sub_path()
-    ctx.arc_negative(0.5, 0.625, 0.208333, 2 * math.pi, 0)
+    # Centred on the body (y 0.25 to 0.833), not on the icon's lower half.
+    ctx.arc_negative(0.5, 0.541667, 0.208333, 2 * math.pi, 0)
     ctx.fill()
 
-    ctx.arc(0.5, 0.625, 0.125, 0, 2 * math.pi)
+    ctx.arc(0.5, 0.541667, 0.125, 0, 2 * math.pi)
     ctx.fill()
 
     ctx.move_to(0.416667, 0.125)
