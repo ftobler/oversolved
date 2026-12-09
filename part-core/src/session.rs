@@ -133,52 +133,43 @@ impl Mutation<PartDocument> for PartMutation {
         false
     }
 
-    fn after_apply(&self, before: &PartDocument, after: &mut PartDocument) {
+    fn after_apply(&self, before: &PartDocument, after: &mut PartDocument) -> Option<String> {
         // The reducer appends like every add; the flat-log shape stays
         // independent of where the row goes. Moving it here, after this one
-        // mutation, is what lets a later group member see the final order.
+        // mutation, is what lets a later group member see the final order. The
+        // returned id is the one this apply really inserted, so a refused add
+        // (which returns no id) never moves the rollback bar.
         let payload = self.payload();
-        let Some(insert_at) = payload.get("insertAt").and_then(Value::as_f64) else {
-            return;
-        };
-        let Some(feature_id) = payload.get("featureId").and_then(Value::as_str) else {
-            return;
-        };
+        let insert_at = payload.get("insertAt").and_then(Value::as_f64)?;
+        let feature_id = payload.get("featureId").and_then(Value::as_str)?;
         if feature_ids(before.as_value()).contains(feature_id) {
-            return;
+            return None;
         }
         if feature_exists(after.as_value(), feature_id) {
             insert_feature_at(after.as_value_mut(), feature_id, insert_at);
+            return Some(feature_id.to_string());
         }
+        None
     }
 
     fn finish_set(
         before: &PartDocument,
         after: &mut PartDocument,
+        inserted: &[String],
         mutations: &[PartMutation],
         ctx: &PartContext,
     ) {
-        // The bar follows the rows this set inserted, wherever the later group
-        // members moved or removed them. A row that was added and then deleted
-        // in the same group still counts as an insertion: the bar then falls
-        // back to the store position, as the old session did.
-        let before_ids = feature_ids(before.as_value());
-        let mut inserted: Vec<String> = Vec::new();
-        let mut attempted = false;
-        for mutation in mutations {
-            let payload = mutation.payload();
-            let Some(_) = payload.get("insertAt").and_then(Value::as_f64) else {
-                continue;
-            };
-            attempted = true;
-            let Some(feature_id) = payload.get("featureId").and_then(Value::as_str) else {
-                continue;
-            };
-            if before_ids.contains(feature_id) {
-                continue;
-            }
-            inserted.push(feature_id.to_string());
-        }
+        // `inserted` names the rows this set really added, including one a
+        // later group member deleted. A payload that carried `insertAt` but
+        // never added a row (a refused add, an edit of an existing feature) is
+        // not an insertion, so the parked bar stays where it is.
+        let attempted = mutations.iter().any(|mutation| {
+            mutation
+                .payload()
+                .get("insertAt")
+                .and_then(Value::as_f64)
+                .is_some()
+        });
         // The rollback mirror: document content, but only a user-parked position
         // is. During an edit the bar is pinned just after the edited feature, so
         // the mirror stays out of the way.
@@ -186,7 +177,7 @@ impl Mutation<PartDocument> for PartMutation {
             return;
         }
         if !inserted.is_empty() {
-            let write = rollback_after_insertions(after.as_value(), &inserted)
+            let write = rollback_after_insertions(after.as_value(), inserted)
                 .map(RollbackWrite::Set)
                 .unwrap_or_else(|| rollback_write(ctx.rollback_position));
             set_rollback(after.as_value_mut(), write);

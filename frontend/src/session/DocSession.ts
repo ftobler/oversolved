@@ -927,8 +927,9 @@ export class DocSession {
       this.restoreAwareSolve(next)
       return true
     }
-    // A placement cancelled by undo: no entry, only the gesture's rewind.
-    const rewound = JSON.stringify(current) !== engine.docJson()
+    // A placement cancelled by undo: no entry, only the gesture's rewind. The
+    // engine bumps its version only when the cancel actually moved the doc.
+    const rewound = engine.version() !== versionBefore
     const next = this.reconcileEngineDoc(engine, current, 'fresh')
     if (rewound) this.deps.journal?.onDocReset()
     if (placementPin) this.reconcile(placementPin, rewound, next)

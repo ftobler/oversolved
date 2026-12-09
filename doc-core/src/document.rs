@@ -160,10 +160,11 @@ pub trait Mutation<D: Document>: Serialize + DeserializeOwned {
     /// after its reducer. The part kind moves an added row into the slot its
     /// payload names here, so a later mutation in the same group sees the final
     /// order. Default: nothing.
-    fn after_apply(&self, _before: &D, _after: &mut D)
+    fn after_apply(&self, _before: &D, _after: &mut D) -> Option<String>
     where
         Self: Sized,
     {
+        None
     }
 
     /// A policy pass over the whole applied set, run on the clone before the
@@ -171,8 +172,13 @@ pub trait Mutation<D: Document>: Serialize + DeserializeOwned {
     /// edit rather than to one reducer, such as the rollback mirror. It never
     /// runs after the compare, so a refused or dead step leaves the document
     /// exactly as it was.
-    fn finish_set(_before: &D, _after: &mut D, _mutations: &[Self], _ctx: &D::Context)
-    where
+    fn finish_set(
+        _before: &D,
+        _after: &mut D,
+        _inserted: &[String],
+        _mutations: &[Self],
+        _ctx: &D::Context,
+    ) where
         Self: Sized,
     {
     }

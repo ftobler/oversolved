@@ -435,7 +435,7 @@ pub(crate) fn write_param(params: &mut Vec<Value>, index: usize, value: f64) {
     while params.len() <= index {
         params.push(crate::mutations::defs::num(0.0));
     }
-    params[index] = Value::from(round_stored(value));
+    params[index] = crate::mutations::defs::num(round_stored(value));
 }
 
 /// One authored scalar, 0 for a hole (`params[i] || 0` in the applier).

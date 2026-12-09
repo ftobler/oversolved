@@ -380,6 +380,56 @@ fn the_coarse_hooks_default_to_the_early_session_rules() {
 }
 
 #[test]
+fn a_refused_insert_does_not_move_the_bar_or_record() {
+    // The reducer no-ops on an extrude with no distance and no termination. The
+    // payload carried insertAt but added no row, so the parked bar must stay
+    // and the dead step must record nothing.
+    let mut session = Session::new(
+        PartDocument::new(json!({
+            "version": 10,
+            "kind": "part",
+            "rollback": 1,
+            "features": [
+                { "id": "sk1", "kind": "sketch" },
+                { "id": "ex1", "kind": "extrude", "extrude": { "sketch": [], "distance": 1 } }
+            ]
+        })),
+        PartContext::default(),
+        7,
+    );
+    session
+        .execute(&PartMutation::AddExtrude {
+            feature_id: "new".to_string(),
+            label: None,
+            insert_at: Some(1.0),
+            sketch_query: "$sk1".to_string(),
+            distance: crate::mutations::Given(None),
+            taper: crate::mutations::Given(None),
+            twist: crate::mutations::Given(None),
+            direction: crate::mutations::Given(None),
+            termination: crate::mutations::Given(None),
+            up_to: crate::mutations::Given(None),
+            up_to_offset: crate::mutations::Given(None),
+            up_to_start: crate::mutations::Given(None),
+            operation: crate::mutations::Given(None),
+            merge_target: crate::mutations::Given(None),
+        })
+        .unwrap();
+    assert_eq!(session.doc().as_value()["rollback"], json!(1));
+    assert_eq!(session.undo_labels(), Vec::<String>::new());
+    let ids: Vec<&str> = session
+        .doc()
+        .as_value()
+        .get("features")
+        .and_then(Value::as_array)
+        .expect("features")
+        .iter()
+        .filter_map(|feature| feature.get("id").and_then(Value::as_str))
+        .collect();
+    assert_eq!(ids, ["sk1", "ex1"]);
+}
+
+#[test]
 fn a_suppressed_edit_commit_labels_the_edited_feature_from_the_context() {
     let mut session = Session::new(doc(), PartContext::default(), 7);
     let id = session

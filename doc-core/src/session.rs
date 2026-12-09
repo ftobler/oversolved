@@ -249,6 +249,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
         let mut next = current.clone();
         let mut applied = Applied::empty();
         let mut all_idempotent = true;
+        let mut inserted: Vec<String> = Vec::new();
         for mutation in mutations {
             // A group's later mutation sees what the earlier ones wrote, so its
             // pre-apply document is the running clone. A single apply's is the
@@ -256,7 +257,9 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
             let step_before = group.then(|| next.clone());
             let before_ref = step_before.as_ref().unwrap_or(&current);
             let part = mutation.apply(&mut next, &self.ctx, &mut self.ids)?;
-            mutation.after_apply(before_ref, &mut next);
+            if let Some(id) = mutation.after_apply(before_ref, &mut next) {
+                inserted.push(id);
+            }
             applied.created.extend(part.created);
             applied.touched.extend(part.touched);
             all_idempotent &= mutation.idempotent();
@@ -264,7 +267,7 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
         // The kind's own write that belongs to the edit rather than one reducer
         // runs on the clone, before the dead-step test: a refused or dead step
         // must leave the whole document untouched.
-        M::finish_set(&current, &mut next, mutations, &self.ctx);
+        M::finish_set(&current, &mut next, &inserted, mutations, &self.ctx);
         let dead = mutations[0].dead_step(&current, &next, group, all_idempotent);
         if dead {
             return Ok(Applied::empty());

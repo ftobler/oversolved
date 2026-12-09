@@ -173,7 +173,10 @@ fn push_point(feature: &mut Map<String, Value>, eid: &str, at: [f64; 2]) {
     if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
         initial.insert(
             eid.to_string(),
-            json!([round_stored(at[0]), round_stored(at[1])]),
+            json!([
+                crate::mutations::defs::num(round_stored(at[0])),
+                crate::mutations::defs::num(round_stored(at[1]))
+            ]),
         );
     }
 }
