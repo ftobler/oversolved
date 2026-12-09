@@ -19,6 +19,7 @@ const storeMock = vi.hoisted(() => ({
   cloneEntry: vi.fn(async () => 'clone-id'),
   removeEntry: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
+  checkpoint: vi.fn(async () => {}),
   duplicate: vi.fn(async () => ({ workspace: 'ws2' })),
   trash: vi.fn(async () => {}),
   export: vi.fn(async () => []),
@@ -115,6 +116,9 @@ describe('WorkspaceView files', () => {
     expect([...(written.bytes ?? [])]).toEqual([7, 8, 9])
     // The live worker still holds the old payload under that id.
     expect(workerMock.dropWorkerFileId).toHaveBeenCalledWith('f1')
+    // A replaced payload is a finished write on this page: it is adopted at
+    // once rather than left ahead of the checkpoint.
+    await waitFor(() => expect(storeMock.checkpoint).toHaveBeenCalledWith('ws'))
   })
 
   // The panel's input was `display: none`, which is out of the tab order, and

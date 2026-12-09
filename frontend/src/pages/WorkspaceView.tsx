@@ -276,6 +276,12 @@ export default function WorkspaceView() {
     }
   }
 
+  // This page holds no document session, so a write it makes is already final
+  // and is adopted as the checkpoint at once. Left ahead, the workspace reads as
+  // unsaved: the next "New part" is held by the discard guard, and Discard on a
+  // later recovery prompt resets the working copy to before the write.
+  const commitWrite = (workspace: string) => store.checkpoint(workspace)
+
   const handleAdd = () => runBusy('add', 'Failed to add the entry', async () => {
     if (!workspaceId || !addKind || !newName.trim()) return
     const id = randomUuid()
@@ -361,6 +367,7 @@ export default function WorkspaceView() {
   const handleRenameEntry = () => runBusy('renameEntry', 'Failed to rename the entry', async () => {
     if (!workspaceId || !renameTarget || !renameName.trim()) return
     await store.renameEntry(workspaceId, renameTarget.id, renameName.trim())
+    await commitWrite(workspaceId)
     setRenameTarget(null)
     setRenameName('')
   }, 'dialog')
@@ -391,13 +398,16 @@ export default function WorkspaceView() {
   // import.
   const handleReplace = (entry: EntryMeta, chosen: File) =>
     runBusy(`replace:${entry.id}`, `Failed to replace ${entry.name}`, async () => {
-      if (!session) return
+      if (!session || !workspaceId) return
       const bytes = new Uint8Array(await chosen.arrayBuffer())
       const current = await session.readEntry(entry.id)
       await session.writeEntry({ ...current, bytes })
       // The solver worker still holds the replaced id's old bytes; drop it so
       // the next solve re-reads the fresh payload from the workspace entry.
+      // Dropped before the checkpoint so a failed checkpoint cannot leave the
+      // worker on the old bytes while the workspace holds the new ones.
       dropWorkerFileId(entry.id)
+      await commitWrite(workspaceId)
     })
 
   // The cover is workspace metadata like the name, so it is written at once and
@@ -415,6 +425,7 @@ export default function WorkspaceView() {
   const handleRenameWorkspace = () => runBusy('rename', 'Failed to rename the workspace', async () => {
     if (!workspaceId || !wsRenameName.trim()) return
     await store.rename(workspaceId, wsRenameName.trim())
+    await commitWrite(workspaceId)
     setWsRenameOpen(false)
   }, 'dialog')
 
