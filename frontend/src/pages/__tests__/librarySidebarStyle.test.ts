@@ -70,9 +70,10 @@ describe('library sidebar style', () => {
   })
 
   it('hovers the tile action buttons as Lit ghost icon buttons', () => {
-    // Opaque `raised` on a rounded square, like every ghost icon button.
+    // The row-button lighten token on a rounded square: `raised` is nearly the
+    // tile's own fill and does not show.
     const hover = rulePart('.btn-tile-action:hover,\n.btn-delete-tile:hover')
-    expect(hover).toMatch(/background:\s*var\(--raised\)/)
+    expect(hover).toMatch(/background:\s*var\(--hover-tint\)/)
     expect(hover).not.toMatch(/rgba/)
   })
 

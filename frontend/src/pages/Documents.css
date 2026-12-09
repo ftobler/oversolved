@@ -298,7 +298,9 @@
 
 .btn-tile-action:hover,
 .btn-delete-tile:hover {
-  background: var(--raised);
+  /* A lighten, not the `raised` grey: these sit on tile and row fills that are
+     already near it, where the grey vanished (tokens.css `--hover-tint`). */
+  background: var(--hover-tint);
   color: var(--text);
 }
 
