@@ -132,8 +132,9 @@ export interface DocSessionDeps {
   // supplies one in every build, because the recovery autosave borrows its
   // repro tail.
   journal?: SessionJournalSink
-  // The id seed the live engine opens with. The app passes a crypto generation
-  // seed; a suite leaves it at zero.
+  // The id seed the live engine opens with. A host may pass a crypto
+  // generation seed; the editor and the suites leave it at zero, and the
+  // journal reseeds the engine from its own source before each apply.
   idSeed?: number
   // The history cap, defaulting to the module constant `undoEngine.test` mocks.
   historyCap?: number

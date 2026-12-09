@@ -17,7 +17,8 @@ use crate::refusal::{Refusal, RefusalCode};
 /// History depth, the same production cap `session/History` runs under.
 pub const DEFAULT_HISTORY_CAP: usize = 50;
 /// The default seed when a caller does not draw one from crypto. A drive run
-/// reseeds per step; the app seeds from `cryptoGenerationSeed()`.
+/// and the journal reseed per step; the editor opens at zero and stays there
+/// unless a host supplies its own seed.
 pub const DEFAULT_ID_SEED: u32 = 0;
 
 pub type TxnId = String;
