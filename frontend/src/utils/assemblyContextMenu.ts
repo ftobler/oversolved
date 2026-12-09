@@ -17,7 +17,8 @@ import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import contextHideIcon from '@/assets/icons/context-hide.svg'
-import contextShowIcon from '@/assets/icons/context-show.svg'
+import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
+import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'
 import constraintFixedIcon from '@/assets/icons/constraint-fixed.svg'
 
@@ -99,7 +100,7 @@ export function partMenuItems(
     },
     {
       label: ctx.visible ? 'Hide' : 'Show',
-      icon: ctx.visible ? contextHideIcon : contextShowIcon,
+      icon: ctx.visible ? iconEyeOffIcon : iconEyeIcon,
       onClick: () => callbacks.onToggleVisible(inst.handle, !ctx.visible),
     },
     ...(ctx.flatAvailable

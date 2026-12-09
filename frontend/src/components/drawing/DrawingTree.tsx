@@ -20,8 +20,6 @@ import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import TileMenu from '@/components/dialogs/TileMenu'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import iconRenameIcon from '@/assets/icons/rename.svg'
-import contextHideIcon from '@/assets/icons/context-hide.svg'
-import contextShowIcon from '@/assets/icons/context-show.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
@@ -137,7 +135,7 @@ export function DrawingTree({
       },
       ...(canHide ? [{
         label: feature.visible === false ? 'Show' : 'Hide',
-        icon: feature.visible === false ? contextShowIcon : contextHideIcon,
+        icon: feature.visible === false ? iconEyeIcon : iconEyeOffIcon,
         onClick: () => { setMenu(null); onToggleVisible(id, feature.visible === false) },
       }] : []),
       {

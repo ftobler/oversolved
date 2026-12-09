@@ -8,6 +8,8 @@ import { featureDisplayName } from '@/utils/core/displayNames'
 import contextRebuildIcon from '@/assets/icons/context-rebuild.svg'
 import contextHideIcon from '@/assets/icons/context-hide.svg'
 import contextShowIcon from '@/assets/icons/context-show.svg'
+import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
+import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import contextCleanupIcon from '@/assets/icons/context-cleanup.svg'
 import contextSuppressIcon from '@/assets/icons/context-suppress.svg'
 import contextUnsuppressIcon from '@/assets/icons/context-unsuppress.svg'
@@ -297,7 +299,7 @@ function resolveBoardContext(input: BuildContextMenuInput): BoardContext {
 function visibilityItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
   return {
     label: ctx.visibilityIsOn ? 'Hide' : 'Show',
-    icon: ctx.visibilityIsOn ? contextHideIcon : contextShowIcon,
+    icon: ctx.visibilityIsOn ? iconEyeOffIcon : iconEyeIcon,
     disabled: !ctx.canToggleVisibility,
     onClick: () => {
       if (ctx.featureEye && ctx.target) callbacks.onToggleVisibility(ctx.target.id)
@@ -514,7 +516,7 @@ export function buildSketchBoard(
       normalToItem(surfaceTarget, callbacks),
       {
         label: sketchVisible ? 'Hide' : 'Show',
-        icon: sketchVisible ? contextHideIcon : contextShowIcon,
+        icon: sketchVisible ? iconEyeOffIcon : iconEyeIcon,
         onClick: () => {
           if (sketchId) callbacks.onToggleVisibility(sketchId)
         },
