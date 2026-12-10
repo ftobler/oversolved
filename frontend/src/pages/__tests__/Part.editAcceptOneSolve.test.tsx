@@ -152,6 +152,7 @@ describe('a feature edit exit requests one solve', () => {
 
   it('row OK: the same one solve from the pair in the tree row', async () => {
     await openExtrudeEditor()
+    const undoBefore = usePartEditorStore.getState().undoStack.length
 
     await typeDistance('20')
     solveMock.mockClear()
@@ -170,6 +171,13 @@ describe('a feature edit exit requests one solve', () => {
     expect(payload.is_preview).toBe(false)
     expect(payload.features.find(f => f.id === 'ex1')?.extrude?.distance).toBe(20)
     expect(distanceInDoc()).toBe(20)
+
+    // The row pair commits the draft inside the same open session, so it is one
+    // undo entry carrying the field value, exactly as the panel pair is.
+    expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore + 1)
+    await act(async () => { executeCommand('undo') })
+    await waitFor(() => { expect(distanceInDoc()).toBe(10) })
+    expect(featureIds()).toEqual(['sk1', 'ex1', 'fil1'])
   })
 
   it('Cancel: the rewind is the one solve and the field value is gone', async () => {

@@ -616,6 +616,8 @@ describe('an apply whose solve the exit press owns', () => {
   it('execute lands, dirties and journals the mutation without a solve request', () => {
     const sink = journalSink()
     const { session, solve } = makeSession(baseDoc(), { journal: sink })
+    const events: SessionEvent[] = []
+    session.subscribe(event => events.push(event))
 
     expect(session.execute(rename('a'), { suppressSolve: true })).toEqual({ ok: true, createdIds: [] })
 
@@ -625,6 +627,8 @@ describe('an apply whose solve the exit press owns', () => {
     expect(sink.onBeforeApply).toHaveBeenCalledTimes(1)
     expect(sink.onDocChange).toHaveBeenCalledTimes(1)
     expect(sink.onDocChange.mock.calls[0][0]).toMatchObject({ kind: 'mutation', label: 'rename extrude-1 to a' })
+    // Only the solve request is skipped: the adapter still has to re-render.
+    expect(events).toContainEqual({ type: 'changed' })
     expect(solve.calls).toHaveLength(0)
   })
 
@@ -643,6 +647,24 @@ describe('an apply whose solve the exit press owns', () => {
 
     expect(solve.calls).toHaveLength(1)
     expect(solve.calls[0].doc).toEqual(session.getDoc())
+  })
+
+  it('still prunes the live solve results and stashes a deleted feature for the undo', () => {
+    const snapshot = { solved: {} } as SketchData
+    const results: { current: Record<string, SketchData> } = { current: { f3: snapshot } }
+    const { session, solve } = makeSession(rollbackDoc(), {
+      solveResults: { get: () => results.current, set: next => { results.current = next } },
+    })
+
+    session.execute({ type: 'delete_feature', featureId: 'f3' }, { suppressSolve: true })
+
+    expect(solve.calls).toHaveLength(0)
+    expect(results.current.f3).toBeUndefined()
+
+    // The undo's re-solve is handed the stashed snapshot, so the suppressed
+    // apply kept the fallback even though it requested no solve of its own.
+    session.undo()
+    expect(solve.calls.at(-1)?.opts._restoreSolveResults).toEqual({ f3: snapshot })
   })
 })
 

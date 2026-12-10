@@ -5,21 +5,28 @@ import { beginEditExitSolve, endEditExitSolve } from '@/session/editExitSolve'
 // The open editor spans two DOM regions: the floating card's body and the tree
 // row that opened the edit. A field in either one belongs to the open edit.
 const OPEN_EDITOR_SELECTOR = '.feature-edit-panel, .feature-item.editing'
-// Only a text entry commits on blur; every other control in an editor body
-// commits on change, so there is no draft for the press to hand over.
+// Any input or textarea in the open editor counts, whatever its type: the text
+// entries commit their draft on blur, and a checkbox, radio or number input
+// takes the same blur without a draft of its own. A field elsewhere on the page
+// is never held, so the browser's normal focus move still commits it.
 const FIELD_SELECTOR = 'input, textarea'
 
 /**
- * Commit the draft the focused field is still holding, inside the press's own
- * click and while the edit session is still open, so the value joins the one
- * undo entry the exit pushes.
+ * The field a press would blur, when it belongs to the open editor. Only that
+ * field is worth holding focus for: its draft has to commit inside the exit's
+ * click so it joins the one undo entry the exit pushes. A field outside the
+ * editor (a section offset, a tool field) must keep the ordinary blur commit.
  */
-function commitFocusedField(): void {
+function focusedEditorField(): HTMLElement | null {
   const active = document.activeElement
-  if (!(active instanceof HTMLElement)) return
-  if (!active.matches(FIELD_SELECTOR)) return
-  if (active.closest(OPEN_EDITOR_SELECTOR) === null) return
-  active.blur()
+  if (!(active instanceof HTMLElement)) return null
+  if (!active.matches(FIELD_SELECTOR)) return null
+  if (active.closest(OPEN_EDITOR_SELECTOR) === null) return null
+  return active
+}
+
+function commitFocusedField(): void {
+  focusedEditorField()?.blur()
 }
 
 export interface EditExitPressOptions {
@@ -40,10 +47,11 @@ export interface EditExitPressHandlers {
  * (`FeatureEditPanel.tsx`) and the row pair (`FeatureItemActions.tsx`).
  *
  * A button takes focus on mousedown, which is what blurs the field and makes
- * the draft commit before the click, at the edit pin. The press cancels its own
- * focus move and commits the draft in the click instead, flagged as owned by
- * the exit (see `session/editExitSolve.ts`), so the exit re-solve is the one
- * solve the press costs.
+ * the draft commit before the click, at the edit pin. While the open editor
+ * holds a focused field, the press cancels that focus move and commits the
+ * draft in the click instead, flagged as owned by the exit (see
+ * `session/editExitSolve.ts`), so the exit re-solve is the one solve the press
+ * costs. Anywhere else the focus move is left alone.
  */
 export function useEditExitPress(
   onExit: () => void,
@@ -54,8 +62,10 @@ export function useEditExitPress(
   useEffect(() => endEditExitSolve, [])
   return useMemo(() => {
     const keepFocus = (e: PointerEvent | MouseEvent) => {
-      e.preventDefault()
       if (stopPropagation) e.stopPropagation()
+      // Only the open editor's own field is held: a blur commit elsewhere on the
+      // page is exactly what the focus move is supposed to do.
+      if (focusedEditorField() !== null) e.preventDefault()
     }
     return {
       onPointerDown: keepFocus,
