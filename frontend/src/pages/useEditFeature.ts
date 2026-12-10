@@ -4,7 +4,6 @@ import { errorResult, type Result } from '@/session/result'
 import { editorState } from '@/stores/editorState'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import type { PartToolbarMode } from '@/pages/partToolbarMode'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 
@@ -18,7 +17,6 @@ interface UseEditFeatureInput {
   // The session-bound solve: entering and leaving an edit must count toward the
   // scheduler's pending/idle state like every other solve.
   requestSolve: () => void
-  setMode: (mode: PartToolbarMode) => void
   clearPlaneSelection?: () => void
 }
 
@@ -68,7 +66,6 @@ export function useEditFeature({
   cancelEditSession,
   docRef,
   requestSolve,
-  setMode,
   clearPlaneSelection,
 }: UseEditFeatureInput): UseEditFeatureReturn {
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
@@ -92,19 +89,6 @@ export function useEditFeature({
     store.setRollbackPosition(docRef.current?.rollback ?? null)
   }, [docRef, clearPlaneSelection])
 
-  // A sketch edit owns the panel mode: enterEditSketch switches to Sketch mode,
-  // so every way back out switches to Feature mode. Otherwise the sketch
-  // toolbar stays up over a document with no sketch open, and the feature
-  // buttons the user needs next are behind a toggle they have to find.
-  // Keyed on the edit being CLOSED, and skipped when the edit replacing it is
-  // itself a sketch -- enterEditSketch already set the mode for that one.
-  const leaveSketchMode = useCallback((nextFeatureId: string | null) => {
-    const closing = editorState.getState().editingFeatureId
-    if (!closing || !features.some(f => f.id === closing && f.kind === 'sketch')) return
-    if (nextFeatureId && features.some(f => f.id === nextFeatureId && f.kind === 'sketch')) return
-    setMode('feature')
-  }, [features, setMode])
-
   // One-open-editor discipline (the same rule assembly-session-hygiene enforces
   // for the assembly editor, `AssemblyEditor.tsx`'s closeOpenEditor): every
   // caller that asks to open a feature's edit session while a DIFFERENT one is
@@ -123,9 +107,6 @@ export function useEditFeature({
     if (feature.suppressed === true) return suppressedEditRefusal(feature)
     const activeEditingId = editorState.getState().editingFeatureId
     if (activeEditingId !== null && activeEditingId !== featureId) {
-      // Switching straight from a sketch edit to another feature's leaves the
-      // sketch behind just as much as closing it does.
-      leaveSketchMode(featureId)
       commitEditSession()
       // activePickField can already be targeting the feature we are about to
       // open below (plane-on-face arms it on the newly-created sketch before
@@ -149,7 +130,7 @@ export function useEditFeature({
     store.setEditingFeatureId(featureId)
     setEditForcedVisible(new Set([featureId]))
     requestSolve()
-  }, [features, builtInIds, startEditSession, commitEditSession, resetEditState, requestSolve, leaveSketchMode])
+  }, [features, builtInIds, startEditSession, commitEditSession, resetEditState, requestSolve])
 
   const _exitEditCleanup = useCallback(() => {
     resetEditState()
@@ -157,34 +138,31 @@ export function useEditFeature({
   }, [resetEditState, requestSolve])
 
   const commitEditFeature = useCallback(() => {
-    leaveSketchMode(null)
     commitEditSession()
     _exitEditCleanup()
-  }, [commitEditSession, _exitEditCleanup, leaveSketchMode])
+  }, [commitEditSession, _exitEditCleanup])
 
   // Reset before cancelling: cancelEditSession re-solves the snapshot it
   // restores, and the edit-mode rollback/pick_boundary would truncate that
   // payload to the edited feature.
   const cancelEditFeature = useCallback(() => {
-    leaveSketchMode(null)
     resetEditState()
     cancelEditSession()
-  }, [cancelEditSession, resetEditState, leaveSketchMode])
+  }, [cancelEditSession, resetEditState])
 
   const exitEditFeature = useCallback(() => {
     commitEditFeature()
   }, [commitEditFeature])
 
-  // The mode switch goes first so the sketch toolbar is already up by the time
-  // the session opens.
+  // The toolbar follows the open edit (pages/usePartToolbarMode.ts), so opening
+  // the session is the whole switch: clearing editingFeatureId on the way out
+  // is what puts the toolbar back.
   const enterEditSketch = useCallback((featureId: string): Result | undefined => {
-    // Refuse before switching the panel: a suppressed sketch must not leave the
-    // toolbar in sketch mode with no sketch open.
+    // A suppressed sketch must not open an editor, and with it the Sketch tab.
     const feature = features.find(f => f.id === featureId)
     if (feature?.suppressed === true) return suppressedEditRefusal(feature)
-    setMode('sketch')
     return enterEditFeature(featureId, false)  // sketch: don't suppress undo
-  }, [features, enterEditFeature, setMode])
+  }, [features, enterEditFeature])
 
   const exitEditSketch = useCallback(() => {
     commitEditFeature()  // sketch exits always commit

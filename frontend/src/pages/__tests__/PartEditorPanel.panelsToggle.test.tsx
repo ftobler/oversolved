@@ -17,6 +17,7 @@ function renderPanel() {
     <PartEditorPanel
       mode="feature"
       setMode={vi.fn()}
+      isMutation={false}
       solveError={null}
       setSolveError={vi.fn()}
       error={null}

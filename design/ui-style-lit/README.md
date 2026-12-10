@@ -98,7 +98,7 @@ Status never colors the label: "shell 1" in red on a pink edit row was unreadabl
 
 Consequences, each a change from the current app:
 
-- The **Part/Sketch mode switch** is a neutral segmented control. Pink appears on it only while a sketch is being edited (sketch mode is itself a mutation).
+- The **Part/Sketch/Sheet mode switch** is a neutral segmented control. Pink appears on it only while an edit is open (a sketch, or a sheet feature).
 - **Commit and discard are one joined control**, the commit pair: green check on the left, dark red X on the right, split by a 1px seam. The red is a dark tint (`discard-bg`), not the bright `error`, so it never reads as an error badge.
 - **Unsaved changes** is a small `accent` dot on a neutral save icon, not a yellow icon.
 - **Picked faces and selected parts** stay orange (`pick`) outside edits, with the cyan related edge (`pick-related`) for what is related to them; inside an edit they are pink (`mutation-light`), the colour of the chip they become. Selection marks are drawn past the tone mapping, so the screen shows the token exactly.
