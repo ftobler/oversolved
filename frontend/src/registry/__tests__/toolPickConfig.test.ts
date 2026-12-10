@@ -197,7 +197,7 @@ describe('sketchPickRegistrationEnabled', () => {
 
   it('registers the edited sketch under every tool but project', () => {
     expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: null })).toBe(true)
-    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true })).toBe(false)
+    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: 'project' })).toBe(false)
     for (const tool of ['line', 'dimension', 'split', 'trim', 'extend'] as const) {
       expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: tool }), tool).toBe(true)
     }

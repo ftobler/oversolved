@@ -126,9 +126,10 @@ orders candidates by **layer priority descending, pixel distance ascending,
 pixel scan order, mark order** (`IdResolver.resolvePixelWindowAll`).
 
 The project tool withdraws the edited sketch's own ids at registration, not
-only from the resolve filter: its area, curves, vertices, labels and origin
-never enter the ID buffer under project, so the B-rep behind them answers the
-click. Project also drops the document planes from its filter.
+only from the resolve filter: its area, curves, vertices (including
+inferred-contact handles), labels and origin never enter the ID buffer under
+project, so the B-rep behind them answers the click. Project also drops the
+document planes from its filter.
 
 | Priority | Layer | Content |
 |----------|-------|---------|

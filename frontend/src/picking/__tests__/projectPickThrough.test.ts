@@ -3,7 +3,7 @@ import {
   IdPipeline,
   SKETCH_SURFACE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME,
 } from '../IdPipeline'
-import { FACE_LAYER_NAME, EDGE_LAYER_NAME } from '../layerNames'
+import { FACE_LAYER_NAME, EDGE_LAYER_NAME, PLANE_LAYER_NAME } from '../layerNames'
 import { effectiveAllowedLayers } from '@/registry/toolPickConfig'
 import { PART_EDITOR_CONSUMED_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 import { IdImage } from './pickCanvasHarness'
@@ -46,15 +46,19 @@ function resolveUnderProject(
 }
 
 describe('project pick through the edited sketch', () => {
-  it('loses a body face to the sketch area while the area is in the buffer', () => {
+  it('turns a body face into a miss when the sketch area painted its pixel', () => {
     const { image, p, renderer } = scene()
     const face = p.registry.allocate(FACE_LAYER_NAME, 'face:F1')
     const area = p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'area:S1:0')
     // The pipeline's order: the B-rep face at 0, then the sketch surface at 30.
+    // This harness paints with an unconditional overwrite and no depth model,
+    // while the real sketchSurface layer is depth-test-against-prev: on a
+    // coplanar face whether it wins is the unreliable case. What this pins is
+    // the resolve outcome, not a guaranteed depth win: a pixel the excluded
+    // layer painted leaves nothing, so the project filter answers a miss even
+    // though a body is right underneath.
     image.mark(MID, MID, face).mark(MID, MID, area)
 
-    // The excluded area erased the face and decodes to nothing, so the project
-    // filter answers a miss even though a body is right underneath.
     expect(resolveUnderProject(p, renderer)).toBeNull()
     // Without the filter the area itself answers, which is the pixel that was
     // actually overwritten.
@@ -76,8 +80,9 @@ describe('project pick through the edited sketch', () => {
     const { image, p, renderer } = scene()
     const edge = p.registry.allocate(EDGE_LAYER_NAME, 'edge:E1')
     const line = p.registry.allocate(SKETCH_ENTITY_LAYER_NAME, 'entity:S1:L1')
-    // The sketch entity layer draws after the edge and writes depth with no
-    // test, so its pixel replaces the edge's.
+    // The sketch entity layer clears depth and writes its pixel with
+    // depthTest: false (depthWrite: false in IdPipeline), so its pixel replaces
+    // the edge's.
     image.mark(MID, MID, edge).mark(MID, MID, line)
 
     // sketchEntity is allowed under project, but the tool refuses an id from
@@ -114,6 +119,20 @@ describe('project pick through the edited sketch', () => {
     image.mark(MID, MID, face)
 
     expect(resolveUnderProject(p, renderer)?.entityKey).toBe('face:F1')
+    p.dispose()
+  })
+
+  it('answers a document plane with a miss under project', () => {
+    // Even where no body covers it, a plane is not a projection source: the
+    // project filter drops the layer, so the pixel is a miss rather than a
+    // plane hit (and a misleading plane hover).
+    const { image, p, renderer } = scene()
+    const plane = p.registry.allocate(PLANE_LAYER_NAME, '@builtin_plane_top')
+    image.mark(MID, MID, plane)
+
+    expect(resolveUnderProject(p, renderer)).toBeNull()
+    expect(p.resolveSync(renderer, CURSOR, { allowedLayers: PART_EDITOR_CONSUMED_LAYERS })?.entityKey)
+      .toBe('@builtin_plane_top')
     p.dispose()
   })
 })
