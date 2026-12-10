@@ -169,6 +169,7 @@ export function useSolver(
       solve_ms?: number
       projection_errors?: string[]
       projection_unpositioned?: string[]
+      projection_dormant?: string[]
       projection_members?: Record<string, import('@/types/cad').ProjectionMemberReportData>
       dropped_constraints?: import('@/types/cad').DroppedSketchConstraint[]
       dof?: number
@@ -202,6 +203,7 @@ export function useSolver(
           applyGeometryToFeature(cloned, id, feature.geometry, moved, {
             resolvedKinds: feature.resolved_kinds,
             projectionMembers: feature.projection_members,
+            dormant: feature.projection_dormant,
           })
         }
         // A projection can resolve to a different kind than was declared at pick
@@ -259,6 +261,7 @@ export function useSolver(
           ...(feature.plane_transform && { plane_transform: feature.plane_transform }),
           ...(feature.projection_errors?.length && { projection_errors: feature.projection_errors }),
           ...(feature.projection_unpositioned?.length && { projection_unpositioned: feature.projection_unpositioned }),
+          ...(feature.projection_dormant?.length && { projection_dormant: feature.projection_dormant }),
           ...(feature.projection_members && { projection_members: feature.projection_members }),
           // The constraints the solve had to ignore: the editor tiles and the
           // cleanup command read them. Solve-time facts like projection_errors,

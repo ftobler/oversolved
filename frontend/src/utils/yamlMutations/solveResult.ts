@@ -25,9 +25,10 @@ function roundGeometry(geometry: Record<string, number[]>): Record<string, numbe
 // Solved geometry adoption and the derived projection facts are the ONLY
 // write-back the generic solve owns. The superfluous/projection_error flags are
 // solve-time facts and live in solveResults, so undo never fights an invisible
-// re-delete. Two facts the document row itself carries are derived from the
-// source, not authored: the kind a projected entity resolved to, and a face
-// projection's member id map. Both are installed here, with no undo entry.
+// re-delete. Three facts the document row itself carries are derived from the
+// source, not authored: the kind a projected entity resolved to, a face
+// projection's member id map and last good cast geometry, and whether the
+// projection's source is dormant. All are installed here, with no undo entry.
 //
 // `moved` is the solver's per-entity report: an entity absent from it was not
 // moved by more than half a storage step, so the authored array is kept by
@@ -49,11 +50,25 @@ function roundGeometry(geometry: Record<string, number[]>): Record<string, numbe
 // agreed with the authored spelling both report false.
 export interface ProjectionMemberEdit {
   members: Record<string, string>
+  // A token whose edge left the resolved face: its member id stays in `members`
+  // for a return, but its cast row is dropped.
+  orphans?: readonly string[]
+  // The member rows this solve produced, with their solved kinds. `params` is
+  // the report's copy, used when the solve did not publish the member geometry.
+  entities?: readonly { id: string; kind: string; params?: readonly number[] }[]
 }
 
 export interface SolveProjectionEdits {
   resolvedKinds?: Readonly<Record<string, string>>
   projectionMembers?: Readonly<Record<string, ProjectionMemberEdit>>
+  // The solve's `projection_dormant`: the constraints whose source did not
+  // resolve, so the write-back marks them dormant and their geometry free.
+  dormant?: readonly string[]
+}
+
+interface ProjectionCastRow {
+  kind: string
+  params: number[]
 }
 
 function sameStringMap(a: Record<string, string>, b: Readonly<Record<string, string>>): boolean {
@@ -63,10 +78,65 @@ function sameStringMap(a: Record<string, string>, b: Readonly<Record<string, str
   return aKeys.every((key) => b[key] === a[key])
 }
 
-/** Adopt each resolved kind on its held entity row, and keep each face
- *  projection's member map current. Both are functions of the source geometry,
- *  never of a user edit, so neither records an undo entry. */
-function applyProjectionEdits(featureDef: SketchFeature, edits: SolveProjectionEdits): boolean {
+function sameCast(
+  stored: Record<string, ProjectionCastRow> | undefined,
+  next: Record<string, ProjectionCastRow> | null,
+): boolean {
+  if (stored === undefined) return next === null
+  if (next === null) return false
+  const keys = Object.keys(stored)
+  if (keys.length !== Object.keys(next).length) return false
+  return keys.every((token) => {
+    const before = stored[token]
+    const after = next[token]
+    if (after === undefined || before.kind !== after.kind) return false
+    return before.params.length === after.params.length
+      && before.params.every((value, index) => value === after.params[index])
+  })
+}
+
+/**
+ * The face projection's next cast map, or null to delete it. Starts from the
+ * stored rows so a token this solve did not lower survives (a per-member miss);
+ * drops a token the reconcile orphaned or removed from `members`, and refreshes
+ * every solved member from the solve's geometry (rounded to the document grid),
+ * falling back to the report params. Token order matches the Rust BTreeMap.
+ */
+function nextCast(
+  stored: Record<string, ProjectionCastRow> | undefined,
+  edit: ProjectionMemberEdit,
+  geometry: Record<string, number[]>,
+): Record<string, ProjectionCastRow> | null {
+  const orphans = new Set(edit.orphans ?? [])
+  const next: Record<string, ProjectionCastRow> = {}
+  for (const [token, row] of Object.entries(stored ?? {})) {
+    if (edit.members[token] === undefined || orphans.has(token)) continue
+    next[token] = { kind: row.kind, params: [...row.params] }
+  }
+  for (const entity of edit.entities ?? []) {
+    const token = Object.keys(edit.members).find(key => edit.members[key] === entity.id)
+    if (token === undefined || orphans.has(token)) continue
+    const solved = geometry[entity.id]
+    const params = solved !== undefined
+      ? solved.map(v => round(v))
+      : entity.params?.map(v => round(v))
+    if (params === undefined) continue
+    next[token] = { kind: entity.kind, params }
+  }
+  const ordered: Record<string, ProjectionCastRow> = {}
+  for (const token of Object.keys(next).sort()) ordered[token] = next[token]
+  return Object.keys(ordered).length === 0 ? null : ordered
+}
+
+/** Adopt each resolved kind on its held entity row, keep each face projection's
+ *  member map current, and install the solve's cast and dormancy. All are
+ *  functions of the source geometry, never of a user edit, so none records an
+ *  undo entry. */
+function applyProjectionEdits(
+  featureDef: SketchFeature,
+  edits: SolveProjectionEdits,
+  geometry: Record<string, number[]>,
+): boolean {
   let installed = false
   for (const [entityId, kind] of Object.entries(edits.resolvedKinds ?? {})) {
     const entity = featureDef.entities?.find(candidate => candidate.id === entityId)
@@ -75,12 +145,33 @@ function applyProjectionEdits(featureDef: SketchFeature, edits: SolveProjectionE
       installed = true
     }
   }
+  const dormant = new Set(edits.dormant ?? [])
+  for (const constraint of featureDef.constraints ?? []) {
+    if (constraint.kind !== 'projection') continue
+    const shouldSleep = dormant.has(constraint.id)
+    if (shouldSleep && constraint.dormant !== true) {
+      constraint.dormant = true
+      installed = true
+    } else if (!shouldSleep && constraint.dormant !== undefined) {
+      delete constraint.dormant
+      installed = true
+    }
+  }
   for (const [constraintId, edit] of Object.entries(edits.projectionMembers ?? {})) {
     const constraint = featureDef.constraints?.find(candidate => candidate.id === constraintId)
     if (constraint === undefined) continue
-    if (sameStringMap(constraint.members ?? {}, edit.members)) continue
-    if (Object.keys(edit.members).length === 0) delete constraint.members
-    else constraint.members = { ...edit.members }
+    if (!sameStringMap(constraint.members ?? {}, edit.members)) {
+      if (Object.keys(edit.members).length === 0) delete constraint.members
+      else constraint.members = { ...edit.members }
+      installed = true
+    }
+    // A face projection is the only one with a member map; its cast keeps the
+    // last good row per token so a later miss can lower it free.
+    if (constraint.target !== undefined) continue
+    const next = nextCast(constraint.cast, edit, geometry)
+    if (sameCast(constraint.cast, next)) continue
+    if (next === null) delete constraint.cast
+    else constraint.cast = next
     installed = true
   }
   return installed
@@ -95,7 +186,7 @@ export function applyGeometryToFeature(
 ): boolean {
   const featureDef = (doc.features ?? []).find(f => f.id === featureId)
   if (featureDef?.kind !== 'sketch') return false
-  const editsInstalled = applyProjectionEdits(featureDef, edits)
+  const editsInstalled = applyProjectionEdits(featureDef, edits, geometry)
   const existing = featureDef.initial
   // Member ids are solve-time derived, never stored rows; their geometry must
   // not make the id-set comparison (or the install) think the document grew.

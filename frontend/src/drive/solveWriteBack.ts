@@ -11,7 +11,7 @@
 // the backlog's `part_style` decision.
 
 import type { PartDoc, PartResult } from '@/types/cad'
-import { applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
+import { applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 
@@ -59,7 +59,8 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
       entity_moved?: string[]
       status?: string
       resolved_kinds?: Record<string, string>
-      projection_members?: Record<string, { members: Record<string, string> }>
+      projection_members?: Record<string, ProjectionMemberEdit>
+      projection_dormant?: string[]
     } | null
     const geometry = row?.geometry
     if (geometry && shouldBakeSketchGeometry(row)) {
@@ -69,6 +70,7 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
       if (applyGeometryToFeature(cloned, id, geometry, moved, {
         resolvedKinds: row.resolved_kinds,
         projectionMembers: row.projection_members,
+        dormant: row.projection_dormant,
       })) {
         movedFeatureIds.push(id)
       }

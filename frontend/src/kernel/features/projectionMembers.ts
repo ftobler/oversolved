@@ -1,8 +1,9 @@
 // Derived membership of a face projection. A face pick is one live constraint;
 // its boundary edges become member entities on every solve, never document rows.
-// The only stored facts are which construction UUIDs the user removed and the id
-// each live member was handed, so a solve can keep an id stable without minting
-// one (the journal's mint index never sees a member).
+// The stored facts are which construction UUIDs the user removed, the id each
+// live member was handed, and the member geometry the last good solve cast, so
+// a solve can keep an id stable without minting one (the journal's mint index
+// never sees a member) and a miss can leave that geometry behind as free rows.
 //
 // The id is a function of the constraint id and the edge's construction UUID
 // token, the identity a rebuild recomputes (see knowledge base
@@ -110,7 +111,8 @@ export interface FaceProjectionConstraintLike {
 /** What one solve derived for a face projection. `members` is the next stored
  *  map (orphans included, excluded tokens gone), `added`/`orphans` are the
  *  tokens whose state changed, and `changed` says whether `members` differs from
- *  the stored map. `resolved` is false on a face miss, where the map is pinned. */
+ *  the stored map. `resolved` is false on a face miss, where the map is kept and
+ *  the lowering leaves the stored cast as free geometry. */
 export interface FaceProjectionReconcile {
   resolved: boolean
   members: Record<string, string>
@@ -169,16 +171,19 @@ export function isFaceProjectionSource(source: string): boolean {
 
 /** The entity ids a sketch solve pins from its projections: every projection
  *  constraint's target and derived face members, plus a legacy `source` entity.
- *  A drag must leave these out of the moved set: their params are pinned at the
- *  solve seed, not at `paramsReference`, so translating or anchoring them moves
- *  them in the preview and the pin snaps them back on release. */
+ *  A dormant projection pins nothing: its source did not resolve, so the target
+ *  and members are ordinary free geometry. A drag must leave the pinned set out
+ *  of the moved set: their params are pinned at the solve seed, not at
+ *  `paramsReference`, so translating or anchoring them moves them in the preview
+ *  and the pin snaps them back on release. */
 export function pinnedProjectionIds(feature: {
   entities?: ReadonlyArray<{ id: string; source?: unknown }>
-  constraints?: ReadonlyArray<{ kind?: string; target?: unknown; members?: Record<string, string> }>
+  constraints?: ReadonlyArray<{ kind?: string; target?: unknown; members?: Record<string, string>; dormant?: unknown }>
 }): Set<string> {
   const pinned = new Set<string>()
   for (const c of feature.constraints ?? []) {
     if (c.kind !== 'projection') continue
+    if (c.dormant === true) continue
     const target = typeof c.target === 'string' ? c.target : ''
     if (target.length > 0) pinned.add(target.startsWith('$') ? target.slice(1) : target)
     for (const memberId of Object.values(c.members ?? {})) pinned.add(memberId)
@@ -541,8 +546,9 @@ function sameMembers(a: Record<string, string>, b: Record<string, string>): bool
  * Reconcile a face projection against the face's current boundary. The rules,
  * in order:
  *
- * 1. A face that did not resolve (null boundary) edits nothing and pins the
- *    stored map; the members come back on their own when it resolves again.
+ * 1. A face that did not resolve (null boundary) edits nothing; the lowering
+ *    leaves the stored cast as free geometry and the members come back pinned
+ *    when it resolves again.
  * 2. A kept edge keeps the id the map already holds whenever the whole map's
  *    derivation still spells it that way (a collision with a new or orphaned
  *    token is the one case the deterministic lengthening moves it), and the
