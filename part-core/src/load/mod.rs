@@ -169,6 +169,133 @@ mod tests {
     }
 
     #[test]
+    fn a_cast_and_dormant_pass_the_projection_rules() {
+        let loaded = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{
+                        "id": "proj_face", "kind": "projection", "source": "?8;@u|e_abc:flatface",
+                        "members": { "u|e_abc": "proj_face.eabc" },
+                        "cast": { "u|e_abc": { "kind": "line", "params": [0, 0, 10, 0] } },
+                        "dormant": true
+                    }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect("a cast and the dormant flag are valid on a face projection");
+        let constraint = &loaded.doc["features"][0]["constraints"][0];
+        assert_eq!(
+            constraint["cast"]["u|e_abc"]["params"],
+            json!([0, 0, 10, 0])
+        );
+        assert_eq!(constraint["dormant"], json!(true));
+    }
+
+    #[test]
+    fn a_cast_token_outside_members_is_refused_by_field() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{
+                        "id": "proj_face", "kind": "projection", "source": "?8;@u|e_abc:flatface",
+                        "members": { "u|e_abc": "proj_face.eabc" },
+                        "cast": { "u|e_other": { "kind": "line", "params": [0, 0, 10, 0] } }
+                    }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("a cast key must name a member token");
+        assert_eq!(
+            error.field,
+            "features[0].constraints[0].cast[\"u|e_other\"]"
+        );
+        assert!(error.message.contains("members"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_non_finite_cast_param_is_refused_by_field() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{
+                        "id": "proj_face", "kind": "projection", "source": "?8;@u|e_abc:flatface",
+                        "members": { "u|e_abc": "proj_face.eabc" },
+                        "cast": { "u|e_abc": { "kind": "line", "params": [0, null] } }
+                    }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("a cast param must be a finite number");
+        assert_eq!(
+            error.field,
+            "features[0].constraints[0].cast[\"u|e_abc\"].params[1]"
+        );
+    }
+
+    #[test]
+    fn a_cast_without_members_is_refused_by_field() {
+        let error = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{
+                        "id": "proj_c", "kind": "projection", "source": "?8;@u|e_abc:flatface",
+                        "cast": { "u|e_abc": { "kind": "line", "params": [0, 0, 1, 0] } }
+                    }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("a cast needs the face member map");
+        assert_eq!(error.field, "features[0].constraints[0].cast");
+    }
+
+    #[test]
+    fn a_dormant_flag_is_projection_only_and_true_only() {
+        let on_other = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "c1", "kind": "horizontal", "target": "$l1", "dormant": true }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("dormant is a projection-only flag");
+        assert_eq!(on_other.field, "features[0].constraints[0].dormant");
+
+        let false_flag = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "p1", "kind": "projection", "target": "$l1", "source": "?edge", "dormant": false }]
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("dormant is a true literal");
+        assert_eq!(false_flag.field, "features[0].constraints[0].dormant");
+    }
+
+    #[test]
     fn a_non_migratable_document_skips_the_guarded_rungs() {
         // A bad `transform` row makes the whole document un-migratable, exactly
         // as the old `migratablePartDoc` gate did; the pattern, flat-param and

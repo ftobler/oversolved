@@ -280,7 +280,23 @@ driven?: true,
  * A redundant but deliberate geometric driver that rules out another
  * branch of the same constraint set.
  */
-hold?: true, };
+hold?: true,
+/**
+ * A face projection's last good member geometry, keyed like `members`.
+ */
+cast?: { [key in string]: ProjectionCast },
+/**
+ * The last solve could not resolve this projection's source, so its held
+ * geometry is free until it does.
+ */
+dormant?: true, };
+
+/**
+ * A face projection's last good member geometry, keyed by the same
+ * construction token as `members`. Written only by the solve write-back, so a
+ * miss has a boundary to leave in the sketch as free geometry.
+ */
+export type ProjectionCast = { kind: string, params: Array<number>, };
 
 /**
  * One body's appearance. Every field is optional because the entry is built up

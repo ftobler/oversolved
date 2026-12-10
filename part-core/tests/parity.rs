@@ -30,7 +30,9 @@ fn sketch_with_projection() -> Value {
                         "kind": "projection",
                         "target": "$p1",
                         "source": "?@ex1:flatface",
-                        "members": { "tok": "m1" }
+                        "members": { "tok": "m1" },
+                        "cast": { "tok": { "kind": "line", "params": [0, 0, 10, 0] } },
+                        "dormant": true
                     },
                     { "id": "c2", "kind": "horizontal", "a": "$l1" }
                 ]
@@ -57,7 +59,13 @@ fn the_authored_hash_ignores_the_solver_write_back() {
                     { "id": "p1", "kind": "circle" }
                 ],
                 "constraints": [
-                    { "id": "c1", "kind": "projection", "target": "$p1", "source": "?@ex1:flatface" },
+                    {
+                        "id": "c1",
+                        "kind": "projection",
+                        "target": "$p1",
+                        "source": "?@ex1:flatface",
+                        "cast": { "tok": { "kind": "circle", "params": [1, 2, 3] } }
+                    },
                     { "id": "c2", "kind": "horizontal", "a": "$l1" }
                 ]
             }

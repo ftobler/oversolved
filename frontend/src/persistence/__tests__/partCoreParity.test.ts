@@ -120,10 +120,10 @@ describeReal('part-core parity', () => {
   })
 
   it('pins the authored projection fixture in both hash forms', () => {
-    // `initial`, `part_style`, a projection's `members` and the resolved kind
-    // of a held entity are solver facts; `excluded` is authored. The two rows
-    // differ only in the derived fields, so `doc_hash` moves and
-    // `authored_hash` must not, in both languages.
+    // `initial`, `part_style`, a projection's `members`, `cast` and `dormant`,
+    // and the resolved kind of a held entity are solver facts; `excluded` is
+    // authored. The two rows differ only in the derived fields, so `doc_hash`
+    // moves and `authored_hash` must not, in both languages.
     const authored: PartDoc = {
       version: 10,
       kind: 'part',
@@ -134,7 +134,8 @@ describeReal('part-core parity', () => {
         initial: { l1: [0, 0, 10, 0], p1: [0, 5, 0, 5] },
         entities: [{ id: 'l1', kind: 'line' }, { id: 'p1', kind: 'line' }],
         constraints: [
-          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm1' }, excluded: ['tok2'] },
+          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm1' }, excluded: ['tok2'],
+            cast: { tok: { kind: 'line', params: [0, 0, 10, 0] } }, dormant: true },
           { id: 'c2', kind: 'horizontal', a: '$l1' },
         ],
       }],
@@ -147,7 +148,8 @@ describeReal('part-core parity', () => {
         initial: { l1: [0, 0, 10, 0], p1: [0, 5, 0, 5], p2: [10, 10, 10, 10] },
         entities: [{ id: 'l1', kind: 'line' }, { id: 'p1', kind: 'circle' }],
         constraints: [
-          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm2' }, excluded: ['tok2'] },
+          { id: 'c1', kind: 'projection', target: '$p1', source: '?@ex1:flatface', members: { tok: 'm2' }, excluded: ['tok2'],
+            cast: { tok: { kind: 'circle', params: [1, 2, 3] } } },
           { id: 'c2', kind: 'horizontal', a: '$l1' },
         ],
       }],

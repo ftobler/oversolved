@@ -370,6 +370,17 @@
         "hold": {
           "description": "A redundant but deliberate geometric driver that rules out another\nbranch of the same constraint set.",
           "$ref": "#/$defs/TrueLiteral"
+        },
+        "cast": {
+          "description": "A face projection's last good member geometry, keyed like `members`.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ProjectionCast"
+          }
+        },
+        "dormant": {
+          "description": "The last solve could not resolve this projection's source, so its held\ngeometry is free until it does.",
+          "$ref": "#/$defs/TrueLiteral"
         }
       },
       "additionalProperties": false,
@@ -400,6 +411,26 @@
     "ConstraintOperand": {},
     "TrueLiteral": {
       "const": true
+    },
+    "ProjectionCast": {
+      "description": "A face projection's last good member geometry, keyed by the same\nconstruction token as `members`. Written only by the solve write-back, so a\nmiss has a boundary to leave in the sketch as free geometry.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "params"
+      ]
     },
     "PlaneFeature": {
       "type": "object",

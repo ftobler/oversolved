@@ -25,6 +25,17 @@ pub struct PartEntityDef {
     pub handles: Option<Handles>,
 }
 
+/// A face projection's last good member geometry, keyed by the same
+/// construction token as `members`. Written only by the solve write-back, so a
+/// miss has a boundary to leave in the sketch as free geometry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProjectionCast {
+    pub kind: String,
+    pub params: Vec<f64>,
+}
+
 /// One authored constraint. The operand fields are query strings, so they keep
 /// the `$` spelling a sketch uses internally.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,4 +125,13 @@ pub struct PartConstraint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub hold: Option<TrueLiteral>,
+    /// A face projection's last good member geometry, keyed like `members`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cast: Option<BTreeMap<String, ProjectionCast>>,
+    /// The last solve could not resolve this projection's source, so its held
+    /// geometry is free until it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub dormant: Option<TrueLiteral>,
 }

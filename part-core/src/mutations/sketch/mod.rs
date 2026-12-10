@@ -497,13 +497,7 @@ pub(crate) fn move_vertex(
         return;
     }
     // The frame is adopted even when the named row is gone, as TypeScript did.
-    {
-        let initial = feature
-            .get_mut("initial")
-            .and_then(Value::as_object_mut)
-            .expect("checked above");
-        geometry::adopt_solved_geometry(initial, solved);
-    }
+    geometry::adopt_solved_frame(feature, solved);
     let Some(shape) = entity_shape(feature, entity_id) else {
         return;
     };
@@ -589,19 +583,16 @@ pub(crate) fn move_entity(
     }
     // An adopted frame already carries the translate, so it returns before the
     // entity is even looked up.
-    {
-        let initial = feature
-            .get_mut("initial")
-            .and_then(Value::as_object_mut)
-            .expect("checked above");
-        if geometry::adopt_solved_geometry(initial, solved) {
-            return;
-        }
+    if geometry::adopt_solved_frame(feature, solved) {
+        return;
     }
     if delta[0] == 0.0 && delta[1] == 0.0 {
         return;
     }
     let Some(shape) = entity_shape(feature, entity_id) else {
+        // A face member has no entity row, so its whole-entity move only has
+        // the projection cast to persist through.
+        translate_cast_member(feature, entity_id, delta);
         return;
     };
     let Some(params) = feature
@@ -620,6 +611,55 @@ pub(crate) fn move_entity(
         let y = param(params, yi) + delta[1];
         write_param(params, xi, x);
         write_param(params, yi, y);
+    }
+}
+
+/// Translate a face projection's cast member by `delta`. The member has no
+/// entity row, so this is the headless whole-entity move's only storage.
+fn translate_cast_member(feature: &mut Map<String, Value>, entity_id: &str, delta: [f64; 2]) {
+    let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for constraint in constraints.iter_mut().filter_map(Value::as_object_mut) {
+        if constraint.get("kind").and_then(Value::as_str) != Some("projection") {
+            continue;
+        }
+        let Some(token) = constraint
+            .get("members")
+            .and_then(Value::as_object)
+            .and_then(|members| {
+                members
+                    .iter()
+                    .find(|(_, member)| member.as_str() == Some(entity_id))
+                    .map(|(token, _)| token.clone())
+            })
+        else {
+            continue;
+        };
+        let Some(row) = constraint
+            .get_mut("cast")
+            .and_then(Value::as_object_mut)
+            .and_then(|cast| cast.get_mut(&token))
+            .and_then(Value::as_object_mut)
+        else {
+            continue;
+        };
+        let Some(kind) = row.get("kind").and_then(Value::as_str).map(str::to_string) else {
+            continue;
+        };
+        let Some(params) = row.get_mut("params").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let Some(pairs) = geometry::coord_pairs(&kind, params.len(), None) else {
+            continue;
+        };
+        for (xi, yi) in pairs {
+            let x = param(params, xi) + delta[0];
+            let y = param(params, yi) + delta[1];
+            write_param(params, xi, x);
+            write_param(params, yi, y);
+        }
+        return;
     }
 }
 
@@ -701,14 +741,8 @@ pub(crate) fn move_sketch_group(
         }
         resolved.push(resolve_group_member(feature, member)?);
     }
-    {
-        let initial = feature
-            .get_mut("initial")
-            .and_then(Value::as_object_mut)
-            .expect("checked above");
-        if geometry::adopt_solved_geometry(initial, solved) {
-            return Ok(());
-        }
+    if geometry::adopt_solved_frame(feature, solved) {
+        return Ok(());
     }
     if delta[0] == 0.0 && delta[1] == 0.0 {
         return Ok(());
@@ -803,13 +837,7 @@ pub(crate) fn resize_circle(
     }
     // The frame is adopted even when the named row is gone: the other entities
     // still reflect the on-screen solve.
-    {
-        let initial = feature
-            .get_mut("initial")
-            .and_then(Value::as_object_mut)
-            .expect("checked above");
-        geometry::adopt_solved_geometry(initial, solved);
-    }
+    geometry::adopt_solved_frame(feature, solved);
     let Some(shape) = entity_shape(feature, entity_id) else {
         return;
     };
@@ -1080,5 +1108,108 @@ mod tests {
         assert_eq!(params(&doc, "c1"), vec![1.0, 2.0, 3.0]);
         resize_circle(&mut doc, "Sketch1", "c1", 4.25, None);
         assert_eq!(params(&doc, "c1"), vec![1.0, 2.0, 4.25]);
+    }
+
+    #[test]
+    fn move_entity_moves_a_dormant_target_and_refuses_a_live_one() {
+        let mut dormant = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": { "p1": [1, 2] },
+                "entities": [{ "id": "p1", "kind": "point" }],
+                "constraints": [{
+                    "id": "proj_p1", "kind": "projection", "target": "$p1", "source": "?edge",
+                    "dormant": true,
+                }],
+            }],
+        });
+        move_entity(&mut dormant, "Sketch1", "p1", [3.0, 0.0], None);
+        assert_eq!(params(&dormant, "p1"), vec![4.0, 2.0]);
+
+        let mut live = dormant.clone();
+        live["features"][0]["constraints"][0]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("dormant");
+        move_entity(&mut live, "Sketch1", "p1", [3.0, 0.0], None);
+        // The live target is pinned, so the move is a no-op.
+        assert_eq!(params(&live, "p1"), vec![4.0, 2.0]);
+    }
+
+    #[test]
+    fn move_entity_persists_a_cast_member_through_the_cast() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": {},
+                "entities": [],
+                "constraints": [{
+                    "id": "proj_face", "kind": "projection", "source": "?face",
+                    "members": { "u|e_abc": "m1" },
+                    "cast": { "u|e_abc": { "kind": "line", "params": [0, 0, 10, 0] } },
+                    "dormant": true,
+                }],
+            }],
+        });
+        let solved = json!({ "m1": [5, 5, 15, 5] });
+        move_entity(&mut doc, "Sketch1", "m1", [1.0, 0.0], solved.as_object());
+        assert_eq!(
+            doc["features"][0]["constraints"][0]["cast"]["u|e_abc"]["params"],
+            json!([5, 5, 15, 5])
+        );
+
+        move_entity(&mut doc, "Sketch1", "m1", [1.0, 2.0], None);
+        assert_eq!(
+            doc["features"][0]["constraints"][0]["cast"]["u|e_abc"]["params"],
+            json!([6, 7, 16, 7])
+        );
+    }
+
+    #[test]
+    fn a_live_face_projection_member_still_refuses_a_move() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": {},
+                "entities": [],
+                "constraints": [{
+                    "id": "proj_face", "kind": "projection", "source": "?face",
+                    "members": { "u|e_abc": "m1" },
+                    "cast": { "u|e_abc": { "kind": "line", "params": [0, 0, 10, 0] } },
+                }],
+            }],
+        });
+        move_entity(&mut doc, "Sketch1", "m1", [1.0, 2.0], None);
+        assert_eq!(
+            doc["features"][0]["constraints"][0]["cast"]["u|e_abc"]["params"],
+            json!([0, 0, 10, 0])
+        );
+    }
+
+    #[test]
+    fn resize_circle_adopts_a_cast_circle_radius_from_the_frame() {
+        let mut doc = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "initial": {},
+                "entities": [],
+                "constraints": [{
+                    "id": "proj_face", "kind": "projection", "source": "?face",
+                    "members": { "u|e_abc": "m1" },
+                    "cast": { "u|e_abc": { "kind": "circle", "params": [1, 2, 3] } },
+                    "dormant": true,
+                }],
+            }],
+        });
+        let solved = json!({ "m1": [1, 2, 4.25] });
+        resize_circle(&mut doc, "Sketch1", "m1", 4.25, solved.as_object());
+        assert_eq!(
+            doc["features"][0]["constraints"][0]["cast"]["u|e_abc"]["params"],
+            json!([1, 2, 4.25])
+        );
     }
 }
