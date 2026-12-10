@@ -6,6 +6,7 @@ import contextUnsuppressIcon from '@/assets/icons/context-unsuppress.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { EDIT_LABELS } from '@/components/layout/featureItemKinds'
+import { useEditExitPress } from '@/components/layout/useEditExitPress'
 import { Icon } from '@/components/shared/Icon'
 import type { ContextMenuSurface } from '@/pages/buildContextMenu'
 
@@ -59,6 +60,12 @@ export function FeatureItemActions({
   const showUnsuppressBtn = !isEditing && isSuppressed && onToggleSuppression !== undefined
   const kind = featureKind
 
+  // The row pair runs the same exit-press handlers as the floating panel. They
+  // keep the press from reaching the row's own select, keep the field focused
+  // until the click that commits its draft, and own that commit's solve.
+  const okPress = useEditExitPress(onEditCommit, { stopPropagation: true })
+  const cancelPress = useEditExitPress(onEditCancel, { stopPropagation: true })
+
   // Own-property lookup so a kind like 'constructor' does not read a prototype
   // member as an edit label.
   const editLabel = kind !== undefined && Object.prototype.hasOwnProperty.call(EDIT_LABELS, kind)
@@ -83,10 +90,10 @@ export function FeatureItemActions({
       )}
       {canEdit && showExitBtn && (
         <>
-          <button className="feature-ok-btn" onClick={(e) => { e.stopPropagation(); onEditCommit() }} title="OK">
+          <button className="feature-ok-btn" {...okPress} title="OK">
             <Icon src={okIcon} label="OK" />
           </button>
-          <button className="feature-cancel-btn" onClick={(e) => { e.stopPropagation(); onEditCancel() }} title="Cancel">
+          <button className="feature-cancel-btn" {...cancelPress} title="Cancel">
             <Icon src={cancelIcon} label="Cancel" />
           </button>
         </>

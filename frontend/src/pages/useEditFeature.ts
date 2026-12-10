@@ -4,6 +4,7 @@ import { errorResult, type Result } from '@/session/result'
 import { editorState } from '@/stores/editorState'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { endEditExitSolve } from '@/session/editExitSolve'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 
@@ -76,6 +77,9 @@ export function useEditFeature({
   // own doc and its own single re-solve.
   const resetEditState = useCallback((opts?: ResetOpts) => {
     if (clearPlaneSelection && !opts?.keepPlaneSelection) clearPlaneSelection()
+    // A press flag that outlived its press (a handler that threw before its
+    // click, a torn-down editor) must not suppress the next ordinary commit.
+    endEditExitSolve()
     const store = editorState.getState()
     setEditForcedVisible(new Set())
     store.setEditingFeatureId(null)
