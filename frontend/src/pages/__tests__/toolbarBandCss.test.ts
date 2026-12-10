@@ -53,6 +53,7 @@ describe('docked tool band', () => {
     const thumb = rulePart(PART_CSS, '.mode-thumb')
     expect(thumb).toMatch(/background:\s*linear-gradient\(var\(--control-top\), var\(--control-bottom\)\);/)
     expect(thumb).toMatch(/box-shadow:\s*var\(--shadow-lit\);/)
+    expect(thumb).not.toMatch(/--mutation/)
     expect(thumb).toMatch(/transition:\s*transform/)
     expect(rulePart(PART_CSS, ".mode-selector[data-mutation='true'] .mode-thumb"))
       .toMatch(/background:\s*var\(--mutation\);/)

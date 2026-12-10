@@ -68,7 +68,7 @@ function expectTab(mode: PartToolbarMode, mutation: boolean) {
   const title = { sketch: 'Sketch mode', feature: 'Feature mode', sheet: 'Sheet metal mode' }[mode]
   expect(selector().getAttribute('data-mode')).toBe(mode)
   expect(selector().getAttribute('data-mutation')).toBe(String(mutation))
-  expect(screen.getByTitle(title).className).toContain('active')
+  expect(screen.getByTitle(title)).toHaveAttribute('aria-pressed', 'true')
 }
 
 /** The row's pencil, scoped to the named sketch so two-sketch docs are exact. */

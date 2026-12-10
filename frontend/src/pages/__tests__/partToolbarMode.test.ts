@@ -82,9 +82,10 @@ describe('evaluatedToolbarMode', () => {
     expect(evaluatedToolbarMode(EXTRUDE, [SKETCH, CONVERT, EXTRUDE])).toBe('sheet')
   })
 
-  // The scan is the authored feature list, not the built slice: the Convert is
-  // part of the part's identity even when the rollback bar is parked before it.
-  it('reads a Convert behind the rollback bar as sheet metal', () => {
+  // The scan is the whole authored feature list, in order: a Convert in front
+  // of the sketch still makes the part sheet metal, so the rollback bar's
+  // position (and feature order generally) cannot hide the identity.
+  it('reads a Convert anywhere in the feature list as sheet metal', () => {
     expect(evaluatedToolbarMode(undefined, [CONVERT, SKETCH])).toBe('sheet')
   })
 })
