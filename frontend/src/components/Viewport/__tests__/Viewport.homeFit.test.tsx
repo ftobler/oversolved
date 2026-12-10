@@ -173,6 +173,22 @@ describe('Viewport Home control', () => {
     expect(testCamera.quaternion.equals(direction)).toBe(true)
   })
 
+  it('zooms out to fit a camera that was zoomed in too far', () => {
+    usePartEditorStore.setState({ parts: partWithVertices() })
+    mount()
+    testCamera.position.set(5, 5, 1000)
+    testCamera.quaternion.identity()
+    testCamera.zoom = 500
+    testCamera.updateProjectionMatrix()
+    testCamera.updateMatrixWorld()
+
+    fireEvent.click(screen.getByTestId('gizmo-home'))
+
+    // The other direction: a press always fits, whether the model overflows the
+    // view or swims in empty space around it.
+    expect(testCamera.zoom).toBeLessThan(500)
+  })
+
   it('frames mid sketch edit, where the automatic fit is held off', () => {
     usePartEditorStore.setState({ parts: partWithVertices() })
     useEditorState.setState({ activeSketchFeatureId: 'sk1' })

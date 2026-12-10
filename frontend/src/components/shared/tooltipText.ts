@@ -6,6 +6,11 @@ export interface TipContent {
   shortcut: string | null
 }
 
+// How long a hover must last before its tip opens. Shared with the view cube's
+// Home corner: a pointer sweeping across a control on its way somewhere else
+// must not flash a label.
+export const TIP_SHOW_DELAY_MS = 300
+
 /** Splits "Dimension (D)" into the label and its shortcut; no suffix, no chip. */
 export function parseTip(text: string): TipContent {
   const m = /^(.*\S)\s+\(([^()]+)\)$/.exec(text)

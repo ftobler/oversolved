@@ -455,14 +455,18 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   // The Home corner: frame the parts in the current view direction, on demand,
   // in either direction (zooming in as readily as out). Camera-only, so it
-  // records no edit. A press that frames retires a load fit still waiting for
-  // its turn, or that fit would land later and move the camera out from under
-  // the user; the assembly canvas draws every frame, so the moved camera is
-  // presented on the next one without asking for it.
+  // records no edit. The assembly canvas draws every frame, so the moved camera
+  // is presented on the next one without asking for it.
   const homeFit = useCallback(() => {
     const camera = cameraRef.current as THREE.OrthographicCamera | null
     if (!camera) return
+    const hasParts = Object.keys(parts).length > 0
     if (!fitToContent(camera, controlsRef.current, parts, sceneRef.current)) return
+    // Only a press that framed real parts retires a load fit still waiting for
+    // its turn. Framing the fallback plane quads on an assembly whose parts are
+    // still loading must leave that fit armed: the parts arriving later are the
+    // ones it has to frame, and Home has already moved the camera away.
+    if (!hasParts) return
     fittedRef.current = true
     framedRef.current = true
     const framed = frameWaiterRef.current

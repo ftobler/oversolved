@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import * as THREE from 'three'
 import {
   GIZMO_PAD, GIZMO_STYLE, HOME_CENTER, type GizmoRequest, type Pv, type Hit, computeGizmoHit, gizmoRequestFor,
 } from '@/components/misc/CubeGizmo.utils'
+import { TIP_SHOW_DELAY_MS } from '@/components/shared/tooltipText'
 
 // ─── Canvas overlay component ───
 
@@ -26,8 +27,15 @@ interface CubeGizmoCanvasProps {
 export function CubeGizmoCanvas({ canvasRef, pvRef, hoverRef, snapRef, cameraRef, onRequestRender, onHome }: CubeGizmoCanvasProps) {
   // The tip's anchor in client px, or null. Hover otherwise lives in a ref
   // because the draw loop reads it; the tip is the one hover fact React has to
-  // render, so it is set on crossing into the region and never per pointermove.
+  // render, so it is set once the hover has lasted and never per pointermove.
   const [homeTip, setHomeTip] = useState<{ x: number; y: number } | null>(null)
+  const tipTimer = useRef<number | undefined>(undefined)
+  // Names the tip so the canvas can describe itself with it while it is open.
+  const tipId = useId()
+
+  // A pointer that sweeps across the corner, or a canvas unmounted mid-wait,
+  // must not leave a timer that opens a tip over nothing.
+  useEffect(() => () => window.clearTimeout(tipTimer.current), [])
 
   function coords(e: React.MouseEvent<HTMLCanvasElement>) {
     const el = canvasRef.current
@@ -52,11 +60,16 @@ export function CubeGizmoCanvas({ canvasRef, pvRef, hoverRef, snapRef, cameraRef
       // Anchored to the glyph, not the pointer: the tip must not chase the
       // cursor across the region.
       const rect = el.getBoundingClientRect()
-      setHomeTip({
+      const anchor = {
         x: rect.left + GIZMO_PAD + HOME_CENTER.x,
         y: rect.top + GIZMO_PAD + HOME_CENTER.y,
-      })
+      }
+      // The same wait the app's other tips use: a pointer crossing the corner
+      // on its way to the cube must not flash the label.
+      window.clearTimeout(tipTimer.current)
+      tipTimer.current = window.setTimeout(() => setHomeTip(anchor), TIP_SHOW_DELAY_MS)
     } else if (prev?.type === 'home') {
+      window.clearTimeout(tipTimer.current)
       setHomeTip(null)
     }
   }
@@ -78,6 +91,7 @@ export function CubeGizmoCanvas({ canvasRef, pvRef, hoverRef, snapRef, cameraRef
     const hadHover = hoverRef.current !== null
     hoverRef.current = null
     if (canvasRef.current) canvasRef.current.style.cursor = 'default'
+    window.clearTimeout(tipTimer.current)
     setHomeTip(null)
     if (hadHover) onRequestRender?.()
   }
@@ -103,6 +117,10 @@ export function CubeGizmoCanvas({ canvasRef, pvRef, hoverRef, snapRef, cameraRef
         style={GIZMO_STYLE}
         onMouseMove={onMouseMove}
         onMouseLeave={onMouseLeave}
+        // The Home control has no DOM element of its own to name; while its tip
+        // is open the canvas it lives on is described by it.
+        aria-label="Orientation cube"
+        aria-describedby={homeTip ? tipId : undefined}
         // This canvas is stacked inside the viewport pane, whose container-level
         // handlers open a rubber band and a click gesture on any left press. A press
         // aimed at the cube belongs to the cube: letting it bubble opens a box drag
@@ -118,6 +136,7 @@ export function CubeGizmoCanvas({ canvasRef, pvRef, hoverRef, snapRef, cameraRef
         // tip on. The offset hangs it to the left of the glyph, since the view
         // options button sits directly above the cube.
         <div
+          id={tipId}
           className="tooltip-tip gizmo-home-tip"
           role="tooltip"
           style={{ left: homeTip.x, top: homeTip.y }}

@@ -615,11 +615,11 @@ export const HOME_CENTER = { x: 18, y: 18 }
 // A disc, like the orbit triangles: the drawn house is a 13x14px glyph, which
 // is a mean target on a phone.
 export const HOME_PICK_RADIUS = 10
-// House proportions: roof apex above the centre, body below it, both kept
+// House proportions: roof apex above the centre, walls below it, both kept
 // inside the pick disc so every painted pixel is clickable.
 const HOME_HALF_WIDTH = 6.5
 const HOME_ROOF = 7.5
-const HOME_BODY = 6.5
+const HOME_WALL = 6.5
 
 /** The house glyph in canvas px, for drawing and tests. */
 const HOME_GLYPH: readonly Pv[] = (() => {
@@ -627,8 +627,8 @@ const HOME_GLYPH: readonly Pv[] = (() => {
   return [
     { sx: x, sy: y - HOME_ROOF, z: 0 },
     { sx: x + HOME_HALF_WIDTH, sy: y, z: 0 },
-    { sx: x + HOME_HALF_WIDTH, sy: y + HOME_BODY, z: 0 },
-    { sx: x - HOME_HALF_WIDTH, sy: y + HOME_BODY, z: 0 },
+    { sx: x + HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
+    { sx: x - HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
     { sx: x - HOME_HALF_WIDTH, sy: y, z: 0 },
   ]
 })()

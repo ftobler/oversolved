@@ -396,6 +396,22 @@ describe('home control', () => {
     }
   })
 
+  it('never reaches the home corner at any orientation', () => {
+    // The orientation-free half of the union proof. Every projected cube point
+    // lies within maxR of the cube centre, so if maxR plus the pick radius stays
+    // inside the centre-to-home distance, no pose can put the cube in the disc.
+    // The 200-pose sweep is the sibling silhouette tests' own, so the bound is
+    // measured over the same geometry they pin.
+    let maxR = 0
+    for (let i = 0; i < 200; i++) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.37, i * 0.91, i * 0.13))
+      for (const poly of getPolys(q, GIZMO_SIZE, GIZMO_SIZE))
+        for (const p of poly.pts) maxR = Math.max(maxR, Math.hypot(p.sx - C, p.sy - C))
+    }
+    const centreToHome = Math.hypot(HOME_CENTER.x - C, HOME_CENTER.y - C)
+    expect(maxR + HOME_PICK_RADIUS).toBeLessThan(centreToHome)
+  })
+
   it('stops answering home one pixel outside the disc', () => {
     const hit = computeGizmoHit(HOME_CENTER.x + HOME_PICK_RADIUS + 1, HOME_CENTER.y, [], identity())
     expect(hit?.type).not.toBe('home')
@@ -412,12 +428,36 @@ describe('home control', () => {
   })
 
   it('keeps the glyph clear of both roll arrows and every orbit triangle', () => {
-    // Screen furniture never moves, so plain pairwise distance settles it: no
-    // drawn pixel of the home glyph may sit on another control's shape.
-    const house = homeGlyphPolygon()
-    const clearance = (poly: readonly Pv[]) => Math.min(
-      ...house.flatMap(h => poly.map(p => Math.hypot(h.sx - p.sx, h.sy - p.sy))),
-    )
+    // Screen furniture never moves, so geometry settles it. Vertex distance
+    // alone would pass a glyph straddling an arrow with its corners outside it,
+    // so this is the shortest distance between the two outlines' edges: zero
+    // means they touch or cross however the vertices are arranged.
+    const segmentDistance = (a: Pv, b: Pv, c: Pv, d: Pv): number => {
+      const pointToSegment = (p: Pv, s0: Pv, s1: Pv): number => {
+        const vx = s1.sx - s0.sx, vy = s1.sy - s0.sy
+        const len2 = vx * vx + vy * vy
+        const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.sx - s0.sx) * vx + (p.sy - s0.sy) * vy) / len2))
+        return Math.hypot(p.sx - (s0.sx + t * vx), p.sy - (s0.sy + t * vy))
+      }
+      const side = (p: Pv, q: Pv, r: Pv) => (q.sx - p.sx) * (r.sy - p.sy) - (q.sy - p.sy) * (r.sx - p.sx)
+      // A proper crossing has the two ends of each segment on opposite sides.
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return 0
+      return Math.min(
+        pointToSegment(a, c, d), pointToSegment(b, c, d),
+        pointToSegment(c, a, b), pointToSegment(d, a, b),
+      )
+    }
+    const clearance = (poly: readonly Pv[]): number => {
+      const house = homeGlyphPolygon()
+      let min = Infinity
+      for (let i = 0; i < house.length; i++) {
+        const h0 = house[i], h1 = house[(i + 1) % house.length]
+        for (let j = 0; j < poly.length; j++) {
+          min = Math.min(min, segmentDistance(h0, h1, poly[j], poly[(j + 1) % poly.length]))
+        }
+      }
+      return min
+    }
     for (const arrow of rollArrowPolygons()) expect(clearance(arrow)).toBeGreaterThan(0)
     for (const tri of orbitTrianglePolygons()) expect(clearance(tri)).toBeGreaterThan(0)
   })

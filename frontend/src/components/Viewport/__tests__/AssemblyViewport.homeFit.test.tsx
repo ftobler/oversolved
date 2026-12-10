@@ -144,7 +144,25 @@ describe('AssemblyViewport Home control', () => {
     expect(testCamera.quaternion.equals(direction)).toBe(true)
   })
 
-  it('frames the reference planes when the assembly has no parts yet', () => {
+  it('zooms out to fit a camera that was zoomed in too far', () => {
+    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    const ref = createRef<AssemblyViewportHandle>()
+    render(<AssemblyViewport ref={ref} />)
+    expect(testCamera.zoom).not.toBe(1)
+
+    testCamera.position.set(5, 5, 1000)
+    testCamera.quaternion.identity()
+    testCamera.zoom = 500
+    testCamera.updateProjectionMatrix()
+    testCamera.updateMatrixWorld()
+    fireEvent.click(screen.getByTestId('gizmo-home'))
+
+    // The other direction: a press always fits, whether the parts overflow the
+    // view or swim in empty space around them.
+    expect(testCamera.zoom).toBeLessThan(500)
+  })
+
+  it('frames the reference planes when the assembly has no parts yet, and keeps the load fit armed', () => {
     addPlaneToScene()
     const ref = createRef<AssemblyViewportHandle>()
     render(<AssemblyViewport ref={ref} />)
@@ -154,18 +172,6 @@ describe('AssemblyViewport Home control', () => {
 
     // A plane quad is the only content: the fit falls back to it, so an empty
     // assembly still has a Home to go to.
-    expect(testCamera.zoom).toBeGreaterThan(1)
-  })
-
-  it('retires a load fit the press has already done the work of', () => {
-    // The empty assembly arms no load fit, so the plane framing is the press's
-    // own. The first part that arrives afterwards must not re-frame over it:
-    // that is the same latch a pending load fit uses.
-    addPlaneToScene()
-    const ref = createRef<AssemblyViewportHandle>()
-    render(<AssemblyViewport ref={ref} />)
-    moveCameraAway()
-    fireEvent.click(screen.getByTestId('gizmo-home'))
     const homeZoom = testCamera.zoom
     expect(homeZoom).toBeGreaterThan(1)
 
@@ -173,8 +179,30 @@ describe('AssemblyViewport Home control', () => {
       useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
     })
 
-    // The load fit for the arriving part would zoom to the part; the press
-    // already owns the framing, so the camera stays where Home put it.
+    // The press framed planes, not parts, so the first-geometry fit must still
+    // be waiting: the arriving part has to be framed, not left where Home put
+    // the camera.
+    expect(testCamera.zoom).not.toBeCloseTo(homeZoom)
+    expect(testCamera.zoom).toBeGreaterThan(homeZoom)
+  })
+
+  it('retires the load fit once it has framed the parts itself', () => {
+    const ref = createRef<AssemblyViewportHandle>()
+    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    render(<AssemblyViewport ref={ref} />)
+    expect(testCamera.zoom).not.toBe(1)
+
+    moveCameraAway()
+    fireEvent.click(screen.getByTestId('gizmo-home'))
+    const homeZoom = testCamera.zoom
+    expect(homeZoom).toBeGreaterThan(1)
+
+    act(() => {
+      // A later solve replaces the body map with different bounds; the latch a
+      // part framing press set must keep that from re-framing the camera.
+      useAssemblyStore.setState({ parts: partsAround([200, 0, 0], 40) } as never)
+    })
+
     expect(testCamera.zoom).toBeCloseTo(homeZoom)
   })
 })
