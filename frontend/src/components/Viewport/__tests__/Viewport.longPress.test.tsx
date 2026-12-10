@@ -3,12 +3,38 @@
 // it, while a finger that travels and a two-finger gesture open nothing.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
+import { useEffect } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import Viewport from '@/components/Viewport'
 import { useEditorState } from '@/hooks/useEditorState'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
+import { IdPipeline, SKETCH_ENTITY_LAYER_NAME } from '@/picking'
+import { setLivePipeline } from '@/picking/IdPipelineContext'
+
+// A canvas-and-renderer pair the dispatcher can attach to. jsdom has no WebGL,
+// so the canvas and the readback are plain objects; the test dispatches the
+// click itself, which is the one event the wiring under test listens for.
+const { fakeGl, fakeCanvas } = vi.hoisted(() => {
+  const byType = new Map<string, Set<(e: Event) => void>>()
+  const canvas = {
+    width: 800,
+    height: 600,
+    getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON() { return {} } }),
+    addEventListener: (type: string, fn: (e: Event) => void) => {
+      const set = byType.get(type) ?? new Set()
+      set.add(fn)
+      byType.set(type, set)
+    },
+    removeEventListener: (type: string, fn: (e: Event) => void) => { byType.get(type)?.delete(fn) },
+    dispatchEvent: (event: Event) => {
+      byType.get(event.type)?.forEach(fn => fn(event))
+      return true
+    },
+  }
+  return { fakeGl: { domElement: canvas, toneMappingExposure: 1 }, fakeCanvas: canvas }
+})
 
 vi.mock('@/components/Viewport/useRubberBandSelect', () => ({
   useRubberBandSelect: () => ({
@@ -21,10 +47,13 @@ vi.mock('@/components/Viewport/useRubberBandSelect', () => ({
 }))
 
 vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children }: { children: React.ReactNode }) => <div data-testid="canvas">{children}</div>,
+  Canvas: ({ children, onCreated }: { children: React.ReactNode; onCreated?: (s: unknown) => void }) => {
+    useEffect(() => { onCreated?.({ gl: fakeGl, scene: { traverse: () => {} } }) }, [onCreated])
+    return <div data-testid="canvas">{children}</div>
+  },
   useFrame: () => {},
   useThree: (selector?: (state: Record<string, unknown>) => unknown) => {
-    const state = { camera: {}, gl: { domElement: document.createElement('canvas') }, scene: {}, invalidate: () => {}, size: { width: 0, height: 0 } }
+    const state = { camera: {}, gl: fakeGl, scene: {}, invalidate: () => {}, size: { width: 0, height: 0 } }
     return selector ? selector(state) : state
   },
 }))
@@ -48,6 +77,8 @@ vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTE
 vi.mock('@/components/Viewport/UserDefinedPlane', () => ({ default: () => null, __esModule: true }))
 
 installPointerEventStub('')
+
+let pipeline: IdPipeline | null = null
 
 const htmlProto = HTMLElement.prototype as unknown as Record<string, (pointerId: number) => unknown>
 htmlProto.setPointerCapture = () => {}
@@ -102,6 +133,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  setLivePipeline(null)
+  pipeline?.dispose()
+  pipeline = null
 })
 
 describe('Viewport touch long press', () => {
@@ -161,14 +195,54 @@ describe('Viewport touch long press', () => {
     expect(onRightClick).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the pane menu to an armed section pick, which owns the gesture', () => {
-    useSectionStore.setState({ enabled: true, picking: true })
+  it('cancels an armed section pick instead of opening the menu', () => {
+    // The hold swallows the platform contextmenu, which used to be the event
+    // that cancelled the pick, so the shared entry must cancel it itself.
+    act(() => { useSectionStore.setState({ picking: true }) })
     const { onRightClick, el } = mount()
 
     press(el, { clientX: 12, clientY: 34 })
     hold()
+    act(() => { fireEvent.pointerUp(window, { clientX: 12, clientY: 34, pointerId: 1 }) })
+
+    expect(useSectionStore.getState().picking).toBe(false)
+    expect(onRightClick).not.toHaveBeenCalled()
+  })
+
+  it('opens nothing for a hold on the HUD controls', () => {
+    const { onRightClick, el } = mount()
+    const hud = el.querySelector('.viewport-hud')
+    expect(hud).not.toBeNull()
+
+    press(hud!, { clientX: 12, clientY: 34 })
+    hold()
     fireEvent.pointerUp(window, { clientX: 12, clientY: 34, pointerId: 1 })
 
     expect(onRightClick).not.toHaveBeenCalled()
+  })
+
+  it('keeps the selection through the click a hold release dispatches', () => {
+    // The whole wiring under test: the hold's suppression reaches the id-buffer
+    // click listener through the dispatcher, so the release click neither
+    // toggles the pick the menu named nor reads as an empty-space deselect.
+    pipeline = new IdPipeline({ width: 800, height: 600 })
+    pipeline.isDirty = () => false
+    pipeline.resolveSync = () => ({
+      id: 4, layer: SKETCH_ENTITY_LAYER_NAME, entityKey: 'entity:S1:L1', distancePx: 0,
+    })
+    setLivePipeline(pipeline)
+    useSketchEditorStore.setState({ normalSelection: new Set(['entity:S0:keep']) })
+
+    const { onRightClick, el } = mount()
+    press(el, { clientX: 100, clientY: 120 })
+    hold()
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 120, pointerId: 1 })
+    expect(onRightClick).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      fakeCanvas.dispatchEvent(new MouseEvent('click', { button: 0, clientX: 100, clientY: 120 }))
+    })
+
+    expect(useSketchEditorStore.getState().normalSelection).toEqual(new Set(['entity:S0:keep']))
   })
 })

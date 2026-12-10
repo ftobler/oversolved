@@ -47,10 +47,13 @@ describe('PartsList long press', () => {
 
     press(row(container), { clientX: 30, clientY: 90 })
     hold()
+    // The held accent is the cue that the hold registered.
+    expect(row(container)).toHaveClass('held')
     fireEvent.pointerUp(window, { clientX: 30, clientY: 90, pointerId: 1 })
 
     expect(onRightClick).toHaveBeenCalledTimes(1)
     expect(onRightClick).toHaveBeenCalledWith([30, 90], 'body:body_ex1', 'parts')
+    expect(row(container)).not.toHaveClass('held')
   })
 
   it('opens the same surface a right-click opens', () => {

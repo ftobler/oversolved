@@ -308,7 +308,14 @@ export function useRowReorderGesture({
       }
       run.active = true
       run.fromIndex = heldIndex
-      run.timer = null
+      // The hold timer must be disarmed here, not forgotten: a pen can activate
+      // from a move before it fires, and an orphaned timer would re-enter this
+      // on a finished gesture (a phantom lift, a capture on a dead pointer and a
+      // stray auto-scroll).
+      if (run.timer !== null) {
+        window.clearTimeout(run.timer)
+        run.timer = null
+      }
       if (run.pointerType === 'touch') {
         // A browser fixes touch-action when the gesture starts, so setting it
         // now cannot stop a scroll that is already armed; a non-passive
@@ -357,16 +364,20 @@ export function useRowReorderGesture({
       const target = run.active && pointerInsideList(e.clientX, e.clientY) ? run.cueSlot : null
       const { id, fromIndex } = run
       // A hold that never moved is the row's menu: it opened here, not a drop.
+      // The hold wins over the cue even when auto-scroll walked it to another
+      // slot, because the user never travelled, so they were never shown an
+      // order they asked to commit.
       const hold = run.held && !run.holdCancelled && !run.moved
         ? { id, fromIndex, position: [e.clientX, e.clientY] as [number, number] }
         : null
       finish()
-      // Its own slot and the one right below it are where the row already is.
-      if (target !== null && target !== fromIndex && target !== fromIndex + 1) {
-        onDropRef.current({ id, fromIndex, slot: target })
+      if (hold !== null) {
+        onHoldRef.current?.(hold)
         return
       }
-      if (hold !== null) onHoldRef.current?.(hold)
+      // Its own slot and the one right below it are where the row already is.
+      if (target === null || target === fromIndex || target === fromIndex + 1) return
+      onDropRef.current({ id, fromIndex, slot: target })
     }
 
     const onCancel = (e: PointerEvent) => {
@@ -419,8 +430,11 @@ export function useRowReorderGesture({
     if (isLongPressPointer(run.pointerType)) {
       run.timer = window.setTimeout(() => {
         run.timer = null
-        // The lifted row is the cue that the hold registered.
+        // A run that already activated from a move is a drag, not a hold: only a
+        // still-live press may register one.
+        if (run.active) return
         run.held = true
+        // The lifted row is the cue that the hold registered.
         activate()
       }, LONG_PRESS_HOLD_MS)
     }

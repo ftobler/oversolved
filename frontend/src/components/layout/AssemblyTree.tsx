@@ -358,7 +358,7 @@ export function AssemblyTree({
           return (
             <li
               key={child.key}
-              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}`}
+              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}${childHold.heldKey === child.key ? ' held' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selected}
@@ -370,7 +370,7 @@ export function AssemblyTree({
                 childHold.onPointerDown(e, position => {
                   onSelectPart?.(topHandle, leafPathOf(child))
                   openMenuAt(position, childSubject)
-                })
+                }, child.key)
               }}
               onClick={(e) => {
                 e.stopPropagation()
@@ -510,7 +510,7 @@ export function AssemblyTree({
             return (
               <li
                 key={inst.handle}
-                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}`}
+                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${rowHold.heldKey === `part:${inst.handle}` ? ' held' : ''}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
@@ -536,7 +536,7 @@ export function AssemblyTree({
                     rowHold.onPointerDown(e, position => {
                       onSelectPart?.(inst.handle)
                       openMenuAt(position, menuSubject)
-                    })
+                    }, `part:${inst.handle}`)
                     return
                   }
                   partsReorder.onRowPointerDown(e, { id: inst.handle, index })
@@ -675,7 +675,7 @@ export function AssemblyTree({
             return (
               <li
                 key={id}
-                className={`feature-item mate-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}`}
+                className={`feature-item mate-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${rowHold.heldKey === `mate:${id}` ? ' held' : ''}${matesReorder.draggedId === id ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
@@ -695,7 +695,7 @@ export function AssemblyTree({
                     rowHold.onPointerDown(e, position => {
                       onSelectMate?.(id)
                       openMenuAt(position, menuSubject)
-                    })
+                    }, `mate:${id}`)
                     return
                   }
                   // The committed index: a press never starts mid-preview, but

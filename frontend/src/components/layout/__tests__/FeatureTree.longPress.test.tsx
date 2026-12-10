@@ -171,10 +171,12 @@ describe('FeatureTree long press', () => {
 
     pressRow(row('Front'), { clientY: 60, pointerType: 'touch' })
     hold()
-    // A row that cannot be grabbed never lifts, so its hold is silent until
-    // the release.
+    // A row that cannot be grabbed never lifts, so its hold shows the shared
+    // held accent instead: the cue that the hold registered.
+    expect(row('Front')).toHaveClass('held')
     expect(row('Front')).not.toHaveClass('dragging')
     releasePointer(60)
+    expect(row('Front')).not.toHaveClass('held')
 
     expect(onRightClick).toHaveBeenCalledWith([0, 60], 'Front', 'tree')
   })
@@ -188,6 +190,7 @@ describe('FeatureTree long press', () => {
 
     pressRow(row('sk1'), { clientY: 180, pointerType: 'touch' })
     hold()
+    expect(row('sk1')).toHaveClass('held')
     releasePointer(180)
 
     expect(onRightClick).toHaveBeenCalledWith([0, 180], 'sk1', 'tree')

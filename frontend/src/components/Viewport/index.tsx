@@ -220,20 +220,27 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   })
 
   // The pane's one context-menu entry, shared by the stationary right release
-  // and the touch or pen hold. An armed section pick owns right-click as its
-  // cancel gesture, and a fit spline's pending stamp-down turns the click into
-  // a commit; both gates apply to a hold too, so the two gestures cannot
-  // disagree about what a stationary release does here.
+  // and the touch or pen hold. An armed section pick owns the release as its
+  // cancel gesture: the hold's swallowed `contextmenu` no longer reaches the
+  // dispatcher's own cancel, so this entry cancels it here. A fit spline's
+  // pending stamp-down turns the click into a commit; both gates apply to a
+  // hold too, so the two gestures cannot disagree about a stationary release.
   const openViewportMenuAt = useCallback((clientX: number, clientY: number) => {
-    if (useSectionStore.getState().picking) return
+    const section = useSectionStore.getState()
+    if (section.picking) {
+      section.cancelPicking()
+      return
+    }
     if (useSketchEditorStore.getState().finishDraw()) return
     onRightClick?.([clientX, clientY])
   }, [onRightClick])
 
   // A touch or pen hold on the pane is the right click. The pick is published
   // first so the menu names what the finger was over, then torn down: nothing
-  // is hovering once the finger lifts.
+  // is hovering once the finger lifts. The HUD (view options and the cube) is a
+  // control surface of its own, never the pane.
   const longPress = useLongPress({
+    pressIgnoreSelector: '.viewport-hud',
     onHold: ([clientX, clientY]) => {
       longPressHoverRef.current?.(clientX, clientY)
       openViewportMenuAt(clientX, clientY)

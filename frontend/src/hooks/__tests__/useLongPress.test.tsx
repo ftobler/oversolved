@@ -9,15 +9,17 @@ import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 installPointerEventStub('mouse')
 
-function Harness({ onHold, pressIgnoreSelector }: {
+function Harness({ onHold, pressIgnoreSelector, pressKey }: {
   onHold: (pos: [number, number]) => void
   pressIgnoreSelector?: string
+  pressKey?: string
 }) {
   const longPress = useLongPress({ onHold, pressIgnoreSelector })
   return (
     <div
       data-testid="target"
-      onPointerDown={e => longPress.onPointerDown(e)}
+      data-held={longPress.heldKey ?? ''}
+      onPointerDown={e => longPress.onPointerDown(e, undefined, pressKey)}
       onClick={() => { if (!longPress.suppressClick()) onHold([-1, -1]) }}
     >
       <span data-testid="chrome" />
@@ -130,6 +132,18 @@ describe('useLongPress', () => {
     expect(onHold).not.toHaveBeenCalled()
   })
 
+  it('cancels when the window loses focus before the release', () => {
+    const onHold = vi.fn()
+    render(<Harness onHold={onHold} />)
+
+    press(target(), { pointerType: 'touch' })
+    hold()
+    fireEvent(window, new Event('blur'))
+    release()
+
+    expect(onHold).not.toHaveBeenCalled()
+  })
+
   it('cancels when a second finger lands', () => {
     const onHold = vi.fn()
     render(<Harness onHold={onHold} />)
@@ -205,8 +219,25 @@ describe('useLongPress', () => {
     expect(onHold).not.toHaveBeenCalled()
   })
 
-  it('reports an active hold before the release, and never after it', () => {
-    let gesture: { isHolding: () => boolean } | null = null
+  it('names the pressed row once its hold registers, and clears it on release', () => {
+    render(<Harness onHold={vi.fn()} pressKey="row-3" />)
+    const el = target()
+
+    expect(el.dataset.held).toBe('')
+    press(el, { pointerType: 'touch' })
+    expect(el.dataset.held).toBe('')
+    hold()
+    expect(el.dataset.held).toBe('row-3')
+    release()
+    expect(el.dataset.held).toBe('')
+
+    // A tap is never a hold, so it names nothing at any point.
+    press(el, { pointerType: 'touch' })
+    release()
+    expect(el.dataset.held).toBe('')
+  })
+
+  it('reports an active hold before the release, and never after it', () => {    let gesture: { isHolding: () => boolean } | null = null
     function Probe({ publish }: { publish: (g: { isHolding: () => boolean }) => void }) {
       const longPress = useLongPress({ onHold: () => {} })
       useEffect(() => { publish(longPress) }, [longPress, publish])

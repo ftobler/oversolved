@@ -51,8 +51,12 @@ export function PartsList() {
             return (
               <li
                 key={bodyId}
-                className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
-                onPointerDown={(e) => partHold.onPointerDown(e, position => onRightClick(position, `body:${bodyId}`, 'parts'))}
+                className={`part-item ${partHold.heldKey === bodyId ? 'held' : ''} ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
+                onPointerDown={(e) => partHold.onPointerDown(
+                  e,
+                  position => onRightClick(position, `body:${bodyId}`, 'parts'),
+                  bodyId,
+                )}
                 onClick={() => {
                   if (partHold.suppressClick()) return  // the hold opened the menu
                   handleClick(bodyId)

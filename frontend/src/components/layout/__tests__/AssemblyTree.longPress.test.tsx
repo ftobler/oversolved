@@ -250,18 +250,36 @@ describe('AssemblyTree long press', () => {
     const bolt = rowByName(container, 'Bolt')
     press(bolt, { clientY: 20 })
     hold()
+    // A child row cannot be grabbed, so its cue is the shared held accent.
+    expect(bolt).toHaveClass('held')
     fireEvent.pointerMove(window, { clientY: 120, clientX: 0, pointerId: 1 })
     fireEvent.pointerUp(window, { clientY: 120, clientX: 0, pointerId: 1 })
 
     expect(bolt).not.toHaveClass('dragging')
+    expect(bolt).not.toHaveClass('held')
     expect(onReorderInstance).not.toHaveBeenCalled()
     // The hold travelled, so it is no menu request either.
     expect(openLabels()).toEqual([])
 
     press(bolt, { clientY: 20 })
     hold()
+    expect(bolt).toHaveClass('held')
     fireEvent.pointerUp(window, { clientY: 20, clientX: 0, pointerId: 1 })
     expect(openLabels()).toEqual(['Open in new tab'])
     expect(onSelectPart).toHaveBeenCalledWith('sub', 'bolt')
+  })
+
+  it('wears the held cue on an edited part row, whose grab is refused', () => {
+    const { container } = renderTree({ editingInstanceHandle: 'p1' })
+    layoutRows(container)
+
+    const row = rowByName(container, 'Alpha')
+    press(row, { clientY: 10 })
+    hold()
+    expect(row).toHaveClass('held')
+    expect(row).not.toHaveClass('dragging')
+    fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
+
+    expect(openLabels()).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
   })
 })

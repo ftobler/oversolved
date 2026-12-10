@@ -704,9 +704,12 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     store.openContextMenu([x, y], subject)
   }, [adapter, resolveHitsAt])
 
-  // The press arrives in the capture phase because a part's own mesh handler
-  // stops the bubble: a hold must start on the part as well as on the backdrop.
+  // The press arrives in the capture phase: a part's own R3F handler opens the
+  // body grab for the same press on the canvas wrapper inside this div, and the
+  // capture runs before it. The HUD is a control surface of its own, never the
+  // pane, so a hold there opens nothing.
   const longPress = useLongPress({
+    pressIgnoreSelector: '.viewport-hud',
     onHold: ([x, y]) => openPartMenuAt(x, y, true),
   })
 

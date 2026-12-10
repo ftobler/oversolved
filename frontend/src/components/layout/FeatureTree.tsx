@@ -261,7 +261,7 @@ export function FeatureTree() {
               />
             )}
             <li
-              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''}`}
+              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${featureHold.heldKey === feature.id ? 'held' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selection.has(selectionId)}
@@ -275,8 +275,13 @@ export function FeatureTree() {
                     index: committedIndexById.get(feature.id) ?? index,
                   })
                 } else {
-                  // Not a grab: the hold still opens the row's menu on release.
-                  featureHold.onPointerDown(e, position => onRightClick(position, feature.id, 'tree'))
+                  // Not a grab: the hold still opens the row's menu on release,
+                  // and the held cue is the confirmation that it registered.
+                  featureHold.onPointerDown(
+                    e,
+                    position => onRightClick(position, feature.id, 'tree'),
+                    feature.id,
+                  )
                 }
               }}
               onDragStart={(e) => {

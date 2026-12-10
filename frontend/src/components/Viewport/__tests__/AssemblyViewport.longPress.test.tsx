@@ -121,6 +121,9 @@ describe('AssemblyViewport touch long press', () => {
       subject: { kind: 'part', handle: 'p1' },
     })
     expect(store.subject).toEqual({ kind: 'part', handle: 'p1' })
+    // The hold owns the release: it opens a menu, it does not also toggle the
+    // measured entity under the finger.
+    expect(store.entitySelection.size).toBe(0)
   })
 
   it('opens the same subject a right-click opens', () => {
@@ -200,5 +203,18 @@ describe('AssemblyViewport touch long press', () => {
     touch(el, 'pointerup', { clientX: 32, clientY: 32 })
 
     expect(useAssemblyStore.getState().contextMenu).not.toBeNull()
+  })
+
+  it('opens nothing for a hold on the HUD controls', () => {
+    const { container } = render(<AssemblyViewport />)
+    const hud = container.querySelector('.viewport-hud')
+    expect(hud).not.toBeNull()
+
+    touch(hud!, 'pointerdown', { clientX: 32, clientY: 32 })
+    hold()
+    touch(hud!, 'pointerup', { clientX: 32, clientY: 32 })
+
+    expect(useAssemblyStore.getState().contextMenu).toBeNull()
+    expect(useAssemblyStore.getState().subject).toBeNull()
   })
 })
