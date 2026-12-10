@@ -17,6 +17,7 @@ import '@fontsource/material-icons-outlined/index.css'
 // component's) reads one defined set.
 import '@/components/shared/tokens.css'
 import '@/index.css'
+import '@/styles/chromeSelection.css'
 import App from '@/App'
 import { initializeTools } from '@/tools'
 import { preloadViewportLabelFont } from '@/components/Viewport/labelFont'

@@ -1,0 +1,37 @@
+/* The editor chrome is not a document: a press that starts on the app bar, a
+   tool band, a floating card or a command menu is a gesture, so dragging out of
+   it must not paint the browser's selection tint over the icons and labels.
+   Dialogs and the docs pages keep their own surfaces; only the shared app bar
+   is chrome on every page.
+
+   The next gesture guard (a touch long press' callout) belongs on these same
+   two lists. */
+.app-header,
+.doc-container,
+.drawing-workspace,
+.tile-menu {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* What a person copies out of the chrome: typed values, a verdict or a status
+   line, the measured numbers, the debug dump, and a raw document. */
+input,
+textarea,
+.status,
+.status-message,
+.feature-status-panel,
+.error-banner-box,
+.assembly-load-failed,
+.assembly-verdict-message,
+.mate-param-error,
+.drawing-status-panel,
+.editor-error-boundary,
+.bug-report-error,
+.bug-report-warning,
+.measurement-display,
+.debug-drawer,
+.raw-document-dialog {
+  -webkit-user-select: text;
+  user-select: text;
+}
