@@ -18,7 +18,7 @@ const SHEET_TOOLS = [
   { title: 'End sheet metal', kind: 'sheet_metal_end' },
 ] as const
 
-function renderPanel(mode: PartToolbarMode) {
+function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true } = {}) {
   const handleAddFeature = vi.fn()
   const onToggleFlatView = vi.fn()
   const setMode = vi.fn()
@@ -40,6 +40,7 @@ function renderPanel(mode: PartToolbarMode) {
       viewportRef={{ current: null }}
       handleRightClick={vi.fn()}
       onToggleFlatView={onToggleFlatView}
+      canAddSheetEnd={canAddSheetEnd}
     />,
   )
   return { ...utils, handleAddFeature, onToggleFlatView, setMode }
@@ -86,6 +87,17 @@ describe('PartEditorPanel sheet metal tab', () => {
       expect(handleAddFeature).toHaveBeenLastCalledWith(tool.kind)
     }
     expect(handleAddFeature).toHaveBeenCalledTimes(SHEET_TOOLS.length)
+  })
+
+  it('disables End sheet metal until a tracked sheet exists', () => {
+    const { handleAddFeature } = renderPanel('sheet', { canAddSheetEnd: false })
+    const end = screen.getByTitle('End sheet metal')
+    expect(end).toBeDisabled()
+    fireEvent.click(end)
+    expect(handleAddFeature).not.toHaveBeenCalled()
+    // The other add tools do not depend on a tracked sheet.
+    expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
+    expect(screen.getByTitle('Edge flange')).toBeEnabled()
   })
 
   it('runs the page flat-view command from its button', () => {

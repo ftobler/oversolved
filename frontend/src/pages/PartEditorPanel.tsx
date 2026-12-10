@@ -65,6 +65,9 @@ interface PartEditorPanelProps {
   // The flat-view command's page entry: the page dispatches toggle_sheet_view
   // and surfaces its refusal, because a button click does not read a Result.
   onToggleFlatView: () => void
+  // End sheet metal needs a tracked sheet to name; the page reads the solve and
+  // disables the button rather than let it commit a row that cannot solve.
+  canAddSheetEnd: boolean
   handleAddSketch: () => void
   handleAddPlane: () => void
   // The sketch toolbar's DXF import; the page owns the picker and the write.
@@ -92,6 +95,7 @@ export default function PartEditorPanel({
   planeSelectionFeatureId,
   handleAddFeature,
   onToggleFlatView,
+  canAddSheetEnd,
   handleAddSketch,
   handleAddPlane,
   handleImportDxf,
@@ -158,7 +162,7 @@ export default function PartEditorPanel({
             <>
               <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
               <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
-              <button className="editor-btn" title="End sheet metal" onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
+              <button className="editor-btn" title="End sheet metal" disabled={!canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
 
               <div className="toolbar-group-gap" />
 

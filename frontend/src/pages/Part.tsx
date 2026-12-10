@@ -194,6 +194,11 @@ export default function Part() {
   // toast the editor uses for a refused pick.
   const notifyRefusal = useCallback((message: string) => notify(message, 'error'), [notify])
   const [mode, setMode] = useState<PartToolbarMode>('sketch')
+  // End sheet metal is offered only while a tracked sheet exists to end: on a
+  // part without one its row could never solve. The command carries the same
+  // predicate for non-toolbar callers.
+  const canAddSheetEnd = usePartEditorStore(s =>
+    Object.values(s.sheets).some(sheet => sheet.status === 'tracked'))
   // rollbackPosition is owned by the L2 editor-state store (single source of
   // truth). Read here for memos / props; mutate via its setters.
   const rollbackPosition = useEditorState(s => s.rollbackPosition)
@@ -1103,7 +1108,7 @@ export default function Part() {
     const selectedPart = selection.size === 1 ? partIdOfPick([...selection][0], partResults) : null
     const target = sheetTargetFor(sheets, editingFeatureId, selectedPart)
     if (target === undefined) {
-      return { ok: false, code: 'unsupported', message: 'no sheet to toggle; convert a body first' }
+      return { ok: false, code: 'unsupported', message: 'no sheet to toggle; convert a part first' }
     }
     const start = features.find(f => f.id === target.start)
     const view = start !== undefined && start.kind === 'sheet_metal_start' && start.sheet_view === 'flat'
@@ -1113,15 +1118,13 @@ export default function Part() {
     return okResult()
   }, [features, handleMutation])
 
-  // The Sheet tab's flat-view button. It runs the command through the registry
-  // so button, menu and the drive surface share one path; the refusal then needs
-  // a reader, because a click does not inspect a command Result, so it lands in
-  // the toolbar's error banner.
+  // The Sheet tab's flat-view button runs the command through the registry so
+  // the button and the drive surface share one path. A click does not inspect a
+  // command Result, so a refusal goes to the page's self-clearing refusal toast.
   const handleToggleFlatView = useCallback(() => {
     const result = executeCommand('toggle_sheet_view')
-    if (!result.ok) setError(result.message)
-    else setError(null)
-  }, [setError])
+    if (!result.ok) notifyRefusal(result.message)
+  }, [notifyRefusal])
 
   // The authoring gate for a new constraint: the probe runs the real solver on
   // a draft copy of the active sketch feature, so a redundant add is refused
@@ -1799,6 +1802,7 @@ export default function Part() {
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}
           onToggleFlatView={handleToggleFlatView}
+          canAddSheetEnd={canAddSheetEnd}
           handleAddSketch={handleAddSketch}
           handleAddPlane={handleAddPlane}
           handleImportDxf={handleImportDxf}

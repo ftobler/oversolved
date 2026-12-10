@@ -53,9 +53,9 @@ describe('part editor toolbar wording', () => {
 
     const titles = [...document.querySelectorAll('.editor-toolbar [title]')]
       .map(node => node.getAttribute('title') ?? '')
-    const alts = [...document.querySelectorAll('.editor-toolbar [alt]')]
-      .map(node => node.getAttribute('alt') ?? '')
-    expect([...titles, ...alts].filter(text => STORED_WORD.test(text))).toEqual([])
+    const labels = [...document.querySelectorAll('.editor-toolbar [aria-label]')]
+      .map(node => node.getAttribute('aria-label') ?? '')
+    expect([...titles, ...labels].filter(text => STORED_WORD.test(text))).toEqual([])
   })
 
   it('titles the sheet tab and its tools without a stored body word', () => {
@@ -77,9 +77,9 @@ describe('part editor toolbar wording', () => {
 
     const titles = [...document.querySelectorAll('.editor-toolbar [title]')]
       .map(node => node.getAttribute('title') ?? '')
-    const alts = [...document.querySelectorAll('.editor-toolbar [alt]')]
-      .map(node => node.getAttribute('alt') ?? '')
-    expect([...titles, ...alts].filter(text => STORED_WORD.test(text))).toEqual([])
+    const labels = [...document.querySelectorAll('.editor-toolbar [aria-label]')]
+      .map(node => node.getAttribute('aria-label') ?? '')
+    expect([...titles, ...labels].filter(text => STORED_WORD.test(text))).toEqual([])
   })
 
   it('names the row the toolbar adds Delete Part', async () => {

@@ -1,9 +1,10 @@
 // The Sheet tab's flat view goes through the command registry like every other
 // part action. A no-sheet refusal is a command Result, which no button reads on
-// its own, so the page surfaces it in the toolbar's error banner: this pins that
-// the refusal is visible instead of a click that does nothing.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+// its own, so the page surfaces it in the self-clearing refusal toast: this pins
+// that the refusal appears and clears, and that it leaves the general error
+// banner alone.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { type ReactNode } from 'react'
 import Part from '@/pages/Part'
@@ -44,11 +45,29 @@ describe('part editor sheet toolbar', () => {
     partDocStoreMock()
   })
 
-  it('shows the no-sheet flat-view refusal in the toolbar error banner', async () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('offers End sheet metal only once a tracked sheet exists', () => {
     renderPart()
     fireEvent.click(screen.getByTitle('Sheet metal mode'))
-    fireEvent.click(screen.getByTitle('Toggle flat view'))
+    expect(screen.getByTitle('End sheet metal')).toBeDisabled()
+  })
 
-    expect(await screen.findByText('Error: no sheet to toggle; convert a body first')).toBeInTheDocument()
+  it('shows the no-sheet refusal as a self-clearing toast, not the error banner', async () => {
+    vi.useFakeTimers()
+    renderPart()
+    await act(async () => { fireEvent.click(screen.getByTitle('Sheet metal mode')) })
+    await act(async () => { fireEvent.click(screen.getByTitle('Toggle flat view')) })
+
+    expect(screen.getByText('no sheet to toggle; convert a part first')).toBeInTheDocument()
+    // The page's general error channel (import failures and the like) is not
+    // involved in a refused command.
+    expect(screen.queryByText(/^Error: /)).toBeNull()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(screen.queryByText('no sheet to toggle; convert a part first')).not.toBeInTheDocument()
   })
 })
