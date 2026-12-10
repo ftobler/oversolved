@@ -525,7 +525,7 @@ describe('DrawingTool', () => {
       const toolPickConfig = await import('@/registry/toolPickConfig')
       const spy = vi.spyOn(toolPickConfig, 'getToolPickConfig').mockReturnValue({
         allowedLayers: null, clearsSelectionOnEnter: false, staysArmedAfterCommit: false,
-        picksInactiveSketches: false,
+        picksInactiveSketches: false, picksEditedSketch: true,
       })
       try {
         const onMutation = vi.fn()

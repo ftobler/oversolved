@@ -6,6 +6,7 @@ import { COLOR_CONSTRAINT, COLOR_CONSTRAINT_DIM, COLOR_CONSTRAINT_DRIVEN } from 
 import { COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, LABEL_Z_OFFSET } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useDimensionLabelIdRegistration } from '@/picking/useDimensionLabelIdRegistration'
+import { getToolPickConfig } from '@/registry/toolPickConfig'
 import { useDimDispatchRegistration } from './useDimDispatchRegistration'
 import type { PlaneTransform } from '@/types/cad'
 import { getSketchCallback } from '@/stores/sketchEditorCallbacks'
@@ -236,10 +237,16 @@ export function useDimLabelRegistration(args: {
   onDoubleClick: (e: { stopPropagation: () => void; clientX: number; clientY: number }) => void
   onPointerDown: (e: { stopPropagation: () => void; clientX: number; clientY: number }) => void
 }): void {
+  // Project can never target the edited sketch, and the label's fallback ID
+  // point sits at priority 70 with no depth test: it would hide a body face
+  // while resolving to nothing. The DOM dispatch below stays registered; the
+  // canvas dispatcher already skips that box when dimensionLabel is not an
+  // allowed layer.
+  const activeTool = useSketchEditorStore(s => s.activeTool)
   useDimensionLabelIdRegistration({
     constraintId: args.cid,
     position: [args.labelX, args.labelY, LABEL_Z_OFFSET],
-    enabled: !!args.interaction && !args.isDragged,
+    enabled: !!args.interaction && !args.isDragged && getToolPickConfig(activeTool).picksEditedSketch,
     planeTransform: args.planeTransform,
   })
   useDimDispatchRegistration(args.cid, {

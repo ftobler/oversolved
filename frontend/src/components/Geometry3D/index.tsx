@@ -337,9 +337,11 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   // Inactive sketches stay inert so a click inside one sketch never selects
   // another's line; the one exception is a tool that declares
   // picksInactiveSketches (project), which needs a foreign sketch's ids to use
-  // it as a projection source. The rule lives in the pure helper. When no sketch
-  // is being edited, all drawn sketches register so they stay pickable in the
-  // part viewport.
+  // it as a projection source. The edited sketch registers under every tool but
+  // project, which declares picksEditedSketch false: it can never target its
+  // own sketch, and its ids would paint over the B-rep the click is aiming at.
+  // When no sketch is being edited, all drawn sketches register so they stay
+  // pickable in the part viewport. The rule lives in the pure helper.
   const pickRegistrationEnabled = sketchPickRegistrationEnabled({
     activeFeatureId, isEditing, activeTool, visible, suppressed,
   })
@@ -370,8 +372,11 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
     // is the safe choice.
     // An inactive sketch's area layer stays inert even under project: the
     // project preset excludes sketchSurface, so the click path has nothing to
-    // resolve there. The area layer therefore keeps the historical
-    // "edited sketch or part view" gate rather than the pick-registration rule.
+    // resolve there. The area keeps the historical "edited sketch or part view"
+    // gate on top of pick registration, so an inactive sketch's area never
+    // registers. Under project the edited sketch registers nothing at all, so
+    // its area is not drawn into the pick buffer and the B-rep behind it
+    // answers the click.
     enabled: pickRegistrationEnabled && (!activeFeatureId || isEditing) && !stale,
   })
 

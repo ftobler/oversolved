@@ -50,6 +50,14 @@ export interface ToolPickConfig {
    * a projection source. See `sketchPickRegistrationEnabled`.
    */
   picksInactiveSketches: boolean
+  /**
+   * Whether the sketch being edited registers its own pick ids (area surfaces,
+   * entities, vertices, inferred contacts, dimension labels and the origin
+   * marker). True for every tool that works with the sketch; false for project,
+   * which can never target the edited sketch and whose ids would otherwise paint
+   * over the B-rep the click is aiming at.
+   */
+  picksEditedSketch: boolean
 }
 
 // Every filtered preset is the full pick-layer list minus an explicit exclusion
@@ -71,11 +79,15 @@ export const SKETCH_DRAW_EXCLUDED = [
 ] as const
 
 // Project tool: adds the B-rep layers back so 3D geometry can be projected;
-// still no dimension labels or feature handles. sketchSurface stays excluded
-// for byte-parity with the historical preset; whether project should be able to
-// pick a sketch surface as a projection target can be revisited.
+// still no dimension labels or feature handles. The document planes are dropped
+// too: a plane is not a projection source, so under project it is a dead click
+// and a misleading hover. sketchSurface stays excluded as the second gate, but
+// the edited sketch's own layers are not registered at all while project is
+// armed (see `picksEditedSketch`), so they are not merely "excluded but
+// blocking".
 export const PROJECT_EXCLUDED = [
   DIMENSION_LABEL_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME, SKETCH_SURFACE_LAYER_NAME,
+  PLANE_LAYER_NAME,
 ] as const
 
 // Dimension tool: the document planes name no point or curve, so they are no
@@ -89,15 +101,16 @@ export const DIMENSION_EXCLUDED = [PLANE_LAYER_NAME] as const
 // Select / drag / offset can pick anything (no filter). The dimension tool
 // drops the planes and additionally wipes selection on enter.
 const FULL_PICK: ToolPickConfig = {
-  allowedLayers: null, clearsSelectionOnEnter: false, staysArmedAfterCommit: false, picksInactiveSketches: false,
+  allowedLayers: null, clearsSelectionOnEnter: false, staysArmedAfterCommit: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
 const DIMENSION_PICK: ToolPickConfig = {
   allowedLayers: allExcept(DIMENSION_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
-  picksInactiveSketches: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
 const SKETCH_DRAW: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: false, staysArmedAfterCommit: true,
-  picksInactiveSketches: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
 // Split tool: aims at the edited sketch's curves and the vertices and
 // inferred contacts that snap the cut, the same layers a drawing tool reads.
@@ -105,7 +118,7 @@ const SKETCH_DRAW: ToolPickConfig = {
 // it stays armed so the user can cut curve after curve.
 const SPLIT_PICK: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
-  picksInactiveSketches: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
 // Trim tool: aims at the edited sketch's curves; the cuts come from the cut
 // query, not a snap, but the same layers keep the hover on what a draw tool
@@ -113,18 +126,21 @@ const SPLIT_PICK: ToolPickConfig = {
 // after piece.
 const TRIM_PICK: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
-  picksInactiveSketches: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
 // Extend tool: aims at the edited sketch's curves, the boundary coming from
 // the extension query rather than a snap. It gathers its own target and stays
 // armed, so the user extends end after end.
 const EXTEND_PICK: ToolPickConfig = {
   allowedLayers: allExcept(SKETCH_DRAW_EXCLUDED), clearsSelectionOnEnter: true, staysArmedAfterCommit: true,
-  picksInactiveSketches: false,
+  picksInactiveSketches: false, picksEditedSketch: true,
 }
+// Project can never target the edited sketch, so it registers none of its ids:
+// whatever they painted (area, curves, label, origin) would hide the B-rep the
+// click is aiming at. A foreign sketch still registers because it is a source.
 const PROJECT_PICK: ToolPickConfig = {
   allowedLayers: allExcept(PROJECT_EXCLUDED), clearsSelectionOnEnter: false, staysArmedAfterCommit: true,
-  picksInactiveSketches: true,
+  picksInactiveSketches: true, picksEditedSketch: false,
 }
 
 /**
@@ -207,17 +223,20 @@ export interface SketchPickRegistrationFacts {
  * Whether a sketch registers its entity and vertex pick ids.
  *
  * The rule is stated once here so the viewport wiring, the tool table and the
- * unit tests cannot disagree: the edited sketch always registers; without an
- * active sketch every drawn sketch registers; while a sketch is being edited an
- * inactive one registers only under a tool that declares
- * `picksInactiveSketches` (today only project). A hidden or suppressed sketch
- * never registers, whichever tool is armed: there is nothing on screen to pick.
+ * unit tests cannot disagree. While a sketch is being edited it registers only
+ * under a tool that declares `picksEditedSketch` (today every tool but
+ * project), because project can never target the sketch and its ids would hide
+ * the B-rep the click is aiming at. Without an active sketch every drawn sketch
+ * registers; while a sketch is being edited an inactive one registers only
+ * under a tool that declares `picksInactiveSketches` (today only project). A
+ * hidden or suppressed sketch never registers, whichever tool is armed: there
+ * is nothing on screen to pick.
  */
 export function sketchPickRegistrationEnabled({
   activeFeatureId, isEditing, activeTool, visible, suppressed,
 }: SketchPickRegistrationFacts): boolean {
   if (!visible || suppressed) return false
-  if (isEditing) return true
+  if (isEditing) return getToolPickConfig(activeTool).picksEditedSketch
   if (!activeFeatureId) return true
   return getToolPickConfig(activeTool).picksInactiveSketches
 }
