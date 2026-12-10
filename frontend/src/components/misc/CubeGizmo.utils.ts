@@ -226,21 +226,26 @@ export type Pv = { sx: number; sy: number; z: number }
 // A cube hit snaps the view to a direction; a roll hit turns it about the view
 // axis by `roll` radians (positive: the scene turns clockwise on screen); an
 // orbit hit swings the camera ORBIT_STEP toward the screen direction
-// (right, up).
+// (right, up); a home hit frames the content in the current view direction.
+// Home carries no request: the viewport, not the camera controller, owns the
+// geometry a fit needs.
 export type Hit =
   | { type: 'vertex' | 'edge' | 'face'; index: number; snapDir: THREE.Vector3 }
   | { type: 'roll'; index: number; roll: number }
   | { type: 'orbit'; index: number; right: number; up: number }
+  | { type: 'home'; index: number }
 
-// What a gizmo click asks the render loop to do with the camera: a bare vector
-// is a cube snap direction, `{ roll }` a turn about the view axis, `{ orbit }`
-// a fixed step of the camera round its target.
+// A click asks the render loop to do something with the camera: a cube snap
+// direction, `{ roll }` a turn about the view axis, `{ orbit }` a fixed step of
+// the camera round its target. A home click is not one of these (see Hit).
 export type GizmoRequest =
   | THREE.Vector3
   | { roll: number }
   | { orbit: { right: number; up: number; angle: number } }
 
-export function gizmoRequestFor(hit: Hit): GizmoRequest {
+type NavigationalHit = Exclude<Hit, { type: 'home' }>
+
+export function gizmoRequestFor(hit: NavigationalHit): GizmoRequest {
   if (hit.type === 'roll') return { roll: hit.roll }
   if (hit.type === 'orbit') return { orbit: { right: hit.right, up: hit.up, angle: ORBIT_STEP } }
   return hit.snapDir
@@ -593,6 +598,51 @@ function orbitHit(mx: number, my: number): Hit | null {
   return null
 }
 
+// ─── Home control ───
+
+// The one control on this widget that does not turn the camera: it centres and
+// fits the content in the current view direction, so it belongs where no view
+// control reaches. The top-left is that corner: the orbit triangles sit at 12,
+// 3, 6 and 9 o'clock, the roll arcs sweep the whole bottom half at radius 76,
+// and the cube's widest silhouette (about 53px from the centre) never grows
+// into it at any orientation.
+//
+// computeGizmoHit tests it LAST, after the cube, so an overlap would hand the
+// pixel to the other control and fail the union test instead of hiding behind
+// home winning. The drawn glyph, the pick disc and the neighbouring regions
+// are pinned together in CubeGizmo.utils.test.ts.
+export const HOME_CENTER = { x: 18, y: 18 }
+// A disc, like the orbit triangles: the drawn house is a 13x14px glyph, which
+// is a mean target on a phone.
+export const HOME_PICK_RADIUS = 10
+// House proportions: roof apex above the centre, walls below it, both kept
+// inside the pick disc so every painted pixel is clickable.
+const HOME_HALF_WIDTH = 6.5
+const HOME_ROOF = 7.5
+const HOME_WALL = 6.5
+
+/** The house glyph in canvas px, for drawing and tests. */
+const HOME_GLYPH: readonly Pv[] = (() => {
+  const { x, y } = HOME_CENTER
+  return [
+    { sx: x, sy: y - HOME_ROOF, z: 0 },
+    { sx: x + HOME_HALF_WIDTH, sy: y, z: 0 },
+    { sx: x + HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
+    { sx: x - HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
+    { sx: x - HOME_HALF_WIDTH, sy: y, z: 0 },
+  ]
+})()
+
+export function homeGlyphPolygon(): readonly Pv[] {
+  return HOME_GLYPH
+}
+
+function homeHit(mx: number, my: number): Hit | null {
+  if (Math.hypot(mx - HOME_CENTER.x, my - HOME_CENTER.y) <= HOME_PICK_RADIUS)
+    return { type: 'home', index: 0 }
+  return null
+}
+
 export function computeGizmoHit(mx: number, my: number, _pv: Pv[], camera: THREE.Camera): Hit | null {
   const W = GIZMO_SIZE, H = GIZMO_SIZE
   const q = _projQuat.copy(camera.quaternion).invert()
@@ -615,7 +665,7 @@ export function computeGizmoHit(mx: number, my: number, _pv: Pv[], camera: THREE
     }
   }
 
-  return null
+  return homeHit(mx, my)
 }
 
 export function drawCubeGizmo(
@@ -726,6 +776,12 @@ export function drawCubeGizmo(
     ctx.fillStyle = isHover ? COLOR_HOVER : COLOR_FACE
     ctx.fill()
   }
+
+  // Drawn with the other screen furniture, and filled bright on hover like the
+  // arrows: the corner is clear of everything else, so nothing paints over it.
+  tracePath(ctx, homeGlyphPolygon())
+  ctx.fillStyle = hover?.type === 'home' ? COLOR_HOVER : COLOR_FACE
+  ctx.fill()
 
   ctx.restore()
 

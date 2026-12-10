@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { parseTip, type TipContent } from './tooltipText'
+import { parseTip, TIP_SHOW_DELAY_MS, type TipContent } from './tooltipText'
 import './TooltipLayer.css'
 
 // The toolbar's icon buttons name themselves with a `title`, which the browser
@@ -9,7 +9,6 @@ import './TooltipLayer.css'
 // "(D)" of the title pulled out as a shortcut chip. One layer for the whole
 // app, so a button only needs its `title`.
 const TIP_TARGET = '.editor-btn[title], .toolbar-btn[title], .mode-btn[title], .btn-tile-action[title], .btn-delete-tile[title], [data-tip]'
-const SHOW_DELAY_MS = 300
 // Gap between the button and the tip, and the margin kept to the window edge.
 const GAP = 6
 const EDGE = 8
@@ -62,7 +61,7 @@ export function TooltipLayer() {
       }
       window.clearTimeout(warmTimer)
       if (warm || e.type === 'focusin') open(el, text)
-      else timer = window.setTimeout(() => open(el, text), SHOW_DELAY_MS)
+      else timer = window.setTimeout(() => open(el, text), TIP_SHOW_DELAY_MS)
     }
 
     const leave = (e: Event) => {

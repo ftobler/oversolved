@@ -7,6 +7,7 @@ import {
   isGizmoLabelFontReady, resetGizmoLabelFontForTest,
   gizmoSilhouette, rollArrowPolygons, gizmoRequestFor, ROLL_CENTER, ROLL_STEP, type Hit, type Pv,
   orbitTrianglePolygons, ORBIT_STEP, isCulled,
+  HOME_CENTER, HOME_PICK_RADIUS, homeGlyphPolygon,
 } from '@/components/misc/CubeGizmo.utils'
 
 // The navigation cube is pure geometry: project the 8 cube corners through the
@@ -24,9 +25,9 @@ const cameraWith = (q: THREE.Quaternion): THREE.Camera => {
 // Y-flip. For an identity camera the cube front face (normal +z) sits dead centre.
 const C = GIZMO_SIZE / 2  // 70
 
-// The snap direction of a cube hit; a roll hit here is a test failure.
+// The snap direction of a cube hit; any other hit here is a test failure.
 function snapDirOf(hit: Hit | null): THREE.Vector3 {
-  if (!hit || hit.type === 'roll' || hit.type === 'orbit') throw new Error(`expected a cube hit, got ${JSON.stringify(hit)}`)
+  if (!hit || hit.type === 'roll' || hit.type === 'orbit' || hit.type === 'home') throw new Error(`expected a cube hit, got ${JSON.stringify(hit)}`)
   return hit.snapDir
 }
 
@@ -284,9 +285,30 @@ describe('roll arrows', () => {
     }
     const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement
     drawCubeGizmo(canvas, cameraWith(new THREE.Quaternion()), { type: 'roll', index: 1, roll: ROLL_STEP })
-    // The arrows are the two fills before the four orbit triangles, in index order.
-    expect(fills.slice(-6, -4)).toEqual(['rgba(255,255,255,0.15)', 'rgba(255,255,255,0.5)'])
-    expect(fills.slice(-4)).toEqual(Array(4).fill('rgba(255,255,255,0.15)'))
+    // The arrows are the two fills before the four orbit triangles and the home
+    // glyph, in index order.
+    expect(fills.slice(-7, -5)).toEqual(['rgba(255,255,255,0.15)', 'rgba(255,255,255,0.5)'])
+    expect(fills.slice(-5, -1)).toEqual(Array(4).fill('rgba(255,255,255,0.15)'))
+  })
+
+  it('leaves the home glyph dim unless it is the hovered region', () => {
+    const fillsFor = (hover: Parameters<typeof drawCubeGizmo>[2]): string[] => {
+      const fills: string[] = []
+      const ctx = {
+        save() {}, restore() {}, scale() {}, clearRect() {}, beginPath() {},
+        moveTo() {}, lineTo() {}, closePath() {}, translate() {}, transform() {}, stroke() {},
+        fillText() {}, measureText: (t: string) => ({ width: t.length }),
+        fill() { fills.push(this.fillStyle as string) },
+        fillStyle: '', font: '', textAlign: '', textBaseline: '',
+      }
+      const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement
+      drawCubeGizmo(canvas, cameraWith(new THREE.Quaternion()), hover)
+      return fills
+    }
+
+    expect(fillsFor({ type: 'home', index: 0 }).at(-1)).toBe('rgba(255,255,255,0.5)')
+    expect(fillsFor(null).at(-1)).toBe('rgba(255,255,255,0.15)')
+    expect(fillsFor({ type: 'orbit', index: 1, right: 1, up: 0 }).at(-1)).toBe('rgba(255,255,255,0.15)')
   })
 })
 
@@ -343,6 +365,101 @@ describe('orbit triangles', () => {
     }
     // The pick disc's inner edge, with the cube centre as origin.
     expect(maxR).toBeLessThan(67 - 7)
+  })
+})
+
+// ─── Home control ───
+
+describe('home control', () => {
+  const identity = () => cameraWith(new THREE.Quaternion())
+
+  it('answers home at its centre', () => {
+    expect(computeGizmoHit(HOME_CENTER.x, HOME_CENTER.y, [], identity()))
+      .toEqual({ type: 'home', index: 0 })
+  })
+
+  it('answers home across its whole pick disc, with nothing else winning a pixel', () => {
+    // computeGizmoHit tests home LAST, after the cube, the orbits and the roll
+    // arcs, so a point in this disc can only answer home if no other region
+    // reaches it. The sweep is therefore a union proof of the chosen corner:
+    // the cube silhouette turns under the static furniture, so several camera
+    // orientations are needed to show the corner is clear at every pose.
+    for (let i = 0; i < 16; i++) {
+      const camera = cameraWith(new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.37, i * 0.91, i * 0.13)))
+      for (let dx = -HOME_PICK_RADIUS; dx <= HOME_PICK_RADIUS; dx++) {
+        for (let dy = -HOME_PICK_RADIUS; dy <= HOME_PICK_RADIUS; dy++) {
+          if (Math.hypot(dx, dy) > HOME_PICK_RADIUS) continue
+          expect(computeGizmoHit(HOME_CENTER.x + dx, HOME_CENTER.y + dy, [], camera))
+            .toEqual({ type: 'home', index: 0 })
+        }
+      }
+    }
+  })
+
+  it('never reaches the home corner at any orientation', () => {
+    // The orientation-free half of the union proof. Every projected cube point
+    // lies within maxR of the cube centre, so if maxR plus the pick radius stays
+    // inside the centre-to-home distance, no pose can put the cube in the disc.
+    // The 200-pose sweep is the sibling silhouette tests' own, so the bound is
+    // measured over the same geometry they pin.
+    let maxR = 0
+    for (let i = 0; i < 200; i++) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 0.37, i * 0.91, i * 0.13))
+      for (const poly of getPolys(q, GIZMO_SIZE, GIZMO_SIZE))
+        for (const p of poly.pts) maxR = Math.max(maxR, Math.hypot(p.sx - C, p.sy - C))
+    }
+    const centreToHome = Math.hypot(HOME_CENTER.x - C, HOME_CENTER.y - C)
+    expect(maxR + HOME_PICK_RADIUS).toBeLessThan(centreToHome)
+  })
+
+  it('stops answering home one pixel outside the disc', () => {
+    const hit = computeGizmoHit(HOME_CENTER.x + HOME_PICK_RADIUS + 1, HOME_CENTER.y, [], identity())
+    expect(hit?.type).not.toBe('home')
+  })
+
+  it('draws the house inside its clickable disc and inside the cube square', () => {
+    for (const p of homeGlyphPolygon()) {
+      expect(Math.hypot(p.sx - HOME_CENTER.x, p.sy - HOME_CENTER.y)).toBeLessThanOrEqual(HOME_PICK_RADIUS)
+      expect(p.sx).toBeGreaterThan(0)
+      expect(p.sx).toBeLessThan(GIZMO_SIZE)
+      expect(p.sy).toBeGreaterThan(0)
+      expect(p.sy).toBeLessThan(GIZMO_SIZE)
+    }
+  })
+
+  it('keeps the glyph clear of both roll arrows and every orbit triangle', () => {
+    // Screen furniture never moves, so geometry settles it. Vertex distance
+    // alone would pass a glyph straddling an arrow with its corners outside it,
+    // so this is the shortest distance between the two outlines' edges: zero
+    // means they touch or cross however the vertices are arranged.
+    const segmentDistance = (a: Pv, b: Pv, c: Pv, d: Pv): number => {
+      const pointToSegment = (p: Pv, s0: Pv, s1: Pv): number => {
+        const vx = s1.sx - s0.sx, vy = s1.sy - s0.sy
+        const len2 = vx * vx + vy * vy
+        const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.sx - s0.sx) * vx + (p.sy - s0.sy) * vy) / len2))
+        return Math.hypot(p.sx - (s0.sx + t * vx), p.sy - (s0.sy + t * vy))
+      }
+      const side = (p: Pv, q: Pv, r: Pv) => (q.sx - p.sx) * (r.sy - p.sy) - (q.sy - p.sy) * (r.sx - p.sx)
+      // A proper crossing has the two ends of each segment on opposite sides.
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return 0
+      return Math.min(
+        pointToSegment(a, c, d), pointToSegment(b, c, d),
+        pointToSegment(c, a, b), pointToSegment(d, a, b),
+      )
+    }
+    const clearance = (poly: readonly Pv[]): number => {
+      const house = homeGlyphPolygon()
+      let min = Infinity
+      for (let i = 0; i < house.length; i++) {
+        const h0 = house[i], h1 = house[(i + 1) % house.length]
+        for (let j = 0; j < poly.length; j++) {
+          min = Math.min(min, segmentDistance(h0, h1, poly[j], poly[(j + 1) % poly.length]))
+        }
+      }
+      return min
+    }
+    for (const arrow of rollArrowPolygons()) expect(clearance(arrow)).toBeGreaterThan(0)
+    for (const tri of orbitTrianglePolygons()) expect(clearance(tri)).toBeGreaterThan(0)
   })
 })
 

@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { render, fireEvent, act } from '@testing-library/react'
 import * as THREE from 'three'
 import { createRef } from 'react'
 import { CubeGizmoCanvas } from '@/components/misc/CubeGizmo'
-import { GIZMO_INSET, GIZMO_PAD, GIZMO_SIZE, ROLL_CENTER, ROLL_STEP } from '@/components/misc/CubeGizmo.utils'
+import { GIZMO_INSET, GIZMO_PAD, GIZMO_SIZE, HOME_CENTER, ROLL_CENTER, ROLL_STEP } from '@/components/misc/CubeGizmo.utils'
+import { TIP_SHOW_DELAY_MS } from '@/components/shared/tooltipText'
 import type { GizmoRequest, Pv, Hit } from '@/components/misc/CubeGizmo.utils'
 
 // Pointer events are canvas px; the canvas overhangs the cube square by
@@ -22,7 +23,7 @@ const identityCamera = () => {
   return cam
 }
 
-function mount(onRequestRender?: () => void) {
+function mount(onRequestRender?: () => void, onHome?: () => void) {
   const canvasRef = createRef<HTMLCanvasElement>()
   const pvRef = { current: [{ sx: 1, sy: 1, z: 0 }] as Pv[] }  // non-empty passes the guard
   const hoverRef = { current: null as Hit | null }
@@ -46,6 +47,7 @@ function mount(onRequestRender?: () => void) {
         snapRef={snapRef}
         cameraRef={cameraRef}
         onRequestRender={onRequestRender}
+        onHome={onHome}
       />
     </div>,
   )
@@ -194,6 +196,109 @@ describe('CubeGizmo asks for its frame', () => {
     fireEvent.click(m.canvas, { clientX: 2, clientY: 2 })
 
     expect(onRequestRender).not.toHaveBeenCalled()
+  })
+})
+
+describe('CubeGizmo home control', () => {
+  const HOME_PX = { x: GIZMO_PAD + HOME_CENTER.x, y: GIZMO_PAD + HOME_CENTER.y }
+
+  it('a click on the home region calls onHome once and writes no snap request', () => {
+    const onHome = vi.fn()
+    const m = mount(undefined, onHome)
+
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+
+    expect(onHome).toHaveBeenCalledTimes(1)
+    // A home press is not a camera snap: SceneController must not also turn.
+    expect(m.snapRef.current).toBeNull()
+  })
+
+  it('a click on the home region starts no band or click gesture on the pane', () => {
+    const onHome = vi.fn()
+    const m = mount(undefined, onHome)
+
+    fireEvent.pointerDown(m.canvas, { button: 0, pointerId: 1, isPrimary: true, clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.pointerUp(m.canvas, { button: 0, pointerId: 1, isPrimary: true, clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+
+    expect(onHome).toHaveBeenCalledTimes(1)
+    expect(m.onAncestorDown).not.toHaveBeenCalled()
+    expect(m.onAncestorUp).not.toHaveBeenCalled()
+    expect(m.onAncestorClick).not.toHaveBeenCalled()
+  })
+
+  it('a click on home with no handler is inert', () => {
+    const m = mount()
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    expect(m.snapRef.current).toBeNull()
+  })
+
+  it('shows the Home tip only after the shared hover delay, and drops it on leave', () => {
+    vi.useFakeTimers()
+    try {
+      const m = mount()
+      // Nonzero rect so the assertion below proves the anchor is placed in
+      // client px, not in cube-square px.
+      vi.spyOn(m.canvas, 'getBoundingClientRect').mockReturnValue({
+        left: 100, top: 50, right: 0, bottom: 0, width: 0, height: 0, x: 100, y: 50, toJSON: () => ({}),
+      } as DOMRect)
+      const atHome = { clientX: 100 + HOME_PX.x, clientY: 50 + HOME_PX.y }
+
+      fireEvent.mouseMove(m.canvas, atHome)
+      // Same wait as every other tip in the app: sweeping across the corner
+      // must not flash it.
+      expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+      act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY_MS) })
+
+      const tip = m.container.querySelector('[role="tooltip"]')
+      expect(tip?.textContent).toBe('Home')
+      // Anchored to the glyph in client px, which is where the mocked canvas
+      // rect plus the cube square's pad puts it.
+      expect((tip as HTMLElement).style.left).toBe(`${100 + GIZMO_PAD + HOME_CENTER.x}px`)
+      expect((tip as HTMLElement).style.top).toBe(`${50 + GIZMO_PAD + HOME_CENTER.y}px`)
+      // The canvas names the tip while it is open.
+      expect(m.canvas.getAttribute('aria-describedby')).toBe(tip?.id)
+      expect(tip?.id).toBeTruthy()
+
+      // Moving out of the region, still inside the canvas, drops it.
+      fireEvent.mouseMove(m.canvas, { clientX: 100 + GIZMO_PAD + GIZMO_SIZE / 2, clientY: 50 + GIZMO_PAD + GIZMO_SIZE / 2 })
+      expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+      expect(m.canvas.hasAttribute('aria-describedby')).toBe(false)
+
+      // And leaving the canvas after re-entering drops it as well.
+      fireEvent.mouseMove(m.canvas, atHome)
+      act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY_MS) })
+      expect(m.container.querySelector('[role="tooltip"]')).not.toBeNull()
+      fireEvent.mouseLeave(m.canvas)
+      expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops a pending tip when the pointer leaves before the delay has passed', () => {
+    vi.useFakeTimers()
+    try {
+      const m = mount()
+
+      fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+      fireEvent.mouseMove(m.canvas, { clientX: 3, clientY: 3 })
+      act(() => { vi.advanceTimersByTime(TIP_SHOW_DELAY_MS * 2) })
+
+      expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not re-request a frame for moves that stay within the home region', () => {
+    const onRequestRender = vi.fn()
+    const m = mount(onRequestRender)
+
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x + 2, clientY: HOME_PX.y + 1 })
+
+    expect(onRequestRender).toHaveBeenCalledTimes(1)
   })
 })
 
