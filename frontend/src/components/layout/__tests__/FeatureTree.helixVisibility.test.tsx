@@ -31,12 +31,12 @@ describe('FeatureTree helix visibility', () => {
     expect(callbacks.onToggleVisibility).toHaveBeenCalledWith('hx1')
   })
 
-  it('offers the same eye on a solid feature, which hides the bodies it made', () => {
+  it('leaves a solid feature no eye, only the alignment placeholder', () => {
     setupStore([...builtInFeatures, extrudeFeature], null)
     renderSidebar()
 
     const row = featureRow('ex1')
-    expect(row.querySelector('.feature-visibility-btn')).not.toBeNull()
-    expect(row.querySelector('.feature-visibility-placeholder')).toBeNull()
+    expect(row.querySelector('.feature-visibility-btn')).toBeNull()
+    expect(row.querySelector('.feature-visibility-placeholder')).not.toBeNull()
   })
 })

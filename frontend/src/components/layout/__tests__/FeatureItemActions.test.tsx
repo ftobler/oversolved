@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
+import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 
 type Handlers = ReturnType<typeof makeHandlers>
 
@@ -44,7 +45,7 @@ function renderRow(
         isEditing={over.isEditing ?? false}
         isBuiltIn={over.isBuiltIn ?? false}
         isVisible={true}
-        hasVisibility={over.hasVisibility ?? true}
+        hasVisibility={over.hasVisibility ?? hasFeatureVisibilityToggle(over.featureKind)}
         isSuppressed={over.isSuppressed}
         {...handlers}
       />
@@ -81,6 +82,20 @@ describe('FeatureItemActions click isolation', () => {
     // fall back to the viewport board and show Color and Export on a feature.
     expect(handlers.onRightClick).toHaveBeenCalledWith(expect.any(Array), 'f1', 'tree')
     expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it.each(['sketch', 'plane', 'helix'])('gives a %s row the eye', (featureKind) => {
+    renderRow({ featureKind }, makeHandlers())
+    expect(document.querySelector('.feature-visibility-btn')).not.toBeNull()
+    expect(document.querySelector('.feature-visibility-placeholder')).toBeNull()
+  })
+
+  it.each(['extrude', 'variable'])('reserves the slot on a %s row but offers no eye', (featureKind) => {
+    // A body is shown from the Parts card and a variable draws nothing, so the
+    // row still reserves the eye slot to keep the tridot aligned.
+    renderRow({ featureKind }, makeHandlers())
+    expect(document.querySelector('.feature-visibility-btn')).toBeNull()
+    expect(document.querySelector('.feature-visibility-placeholder')).not.toBeNull()
   })
 
   it('trades the pencil and the eye for unsuppress on a suppressed row', () => {

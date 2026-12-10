@@ -162,7 +162,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "set_feature_visibility",
-        r#"{"type":"set_feature_visibility","featureId":"ex1","visible":false}"#,
+        r#"{"type":"set_feature_visibility","featureId":"sk1","visible":false}"#,
     ),
     (
         "add_plane",

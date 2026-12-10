@@ -464,9 +464,9 @@ describe('part board commands', () => {
     expect(seen).toEqual(['hx1'])
   })
 
-  it('offers Hide for a sweep, whose eye hides the parts it made', () => {
-    // The tree and the context menu read one per-kind table, so a body-producing
-    // feature must not have the eye in one place and a grey slot in the other.
+  it('greys Hide on a sweep tree row, which names no body and owns no overlay', () => {
+    // The tree and the context menu read one per-kind table: a body-producing
+    // feature has no eye in the tree, so its board slot must grey too.
     const features = [makeFeature({ id: 'sw1', kind: 'sweep', sweep: { sketch: '$sk1', path: '$hx1' } })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
@@ -475,10 +475,25 @@ describe('part board commands', () => {
       defaultInput({ targetId: 'sw1', features, visibleFeatures: new Set(['sw1']) }),
       callbacks,
     )
+    const show = findLabel(result.items, 'Show')!
+    expect(show.disabled).toBe(true)
+    show.onClick()
+    expect(seen).toEqual([])
+  })
+
+  it('offers Hide on a sketch tree row', () => {
+    const features = [makeFeature({ id: 'sk1', kind: 'sketch' })]
+    const seen: string[] = []
+    const callbacks = defaultCallbacks()
+    callbacks.onToggleVisibility = (id) => { seen.push(id) }
+    const result = buildContextMenu(
+      defaultInput({ targetId: 'sk1', features, visibleFeatures: new Set(['sk1']) }),
+      callbacks,
+    )
     const hide = findLabel(result.items, 'Hide')!
     expect(hide.disabled).toBeFalsy()
     hide.onClick()
-    expect(seen).toEqual(['sw1'])
+    expect(seen).toEqual(['sk1'])
   })
 
   it('requests a body rename carrying the current label', () => {
@@ -590,7 +605,9 @@ describe('part board viewport body target', () => {
     expect(findLabel(result.items, 'Rename')!.disabled).toBe(true)
   })
 
-  it('ignores the viewport body on a tree row, whose own Hide covers it', () => {
+  it('greys Hide on an extrude tree row even when a viewport body is under the click', () => {
+    // A tree row names a feature, so the body fallback does not apply; with no
+    // feature eye the slot has nothing to toggle.
     const features = [makeFeature({ id: 'extrude1', kind: 'extrude' })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
@@ -607,8 +624,10 @@ describe('part board viewport body target', () => {
     )
     expect(findLabel(result.items, 'Color')!.disabled).toBe(true)
     expect(findLabel(result.items, 'Export')!.disabled).toBe(true)
-    findLabel(result.items, 'Hide')!.onClick()
-    expect(seen).toEqual(['feature:extrude1'])
+    const show = findLabel(result.items, 'Show')!
+    expect(show.disabled).toBe(true)
+    show.onClick()
+    expect(seen).toEqual([])
   })
 })
 

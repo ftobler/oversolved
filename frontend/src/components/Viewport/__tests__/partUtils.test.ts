@@ -148,33 +148,15 @@ describe('getBodiesToRender', () => {
     expect(items[0].visible).toBe(true)
   })
 
-  it('hides a body whose creating feature is hidden in the tree', () => {
-    const shown = getPartsToRender(parts, features, undefined, undefined, new Set(['sk1', 'ex1']))
-    expect(shown[0].visible).toBe(true)
-    // The eye on the extrude writes `visible: false` on the feature; the body
-    // it made disappears without a per-body write.
-    const hidden = getPartsToRender(parts, features, undefined, undefined, new Set(['sk1']))
-    expect(hidden[0].visible).toBe(false)
-  })
-
-  it('keeps a body visible when its creator is not in the feature log', () => {
-    // An unresolved creator is not a user hide: imported and legacy bodies
-    // must not blank because their creator id is missing.
-    const orphan: Record<string, PartResult> = {
-      body_orphan: {
-        id: 'body_orphan',
-        created_by: 'missing_feature',
-        modified_by: [],
-        mesh: { vertices: [], faces: [], face_data: [], face_queries: [] },
-      } as unknown as PartResult,
-    }
-    const items = getPartsToRender(orphan, features, undefined, undefined, new Set(['sk1']))
+  it('keeps a body whose creating feature carries a stale visible flag', () => {
+    // A flag left on a body producer by the withdrawn every-kind eye is inert:
+    // the body axis in part_style is the only thing that hides a body.
+    const flagged: Feature[] = [
+      { id: 'sk1', kind: 'sketch' },
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: [], distance: 1 }, visible: false },
+    ]
+    const items = getPartsToRender(parts, flagged, undefined, undefined)
     expect(items[0].visible).toBe(true)
-  })
-
-  it('does not let body visibility resurrect a feature-hidden body', () => {
-    const items = getPartsToRender(parts, features, undefined, new Set(['body_ex1']), new Set(['sk1']))
-    expect(items[0].visible).toBe(false)
   })
 
   it('filters by rollbackPosition', () => {
@@ -335,12 +317,12 @@ describe('getGhostBodiesToRender', () => {
     expect(items).toHaveLength(2)
   })
 
-  it('keeps a hidden feature body out of the ghost layer', () => {
-    // A body the user hid through its feature row must not come back as a pick
-    // target just because an unrelated feature's editor is open.
-    const items = getGhostPartsToRender(pickParts, pickParts, features, {}, new Set(['ex2', 'db1']))
+  it('draws a ghost whose creating feature carries a stale visible flag', () => {
+    // The creator's `visible: false` is inert, so the body stays a pick target.
+    const flagged = features.map(f => f.id === 'ex1' ? { ...f, visible: false } : f)
+    const items = getGhostPartsToRender(pickParts, pickParts, flagged, {})
     expect(items.map(i => [i.partId, i.visible]))
-      .toEqual([['body_ex1', false], ['body_ex2', true]])
+      .toEqual([['body_ex1', true], ['body_ex2', true]])
   })
 })
 
@@ -358,16 +340,16 @@ describe('getPreviewBodies', () => {
     } as unknown as PartResult,
   }
 
-  it('hides the preview body of a hidden creating feature', () => {
-    const items = getPreviewParts(previewParts, features, 2, undefined, new Set(['sk1']))
-    expect(items.map(i => i.visible)).toEqual([false])
+  it('draws the preview body of a feature carrying a stale visible flag', () => {
+    // A legacy hidden flag on a solid is inert; the body axis alone hides.
+    const flagged = features.map(f => f.id === 'ex1' ? { ...f, visible: false } : f)
+    const items = getPreviewParts(previewParts, flagged, 2, undefined)
+    expect(items.map(i => i.visible)).toEqual([true])
   })
 
-  it('shows the preview body while the edit forces its feature visible', () => {
-    // Opening the editor puts the feature id in the forced-visible set, so a
-    // feature the user had hidden still shows what is being edited.
-    const items = getPreviewParts(previewParts, features, 2, undefined, new Set(['sk1', 'ex1']))
-    expect(items.map(i => i.visible)).toEqual([true])
+  it('hides the preview body through the body axis', () => {
+    const items = getPreviewParts(previewParts, features, 2, new Set())
+    expect(items.map(i => i.visible)).toEqual([false])
   })
 })
 

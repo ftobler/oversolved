@@ -1,8 +1,8 @@
-// The sweep's tree eye must reach the document, not just render. This mounts the
-// real Part page with the Viewport mocked out, clicks the eye on a sweep row,
-// and reads the derived visible-feature set the page publishes: the sweep leaves
-// it, which is what the body renderer reads. The body half is driven separately
-// by getBodiesToRender in usePartDoc.featureBodyVisibility.test.ts.
+// Under the reference-only visibility rule a body-producing row has no eye: the
+// body is shown from the Parts card and the row is build history. This mounts
+// the real Part page with the Viewport mocked out, reads the tree rows, and
+// clicks the plane eye to prove reference geometry still writes
+// set_feature_visibility through the document.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -20,18 +20,40 @@ vi.mock('../../components/Viewport', async () =>
 
 const shown = (id: string) => usePartEditorStore.getState().visibleFeatures.has(id)
 
-const sweptPart = `version: 1
+const referencePart = `version: 1
 kind: part
 features:
   - id: sk1
     kind: sketch
+    label: Base sketch
+  - id: ex1
+    kind: extrude
+    label: Base extrude
+    extrude: { sketch: '@sk1', distance: 10 }
   - id: hx1
     kind: helix
+    label: Path helix
     helix: {}
   - id: sw1
     kind: sweep
+    label: Swept body
     sweep: { sketch: '@sk1', path: '@hx1' }
+  - id: pl1
+    kind: plane
+    label: Offset plane
+    definition: { mode: offset, plane: '@builtin_plane_front', offset: 10 }
 `
+
+const referencePartWithHiddenExtrude = referencePart.replace(
+  "    extrude: { sketch: '@sk1', distance: 10 }",
+  "    extrude: { sketch: '@sk1', distance: 10 }\n    visible: false",
+)
+
+function rowOf(id: string): HTMLElement {
+  const el = document.querySelector(`[data-oversolved-handle="tree:feature:${id}"]`)
+  if (el === null) throw new Error(`no feature row for ${id}`)
+  return el as HTMLElement
+}
 
 function renderPart(content: string) {
   partDocStoreMock({ content })
@@ -59,20 +81,43 @@ describe('Part - feature body visibility', () => {
     })
   })
 
-  it('the sweep eye hides the feature through set_feature_visibility', async () => {
-    renderPart(sweptPart)
+  it('leaves the extrude and sweep rows no eye, and gives a sketch and plane one', async () => {
+    renderPart(referencePart)
     await screen.findByTitle('Feature mode')
-    await waitFor(() => expect(shown('sw1')).toBe(true))
 
-    const row = screen.getByText('sweep 1').closest('.feature-item') as HTMLElement
+    for (const id of ['ex1', 'sw1']) {
+      expect(rowOf(id).querySelector('.feature-visibility-btn'), id).toBeNull()
+      expect(rowOf(id).querySelector('.feature-visibility-placeholder'), id).not.toBeNull()
+    }
+    for (const id of ['sk1', 'pl1']) {
+      expect(rowOf(id).querySelector('.feature-visibility-btn'), id).not.toBeNull()
+    }
+  })
+
+  it('still hides a plane through its eye, writing the document flag and dimming the row', async () => {
+    renderPart(referencePart)
+    await screen.findByTitle('Feature mode')
+    await waitFor(() => expect(shown('pl1')).toBe(true))
+
+    const row = rowOf('pl1')
     const eye = row.querySelector('.feature-visibility-btn')
     expect(eye).not.toBeNull()
 
     await act(async () => { fireEvent.click(eye!) })
 
-    await waitFor(() => expect(shown('sw1')).toBe(false))
-    // The row dims from the same derived set, so the eye and the body layer
-    // cannot disagree about what is hidden.
+    await waitFor(() => expect(shown('pl1')).toBe(false))
+    const plane = usePartEditorStore.getState().doc?.features?.find(feature => feature.id === 'pl1')
+    expect(plane?.visible).toBe(false)
     expect(row.classList.contains('invisible')).toBe(true)
+  })
+
+  it('treats a legacy hidden flag on a solid as inert', async () => {
+    renderPart(referencePartWithHiddenExtrude)
+    await screen.findByTitle('Feature mode')
+    await waitFor(() => expect(shown('ex1')).toBe(true))
+
+    const row = rowOf('ex1')
+    expect(row.classList.contains('invisible')).toBe(false)
+    expect(row.querySelector('.feature-visibility-btn')).toBeNull()
   })
 })

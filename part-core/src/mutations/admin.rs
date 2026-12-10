@@ -90,6 +90,13 @@ fn suppressed(feature: &Value) -> bool {
     feature.get("suppressed").and_then(Value::as_bool) == Some(true)
 }
 
+/// The reference kinds that own a visibility overlay in the tree. A body is
+/// shown from the Parts card, so a feature of any other kind has nothing for a
+/// visibility write to toggle.
+fn is_reference_kind(kind: &str) -> bool {
+    matches!(kind, "sketch" | "helix" | "plane")
+}
+
 /// Whether `feature` is one of the reference planes the bulk plane toggle works
 /// on. A builtin id counts even if a document mistyped its kind.
 pub(crate) fn is_plane_visibility_target(feature: &Value) -> bool {
@@ -347,16 +354,26 @@ pub(crate) fn set_feature_visibility(
     feature_id_value: &str,
     visible_value: bool,
     ctx: &PartContext,
-) {
+) -> Result<(), Refusal> {
     let Some(feature) = find_feature_mut(doc, feature_id_value) else {
-        return;
+        // The applier contract: a missing feature is a silent no-op, unlike a
+        // found feature whose kind owns no overlay.
+        return Ok(());
     };
+    let kind = feature_kind(feature).unwrap_or("");
+    if !(is_reference_kind(kind) || kind == "origin") {
+        return Err(Refusal::refused(
+            "Only a sketch, helix, plane or the origin has a visibility toggle. \
+             Hide the body from the Parts card.",
+        ));
+    }
     if visible_value {
         set_flag(feature, "visible", None);
         spend_auto_hide(feature, ctx);
     } else {
         set_flag(feature, "visible", Some(false));
     }
+    Ok(())
 }
 
 fn toggle_visibility(doc: &mut Value, ctx: &PartContext, matches: fn(&Value) -> bool) {
@@ -386,8 +403,7 @@ fn toggle_visibility(doc: &mut Value, ctx: &PartContext, matches: fn(&Value) -> 
 
 pub(crate) fn toggle_sketch_plane_visibility(doc: &mut Value, ctx: &PartContext) {
     toggle_visibility(doc, ctx, |feature| {
-        matches!(feature_kind(feature), Some("sketch") | Some("helix"))
-            || feature_kind(feature) == Some("plane")
+        feature_kind(feature).is_some_and(is_reference_kind)
     });
 }
 

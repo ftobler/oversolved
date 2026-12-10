@@ -1,5 +1,5 @@
 import type { Feature, SketchFeature, PartResult, PartStyleEntry, Constraints, Sketch, SketchData } from '@/types/cad'
-import { getPartsToRender, isPartHiddenByFeature } from '@/utils/partRender'
+import { getPartsToRender } from '@/utils/partRender'
 import type { PartRenderItem } from '@/utils/partRender'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { partSnapSketches, builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
@@ -62,23 +62,18 @@ export function getSketchesToRender(
  *
  * Visibility here is read from `partStyle` and NOT from the `visibleBodies` set
  * the solid layer uses. That set is derived from the PREVIEW bodies
- * (computeEffectiveVisibleBodies in Part.tsx), so for the ghost layer it
- * conflates the two axes: a body the edit removes is simply missing from it,
- * exactly like a body the user hid, and it collapses to "show everything" as
- * soon as the preview leaves no body at all. partStyle is the user's axis
- * alone, which is the only one `visible` may express.
+ * (computeEffectiveVisibleParts in Part.tsx), so a body the edit removes is
+ * simply missing from it, exactly like a body the user hid, and it collapses to
+ * "show everything" as soon as the preview leaves no body at all. partStyle is
+ * the user's axis alone, which is the only one `visible` may express.
  */
 export function getGhostPartsToRender(
   pickParts: Record<string, PartResult> | undefined,
   previewParts: Record<string, PartResult> | undefined,
   features: Feature[] | undefined,
   partStyle: Record<string, PartStyleEntry> | undefined,
-  visibleFeatures?: ReadonlySet<string>,
 ): PartRenderItem[] {
-  // Feature visibility rides on the item already: a body a hidden feature made
-  // stays out of the ghost layer too, so it cannot be picked through a row the
-  // user has hidden.
-  const items = getPartsToRender(pickParts, features, undefined, undefined, visibleFeatures)
+  const items = getPartsToRender(pickParts, features, undefined, undefined)
   return items.map(item => {
     const visible = item.visible && partStyle?.[item.partId]?.visible !== false
     if (previewParts && !(item.partId in previewParts)) {
@@ -150,7 +145,6 @@ export function getPreviewParts(
   features: Feature[] | undefined,
   rollbackPosition: number | undefined,
   visibleParts: Set<string> | undefined,
-  visibleFeatures?: ReadonlySet<string>,
 ): PartRenderItem[] {
   const items: PartRenderItem[] = []
   if (!parts || rollbackPosition === undefined) return items
@@ -179,12 +173,9 @@ export function getPreviewParts(
       vertexQueries: body.vertex_queries,
       hiddenEdges: body.hidden_edges,
       hiddenVertices: body.hidden_vertices,
-      // The edited feature is forced visible while its editor is open
-      // (visibleFeatureIds), so its own preview body still shows even when the
-      // user had hidden the feature before opening it.
-      visible: (visibleParts ? visibleParts.has(bodyId) : true)
-        && !isPartHiddenByFeature(createdBy, features, visibleFeatures),
-
+      // The body axis alone: a body the user hid through the Parts card stays
+      // hidden while its own feature is previewed.
+      visible: visibleParts ? visibleParts.has(bodyId) : true,
     })
   }
   return items

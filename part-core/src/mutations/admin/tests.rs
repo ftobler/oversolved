@@ -69,7 +69,7 @@ fn showing_a_consumed_sketch_spends_the_one_shot_hide() {
         visible_feature_ids: vec!["x1".to_string()],
         ..PartContext::default()
     };
-    set_feature_visibility(&mut doc, "s1", true, &ctx);
+    set_feature_visibility(&mut doc, "s1", true, &ctx).expect("a sketch may be shown");
     assert_eq!(features(&doc)[0]["auto_hidden"], json!(true));
 }
 
@@ -92,6 +92,55 @@ fn a_toggle_reads_the_derived_visibility_not_the_flag() {
     toggle_sketch_plane_visibility(&mut doc, &ctx);
     assert!(features(&doc)[0].get("visible").is_none());
     assert_eq!(features(&doc)[0]["auto_hidden"], json!(true));
+}
+
+#[test]
+fn a_visibility_write_is_refused_on_a_kind_with_no_overlay() {
+    for kind in ["extrude", "sweep", "variable", "import_step", "fillet"] {
+        let mut doc = doc(json!({
+            "version": 10, "kind": "part",
+            "features": [
+                { "id": "f1", "kind": kind },
+                { "id": "s1", "kind": "sketch" }
+            ]
+        }));
+        let before = doc.clone();
+        let error = set_feature_visibility(&mut doc, "f1", false, &PartContext::default())
+            .expect_err("a kind with no overlay has nothing to show or hide");
+        assert_eq!(error.code.as_str(), "refused", "{kind}");
+        assert!(
+            error
+                .message
+                .starts_with("Only a sketch, helix, plane or the origin"),
+            "{kind}: {}",
+            error.message
+        );
+        assert_eq!(doc, before, "{kind} must stay unchanged");
+    }
+}
+
+#[test]
+fn a_visibility_write_is_allowed_on_reference_geometry_and_the_origin() {
+    let mut doc = doc(json!({
+        "version": 10, "kind": "part",
+        "features": [
+            { "id": "Origin", "kind": "origin" },
+            { "id": "Top", "kind": "plane" },
+            { "id": "pl1", "kind": "plane", "definition": { "mode": "offset" } },
+            { "id": "s1", "kind": "sketch" },
+            { "id": "h1", "kind": "helix", "helix": {} }
+        ]
+    }));
+    for id in ["Origin", "Top", "pl1", "s1", "h1"] {
+        set_feature_visibility(&mut doc, id, false, &PartContext::default())
+            .unwrap_or_else(|refusal| panic!("{id}: {}", refusal.message));
+    }
+    for feature in features(&doc) {
+        assert_eq!(feature["visible"], json!(false), "{}", feature["id"]);
+    }
+    // A missing feature keeps the applier's silent no-op.
+    set_feature_visibility(&mut doc, "nope", false, &PartContext::default())
+        .expect("a missing feature is a no-op, not a refusal");
 }
 
 #[test]

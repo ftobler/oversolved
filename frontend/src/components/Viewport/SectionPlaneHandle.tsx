@@ -126,9 +126,7 @@ export default function SectionPlaneHandle() {
   const { camera, gl } = useThree()
   const { active, frame, offset, tilt } = useSectionClip()
   const parts = usePartEditorStore(s => s.parts)
-  const features = usePartEditorStore(s => s.features)
   const visibleParts = usePartEditorStore(s => s.visibleParts)
-  const visibleFeatures = usePartEditorStore(s => s.visibleFeatures)
   const capturing = useSectionStore(s => s.capturing)
   const hoveredKey = useSketchEditorStore(s => s.hoveredSelectionId)
   const { pxToWorld, rayFrom, cursorAxisParam, trackZoom } = useAxisDrag()
@@ -147,8 +145,8 @@ export default function SectionPlaneHandle() {
   // is measured once per body change. An offset drag or a tilt only re-projects
   // these eight corners and never walks a vertex list.
   const modelBounds = useMemo(
-    () => sectionOutlineBounds({ parts, features, visibleParts, visibleFeatures }),
-    [parts, features, visibleParts, visibleFeatures],
+    () => sectionOutlineBounds({ parts, visibleParts }),
+    [parts, visibleParts],
   )
 
   // The tilted pose: the plane normal and the two axes the rings turn about.

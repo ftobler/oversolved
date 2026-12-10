@@ -7,12 +7,11 @@
 // the one shared THREE.Plane is built from. It also fits the faint guide
 // rectangle: the model's bounds projected onto those same axes.
 import * as THREE from 'three'
-import type { Feature, PartResult, PlaneTransform } from '@/types/cad'
+import type { PartResult, PlaneTransform } from '@/types/cad'
 import { BUILTIN_PLANES } from '@/kernel/solverConstants'
 import { normalToFrame } from '@/kernel/types3d'
 import { add, cross, dot, scale, sub, type Vec3 } from '@/utils/vec3'
 import { computeVertexBounds, unionVertexBounds, type VertexBounds } from '@/utils/geometry/vertexBounds'
-import { isPartHiddenByFeature } from '@/utils/partRender'
 import type { BuiltinSectionPlaneId, SectionPlaneSource, SectionTilt } from './sectionTypes'
 import { NO_TILT, tiltedSectionFrame } from './sectionTilt'
 
@@ -197,25 +196,24 @@ export function sectionOutlineRect(
 
 export interface SectionOutlineParts {
   parts: Record<string, PartResult> | undefined
-  features: Feature[] | undefined
+  // `part_style` is the body axis, so a hidden body is skipped here through
+  // `visibleParts` alone; the feature log no longer carries a visibility axis.
   visibleParts: Set<string> | undefined
-  visibleFeatures: ReadonlySet<string> | undefined
 }
 
 /**
  * The union of the bounds of the parts the viewport draws. A part hidden by its
- * part row or by its creating feature's eye is skipped while another part is in
- * view; when every part is hidden the union still measures all of them, because
- * hiding the model must not shrink the section guide to the default square.
+ * part row is skipped while another part is in view; when every part is hidden
+ * the union still measures all of them, because hiding the model must not
+ * shrink the section guide to the default square.
  * Null when no part has a solved mesh (a sketch-only document, or before the
  * first solve).
  */
 export function sectionOutlineBounds(model: SectionOutlineParts): VertexBounds | null {
-  const { parts, features, visibleParts, visibleFeatures } = model
+  const { parts, visibleParts } = model
   const meshed = Object.entries(parts ?? {}).filter(([, part]) => part.mesh?.vertices)
-  const drawn = meshed.filter(([partId, part]) =>
-    (visibleParts === undefined || visibleParts.has(partId))
-    && !isPartHiddenByFeature(part.created_by, features, visibleFeatures))
+  const drawn = meshed.filter(([partId]) =>
+    visibleParts === undefined || visibleParts.has(partId))
   let union: VertexBounds | null = null
   for (const [, part] of drawn.length > 0 ? drawn : meshed) {
     union = unionVertexBounds(union, computeVertexBounds(part.mesh!.vertices))
