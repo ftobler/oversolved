@@ -24,6 +24,13 @@ export interface PartEditorData {
   visibleParts: Set<string> | undefined
   partLabels: Record<string, string>
   solveResults: Record<string, unknown>
+  // The solver's count of applied solves, carried by every solve publication.
+  // The viewport holds its unforced zoom-to-fit until this is no longer zero:
+  // fitToContent's plane fallback must only answer "this document has no
+  // solid", never "the solid has not reached the viewport yet", or the one
+  // load-time fit is spent on the reference planes. Zero is a document whose
+  // first solve has not applied.
+  solveApplied: number
   parts: Record<string, PartResult>
   pickParts: Record<string, PartResult>
   // Per tracked body: the build response's sheet model, flat, roles and notes
@@ -48,6 +55,7 @@ export const DEFAULT_PART_EDITOR_DATA: PartEditorData = {
   visibleParts: undefined,
   partLabels: {},
   solveResults: {},
+  solveApplied: 0,
   parts: {},
   pickParts: {},
   sheets: {},
@@ -65,8 +73,10 @@ interface PartEditorState extends PartEditorData {
   // session is the single writer and components read one copy.
   publishSession: (data: Pick<PartEditorData, 'doc' | 'features' | 'undoStack' | 'redoStack'>) => void
   // The solve facts: useSolver publishes them where it used to set its own
-  // React state, so the solver remains the writer.
-  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation'>) => void
+  // React state, so the solver remains the writer. The applied-solve marker is
+  // the solver's own count, not a publication count: the hook publishes once on
+  // mount, before any solve has run, and that publication must leave it at zero.
+  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation' | 'solveApplied'>) => void
   // The doc-derived view data the page computes (visibility sets, labels,
   // sibling sketches) plus its own rebuild flag. Editor-derived fields
   // (ghostMode, partColors, partStyle, activeSketchFeatureId) go to the L2

@@ -221,6 +221,9 @@ export async function partDocMockModule(overrides: Record<string, unknown> = {})
           sheets: {},
           featureTimings: value.featureTimings as never,
           validation: value.validation as never,
+          // The mocked page has served its (mocked) solve; nothing in a page
+          // suite reads the viewport's fit hold, which owns the marker.
+          solveApplied: 1,
         })
       }, [value])
       return value

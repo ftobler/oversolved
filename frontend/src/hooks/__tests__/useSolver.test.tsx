@@ -16,6 +16,7 @@ vi.mock('@/utils/geometry/geometryMapping', () => ({ unflattenGeometry: mockUnfl
 import { pickPartColor, reconcilePartStyle, useSolver } from '@/hooks/useSolver'
 import { PART_COLOR_PALETTE } from '@/utils/core/partColors'
 import { useSolverStore } from '@/stores/solverStore'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { PartDoc, PartResult } from '@/types/cad'
@@ -202,6 +203,22 @@ describe('useSolver', () => {
       await act(async () => { await result.current.reSolve(solvableDoc()) })
       const docArg = setDoc.mock.calls[0][0]
       expect(docArg.part_style?.a?.name).toBe('part 1')
+    })
+
+    it('publishes an applied-solve marker that only an applied solve raises', async () => {
+      const { result } = setupHook()
+      // The mount publication of an untouched document carries the marker at
+      // zero: the viewport must not treat "published the initial facts" as
+      // "the part has arrived".
+      expect(usePartEditorStore.getState().solveApplied).toBe(0)
+
+      await act(async () => { await result.current.reSolve(solvableDoc()) })
+      expect(usePartEditorStore.getState().solveApplied).toBe(1)
+
+      // An empty document's solve applies too: it is what lets the viewport
+      // frame the planes instead of holding forever.
+      await act(async () => { await result.current.reSolve(makeDoc()) })
+      expect(usePartEditorStore.getState().solveApplied).toBe(2)
     })
 
     it('sets solving=true then false on success', async () => {

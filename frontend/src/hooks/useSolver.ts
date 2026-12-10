@@ -110,6 +110,12 @@ export function useSolver(
   // The WorldState union enforces at compile time that pickBodies only exists
   // inside the 'editing' variant, accessing it on 'full' is a type error.
   const [world, setWorld] = useState<WorldState>({ status: 'full', parts: {}, generation: null })
+  // How many solves have been applied to the world, empty ones included. It
+  // rides the publication so the viewport can tell "this document has no part"
+  // from "the part has not arrived": the unforced zoom-to-fit holds until this
+  // is non-zero. The hook publishes the initial empty state on mount too, which
+  // is why this is the solver's count rather than a publication count.
+  const [solveApplied, setSolveApplied] = useState(0)
   // The world the viewport is showing, readable from callbacks that must not
   // enter the dependency list (the solve apply). Assigned every render, and
   // synchronously when a solve installs one, so back-to-back replies chain their
@@ -422,6 +428,9 @@ export function useSolver(
       : { status: 'full', parts: nextParts, generation }
     worldRef.current = next
     setWorld(next)
+    // The world and its marker commit together, so a publication can never
+    // report an applied solve whose part record is still the previous one.
+    setSolveApplied(n => n + 1)
     return cloned
   }, [applySolveResult])
 
@@ -522,6 +531,9 @@ export function useSolver(
         const empty: WorldState = { status: 'full', parts: {}, generation: null }
         worldRef.current = empty
         setWorld(empty)
+        // An empty document's solve is still an applied solve: it carries no
+        // part, and the viewport's fit must be allowed to frame its planes.
+        setSolveApplied(n => n + 1)
         setSolveError(null)
         markFirstSolve(opts)
         if (!cancelledRef.current) setSolving(false)
@@ -607,6 +619,11 @@ export function useSolver(
     }
   }, [onFirstSolve, uuid, applyBuildResponse, writeBack])
 
+  // The applied-solve count belongs to one document. The part editor is keyed by
+  // entry, but the legacy route can swap the doc under a live hook, and the
+  // viewport's fit hold must not inherit the previous document's marker.
+  useEffect(() => { setSolveApplied(0) }, [uuid])
+
   useEffect(() => {
     cancelledRef.current = false
     return () => { cancelledRef.current = true }
@@ -652,8 +669,9 @@ export function useSolver(
       sheets,
       featureTimings,
       validation,
+      solveApplied,
     })
-  }, [solveResults, world, sheets, featureTimings, validation])
+  }, [solveResults, world, sheets, featureTimings, validation, solveApplied])
 
   return {
     solveResults,

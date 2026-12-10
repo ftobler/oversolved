@@ -14,9 +14,19 @@ testCamera.zoom = 200
 testCamera.updateProjectionMatrix()
 testCamera.updateMatrixWorld()
 
+// The frame subscribers, driven by drawFrame(). The load fit runs in the frame
+// now, so a test that expects a fit has to draw one.
+const frameCallbacks = new Set<() => void>()
+function drawFrame() {
+  for (const callback of [...frameCallbacks]) callback()
+}
+
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  useFrame: () => {},
+  useFrame: (callback: () => void) => {
+    frameCallbacks.add(callback)
+    return () => { frameCallbacks.delete(callback) }
+  },
   // domElement is real so SceneController's right-button remap can attach.
   // Selector-aware with a callable invalidate, like the real hook:
   // RenderOnChange reads the Canvas's invalidate through a selector. The camera
@@ -34,6 +44,8 @@ vi.mock('@react-three/drei', () => ({
   Environment: () => null,
 }))
 
+// The presenter's priority-1 draw needs a real GL context; this suite has none.
+vi.mock('../MsaaRender', () => ({ MsaaRender: () => null }))
 vi.mock('../../Geometry3D', () => ({ default: () => null, __esModule: true }))
 vi.mock('../../Geometry3D/Part3D', () => ({ default: () => null, __esModule: true }))
 vi.mock('../../Geometry3D/PreviewEdgeOverlay', () => ({ default: () => null, __esModule: true }))
@@ -69,7 +81,28 @@ function makePartWithVertices(): Record<string, PartResult> {
   }
 }
 
+// One applied solve as the solver publishes it, then the frame that attempts the
+// held fit: the part record and the marker that says the solve has been applied
+// arrive in the same store write, and that write has to commit (so the viewport
+// reads it) before the frame runs. A test that only sets `parts` leaves the fit
+// held.
+async function publishAndDrawFrame(parts: Record<string, PartResult> = {}) {
+  await act(async () => {
+    usePartEditorStore.getState().publishSolve({
+      solveResults: {},
+      parts,
+      pickParts: {},
+      sheets: {},
+      featureTimings: {},
+      validation: null,
+      solveApplied: 1,
+    })
+  })
+  act(() => { drawFrame() })
+}
+
 beforeEach(() => {
+  frameCallbacks.clear()
   testCamera.zoom = 200
   testCamera.updateProjectionMatrix()
 
@@ -81,6 +114,7 @@ beforeEach(() => {
     features: [] as Feature[],
     parts: {},
     pickParts: {},
+    solveApplied: 0,
     visibleFeatures: new Set(),
     visibleParts: new Set(),
     solveResults: {},
@@ -104,11 +138,10 @@ describe('auto-zoom does not fire while editing a sketch', () => {
 
     ref.current?.autoZoomToFit()
 
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
 
-    // autoZoomToFitNow succeeded: camera zoom changed from its initial value.
+    // The fit landed on the frame that carries the part: zoom changed from its
+    // initial value.
     expect(testCamera.zoom).not.toBe(zoomBefore)
   })
 
@@ -121,9 +154,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     // No bodies yet: the request is armed, not settled.
     expect(settled).not.toHaveBeenCalled()
 
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
 
     expect(settled).toHaveBeenCalledTimes(1)
   })
@@ -136,9 +167,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     ref.current?.autoZoomToFit(false, settled)
     ref.current?.cancelPendingFit()
 
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
 
     expect(settled).not.toHaveBeenCalled()
   })
@@ -152,9 +181,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     // Reset Viewport while the first fit is still pending.
     ref.current?.autoZoomToFit(true)
 
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
 
     expect(settled).not.toHaveBeenCalled()
   })
@@ -166,9 +193,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     // Simulate entering sketch edit: trigger an initial zoom first with no active feature,
     // then reset camera and enter edit mode.
     ref.current?.autoZoomToFit()
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
     // Reset camera zoom to a sentinel value to detect any further zoom.
     testCamera.zoom = 999
     testCamera.updateProjectionMatrix()
@@ -218,9 +243,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
 
     // First document: geometry arrives and the camera fits.
     ref.current?.autoZoomToFit()
-    await act(async () => {
-      usePartEditorStore.setState({ parts: makePartWithVertices() })
-    })
+    await publishAndDrawFrame(makePartWithVertices())
     expect(testCamera.zoom).not.toBe(200)
 
     // User moves the camera; sentinel to detect a re-fit.

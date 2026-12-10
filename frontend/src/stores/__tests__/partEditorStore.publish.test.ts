@@ -38,12 +38,35 @@ describe('partEditorStore publication contract', () => {
       sheets: {},
       featureTimings: { sk1: 4 },
       validation: null,
+      solveApplied: 0,
     })
     expect(usePartEditorStore.getState().featureTimings.sk1).toBe(4)
 
     usePartEditorStore.getState().publishSolve(DEFAULT_PART_EDITOR_DATA)
     expect(usePartEditorStore.getState().solveResults).toEqual({})
     expect(usePartEditorStore.getState().featureTimings).toEqual({})
+  })
+
+  it('publishSolve carries the applied-solve marker the viewport holds its fit on', () => {
+    const solve = {
+      solveResults: {},
+      parts: {},
+      pickParts: {},
+      sheets: {},
+      featureTimings: {},
+      validation: null,
+    }
+    // The hook publishes its initial empty state on mount: no solve applied yet.
+    usePartEditorStore.getState().publishSolve({ ...solve, solveApplied: 0 })
+    expect(usePartEditorStore.getState().solveApplied).toBe(0)
+
+    // Even an empty solve is an applied solve: the viewport must be able to end
+    // its hold and frame the planes of a document with no body.
+    usePartEditorStore.getState().publishSolve({ ...solve, solveApplied: 1 })
+    expect(usePartEditorStore.getState().solveApplied).toBe(1)
+
+    usePartEditorStore.getState().resetPublishedState()
+    expect(usePartEditorStore.getState().solveApplied).toBe(0)
   })
 
   it('publishDerived writes the doc-derived view data', () => {
