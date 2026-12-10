@@ -32,9 +32,12 @@ import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
 import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureEdgeFlangeIcon from '@/assets/icons/feature-edge-flange.svg'
+import featureSheetMetalEndIcon from '@/assets/icons/feature-sheet-metal-end.svg'
+import featureSheetFlatIcon from '@/assets/icons/feature-sheet-flat.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import featureAddPlaneIcon from '@/assets/icons/feature-add-plane.svg'
+import type { PartToolbarMode } from './partToolbarMode'
 
 interface PartEditorPanelProps {
   // The part editor's floating overlays: the features/parts navigator on the
@@ -46,8 +49,8 @@ interface PartEditorPanelProps {
   leftOverlay?: ReactNode
   rightOverlay?: ReactNode
   rightPanel?: ReactNode
-  mode: 'sketch' | 'feature'
-  setMode: (newMode: 'sketch' | 'feature') => void
+  mode: PartToolbarMode
+  setMode: (newMode: PartToolbarMode) => void
   solveError: string | null
   setSolveError: (v: string | null) => void
   error: string | null
@@ -59,6 +62,12 @@ interface PartEditorPanelProps {
   loading: boolean
   planeSelectionFeatureId: string | null
   handleAddFeature: (kind: string, extra?: Record<string, unknown>) => void
+  // The flat-view command's page entry: the page dispatches toggle_sheet_view
+  // and surfaces its refusal, because a button click does not read a Result.
+  onToggleFlatView: () => void
+  // End sheet metal needs a tracked sheet to name; the page reads the solve and
+  // disables the button rather than let it commit a row that cannot solve.
+  canAddSheetEnd: boolean
   handleAddSketch: () => void
   handleAddPlane: () => void
   // The sketch toolbar's DXF import; the page owns the picker and the write.
@@ -85,6 +94,8 @@ export default function PartEditorPanel({
   loading,
   planeSelectionFeatureId,
   handleAddFeature,
+  onToggleFlatView,
+  canAddSheetEnd,
   handleAddSketch,
   handleAddPlane,
   handleImportDxf,
@@ -111,6 +122,9 @@ export default function PartEditorPanel({
             <button className={`mode-btn ${mode === 'feature' ? 'active' : ''}`} onClick={() => setMode('feature')} title="Feature mode">
               <Icon src={featurePartIcon} label="Feature" />
             </button>
+            <button className={`mode-btn ${mode === 'sheet' ? 'active' : ''}`} onClick={() => setMode('sheet')} title="Sheet metal mode">
+              <Icon src={featureSheetMetalIcon} label="Sheet metal" />
+            </button>
           </div>
           <div className="toolbar-group-gap" />
           {mode === 'sketch' && <SketchToolbar onResetViewport={() => viewportRef.current?.autoZoomToFit(true)} onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
@@ -126,8 +140,6 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Add Sweep" onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><Icon src={featureSweepIcon} label="Add Sweep" /></button>
               <button className="editor-btn" title="Add Wrap" onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><Icon src={featureWrapIcon} label="Add Wrap" /></button>
               <button className="editor-btn" title="Add Helix" onClick={() => handleAddFeature('helix')}><Icon src={featureHelixIcon} label="Add Helix" /></button>
-              <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
-              <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
               <button className="editor-btn" title="Add Fillet" onClick={() => handleAddFeature('fillet')}><Icon src={featureFilletIcon} label="Add Fillet" /></button>
               <button className="editor-btn" title="Add Chamfer" onClick={() => handleAddFeature('chamfer')}><Icon src={featureChamferIcon} label="Add Chamfer" /></button>
               <button className="editor-btn" title="Add Shell" onClick={() => handleAddFeature('shell')}><Icon src={featureShellIcon} label="Add Shell" /></button>
@@ -144,6 +156,17 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Add Instance Pattern" onClick={() => handleAddFeature('instance_pattern')}><Icon src={featureInstancePatternIcon} label="Add Instance Pattern" /></button>
               <button className="editor-btn" title="Delete Part" onClick={() => handleAddFeature('delete_body')}><Icon src={featureDeleteBodyIcon} label="Delete Part" /></button>
               <button className="editor-btn" title="Add Variable" onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Variable" /></button>
+            </>
+          )}
+          {mode === 'sheet' && (
+            <>
+              <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
+              <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
+              <button className="editor-btn" title="End sheet metal" disabled={!canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
+
+              <div className="toolbar-group-gap" />
+
+              <button className="editor-btn" title="Toggle flat view" onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
             </>
           )}
         </div>

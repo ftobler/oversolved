@@ -384,6 +384,23 @@ describe('phone-width chrome', () => {
     expect(tokenPx('--h-md') + tokenPx('--space-1')).toBe(40)
   })
 
+  it('fits the three mode buttons in the phone toolbar strip', () => {
+    // The switch is three fixed h-md segments. It must not shrink (a squeezed
+    // third button would make the Sheet tab unreadable), and the switch plus the
+    // pinned panels toggle still clear a 375px phone's padding, so the scroll
+    // strip starts with the whole mode switch in view.
+    const css = 'pages/Part.css'
+    const selector = chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector')
+    const segment = chain('doc-container', 'doc-editor', 'editor-toolbar', 'mode-selector', 'mode-btn')
+    expect(pinned(css, 'flex', selector, PORTRAIT)).toBe('none')
+    expect(pinned(css, 'width', segment, PORTRAIT)).toBe('var(--h-md)')
+    expect(pinned(css, 'height', segment, PORTRAIT)).toBe('var(--h-md)')
+
+    const switchWidth = 3 * tokenPx('--h-md')
+    expect(switchWidth).toBe(108)
+    expect(switchWidth + tokenPx('--h-md') + 2 + 2 * tokenPx('--space-2')).toBeLessThan(375)
+  })
+
   it('leaves the navigators and the toolbar alone above the breakpoint', () => {
     const css = 'pages/Part.css'
     expect(pinned(css, 'display', partCards, TOP_LEVEL)).toBe('flex')

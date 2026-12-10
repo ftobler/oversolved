@@ -949,7 +949,7 @@
 
 /* The active segment is one thumb that slides under the buttons (so the move
    animates) and wears the lit finish in the mutation colour. The buttons stay
-   transparent on top of it; the first slot is sketch, the second feature. */
+   transparent on top of it; the slots are sketch, feature and sheet metal. */
 .mode-thumb {
   position: absolute;
   top: 0;
@@ -965,6 +965,10 @@
 
 .mode-selector[data-mode='feature'] .mode-thumb {
   transform: translateX(var(--h-md));
+}
+
+.mode-selector[data-mode='sheet'] .mode-thumb {
+  transform: translateX(calc(var(--h-md) * 2));
 }
 
 .mode-btn {

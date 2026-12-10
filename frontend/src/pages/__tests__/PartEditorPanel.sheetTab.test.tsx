@@ -1,0 +1,114 @@
+// The Sheet metal tab gathers the sheet tools in one place so the Feature tab
+// stays the general one. The tab runs the flat-view command through the page,
+// which is what makes its refusal visible: a toolbar button's own click does
+// not inspect a command Result.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, cleanup, screen, fireEvent } from '@testing-library/react'
+import PartEditorPanel from '@/pages/PartEditorPanel'
+import type { PartToolbarMode } from '@/pages/partToolbarMode'
+
+vi.mock('../../components/Viewport', async () =>
+  (await import('@/__tests__/test-utils')).viewportMockModule())
+vi.mock('../../components/Toolbar/SketchToolbar', () => ({ default: () => null }))
+vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null }))
+
+const SHEET_TOOLS = [
+  { title: 'Convert to sheet metal', kind: 'sheet_metal_start' },
+  { title: 'Edge flange', kind: 'sheet_edge_flange' },
+  { title: 'End sheet metal', kind: 'sheet_metal_end' },
+] as const
+
+function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true } = {}) {
+  const handleAddFeature = vi.fn()
+  const onToggleFlatView = vi.fn()
+  const setMode = vi.fn()
+  const utils = render(
+    <PartEditorPanel
+      mode={mode}
+      setMode={setMode}
+      solveError={null}
+      setSolveError={vi.fn()}
+      error={null}
+      setError={vi.fn()}
+      loading={false}
+      planeSelectionFeatureId={null}
+      handleAddFeature={handleAddFeature}
+      handleAddSketch={vi.fn()}
+      handleAddPlane={vi.fn()}
+      handleImportDxf={vi.fn()}
+      canImportDxf={false}
+      viewportRef={{ current: null }}
+      handleRightClick={vi.fn()}
+      onToggleFlatView={onToggleFlatView}
+      canAddSheetEnd={canAddSheetEnd}
+    />,
+  )
+  return { ...utils, handleAddFeature, onToggleFlatView, setMode }
+}
+
+describe('PartEditorPanel sheet metal tab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+  afterEach(() => cleanup())
+
+  it('offers the three sheet tabs in order', () => {
+    renderPanel('feature')
+    const titles = [...document.querySelectorAll('.mode-selector .mode-btn')]
+      .map(button => button.getAttribute('title'))
+    expect(titles).toEqual(['Sketch mode', 'Feature mode', 'Sheet metal mode'])
+  })
+
+  it('shows the sheet tools in order, flat view after the separator', () => {
+    renderPanel('sheet')
+    const tools = [...document.querySelectorAll('.editor-toolbar button.editor-btn:not(.panels-toggle)')]
+    expect(tools.map(button => button.getAttribute('title')))
+      .toEqual([...SHEET_TOOLS.map(tool => tool.title), 'Toggle flat view'])
+    // Flat view is its own group: the gap sits directly before its button.
+    expect(screen.getByTitle('Toggle flat view').previousElementSibling?.className)
+      .toContain('toolbar-group-gap')
+    // The Sketch and plane buttons stay a Feature tab concern.
+    expect(screen.queryByTitle('Sketch')).toBeNull()
+    expect(screen.queryByTitle('Add plane')).toBeNull()
+  })
+
+  it('keeps every sheet tool off the Feature tab', () => {
+    renderPanel('feature')
+    for (const tool of SHEET_TOOLS) {
+      expect(screen.queryByTitle(tool.title)).toBeNull()
+    }
+    expect(screen.queryByTitle('Toggle flat view')).toBeNull()
+  })
+
+  it('adds each sheet feature through handleAddFeature', () => {
+    const { handleAddFeature } = renderPanel('sheet')
+    for (const tool of SHEET_TOOLS) {
+      fireEvent.click(screen.getByTitle(tool.title))
+      expect(handleAddFeature).toHaveBeenLastCalledWith(tool.kind)
+    }
+    expect(handleAddFeature).toHaveBeenCalledTimes(SHEET_TOOLS.length)
+  })
+
+  it('disables End sheet metal until a tracked sheet exists', () => {
+    const { handleAddFeature } = renderPanel('sheet', { canAddSheetEnd: false })
+    const end = screen.getByTitle('End sheet metal')
+    expect(end).toBeDisabled()
+    fireEvent.click(end)
+    expect(handleAddFeature).not.toHaveBeenCalled()
+    // The other add tools do not depend on a tracked sheet.
+    expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
+    expect(screen.getByTitle('Edge flange')).toBeEnabled()
+  })
+
+  it('runs the page flat-view command from its button', () => {
+    const { onToggleFlatView } = renderPanel('sheet')
+    fireEvent.click(screen.getByTitle('Toggle flat view'))
+    expect(onToggleFlatView).toHaveBeenCalledOnce()
+  })
+
+  it('switches to the Sheet tab through the mode callback', () => {
+    const { setMode } = renderPanel('feature')
+    fireEvent.click(screen.getByTitle('Sheet metal mode'))
+    expect(setMode).toHaveBeenCalledWith('sheet')
+  })
+})

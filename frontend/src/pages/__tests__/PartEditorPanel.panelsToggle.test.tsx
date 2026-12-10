@@ -30,6 +30,8 @@ function renderPanel() {
       canImportDxf={false}
       viewportRef={{ current: null }}
       handleRightClick={vi.fn()}
+      onToggleFlatView={vi.fn()}
+      canAddSheetEnd={false}
     />,
   )
 }
