@@ -56,10 +56,18 @@ interface SceneControllerProps {
    * needs this signal to know the camera can now be driven.
    */
   onReady?: () => void
+  /**
+   * Fired when the user starts moving the camera (a drag or a wheel notch).
+   * A camera-intent armed before that gesture (the load-time fit, waiting for
+   * its geometry) belongs to a view the user has already left: the caller drops
+   * it here rather than reframing on top of the user later.
+   */
+  onUserCameraMove?: () => void
 }
 
 export default function SceneController({
   gizmoCanvasRef, pvRef, hoverRef, snapRef, cameraRef, controlsRef, orbitEnabled, pointerClaims, onReady,
+  onUserCameraMove,
 }: SceneControllerProps) {
   const { camera, gl, scene, invalidate } = useThree()
   const ctrlRef = useRef<TurntableControls | null>(null)
@@ -125,7 +133,12 @@ export default function SceneController({
     if (!cam || !gl?.domElement) return
     const ctrl = new TurntableControls(cam, gl.domElement)
     ctrl.onChange = () => invalidate?.()
-    ctrl.onStart = () => setIsRotating(true)
+    ctrl.onStart = () => {
+      setIsRotating(true)
+      // A press that starts a camera gesture (or a wheel notch) is the user
+      // taking the view, whether or not the first move has landed yet.
+      onUserCameraMove?.()
+    }
     ctrl.onEnd = () => setIsRotating(false)
     // The raycast needs the scene and the renderer canvas, neither of which the
     // framework-free controller may know about, so it is injected here.
@@ -147,7 +160,7 @@ export default function SceneController({
       attachControls(null)
       ctrl.dispose()
     }
-  }, [camera, gl, scene, invalidate, setIsRotating, showSeq, attachControls, pointerClaims])
+  }, [camera, gl, scene, invalidate, setIsRotating, showSeq, attachControls, pointerClaims, onUserCameraMove])
 
   // The preference is a runtime gate, like `enabled`: toggling it must not
   // rebuild the controller and drop the live pose.
@@ -169,6 +182,9 @@ export default function SceneController({
   useFrame(() => {
     const request = snapRef.current
     if (request) {
+      // A cube snap is the user choosing the view, exactly like a drag: a fit
+      // still waiting for its geometry must not reframe over it.
+      onUserCameraMove?.()
       if (request instanceof THREE.Vector3) snapToDirection(camera, ctrlRef.current, request)
       else if ('roll' in request) rollView(camera, ctrlRef.current, request.roll)
       else orbitView(camera, ctrlRef.current, request.orbit.right, request.orbit.up, request.orbit.angle)

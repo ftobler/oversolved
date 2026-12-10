@@ -20,6 +20,8 @@ import FeatureHandles from '@/components/Viewport/FeatureHandles'
 import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
 import SceneController from '@/components/Viewport/SceneController'
+import FrameFit from '@/components/Viewport/FrameFit'
+import { fitGate } from '@/components/Viewport/fitGate'
 import { RenderOnChange, RenderOnce } from '@/components/Viewport/RenderOnChange'
 import { useSceneExposure } from '@/components/Viewport/SceneExposure'
 import { useShaderProbe } from '@/components/Viewport/shaderProbe'
@@ -159,6 +161,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const visibleParts = usePartEditorStore(s => s.visibleParts)
   const solveResults = usePartEditorStore(s => s.solveResults) as Record<string, SketchData> | undefined
   const parts = usePartEditorStore(s => s.parts)
+  // The applied-solve marker: the retry key for a fit that is armed before the
+  // solved geometry has been published (see the fit effect below).
+  const solveApplied = usePartEditorStore(s => s.solveApplied)
   const pickParts = usePartEditorStore(s => s.pickParts)
   const sheets = usePartEditorStore(s => s.sheets)
   const publishFlatRefusals = usePartEditorStore(s => s.publishFlatRefusals)
@@ -191,9 +196,19 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // draws on demand, so the camera paths below (fit, plane/face alignment) have
   // to ask for their frame themselves.
   const invalidateRef = useRef<(() => void) | null>(null)
-  const partsRef = useRef<Record<string, PartResult> | undefined>(undefined)
-  // eslint-disable-next-line react-hooks/refs -- mirror latest bodies into a ref for use inside stable callbacks
-  partsRef.current = parts
+  // The latest solve publication as this render received it: the part record
+  // and its applied-solve marker, which the store writes in one update. Pairing
+  // them means the fit can never read a marker whose part record has not been
+  // delivered to the viewport yet.
+  const publishedRef = useRef<{ parts: Record<string, PartResult>; solveApplied: number }>({
+    parts: {},
+    solveApplied: 0,
+  })
+  // Written during render so the stable fit callbacks read the pair this render
+  // emitted; a discarded concurrent render can only leave a pair the store
+  // really published, and the next commit replaces it.
+  // eslint-disable-next-line react-hooks/refs -- mirror the latest publication into a ref for use inside the stable fit callbacks
+  publishedRef.current = { parts, solveApplied }
   const idPipelineRef = useRef<IdPipeline | null>(null)
   const onIdPipelineReady = useCallback((p: IdPipeline) => { idPipelineRef.current = p }, [])
   // One registry per viewport: the dispatcher claims on a handle press and the
@@ -306,25 +321,46 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // each document's first solve) and disarmed once fitToContent succeeds. Because
   // it is a re-armable intent, not a permanent latch, loading a second document
   // into the same Viewport re-fits. Camera-only; never mutates app state.
+  //
+  // An unforced fit does not attempt until this render has seen the document's
+  // first applied solve (fitGate). The first-solve callback is a macrotask
+  // behind the solve while the solved part arrives through the store
+  // publication, and fitToContent's plane fallback succeeds on the reference
+  // planes, so an earlier attempt would spend the one fit framing them.
   const fitPendingRef = useRef(false)
+  // What armed the pending fit. A forced fit (Reset Viewport, the cube's Home)
+  // must still be forced when the frame retries it, or a press made before the
+  // camera was live would be downgraded to a load fit and held by the gate.
+  const fitKindRef = useRef<'auto' | 'force'>('auto')
+  // Every explicit user camera move during this document's load. A load fit
+  // armed after one would reframe the view the user already chose, so the
+  // unforced arming is skipped for the rest of the document.
+  const userCameraMovesRef = useRef(0)
   // The waiter for the next successful fit, if any. One at a time: the only
   // caller that arms one is the editor's first solve, and a remount replaces it.
   const fitSettledRef = useRef<(() => void) | null>(null)
 
-  const tryFit = useCallback((force = false) => {
+  const tryFit = useCallback((force = false, inFrame = false) => {
     if (!fitPendingRef.current) return
     // Don't auto-reframe while editing a sketch: rollback-driven body changes
-    // during edit must not reposition the camera. Stays pending until edit ends.
-    // `force` is the explicit Reset Viewport press: a deliberate user request
-    // always reframes, even mid-edit.
-    if (!force && useEditorState.getState().activeSketchFeatureId) { traceCamera('fit:skip', 'editing sketch'); return }
+    // during edit must not reposition the camera. The intent stays pending and
+    // lands once the edit ends. `force` is the explicit Reset Viewport press: a
+    // deliberate user request always reframes, even mid-edit.
+    const editingSketch = !!useEditorState.getState().activeSketchFeatureId
+    const published = publishedRef.current
+    if (fitGate({ force, editingSketch, solveApplied: published.solveApplied }) === 'hold') {
+      traceCamera('fit:hold', editingSketch ? 'editing sketch' : 'no applied solve yet')
+      return
+    }
     const camera = cameraRef.current as THREE.OrthographicCamera | null
     if (!camera) return
     // Geometry (binary) arrives after the JSON solve, so the first attempts may
-    // find no bounds; stay pending and retry as `bodies` populate.
-    if (fitToContent(camera, controlsRef.current, partsRef.current, sceneRef.current)) {
+    // find no bounds; stay pending and retry in the next frame.
+    if (fitToContent(camera, controlsRef.current, published.parts, sceneRef.current)) {
       fitPendingRef.current = false
-      invalidateRef.current?.()  // the fit moved the camera outside React
+      // The fit frame draws the fitted camera itself. Anywhere else the move is
+      // outside React, so it has to ask for that frame.
+      if (!inFrame) invalidateRef.current?.()
       traceCamera('fit:done')
       const settled = fitSettledRef.current
       fitSettledRef.current = null
@@ -335,30 +371,64 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // Imperative: re-arm the fit for the current document and attempt immediately.
   // This is the single camera-framing entry point: Part.handleFirstSolve calls
   // it (unforced) on each document's first solve, and the Reset Viewport button
-  // calls it with force=true to reframe on demand. Guards (editing / no
-  // geometry yet) live in tryFit, so a stale or mid-edit unforced call is
-  // harmless. A document with nothing measurable (a sketch-only part) never
-  // settles; its thumbnail is a miss rather than an unframed or blank capture.
+  // and the cube's Home call it with force=true to reframe on demand. Guards
+  // (editing / no geometry yet / solve not published) live in tryFit, so a
+  // stale or mid-edit unforced call is harmless. A document with nothing
+  // measurable never settles; its thumbnail is a miss rather than an unframed
+  // or blank capture.
   const autoZoomToFit = useCallback((force = false, onSettled?: () => void) => {
     traceCamera('fit:request', 'force=', force)
+    if (force) {
+      // An explicit Reset Viewport / Home press outranks a gesture made during
+      // the load and restarts the gesture record with the new framing.
+      userCameraMovesRef.current = 0
+    } else if (userCameraMovesRef.current > 0) {
+      // The user already chose the view while this document was loading; the
+      // first-solve arming would undo that choice. Drop the intent, and with it
+      // the first-solve thumbnail (the assembly makes the same trade on a grab).
+      traceCamera('fit:skip', 'user camera move during the load')
+      fitPendingRef.current = false
+      fitSettledRef.current = null
+      return
+    }
     fitPendingRef.current = true
+    fitKindRef.current = force ? 'force' : 'auto'
     // A new request owns the waiter: a Reset Viewport press must not inherit
     // the first solve's capture and fire it on the forced fit.
     fitSettledRef.current = onSettled ?? null
     tryFit(force)
+    // Still pending (the solve has not been published, or the camera is not
+    // live): ask for a frame so the frame-time retry runs.
+    if (fitPendingRef.current) invalidateRef.current?.()
   }, [tryFit])
 
-  // Re-attempt only as bodies arrive or as the scene becomes live: the initial
-  // (first-solve) fit retries here as geometry populates AND when the
-  // Canvas-owned camera appears (sceneTick), because a warm second-document
-  // solve can arm the fit before the scene tree has ever rendered. We
-  // deliberately do NOT react to edit-state (activeFeatureId) changes: a fit
-  // must only land for the initial solve or the manual Reset Viewport button,
-  // never on edit-exit, undo, or any other solve. tryFit no-ops unless a fit is
-  // armed, so steady-state solves are inert.
+  // The held fit runs inside the frame, before R3F draws: the frame that first
+  // contains the solved geometry then paints with the fitted camera. Retrying
+  // from an effect would be the same race one task later, because an effect is
+  // not ordered against the demand-driven draw. The kind is carried, so a
+  // forced fit pressed before the camera was live is still forced here.
+  const fitBeforeDraw = useCallback(() => {
+    tryFit(fitKindRef.current === 'force', true)
+  }, [tryFit])
+
+  // Ask for that retry frame as the fit's prerequisites change: the solved part
+  // and its marker are published, or the Canvas-owned camera becomes live
+  // (sceneTick; a warm second-document solve can arm the fit before the scene
+  // tree has ever rendered). Store writes invalidate on their own, but the
+  // sceneTick render does not, and this is also what turns a fit armed after the
+  // last frame into one that is attempted. We deliberately do NOT react to
+  // edit-state (activeFeatureId) changes: a fit must only land for the initial
+  // solve or the manual Reset Viewport button, never on edit-exit, undo, or any
+  // other solve. tryFit no-ops unless a fit is armed.
   useEffect(() => {
-    tryFit()
-  }, [parts, sceneTick, tryFit])
+    if (fitPendingRef.current) invalidateRef.current?.()
+  }, [parts, solveApplied, sceneTick])
+
+  // The gesture count belongs to one document's load: the solver resets the
+  // applied-solve marker on a document change, and the counter follows it.
+  useEffect(() => {
+    if (solveApplied === 0) userCameraMovesRef.current = 0
+  }, [solveApplied])
 
   // Disarm any pending (deferred) fit so a subsequent doc/body change cannot
   // reframe the camera. Undo/redo use this: undo exits the active sketch edit,
@@ -372,21 +442,33 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     fitSettledRef.current = null
   }, [])
 
+  // Any explicit camera intent owns the view from here on. A load fit already
+  // pending is dropped, and one armed later is skipped by autoZoomToFit, so a
+  // gesture made while a slow part solved is never undone when it lands. The
+  // first-solve thumbnail goes with it, which is the assembly's rule too: a
+  // view captured from a drag is not a preview of the document.
+  const noteUserCameraMove = useCallback(() => {
+    userCameraMovesRef.current += 1
+    cancelPendingFit()
+  }, [cancelPendingFit])
+
   const alignCameraToFrame = useCallback((frame: PlaneTransform) => {
+    noteUserCameraMove()  // the user's framing, not the load fit's
     const camera = cameraRef.current as THREE.OrthographicCamera | null
     if (!camera) return
     alignToFrame(camera, controlsRef.current, frame)
     invalidateRef.current?.()  // camera move outside React, same as the fit
-  }, [cameraRef])
+  }, [cameraRef, noteUserCameraMove])
 
   const alignCameraToFace = useCallback(
     (faceNormal: [number, number, number], faceCenter: [number, number, number]) => {
+      noteUserCameraMove()  // the user's framing, not the load fit's
       const camera = cameraRef.current as THREE.OrthographicCamera | null
       if (!camera) return
       alignToFace(camera, controlsRef.current, faceNormal, faceCenter)
       invalidateRef.current?.()  // camera move outside React, same as the fit
     },
-    [cameraRef],
+    [cameraRef, noteUserCameraMove],
   )
 
   // One stable callback for every component that asks the Canvas for a frame
@@ -708,7 +790,12 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           controlsRef={controlsRef}
           pointerClaims={pointerClaims}
           onReady={onSceneReady}
+          onUserCameraMove={noteUserCameraMove}
         />
+
+        {/* The load-time fit runs here, at the start of a frame and before the
+            draw, so the first frame with the solved part is already framed. */}
+        <FrameFit onFrame={fitBeforeDraw} />
 
         <IdPickingDriver onReady={onIdPipelineReady} />
         <SceneProbeDriver />
