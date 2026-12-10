@@ -221,6 +221,22 @@ describe('useSolver', () => {
       expect(usePartEditorStore.getState().solveApplied).toBe(2)
     })
 
+    it('resets the applied-solve marker when the document changes', async () => {
+      const docRef = { current: makeDoc() }
+      const setDoc = vi.fn()
+      const { result, rerender } = renderHookStrict(
+        ({ uuid }: { uuid: string }) => useSolver(uuid, {}, docRef, setDoc),
+        { initialProps: { uuid: 'doc-a' } },
+      )
+      await act(async () => { await result.current.reSolve(solvableDoc()) })
+      expect(usePartEditorStore.getState().solveApplied).toBe(1)
+
+      // An unkeyed document swap reuses the hook: the next document's load fit
+      // must not inherit the previous document's "solve applied" fact.
+      rerender({ uuid: 'doc-b' })
+      expect(usePartEditorStore.getState().solveApplied).toBe(0)
+    })
+
     it('sets solving=true then false on success', async () => {
       const { result } = setupHook()
       expect(result.current.solving).toBe(false)
