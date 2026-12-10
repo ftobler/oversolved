@@ -14,8 +14,12 @@ import { useDevSettingsStore } from '@/stores/devSettingsStore'
 import { executeCommand } from '@/hooks/commandRegistry'
 import { MAX_STEP_IMPORT_BYTES } from '@/persistence/stepImport'
 import { useEditorState } from '@/hooks/useEditorState'
+import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
+import { loadSolver } from '@/wasm-kernel/loadSolver'
 import type { PartDoc } from '@/types/cad'
 import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
+
+const solveBytes = loadSolver()
 
 const F = vi.hoisted(() => {
   const doc: PartDoc = {
@@ -915,6 +919,47 @@ describe('Part page actions', () => {
 
     expect(getSketchCallback('getSketch')?.('sketch1')).toBe(F.solve.sketch1.solved)
     expect(getSketchCallback('getSketch')?.('missing')).toBeNull()
+  })
+
+  it('the authoring probe accepts a dimension on a dormant cast member', () => {
+    if (!solveBytes) return
+    resetSketchSolver()
+    setSketchSolver(solveBytes)
+    const member = 'proj_face.aaaaaaaa'
+    const sketch2 = F.doc.features!.find(feature => feature.id === 'sketch2') as {
+      constraints: Array<Record<string, unknown>>
+    }
+    const projection = sketch2.constraints.find(constraint => constraint.id === 'proj_face')!
+    projection.dormant = true
+    projection.cast = { 'u|e_aaaa': { kind: 'line', params: [0, 0, 10, 0] } }
+    const before = F.solve
+    F.solve = {
+      ...F.solve,
+      sketch2: {
+        ...F.solve.sketch2,
+        projection_members: {
+          proj_face: {
+            members: { 'u|e_aaaa': member },
+            entities: [{ id: member, kind: 'line', params: [0, 0, 10, 0] }],
+            orphans: [],
+          },
+        },
+      },
+    }
+    try {
+      renderPart()
+      // A dropped cast member would answer null; a pinned one would answer
+      // true. A free cast member makes the dimension a driver: false.
+      const verdict = getSketchCallback('checkRedundantAdd')?.({
+        featureId: 'sketch2', kind: 'length',
+        targets: [`entity:sketch2:${member}`], value: 10,
+      })
+      expect(verdict).toBe(false)
+    } finally {
+      delete projection.dormant
+      delete projection.cast
+      F.solve = before
+    }
   })
 
   // A constraint the store refuses (parallel across a line and a circle) has to

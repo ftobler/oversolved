@@ -49,6 +49,20 @@ describe('cleanup and a live face projection', () => {
     expect(hasDanglingContentInDoc(doc(), { sk1: { projections: [EMPTY], constraints: [] } })).toBe(false)
   })
 
+  it('treats a dormant projection by kind, not by the flag', () => {
+    const d = doc()
+    const feature = d.features?.[0]
+    if (feature?.kind !== 'sketch') throw new Error('no sketch')
+    feature.constraints![0].dormant = true
+    feature.constraints![1].dormant = true
+    const plan = { sk1: { projections: [FACE, EDGE], constraints: [] } }
+    expect(hasDanglingContentInDoc(d, plan)).toBe(true)
+    applyRemoveDanglingContent(d, plan)
+    // A dormant face is still the protected targetless form; a dormant single
+    // edge is still a dangling row, and deleting it leaves its entity free.
+    expect(constraints(d)).toEqual([FACE, EMPTY])
+  })
+
   it('a driven dimension is never swept by the superfluous cleanup', () => {
     const d = doc()
     const feature = d.features?.[0]

@@ -180,6 +180,28 @@ describe('applyFreezeProjection on a face projection', () => {
     expect(() => applyFreezeProjection(doc, 'sk1', 'proj_face')).toThrow(/no solved member rows/)
     expect(doc).toEqual(before)
   })
+
+  it('freezes a dormant face from its cast rows', () => {
+    const feature: SketchFeature = {
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [], initial: {},
+      constraints: [{
+        id: 'proj_face', kind: 'projection', source: '?face',
+        members: { [TOKEN]: MEMBER },
+        cast: { [TOKEN]: { kind: 'line', params: [0, 0, 10, 0] } },
+        dormant: true,
+      }],
+    }
+    const doc = docWith(feature)
+    applyFreezeProjection(doc, 'sk1', 'proj_face', 'fixed', [
+      { id: MEMBER, kind: 'line', params: [0, 0, 10, 0] },
+    ])
+    const frozen = sketchOf(doc)
+    expect(frozen.constraints?.some(row => row.kind === 'projection')).toBe(false)
+    expect(frozen.entities).toEqual([{ id: MEMBER, kind: 'line' }])
+    expect(frozen.initial?.[MEMBER]).toEqual([0, 0, 10, 0])
+    expect(frozen.constraints?.filter(row => row.kind === 'fixed')).toHaveLength(1)
+  })
 })
 
 describe('freezeSelectionPlan', () => {

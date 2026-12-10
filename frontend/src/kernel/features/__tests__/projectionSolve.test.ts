@@ -380,11 +380,11 @@ describe('solveSketch projection lowering', () => {
     const staleOut = solveSketch(stale, deadRepo(), {} as Record<string, PartSolid>)
     expect(stale).toEqual(before)
     expect(staleOut.geometry?.held).toEqual(fitBlock)
-    expect(staleOut.solver_warning).toContain('the entity keeps its last position')
+    expect(staleOut.solver_warning).toContain('the geometry stays in the sketch as free geometry')
 
     const adoptedOut = solveSketch(build('fit_spline'), deadRepo(), {} as Record<string, PartSolid>)
     expect(adoptedOut.geometry?.held).toEqual(fitBlock)
-    expect(adoptedOut.solver_warning).toContain('the entity keeps its last position')
+    expect(adoptedOut.solver_warning).toContain('the geometry stays in the sketch as free geometry')
   })
 
   it('leaves a handled fit spline without a position on a short cache instead of throwing', () => {
@@ -434,7 +434,7 @@ describe('solveSketch projection lowering', () => {
     const out = solveSketch(feature, deadRepo(), {} as Record<string, PartSolid>)
     expect(out.geometry?.held).toEqual([0, 2, 4, 2])
     expect(out.solver_warning).toContain(
-      'projection 1 did not resolve; the entity keeps its last position',
+      'projection 1 did not resolve; the geometry stays in the sketch as free geometry',
     )
     expect(profileEntityIds(out)).toContain('held')
   })
@@ -715,7 +715,7 @@ describe('solveSketch projects another sketch\'s whole entity', () => {
     const out = solveSketch(sketchWithProjection('@sk1/nope', 'point'), repoOf(), {} as Record<string, PartSolid>)
     expect(out.projection_errors).toEqual(['proj_held'])
     expect(out.solver_warning).toContain(
-      'projection 1 did not resolve; the entity keeps its last position',
+      'projection 1 did not resolve; the geometry stays in the sketch as free geometry',
     )
   })
 
