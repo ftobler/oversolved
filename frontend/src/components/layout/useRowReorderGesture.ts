@@ -8,10 +8,8 @@ import {
 } from 'react'
 import { slotAt } from '@/components/layout/featureDropSlot'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
+import { LONG_PRESS_HOLD_MS, isLongPressPointer } from '@/hooks/useLongPress'
 
-// Pixels of hold that turns a touch press into a row drag. Below it a touch is
-// a scroll or a tap, never a reorder.
-const TOUCH_LONG_PRESS_MS = 350
 // How close to the list's top or bottom edge a drag starts scrolling it, and how
 // far one animation frame moves it.
 const AUTO_SCROLL_EDGE_PX = 24
@@ -62,6 +60,17 @@ export interface RowReorderGestureOptions {
   // order; the consumer renders it with `previewOrder` while the gesture runs
   // and writes the order the same helper names, so the two cannot disagree.
   onDrop: (drop: RowReorderDrop) => void
+  // A touch or pen hold released without moving: the row never became a
+  // reorder, so it reports the press as the row's menu instead. The hold lifts
+  // the row like a grab, which is the cue that it registered.
+  onHold?: (hold: RowHold) => void
+}
+
+export interface RowHold {
+  id: string
+  // Its index among the rows at the hold, in the committed order.
+  fromIndex: number
+  position: [number, number]
 }
 
 export interface RowReorderGesture {
@@ -104,6 +113,11 @@ export interface RowReorderGesture {
  * abandons the gesture, and a later press carrying the tracked pointer is proof
  * the release was lost, so it abandons the stranded gesture before its own
  * release can commit that stale preview.
+ *
+ * A touch or pen hold that is released where it started is the same hold
+ * `useLongPress` recognises, so `onHold` reports it as the row's menu: the lift
+ * the drag renders is the cue that the hold registered, and nothing is written
+ * unless the finger then travels to another slot.
  */
 export function useRowReorderGesture({
   listRef,
@@ -112,6 +126,7 @@ export function useRowReorderGesture({
   canDrag,
   pressIgnoreSelector = DEFAULT_PRESS_IGNORE_SELECTOR,
   onDrop,
+  onHold,
 }: RowReorderGestureOptions): RowReorderGesture {
   const [gesture, setGesture] = useState<RowDragStart | null>(null)
   const [draggedId, setDraggedId] = useState<string | null>(null)
@@ -131,6 +146,8 @@ export function useRowReorderGesture({
   // time a solve or a rebuild re-renders the list.
   const onDropRef = useRef(onDrop)
   useEffect(() => { onDropRef.current = onDrop }, [onDrop])
+  const onHoldRef = useRef(onHold)
+  useEffect(() => { onHoldRef.current = onHold }, [onHold])
 
   const onRowPointerDown = useCallback((
     event: ReactPointerEvent,
@@ -173,6 +190,15 @@ export function useRowReorderGesture({
       scrollDir: 0 as -1 | 0 | 1,
       lastX: gesture.startX,
       lastY: gesture.startY,
+      // The press became a hold: a touch or pen rested here long enough to lift
+      // the row. Releasing it in place is the row's menu, not a reorder.
+      held: false,
+      // The pointer travelled past the click tolerance at some point, so this
+      // press is a drag and can never end as the row's menu.
+      moved: false,
+      // A second finger turned the press into a two-finger gesture; the hold is
+      // no longer a menu request even if the first finger rests.
+      holdCancelled: false,
       // Slot rects frozen at activation, in list-content coordinates and with
       // the held row taken out.
       rows: null as ReadonlyArray<{ top: number; height: number }> | null,
@@ -282,7 +308,14 @@ export function useRowReorderGesture({
       }
       run.active = true
       run.fromIndex = heldIndex
-      run.timer = null
+      // The hold timer must be disarmed here, not forgotten: a pen can activate
+      // from a move before it fires, and an orphaned timer would re-enter this
+      // on a finished gesture (a phantom lift, a capture on a dead pointer and a
+      // stray auto-scroll).
+      if (run.timer !== null) {
+        window.clearTimeout(run.timer)
+        run.timer = null
+      }
       if (run.pointerType === 'touch') {
         // A browser fixes touch-action when the gesture starts, so setting it
         // now cannot stop a scroll that is already armed; a non-passive
@@ -308,6 +341,7 @@ export function useRowReorderGesture({
       run.lastY = e.clientY
       if (!run.active) {
         if (!shouldActivateDrag([run.startX, run.startY], [e.clientX, e.clientY])) return
+        run.moved = true
         // A finger that travels before the hold is a scroll, not a reorder.
         if (run.pointerType === 'touch') {
           finish()
@@ -316,6 +350,7 @@ export function useRowReorderGesture({
         activate()
         return
       }
+      if (shouldActivateDrag([run.startX, run.startY], [e.clientX, e.clientY])) run.moved = true
       updateCue(e.clientX, e.clientY)
       updateAutoScroll(e.clientX, e.clientY)
     }
@@ -328,7 +363,18 @@ export function useRowReorderGesture({
       // still cancels: a release outside it drops nothing.
       const target = run.active && pointerInsideList(e.clientX, e.clientY) ? run.cueSlot : null
       const { id, fromIndex } = run
+      // A hold that never moved is the row's menu: it opened here, not a drop.
+      // The hold wins over the cue even when auto-scroll walked it to another
+      // slot, because the user never travelled, so they were never shown an
+      // order they asked to commit.
+      const hold = run.held && !run.holdCancelled && !run.moved
+        ? { id, fromIndex, position: [e.clientX, e.clientY] as [number, number] }
+        : null
       finish()
+      if (hold !== null) {
+        onHoldRef.current?.(hold)
+        return
+      }
       // Its own slot and the one right below it are where the row already is.
       if (target === null || target === fromIndex || target === fromIndex + 1) return
       onDropRef.current({ id, fromIndex, slot: target })
@@ -356,14 +402,42 @@ export function useRowReorderGesture({
     // The same pointer pressing again is the other proof the release was lost: a
     // left button cannot go down twice without coming up between. Capture phase,
     // so a press anywhere (a row, the bar, the empty tail) abandons the stranded
-    // gesture before its own release could commit that preview; a genuine second
-    // pointer (a second finger) keeps its own id and is ignored.
+    // gesture before its own release could commit that preview. A genuine second
+    // pointer (a second finger) keeps its own id: it ends the menu half of the
+    // hold, because a two-finger gesture is a pinch or a scroll, never a menu.
     const onPressDown = (e: PointerEvent) => {
-      if (e.button !== 0 || e.pointerId !== run.pointerId) return
+      if (e.button !== 0) return
+      if (e.pointerId !== run.pointerId) {
+        run.holdCancelled = true
+        if (run.timer !== null) {
+          window.clearTimeout(run.timer)
+          run.timer = null
+        }
+        return
+      }
       finish(false)
     }
+    // Chrome on Android raises its own menu during a touch hold. The row's menu
+    // opens on the release, so the platform's must not also appear: the capture
+    // listener stops it before the row's own contextmenu handler can open a
+    // second board with it.
+    const onContextMenu = (e: Event) => {
+      if (!isLongPressPointer(run.pointerType)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
 
-    if (run.pointerType === 'touch') run.timer = window.setTimeout(activate, TOUCH_LONG_PRESS_MS)
+    if (isLongPressPointer(run.pointerType)) {
+      run.timer = window.setTimeout(() => {
+        run.timer = null
+        // A run that already activated from a move is a drag, not a hold: only a
+        // still-live press may register one.
+        if (run.active) return
+        run.held = true
+        // The lifted row is the cue that the hold registered.
+        activate()
+      }, LONG_PRESS_HOLD_MS)
+    }
     window.addEventListener('pointerdown', onPressDown, { capture: true })
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -371,6 +445,7 @@ export function useRowReorderGesture({
     window.addEventListener('lostpointercapture', onLostCapture)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('blur', onBlur)
+    window.addEventListener('contextmenu', onContextMenu, { capture: true })
     return () => {
       if (run.timer !== null) window.clearTimeout(run.timer)
       if (run.blocker !== null) window.removeEventListener('touchmove', run.blocker)
@@ -382,6 +457,7 @@ export function useRowReorderGesture({
       window.removeEventListener('lostpointercapture', onLostCapture)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('blur', onBlur)
+      window.removeEventListener('contextmenu', onContextMenu, { capture: true })
       finishRef.current = null
     }
   }, [gesture, listRef, rowSelector, minSlot])

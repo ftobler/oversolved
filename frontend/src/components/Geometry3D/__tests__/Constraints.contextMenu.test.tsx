@@ -1,8 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, createEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, fireEvent, createEvent } from '@testing-library/react'
 import { useSketchUiStore, useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import type { Sketch, Constraints } from '@/types/cad'
+import { installPointerEventStub } from '@/testing/pointerEventStub'
+
+installPointerEventStub('touch')
 
 // A constraint tile is a DOM overlay, so the canvas right-click listener never
 // sees its event. The tile has to claim the event itself and hand the page the
@@ -81,5 +84,62 @@ describe('ConstraintTile right-click', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(useSketchEditorStore.getState().normalSelection.has('constraint:sketch2:proj_face')).toBe(true)
     expect(onSelectionContextMenu).toHaveBeenCalledWith('constraint:sketch2:proj_face', [42, 24])
+  })
+})
+
+describe('ConstraintTile touch hold', () => {
+  beforeEach(() => {
+    useEditorState.setState({ normalSelection: new Set() })
+    useSketchUiStore.setState({ showConstraintTiles: true })
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('opens the same tile menu on a hold released in place', () => {
+    const onSelectionContextMenu = vi.fn()
+    const { container } = render(
+      <ConstraintOverlays
+        constraints={constraints}
+        sketch={sketch}
+        extent={10}
+        featureId="sketch2"
+        onSelectionContextMenu={onSelectionContextMenu}
+      />,
+    )
+
+    const tile = container.querySelector('.icon')!.parentElement!
+    fireEvent.pointerDown(tile, {
+      bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, pointerType: 'touch',
+      clientX: 40, clientY: 20,
+    })
+    act(() => { vi.advanceTimersByTime(350) })
+    fireEvent.pointerUp(window, { clientX: 42, clientY: 24, pointerId: 1 })
+
+    expect(onSelectionContextMenu).toHaveBeenCalledTimes(1)
+    expect(onSelectionContextMenu).toHaveBeenCalledWith('constraint:sketch2:proj_face', [42, 24])
+    expect(useSketchEditorStore.getState().normalSelection.has('constraint:sketch2:proj_face')).toBe(true)
+  })
+
+  it('swallows the platform context menu during the hold', () => {
+    const { container } = render(
+      <ConstraintOverlays
+        constraints={constraints}
+        sketch={sketch}
+        extent={10}
+        featureId="sketch2"
+        onSelectionContextMenu={vi.fn()}
+      />,
+    )
+
+    const tile = container.querySelector('.icon')!.parentElement!
+    fireEvent.pointerDown(tile, {
+      bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, pointerType: 'touch',
+    })
+    act(() => { vi.advanceTimersByTime(350) })
+    expect(fireEvent.contextMenu(tile)).toBe(false)
+    fireEvent.pointerUp(window, { pointerId: 1 })
   })
 })

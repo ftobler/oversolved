@@ -15,7 +15,8 @@ import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilit
 import { RollbackSlider } from '@/components/layout/RollbackSlider'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { previewOrder, slotAt } from '@/components/layout/featureDropSlot'
-import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
+import { DEFAULT_PRESS_IGNORE_SELECTOR, useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
+import { useLongPress } from '@/hooks/useLongPress'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { domHandleProps } from '@/picking'
@@ -101,14 +102,27 @@ export function FeatureTree() {
   // Feature rows share the pointer reorder gesture with the assembly tree. A
   // built-in row and the row being edited are not grabbable, and no slot sits
   // above the built-ins.
+  const grabbableFeature = useCallback(
+    (id: string) => !BUILTIN_FEATURE_IDS.has(id) && id !== editingFeatureId,
+    [editingFeatureId],
+  )
   const featureReorder = useRowReorderGesture({
     listRef,
     rowSelector: '.feature-item',
     minSlot: BUILTIN_FEATURE_IDS.size,
-    canDrag: id => !BUILTIN_FEATURE_IDS.has(id) && id !== editingFeatureId,
+    canDrag: grabbableFeature,
     // `slot` is the insertion index the preview below is derived from too, so
     // the release writes the order the user is looking at.
     onDrop: ({ id, slot }) => onMutation({ type: 'reorder_features', featureId: id, toIndex: slot }),
+    // A touch or pen hold released in place is the row's menu, the same board
+    // its tridot and its right-click open.
+    onHold: ({ id, position }) => onRightClick(position, id, 'tree'),
+  })
+
+  // Rows the reorder gesture refuses (a built-in, the row being edited) still
+  // have a menu, so their hold is the shared long press rather than a grab.
+  const featureHold = useLongPress({
+    pressIgnoreSelector: DEFAULT_PRESS_IGNORE_SELECTOR,
   })
 
   // While a row is held the list renders in its preview order, so the user sees
@@ -247,7 +261,7 @@ export function FeatureTree() {
               />
             )}
             <li
-              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''}`}
+              className={`feature-item ${!isBuiltIn && feature.id !== editingFeatureId ? 'draggable' : ''} ${featureHold.heldKey === feature.id ? 'held' : ''} ${index >= displayedBarSlot ? 'rolled-back' : ''} ${eyeShowsVisible ? '' : 'invisible'} ${feature.id === editingFeatureId ? 'editing' : ''} ${selection.has(selectionId) ? 'selected' : ''} ${relatedIds.has(selectionId) ? 'related' : ''} ${featureReorder.draggedId === feature.id ? 'dragging' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selection.has(selectionId)}
@@ -255,10 +269,20 @@ export function FeatureTree() {
                 // The bar's own drag owns the pointer; a row press during it
                 // must not steal the gesture.
                 if (draggedRollback) return
-                featureReorder.onRowPointerDown(e, {
-                  id: feature.id,
-                  index: committedIndexById.get(feature.id) ?? index,
-                })
+                if (grabbableFeature(feature.id)) {
+                  featureReorder.onRowPointerDown(e, {
+                    id: feature.id,
+                    index: committedIndexById.get(feature.id) ?? index,
+                  })
+                } else {
+                  // Not a grab: the hold still opens the row's menu on release,
+                  // and the held cue is the confirmation that it registered.
+                  featureHold.onPointerDown(
+                    e,
+                    position => onRightClick(position, feature.id, 'tree'),
+                    feature.id,
+                  )
+                }
               }}
               onDragStart={(e) => {
                 // The icon is a draggable image by default; a native drag would
@@ -266,6 +290,8 @@ export function FeatureTree() {
                 e.preventDefault()
               }}
               onClick={() => {
+                // The hold opened a menu of its own; its release is not a select.
+                if (featureHold.suppressClick()) return
                 if (featureReorder.suppressClick()) return  // the drag's release, not a select
                 onToggleSelect(selectionId)
               }}

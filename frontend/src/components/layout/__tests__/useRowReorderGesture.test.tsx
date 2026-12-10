@@ -2,11 +2,11 @@
 // its contract is pinned here rather than twice through the two consumers: what
 // counts as a slot, which rows may be grabbed, and what a release reports.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { fireEvent, render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { previewOrder } from '@/components/layout/featureDropSlot'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
-import type { RowReorderDrop } from '@/components/layout/useRowReorderGesture'
+import type { RowHold, RowReorderDrop } from '@/components/layout/useRowReorderGesture'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 installPointerEventStub('mouse')
@@ -36,18 +36,20 @@ function RowList({
   minSlot,
   canDrag,
   onDrop,
+  onHold,
   onRowClick,
 }: {
   rowSelector: string
   minSlot?: number
   canDrag?: (id: string, index: number) => boolean
   onDrop: (drop: RowReorderDrop) => void
+  onHold?: (hold: RowHold) => void
   onRowClick: (id: string, suppressed: boolean) => void
 }) {
   const listRef = useRef<HTMLUListElement>(null)
-  const gesture = useRowReorderGesture({ listRef, rowSelector, minSlot, canDrag, onDrop })
+  const gesture = useRowReorderGesture({ listRef, rowSelector, minSlot, canDrag, onDrop, onHold })
   return (
-    <ul ref={listRef} className="row-list">
+    <ul ref={listRef} className="row-list" data-dragged={gesture.draggedId ?? ''}>
       {rows.map((row, index) => (
         <li
           key={row.id}
@@ -92,7 +94,7 @@ function row(id: string): HTMLElement {
   return document.querySelector(`li[data-id="${id}"]`) as HTMLElement
 }
 
-function press(el: Element, clientY: number, clientX = 0) {
+function press(el: Element, clientY: number, clientX = 0, pointerType = '') {
   fireEvent.pointerDown(el, {
     bubbles: true,
     cancelable: true,
@@ -101,6 +103,7 @@ function press(el: Element, clientY: number, clientX = 0) {
     pointerId: 0,
     clientX,
     clientY,
+    ...(pointerType !== '' && { pointerType }),
   })
 }
 
@@ -239,6 +242,69 @@ describe('useRowReorderGesture', () => {
     release(100)
     fireEvent.click(row('a'))
     expect(onRowClick).toHaveBeenLastCalledWith('a', false)
+  })
+})
+
+describe('useRowReorderGesture hold', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('reports a hold released in place as the row menu, not a drop', () => {
+    vi.useFakeTimers()
+    const onDrop = vi.fn()
+    const onHold = vi.fn()
+    renderList({ onDrop, onHold })
+
+    press(row('b'), 150, 0, 'touch')
+    act(() => { vi.advanceTimersByTime(350) })
+    release(150)
+
+    expect(onHold).toHaveBeenCalledTimes(1)
+    expect(onHold).toHaveBeenCalledWith({ id: 'b', fromIndex: 1, position: [0, 150] })
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('opens the menu on a stationary hold near the list edge instead of committing the cue', () => {
+    // The activation starts auto-scroll from the press point and the cue lands
+    // in another slot; the finger never travelled, so the user was never shown
+    // an order to commit and the menu must win.
+    vi.useFakeTimers()
+    const onDrop = vi.fn()
+    const onHold = vi.fn()
+    renderList({ onDrop, onHold })
+
+    press(row('b'), 10, 0, 'touch')
+    act(() => { vi.advanceTimersByTime(350) })
+    release(10)
+
+    expect(onHold).toHaveBeenCalledWith({ id: 'b', fromIndex: 1, position: [0, 10] })
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('leaves no phantom lift when a pen drag activates before the hold time', () => {
+    // A pen drags as a mouse does, so it activates on the move with the hold
+    // timer still armed. Releasing before 350 ms used to orphan that timer, and
+    // it re-activated the finished gesture: a ghost row and a stray rAF.
+    vi.useFakeTimers()
+    const onDrop = vi.fn()
+    const onHold = vi.fn()
+    renderList({ onDrop, onHold })
+    const list = document.querySelector('.row-list') as HTMLElement
+
+    press(row('a'), 100, 0, 'pen')
+    move(190)
+    expect(list.dataset.dragged).toBe('a')
+
+    release(190)
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'a', fromIndex: 0, slot: 2 })
+    expect(list.dataset.dragged).toBe('')
+
+    act(() => { vi.advanceTimersByTime(350) })
+    expect(list.dataset.dragged).toBe('')
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onHold).not.toHaveBeenCalled()
   })
 })
 

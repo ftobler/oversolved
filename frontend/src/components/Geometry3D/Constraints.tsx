@@ -12,6 +12,7 @@ import { findEntitiesAtPoint } from '@/utils/geometry/drawGeometry'
 import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
+import { useLongPress } from '@/hooks/useLongPress'
 
 function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, atExtreme, onContextMenu }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; atExtreme?: boolean; onContextMenu?: (pos: [number, number]) => void }) {
   const [hovered, setHovered] = useState(false)
@@ -26,6 +27,9 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
     s.clearNormalSelection()
     s.addToNormalSelection(cId)
   }
+  // A touch or pen hold on the tile is its right-click: the tile is a DOM
+  // overlay, so the pane's hold never sees this press.
+  const tileHold = useLongPress()
 
   // Clear hover state on unmount so deleting a hovered constraint tile does not
   // leave the geometry stuck in the constraint-highlight color.
@@ -65,7 +69,11 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
       title={title}
       onMouseEnter={() => { wasHoveredRef.current = true; setHovered(true); setHoveredConstraintEntities(new Set(highlightIds)) }}
       onMouseLeave={() => { wasHoveredRef.current = false; setHovered(false); setHoveredConstraintEntities(new Set()) }}
-      onClick={(e) => { e.stopPropagation(); selectSelf() }}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (tileHold.suppressClick()) return  // the hold opened the menu
+        selectSelf()
+      }}
       onContextMenu={(e) => {
         // The tile is a DOM overlay, so the canvas right-click listener never
         // sees this event. Select the tile first, exactly as a click does, and
@@ -75,7 +83,13 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         selectSelf()
         onContextMenu?.([e.clientX, e.clientY])
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation()
+        tileHold.onPointerDown(e, position => {
+          selectSelf()
+          onContextMenu?.(position)
+        })
+      }}
       style={{
         width: ICON_SIZE,
         height: ICON_SIZE,
@@ -91,6 +105,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
         pointerEvents: 'auto',
         userSelect: 'none',
         WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
         ...(outline && { outline: `1px solid ${outline}` }),
       }}
     >

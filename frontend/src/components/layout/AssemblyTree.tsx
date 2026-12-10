@@ -28,6 +28,7 @@ import {
   DEFAULT_PRESS_IGNORE_SELECTOR,
   useRowReorderGesture,
 } from '@/components/layout/useRowReorderGesture'
+import { useLongPress } from '@/hooks/useLongPress'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { Icon } from '@/components/shared/Icon'
@@ -194,6 +195,16 @@ export function AssemblyTree({
     nameOf: (handle, docId) => labelFor?.(handle) ?? docNames?.[docId] ?? docId,
   }), [instances, subassemblies, docKindOf, labelFor, docNames])
 
+  // One opener for the tridot, the row's right-click and the row's hold: the
+  // menu takes the subject and the point, never the event.
+  const openMenuAt = (position: [number, number], subject: AssemblyMenuSubject) => {
+    setMenu({ position, subject })
+  }
+  const openMenu = (e: ReactMouseEvent, subject: AssemblyMenuSubject) => {
+    e.stopPropagation()
+    openMenuAt([e.clientX, e.clientY], subject)
+  }
+
   // The rebuild button's millisecond label and popover read the last solve's
   // phases, the same way the part editor's do. A status with no timing table
   // yields no rows, so the header stays bare on an old worker or a failed solve.
@@ -209,15 +220,21 @@ export function AssemblyTree({
   // child document. Neither list renders an insertion line: the held row moves
   // to its preview slot and everything else renders as it will after the drop.
   const partsListRef = useRef<HTMLUListElement>(null)
+  // A press on a child row belongs to the child document; it must not grab the
+  // top-level instance those rows are drawn under. The hold has the same rule.
+  const partsPressIgnoreSelector = `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-row, .subassembly-chevron`
   const partsReorder = useRowReorderGesture({
     listRef: partsListRef,
     rowSelector: '.assembly-part-row',
-    // A press on a child row belongs to the child document; it must not grab
-    // the top-level instance those rows are drawn under. The disclosure chevron
-    // is a button, not a grab handle either.
-    pressIgnoreSelector: `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-row, .subassembly-chevron`,
+    pressIgnoreSelector: partsPressIgnoreSelector,
     canDrag: handle => handle !== editingInstanceHandle,
     onDrop: ({ id, slot }) => onReorderInstance?.(id, instances[slot]?.handle ?? null),
+    // A touch or pen hold released in place opens the row's own menu, selecting
+    // it first the way a right-click does.
+    onHold: ({ id, position }) => {
+      onSelectPart?.(id)
+      openMenuAt(position, { kind: 'part', handle: id })
+    },
   })
   const matesListRef = useRef<HTMLUListElement>(null)
   const matesReorder = useRowReorderGesture({
@@ -225,6 +242,17 @@ export function AssemblyTree({
     rowSelector: '.mate-item',
     canDrag: id => id !== editingMateId,
     onDrop: ({ id, slot }) => onReorderMate?.(id, mates[slot]?.id ?? null),
+    onHold: ({ id, position }) => {
+      onSelectMate?.(id)
+      openMenuAt(position, { kind: 'mate', id })
+    },
+  })
+  // Rows the reorder gestures refuse (the edited part, the edited mate) and the
+  // sub-assembly children still have menus, so their hold is the shared long
+  // press. One hook per row kind; each press names its own subject.
+  const rowHold = useLongPress({ pressIgnoreSelector: partsPressIgnoreSelector })
+  const childHold = useLongPress({
+    pressIgnoreSelector: `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-chevron`,
   })
 
   // Each list renders in its preview order while one of its own rows is held,
@@ -252,11 +280,6 @@ export function AssemblyTree({
       .map(id => byId.get(id))
       .filter((row): row is MateFeature => row !== undefined)
   }, [mates, mateIds, draggedMate, mateSlot])
-
-  const openMenu = (e: ReactMouseEvent, subject: AssemblyMenuSubject) => {
-    e.stopPropagation()
-    setMenu({ position: [e.clientX, e.clientY], subject })
-  }
 
   // The one item source for the dots button, the row right-click and (through
   // the store) the viewport: the menu keeps its subject and re-resolves the
@@ -335,13 +358,23 @@ export function AssemblyTree({
           return (
             <li
               key={child.key}
-              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}`}
+              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}${childHold.heldKey === child.key ? ' held' : ''}`}
               role="option"
               tabIndex={0}
               aria-selected={selected}
               title={child.failed ? `${child.label} could not be read` : undefined}
+              onPointerDown={(e) => {
+                // The parent part row's own gesture must not see this press: a
+                // child belongs to the child document.
+                e.stopPropagation()
+                childHold.onPointerDown(e, position => {
+                  onSelectPart?.(topHandle, leafPathOf(child))
+                  openMenuAt(position, childSubject)
+                }, child.key)
+              }}
               onClick={(e) => {
                 e.stopPropagation()
+                if (childHold.suppressClick()) return  // the hold opened the menu
                 onSelectPart?.(topHandle, leafPathOf(child))
               }}
               // The row right-click selects what it names, exactly like a left
@@ -477,12 +510,13 @@ export function AssemblyTree({
             return (
               <li
                 key={inst.handle}
-                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}`}
+                className={`feature-item assembly-part-row${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${visible ? '' : ' invisible'}${editing ? '' : ' draggable'}${rowHold.heldKey === `part:${inst.handle}` ? ' held' : ''}${partsReorder.draggedId === inst.handle ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
                 onClick={() => {
                   if (partsReorder.suppressClick()) return  // the drag's release, not a select
+                  if (rowHold.suppressClick()) return  // the hold opened the row's menu
                   onSelectPart?.(inst.handle)
                 }}
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectPart?.(inst.handle))}
@@ -495,9 +529,16 @@ export function AssemblyTree({
                 }}
                 // Not grabbable while its editor is open: a reorder mid-edit is
                 // not a requested gesture, and the edited row is the anchor the
-                // right card is describing.
+                // right card is describing. That row keeps its menu: the hold
+                // there is the shared long press, not a grab.
                 onPointerDown={(e) => {
-                  if (editing) return
+                  if (editing) {
+                    rowHold.onPointerDown(e, position => {
+                      onSelectPart?.(inst.handle)
+                      openMenuAt(position, menuSubject)
+                    }, `part:${inst.handle}`)
+                    return
+                  }
                   partsReorder.onRowPointerDown(e, { id: inst.handle, index })
                 }}
                 onDragStart={(e) => {
@@ -634,12 +675,13 @@ export function AssemblyTree({
             return (
               <li
                 key={id}
-                className={`feature-item mate-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${matesReorder.draggedId === id ? ' dragging' : ''}`}
+                className={`feature-item mate-item${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${editing ? '' : ' draggable'}${rowHold.heldKey === `mate:${id}` ? ' held' : ''}${matesReorder.draggedId === id ? ' dragging' : ''}`}
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
                 onClick={() => {
                   if (matesReorder.suppressClick()) return  // the drag's release, not a select
+                  if (rowHold.suppressClick()) return  // the hold opened the row's menu
                   onSelectMate?.(id)
                 }}
                 onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
@@ -649,7 +691,13 @@ export function AssemblyTree({
                   openMenu(e, menuSubject)
                 }}
                 onPointerDown={(e) => {
-                  if (editing) return
+                  if (editing) {
+                    rowHold.onPointerDown(e, position => {
+                      onSelectMate?.(id)
+                      openMenuAt(position, menuSubject)
+                    }, `mate:${id}`)
+                    return
+                  }
                   // The committed index: a press never starts mid-preview, but
                   // the rendered position is the preview's, not the document's.
                   matesReorder.onRowPointerDown(e, { id, index: mateIds.indexOf(id) })

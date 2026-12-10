@@ -601,9 +601,11 @@
   font: var(--text-body);
   color: var(--text-2);
   cursor: pointer;
-  /* A press on a row starts a selection or a drag, never a text selection. */
+  /* A press on a row starts a selection or a drag, never a text selection, and
+     a hold opens the row's menu rather than iOS's callout. */
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .feature-item-title {
@@ -748,10 +750,18 @@
    turns the accent blue instead of drawing an insertion line or fading the row
    it left behind. One class more specific than the states above, so a held
    selected or related row keeps the cue, and the presence fade below skips
-   it. */
+   it. A row that cannot be grabbed (a built-in, a row being edited, a Parts
+   row, a sub-assembly child) wears the same accent while its hold stands, so
+   the hold is confirmed there too; it keeps its pointer cursor because nothing
+   is being dragged. */
 .features-list .feature-item.dragging {
   color: var(--accent);
   cursor: grabbing;
+}
+
+.feature-item.held,
+.part-item.held {
+  color: var(--accent);
 }
 
 /* Health: an 8px dot on the icon's lower right corner (RowIcon) is the row's
