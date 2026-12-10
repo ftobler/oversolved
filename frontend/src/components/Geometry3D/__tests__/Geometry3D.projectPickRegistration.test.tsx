@@ -87,6 +87,19 @@ function renderInactiveSketchA(extra: { visible?: boolean } = {}) {
   )
 }
 
+function renderEditedSketchA() {
+  return render(
+    <Geometry3D
+      featureId="A"
+      solved={sketchA}
+      topology={TOPOLOGY}
+      activeFeatureId="A"
+      visible
+      suppressed={false}
+    />,
+  )
+}
+
 function aIsRegistered(): boolean {
   return pipeline.registry.lookupKey(SKETCH_ENTITY_LAYER_NAME, 'entity:A:L1') !== undefined
 }
@@ -118,24 +131,6 @@ describe('inactive sketch pick registration under the project tool', () => {
     // topology above is buildable, so zero means the gate, not an empty area.
     expect(pipeline.sketchSurfaceLayer.partCount()).toBe(0)
     expect(pipeline.sketchEntityLayer.partCount()).toBe(1)
-  })
-
-  it('still registers the edited sketch area under project', () => {
-    // Control for the zero above: the same topology on the sketch being edited
-    // does register, so an inactive-sketch area is withheld on purpose.
-    useSketchEditorStore.setState({ activeTool: 'project' })
-    render(
-      <Geometry3D
-        featureId="A"
-        solved={sketchA}
-        topology={TOPOLOGY}
-        activeFeatureId="A"
-        visible
-        suppressed={false}
-      />,
-    )
-
-    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(1)
   })
 
   it('registers them when the tool is armed after mount, and drops them on disarm', () => {
@@ -183,5 +178,55 @@ describe('inactive sketch pick registration under the project tool', () => {
 
     expect(aIsRegistered()).toBe(true)
     expect(pipeline.registry.lookupKey(SKETCH_VERTEX_LAYER_NAME, 'dock:A:e1')).toBeUndefined()
+  })
+})
+
+describe('edited sketch pick registration under the project tool', () => {
+  it('withholds the edited sketch curves, vertices and area under project', () => {
+    // The rule the project tool wants: anything but the own sketch is a pick
+    // target. The buildable topology makes the surface zero a gate, not an
+    // empty area.
+    useSketchEditorStore.setState({ activeTool: 'project' })
+    renderEditedSketchA()
+
+    expect(aIsRegistered()).toBe(false)
+    expect(pipeline.sketchEntityLayer.partCount()).toBe(0)
+    expect(pipeline.sketchVertexLayer.partCount()).toBe(0)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(0)
+  })
+
+  it('registers all three with no tool armed (control)', () => {
+    renderEditedSketchA()
+
+    expect(aIsRegistered()).toBe(true)
+    expect(pipeline.sketchEntityLayer.partCount()).toBe(1)
+    expect(pipeline.sketchVertexLayer.partCount()).toBe(1)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(1)
+  })
+
+  it('registers the edited sketch and its area under a drawing tool', () => {
+    useSketchEditorStore.setState({ activeTool: 'line' })
+    renderEditedSketchA()
+
+    expect(aIsRegistered()).toBe(true)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(1)
+  })
+
+  it('follows a live tool switch after the sketch is open', () => {
+    // The real flow: the sketch is already on screen, then Project is pressed.
+    // The subscription, not a remount, must withdraw the ids and put them back.
+    renderEditedSketchA()
+    expect(pipeline.sketchEntityLayer.partCount()).toBe(1)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(1)
+
+    act(() => { useSketchEditorStore.setState({ activeTool: 'project' }) })
+    expect(pipeline.sketchEntityLayer.partCount()).toBe(0)
+    expect(pipeline.sketchVertexLayer.partCount()).toBe(0)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(0)
+
+    act(() => { useSketchEditorStore.setState({ activeTool: null }) })
+    expect(pipeline.sketchEntityLayer.partCount()).toBe(1)
+    expect(pipeline.sketchVertexLayer.partCount()).toBe(1)
+    expect(pipeline.sketchSurfaceLayer.partCount()).toBe(1)
   })
 })

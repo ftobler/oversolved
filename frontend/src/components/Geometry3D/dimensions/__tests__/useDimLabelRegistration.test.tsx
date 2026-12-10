@@ -49,6 +49,7 @@ beforeEach(() => {
     drag: null,
     dragPending: null,
     normalSelection: new Set(),
+    activeTool: null,
   })
   useSketchUiStore.setState({
     pendingDialog: null,
@@ -150,6 +151,33 @@ describe('useDimLabelRegistration', () => {
       onDoubleClick: handlers.onDoubleClick,
       onPointerDown: handlers.onPointerDown,
     })
+  })
+
+  it('withholds the label id under the project tool but keeps the DOM dispatch', () => {
+    // Under project the label is not a projection source, and its fallback ID
+    // point sits at priority 70 with no depth test: it would hide a body face
+    // while resolving to nothing. The DOM box stays registered because the
+    // canvas dispatcher already skips it when dimensionLabel is not allowed.
+    useSketchEditorStore.setState({ activeTool: 'project' })
+    renderHook(() => useDimLabelRegistration({
+      cid: 'c1', interaction: INTERACTION, isDragged: false, labelX: 0, labelY: 0,
+      onClick: handlers.onClick, onOver: handlers.onOver, onOut: handlers.onOut,
+      onDoubleClick: handlers.onDoubleClick, onPointerDown: handlers.onPointerDown,
+    }))
+
+    expect(seams.regLabel.mock.calls[0][0]).toMatchObject({ enabled: false })
+    expect(seams.regDispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the label id under a drawing tool', () => {
+    useSketchEditorStore.setState({ activeTool: 'line' })
+    renderHook(() => useDimLabelRegistration({
+      cid: 'c1', interaction: INTERACTION, isDragged: false, labelX: 0, labelY: 0,
+      onClick: handlers.onClick, onOver: handlers.onOver, onOut: handlers.onOut,
+      onDoubleClick: handlers.onDoubleClick, onPointerDown: handlers.onPointerDown,
+    }))
+
+    expect(seams.regLabel.mock.calls[0][0]).toMatchObject({ enabled: true })
   })
 })
 

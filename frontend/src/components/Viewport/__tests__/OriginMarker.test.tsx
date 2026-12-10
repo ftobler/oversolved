@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, act } from '@testing-library/react'
 
 import { COLOR_HOVER, COLOR_SELECTED, COLOR_INACTIVE } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
@@ -21,8 +21,14 @@ vi.mock('@/utils/geometry/sketchHelpers', () => ({
   p2w: () => 1,
 }))
 
+const registerOrigin = vi.hoisted(() => vi.fn())
+vi.mock('@/picking', () => ({
+  useOriginMarkerIdRegistration: (args: unknown) => registerOrigin(args),
+}))
+
 beforeEach(() => {
   MockDot.mockClear()
+  registerOrigin.mockClear()
   useEditorState.setState({
     normalSelection: new Set(),
     hoveredSelectionId: null,
@@ -79,5 +85,37 @@ describe('OriginMarker render order', () => {
     render(<OriginMarker />)
     const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
     expect(props.color).toBe(COLOR_INACTIVE)
+  })
+})
+
+describe('OriginMarker origin pick registration', () => {
+  it('enables the id with no tool and under a drawing tool', async () => {
+    const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
+    const { unmount } = render(<OriginMarker />)
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: true })
+
+    unmount()
+    useEditorState.setState({ activeTool: 'line' })
+    render(<OriginMarker />)
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: true })
+  })
+
+  it('withholds the id under the project tool', async () => {
+    useEditorState.setState({ activeTool: 'project' })
+    const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
+    render(<OriginMarker />)
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: false })
+  })
+
+  it('follows a live tool switch', async () => {
+    const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
+    render(<OriginMarker />)
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: true })
+
+    act(() => { useEditorState.setState({ activeTool: 'project' }) })
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: false })
+
+    act(() => { useEditorState.setState({ activeTool: null }) })
+    expect(registerOrigin).toHaveBeenLastCalledWith({ selectionId: '@builtin_origin', enabled: true })
   })
 })

@@ -53,7 +53,9 @@ describe('getToolAllowedLayers', () => {
     expect(allowed.has(FACE_LAYER_NAME)).toBe(true)
     expect(allowed.has(EDGE_LAYER_NAME)).toBe(true)
     expect(allowed.has(VERTEX_LAYER_NAME)).toBe(true)
-    expect(allowed.has(PLANE_LAYER_NAME)).toBe(true)
+    // A document plane is not a projection source, so it is a dead click and a
+    // misleading hover under project.
+    expect(allowed.has(PLANE_LAYER_NAME)).toBe(false)
     expect(allowed.has(SKETCH_ENTITY_LAYER_NAME)).toBe(true)
     expect(allowed.has(SKETCH_VERTEX_LAYER_NAME)).toBe(true)
     expect(allowed.has(ORIGIN_LAYER_NAME)).toBe(true)
@@ -88,7 +90,7 @@ describe('part-editor pick-layer partition', () => {
     expect([...getToolAllowedLayers('project')!].sort()).toEqual(
       [
         FACE_LAYER_NAME, EDGE_LAYER_NAME, REFERENCE_EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
-        PLANE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME,
+        SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME,
       ].sort(),
     )
   })
@@ -166,6 +168,24 @@ describe('getToolPickConfig.picksInactiveSketches', () => {
   })
 })
 
+describe('getToolPickConfig.picksEditedSketch', () => {
+  // Same forcing function as picksInactiveSketches: the table iterated here is
+  // the exhaustive Record, so a new tool cannot skip the pin.
+  it('is declared by every tool and by idle select', () => {
+    for (const tool of Object.keys(TOOL_PICK_CONFIG)) {
+      expect(typeof getToolPickConfig(tool as NonNullable<ActiveTool>).picksEditedSketch, tool).toBe('boolean')
+    }
+    expect(typeof getToolPickConfig(null).picksEditedSketch).toBe('boolean')
+  })
+
+  it('is true for every tool except project', () => {
+    for (const [tool, config] of Object.entries(TOOL_PICK_CONFIG)) {
+      expect(config.picksEditedSketch, tool).toBe(tool !== 'project')
+    }
+    expect(getToolPickConfig(null).picksEditedSketch).toBe(true)
+  })
+})
+
 describe('sketchPickRegistrationEnabled', () => {
   const facts = {
     activeFeatureId: 'B',
@@ -175,9 +195,12 @@ describe('sketchPickRegistrationEnabled', () => {
     suppressed: false,
   }
 
-  it('registers the edited sketch under any tool', () => {
-    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true })).toBe(true)
-    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: 'line' })).toBe(true)
+  it('registers the edited sketch under every tool but project', () => {
+    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: null })).toBe(true)
+    expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: 'project' })).toBe(false)
+    for (const tool of ['line', 'dimension', 'split', 'trim', 'extend'] as const) {
+      expect(sketchPickRegistrationEnabled({ ...facts, isEditing: true, activeTool: tool }), tool).toBe(true)
+    }
   })
 
   it('registers every sketch when no sketch is being edited', () => {
