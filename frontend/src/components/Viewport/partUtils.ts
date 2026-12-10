@@ -62,7 +62,7 @@ export function getSketchesToRender(
  *
  * Visibility here is read from `partStyle` and NOT from the `visibleBodies` set
  * the solid layer uses. That set is derived from the PREVIEW bodies
- * (computeEffectiveVisibleBodies in Part.tsx), so a body the edit removes is
+ * (computeEffectiveVisibleParts in Part.tsx), so a body the edit removes is
  * simply missing from it, exactly like a body the user hid, and it collapses to
  * "show everything" as soon as the preview leaves no body at all. partStyle is
  * the user's axis alone, which is the only one `visible` may express.
@@ -176,7 +176,6 @@ export function getPreviewParts(
       // The body axis alone: a body the user hid through the Parts card stays
       // hidden while its own feature is previewed.
       visible: visibleParts ? visibleParts.has(bodyId) : true,
-
     })
   }
   return items

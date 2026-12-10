@@ -385,8 +385,7 @@ pub enum PartMutation {
     },
     /// Delete a feature; dependents stay and report the missing input.
     DeleteFeature { feature_id: String },
-    /// Show or hide a sketch, helix, plane or origin; a body uses
-    /// `set_body_visibility`.
+    /// Show or hide a sketch, helix, plane or origin; a body uses `set_body_visibility`.
     SetFeatureVisibility { feature_id: String, visible: bool },
     /// Add a construction plane feature.
     AddPlane {

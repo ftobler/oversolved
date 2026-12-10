@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import type { HelixFeature, SketchFeature, PartFeature } from '@/types/cad'
 import { makeAncestryQuery } from '@/kernel/query'
-import { docVisibleFeatureIds, visibleFeatureIds } from '@/utils/featureVisibility'
+import { FEATURE_VISIBILITY_BY_KIND } from '@/components/layout/featureVisibilityKinds'
+import { docVisibleFeatureIds, ownsVisibilityOverlay, visibleFeatureIds } from '@/utils/featureVisibility'
 
 // The query a click on a sketch region commits (topologyDecorate's surface
 // query), so the rule is exercised on the shape real picks store.
@@ -142,6 +143,18 @@ describe('visibleFeatureIds', () => {
     expect(docVisibleFeatureIds(features).has('Origin')).toBe(false)
     // The armed plane pick is not an origin override: the Show row is.
     expect(visibleFeatureIds(features, { planePickArmed: true }).has('Origin')).toBe(false)
+  })
+})
+
+describe('ownsVisibilityOverlay', () => {
+  it('matches the visibility table plus the origin, so the two cannot drift', () => {
+    // The render rule and the tree's eye table must agree: every kind whose
+    // row has an eye owns an overlay, the origin owns one through View options,
+    // and no other kind does.
+    for (const [kind, rule] of Object.entries(FEATURE_VISIBILITY_BY_KIND)) {
+      const feature = { id: 'f1', kind } as PartFeature
+      expect(ownsVisibilityOverlay(feature), kind).toBe(rule.toggle || kind === 'origin')
+    }
   })
 })
 

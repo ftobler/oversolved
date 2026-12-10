@@ -17,6 +17,22 @@ const sweepFeature: PartFeature = {
 
 const sketchFeature: PartFeature = { id: 'sk1', kind: 'sketch' }
 
+// A legacy hidden flag on a solid is inert even when the row is suppressed: no
+// body and no dimming. The same flag on a reference row still dims it.
+const staleSuppressedExtrude: PartFeature = {
+  id: 'ex1',
+  kind: 'extrude',
+  extrude: { sketch: '$sk1', distance: 10 },
+  suppressed: true,
+  visible: false,
+}
+const staleSuppressedSketch: PartFeature = {
+  id: 'sk1',
+  kind: 'sketch',
+  suppressed: true,
+  visible: false,
+}
+
 beforeEach(() => {
   resetStores()
 })
@@ -35,6 +51,20 @@ describe('FeatureTree solid and reference visibility', () => {
     setupStore([...builtInFeatures, sketchFeature], null)
     const visible = usePartEditorStore.getState().visibleFeatures
     usePartEditorStore.setState({ visibleFeatures: new Set([...visible].filter(id => id !== 'sk1')) })
+    renderSidebar()
+
+    expect(featureRow('sk1').classList.contains('invisible')).toBe(true)
+  })
+
+  it('leaves a suppressed solid with a stale visible flag undimmed', () => {
+    setupStore([...builtInFeatures, staleSuppressedExtrude], null)
+    renderSidebar()
+
+    expect(featureRow('ex1').classList.contains('invisible')).toBe(false)
+  })
+
+  it('still dims a suppressed reference row carrying the same flag', () => {
+    setupStore([...builtInFeatures, staleSuppressedSketch], null)
     renderSidebar()
 
     expect(featureRow('sk1').classList.contains('invisible')).toBe(true)

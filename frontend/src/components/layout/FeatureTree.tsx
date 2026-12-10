@@ -12,6 +12,7 @@ import { featureTimingRows } from '@/components/rebuild/timingRows'
 import { FeatureItemActions } from '@/components/layout/FeatureItemActions'
 import { isEditableFeatureKind } from '@/components/layout/featureItemKinds'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
+import { ownsVisibilityOverlay } from '@/utils/featureVisibility'
 import { RollbackSlider } from '@/components/layout/RollbackSlider'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { previewOrder, slotAt } from '@/components/layout/featureDropSlot'
@@ -241,8 +242,11 @@ export function FeatureTree() {
           const mark = featureFailure(feature.id, solveResults, parts)
           // A suppressed feature is not drawn, but its eye shows the stored
           // visibility, so the row does not read as hidden while the flag is on.
+          // Only an overlay owner reads the flag (the same rule shownInDoc
+          // uses): a stale flag on a suppressed solid stays inert and never
+          // dims the row.
           const eyeShowsVisible = feature.suppressed === true
-            ? feature.visible !== false
+            ? !ownsVisibilityOverlay(feature) || feature.visible !== false
             : visibleFeatures.has(feature.id)
 
           return (

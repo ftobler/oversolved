@@ -45,9 +45,10 @@ export function isPlaneVisibilityTarget(feature: PartFeature): boolean {
  * still means. Reference geometry does (a sketch, a helix, a plane), and the
  * origin keeps it because View options owns that row. Every other kind is build
  * history: a legacy `visible: false` left on it is inert, so no stale flag can
- * dictate a display state the UI cannot undo.
+ * dictate a display state the UI cannot undo. The tree's suppressed-row eye
+ * reads this same rule, so the render set and the row cannot disagree.
  */
-function ownsVisibilityOverlay(feature: PartFeature): boolean {
+export function ownsVisibilityOverlay(feature: PartFeature): boolean {
   return isSketchClassFeature(feature) || isPlaneVisibilityTarget(feature) || feature.kind === 'origin'
 }
 

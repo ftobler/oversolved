@@ -255,7 +255,7 @@
     },
     {
       "type": "set_feature_visibility",
-      "description": "Show or hide a sketch, helix, plane or origin; a body uses\n`set_body_visibility`.",
+      "description": "Show or hide a sketch, helix, plane or origin; a body uses `set_body_visibility`.",
       "schema": {
         "type": "object",
         "properties": {

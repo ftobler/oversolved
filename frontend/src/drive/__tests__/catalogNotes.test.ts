@@ -799,7 +799,8 @@ describe('constraint sign note', () => {
 // The 2026-11-08 practice round found three notes that sent a headless client
 // down the wrong path: an area query only a viewport click can store, an axis
 // split that reads as a refusal, and a selector shape only `select` documented.
-describe('practice round 2026-11-08: profile areas, the axis split and the selector shape', () => {  it('never promises a `?` area query from `select`', () => {
+describe('practice round 2026-11-08: profile areas, the axis split and the selector shape', () => {
+  it('never promises a `?` area query from `select`', () => {
     for (const [where, note] of allNotes()) {
       expect(note, where).not.toContain('area query from `select`')
     }
