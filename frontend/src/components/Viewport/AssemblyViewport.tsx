@@ -453,6 +453,23 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     }
   }, [parts, manipulating, sceneTick])
 
+  // The Home corner: frame the parts in the current view direction, on demand,
+  // in either direction (zooming in as readily as out). Camera-only, so it
+  // records no edit. A press that frames retires a load fit still waiting for
+  // its turn, or that fit would land later and move the camera out from under
+  // the user; the assembly canvas draws every frame, so the moved camera is
+  // presented on the next one without asking for it.
+  const homeFit = useCallback(() => {
+    const camera = cameraRef.current as THREE.OrthographicCamera | null
+    if (!camera) return
+    if (!fitToContent(camera, controlsRef.current, parts, sceneRef.current)) return
+    fittedRef.current = true
+    framedRef.current = true
+    const framed = frameWaiterRef.current
+    frameWaiterRef.current = null
+    framed?.()
+  }, [parts])
+
   // A drag continues while the pointer is outside the pane, so the move/up
   // listeners live on the wrapper (which captures the pointer), not on the
   // meshes. Only the client coords are read, so a three.js pointer event serves
@@ -975,6 +992,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
           hoverRef={hoverRef}
           snapRef={snapRef}
           cameraRef={cameraRef}
+          onHome={homeFit}
         />
       </div>
       <div className="viewport-readout">{readout}</div>

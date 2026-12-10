@@ -3,7 +3,7 @@ import { render, fireEvent } from '@testing-library/react'
 import * as THREE from 'three'
 import { createRef } from 'react'
 import { CubeGizmoCanvas } from '@/components/misc/CubeGizmo'
-import { GIZMO_INSET, GIZMO_PAD, GIZMO_SIZE, ROLL_CENTER, ROLL_STEP } from '@/components/misc/CubeGizmo.utils'
+import { GIZMO_INSET, GIZMO_PAD, GIZMO_SIZE, HOME_CENTER, ROLL_CENTER, ROLL_STEP } from '@/components/misc/CubeGizmo.utils'
 import type { GizmoRequest, Pv, Hit } from '@/components/misc/CubeGizmo.utils'
 
 // Pointer events are canvas px; the canvas overhangs the cube square by
@@ -22,7 +22,7 @@ const identityCamera = () => {
   return cam
 }
 
-function mount(onRequestRender?: () => void) {
+function mount(onRequestRender?: () => void, onHome?: () => void) {
   const canvasRef = createRef<HTMLCanvasElement>()
   const pvRef = { current: [{ sx: 1, sy: 1, z: 0 }] as Pv[] }  // non-empty passes the guard
   const hoverRef = { current: null as Hit | null }
@@ -46,6 +46,7 @@ function mount(onRequestRender?: () => void) {
         snapRef={snapRef}
         cameraRef={cameraRef}
         onRequestRender={onRequestRender}
+        onHome={onHome}
       />
     </div>,
   )
@@ -194,6 +195,69 @@ describe('CubeGizmo asks for its frame', () => {
     fireEvent.click(m.canvas, { clientX: 2, clientY: 2 })
 
     expect(onRequestRender).not.toHaveBeenCalled()
+  })
+})
+
+describe('CubeGizmo home control', () => {
+  const HOME_PX = { x: GIZMO_PAD + HOME_CENTER.x, y: GIZMO_PAD + HOME_CENTER.y }
+
+  it('a click on the home region calls onHome once and writes no snap request', () => {
+    const onHome = vi.fn()
+    const m = mount(undefined, onHome)
+
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+
+    expect(onHome).toHaveBeenCalledTimes(1)
+    // A home press is not a camera snap: SceneController must not also turn.
+    expect(m.snapRef.current).toBeNull()
+  })
+
+  it('a click on the home region starts no band or click gesture on the pane', () => {
+    const onHome = vi.fn()
+    const m = mount(undefined, onHome)
+
+    fireEvent.pointerDown(m.canvas, { button: 0, pointerId: 1, isPrimary: true, clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.pointerUp(m.canvas, { button: 0, pointerId: 1, isPrimary: true, clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+
+    expect(onHome).toHaveBeenCalledTimes(1)
+    expect(m.onAncestorDown).not.toHaveBeenCalled()
+    expect(m.onAncestorUp).not.toHaveBeenCalled()
+    expect(m.onAncestorClick).not.toHaveBeenCalled()
+  })
+
+  it('a click on home with no handler is inert', () => {
+    const m = mount()
+    fireEvent.click(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    expect(m.snapRef.current).toBeNull()
+  })
+
+  it('shows the Home tip only while the region is hovered', () => {
+    const m = mount()
+
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    const tip = m.container.querySelector('[role="tooltip"]')
+    expect(tip?.textContent).toBe('Home')
+
+    // Moving out of the region, still inside the canvas, drops it.
+    fireEvent.mouseMove(m.canvas, { clientX: GIZMO_PAD + GIZMO_SIZE / 2, clientY: GIZMO_PAD + GIZMO_SIZE / 2 })
+    expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+
+    // And leaving the canvas after re-entering drops it as well.
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    expect(m.container.querySelector('[role="tooltip"]')).not.toBeNull()
+    fireEvent.mouseLeave(m.canvas)
+    expect(m.container.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('does not re-request a frame for moves that stay within the home region', () => {
+    const onRequestRender = vi.fn()
+    const m = mount(onRequestRender)
+
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x, clientY: HOME_PX.y })
+    fireEvent.mouseMove(m.canvas, { clientX: HOME_PX.x + 2, clientY: HOME_PX.y + 1 })
+
+    expect(onRequestRender).toHaveBeenCalledTimes(1)
   })
 })
 

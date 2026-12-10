@@ -873,6 +873,10 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           // through refs, and its 2D canvas is painted from the render loop's
           // useFrame; with the loop on demand each of those needs a frame.
           onRequestRender={requestRender}
+          // The Home corner is the sketch toolbar's Reset Viewport with no
+          // toolbar in reach: forced, so it reframes in either direction and
+          // also mid sketch edit, where the unforced load fit is held off.
+          onHome={() => autoZoomToFit(true)}
         />
       </div>
       <div className="viewport-readout">{readout}</div>

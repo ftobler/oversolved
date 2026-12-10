@@ -83,3 +83,13 @@
   height: 12px;
   color: var(--text-2);
 }
+
+/* The Home control's tip: the shared chip (.tooltip-tip), hung to the LEFT of
+   its glyph. The widget sits in the bottom-right column with the view options
+   button directly above the cube, so a tip above would paint over that button.
+   It is placed in client px by the hover, never in the column's flow. The
+   compound selector beats the chip's own translate whatever order the two
+   sheets land in. */
+.tooltip-tip.gizmo-home-tip {
+  transform: translate(calc(-100% - 8px), -50%);
+}
