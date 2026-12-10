@@ -1,15 +1,12 @@
-// The visibility eye is a per-kind decision, not a hand-written `||` chain in
-// the tree. Every kind in FEATURE_SCHEMA_BY_KIND gets an eye unless the table
-// records why not, so a new kind cannot silently arrive without one: the
-// Record<FeatureKind, ...> tether fails the build, and the coverage test
-// compares the table against the schema so a kind added to only one side fails
-// too.
+// The visibility eye is a per-kind decision: only reference geometry owns a
+// drawable overlay. A body is shown from the Parts card, and a feature row is
+// build history, so every other kind records why it has no eye instead of
+// carrying a control that can only dim its own row.
 //
-// What the eye does depends on the kind, and the body renderer decides that
-// from the body's `created_by` rather than this table: a sketch-class feature
-// or plane hides its own reference overlay, and any feature that made bodies
-// hides them (utils/partRender.ts). The tree only needs to know whether the
-// row offers the control.
+// The table is the one predicate the tree and the context menu read; the body
+// renderer no longer takes a feature visibility axis at all (`part_style` is the
+// body axis). The `Record<FeatureKind, ...>` tether and the coverage test keep a
+// new schema kind from arriving without a decision.
 import type { FeatureKind } from '@/types/cad'
 
 export interface FeatureVisibilityRule {
@@ -19,6 +16,9 @@ export interface FeatureVisibilityRule {
   // never be an undocumented table edit.
   reason?: string
 }
+
+// A body producer's row is history; the body's own eye lives on the Parts card.
+const PART_REASON = 'a body is shown from the Parts card, not its feature row: a feature is build history and owns no overlay'
 
 export const FEATURE_VISIBILITY_BY_KIND = {
   // The origin is the world datum: sketches and mates pin to it, and the
@@ -33,28 +33,32 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   },
   sketch: { toggle: true },
   plane: { toggle: true },
-  extrude: { toggle: true },
-  revolve: { toggle: true },
-  sweep: { toggle: true },
-  wrap: { toggle: true },
-  fillet: { toggle: true },
-  chamfer: { toggle: true },
-  shell: { toggle: true },
-  move_face: { toggle: true },
-  delete_face: { toggle: true },
-  boolean: { toggle: true },
-  linear_pattern: { toggle: true },
-  circular_pattern: { toggle: true },
-  curve_pattern: { toggle: true },
-  instance_pattern: { toggle: true },
-  delete_body: { toggle: true },
-  hole: { toggle: true },
-  transform: { toggle: true },
-  mirror: { toggle: true },
-  split: { toggle: true },
-  variable: { toggle: true },
   helix: { toggle: true },
-  import_step: { toggle: true },
+  extrude: { toggle: false, reason: PART_REASON },
+  revolve: { toggle: false, reason: PART_REASON },
+  sweep: { toggle: false, reason: PART_REASON },
+  wrap: { toggle: false, reason: PART_REASON },
+  fillet: { toggle: false, reason: PART_REASON },
+  chamfer: { toggle: false, reason: PART_REASON },
+  shell: { toggle: false, reason: PART_REASON },
+  move_face: { toggle: false, reason: PART_REASON },
+  delete_face: { toggle: false, reason: PART_REASON },
+  boolean: { toggle: false, reason: PART_REASON },
+  linear_pattern: { toggle: false, reason: PART_REASON },
+  circular_pattern: { toggle: false, reason: PART_REASON },
+  curve_pattern: { toggle: false, reason: PART_REASON },
+  instance_pattern: { toggle: false, reason: PART_REASON },
+  delete_body: { toggle: false, reason: PART_REASON },
+  hole: { toggle: false, reason: PART_REASON },
+  transform: { toggle: false, reason: PART_REASON },
+  mirror: { toggle: false, reason: PART_REASON },
+  split: { toggle: false, reason: PART_REASON },
+  // A variable is a value, not a shape: its row has no overlay to show.
+  variable: {
+    toggle: false,
+    reason: 'a variable draws no geometry; it is a value the features read, not a shape',
+  },
+  import_step: { toggle: false, reason: PART_REASON },
   // Convert builds no geometry of its own; the body it tracks stays visible
   // and its own visibility is the body's rule, so a row eye would toggle
   // nothing.
@@ -62,7 +66,7 @@ export const FEATURE_VISIBILITY_BY_KIND = {
     toggle: false,
     reason: 'Convert only tracks the body it names; the body keeps its own visibility and the row has no geometry to hide',
   },
-  sheet_edge_flange: { toggle: true },
+  sheet_edge_flange: { toggle: false, reason: PART_REASON },
   // End changes the sheet's status, not a body's visibility: the body it ends
   // keeps the visibility it had, so a row eye would toggle nothing.
   sheet_metal_end: {

@@ -414,26 +414,26 @@ describe('Part page actions', () => {
     }
   })
 
-  it('the feature context menu Hide routes set_feature_visibility false', () => {
+  it('the feature context menu Hide on a reference row routes set_feature_visibility false', () => {
     renderPart()
 
-    fireEvent.click(screen.getByTestId('feature-ctx-extrude1'))
+    fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
     fireEvent.click(menuItem('Hide'))
 
-    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'extrude1', visible: false })
+    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'sketch2', visible: false })
   })
 
-  it('the feature context menu Show routes set_feature_visibility true for a hidden feature', () => {
-    const extrude = F.doc.features!.find(f => f.id === 'extrude1') as { visible?: boolean }
-    extrude.visible = false
+  it('the feature context menu Show routes set_feature_visibility true for a hidden reference row', () => {
+    const sketch = F.doc.features!.find(f => f.id === 'sketch2') as { visible?: boolean }
+    sketch.visible = false
     try {
       renderPart()
-      fireEvent.click(screen.getByTestId('feature-ctx-extrude1'))
+      fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
       fireEvent.click(menuItem('Show'))
 
-      expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'extrude1', visible: true })
+      expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'sketch2', visible: true })
     } finally {
-      delete extrude.visible
+      delete sketch.visible
     }
   })
 

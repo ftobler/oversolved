@@ -1758,7 +1758,7 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str() },
   },
   set_feature_visibility: {
-    summary: 'Show or hide a feature.',
+    summary: 'Show or hide a sketch, helix, plane or origin; a body uses `set_body_visibility`.',
     fields: { featureId: str(), visible: bool() },
   },
   add_plane: {

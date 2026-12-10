@@ -259,10 +259,11 @@ interface BoardContext {
   rename: RenameTarget | null
 }
 
-// The part board and the tree-row board share one Hide/Show slot: the feature
-// eye wins over a part under the pointer because hiding a feature also hides the
-// parts it made. A `body:` target has no feature at all, so the feature verbs
-// need a real target as well as the authored-id rule.
+// The part board and the tree-row board share one Hide/Show slot: a reference
+// row's eye wins over a part under the pointer; a body-producing row has no eye,
+// and a tree row names no body, so its slot is greyed. A `body:` target has no
+// feature at all, so the feature verbs need a real target as well as the
+// authored-id rule.
 function resolveBoardContext(input: BuildContextMenuInput): BoardContext {
   const featureId = input.targetId
   const target = featureId ? input.features.find(f => f.id === featureId) : undefined

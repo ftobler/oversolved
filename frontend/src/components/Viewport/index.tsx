@@ -617,11 +617,11 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
   const partItems = useMemo(
     () => partsWithFlatSwap(
-      getPartsToRender(parts, features, rollbackPosition, visibleParts, visibleFeatures),
+      getPartsToRender(parts, features, rollbackPosition, visibleParts),
       sheetViews,
       flatMeshes.meshes,
     ),
-    [parts, features, rollbackPosition, visibleParts, visibleFeatures, sheetViews, flatMeshes.meshes]
+    [parts, features, rollbackPosition, visibleParts, sheetViews, flatMeshes.meshes]
   )
 
   // The legend names the range the bodies are actually painted with, and the
@@ -641,16 +641,16 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // pick faces/edges as references for the feature being edited. Parts the edit
   // removes stay, marked doomed (see getGhostBodiesToRender).
   const pickPartItems = useMemo(
-    () => getGhostPartsToRender(pickParts, parts, features, partStyle, visibleFeatures),
-    [pickParts, parts, features, partStyle, visibleFeatures]
+    () => getGhostPartsToRender(pickParts, parts, features, partStyle),
+    [pickParts, parts, features, partStyle]
   )
 
   const previewPartItems = useMemo(() => {
     if (ghostMode) {
-      return getPartsToRender(parts, features, undefined, visibleParts, visibleFeatures)
+      return getPartsToRender(parts, features, undefined, visibleParts)
     }
-    return getPreviewParts(parts, features, rollbackPosition, visibleParts, visibleFeatures)
-  }, [parts, features, rollbackPosition, visibleParts, visibleFeatures, ghostMode])
+    return getPreviewParts(parts, features, rollbackPosition, visibleParts)
+  }, [parts, features, rollbackPosition, visibleParts, ghostMode])
 
   const activeSketchFeatures = useMemo(
     () => getSketchesToRender(features, rollbackPosition, visibleFeatures),

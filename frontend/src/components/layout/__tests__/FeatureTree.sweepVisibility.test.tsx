@@ -1,12 +1,12 @@
-// The sweep row had no visibility eye because the tree gated the button on a
-// hand-written sketch/plane expression. It is a body-making feature, so its eye
-// hides the bodies the sweep created; this test pins the row half.
+// A sweep is build history: the body it made is shown from the Parts card, so
+// the row has no eye under the reference-only visibility rule. The reference
+// rows keep theirs, and a hidden reference row still dims. This replaced the
+// 2026-11-08 test that hid a solid through the tree.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { fireEvent } from '@testing-library/react'
 import type { PartFeature } from '@/types/cad'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import {
-  builtInFeatures, makeCallbacks, renderSidebar, resetStores, setupEditingStore as setupStore, featureRow,
+  builtInFeatures, renderSidebar, resetStores, setupEditingStore as setupStore, featureRow,
 } from './sidebarTestHarness'
 
 const sweepFeature: PartFeature = {
@@ -15,32 +15,28 @@ const sweepFeature: PartFeature = {
   sweep: { sketch: '$sk1', path: '$hx1' },
 }
 
+const sketchFeature: PartFeature = { id: 'sk1', kind: 'sketch' }
+
 beforeEach(() => {
   resetStores()
 })
 
-describe('FeatureTree sweep visibility', () => {
-  it('renders the eye on a sweep row and dispatches the visibility toggle', () => {
+describe('FeatureTree solid and reference visibility', () => {
+  it('leaves the sweep row no eye, only the alignment placeholder', () => {
     setupStore([...builtInFeatures, sweepFeature], null)
-    const callbacks = makeCallbacks()
-    renderSidebar(callbacks)
-
-    const row = featureRow('sw1')
-    const eye = row.querySelector('.feature-visibility-btn')
-    expect(eye).not.toBeNull()
-    expect(row.querySelector('.feature-visibility-placeholder')).toBeNull()
-
-    fireEvent.click(eye!)
-    expect(callbacks.onToggleVisibility).toHaveBeenCalledWith('sw1')
-  })
-
-  it('dims the row once the sweep is hidden', () => {
-    setupStore([...builtInFeatures, sweepFeature], null)
-    const visible = usePartEditorStore.getState().visibleFeatures
-    usePartEditorStore.setState({ visibleFeatures: new Set([...visible].filter(id => id !== 'sw1')) })
     renderSidebar()
 
     const row = featureRow('sw1')
-    expect(row.classList.contains('invisible')).toBe(true)
+    expect(row.querySelector('.feature-visibility-btn')).toBeNull()
+    expect(row.querySelector('.feature-visibility-placeholder')).not.toBeNull()
+  })
+
+  it('still dims a hidden sketch row', () => {
+    setupStore([...builtInFeatures, sketchFeature], null)
+    const visible = usePartEditorStore.getState().visibleFeatures
+    usePartEditorStore.setState({ visibleFeatures: new Set([...visible].filter(id => id !== 'sk1')) })
+    renderSidebar()
+
+    expect(featureRow('sk1').classList.contains('invisible')).toBe(true)
   })
 })

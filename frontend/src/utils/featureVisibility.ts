@@ -1,5 +1,9 @@
 // Which sketch-class features the part editor draws.
 //
+// Only reference geometry (a sketch, a helix, a plane) and the origin read
+// `visible`; on every other kind the flag is inert, because a body is hidden
+// through `part_style` and a feature row is build history.
+//
 // A sketch a solid feature consumes is hidden: once the body exists its profile
 // wires are clutter inside it. The hide is DERIVED from consumption here, never
 // written into the document. It used to be a flag the profile pick wrote, and a
@@ -36,11 +40,26 @@ export function isPlaneVisibilityTarget(feature: PartFeature): boolean {
   return feature.id === 'Top' || feature.id === 'Front' || feature.id === 'Right'
 }
 
+/**
+ * Whether `feature` owns a drawable overlay, which is what the `visible` flag
+ * still means. Reference geometry does (a sketch, a helix, a plane), and the
+ * origin keeps it because View options owns that row. Every other kind is build
+ * history: a legacy `visible: false` left on it is inert, so no stale flag can
+ * dictate a display state the UI cannot undo.
+ */
+function ownsVisibilityOverlay(feature: PartFeature): boolean {
+  return isSketchClassFeature(feature) || isPlaneVisibilityTarget(feature) || feature.kind === 'origin'
+}
+
 /** Whether the document itself shows `feature`, before any editor override. */
 function shownInDoc(feature: PartFeature, consumed: ReadonlySet<string>): boolean {
   // Suppression is a hard skip, not a hide: the solver never produced this
   // feature's geometry, so there is nothing to draw even if the eye is on.
   if (feature.suppressed === true) return false
+  // Only an overlay owner reads the flag. A feature with no overlay is always
+  // "shown" here, which keeps a stale solid flag out of the render list and the
+  // tree's dimming.
+  if (!ownsVisibilityOverlay(feature)) return true
   if (feature.visible === false) return false
   // Consumed, and the user has not shown it since: the auto-hide applies. Only
   // a sketch-class feature carries the one-shot flag; for anything else it can

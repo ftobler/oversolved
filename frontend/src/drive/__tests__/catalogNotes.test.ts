@@ -10,7 +10,7 @@ import { ASSEMBLY_MUTATION_CATALOG } from '../assemblyMutationCatalog'
 import { MATE_KINDS, mateParams } from '@/utils/mateKinds'
 import type { MateKind } from '@/types/cad'
 import { CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
-import type { Mutation, SketchFeature } from '@/types/cad'
+import type { Mutation, PartDoc, SketchFeature } from '@/types/cad'
 import { featureParamsSchema } from '@/persistence/partDocSchema'
 import { runHeadless, emptyDriveDoc } from '../headlessOps'
 import { isVertexPointKey } from '@/types/vertexKeys'
@@ -799,8 +799,7 @@ describe('constraint sign note', () => {
 // The 2026-11-08 practice round found three notes that sent a headless client
 // down the wrong path: an area query only a viewport click can store, an axis
 // split that reads as a refusal, and a selector shape only `select` documented.
-describe('practice round 2026-11-08: profile areas, the axis split and the selector shape', () => {
-  it('never promises a `?` area query from `select`', () => {
+describe('practice round 2026-11-08: profile areas, the axis split and the selector shape', () => {  it('never promises a `?` area query from `select`', () => {
     for (const [where, note] of allNotes()) {
       expect(note, where).not.toContain('area query from `select`')
     }
@@ -822,5 +821,33 @@ describe('practice round 2026-11-08: profile areas, the axis split and the selec
       expect(info.note, type).toContain('{from?, kind, where}')
       expect(info.fields[field].note, type).toContain('{from?, kind, where}')
     }
+  })
+})
+
+// The tree eye belongs to reference geometry only, so the drive contract names
+// that set and sends a body to the body axis. A script that still hides a solid
+// gets the named refusal instead of a dead flag in the document.
+describe('visibility is reference geometry only', () => {
+  it('names the reference set and the body alternative on the row', () => {
+    const summary = mutationInfoOf('set_feature_visibility').summary
+    expect(summary).toContain('sketch, helix, plane or origin')
+    expect(summary).toContain('`set_body_visibility`')
+  })
+
+  it('refuses a script step that hides a solid', async () => {
+    const doc = {
+      version: 1,
+      kind: 'part',
+      features: [{ id: 'ex1', kind: 'extrude' }],
+    } as PartDoc
+    const result = await runHeadless({
+      doc,
+      steps: [{ mutation: { type: 'set_feature_visibility', featureId: 'ex1', visible: false } }],
+    })
+    const step = result.outcome.steps[0]
+    expect(step.ok).toBe(false)
+    expect(step.error?.code).toBe('refused')
+    expect(step.error?.message).toContain('Only a sketch, helix, plane or the origin')
+    expect(result.doc!.features!.find(feature => feature.id === 'ex1')).not.toHaveProperty('visible')
   })
 })

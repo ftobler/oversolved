@@ -15,7 +15,7 @@ import {
   tiltedSectionFrame,
 } from '@/viewport/sectionPlane'
 import { normalToFrame } from '@/kernel/types3d'
-import type { PartFeature, PartResult } from '@/types/cad'
+import type { PartResult } from '@/types/cad'
 import type { Vec3 } from '@/utils/vec3'
 
 const NO_SOURCES = {
@@ -408,9 +408,7 @@ describe('sectionOutlineBounds', () => {
   }
 
   const NO_VISIBILITY = {
-    features: undefined,
     visibleParts: undefined,
-    visibleFeatures: undefined,
   }
 
   it('unions every drawn part', () => {
@@ -423,30 +421,14 @@ describe('sectionOutlineBounds', () => {
 
   it('skips a hidden part while another one is drawn', () => {
     const parts = { a: solvedPart('a', [0, 0, 0], [1000, 10, 10]), b: solvedPart('b', [0, 0, 0], [10, 10, 10]) }
-    const bounds = sectionOutlineBounds({
-      parts, features: undefined, visibleParts: new Set(['b']), visibleFeatures: undefined,
-    })
+    const bounds = sectionOutlineBounds({ parts, visibleParts: new Set(['b']) })
     expect(bounds).toEqual({ min: [0, 0, 0], max: [10, 10, 10] })
   })
 
   it('still measures every part when the user hid them all', () => {
     const parts = { a: solvedPart('a', [0, 0, 0], [1000, 10, 10]), b: solvedPart('b', [0, 0, 0], [10, 10, 10]) }
-    const bounds = sectionOutlineBounds({
-      parts, features: undefined, visibleParts: new Set(), visibleFeatures: undefined,
-    })
+    const bounds = sectionOutlineBounds({ parts, visibleParts: new Set() })
     expect(bounds).toEqual({ min: [0, 0, 0], max: [1000, 10, 10] })
-  })
-
-  it('follows a hidden creating feature', () => {
-    const parts = {
-      a: solvedPart('a', [0, 0, 0], [1000, 10, 10], 'extrude_1'),
-      b: solvedPart('b', [0, 0, 0], [10, 10, 10], 'extrude_2'),
-    }
-    const features = [{ id: 'extrude_1' }, { id: 'extrude_2' }] as PartFeature[]
-    const bounds = sectionOutlineBounds({
-      parts, features, visibleParts: undefined, visibleFeatures: new Set(['extrude_2']),
-    })
-    expect(bounds).toEqual({ min: [0, 0, 0], max: [10, 10, 10] })
   })
 
   it('is null when no part has a mesh, the sketch-only case', () => {

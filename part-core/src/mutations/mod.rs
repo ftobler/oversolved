@@ -385,7 +385,8 @@ pub enum PartMutation {
     },
     /// Delete a feature; dependents stay and report the missing input.
     DeleteFeature { feature_id: String },
-    /// Show or hide a feature.
+    /// Show or hide a sketch, helix, plane or origin; a body uses
+    /// `set_body_visibility`.
     SetFeatureVisibility { feature_id: String, visible: bool },
     /// Add a construction plane feature.
     AddPlane {
@@ -2432,10 +2433,7 @@ impl PartMutation {
             Self::SetFeatureVisibility {
                 feature_id,
                 visible,
-            } => {
-                admin::set_feature_visibility(doc, feature_id, *visible, ctx);
-                Ok(())
-            }
+            } => admin::set_feature_visibility(doc, feature_id, *visible, ctx),
             Self::AddPlane {
                 feature_id,
                 label,

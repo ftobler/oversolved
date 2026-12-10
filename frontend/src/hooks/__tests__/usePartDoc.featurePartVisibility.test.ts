@@ -1,15 +1,13 @@
-// The sweep's tree eye is only useful if it reaches the geometry. This drives
-// the real mutation handler and the real undo stack, then asks the body
-// renderer (no Viewport) what it would draw: the sweep's body leaves the
-// visible set, and undo brings it back. Feature visibility stays a document
-// write; no per-body mutation is recorded.
+// Feature visibility is reference geometry only. A body-producing feature is
+// build history: a legacy `visible` flag on it is inert, the reducer refuses a
+// new one, and hiding a sketch is still one undo entry each way. The body axis
+// is `part_style` alone.
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { usePartDoc } from '@/hooks/usePartDoc'
 import type { PartDoc, PartResult } from '@/types/cad'
-import { docVisibleFeatureIds } from '@/utils/featureVisibility'
 import { getPartsToRender } from '@/utils/partRender'
 import { docRef, resetHarness } from './usePartDoc.undoHarness'
 
@@ -32,6 +30,8 @@ const sweptDoc = (): PartDoc => ({
   ],
 } as unknown as PartDoc)
 
+// The sweep created this body; its own `created_by` is the only link the body
+// renderer reads, and the feature log no longer supplies a visibility axis.
 const parts: Record<string, PartResult> = {
   body_sw1: {
     id: 'body_sw1',
@@ -41,49 +41,56 @@ const parts: Record<string, PartResult> = {
   } as unknown as PartResult,
 }
 
-// What the viewport would draw, derived the same way the page derives it: the
-// document rule names the visible features, the body renderer reads them.
-const drawnParts = () => {
-  const features = docRef.current.features ?? []
-  return getPartsToRender(parts, features, undefined, undefined, docVisibleFeatureIds(features))
-}
+const drawnParts = () => getPartsToRender(parts, docRef.current.features ?? [], undefined, undefined)
+const featureOf = (id: string) => docRef.current.features!.find(f => f.id === id) as { visible?: boolean }
 
-describe('feature visibility of a sweep', () => {
+describe('feature visibility of reference geometry', () => {
   beforeEach(() => {
     resetHarness()
     docRef.current = sweptDoc()
   })
 
-  it('hides the bodies the sweep made, and undo restores them', () => {
-    const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
+  it('draws the body of a sweep carrying a stale visible flag', () => {
+    featureOf('sw1').visible = false
     expect(drawnParts()[0].visible).toBe(true)
-
-    act(() => {
-      result.current.handleMutation({ type: 'set_feature_visibility', featureId: 'sw1', visible: false })
-    })
-
-    const sweep = docRef.current.features!.find(f => f.id === 'sw1') as { visible?: boolean }
-    expect(sweep.visible).toBe(false)
-    expect(drawnParts()[0].visible).toBe(false)
-    expect(result.current.undoStack).toHaveLength(1)
-
-    act(() => { result.current.handleUndo() })
-    expect(drawnParts()[0].visible).toBe(true)
-    expect(result.current.redoStack).toHaveLength(1)
   })
 
-  it('removes the flag again on show, so a hidden sweep survives a save round trip as a flag only', () => {
+  it('refuses a visibility write on the sweep and records no undo entry', () => {
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
+    const before = structuredClone(docRef.current)
+
+    const answers: Array<{ ok: boolean; message?: string } | null> = []
     act(() => {
-      result.current.handleMutation({ type: 'set_feature_visibility', featureId: 'sw1', visible: false })
+      answers.push(result.current.handleMutation({
+        type: 'set_feature_visibility', featureId: 'sw1', visible: false,
+      }) as { ok: boolean; message?: string } | null)
     })
+
+    const refusal = answers[0]
+    expect(refusal?.ok).toBe(false)
+    expect(refusal?.message).toContain('Only a sketch, helix, plane or the origin')
+    expect(docRef.current).toEqual(before)
+    expect(result.current.undoStack).toHaveLength(0)
+  })
+
+  it('hides and shows a sketch as one undo entry each', () => {
+    const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
+
     act(() => {
-      result.current.handleMutation({ type: 'set_feature_visibility', featureId: 'sw1', visible: true })
+      result.current.handleMutation({ type: 'set_feature_visibility', featureId: 'sk1', visible: false })
     })
-    const sweep = docRef.current.features!.find(f => f.id === 'sw1') as { visible?: boolean }
-    expect('visible' in sweep).toBe(false)
-    expect(drawnParts()[0].visible).toBe(true)
+    expect(featureOf('sk1').visible).toBe(false)
+    expect(result.current.undoStack).toHaveLength(1)
+
+    act(() => {
+      result.current.handleMutation({ type: 'set_feature_visibility', featureId: 'sk1', visible: true })
+    })
+    expect('visible' in featureOf('sk1')).toBe(false)
     // Hide and show are two real edits, not an idempotent no-op.
     expect(result.current.undoStack).toHaveLength(2)
+
+    act(() => { result.current.handleUndo() })
+    expect(featureOf('sk1').visible).toBe(false)
+    expect(result.current.undoStack).toHaveLength(1)
   })
 })

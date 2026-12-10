@@ -1,9 +1,9 @@
-// The tree must not be able to forget a feature kind's visibility toggle: this
-// is the review of every kind the 2026-11-08 ruling asked for. A kind added to
-// the document schema with no table row fails here (and the table's
-// Record<FeatureKind, ...> fails the type check), so the decision is made on
-// purpose instead of inherited from whatever the old `||` chain happened to
-// cover.
+// The tree must not be able to forget a feature kind's visibility decision. A
+// kind added to the document schema with no table row fails here (and the
+// table's Record<FeatureKind, ...> fails the type check), so the decision is
+// made on purpose instead of inherited from whatever the old `||` chain
+// happened to cover. Only reference geometry owns an overlay; a body is shown
+// from the Parts card, so every other kind must carry a written reason.
 import { describe, it, expect } from 'vitest'
 import { FEATURE_SCHEMA_BY_KIND } from '@/persistence/partDocSchema'
 import {
@@ -33,20 +33,19 @@ describe('feature visibility table', () => {
     }
   })
 
-  it('excludes only the origin and Convert', () => {
-    // Deliberate list: a second exclusion has to change this test as well as
-    // the table, so it cannot arrive as an unnoticed table edit. Convert only
-    // tracks a body; the body keeps its own visibility, so a row eye would
-    // toggle nothing.
-    const excluded = Object.entries(TABLE)
-      .filter(([, rule]) => !rule.toggle)
+  it('gives the eye to reference geometry only', () => {
+    // Deliberate list: a new reference kind has to change this test as well as
+    // the table, so an exclusion cannot arrive as an unnoticed table edit.
+    const toggled = Object.entries(TABLE)
+      .filter(([, rule]) => rule.toggle)
       .map(([kind]) => kind)
-    expect(excluded).toEqual(['origin', 'sheet_metal_start', 'sheet_metal_end'])
+      .sort()
+    expect(toggled).toEqual(['helix', 'plane', 'sketch'])
   })
 
   it('answers the tree predicate from the table', () => {
     for (const kind of KINDS) {
-      expect(hasFeatureVisibilityToggle(kind)).toBe(kind !== 'origin' && kind !== 'sheet_metal_end' && kind !== 'sheet_metal_start')
+      expect(hasFeatureVisibilityToggle(kind)).toBe(kind === 'sketch' || kind === 'helix' || kind === 'plane')
     }
     expect(hasFeatureVisibilityToggle(undefined)).toBe(false)
     // Own-property lookup: a prototype member is not a decided kind.

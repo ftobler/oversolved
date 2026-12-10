@@ -111,15 +111,37 @@ describe('visibleFeatureIds', () => {
     expect(visibleFeatureIds(features, { hinted: ['sk1'] }).has('sk1')).toBe(false)
   })
 
-  it('the hint does not lift a solid feature the eye hid', () => {
+  it('a stale visible flag on a solid is inert', () => {
     const features: PartFeature[] = [
       sketch('sk1'),
       { ...extrude('ex1', [area('sk1')]), visible: false },
     ]
-    // The hinted set carries the driver feature too (it is the viewport face
-    // key); only a sketch-class id may enter the render list through it, and an
-    // explicit eye hide always wins.
-    expect(visibleFeatureIds(features, { hinted: ['ex1'] }).has('ex1')).toBe(false)
+    // The id stays in the set: a body-producing feature is build history, and
+    // its flag no longer hides anything (the 2026-11-08 every-kind eye is gone).
+    expect(docVisibleFeatureIds(features).has('ex1')).toBe(true)
+    expect(visibleFeatureIds(features, { hinted: ['ex1'] }).has('ex1')).toBe(true)
+  })
+
+  it('honours the flag only on a feature that owns an overlay', () => {
+    const features: PartFeature[] = [
+      { ...extrude('ex1', []), visible: false },
+      { id: 'sk1', kind: 'sketch', visible: false },
+      { id: 'pl1', kind: 'plane', visible: false },
+    ]
+    const shown = docVisibleFeatureIds(features)
+    expect(shown.has('ex1')).toBe(true)
+    expect(shown.has('sk1')).toBe(false)
+    expect(shown.has('pl1')).toBe(false)
+  })
+
+  it('the origin honours its flag, which View options owns', () => {
+    const features: PartFeature[] = [
+      { id: 'Origin', kind: 'origin', visible: false },
+      { id: 'Front', kind: 'plane' },
+    ]
+    expect(docVisibleFeatureIds(features).has('Origin')).toBe(false)
+    // The armed plane pick is not an origin override: the Show row is.
+    expect(visibleFeatureIds(features, { planePickArmed: true }).has('Origin')).toBe(false)
   })
 })
 
