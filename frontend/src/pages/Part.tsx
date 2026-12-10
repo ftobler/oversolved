@@ -72,6 +72,7 @@ import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
 import { useEditFeature } from '@/pages/useEditFeature'
+import type { PartToolbarMode } from '@/pages/partToolbarMode'
 import { firstPickField } from '@/pages/firstPickField'
 import measurementIcon from '@/assets/icons/measurement.svg'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
@@ -192,7 +193,7 @@ export default function Part() {
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
   const notifyRefusal = useCallback((message: string) => notify(message, 'error'), [notify])
-  const [mode, setMode] = useState<'sketch' | 'feature'>('sketch')
+  const [mode, setMode] = useState<PartToolbarMode>('sketch')
   // rollbackPosition is owned by the L2 editor-state store (single source of
   // truth). Read here for memos / props; mutate via its setters.
   const rollbackPosition = useEditorState(s => s.rollbackPosition)
@@ -1112,6 +1113,16 @@ export default function Part() {
     return okResult()
   }, [features, handleMutation])
 
+  // The Sheet tab's flat-view button. It runs the command through the registry
+  // so button, menu and the drive surface share one path; the refusal then needs
+  // a reader, because a click does not inspect a command Result, so it lands in
+  // the toolbar's error banner.
+  const handleToggleFlatView = useCallback(() => {
+    const result = executeCommand('toggle_sheet_view')
+    if (!result.ok) setError(result.message)
+    else setError(null)
+  }, [setError])
+
   // The authoring gate for a new constraint: the probe runs the real solver on
   // a draft copy of the active sketch feature, so a redundant add is refused
   // before `applyConstraint` creates a mutation, unless it is a satisfied
@@ -1787,6 +1798,7 @@ export default function Part() {
           loading={loading}
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}
+          onToggleFlatView={handleToggleFlatView}
           handleAddSketch={handleAddSketch}
           handleAddPlane={handleAddPlane}
           handleImportDxf={handleImportDxf}

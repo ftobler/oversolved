@@ -4,6 +4,7 @@ import { errorResult, type Result } from '@/session/result'
 import { editorState } from '@/stores/editorState'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import type { PartToolbarMode } from '@/pages/partToolbarMode'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 
@@ -17,7 +18,7 @@ interface UseEditFeatureInput {
   // The session-bound solve: entering and leaving an edit must count toward the
   // scheduler's pending/idle state like every other solve.
   requestSolve: () => void
-  setMode: (mode: 'sketch' | 'feature') => void
+  setMode: (mode: PartToolbarMode) => void
   clearPlaneSelection?: () => void
 }
 

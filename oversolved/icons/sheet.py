@@ -85,3 +85,30 @@ def feature_sheet_metal_end(ctx):
     ctx.move_to(0.78, 0.36)
     ctx.line_to(0.86, 0.32)
     stroke(ctx, 1.0)
+
+
+def _dashed_bend(ctx, x, y):
+    """One dashed bend line across the blank, parallel to its far edge."""
+    for i in range(4):
+        t0 = i / 4
+        t1 = t0 + 0.14
+        ctx.move_to(x + 0.37 * t0, y + 0.14 * t0)
+        ctx.line_to(x + 0.37 * t1, y + 0.14 * t1)
+    stroke(ctx, 1.0)
+
+
+@icon("frontend/src/assets/icons/feature-sheet-flat.svg")
+def feature_sheet_flat(ctx):
+    """Icon for Toggle flat view: the unfolded blank, its bend lines dashed so
+    the view reads as the flat pattern the sheet folds from, not a bent plate."""
+    # The flat blank, the same light isometric as the other sheet icons.
+    ctx.move_to(0.08, 0.60)
+    ctx.line_to(0.55, 0.40)
+    ctx.line_to(0.92, 0.54)
+    ctx.line_to(0.45, 0.74)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    # Two bends, at the spacing the folded part would show.
+    _dashed_bend(ctx, 0.2445, 0.53)
+    _dashed_bend(ctx, 0.3996, 0.464)

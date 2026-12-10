@@ -58,6 +58,30 @@ describe('part editor toolbar wording', () => {
     expect([...titles, ...alts].filter(text => STORED_WORD.test(text))).toEqual([])
   })
 
+  it('titles the sheet tab and its tools without a stored body word', () => {
+    render(
+      <MemoryRouter initialEntries={['/documents/doc-1']}>
+        <Routes>
+          <Route path="/documents/:uuid" element={<Part />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: Wrapper },
+    )
+    fireEvent.click(screen.getByTitle('Sheet metal mode'))
+
+    expect(document.querySelector('.mode-selector')?.getAttribute('data-mode')).toBe('sheet')
+    expect(screen.getByTitle('Convert to sheet metal')).toBeInTheDocument()
+    expect(screen.getByTitle('Edge flange')).toBeInTheDocument()
+    expect(screen.getByTitle('End sheet metal')).toBeInTheDocument()
+    expect(screen.getByTitle('Toggle flat view')).toBeInTheDocument()
+
+    const titles = [...document.querySelectorAll('.editor-toolbar [title]')]
+      .map(node => node.getAttribute('title') ?? '')
+    const alts = [...document.querySelectorAll('.editor-toolbar [alt]')]
+      .map(node => node.getAttribute('alt') ?? '')
+    expect([...titles, ...alts].filter(text => STORED_WORD.test(text))).toEqual([])
+  })
+
   it('names the row the toolbar adds Delete Part', async () => {
     // The add path used to fall through to the generic `${kind} ${n}` row name,
     // so the toolbar created a `delete_body N` row while the Delete key and the

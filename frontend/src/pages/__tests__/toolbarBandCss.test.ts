@@ -54,6 +54,7 @@ describe('docked tool band', () => {
     expect(thumb).toMatch(/box-shadow:\s*var\(--shadow-lit-color\);/)
     expect(thumb).toMatch(/transition:\s*transform/)
     expect(rulePart(PART_CSS, ".mode-selector[data-mode='feature'] .mode-thumb")).toMatch(/translateX\(var\(--h-md\)\)/)
+    expect(rulePart(PART_CSS, ".mode-selector[data-mode='sheet'] .mode-thumb")).toMatch(/translateX\(calc\(var\(--h-md\) \* 2\)\)/)
     expect(rulePart(PART_CSS, '.mode-btn')).not.toMatch(/#b83b88/)
   })
 

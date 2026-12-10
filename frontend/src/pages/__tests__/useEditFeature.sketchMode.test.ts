@@ -5,6 +5,7 @@ import { useEditFeature } from '@/pages/useEditFeature'
 
 import type { PartDoc, PartFeature } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
+import type { PartToolbarMode } from '@/pages/partToolbarMode'
 
 // The panel mode follows the sketch edit: entering one switches to Sketch mode
 // and leaving one switches back to Feature mode, so the user never has to find
@@ -15,8 +16,7 @@ const FEATURES: PartFeature[] = [
   { id: 'ex1', kind: 'extrude', extrude: { sketch: [], distance: 1 } },
 ]
 
-function setup() {
-  const setMode = vi.fn(() => true)
+function setup(setMode = vi.fn(() => true)) {
   const requestSolve = vi.fn()
   const { result } = renderHook(() => useEditFeature({
     features: FEATURES,
@@ -60,6 +60,19 @@ describe('useEditFeature sketch-mode automation', () => {
     setMode.mockClear()
     act(() => { result.current.cancelEditFeature() })
     expect(setMode).toHaveBeenCalledWith('feature')
+  })
+
+  it('leaving a sketch edit entered from the Sheet tab lands on Feature mode', () => {
+    // The sheet tab is a mode the user can sit on before opening a sketch from
+    // the tree; the sketch itself still owns Sketch mode, and closing it returns
+    // to Feature, not to the tab the user left.
+    let mode: PartToolbarMode = 'sheet'
+    const setMode = vi.fn((next: typeof mode) => { mode = next })
+    const { result } = setup(setMode)
+    act(() => { result.current.enterEditSketch('sk1') })
+    expect(mode).toBe('sketch')
+    act(() => { result.current.exitEditSketch() })
+    expect(mode).toBe('feature')
   })
 
   // Entering and leaving pin the editor state the solve payload reads, so both
