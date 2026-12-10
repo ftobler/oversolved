@@ -34,7 +34,7 @@
   --focus-ring: var(--accent); /* The active pick slot's ring: 2px outline inside the pick-chip box. The only ring: controls show no focus ring (user, 2026-12-05). */
   --select-bg: rgba(80,194,247,0.20); /* Selected row, active tool, selected menu/list item. Over surface about #2a404b; text on it 8.7:1. */
   --related-bg: rgba(80,194,247,0.08); /* Rows related to the selection (the sketch behind a selected extrude, the part of a picked face). Weaker than select-bg so you can tell what you clicked. */
-  --mutation: #b73d87; /* An open edit (a mutation): pick chips, the sketch-mode switch while a sketch is edited. Fill only; text on it is on-mutation. */
+  --mutation: #b73d87; /* An open edit (a mutation): pick chips, the sketch-mode switch while a sketch is edited and the sheet-mode switch while a sheet feature is edited. Fill only; text on it is on-mutation. */
   --mutation-top: #c0438f; /* Top stop of a pick chip while it's being dragged (lit, lifted). */
   --mutation-bottom: #ac397f; /* Bottom stop of a pick chip while it's being dragged. */
   --on-mutation: #ffffff; /* Text on a mutation fill (chips). 5.2:1. */
