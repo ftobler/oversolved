@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import { resetWorkspaceIdb } from '@/workspace/__tests__/idbHarness'
 
 const storeMock = vi.hoisted(() => ({
   list: vi.fn(async () => [{
@@ -28,6 +29,7 @@ vi.mock('@/hooks/usePreview', () => ({
 
 import WorkspaceView from '@/pages/WorkspaceView'
 import { EntryReferencedError } from '@/workspace/errors'
+import { writeEntryOrderIds } from '@/workspace/entryOrder'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 
@@ -69,6 +71,8 @@ function renderView() {
 }
 
 beforeEach(() => {
+  resetWorkspaceIdb()
+  localStorage.clear()
   useWorkspaceSessionStore.setState({ session: null })
   useUnsavedChangesStore.getState().setDirty(false)
   useUnsavedChangesStore.getState().dismissConfirm()
@@ -96,7 +100,8 @@ describe('WorkspaceView', () => {
   it('shows the workspace name, entry count and size on the card', async () => {
     installSession()
     renderView()
-    await screen.findByText('test')
+    // Scoped to the card: the header's trail can carry the name too.
+    await screen.findByText('test', { selector: '.workspace-identity-name' })
     expect(screen.getByText('3 entries')).toBeTruthy()
     expect(screen.getByText('2.0 KB')).toBeTruthy()
   })
@@ -107,6 +112,60 @@ describe('WorkspaceView', () => {
     await screen.findByText('Bracket')
     const labels = [...container.querySelectorAll('.workspace-entry-group-label')].map(el => el.textContent)
     expect(labels).toEqual(['Parts', 'Assemblies', 'Files'])
+  })
+
+  // The order toggle belongs to the app's one titlebar, as it does on the
+  // library, rather than to the column it sorts: the two levels are meant to
+  // read the same, and the header is the place the library already keeps it.
+  it('puts the Entry order toggle in the header, not over the entries', async () => {
+    installSession()
+    const { container } = renderView()
+    await screen.findByText('Bracket')
+
+    const banner = screen.getByRole('banner')
+    const toggle = within(banner).getByRole('group', { name: 'Entry order' })
+    // The trail is in the same landmark: one header, not a trail and a bar.
+    expect(within(banner).getByLabelText('Breadcrumb')).toBeInTheDocument()
+    expect(screen.getAllByRole('group', { name: 'Entry order' })).toHaveLength(1)
+    expect(container.querySelector('.workspace-entries')).not.toContainElement(toggle)
+
+    // Only the toggle moved: the add and upload verbs stay over the list.
+    const entriesHeader = container.querySelector('.workspace-entries-header') as HTMLElement
+    expect(within(entriesHeader).getByLabelText('New part')).toBeInTheDocument()
+    expect(within(entriesHeader).getByLabelText('New assembly')).toBeInTheDocument()
+    expect(within(entriesHeader).getByLabelText('New drawing')).toBeInTheDocument()
+    expect(within(entriesHeader).getByLabelText('Upload file')).toBeInTheDocument()
+    expect(within(entriesHeader).queryByRole('group', { name: 'Entry order' })).not.toBeInTheDocument()
+  })
+
+  // Custom order is browser state the toggle owns. Choosing it in the header
+  // must repaint the stored order in the same rows: a remount would drop the
+  // drag gesture and every row's focus, which is what the old same-page toggle
+  // avoided too.
+  it('applies the stored custom order from the header without remounting the rows', async () => {
+    const parts = [
+      meta('p1', 'Bracket', { docKind: 'part' }),
+      meta('p2', 'Plate', { docKind: 'part' }),
+      meta('a1', 'Gearbox', { docKind: 'assembly' }),
+    ]
+    await writeEntryOrderIds('ws', ['p2', 'p1', 'a1'])
+    installSession(parts)
+    const { container } = renderView()
+    await screen.findByText('Bracket')
+
+    const names = () => [...container.querySelectorAll('.workspace-entry-name')].map(el => el.textContent)
+    // Date order puts Bracket first (equal timestamps fall back to the name).
+    expect(names()).toEqual(['Bracket', 'Plate', 'Gearbox'])
+    const bracketRow = screen.getByText('Bracket', { selector: '.workspace-entry-name' }).closest('.workspace-entry-row')
+
+    const banner = screen.getByRole('banner')
+    fireEvent.click(within(banner).getByRole('button', { name: 'Custom' }))
+
+    await waitFor(() => expect(names()).toEqual(['Plate', 'Bracket', 'Gearbox']))
+    expect(JSON.parse(localStorage.getItem('oversolved.preferences')!)).toMatchObject({ entry_sort: 'custom' })
+    expect(within(banner).getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true')
+    // The same DOM node, reordered among its siblings rather than replaced.
+    expect(screen.getByText('Bracket', { selector: '.workspace-entry-name' }).closest('.workspace-entry-row')).toBe(bracketRow)
   })
 
   // J5: the row's whole reason to exist is that it has a thumb slot.

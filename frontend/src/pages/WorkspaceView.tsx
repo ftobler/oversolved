@@ -27,6 +27,8 @@ import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { dirtyEntryIds, groupEntries } from '@/components/layout/workspaceTreeModel'
 import { newDrawingText } from '@/drawing/newDocument'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
+import AppHeader from '@/components/layout/AppHeader'
+import Breadcrumb from '@/components/layout/Breadcrumb'
 import { SortToggle } from '@/components/shared/SortToggle'
 import { moveEntryInGroup, readEntryOrderIds, sortEntries, writeEntryOrderIds } from '@/workspace/entryOrder'
 import { previewGroupOrder, useEntryRowDrag } from '@/pages/useEntryRowDrag'
@@ -52,6 +54,10 @@ import '@/pages/WorkspaceView.css'
 // with the name, properties and controls to the right of the thumb instead of
 // below it. That is what gives a part a thumbnail again -- the tree row this
 // replaces had nowhere to put one.
+//
+// The titlebar is the view's own, as on the library: the page above wraps only
+// the branches that have no titlebar of their own, and two headers would mount
+// the unsaved-changes dialog and the bug report card twice.
 const EMPTY_ENTRIES: EntryMeta[] = []
 const EMPTY_REVS = new Map<string, number>()
 const EMPTY_KEYS: ReadonlySet<string> = new Set()
@@ -476,6 +482,23 @@ export default function WorkspaceView() {
   ]
 
   return (
+    <>
+    {/* The order switch sits with the page's title, as the library's does,
+        rather than over the list it sorts. */}
+    <AppHeader breadcrumb={<Breadcrumb />}>
+      <div className="doc-controls">
+        <SortToggle
+          value={entrySort}
+          onChange={mode => { void updatePreference('entry_sort', mode) }}
+          label="Entry order"
+          titles={{
+            date: 'Sort by date, most recently changed first',
+            custom: 'Use your own entry order; drag rows to change it',
+          }}
+        />
+      </div>
+    </AppHeader>
+
     <div className="documents-layout workspace-layout">
       <aside className="workspace-identity">
         <div className="workspace-identity-card">
@@ -602,17 +625,6 @@ export default function WorkspaceView() {
             />
             <span className="material-icons">{busy.has('upload') ? 'hourglass_empty' : 'upload'}</span>
           </label>
-          <span className="workspace-entries-sort">
-            <SortToggle
-              value={entrySort}
-              onChange={mode => { void updatePreference('entry_sort', mode) }}
-              label="Entry order"
-              titles={{
-                date: 'Sort by date, most recently changed first',
-                custom: 'Use your own entry order; drag rows to change it',
-              }}
-            />
-          </span>
         </div>
 
         {/* A failed load must not keep the spinner up, and the failure has to
@@ -855,6 +867,7 @@ export default function WorkspaceView() {
         </ul>
       </Dialog>
     </div>
+    </>
   )
 }
 

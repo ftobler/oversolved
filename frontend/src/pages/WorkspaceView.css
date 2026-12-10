@@ -97,13 +97,6 @@
   margin-bottom: 4px;
 }
 
-/* The order toggle closes the header row on the right, apart from the add
-   verbs, as the grid page sets it apart from its own. */
-.workspace-entries-sort {
-  display: flex;
-  margin-left: auto;
-}
-
 .workspace-entries-title {
   font-size: 12px;
   font-weight: 600;

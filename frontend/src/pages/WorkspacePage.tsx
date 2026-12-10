@@ -153,11 +153,11 @@ export default function WorkspacePage() {
     return () => { useEditorModeStore.getState().setActiveEditor(null) }
   }, [kind])
 
-  // Every branch that is not an editor keeps the header. An editor unmounting
-  // into one still has its unsaved buffer and its dirty flag (the guard stopped
-  // clearing them on unmount), so the guarded links have to be reachable here
-  // to ask about them -- and a refused entry is a wrong turn, not a dead end
-  // with no way back.
+  // Every branch that is not an editor keeps the header, except the workspace
+  // view, which mounts its own. An editor unmounting into one still has its
+  // unsaved buffer and its dirty flag (the guard stopped clearing them on
+  // unmount), so the guarded links have to be reachable here to ask about them
+  // -- and a refused entry is a wrong turn, not a dead end with no way back.
   const chrome = (part: ReactNode) => (
     <div className="document-viewer">
       <AppHeader breadcrumb={<Breadcrumb />} />
@@ -245,5 +245,13 @@ export default function WorkspacePage() {
     )
   }
 
-  return chrome(<WorkspaceView />)
+  // The view mounts the app header itself (it carries the entry order toggle in
+  // it), so this branch takes the viewer shell without the page's chrome: a
+  // second header would mount the unsaved-changes dialog, Ctrl+S and the bug
+  // report card twice.
+  return (
+    <div className="document-viewer">
+      <WorkspaceView />
+    </div>
+  )
 }
