@@ -110,9 +110,17 @@ interface DispatchParams {
   // press so the camera can refuse the pointer before React commits the store
   // gate. Absent in tests that do not exercise the camera.
   pointerClaims?: PointerClaims
+  // Filled with a synchronous resolver the viewport calls when a touch or pen
+  // hold opens its menu. A finger leaves no hover behind, so the menu's pick has
+  // to be resolved and published at the release point or it would name nothing.
+  hoverAtRef?: RefObject<((clientX: number, clientY: number) => void) | null>
+  // True for the click a recognised hold's release dispatches. That click
+  // belongs to the menu: it must neither toggle a pick nor read as an
+  // empty-space deselect.
+  suppressClick?: () => boolean
 }
 
-function cursorFromEvent(e: PointerEvent | MouseEvent, canvas: HTMLCanvasElement): { x: number; y: number } {
+function cursorFromEvent(e: { clientX: number; clientY: number }, canvas: HTMLCanvasElement): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect()
   const xCss = e.clientX - rect.left
   const yCss = e.clientY - rect.top
@@ -181,7 +189,7 @@ function isBrepDimensionPick(layer: string): boolean {
  * geometry behind it.
  */
 export function resolvePickAtEvent(
-  e: PointerEvent | MouseEvent,
+  e: { clientX: number; clientY: number },
   canvas: HTMLCanvasElement,
   gl: THREE.WebGLRenderer,
   allowed: ReadonlySet<string>,
@@ -243,7 +251,7 @@ if (import.meta.env?.DEV) {
  * left. Backed by a ref because the real implementation lives inside the
  * effect below and is only assigned once attached.
  */
-export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, pointerClaims }: DispatchParams): () => void {
+export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, pointerClaims, hoverAtRef, suppressClick }: DispatchParams): () => void {
   const clearHoverRef = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -295,7 +303,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       return allowedCache
     }
 
-    const resolveSync = (e: PointerEvent | MouseEvent, canvas: HTMLCanvasElement): ResolvedHit | null => {
+    const resolveSync = (e: { clientX: number; clientY: number }, canvas: HTMLCanvasElement): ResolvedHit | null => {
       const gl = glRef.current
       if (!gl) return null
       return resolvePickAtEvent(e, canvas, gl, computeAllowed())
@@ -355,6 +363,16 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       applyHoverHit(null, null)
     }
     clearHoverRef.current = clearHover
+    // The hold's synchronous pick, published as the same hover a mouse leaves
+    // under its cursor. Resolved at the release pixel rather than read from the
+    // last move, which on a finger is no move at all.
+    if (hoverAtRef !== undefined) {
+      hoverAtRef.current = (clientX: number, clientY: number) => {
+        if (attached === null) return
+        const hit = resolveSync({ clientX, clientY }, attached)
+        applyHoverHit(hit?.layer ?? null, hit?.entityKey ?? null, hit?.pickKey)
+      }
+    }
 
     // The dedup cache (lastHover*) is this dispatcher's private record of what is
     // hovered, but the store's hover fields have other writers, and the active
@@ -503,6 +521,13 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
     const onClick = (e: MouseEvent) => {
       setLastClickIdHit(false)
       lastClickWasStale = false
+      // The click a hold's release dispatches is the menu's: it must not toggle
+      // the pick it named, and claiming it keeps both deselect paths (the Canvas
+      // miss and the DrawPlane backplane) from clearing under the open menu.
+      if (suppressClick?.() === true) {
+        setLastClickIdHit(true)
+        return
+      }
       // A tap from a second finger is not this gesture's click. Claiming it
       // keeps the backplane from clearing on an ignored tap, and it must not
       // reach takeClick: that would consume the primary pointer's ownership and
@@ -798,6 +823,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       // cannot write a stale hover into the store after this hook is gone.
       clearHover()
       clearHoverRef.current = () => {}
+      if (hoverAtRef !== undefined) hoverAtRef.current = null
       if (attached) {
         attached.removeEventListener('pointermove', onPointerMove)
         attached.removeEventListener('pointerdown', onPointerDown)
@@ -811,7 +837,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         attached = null
       }
     }
-  }, [canvasRef, glRef, consumedLayers, pointerClaims])
+  }, [canvasRef, glRef, consumedLayers, pointerClaims, hoverAtRef, suppressClick])
 
   return useCallback(() => { clearHoverRef.current() }, [])
 }

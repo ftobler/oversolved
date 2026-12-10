@@ -601,9 +601,11 @@
   font: var(--text-body);
   color: var(--text-2);
   cursor: pointer;
-  /* A press on a row starts a selection or a drag, never a text selection. */
+  /* A press on a row starts a selection or a drag, never a text selection, and
+     a hold opens the row's menu rather than iOS's callout. */
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .feature-item-title {

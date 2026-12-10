@@ -15,6 +15,9 @@ export interface RightClickMenuState {
   aiming: boolean
   // A triad gesture is live: its release belongs to the manipulation.
   dragging: boolean
+  // The release closed a touch or pen hold, so the click tracker's button is 0
+  // (a finger has no second button) and the hold stands in for the right one.
+  longPress?: boolean
 }
 
 /**
@@ -24,7 +27,8 @@ export interface RightClickMenuState {
  * Linux fires `contextmenu` on the press that starts the camera orbit, so the
  * event cannot tell a menu click from an orbit. `click` is the gesture machine's
  * tracker after the release, which is how a right drag that swung the camera
- * opens nothing.
+ * opens nothing. A touch or pen hold is the same stationary release with the
+ * finger's own button, so `longPress` opens it for that too.
  *
  * A gizmo handle on top occludes the part exactly as it does for a click, so a
  * hit on a handle opens nothing, and neither does a miss or an assembly built-in
@@ -35,8 +39,10 @@ export function rightClickMenuSubject(
   hits: readonly AssemblyHit[],
   state: RightClickMenuState,
 ): PartMenuSubject | null {
-  // The right button only: the left is the selector's and the middle pans.
-  if (click.button !== 2 || click.wasDrag) return null
+  // The right button only, or a hold standing in for it; the left is the
+  // selector's and the middle pans.
+  const secondary = click.button === 2 || state.longPress === true
+  if (!secondary || click.wasDrag) return null
   if (state.aiming || state.dragging) return null
   const entityKey = decideAssemblyHit(hits).entityKey
   if (entityKey === null) return null

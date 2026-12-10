@@ -3,6 +3,7 @@ import { partDisplayName } from '@/utils/core/partDisplayName'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
+import { useLongPress } from '@/hooks/useLongPress'
 import { Icon } from '@/components/shared/Icon'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
@@ -32,6 +33,11 @@ export function PartsList() {
     onToggleSelect(`@${partId}`)
   }
 
+  // A Parts row never reorders, so a touch or pen hold is only ever its menu.
+  const partHold = useLongPress({
+    pressIgnoreSelector: '.part-item-actions',
+  })
+
   return (
     <div className="sidebar-bottom glass-panel">
       <div className="sidebar-header"><span>Parts</span></div>
@@ -46,7 +52,11 @@ export function PartsList() {
               <li
                 key={bodyId}
                 className={`part-item ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
-                onClick={() => handleClick(bodyId)}
+                onPointerDown={(e) => partHold.onPointerDown(e, position => onRightClick(position, `body:${bodyId}`, 'parts'))}
+                onClick={() => {
+                  if (partHold.suppressClick()) return  // the hold opened the menu
+                  handleClick(bodyId)
+                }}
                 // The row's own right-click opens the same board its dots do.
                 onContextMenu={(e) => {
                   e.preventDefault()

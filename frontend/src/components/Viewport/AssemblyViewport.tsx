@@ -73,6 +73,7 @@ import { offsetPickParts } from '@/utils/assemblyPick'
 import { readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
+import { useLongPress } from '@/hooks/useLongPress'
 import { HoverScheduler } from '@/picking/HoverScheduler'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import type { Ray } from '@/utils/gizmoMath'
@@ -113,8 +114,9 @@ const CANVAS_GL = { antialias: true, logarithmicDepthBuffer: true, alpha: true, 
 // portals next to the canvas inside the viewport. The assembly scene draws its
 // overlays in-canvas (Text/Billboard) and mounts no `<Html>` today, so this is
 // the part viewport's fix (see Viewport/index.tsx) carried over so a DOM
-// overlay added here cannot escape over the app's dialogs.
-const PARENT_STYLE: React.CSSProperties = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, touchAction: 'none', isolation: 'isolate' }
+// overlay added here cannot escape over the app's dialogs. The callout is off
+// because a hold on the pane opens the app's menu, not iOS's copy sheet.
+const PARENT_STYLE: React.CSSProperties = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, touchAction: 'none', isolation: 'isolate', WebkitTouchCallout: 'none' }
 
 // What the assembly editor reaches back for. It grabs a preview of the solved
 // scene on save, and it ends a live drag through the one gesture teardown here:
@@ -686,6 +688,28 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     }
   }, [adapter, clearHover, pointerClaims, rayFromEvent, resolveHitsAt, selectedPartHandle, triad])
 
+  // A stationary right release and a touch or pen hold are the same request:
+  // the part menu under the pointer, with the clicked part selected first so
+  // Hide/Fix/Delete visibly name the highlighted row. Every orbit ends here and
+  // the hit resolve is a GPU sync, so only the stationary release pays for it.
+  const openPartMenuAt = useCallback((x: number, y: number, longPress: boolean) => {
+    const store = useAssemblyStore.getState()
+    const subject = rightClickMenuSubject(adapter.clickState, resolveHitsAt({ clientX: x, clientY: y }), {
+      aiming: store.activeMateField !== null,
+      dragging: store.manipulation !== null,
+      longPress,
+    })
+    if (subject === null) return
+    store.selectPart(subject.handle)
+    store.openContextMenu([x, y], subject)
+  }, [adapter, resolveHitsAt])
+
+  // The press arrives in the capture phase because a part's own mesh handler
+  // stops the bubble: a hold must start on the part as well as on the backdrop.
+  const longPress = useLongPress({
+    onHold: ([x, y]) => openPartMenuAt(x, y, true),
+  })
+
   // R3F's mesh handlers run on the canvas, whose events bubble here. Capturing
   // the pointer once a gesture has started keeps a drag alive when the cursor
   // grazes the pane edge, and guarantees the release reaches us wherever it
@@ -770,24 +794,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // items the tree's tridot shows. The verdict comes from the click tracker
     // the adapter already keeps for the orbit a right press starts: Chrome on
     // Linux fires `contextmenu` on the press itself, so the event cannot tell a
-    // menu click from an orbit. Every orbit ends here and the hit resolve is a
-    // GPU sync, so only the stationary release pays for it.
+    // menu click from an orbit.
     if (e.button === 2) {
-      const store = useAssemblyStore.getState()
-      if (!adapter.clickState.wasDrag) {
-        const subject = rightClickMenuSubject(adapter.clickState, resolveHitsAt(e), {
-          aiming: store.activeMateField !== null,
-          dragging: store.manipulation !== null,
-        })
-        if (subject) {
-          // The menu acts on the clicked part only, and the click selects it
-          // first so Hide/Fix/Delete visibly name the highlighted row.
-          store.selectPart(subject.handle)
-          store.openContextMenu([e.clientX, e.clientY], subject)
-        }
-      }
+      openPartMenuAt(e.clientX, e.clientY, false)
       return
     }
+    // A touch or pen hold is the same menu on release, and it opens from the
+    // long-press gesture after this handler returns. It is not a measurement
+    // select on top of that.
+    if (longPress.isHolding()) return
     // Selection mode: a left click that never became a drag toggles the top
     // entity under the cursor into the measurement set. Which gestures are still
     // a click is gestureAllowsSelect's call, not this handler's: a triad handle
@@ -801,7 +816,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (click.button !== 0 || click.wasDrag) return
     const target = decideAssemblyHit(resolveHitsAt(e)).entityKey
     if (target !== null) store.toggleSelection(target)
-  }, [adapter, pointerClaims, resolveHitsAt])
+  }, [adapter, longPress, openPartMenuAt, pointerClaims, resolveHitsAt])
 
   // The browser tore the gesture away (a touch became a scroll, the pointer was
   // lost). Abandon it rather than commit a pose the user never released on.
@@ -842,6 +857,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   }, [adapter, manipulating, pointerClaims])
 
   const onPointerMissed = useCallback(() => {
+    // The click that follows a recognised hold belongs to the menu it opened;
+    // it is not a miss behind the menu.
+    if (longPress.suppressClick()) return
     // R3F counts `contextmenu` as a click event, and Chrome on Linux fires it on
     // the pointer-DOWN that starts a right-button orbit -- so this handler runs
     // at the very start of every camera rotation, with a travel distance of zero
@@ -858,14 +876,21 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     store.selectPart(null)
     store.setActiveMateField(null)
     if (plan.clearEntitySelection) store.clearSelection()
-  }, [adapter])
+  }, [adapter, longPress])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault() }, [])
+
+  // The hold starts here, in the capture phase: a part's mesh handler stops the
+  // bubble, so the bubble-phase press below never sees a press on a part.
+  const handlePointerDownCapture = useCallback((e: React.PointerEvent) => {
+    longPress.onPointerDown(e)
+    handleGizmoPointerDownCapture(e)
+  }, [handleGizmoPointerDownCapture, longPress])
 
   return (
     <div
       style={PARENT_STYLE}
-      onPointerDownCapture={handleGizmoPointerDownCapture}
+      onPointerDownCapture={handlePointerDownCapture}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

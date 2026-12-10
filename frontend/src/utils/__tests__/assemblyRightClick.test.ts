@@ -16,6 +16,14 @@ describe('rightClickMenuSubject', () => {
     expect(rightClickMenuSubject(stationary, [faceHit], idle)).toEqual({ kind: 'part', handle: 'h1' })
   })
 
+  it('opens the part menu for a touch hold, whose tracker reports the finger button', () => {
+    const held = { button: 0, origin: null, wasDrag: false }
+    expect(rightClickMenuSubject(held, [faceHit], { ...idle, longPress: true }))
+      .toEqual({ kind: 'part', handle: 'h1' })
+    // The hold's own travel is still the orbit: a moved finger opens nothing.
+    expect(rightClickMenuSubject({ ...held, wasDrag: true }, [faceHit], { ...idle, longPress: true })).toBeNull()
+  })
+
   it('opens nothing for a right drag, which is the camera orbit', () => {
     expect(rightClickMenuSubject({ button: 2, origin: null, wasDrag: true }, [faceHit], idle)).toBeNull()
   })

@@ -65,6 +65,7 @@ import { shouldOpenRubberBand } from '@/components/Viewport/bandStartPolicy'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
 import { DEFAULT_PART_ROUGHNESS } from '@/components/Geometry3D/constants'
 import { createClickGestureTracker, isStationaryPrimaryClick } from '@/utils/clickGesture'
+import { useLongPress } from '@/hooks/useLongPress'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import { useSelectionPointerUpCleanup } from '@/components/interaction/useSelectionPointerUpCleanup'
 import { useDrawToolClickGuardCleanup } from '@/components/Viewport/idDispatch/drawToolClickGuard'
@@ -99,8 +100,9 @@ const CANVAS_GL = { antialias: false, logarithmicDepthBuffer: true, alpha: true 
 // `<Html>` a z-index interpolated over its default range -- up to ~16.8 million
 // at the near plane -- so without the pen the constraint tiles (Constraints.tsx)
 // and dimension labels (DimensionLabel.tsx) outrank the app's dialogs (9999)
-// and paint over them, the closer to the camera the more reliably.
-const PARENT_STYLE: React.CSSProperties = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, touchAction: 'none', isolation: 'isolate' }
+// and paint over them, the closer to the camera the more reliably. The callout
+// is off because a hold on the pane opens the app's menu, not iOS's copy sheet.
+const PARENT_STYLE: React.CSSProperties = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, touchAction: 'none', isolation: 'isolate', WebkitTouchCallout: 'none' }
 
 export interface ViewportProps {
   onRightClick?: (pos: [number, number]) => void
@@ -202,7 +204,43 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // Consumes dimensionLabel, B-rep face/edge/vertex, sketch, plane, and origin
   // layers (the shared PART_EDITOR_CONSUMED_LAYERS set).
   const consumedLayers = PART_EDITOR_CONSUMED_LAYERS
-  const clearIdBufferHover = useIdBufferPointerDispatch({ glRef, consumedLayers, pointerClaims })
+  // The pick under a hold, published as hover so the menu opens on the same
+  // target a mouse right-click would have hovered. Touch has no hover of its
+  // own, so the dispatcher fills this in for the hold that asks.
+  const longPressHoverRef = useRef<((clientX: number, clientY: number) => void) | null>(null)
+  // The hold's click suppression is created with the hold below, while the
+  // dispatcher's listeners need it now: one ref closes the loop, and the click
+  // it guards only ever arrives after a hold has existed.
+  const longPressRef = useRef<{ suppressClick: () => boolean } | null>(null)
+  const suppressHoldClick = useCallback(() => longPressRef.current?.suppressClick() ?? false, [])
+  const clearIdBufferHover = useIdBufferPointerDispatch({
+    glRef, consumedLayers, pointerClaims,
+    hoverAtRef: longPressHoverRef,
+    suppressClick: suppressHoldClick,
+  })
+
+  // The pane's one context-menu entry, shared by the stationary right release
+  // and the touch or pen hold. An armed section pick owns right-click as its
+  // cancel gesture, and a fit spline's pending stamp-down turns the click into
+  // a commit; both gates apply to a hold too, so the two gestures cannot
+  // disagree about what a stationary release does here.
+  const openViewportMenuAt = useCallback((clientX: number, clientY: number) => {
+    if (useSectionStore.getState().picking) return
+    if (useSketchEditorStore.getState().finishDraw()) return
+    onRightClick?.([clientX, clientY])
+  }, [onRightClick])
+
+  // A touch or pen hold on the pane is the right click. The pick is published
+  // first so the menu names what the finger was over, then torn down: nothing
+  // is hovering once the finger lifts.
+  const longPress = useLongPress({
+    onHold: ([clientX, clientY]) => {
+      longPressHoverRef.current?.(clientX, clientY)
+      openViewportMenuAt(clientX, clientY)
+      clearIdBufferHover()
+    },
+  })
+  useEffect(() => { longPressRef.current = longPress }, [longPress])
 
   // Shading/Edges change the ID layers, so a toggle has to dirty the buffer and
   // drop the hover that was resolved against the old ones. The registration
@@ -394,6 +432,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if (!e.isPrimary) return  // Ignore non-primary pointers (multi-touch)
+    // A touch or pen press may become the pane's menu on release; the mouse's
+    // own right-click is left to the native context menu event and the release.
+    longPress.onPointerDown(e)
     clickGesture.current.down(e.pointerId, e.button, e.clientX, e.clientY)
 
     // 268: attempt rubber-band on left-click in empty space.
@@ -421,7 +462,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
         rubberBand.onPointerDown(e)
       }
     }
-  }, [rubberBand])
+  }, [longPress, rubberBand])
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     if (!e.isPrimary) return  // Ignore non-primary pointers (multi-touch)
@@ -448,17 +489,13 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
     if (click.wasDrag) return
 
-    if (e.button === 2 && !useSectionStore.getState().picking) {
+    if (e.button === 2) {
       // A stationary right click is the fit spline's mouse stamp-down (the twin
-      // of Enter). It commits here, after the gesture tracker has ruled out a
-      // right-drag orbit, and it must not also open the context menu. With
-      // nothing to stamp the click keeps its historical menu.
-      if (useSketchEditorStore.getState().finishDraw()) return
-      // An armed section pick owns right-click as its cancel gesture; opening the
-      // part context menu at the same time would bury the cancel.
-      if (onRightClick) onRightClick([e.clientX, e.clientY])
+      // of Enter). It commits in the shared entry, after the gesture tracker has
+      // ruled out a right-drag orbit, and it must not also open the context menu.
+      openViewportMenuAt(e.clientX, e.clientY)
     }
-  }, [onRightClick, rubberBand])
+  }, [openViewportMenuAt, rubberBand])
 
   // The browser tore the gesture away (a touch became a scroll, the pointer
   // was lost): no pointer-up will follow, so drop the band and the click
