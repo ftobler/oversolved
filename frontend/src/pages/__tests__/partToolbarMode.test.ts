@@ -1,0 +1,90 @@
+// The toolbar's mode rules, without React: the open edit decides the tab, and
+// the part's authored Convert decides whether the Sheet tab is home at rest.
+import { describe, it, expect } from 'vitest'
+import {
+  evaluatedToolbarMode,
+  hasSheetMetal,
+  openEditMode,
+} from '@/pages/partToolbarMode'
+import type { PartFeature } from '@/types/cad'
+
+function feature(id: string, kind: string, suppressed = false): PartFeature {
+  return { id, kind, suppressed } as unknown as PartFeature
+}
+
+const CONVERT = feature('sm1', 'sheet_metal_start')
+const SKETCH = feature('sk1', 'sketch')
+const EXTRUDE = feature('ex1', 'extrude')
+const PLANE = feature('pl1', 'plane')
+
+describe('openEditMode', () => {
+  it('is null when no feature is open', () => {
+    expect(openEditMode(undefined)).toBeNull()
+  })
+
+  it('is sketch for a sketch edit', () => {
+    expect(openEditMode(SKETCH)).toBe('sketch')
+  })
+
+  it('is sheet for every sheet feature kind', () => {
+    expect(openEditMode(feature('sm1', 'sheet_metal_start'))).toBe('sheet')
+    expect(openEditMode(feature('fl1', 'sheet_edge_flange'))).toBe('sheet')
+    expect(openEditMode(feature('sm2', 'sheet_metal_end'))).toBe('sheet')
+  })
+
+  it('is feature for a general feature or a plane edit', () => {
+    expect(openEditMode(EXTRUDE)).toBe('feature')
+    expect(openEditMode(PLANE)).toBe('feature')
+  })
+})
+
+describe('hasSheetMetal', () => {
+  it('reads a live Convert out of the feature list', () => {
+    expect(hasSheetMetal([SKETCH, CONVERT])).toBe(true)
+  })
+
+  it('ignores a suppressed Convert, which tracks no sheet', () => {
+    expect(hasSheetMetal([SKETCH, feature('sm1', 'sheet_metal_start', true)])).toBe(false)
+  })
+
+  it('is false on a part with no Convert', () => {
+    expect(hasSheetMetal([SKETCH, EXTRUDE])).toBe(false)
+  })
+})
+
+describe('evaluatedToolbarMode', () => {
+  it('is feature with no edit and no sheet', () => {
+    expect(evaluatedToolbarMode(undefined, [SKETCH, EXTRUDE])).toBe('feature')
+  })
+
+  it('lets a sketch edit win over a sheet part', () => {
+    expect(evaluatedToolbarMode(SKETCH, [SKETCH, CONVERT])).toBe('sketch')
+  })
+
+  it('is sheet while a sheet feature edit is open', () => {
+    expect(evaluatedToolbarMode(CONVERT, [SKETCH])).toBe('sheet')
+  })
+
+  it('is sheet at rest when a non-suppressed Convert exists', () => {
+    expect(evaluatedToolbarMode(undefined, [SKETCH, CONVERT])).toBe('sheet')
+  })
+
+  it('is feature when the only Convert is suppressed', () => {
+    expect(evaluatedToolbarMode(undefined, [SKETCH, feature('sm1', 'sheet_metal_start', true)]))
+      .toBe('feature')
+  })
+
+  it('stays feature for an extrude edit on a plain part', () => {
+    expect(evaluatedToolbarMode(EXTRUDE, [SKETCH, EXTRUDE])).toBe('feature')
+  })
+
+  it('is sheet for an extrude edit on a sheet part', () => {
+    expect(evaluatedToolbarMode(EXTRUDE, [SKETCH, CONVERT, EXTRUDE])).toBe('sheet')
+  })
+
+  // The scan is the authored feature list, not the built slice: the Convert is
+  // part of the part's identity even when the rollback bar is parked before it.
+  it('reads a Convert behind the rollback bar as sheet metal', () => {
+    expect(evaluatedToolbarMode(undefined, [CONVERT, SKETCH])).toBe('sheet')
+  })
+})

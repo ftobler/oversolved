@@ -33,7 +33,6 @@ describe('useEditFeature nested-session guard (unit)', () => {
       cancelEditSession: vi.fn(),
       docRef: { current: { features } as PartDoc },
       requestSolve: vi.fn(),
-      setMode: () => true,
     }))
 
     act(() => { result.current.enterEditFeature('f1') })

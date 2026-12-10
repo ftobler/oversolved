@@ -20,7 +20,6 @@ const FEATURES: PartFeature[] = [
 function setup() {
   const startEditSession = vi.fn()
   const requestSolve = vi.fn()
-  const setMode = vi.fn(() => true)
   const { result } = renderHook(() => useEditFeature({
     features: FEATURES,
     builtInIds: new Set(),
@@ -29,9 +28,8 @@ function setup() {
     cancelEditSession: vi.fn(),
     docRef: { current: { features: FEATURES } as PartDoc },
     requestSolve,
-    setMode,
   }))
-  return { result, startEditSession, requestSolve, setMode }
+  return { result, startEditSession, requestSolve }
 }
 
 describe('useEditFeature refuses a suppressed feature', () => {
@@ -44,7 +42,7 @@ describe('useEditFeature refuses a suppressed feature', () => {
   })
 
   it('refuses a suppressed sketch by its label and opens nothing', () => {
-    const { result, startEditSession, requestSolve, setMode } = setup()
+    const { result, startEditSession, requestSolve } = setup()
 
     const captured: { refusal?: Result } = {}
     act(() => { captured.refusal = result.current.enterEditSketch('sk1') })
@@ -57,8 +55,6 @@ describe('useEditFeature refuses a suppressed feature', () => {
     expect(useEditorState.getState().editingFeatureId).toBeNull()
     expect(startEditSession).not.toHaveBeenCalled()
     expect(requestSolve).not.toHaveBeenCalled()
-    // The panel must not flip to sketch mode for an editor that never opens.
-    expect(setMode).not.toHaveBeenCalled()
   })
 
   it('refuses a suppressed solid feature through the feature entry too', () => {

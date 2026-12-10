@@ -18,7 +18,7 @@ const SHEET_TOOLS = [
   { title: 'End sheet metal', kind: 'sheet_metal_end' },
 ] as const
 
-function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true } = {}) {
+function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true, isMutation = false } = {}) {
   const handleAddFeature = vi.fn()
   const onToggleFlatView = vi.fn()
   const setMode = vi.fn()
@@ -26,6 +26,7 @@ function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true } = {}) {
     <PartEditorPanel
       mode={mode}
       setMode={setMode}
+      isMutation={isMutation}
       solveError={null}
       setSolveError={vi.fn()}
       error={null}
@@ -57,6 +58,21 @@ describe('PartEditorPanel sheet metal tab', () => {
     const titles = [...document.querySelectorAll('.mode-selector .mode-btn')]
       .map(button => button.getAttribute('title'))
     expect(titles).toEqual(['Sketch mode', 'Feature mode', 'Sheet metal mode'])
+    // The selector is one pressed-button group and reports whether the shown
+    // tab is the open edit, which is what colours the thumb.
+    const selector = document.querySelector('.mode-selector')!
+    expect(selector.getAttribute('role')).toBe('group')
+    expect(selector.getAttribute('data-mutation')).toBe('false')
+    expect(screen.getByTitle('Feature mode')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle('Sketch mode')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('marks the shown tab as the open edit for the thumb', () => {
+    const { unmount } = renderPanel('sketch', { isMutation: true })
+    expect(document.querySelector('.mode-selector')!.getAttribute('data-mutation')).toBe('true')
+    unmount()
+    renderPanel('sheet')
+    expect(document.querySelector('.mode-selector')!.getAttribute('data-mutation')).toBe('false')
   })
 
   it('shows the sheet tools in order, flat view after the separator', () => {

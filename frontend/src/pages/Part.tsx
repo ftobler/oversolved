@@ -72,7 +72,7 @@ import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
 import { useEditFeature } from '@/pages/useEditFeature'
-import type { PartToolbarMode } from '@/pages/partToolbarMode'
+import { usePartToolbarMode } from '@/pages/usePartToolbarMode'
 import { firstPickField } from '@/pages/firstPickField'
 import measurementIcon from '@/assets/icons/measurement.svg'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
@@ -193,7 +193,6 @@ export default function Part() {
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
   const notifyRefusal = useCallback((message: string) => notify(message, 'error'), [notify])
-  const [mode, setMode] = useState<PartToolbarMode>('sketch')
   // End sheet metal is offered only while a tracked sheet exists to end: on a
   // part without one its row could never solve. The command carries the same
   // predicate for non-toolbar callers.
@@ -477,9 +476,12 @@ export default function Part() {
     cancelEditSession,
     docRef,
     requestSolve,
-    setMode,
     clearPlaneSelection,
   })
+
+  // The shown tab and its pink thumb follow the open edit and the document's
+  // Convert; a manually chosen tab is a peek the hook drops on its own.
+  const { mode, isMutation, chooseMode } = usePartToolbarMode(editingFeatureId, features)
 
   // The page-owned chrome every history move invalidates. The UI store's reset
   // closes the value dialog, and the popover goes because an undo or redo
@@ -513,10 +515,9 @@ export default function Part() {
   // Undo/redo hand the app a document no open session knows anything about, so
   // every piece of transient editor state is dropped before the doc swaps. This
   // is composed here rather than in usePartDoc because half of it (forced
-  // visibility, the panel mode, the color popover) only exists on this page.
+  // visibility, the color popover) only exists on this page. The toolbar needs
+  // no help: clearing the edit below is what derives its tab.
   const tearDownEditorState = useCallback(() => {
-    const editing = editorState.getState().editingFeatureId
-    const wasSketchEdit = features.some(f => f.id === editing && f.kind === 'sketch')
     resetEditState()
     // Unconditional on purpose, even for an undo that could not have invalidated
     // anything. Deciding per entry would mean re-resolving every selected query
@@ -541,9 +542,7 @@ export default function Part() {
     useSketchEditorStore.getState().clearPlacementState()
     useSketchEditorStore.getState().resetTransientState()
     resetSketchChrome()
-    // The sketch toolbar has nothing left to act on once the sketch edit is gone.
-    if (wasSketchEdit) setMode('feature')
-  }, [features, resetEditState, resetSketchChrome])
+  }, [resetEditState, resetSketchChrome])
 
   useEffect(() => {
     registerUndoTeardown(tearDownEditorState)
@@ -1552,18 +1551,17 @@ export default function Part() {
       pendingSketchOnFaceId.current = null
       const feature = features.find(f => f.id === fid)
       if (feature?.kind === 'sketch') {
-        if (feature.plane) {
-          setMode('sketch')
-        } else if (editingFeatureId === fid) {
+        if (!feature.plane && editingFeatureId === fid) {
           // The pick was abandoned (Escape/cancel_draw, or the chip toggled
           // off) before a plane landed. Nothing else resolves this session,
           // so close it here rather than stranding editingFeatureId with only
-          // the floating edit panel's OK/Cancel left to escape it.
+          // the floating edit panel's OK/Cancel left to escape it. A landed
+          // plane needs no toolbar switch: the open edit already owns the tab.
           cancelEditFeature()
         }
       }
     }
-  }, [planeSelectionFeatureId, editingFeatureId, features, enterEditSketch, cancelEditFeature, setMode])
+  }, [planeSelectionFeatureId, editingFeatureId, features, enterEditSketch, cancelEditFeature])
 
   // A sketch created with its plane already bound needs no pick step, so it
   // drops straight into sketch edit once the new feature reaches `features`.
@@ -1791,7 +1789,8 @@ export default function Part() {
       <PartEditorProvider value={partEditorCallbacks}>
         <PartEditorPanel
           mode={mode}
-          setMode={setMode}
+          setMode={chooseMode}
+          isMutation={isMutation}
           solveError={solveError}
           setSolveError={setSolveError}
           error={error}

@@ -50,7 +50,10 @@ interface PartEditorPanelProps {
   rightOverlay?: ReactNode
   rightPanel?: ReactNode
   mode: PartToolbarMode
-  setMode: (newMode: PartToolbarMode) => void
+  setMode: (mode: PartToolbarMode) => void
+  // True only while the shown tab is the open edit (a sketch or a sheet
+  // feature): the thumb's pink fill. A sheet part at rest stays neutral.
+  isMutation: boolean
   solveError: string | null
   setSolveError: (v: string | null) => void
   error: string | null
@@ -73,7 +76,8 @@ interface PartEditorPanelProps {
   // The sketch toolbar's DXF import; the page owns the picker and the write.
   handleImportDxf: () => void
   // True only while the open edit is a sketch, so a feature edit keeps the
-  // import greyed out even when the page's mode still reads sketch.
+  // import greyed out even when the page's mode reads sketch through a manual
+  // peek at the Sketch tab.
   canImportDxf: boolean
   viewportRef: React.RefObject<ViewportHandle | null>
   handleRightClick: (pos: [number, number], targetId?: string, surface?: ContextMenuSurface, pickedSelectionId?: string) => void
@@ -87,7 +91,7 @@ export default function PartEditorPanel({
   leftOverlay,
   rightOverlay,
   rightPanel,
-  mode, setMode,
+  mode, setMode, isMutation,
   solveError, setSolveError,
   error, setError,
   autosaveError, onDismissAutosaveError,
@@ -114,15 +118,15 @@ export default function PartEditorPanel({
       <div className="doc-editor">
         <div className="editor-toolbar">
           <PanelsToggle open={panelsOpen} onToggle={() => setPanelsOpen(v => !v)} />
-          <div className="mode-selector" data-mode={mode}>
+          <div className="mode-selector" data-mode={mode} data-mutation={String(isMutation)} role="group" aria-label="Editor mode">
             <span className="mode-thumb" aria-hidden="true" />
-            <button className={`mode-btn ${mode === 'sketch' ? 'active' : ''}`} onClick={() => setMode('sketch')} title="Sketch mode">
+            <button className={`mode-btn ${mode === 'sketch' ? 'active' : ''}`} aria-pressed={mode === 'sketch'} onClick={() => setMode('sketch')} title="Sketch mode">
               <Icon src={featureSketchIcon} label="Sketch" />
             </button>
-            <button className={`mode-btn ${mode === 'feature' ? 'active' : ''}`} onClick={() => setMode('feature')} title="Feature mode">
+            <button className={`mode-btn ${mode === 'feature' ? 'active' : ''}`} aria-pressed={mode === 'feature'} onClick={() => setMode('feature')} title="Feature mode">
               <Icon src={featurePartIcon} label="Feature" />
             </button>
-            <button className={`mode-btn ${mode === 'sheet' ? 'active' : ''}`} onClick={() => setMode('sheet')} title="Sheet metal mode">
+            <button className={`mode-btn ${mode === 'sheet' ? 'active' : ''}`} aria-pressed={mode === 'sheet'} onClick={() => setMode('sheet')} title="Sheet metal mode">
               <Icon src={featureSheetMetalIcon} label="Sheet metal" />
             </button>
           </div>
