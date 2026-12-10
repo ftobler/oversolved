@@ -103,8 +103,9 @@ export interface SketchResult {
    *  empty); the drag path commits through a mutation, not this report. */
   entity_moved?: string[]
   /** Entity ids of projected entities whose source query could not be resolved
-   *  this solve. An unresolved projection with a cached position keeps it; one
-   *  that never had a position is also left out of the geometry and the profile. */
+   *  this solve. An unresolved projection with a cached position keeps it as
+   *  free geometry; one that never had a position is also left out of the
+   *  geometry and the profile. */
   projection_errors?: string[]
   /** The subset of `projection_errors` whose held entity has no position: the
    *  rows the solve also leaves out of the geometry and the profile. */
