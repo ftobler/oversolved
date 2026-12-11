@@ -129,6 +129,10 @@ describe('the solve write-back of the projection cast and dormancy', () => {
     expect(applyGeometryToFeature(doc, 'sk1', geometry, undefined, { dormant: ['proj_face'] })).toBe(true)
     expect(projection(doc).constraint.dormant).toBe(true)
     expect(applyGeometryToFeature(doc, 'sk1', geometry, undefined, { dormant: ['proj_face'] })).toBe(false)
+    // An omitted `dormant` is a partial edit, not a request to clear every flag.
+    expect(applyGeometryToFeature(doc, 'sk1', geometry, undefined, {})).toBe(false)
+    expect(projection(doc).constraint.dormant).toBe(true)
+    // An explicit empty list is the solve saying every source resolved.
     expect(applyGeometryToFeature(doc, 'sk1', geometry, undefined, { dormant: [] })).toBe(true)
     expect(projection(doc).constraint.dormant).toBeUndefined()
   })

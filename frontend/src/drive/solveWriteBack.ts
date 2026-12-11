@@ -70,7 +70,7 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
       if (applyGeometryToFeature(cloned, id, geometry, moved, {
         resolvedKinds: row.resolved_kinds,
         projectionMembers: row.projection_members,
-        dormant: row.projection_dormant,
+        dormant: row.projection_dormant ?? [],
       })) {
         movedFeatureIds.push(id)
       }

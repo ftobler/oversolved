@@ -172,8 +172,9 @@ export function isFaceProjectionSource(source: string): boolean {
 /** The entity ids a sketch solve pins from its projections: every projection
  *  constraint's target and derived face members, plus a legacy `source` entity.
  *  A dormant projection pins nothing: its source did not resolve, so the target
- *  and members are ordinary free geometry. A drag must leave the pinned set out
- *  of the moved set: their params are pinned at the solve seed, not at
+ *  and members are ordinary free geometry, and a legacy `source` entity whose
+ *  owning constraint is dormant is skipped too. A drag must leave the pinned set
+ *  out of the moved set: their params are pinned at the solve seed, not at
  *  `paramsReference`, so translating or anchoring them moves them in the preview
  *  and the pin snaps them back on release. */
 export function pinnedProjectionIds(feature: {
@@ -181,15 +182,19 @@ export function pinnedProjectionIds(feature: {
   constraints?: ReadonlyArray<{ kind?: string; target?: unknown; members?: Record<string, string>; dormant?: unknown }>
 }): Set<string> {
   const pinned = new Set<string>()
+  const dormantTargets = new Set<string>()
   for (const c of feature.constraints ?? []) {
     if (c.kind !== 'projection') continue
-    if (c.dormant === true) continue
-    const target = typeof c.target === 'string' ? c.target : ''
-    if (target.length > 0) pinned.add(target.startsWith('$') ? target.slice(1) : target)
+    const target = typeof c.target === 'string' ? c.target.replace(/^\$/, '') : ''
+    if (c.dormant === true) {
+      if (target.length > 0) dormantTargets.add(target)
+      continue
+    }
+    if (target.length > 0) pinned.add(target)
     for (const memberId of Object.values(c.members ?? {})) pinned.add(memberId)
   }
   for (const e of feature.entities ?? []) {
-    if (typeof e.source === 'string' && e.source.length > 0) pinned.add(e.id)
+    if (typeof e.source === 'string' && e.source.length > 0 && !dormantTargets.has(e.id)) pinned.add(e.id)
   }
   return pinned
 }

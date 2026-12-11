@@ -1095,6 +1095,33 @@ mod tests {
     }
 
     #[test]
+    fn a_dormant_legacy_source_entity_is_not_held() {
+        let live = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "entities": [{ "id": "e1", "kind": "line", "source": "?edge" }],
+                "constraints": [],
+            }],
+        });
+        let feature = live["features"][0].as_object().unwrap();
+        assert!(geometry::held_entity_ids(feature).contains("e1"));
+
+        let dormant = json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "entities": [{ "id": "e1", "kind": "line", "source": "?edge" }],
+                "constraints": [{
+                    "id": "p_e1", "kind": "projection", "target": "$e1", "dormant": true,
+                }],
+            }],
+        });
+        let feature = dormant["features"][0].as_object().unwrap();
+        assert!(geometry::held_entity_ids(feature).is_empty());
+    }
+
+    #[test]
     fn resize_circle_writes_the_radius_and_refuses_a_degenerate_one() {
         let mut doc = json!({
             "features": [{

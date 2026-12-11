@@ -8,9 +8,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   solveSketch, setSketchSolver, resetSketchSolver,
-  pinProjectionTargets, prepareDragContext, probeRedundantConstraint,
+  pinProjectionTargets, prepareDragContext, probeRedundantConstraint, solveSketchDrag,
 } from '../sketch'
 import { applyGeometryToFeature } from '@/utils/yamlMutations/solveResult'
+import { applyDeleteElements } from '@/utils/yamlMutations/sketch'
 import { deriveMemberIds } from '../projectionMembers'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import type { Repository } from '../../query'
@@ -80,7 +81,7 @@ function seeded(): { feature: SketchFeature; doc: PartDoc; ids: Record<string, s
   const out = solveSketch(feature, memberRepo(), parts, {}, boundary)
   expect(applyGeometryToFeature(doc, 'sk1', out.geometry!, undefined, {
     projectionMembers: out.projection_members,
-    dormant: out.projection_dormant,
+    dormant: out.projection_dormant ?? [],
   })).toBe(true)
   return { feature, doc, ids: deriveMemberIds('proj_face', EDGE_TOKENS) }
 }
@@ -101,7 +102,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const feature = faceFeature()
     const doc = docOf(feature)
     const out = solveSketch(feature, memberRepo(), parts, {}, boundary)
-    const edit = { projectionMembers: out.projection_members, dormant: out.projection_dormant }
+    const edit = { projectionMembers: out.projection_members, dormant: out.projection_dormant ?? [] }
     expect(applyGeometryToFeature(doc, 'sk1', out.geometry!, undefined, edit)).toBe(true)
     const constraint = constraintOf(feature)
     const cast = constraint.cast ?? {}
@@ -134,7 +135,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     }
     expect(applyGeometryToFeature(doc, 'sk1', miss.geometry!, undefined, {
       projectionMembers: miss.projection_members,
-      dormant: miss.projection_dormant,
+      dormant: miss.projection_dormant ?? [],
     })).toBe(true)
     expect(constraintOf(feature).cast).toEqual(before)
     expect(constraintOf(feature).dormant).toBe(true)
@@ -142,7 +143,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const repeat = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     expect(applyGeometryToFeature(doc, 'sk1', repeat.geometry!, undefined, {
       projectionMembers: repeat.projection_members,
-      dormant: repeat.projection_dormant,
+      dormant: repeat.projection_dormant ?? [],
     })).toBe(false)
   })
 
@@ -160,7 +161,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const miss = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     applyGeometryToFeature(doc, 'sk1', miss.geometry!, undefined, {
       projectionMembers: miss.projection_members,
-      dormant: miss.projection_dormant,
+      dormant: miss.projection_dormant ?? [],
     })
     const memberId = ids[EDGE_TOKENS[0]]
     feature.entities = [...(feature.entities ?? []), { id: 'u1', kind: 'point' }]
@@ -179,7 +180,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     expect(moved.geometry?.[memberId][1]).toBeCloseTo(50, 5)
     expect(applyGeometryToFeature(doc, 'sk1', moved.geometry!, undefined, {
       projectionMembers: moved.projection_members,
-      dormant: moved.projection_dormant,
+      dormant: moved.projection_dormant ?? [],
     })).toBe(true)
     const cast = constraintOf(feature).cast![EDGE_TOKENS[0]]
     expect(cast.params[0]).toBeCloseTo(50, 5)
@@ -188,7 +189,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const stable = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     expect(applyGeometryToFeature(doc, 'sk1', stable.geometry!, undefined, {
       projectionMembers: stable.projection_members,
-      dormant: stable.projection_dormant,
+      dormant: stable.projection_dormant ?? [],
     })).toBe(false)
   })
 
@@ -200,7 +201,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
       .not.toContain(ids[EDGE_TOKENS[0]])
     expect(applyGeometryToFeature(doc, 'sk1', out.geometry!, undefined, {
       projectionMembers: out.projection_members,
-      dormant: out.projection_dormant,
+      dormant: out.projection_dormant ?? [],
     })).toBe(true)
     expect(constraintOf(feature).cast?.[EDGE_TOKENS[0]]).toBeUndefined()
   })
@@ -217,13 +218,80 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     expect(out.projection_members!.proj_face.orphans).toContain(ORPHAN_TOKEN)
     expect(applyGeometryToFeature(doc, 'sk1', out.geometry!, undefined, {
       projectionMembers: out.projection_members,
-      dormant: out.projection_dormant,
+      dormant: out.projection_dormant ?? [],
     })).toBe(true)
     expect(constraintOf(feature).cast?.[ORPHAN_TOKEN]).toBeUndefined()
     // The live members still have their cast rows; the orphan id stays in
     // `members` so a returning edge gets it back.
     expect(Object.keys(constraintOf(feature).cast ?? {}).sort())
       .toEqual([...EDGE_TOKENS].sort())
+  })
+
+  it('does not re-emit a member deleted while the face is dormant', () => {
+    const { feature, doc, ids } = seeded()
+    const miss = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
+    applyGeometryToFeature(doc, 'sk1', miss.geometry!, undefined, {
+      projectionMembers: miss.projection_members,
+      dormant: miss.projection_dormant ?? [],
+    })
+    const token = EDGE_TOKENS[0]
+    const memberId = ids[token]
+    applyDeleteElements(doc, [`entity:sk1:${memberId}`])
+    expect(constraintOf(feature).excluded).toContain(token)
+
+    // The dormant lowering must honour `excluded`, not resurrect the cast row.
+    const afterDelete = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
+    expect(afterDelete.projection_members!.proj_face.entities.map(entity => entity.id))
+      .not.toContain(memberId)
+    expect(afterDelete.geometry?.[memberId]).toBeUndefined()
+    applyGeometryToFeature(doc, 'sk1', afterDelete.geometry!, undefined, {
+      projectionMembers: afterDelete.projection_members,
+      dormant: afterDelete.projection_dormant ?? [],
+    })
+
+    // A returning face still keeps the token excluded.
+    const live = solveSketch(feature, memberRepo(), parts, {}, boundary)
+    expect(live.projection_members!.proj_face.entities.map(entity => entity.id))
+      .not.toContain(memberId)
+    expect(constraintOf(feature).excluded).toContain(token)
+    applyGeometryToFeature(doc, 'sk1', live.geometry!, undefined, {
+      projectionMembers: live.projection_members,
+      dormant: live.projection_dormant ?? [],
+    })
+    expect(constraintOf(feature).excluded).toContain(token)
+    expect(constraintOf(feature).cast?.[token]).toBeUndefined()
+  })
+
+  it('drags a dormant cast member and persists the moved frame into the cast', () => {
+    const { feature, doc, ids } = seeded()
+    const miss = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
+    applyGeometryToFeature(doc, 'sk1', miss.geometry!, undefined, {
+      projectionMembers: miss.projection_members,
+      dormant: miss.projection_dormant ?? [],
+    })
+    const token = EDGE_TOKENS[0]
+    const memberId = ids[token]
+    const before = { ...constraintOf(feature).cast![token] }
+    const derived = miss.projection_members!.proj_face.entities
+    const ctx = prepareDragContext(feature, memberId, null, [0, 0], undefined, derived)
+    expect(ctx).not.toBeNull()
+    const dragged = solveSketchDrag(ctx!, ctx!.params0, [0, 0], [7, 3])
+    expect(dragged).not.toBeNull()
+    const moved = dragged!.geometry[memberId]
+    expect(moved[0]).toBeCloseTo(before.params[0] + 7, 4)
+    expect(moved[1]).toBeCloseTo(before.params[1] + 3, 4)
+    // The drag moved the picked member, not its neighbours.
+    for (const other of EDGE_TOKENS.slice(1)) {
+      expect(dragged!.geometry[ids[other]]).toEqual(constraintOf(feature).cast![other].params)
+    }
+    // The write-back carries the drag frame into the cast, not only the preview.
+    expect(applyGeometryToFeature(doc, 'sk1', dragged!.geometry, undefined, {
+      projectionMembers: miss.projection_members,
+      dormant: miss.projection_dormant ?? [],
+    })).toBe(true)
+    const after = constraintOf(feature).cast![token]
+    expect(after.params[0]).toBeCloseTo(before.params[0] + 7, 4)
+    expect(after.params[1]).toBeCloseTo(before.params[1] + 3, 4)
   })
 
   it('keeps a cast row pinned when one member edge fails on a live face', () => {
@@ -238,7 +306,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     expect(out.solver_warning).toContain("a projected member's source did not resolve")
     expect(applyGeometryToFeature(doc, 'sk1', out.geometry!, undefined, {
       projectionMembers: out.projection_members,
-      dormant: out.projection_dormant,
+      dormant: out.projection_dormant ?? [],
     })).toBe(false)
   })
 
@@ -247,7 +315,7 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const miss = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     applyGeometryToFeature(docOf(feature), 'sk1', miss.geometry!, undefined, {
       projectionMembers: miss.projection_members,
-      dormant: miss.projection_dormant,
+      dormant: miss.projection_dormant ?? [],
     })
     const memberId = deriveMemberIds('proj_face', EDGE_TOKENS)[EDGE_TOKENS[0]]
     const derived = miss.projection_members!.proj_face.entities

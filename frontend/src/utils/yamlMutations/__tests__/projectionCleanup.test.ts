@@ -61,6 +61,8 @@ describe('cleanup and a live face projection', () => {
     // A dormant face is still the protected targetless form; a dormant single
     // edge is still a dangling row, and deleting it leaves its entity free.
     expect(constraints(d)).toEqual([FACE, EMPTY])
+    expect(feature.entities).toEqual([{ id: 'p1', kind: 'point' }])
+    expect(feature.initial).toEqual({ p1: [0, 0] })
   })
 
   it('a driven dimension is never swept by the superfluous cleanup', () => {

@@ -58,7 +58,7 @@ describe.skipIf(!solveBytes)('a single-entity projection cast', () => {
     expect(applyGeometryToFeature(doc, 'sk1', first.geometry!, undefined, {
       resolvedKinds: first.resolved_kinds,
       projectionMembers: first.projection_members,
-      dormant: first.projection_dormant,
+      dormant: first.projection_dormant ?? [],
     })).toBe(true)
     expect(feature.initial?.c0).toEqual([3, 4, 5])
 
@@ -73,7 +73,7 @@ describe.skipIf(!solveBytes)('a single-entity projection cast', () => {
     expect(applyGeometryToFeature(doc, 'sk1', dead.geometry!, undefined, {
       resolvedKinds: dead.resolved_kinds,
       projectionMembers: dead.projection_members,
-      dormant: dead.projection_dormant,
+      dormant: dead.projection_dormant ?? [],
     })).toBe(true)
     expect(feature.constraints?.[0].dormant).toBe(true)
 
@@ -82,7 +82,7 @@ describe.skipIf(!solveBytes)('a single-entity projection cast', () => {
     expect(applyGeometryToFeature(doc, 'sk1', repeat.geometry!, undefined, {
       resolvedKinds: repeat.resolved_kinds,
       projectionMembers: repeat.projection_members,
-      dormant: repeat.projection_dormant,
+      dormant: repeat.projection_dormant ?? [],
     })).toBe(false)
 
     // The source returns: the entity resolves, is pinned again and dormant clears.
@@ -92,7 +92,7 @@ describe.skipIf(!solveBytes)('a single-entity projection cast', () => {
     expect(applyGeometryToFeature(doc, 'sk1', live.geometry!, undefined, {
       resolvedKinds: live.resolved_kinds,
       projectionMembers: live.projection_members,
-      dormant: live.projection_dormant,
+      dormant: live.projection_dormant ?? [],
     })).toBe(true)
     expect(feature.constraints?.[0].dormant).toBeUndefined()
     expect(feature.initial?.c0).toEqual([3, 4, 5])

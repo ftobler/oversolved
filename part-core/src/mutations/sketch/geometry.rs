@@ -434,20 +434,26 @@ pub(crate) const CONSTRAINT_REF_FIELDS: [&str; 8] = [
 /// derived face members, plus a legacy `source` entity.
 pub(crate) fn pinned_projection_ids(feature: &Map<String, Value>) -> BTreeSet<String> {
     let mut pinned = BTreeSet::new();
+    let mut dormant_targets = BTreeSet::new();
     if let Some(constraints) = feature.get("constraints").and_then(Value::as_array) {
         for constraint in constraints.iter().filter_map(Value::as_object) {
             if constraint.get("kind").and_then(Value::as_str) != Some("projection") {
                 continue;
             }
+            let target = constraint
+                .get("target")
+                .and_then(Value::as_str)
+                .filter(|target| !target.is_empty());
             // A dormant projection's source did not resolve: its target and
             // members are ordinary free geometry, so a drag may move them.
             if constraint.get("dormant").and_then(Value::as_bool) == Some(true) {
+                if let Some(target) = target {
+                    dormant_targets.insert(target.strip_prefix('$').unwrap_or(target).to_string());
+                }
                 continue;
             }
-            if let Some(target) = constraint.get("target").and_then(Value::as_str) {
-                if !target.is_empty() {
-                    pinned.insert(target.strip_prefix('$').unwrap_or(target).to_string());
-                }
+            if let Some(target) = target {
+                pinned.insert(target.strip_prefix('$').unwrap_or(target).to_string());
             }
             if let Some(members) = constraint.get("members").and_then(Value::as_object) {
                 for member in members.values().filter_map(Value::as_str) {
@@ -464,7 +470,11 @@ pub(crate) fn pinned_projection_ids(feature: &Map<String, Value>) -> BTreeSet<St
                 .is_some_and(|source| !source.is_empty());
             if sourced {
                 if let Some(id) = entity.get("id").and_then(Value::as_str) {
-                    pinned.insert(id.to_string());
+                    // A legacy `source` entity whose owning projection is
+                    // dormant is free, exactly like a migrated target.
+                    if !dormant_targets.contains(id) {
+                        pinned.insert(id.to_string());
+                    }
                 }
             }
         }

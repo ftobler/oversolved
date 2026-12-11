@@ -9,14 +9,25 @@ import { describe, it, expect } from 'vitest'
 import { applyAddSketch } from '@/utils/yamlMutations/featureAdmin'
 import { applyAddProjectedEntity } from '@/utils/yamlMutations/sketch'
 import { applySolveToDoc } from '@/drive/solveWriteBack'
-import { authoredHashOf, docHashOf } from '@/drive/docHash'
+import { authoredHashOf } from '@/drive/docHash'
+import { createHeadlessPart } from '@/drive/headlessPart'
+import { loadOcc } from '@/kernel/occ/loadOcc'
+import { setOccLoader } from '@/kernel/solveLocally'
+import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
+import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { faceBoundaryFromParts, faceProjectionConstraintId } from '../projectionMembers'
 import {
-  BOX_EXTRUDE_ID, BOX_PART_ID, HOLE_EXTRUDE_ID,
+  BOX_EXTRUDE_ID, BOX_PART_ID,
   projectionBaseDoc, projectionTestHarness, sketchOut, solveBytes, oc,
   type SketchOut,
 } from './projectionRealSupport'
 import type { SketchFeature } from '@/types/cad'
+
+if (oc && solveBytes) {
+  setOccLoader(loadOcc)
+  setSketchSolver(solveBytes)
+  setSketchTopology(loadTopology())
+}
 
 type CastSketchOut = SketchOut & {
   dof?: number
@@ -38,7 +49,7 @@ function projectionId(feature: SketchFeature): string {
 }
 
 describe.skipIf(!oc || !solveBytes)('projection cast against a real body (real OCC + Rust solver)', () => {
-  it('keeps the edge and face casts free after the body dies and reattaches them on undo', () => {
+  it('keeps the edge and face casts free after the body dies and reattaches them on undo', async () => {
     const { result: baseResult, geometry } = base()
     const doc = projectionBaseDoc()
     applyAddSketch(doc, 'skP', 'Edge', '@builtin_plane_front')
@@ -70,9 +81,31 @@ describe.skipIf(!oc || !solveBytes)('projection cast against a real body (real O
       .constraints!.find(c => c.id === faceCid)!.cast!
     expect(Object.keys(cast).sort()).toEqual(Object.keys(liveFaces!.members).sort())
 
-    // Delete the body: both sources stop resolving.
-    const deadDoc = structuredClone(liveDoc)
-    deadDoc.features = deadDoc.features!.filter(f => f.id !== BOX_EXTRUDE_ID && f.id !== HOLE_EXTRUDE_ID)
+    // Delete the body through the real session: its settle writes the derived
+    // cast/dormant back, and undo restores the engine snapshot the same way.
+    const authoredBefore = authoredHashOf(liveDoc)
+    const part = createHeadlessPart({ doc: liveDoc, docId: 'cast' })
+    const deadRun = await part.run([
+      { mutation: { type: 'delete_feature', featureId: BOX_EXTRUDE_ID } },
+    ])
+    expect(deadRun.steps[0].ok).toBe(true)
+    const deadDoc = part.getDoc()!
+    const deadEdgeFeature = deadDoc.features!.find(f => f.id === 'skP') as SketchFeature
+    const deadFaceFeature = deadDoc.features!.find(f => f.id === 'skF') as SketchFeature
+    expect(deadEdgeFeature.constraints![0].dormant).toBe(true)
+    expect(deadFaceFeature.constraints!.find(c => c.id === faceCid)!.dormant).toBe(true)
+    // The write-back's cast/dormant are not authored: removing them from a
+    // copy of the deleted document leaves the authored hash unchanged.
+    const withoutDerived = structuredClone(deadDoc)
+    for (const feature of withoutDerived.features ?? []) {
+      if (feature.kind !== 'sketch') continue
+      for (const constraint of feature.constraints ?? []) {
+        delete constraint.cast
+        delete constraint.dormant
+      }
+    }
+    expect(authoredHashOf(deadDoc)).toBe(authoredHashOf(withoutDerived))
+
     const dead = h.run(deadDoc as unknown as Record<string, unknown>)
     const deadP = sketchOut(h, dead, 'skP') as CastSketchOut
     const deadF = sketchOut(h, dead, 'skF') as CastSketchOut
@@ -95,22 +128,17 @@ describe.skipIf(!oc || !solveBytes)('projection cast against a real body (real O
       expect(deadF.geometry?.[memberId]).toEqual(cast[token].params)
     }
 
-    // The write-back installs cast and dormant, neither of which is authored.
-    const deadWritten = applySolveToDoc(deadDoc, dead)
-    const writtenEdge = deadWritten.doc.features!.find(f => f.id === 'skP') as SketchFeature
-    expect(writtenEdge.constraints![0].dormant).toBe(true)
-    expect(authoredHashOf(deadWritten.doc)).toBe(authoredHashOf(deadDoc))
-    expect(docHashOf(deadWritten.doc)).not.toBe(docHashOf(deadDoc))
+    // Undo the delete. Both projections resolve again, dormant clears, and the
+    // authored hash is the one the live document had.
+    expect(part.session.undo()).toBe(true)
+    if (part.solve.owed()) await part.solve.flush()
+    const restored = part.getDoc()!
+    const restoredEdge = restored.features!.find(f => f.id === 'skP') as SketchFeature
+    const restoredFace = restored.features!.find(f => f.id === 'skF') as SketchFeature
+    expect(restoredEdge.constraints![0].dormant).toBeUndefined()
+    expect(restoredFace.constraints!.find(c => c.id === faceCid)!.dormant).toBeUndefined()
+    expect(authoredHashOf(restored)).toBe(authoredBefore)
 
-    // Undo the delete: put the source features back in order. Both resolve
-    // again, dormant clears, and the geometry matches the live source.
-    const baseFeatures = projectionBaseDoc().features!
-    const restored = structuredClone(deadWritten.doc)
-    const byId = new Map(restored.features!.map(feature => [feature.id, feature]))
-    restored.features = [
-      ...baseFeatures.map(feature => byId.get(feature.id) ?? feature),
-      ...restored.features!.filter(feature => !baseFeatures.some(base => base.id === feature.id)),
-    ]
     const back = h.run(restored as unknown as Record<string, unknown>)
     const backP = sketchOut(h, back, 'skP') as CastSketchOut
     const backF = sketchOut(h, back, 'skF') as CastSketchOut
@@ -126,8 +154,5 @@ describe.skipIf(!oc || !solveBytes)('projection cast against a real body (real O
       expect(row!.kind).toBe(cast[token].kind)
       expect(row!.params).toEqual(cast[token].params)
     }
-    const backWritten = applySolveToDoc(restored, back).doc
-    const restoredEdge = backWritten.features!.find(f => f.id === 'skP') as SketchFeature
-    expect(restoredEdge.constraints![0].dormant).toBeUndefined()
   }, 180_000)
 })

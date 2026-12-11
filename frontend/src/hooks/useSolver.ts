@@ -203,7 +203,7 @@ export function useSolver(
           applyGeometryToFeature(cloned, id, feature.geometry, moved, {
             resolvedKinds: feature.resolved_kinds,
             projectionMembers: feature.projection_members,
-            dormant: feature.projection_dormant,
+            dormant: feature.projection_dormant ?? [],
           })
         }
         // A projection can resolve to a different kind than was declared at pick

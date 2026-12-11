@@ -921,32 +921,39 @@ describe('Part page actions', () => {
     expect(getSketchCallback('getSketch')?.('missing')).toBeNull()
   })
 
-  it('the authoring probe accepts a dimension on a dormant cast member', () => {
-    if (!solveBytes) return
+  it.skipIf(!solveBytes)('the authoring probe accepts a dimension on a dormant cast member', () => {
     resetSketchSolver()
-    setSketchSolver(solveBytes)
+    setSketchSolver(solveBytes!)
     const member = 'proj_face.aaaaaaaa'
-    const sketch2 = F.doc.features!.find(feature => feature.id === 'sketch2') as {
-      constraints: Array<Record<string, unknown>>
-    }
-    const projection = sketch2.constraints.find(constraint => constraint.id === 'proj_face')!
-    projection.dormant = true
-    projection.cast = { 'u|e_aaaa': { kind: 'line', params: [0, 0, 10, 0] } }
-    const before = F.solve
-    F.solve = {
-      ...F.solve,
-      sketch2: {
-        ...F.solve.sketch2,
-        projection_members: {
-          proj_face: {
-            members: { 'u|e_aaaa': member },
-            entities: [{ id: member, kind: 'line', params: [0, 0, 10, 0] }],
-            orphans: [],
-          },
-        },
-      },
-    }
+    const previousDoc = F.doc
+    const previousSolve = F.solve
     try {
+      // Clone the shared fixture: the test edits this copy, never the hoisted
+      // document the other cases read.
+      F.doc = structuredClone(previousDoc)
+      const sketch2 = F.doc.features!.find(feature => feature.id === 'sketch2') as {
+        constraints: Array<Record<string, unknown>>
+      }
+      const projection = sketch2.constraints.find(constraint => constraint.id === 'proj_face')!
+      projection.dormant = true
+      projection.cast = { 'u|e_aaaa': { kind: 'line', params: [0, 0, 10, 0] } }
+      const solve = structuredClone(previousSolve)
+      solve.sketch2.projection_members = {
+        proj_face: {
+          members: { 'u|e_aaaa': member },
+          entities: [{ id: member, kind: 'line', params: [0, 0, 10, 0] }],
+          orphans: [],
+        },
+      }
+      F.solve = solve
+      usePartEditorStore.setState({
+        ...DEFAULT_PART_EDITOR_DATA,
+        features: F.doc.features,
+        doc: F.doc,
+        parts: F.bodies,
+        solveResults: F.solve,
+      })
+
       renderPart()
       // A dropped cast member would answer null; a pinned one would answer
       // true. A free cast member makes the dimension a driver: false.
@@ -956,9 +963,8 @@ describe('Part page actions', () => {
       })
       expect(verdict).toBe(false)
     } finally {
-      delete projection.dormant
-      delete projection.cast
-      F.solve = before
+      F.doc = previousDoc
+      F.solve = previousSolve
     }
   })
 

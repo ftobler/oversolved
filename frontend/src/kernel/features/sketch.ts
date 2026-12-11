@@ -543,6 +543,7 @@ function lowerProjectionConstraints(
         boundary,
       )
       const cast = projectionCastRows(pc)
+      const excludedTokens = new Set((pc.excluded as string[] | undefined) ?? [])
       const report: ProjectionMemberReport = {
         members: reconciled.members,
         entities: [],
@@ -554,6 +555,7 @@ function lowerProjectionConstraints(
         projectionErrors.push(cid)
         projectionDormant.push(cid)
         for (const [token, memberId] of Object.entries(reconciled.members)) {
+          if (excludedTokens.has(token)) continue
           const row = cast[token]
           if (row === undefined) continue
           report.entities.push({ id: memberId, kind: row.kind, params: [...row.params] })
@@ -567,7 +569,6 @@ function lowerProjectionConstraints(
         continue
       }
       const edgeByToken = new Map(boundary.edges.map((edge) => [edge.token, edge]))
-      const excludedTokens = new Set((pc.excluded as string[] | undefined) ?? [])
       const seams = new Set(boundary.seams ?? [])
       // A face whose every edge is excluded is an intentionally empty live
       // projection, not a failure: only live edges that all failed to project

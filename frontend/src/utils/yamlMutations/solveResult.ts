@@ -62,7 +62,9 @@ export interface SolveProjectionEdits {
   resolvedKinds?: Readonly<Record<string, string>>
   projectionMembers?: Readonly<Record<string, ProjectionMemberEdit>>
   // The solve's `projection_dormant`: the constraints whose source did not
-  // resolve, so the write-back marks them dormant and their geometry free.
+  // resolve, so the write-back marks them dormant and their geometry free. An
+  // empty list clears every flag; an omitted key leaves them untouched, so a
+  // partial-edit caller cannot silently un-dormant the document.
   dormant?: readonly string[]
 }
 
@@ -145,16 +147,18 @@ function applyProjectionEdits(
       installed = true
     }
   }
-  const dormant = new Set(edits.dormant ?? [])
-  for (const constraint of featureDef.constraints ?? []) {
-    if (constraint.kind !== 'projection') continue
-    const shouldSleep = dormant.has(constraint.id)
-    if (shouldSleep && constraint.dormant !== true) {
-      constraint.dormant = true
-      installed = true
-    } else if (!shouldSleep && constraint.dormant !== undefined) {
-      delete constraint.dormant
-      installed = true
+  const dormant = edits.dormant === undefined ? undefined : new Set(edits.dormant)
+  if (dormant !== undefined) {
+    for (const constraint of featureDef.constraints ?? []) {
+      if (constraint.kind !== 'projection') continue
+      const shouldSleep = dormant.has(constraint.id)
+      if (shouldSleep && constraint.dormant !== true) {
+        constraint.dormant = true
+        installed = true
+      } else if (!shouldSleep && constraint.dormant !== undefined) {
+        delete constraint.dormant
+        installed = true
+      }
     }
   }
   for (const [constraintId, edit] of Object.entries(edits.projectionMembers ?? {})) {
