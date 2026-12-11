@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { CORE_KEYBINDINGS } from '@/hooks/commandRegistry'
 import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useSketchToolGate } from '@/hooks/useSketchToolGate'
 import { openFilletDialog, openOffsetDialog, openPatternDialog } from '@/pages/commandEntries'
+import { toolButtonState } from '@/utils/toolGate'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
 import { iconUrl } from '@/components/Toolbar/tools/toolUtils'
 import EntityTools from '@/components/Toolbar/tools/EntityTools'
@@ -29,6 +31,7 @@ const constructionKey = CORE_KEYBINDINGS.find(b => b.command === 'toggle_constru
 
 export default function SketchToolbar({ onResetViewport, onImportDxf, canImportDxf }: SketchToolbarProps) {
   const registry = useCommandRegistry()
+  const gate = useSketchToolGate()
   const activeTool = useSketchEditorStore(s => s.activeTool)
   const drag = useSketchEditorStore(s => s.drag)
   // A render token for the selection. The registry's verdicts read the live
@@ -52,27 +55,45 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
   // a button can no longer disagree with its command. The token is a
   // deliberate dependency even though the memo bodies do not read it: the
   // verdicts read the live store through the registry, and the token is what
-  // re-runs them when the selection changes.
-  const mirrorDisabled = useMemo(
-    () => registry.enabled('mirror_entities') !== true,
+  // re-runs them when the selection changes. The sketch lock itself is read
+  // live by the shared hook, so opening the sketch lifts it in the same render.
+  const mirrorVerdict = useMemo(
+    () => registry.enabled('mirror_entities'),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken and constructionKeys are the invalidation keys for the verdict read
     [registry, selectionToken, constructionKeys],
   )
-  const offsetDisabled = useMemo(
-    () => registry.enabled('apply_offset') !== true,
+  const offsetVerdict = useMemo(
+    () => registry.enabled('apply_offset'),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken is the invalidation key for the verdict read
     [registry, selectionToken],
   )
-  const filletDisabled = useMemo(
-    () => registry.enabled('fillet_corners') !== true,
+  const filletVerdict = useMemo(
+    () => registry.enabled('fillet_corners'),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken and filletCornerMap are the invalidation keys for the verdict read
     [registry, selectionToken, filletCornerMap],
   )
-  const patternDisabled = useMemo(
-    () => registry.enabled('pattern_entities') !== true,
+  const patternVerdict = useMemo(
+    () => registry.enabled('pattern_entities'),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken is the invalidation key for the verdict read
     [registry, selectionToken],
   )
+
+  const constructionTitle = (constructionKey ? `Toggle Construction (${constructionKey})` : 'Toggle Construction')
+    + (faceProjectionSelected ? ' - face projection: every member of the wire flips' : '')
+  const construction = toolButtonState(constructionTitle, gate)
+  const mirror = toolButtonState(
+    mirrorKey ? `Mirror selection (${mirrorKey})` : 'Mirror selection',
+    mirrorVerdict,
+  )
+  const fillet = toolButtonState(
+    filletKey ? `Fillet corners (${filletKey})` : 'Fillet corners',
+    filletVerdict,
+  )
+  const pattern = toolButtonState(
+    patternKey ? `Pattern entities along X (${patternKey})` : 'Pattern entities along X',
+    patternVerdict,
+  )
+  const offset = toolButtonState('Offset selected entities', offsetVerdict)
 
   return (
     <>
@@ -102,27 +123,25 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
       <NgonTool />
 
       <ToolbarButton
-        title={
-          (constructionKey ? `Toggle Construction (${constructionKey})` : 'Toggle Construction')
-          + (faceProjectionSelected ? ' - face projection: every member of the wire flips' : '')
-        }
+        title={construction.title}
         icon={iconUrl('constraint-line-swap')}
         onClick={() => registry.execute('toggle_construction')}
+        disabled={construction.disabled}
         handle="toolbar:toggle_construction"
       />
 
       <ToolbarButton
-        title={mirrorKey ? `Mirror selection (${mirrorKey})` : 'Mirror selection'}
+        title={mirror.title}
         icon={iconUrl('feature-mirror')}
-        disabled={mirrorDisabled}
+        disabled={mirror.disabled}
         onClick={() => registry.execute('mirror_entities')}
         handle="toolbar:mirror_entities"
       />
 
       <ToolbarButton
-        title={filletKey ? `Fillet corners (${filletKey})` : 'Fillet corners'}
+        title={fillet.title}
         icon={iconUrl('feature-fillet')}
-        disabled={filletDisabled}
+        disabled={fillet.disabled}
         onClick={() => openFilletDialog(radius => { registry.execute('fillet_corners', { radius }) })}
         handle="toolbar:fillet_corners"
       />
@@ -132,17 +151,17 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
       <ToolItem def={TOOL_DEFS.extend} />
 
       <ToolbarButton
-        title={patternKey ? `Pattern entities along X (${patternKey})` : 'Pattern entities along X'}
+        title={pattern.title}
         icon={iconUrl('feature-linear-pattern')}
-        disabled={patternDisabled}
+        disabled={pattern.disabled}
         onClick={() => openPatternDialog((count, pitch) => { registry.execute('pattern_entities', { count, pitch }) })}
         handle="toolbar:pattern_entities"
       />
 
       <ToolbarButton
-        title="Offset selected entities"
+        title={offset.title}
         icon={iconUrl('toolbar-offset')}
-        disabled={offsetDisabled}
+        disabled={offset.disabled}
         onClick={() => openOffsetDialog(distance => { registry.execute('apply_offset', { distance }) })}
         handle="toolbar:apply_offset"
       />

@@ -19,6 +19,7 @@ import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/ya
 import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import { sketchToolGate } from '@/utils/sketchTool'
 import { gate, type ToolGate } from '@/utils/toolGate'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -176,6 +177,34 @@ function partShortcut(id: CommandName): string | undefined {
 
 function hasEntitySelection(st: PartCommandState): boolean {
   return Array.from(st.normalSelection).some(id => id.startsWith('entity:'))
+}
+
+/** The one verdict every sketch-only tool reports: true while a sketch is the
+ *  open edit, otherwise the lock the toolbar button also shows. */
+function sketchVerdict(ctx: PartCommandContext): ToolGate {
+  return sketchToolGate(ctx.state().activeFeatureId)
+}
+
+/** The same verdict as a refusal, for a caller that executed a locked command
+ *  anyway (a key binding or a script): the lock is not only a rendering
+ *  concern, so a refused command arms and writes nothing. */
+function sketchRefusal(ctx: PartCommandContext): SessionFailure | null {
+  const verdict = sketchVerdict(ctx)
+  return verdict === true ? null : errorResult('refused', verdict)
+}
+
+/** Wrap a spec that needs an open sketch: the sketch lock runs first, then the
+ *  spec's own condition, and the body refuses rather than acting when a caller
+ *  reaches it without passing the enabled check. */
+function sketchOnly(spec: PartCommandSpec): PartCommandSpec {
+  return {
+    ...spec,
+    enabled: ctx => {
+      const verdict = sketchVerdict(ctx)
+      return verdict === true ? spec.enabled(ctx) : verdict
+    },
+    run: (ctx, params) => sketchRefusal(ctx) ?? spec.run(ctx, params),
+  }
 }
 
 // A tool activation: disarm (null) or arm the tool id.
@@ -736,26 +765,28 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   deleteSelectedSpec,
   toggleSketchPlaneVisibilitySpec,
   togglePlaneVisibilitySpec,
+  // The shared select/drag modes stay available outside a sketch; everything
+  // below that arms a sketch tool or acts on sketch entities needs one.
   selectToolSpec,
   dragToolSpec,
-  ...entityToolSpecs,
-  projectToolSpec,
-  rectToolSpec,
-  centerRectToolSpec,
-  ngonToolSpec,
-  dimensionToolSpec,
-  splitToolSpec,
-  trimToolSpec,
-  extendToolSpec,
-  toggleConstructionSpec,
-  freezeProjectionSpec,
-  ...constraintSpecs,
-  finishDrawSpec,
+  ...entityToolSpecs.map(sketchOnly),
+  sketchOnly(projectToolSpec),
+  sketchOnly(rectToolSpec),
+  sketchOnly(centerRectToolSpec),
+  sketchOnly(ngonToolSpec),
+  sketchOnly(dimensionToolSpec),
+  sketchOnly(splitToolSpec),
+  sketchOnly(trimToolSpec),
+  sketchOnly(extendToolSpec),
+  sketchOnly(toggleConstructionSpec),
+  sketchOnly(freezeProjectionSpec),
+  ...constraintSpecs.map(sketchOnly),
+  sketchOnly(finishDrawSpec),
   cancelDrawSpec,
-  mirrorSpec,
-  filletCornersSpec,
-  patternEntitiesSpec,
-  offsetSpec,
+  sketchOnly(mirrorSpec),
+  sketchOnly(filletCornersSpec),
+  sketchOnly(patternEntitiesSpec),
+  sketchOnly(offsetSpec),
   addExtrudeSpec,
   addHoleSpec,
   addTransformSpec,
