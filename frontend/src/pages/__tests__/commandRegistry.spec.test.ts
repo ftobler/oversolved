@@ -35,9 +35,13 @@ function paramsFor(name: (typeof COMMAND_NAMES)[number]): unknown {
 describe('command completeness', () => {
   beforeEach(() => {
     initializeTools()
+    // The completeness proof runs each run body in the context where the
+    // command is available. Most part commands are sketch tools now locked
+    // outside a sketch, so open one; the lockout itself is pinned in
+    // commandEntries.sketchLockout.test.ts.
     useEditorState.setState({
       activeTool: null,
-      activeFeatureId: null,
+      activeFeatureId: 'Sketch1',
       activePickField: null,
       modeStack: [],
       drawPoints: [],
