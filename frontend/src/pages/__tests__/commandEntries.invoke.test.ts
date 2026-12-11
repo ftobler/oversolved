@@ -28,6 +28,9 @@ describe('command bodies that drive the sketch editor store', () => {
     useSketchUiStore.setState({
     pendingDialog: null,
   })
+    // The sketch tools need a sketch as the open edit; the tests below drive
+    // their bodies, so open one.
+    useEditorState.setState({ activeFeatureId: 'Sketch1' })
   })
 
   afterEach(() => { vi.restoreAllMocks() })
@@ -191,7 +194,7 @@ describe('command bodies that drive the sketch editor store', () => {
     // belt-and-suspenders in case a prior test left a mutation seam registered.
     useEditorState.setState({
     normalSelection: new Set(),
-    activeFeatureId: null,
+    activeFeatureId: 'Sketch1',
   })
     setSketchCallback('onMutationBatch', null)
     const store = useSketchEditorStore.getState()

@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { executeCommand } from '@/hooks/commandRegistry'
+import { useSketchToolGate } from '@/hooks/useSketchToolGate'
+import { toolButtonState } from '@/utils/toolGate'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
 import { WheelNumberInput } from '@/components/editors/widgets/WheelNumberInput'
 import toolbarNgonIcon from '@/assets/icons/toolbar-ngon.svg'
 
 export default function NgonTool() {
   const activeTool = useSketchEditorStore(s => s.activeTool)
+  const gate = useSketchToolGate()
   const ngonSides = useSketchUiStore(s => s.ngonSides)
   const setNgonSides = useSketchUiStore(s => s.setNgonSides)
   const isActive = activeTool === 'ngon'
@@ -16,6 +19,7 @@ export default function NgonTool() {
   // display-only: the store (and with it the live preview) only ever sees
   // committed, clamped values.
   const [draft, setDraft] = useState<string | null>(null)
+  const ngonButton = toolButtonState(`N-gon, ${ngonSides} sides (regular polygon)`, gate)
 
   function commit(text: string) {
     setNgonSides(parseInt(text, 10))
@@ -25,10 +29,11 @@ export default function NgonTool() {
   return (
     <>
       <ToolbarButton
-        title={`N-gon, ${ngonSides} sides (regular polygon)`}
+        title={ngonButton.title}
         icon={toolbarNgonIcon}
         onClick={() => executeCommand('set_tool_ngon')}
         active={isActive}
+        disabled={ngonButton.disabled}
         handle="toolbar:set_tool_ngon"
       />
       {/* Side-count control: only while the n-gon tool is active. Changing it

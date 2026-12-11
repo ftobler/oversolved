@@ -1,0 +1,16 @@
+// The one "a sketch is the open edit" fact as a tool verdict. Every sketch
+// tool that needs an open sketch reads this gate, so a greyed toolbar button
+// and its command's `enabled` predicate cannot word the lock differently. The
+// fact itself stays sketchEditorStore's activeFeatureId; this module only turns
+// it into the shared verdict, it never stores another flag.
+import { gate, type ToolGate } from '@/utils/toolGate'
+
+/** The lock every sketch-only tool reports. It matches the wording the
+ *  selection plans already use when they need an open sketch. */
+export const NEEDS_OPEN_SKETCH = 'no active sketch'
+
+/** True while a sketch is the open edit, otherwise the reason a sketch tool
+ *  shows and its command reports. */
+export function sketchToolGate(activeFeatureId: string | null): ToolGate {
+  return gate(activeFeatureId !== null, NEEDS_OPEN_SKETCH)
+}

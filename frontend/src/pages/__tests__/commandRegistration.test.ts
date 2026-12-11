@@ -6,6 +6,7 @@ import { partContext } from './commandFixtures'
 import { useCommandRegistration } from '@/pages/hooks/useCommandRegistration'
 import { renderHook } from '@testing-library/react'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
+import { useEditorState } from '@/hooks/useEditorState'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 
 beforeAll(() => { initializeTools() })
@@ -20,6 +21,8 @@ describe('handler execution effect', () => {
     const registry = new CommandRegistry(() => partContext())
     renderHook(() => useCommandRegistration('part', registry, PART_COMMAND_SPECS))
     useSketchEditorStore.getState().setActiveTool(null)
+    // The sketch tools are only available while a sketch is the open edit.
+    useEditorState.setState({ activeFeatureId: 'Sketch1' })
 
     const result = registry.execute('set_tool_rect')
 
