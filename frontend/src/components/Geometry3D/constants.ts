@@ -44,6 +44,7 @@ export {
   COLOR_HOVER,
   COLOR_SELECTED,
   COLOR_SELECTED_EDITING,
+  COLOR_SELECTED_SKETCH,
   selectionColor,
   HOVER_BLEND,
   blendWhite,
@@ -301,8 +302,10 @@ export function partSurfaceLook({
 // which paints sketch entities in the same viewport whenever the active sketch
 // is overconstrained. COLOR_PREVIEW_EDGE is deliberately absent: by user
 // decision it IS the mark hue, so guarding against it would fail on distance 0.
-// Both selection hues are present: the preview shares a scene with the picks of
-// the edit it previews, which is why it left the pick pink.
+// Both non-violet selection hues are present: the preview shares a scene with
+// the picks of the edit it previews (the chip pink outside a sketch), which is
+// why it left the pick pink. COLOR_SELECTED_SKETCH is deliberately absent: it is
+// this very hue, so a guard against it would always fail on distance 0.
 const SCENE_COLORS_AGAINST_REMOVED = [
   COLOR_PART_DEFAULT, COLOR_PART_SELECTED, COLOR_PART_EDGE, COLOR_PART_EDGE_SEL,
   COLOR_ERROR, COLOR_SOLVED, COLOR_FULLY_CONSTRAINED, COLOR_INACTIVE,
