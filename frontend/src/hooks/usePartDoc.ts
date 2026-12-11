@@ -3,6 +3,7 @@ import type { PartDoc, Mutation, SketchData } from '@/types/cad'
 import { useDocumentState } from '@/hooks/useDocumentState'
 import { useSolver } from '@/hooks/useSolver'
 import { createDocSession, type DocSession, type SessionJournalSink } from '@/session/DocSession'
+import { editExitOwnsSolve } from '@/session/editExitSolve'
 import { faceBoundaryLookup } from '@/picking/partDispatchCallbacks'
 import type { Result, SessionFailure } from '@/session/result'
 import type { SolveOptions, SolveOutcome } from '@/session/SolveScheduler'
@@ -32,6 +33,11 @@ const LEGACY_FAILURE_MESSAGES: Partial<Record<SessionFailure['code'], string>> =
 const labelCarrier = (label: string): Mutation => ({ type: 'preview_commit', description: label })
 
 type StackEntry = { doc: PartDoc; mutation: Mutation }
+
+// The solve ownership of one apply: a draft committed by the feature edit's
+// OK / Cancel press must not request a solve of its own, because the exit's
+// re-solve is the one solve for that press.
+const sessionExecuteOptions = () => (editExitOwnsSolve() ? { suppressSolve: true } : undefined)
 
 export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFirstSolve, workspace, journal, onRefusal }: { solveOnLoad?: boolean; onFirstSolve?: () => void; workspace?: string; journal?: SessionJournalSink; onRefusal?: (message: string) => void } = {}) {
   const reSolveRef = useRef<ReSolveFn | null>(null)
@@ -208,7 +214,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     if (!session.getDoc()) return null
     let result: Result
     try {
-      result = session.execute(m)
+      result = session.execute(m, sessionExecuteOptions())
     } catch (e) {
       if (!(e instanceof MutationRefusal)) throw e
       onRefusal?.(e.message)
@@ -224,7 +230,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     if (!session.getDoc() || ms.length === 0) return
     let result: Result
     try {
-      result = session.executeGroup(ms)
+      result = session.executeGroup(ms, sessionExecuteOptions())
     } catch (e) {
       if (!(e instanceof MutationRefusal)) throw e
       onRefusal?.(e.message)

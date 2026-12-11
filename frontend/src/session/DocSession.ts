@@ -191,6 +191,15 @@ export interface CommitOptions {
   mutation?: Mutation
 }
 
+// The per-apply facts a caller may add. The only one today belongs to the
+// feature edit's exit press: it commits a focused field's draft on its way out,
+// and that draft's own solve would be built at the edit pin and paint the
+// truncated stack before the exit's request lands. Everything else about the
+// apply (document write, journal entry, dirty flag, event) is unchanged.
+export interface ExecuteOptions {
+  suppressSolve?: boolean
+}
+
 export interface SessionInspection {
   docId: string | null
   dirty: boolean
@@ -502,13 +511,13 @@ export class DocSession {
 
   // ─── Editing ───
 
-  execute(mutation: Mutation): Result {
-    return this.apply([mutation], false)
+  execute(mutation: Mutation, opts?: ExecuteOptions): Result {
+    return this.apply([mutation], false, opts)
   }
 
-  executeGroup(mutations: Mutation[]): Result {
+  executeGroup(mutations: Mutation[], opts?: ExecuteOptions): Result {
     if (mutations.length === 0) return okResult()
-    return this.apply(mutations, true)
+    return this.apply(mutations, true, opts)
   }
 
   undo(): boolean {
@@ -717,7 +726,7 @@ export class DocSession {
 
   // ─── Mutation funnels ───
 
-  private apply(mutations: Mutation[], group: boolean): Result {
+  private apply(mutations: Mutation[], group: boolean, opts?: ExecuteOptions): Result {
     const current = this.deps.doc.get()
     if (!current) {
       return this.fault('no-document', 'execute called with no document')
@@ -819,7 +828,7 @@ export class DocSession {
       if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
     }
     const created = this.createdIdsFor(resolved, before, next)
-    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes)
+    this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes, opts)
     return created
   }
 
@@ -833,6 +842,7 @@ export class DocSession {
     restorable: Record<string, SketchData> | null,
     unsettled: boolean,
     engineHashes: EngineApplyHashes | null,
+    opts?: ExecuteOptions,
   ): void {
     // Every doc edit funnels through here, so this is the one place that flags
     // the document as having changes not yet saved.
@@ -842,7 +852,10 @@ export class DocSession {
     }
     this.stashRestorable(before, restorable)
     this.deps.doc.set(next)
-    this.solveAfterMutation(next, mutations, restorable)
+    // The exit press owns the one solve for its gesture: this apply's own
+    // request would be built at the edit pin, and it lands before the exit's
+    // request at the restored bar. Only the request is skipped.
+    if (opts?.suppressSolve !== true) this.solveAfterMutation(next, mutations, restorable)
     this.reportDocChange(mutations, before, next, unsettled, engineHashes)
     this.emit({ type: 'changed' })
   }

@@ -601,6 +601,73 @@ describe('executeGroup', () => {
   })
 })
 
+// A draft committed by the feature edit's OK / Cancel press lands while the
+// exit re-solve is about to run at the restored bar. Its own solve would be
+// built at the edit pin and paint the truncated stack first, so the caller
+// asks this apply to land without one. The document write, the journal entry
+// and the dirty flag must all still happen.
+describe('an apply whose solve the exit press owns', () => {
+  const journalSink = () => ({
+    onBeforeApply: vi.fn(),
+    onDocChange: vi.fn(),
+    onDocReset: vi.fn(),
+  })
+
+  it('execute lands, dirties and journals the mutation without a solve request', () => {
+    const sink = journalSink()
+    const { session, solve } = makeSession(baseDoc(), { journal: sink })
+    const events: SessionEvent[] = []
+    session.subscribe(event => events.push(event))
+
+    expect(session.execute(rename('a'), { suppressSolve: true })).toEqual({ ok: true, createdIds: [] })
+
+    expect(labelOf(session.getDoc())).toBe('a')
+    expect(session.isDirty()).toBe(true)
+    expect(session.inspect().history.undo).toEqual(['rename extrude-1 to a'])
+    expect(sink.onBeforeApply).toHaveBeenCalledTimes(1)
+    expect(sink.onDocChange).toHaveBeenCalledTimes(1)
+    expect(sink.onDocChange.mock.calls[0][0]).toMatchObject({ kind: 'mutation', label: 'rename extrude-1 to a' })
+    // Only the solve request is skipped: the adapter still has to re-render.
+    expect(events).toContainEqual({ type: 'changed' })
+    expect(solve.calls).toHaveLength(0)
+  })
+
+  it('executeGroup does the same, and the next ordinary execute solves once', () => {
+    const sink = journalSink()
+    const { session, solve } = makeSession(baseDoc(), { journal: sink })
+
+    session.executeGroup([rename('a')], { suppressSolve: true })
+
+    expect(labelOf(session.getDoc())).toBe('a')
+    expect(session.inspect().history.undo).toEqual(['rename extrude-1 to a'])
+    expect(sink.onDocChange).toHaveBeenCalledTimes(1)
+    expect(solve.calls).toHaveLength(0)
+
+    session.execute(rename('b'))
+
+    expect(solve.calls).toHaveLength(1)
+    expect(solve.calls[0].doc).toEqual(session.getDoc())
+  })
+
+  it('still prunes the live solve results and stashes a deleted feature for the undo', () => {
+    const snapshot = { solved: {} } as SketchData
+    const results: { current: Record<string, SketchData> } = { current: { f3: snapshot } }
+    const { session, solve } = makeSession(rollbackDoc(), {
+      solveResults: { get: () => results.current, set: next => { results.current = next } },
+    })
+
+    session.execute({ type: 'delete_feature', featureId: 'f3' }, { suppressSolve: true })
+
+    expect(solve.calls).toHaveLength(0)
+    expect(results.current.f3).toBeUndefined()
+
+    // The undo's re-solve is handed the stashed snapshot, so the suppressed
+    // apply kept the fallback even though it requested no solve of its own.
+    session.undo()
+    expect(solve.calls.at(-1)?.opts._restoreSolveResults).toEqual({ f3: snapshot })
+  })
+})
+
 describe('undo and redo', () => {
   it('H09/H11: undo swaps in the entry doc, crosses the label, dirties, emits and re-solves', () => {
     const { session, solve } = makeSession()

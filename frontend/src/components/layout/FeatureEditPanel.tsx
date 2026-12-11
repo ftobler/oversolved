@@ -3,6 +3,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { featureFailure } from '@/utils/core/featureFailure'
 import { FeatureItemEditors, featureHasEditor } from '@/components/layout/FeatureItemEditors'
+import { useEditExitPress } from '@/components/layout/useEditExitPress'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -42,6 +43,11 @@ export function FeatureEditPanel() {
   const sheets = usePartEditorStore(s => s.sheets)
   const flatRefusals = usePartEditorStore(s => s.flatRefusals)
   const { onEditCommit, onEditCancel, onMutation, onMutationBatch, onRequestRename } = usePartEditorCallbacks()
+
+  // The same exit-press handlers the tree row runs: the press owns the focused
+  // field's draft commit and its solve, so OK / Cancel cost one solve.
+  const okPress = useEditExitPress(onEditCommit)
+  const cancelPress = useEditExitPress(onEditCancel)
 
   // Nothing open, or the open id names a feature with no editor body (a
   // built-in plane, say): the panel has nothing to draw and an empty frame
@@ -107,10 +113,10 @@ export function FeatureEditPanel() {
                   <Icon src={renameIcon} />
                 </button>
               )}
-              <button className="feature-ok-btn" onClick={onEditCommit} title="OK">
+              <button className="feature-ok-btn" {...okPress} title="OK">
                 <Icon src={okIcon} label="OK" />
               </button>
-              <button className="feature-cancel-btn" onClick={onEditCancel} title="Cancel">
+              <button className="feature-cancel-btn" {...cancelPress} title="Cancel">
                 <Icon src={cancelIcon} label="Cancel" />
               </button>
             </>
