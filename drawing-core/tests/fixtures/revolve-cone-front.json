@@ -252,6 +252,18 @@
       ]
     },
     {
+      "class": 9,
+      "source_kind": 1,
+      "source": 1,
+      "curve": 0,
+      "params": [
+        3,
+        0,
+        1,
+        4
+      ]
+    },
+    {
       "class": 17,
       "source_kind": 1,
       "source": 1,

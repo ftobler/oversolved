@@ -37,6 +37,7 @@ const PARTS: &[&str] = &[
     "revolve-cone",
     "revolve-sphere",
     "revolve-torus",
+    "cut-spheres",
 ];
 const VIEWS: &[(&str, NamedView)] = &[
     ("front", NamedView::Front),
@@ -508,11 +509,11 @@ fn the_box_front_view_has_no_hidden_primitives_after_precedence() {
 
 #[test]
 fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
-    // Truth, not the ideal: the fixture keeps the face-outline silhouette at
-    // x=16 but the seam-coincident one at x=24 is dropped by R7, because OCCT
-    // reports it as the periodic face's display-only seam edge. Re-labelling it
-    // as the owning face's outline is backlog work (see the drawing-derive
-    // report); until then this test pins the current picture deliberately.
+    // The hole's two generator silhouettes are hidden lines in this view. The
+    // x=24 piece is the periodic face's seam, so R7 keeps it dropped: HLR marks
+    // the whole seam hidden, and relabelling it would draw one dashed circle
+    // over the bore's visible half. Only a VISIBLE seam silhouette is
+    // relabelled (see the cut-spheres front golden).
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Top));
@@ -548,11 +549,11 @@ fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
 }
 
 #[test]
-fn the_cylinder_front_view_drops_the_seam_coincident_silhouette() {
-    // The same R7 limit in the other fixture: the +x lateral generator is the
-    // periodic face's seam, so the view keeps the left generator and the two
-    // caps but not the right one. This is asserted so a future fix has to
-    // replace the test rather than silently change a golden.
+fn the_cylinder_front_view_draws_the_seam_coincident_silhouette() {
+    // The +x lateral generator is the periodic face's seam, so OCCT reports it
+    // as a sewn piece. Being the visible silhouette, it is relabelled to the
+    // owning face's outline instead of dropped, which leaves both generators
+    // and both cap lines in the view.
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
@@ -564,11 +565,41 @@ fn the_cylinder_front_view_drops_the_seam_coincident_silhouette() {
         .flat_map(|view| view.geometry.primitives.iter())
         .filter(|primitive| primitive.style().id == style::VISIBLE)
         .collect();
-    assert_eq!(
-        visible.len(),
-        3,
-        "left and both caps, not the seam generator"
-    );
+    assert_eq!(visible.len(), 4, "left and right generators plus both caps");
+}
+
+#[test]
+fn the_cut_spheres_front_view_draws_both_full_sphere_circles() {
+    // The report's part: each sphere's left silhouette half is the revolve
+    // seam. Relabelled, the front view has four arcs (two halves per sphere),
+    // all on the analytic radius, centred on the two sphere centres.
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [210.0, 148.0], NamedView::Front));
+    let (deriver, _) = derived(&doc, &[("v1", "cut-spheres-front")]);
+    let view = &deriver.model().views[0];
+    let mut arcs = Vec::new();
+    for primitive in &view.geometry.primitives {
+        if primitive.style().id != style::VISIBLE {
+            continue;
+        }
+        match primitive {
+            Primitive::Arc { centre, radius, .. } | Primitive::Circle { centre, radius, .. } => {
+                arcs.push((*centre, *radius))
+            }
+            other => panic!("the front view's outline is arcs only, got {other:?}"),
+        }
+    }
+    assert_eq!(arcs.len(), 4, "two halves for each of the two spheres");
+    for (centre, radius) in &arcs {
+        assert!((*radius - 5.0).abs() <= 1e-9, "the sphere radius");
+        let at_zero = view.placement.model_to_sheet([0.0, 0.0]);
+        let at_fourteen = view.placement.model_to_sheet([14.0, 0.0]);
+        let on_a = (centre[0] - at_zero[0]).abs() <= 1e-6 && (centre[1] - at_zero[1]).abs() <= 1e-6;
+        let on_b = (centre[0] - at_fourteen[0]).abs() <= 1e-6
+            && (centre[1] - at_fourteen[1]).abs() <= 1e-6;
+        assert!(on_a || on_b, "arc centre {centre:?} is not a sphere centre");
+    }
 }
 
 fn count_style(deriver: &Deriver, id: u32) -> usize {

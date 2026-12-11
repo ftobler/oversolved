@@ -3,6 +3,7 @@
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="207" y1="146" x2="213" y2="146" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="209" y1="150" x2="211" y2="150" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<line x1="213" y1="146" x2="211" y2="150" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="209" y1="150" x2="207" y2="146" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="209" y1="150" x2="209" y2="146" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 </g>

@@ -668,7 +668,7 @@ function viewNotes(
   const note = state.notes.get(view)
   if (note !== undefined) {
     notes.push({
-      level: note.code === 'hidden-approximated' || note.code === 'seam-silhouette' || note.code === 'assembly-unsolved'
+      level: note.code === 'hidden-approximated' || note.code === 'seam-silhouette' || note.code === 'lines-dropped' || note.code === 'assembly-unsolved'
         ? 'warning'
         : 'note',
       code: note.code,

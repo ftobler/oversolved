@@ -494,11 +494,53 @@ pub struct FeatureStatus {
     pub message: Option<String>,
 }
 
+/// The status sentence for a view whose render dropped visible lines. The count
+/// names the reason so a reader knows whether a view option or a missing pick
+/// row caused it.
+fn dropped_message(drops: RenderDrops) -> String {
+    let lost = drops.lost();
+    let line = if lost == 1 { "line" } else { "lines" };
+    format!(
+        "{lost} visible {line} not drawn ({} by line style, {} with no pick)",
+        drops.style, drops.pick
+    )
+}
+
 #[derive(Clone, Debug)]
 pub struct DerivedGeometry {
     pub primitives: Vec<Primitive>,
     pub status: ViewStatus,
     pub picks: Vec<(String, PickTarget)>,
+    /// Projection segments this view's render dropped, by reason. A view whose
+    /// visible lines were dropped without a note is a silent hole, so the
+    /// status row carries the count (see [`RenderDrops`]).
+    pub drops: RenderDrops,
+}
+
+/// Why a DVP segment never reached the sheet. The reasons are kept apart so a
+/// status message can say whether the view's line options or its identity rows
+/// lost the piece.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct RenderDrops {
+    /// Visible pieces the tangent-edge option dropped (a hidden piece dropped
+    /// because hidden lines are off is intended, not counted).
+    pub style: usize,
+    /// Pieces with no minted pick row or query, so no identity could be stored.
+    pub pick: usize,
+    /// Visible pieces the view's body or instance filter excluded.
+    pub body: usize,
+}
+
+impl RenderDrops {
+    /// The unintended losses: a visible line the view options or the identity
+    /// table dropped. The body filter is the author's own choice.
+    pub fn lost(self) -> usize {
+        self.style + self.pick
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.style == 0 && self.pick == 0 && self.body == 0
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1292,11 +1334,24 @@ impl Deriver {
                         .find(|view| view.id == *id)
                         .map(|view| view.geometry.status)
                         .unwrap_or(ViewStatus::Ok);
+                    let drops = views
+                        .iter()
+                        .find(|view| view.id == *id)
+                        .map(|view| view.geometry.drops)
+                        .unwrap_or_default();
+                    let message = match (view_status.message(), drops.lost() > 0) {
+                        (None, false) => None,
+                        (Some(message), false) => Some(message.to_string()),
+                        (None, true) => Some(dropped_message(drops)),
+                        (Some(message), true) => {
+                            Some(format!("{message}; {}", dropped_message(drops)))
+                        }
+                    };
                     FeatureStatus {
                         id: id.clone(),
                         kind: feature.kind_name(),
                         status: view_status.status_str(),
-                        message: view_status.message().map(str::to_string),
+                        message,
                     }
                 }
                 DrawingFeature::Note { id, .. } => FeatureStatus {
@@ -1744,5 +1799,33 @@ mod tests {
             query: "q-axis".to_string(),
             instance: None,
         }));
+    }
+
+    #[test]
+    fn the_drop_message_names_the_lost_lines_and_the_reason() {
+        let three = RenderDrops {
+            style: 2,
+            pick: 1,
+            body: 3,
+        };
+        assert_eq!(
+            three.lost(),
+            3,
+            "the body filter is the author's own choice"
+        );
+        assert_eq!(
+            dropped_message(three),
+            "3 visible lines not drawn (2 by line style, 1 with no pick)"
+        );
+        let one = RenderDrops {
+            style: 1,
+            pick: 0,
+            body: 0,
+        };
+        assert_eq!(
+            dropped_message(one),
+            "1 visible line not drawn (1 by line style, 0 with no pick)"
+        );
+        assert!(RenderDrops::default().is_empty());
     }
 }

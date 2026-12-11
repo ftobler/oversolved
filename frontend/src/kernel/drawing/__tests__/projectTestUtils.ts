@@ -113,11 +113,11 @@ export function revolve(sketch: string, axis: string, id: string): Record<string
 }
 
 /** A construction line on the Y axis, the revolve's required pick. */
-export function axisSketch(id: string): Record<string, unknown> {
+export function axisSketch(id: string, cx = 0): Record<string, unknown> {
   return {
     id, kind: 'sketch', label: 'Axis', plane: '@builtin_plane_front',
     entities: [{ id: 'ax', kind: 'line', construction: true }],
-    initial: { ax: [0, -10, 0, 10] },
+    initial: { ax: [cx, -10, cx, 10] },
     constraints: [{ id: 'fix', kind: 'fixed', target: { entity: 'ax' } }],
   }
 }
@@ -139,13 +139,13 @@ export function triangleProfile(id: string): Record<string, unknown> {
 }
 
 /** A half-circle bounded by its diameter, revolved into a sphere. */
-export function halfCircleProfile(id: string, radius = 5): Record<string, unknown> {
+export function halfCircleProfile(id: string, radius = 5, cx = 0): Record<string, unknown> {
   return {
     id, kind: 'sketch', label: 'Half circle', plane: '@builtin_plane_front',
     entities: [{ id: 'arc', kind: 'arc' }, { id: 'chord', kind: 'line' }],
     initial: {
-      arc: [0, 0, radius, 90, 270],
-      chord: [0, -radius, 0, radius],
+      arc: [cx, 0, radius, 90, 270],
+      chord: [cx, -radius, cx, radius],
     },
     constraints: [
       { id: 'd1', kind: 'diameter', target: { entity: 'arc' }, value: radius * 2 },
@@ -166,6 +166,52 @@ export function splineProfile(id: string): Record<string, unknown> {
     },
     constraints: [],
   }
+}
+
+/** A sphere with a rectangular pocket cut into its top, fully constrained. */
+export function cutSphereProfile(id: string, cx: number, radius = 5): Record<string, unknown>[] {
+  const half = radius * 0.4
+  return [
+    halfCircleProfile(id, radius, cx),
+    axisSketch(id + '_axis', cx),
+    revolve(id, id + '_axis', id + '_revolve'),
+    {
+      id: id + '_slot', kind: 'sketch', label: 'Slot', plane: '@builtin_plane_top',
+      entities: [{ id: 'bottom', kind: 'line' }, { id: 'right', kind: 'line' }, { id: 'top', kind: 'line' }, { id: 'left', kind: 'line' }],
+      initial: {
+        bottom: [cx - half, -half, cx + half, -half],
+        right: [cx + half, -half, cx + half, half],
+        top: [cx + half, half, cx - half, half],
+        left: [cx - half, half, cx - half, -half],
+      },
+      constraints: [
+        { id: 'c1', kind: 'coincident', a: { entity: 'bottom', point: 'end' }, b: { entity: 'right', point: 'start' } },
+        { id: 'c2', kind: 'coincident', a: { entity: 'right', point: 'end' }, b: { entity: 'top', point: 'start' } },
+        { id: 'c3', kind: 'coincident', a: { entity: 'top', point: 'end' }, b: { entity: 'left', point: 'start' } },
+        { id: 'c4', kind: 'coincident', a: { entity: 'left', point: 'end' }, b: { entity: 'bottom', point: 'start' } },
+        { id: 'c5', kind: 'horizontal', target: { entity: 'bottom' } },
+        { id: 'c6', kind: 'horizontal', target: { entity: 'top' } },
+        { id: 'c7', kind: 'vertical', target: { entity: 'right' } },
+        { id: 'c8', kind: 'vertical', target: { entity: 'left' } },
+        { id: 'c9', kind: 'length', target: { entity: 'bottom' }, value: half * 2 },
+        { id: 'c10', kind: 'length', target: { entity: 'left' }, value: half * 2 },
+        { id: 'c11', kind: 'fixed', target: { entity: 'bottom', point: 'start' } },
+      ],
+    },
+    {
+      id: id + '_cut', kind: 'extrude',
+      extrude: { sketch: '$' + id + '_slot', distance: radius * 0.6, direction: 'reverse', operation: 'cut' },
+    },
+  ]
+}
+
+/**
+ * The report's part: two spheres, each with a rectangular slot cut into its
+ * top. The slots leave each sphere's front silhouette a full circle, which is
+ * the shape whose left half used to disappear with the seam.
+ */
+export function cutSpheresSpec(): Record<string, unknown> {
+  return { features: [...cutSphereProfile('s1', 0), ...cutSphereProfile('s2', 14)] }
 }
 
 /** The plate with a through hole every anchor test starts from. */
@@ -268,5 +314,6 @@ export async function fixtureSpecs(): Promise<Record<string, { spec: Record<stri
       },
       unitToMm: 1,
     },
+    'cut-spheres': { spec: cutSpheresSpec(), unitToMm: 1 },
   }
 }

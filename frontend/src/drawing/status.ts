@@ -37,7 +37,7 @@ function missingMessage(view: string, name: string, labelOf: (view: string) => s
 }
 
 function levelOfNote(code: string): DrawingStatusLevel {
-  return code === 'hidden-approximated' || code === 'seam-silhouette' || code === 'assembly-unsolved'
+  return code === 'hidden-approximated' || code === 'seam-silhouette' || code === 'lines-dropped' || code === 'assembly-unsolved'
     ? 'warning'
     : 'note'
 }
@@ -87,7 +87,17 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
         rows.push({
           view,
           level: levelOfNote(note.code),
-          message: `${input.labelOf(view)}: ${note.message}`,
+          message: `${input.labelOf(view)}: ${note.message}${row.message !== undefined && row.message !== '' ? `; ${row.message}` : ''}`,
+        })
+        continue
+      }
+      // The engine sets a message on an ok row when its own render dropped
+      // visible lines (a style or pick drop); that is a warning, not silence.
+      if (row.message !== undefined && row.message !== '') {
+        rows.push({
+          view,
+          level: 'warning',
+          message: `${input.labelOf(view)}: ${row.message}`,
         })
       }
     }

@@ -12,7 +12,7 @@ import { SharedHarness } from '../../occ/sharedHarness'
 import { projectShapes } from '../../occ/hlr'
 import type { OccShape } from '../../occ/occTypes'
 import type { PartResult } from '../../../types/cad'
-import { HLR_SEWN } from '../types'
+import { HLR_SEWN, HLR_VISIBLE } from '../types'
 import { sourceTableForBody } from '../sourceTables'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
@@ -111,5 +111,28 @@ describe.skipIf(!oc || !solveBytes)('display-only seam drop (real OCC)', () => {
         expect(hidden.has(dvp.edges[segment.source].query)).toBe(false)
       }
     }
+  })
+
+  it('relabels a seam on the silhouette to its owning face outline', async () => {
+    const { spec } = (await fixtureSpecs())['cut-spheres']
+    const dvp = await decodeFirst(spec)
+    // The seam piece is still class sewn (so the viewport rule stays legible),
+    // but its source is now the sphere face, which is what draws and picks it.
+    const relabelled = dvp.segments.filter(segment =>
+      segment.sourceKind === 1
+      && (segment.cls & HLR_SEWN) !== 0
+      && (segment.cls & HLR_VISIBLE) !== 0)
+    expect(relabelled.length, 'the front silhouette seam is drawn as a face outline').toBeGreaterThan(0)
+    for (const segment of relabelled) {
+      expect(dvp.faces[segment.source].surface).toBe('sphereface')
+    }
+  })
+
+  it('does not relabel a meridian seam seen through the face', async () => {
+    const { spec } = (await fixtureSpecs())['revolve-sphere']
+    const dvp = await decodeFirst(spec, [FRAMES.top])
+    // Down the axis the seam projects as a diameter; it is display-only and
+    // must stay out of the drawing (no visible straight line at all).
+    expect(dvp.segments.some(segment => (segment.cls & HLR_VISIBLE) !== 0 && segment.curve === 0)).toBe(false)
   })
 })

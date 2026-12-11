@@ -45,6 +45,10 @@ export interface BodySourceTable {
   hiddenVertices: ReadonlySet<number>
   faceQueries: readonly string[]
   faceFacts: readonly FaceFact[]
+  // A seam edge query -> the render face rows whose `face_seam_queries` list it.
+  // A seam is the face meeting itself, so one edge can belong to two faces; the
+  // encoder tries each candidate when it asks whether the seam is a silhouette.
+  seamFaces: ReadonlyMap<string, readonly number[]>
 }
 
 /** The body fields the table reads, as the solve response carries them. */
@@ -56,7 +60,7 @@ export interface BodySourcePayload {
   vertices?: readonly Vec3[]
   vertex_queries?: readonly string[]
   hidden_vertices?: readonly number[]
-  mesh?: { face_queries?: readonly string[] }
+  mesh?: { face_queries?: readonly string[]; face_seam_queries?: readonly (readonly string[])[] }
 }
 
 /**
@@ -198,6 +202,20 @@ export function sourceTableForBody(
     if (sourceRow < 0) return ''
     return sourceFaceQueries[sourceRow] ?? ''
   })
+  // The source payload's seam lists are aligned with its own face queries. A
+  // placed body reads phase-corrected geometry, so map a seam's query back to
+  // the render face whose boundary walk reported it.
+  const seamFaces = new Map<string, number[]>()
+  const sourceSeams = part.mesh?.face_seam_queries ?? []
+  geometryFaceRows.forEach((_row, render) => {
+    const sourceRow = sourceFaceByCanon[geometryFaceCanon[render]]
+    if (sourceRow < 0) return
+    for (const query of sourceSeams[sourceRow] ?? []) {
+      const rows = seamFaces.get(query)
+      if (rows === undefined) seamFaces.set(query, [render])
+      else rows.push(render)
+    }
+  })
 
   // Vertices are canonical order on both sides; a placed body is read from its
   // own shape so the DVP points are world coordinates.
@@ -221,6 +239,7 @@ export function sourceTableForBody(
     // Face facts are in the canonical (explorer) order; the map above turns a
     // canonical index into the render row that carries them.
     faceFacts: readFaceFacts(oc, solid),
+    seamFaces,
   }
 }
 

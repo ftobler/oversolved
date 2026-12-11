@@ -78,7 +78,7 @@ export interface AssemblyProjectionSource {
  */
 export interface ProjectionNote {
   frame: number
-  code: 'hidden-approximated' | 'seam-silhouette' | 'assembly-unsolved'
+  code: 'hidden-approximated' | 'seam-silhouette' | 'lines-dropped' | 'assembly-unsolved'
   message: string
 }
 

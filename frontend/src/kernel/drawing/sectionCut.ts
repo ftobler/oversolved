@@ -137,6 +137,9 @@ function sourceTableForCutShape(
     hiddenVertices: new Set(),
     faceQueries,
     faceFacts: readFaceFacts(oc, cutShape),
+    // A cut face is a new face; the source body's seam lists do not describe
+    // its boundary, so the seam relabel only runs on an uncut view.
+    seamFaces: new Map(),
   }
 }
 

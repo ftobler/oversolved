@@ -31,6 +31,8 @@ import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../s
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
 import type { KernelPrecision } from '../precision'
+import type { EdgeData } from '../../types/cad'
+import type { FaceFact } from '../occ/faceFacts'
 import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
   sourceTableForBody,
@@ -56,6 +58,7 @@ import {
   type ProjectionNote,
   type ProjectViewsResult,
   type RequestAnchor,
+  type Vec3,
   type ViewFrame,
 } from './types'
 
@@ -73,6 +76,40 @@ function finalRepoSnapshot(state: BuildState): Record<string, unknown> {
 export interface SilhouettePiece {
   cls: number
   dropped: boolean
+}
+
+/** The named reasons a raw HLR segment never reaches the DVP. */
+export type DropReason = 'seam' | 'degenerated' | 'section'
+
+/**
+ * A frame's per-reason drop tally. Visible and hidden pieces are counted apart
+ * because only a lost visible line changes the picture; the class byte rides
+ * along so a note can name what was dropped. A visible sewn piece that is not a
+ * silhouette is display-only (the viewport drops it too) and is counted apart,
+ * so it never raises a lost-line note.
+ */
+export interface DropTally {
+  visible: Record<DropReason, number>
+  hidden: Record<DropReason, number>
+  displayOnly: number
+  // Visible dropped pieces by class byte, for the note's diagnostic detail.
+  classes: Map<number, number>
+}
+
+export function emptyDropTally(): DropTally {
+  return {
+    visible: { seam: 0, degenerated: 0, section: 0 },
+    hidden: { seam: 0, degenerated: 0, section: 0 },
+    displayOnly: 0,
+    classes: new Map(),
+  }
+}
+
+function countDrop(tally: DropTally, reason: DropReason, cls: number): void {
+  const visible = (cls & HLR_VISIBLE) !== 0
+  const bucket = visible ? tally.visible : tally.hidden
+  bucket[reason] += 1
+  if (visible) tally.classes.set(cls, (tally.classes.get(cls) ?? 0) + 1)
 }
 
 /**
@@ -108,6 +145,37 @@ export function seamSilhouetteNote(
   }
 }
 
+/**
+ * The wider silent-loss finding: a visible piece was dropped even though the
+ * view still shows other geometry, so the old seam-only condition stayed quiet.
+ * A degenerated edge (a sphere pole) and a section edge are dropped on purpose
+ * and never raise this note.
+ */
+export function linesDroppedNote(frame: number, tally: DropTally): ProjectionNote | null {
+  const dropped = tally.visible.seam
+  if (dropped === 0) return null
+  const classes = [...tally.classes.keys()].sort((a, b) => a - b)
+    .map(cls => `0x${cls.toString(16)}`)
+    .join(', ')
+  const line = dropped === 1 ? 'line' : 'lines'
+  return {
+    frame,
+    code: 'lines-dropped',
+    message: `view ${frame}: ${dropped} visible seam ${line} dropped, so the view may be incomplete (class${classes.includes(',') ? 'es' : ''} ${classes})`,
+  }
+}
+
+/** Keep one note per frame: an earlier note's message leads, so a fallback or a
+ *  lost-silhouette fact is never replaced by a later one. */
+function addNote(notes: ProjectionNote[], note: ProjectionNote): void {
+  const existing = notes.find(other => other.frame === note.frame)
+  if (existing === undefined) {
+    notes.push(note)
+    return
+  }
+  existing.message = `${existing.message}; ${note.message}`
+}
+
 /** Run one frame, falling back to poly only on an ordinary error. */
 function runFrame(
   built: EphemeralBuild,
@@ -126,7 +194,7 @@ function runFrame(
     // A trap poisons the module; only an ordinary HLR refusal may fall back.
     if (isKernelTrap(e)) throw e
     const message = extractOccErrorMessage(built.oc, e)
-    notes.push({
+    addNote(notes, {
       frame: index,
       code: 'hidden-approximated',
       message: `view ${index}: exact hidden-line removal failed (${message}); the view is polygonal`,
@@ -142,6 +210,244 @@ function canonByRender(table: BodySourceTable): Int32Array {
     if (render >= 0) out[render] = canon
   })
   return out
+}
+
+// ─── The seam-coincident silhouette relabel ───
+
+/** How close a face normal must be to the view plane for the seam to count as
+ *  a silhouette. OCC's analytic normals are exact to far below this. */
+const SEAM_SILHOUETTE_TOL = 1e-6
+
+function vecSub(a: readonly number[], b: readonly number[]): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+function vecDot(a: readonly number[], b: readonly number[]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+function vecCross(a: readonly number[], b: readonly number[]): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+}
+
+function vecScale(a: readonly number[], k: number): Vec3 {
+  return [a[0] * k, a[1] * k, a[2] * k]
+}
+
+function vecLength(a: readonly number[]): number {
+  return Math.hypot(a[0], a[1], a[2])
+}
+
+function vecUnit(a: readonly number[]): Vec3 | null {
+  const length = vecLength(a)
+  return length <= 0 ? null : vecScale(a, 1 / length)
+}
+
+/** The viewer's up axis, matching the helper's `toViewer x xDir`. */
+function viewY(frame: ViewFrame): Vec3 {
+  return vecCross(vecScale(frame.dir, -1), frame.x_dir)
+}
+
+function projectPoint(point: readonly number[], frame: ViewFrame): [number, number] {
+  const d = vecSub(point, frame.origin)
+  return [vecDot(d, frame.x_dir), vecDot(d, viewY(frame))]
+}
+
+/** Up to nine points along a real edge, in model space. */
+function edgeSamples(edge: EdgeData): Vec3[] {
+  switch (edge.kind) {
+    case 'line':
+      return [
+        edge.start,
+        [(edge.start[0] + edge.end[0]) / 2, (edge.start[1] + edge.end[1]) / 2, (edge.start[2] + edge.end[2]) / 2],
+        edge.end,
+      ]
+    case 'circle':
+    case 'arc': {
+      const axis = vecUnit(edge.axis)
+      const x = vecUnit(edge.x_axis)
+      if (axis === null || x === null) return []
+      const y = vecCross(axis, x)
+      let sweep = edge.angle_end - edge.angle_start
+      if (sweep <= 0) sweep += Math.PI * 2
+      const out: Vec3[] = []
+      for (let i = 0; i <= 8; i++) {
+        const angle = edge.angle_start + (sweep * i) / 8
+        const radial = vecScale(x, Math.cos(angle) * edge.radius)
+        const along = vecScale(y, Math.sin(angle) * edge.radius)
+        out.push([
+          edge.center[0] + radial[0] + along[0],
+          edge.center[1] + radial[1] + along[1],
+          edge.center[2] + radial[2] + along[2],
+        ])
+      }
+      return out
+    }
+    case 'ellipse': {
+      const axis = vecUnit(edge.axis)
+      const x = vecUnit(edge.x_axis)
+      if (axis === null || x === null) return []
+      const y = vecCross(axis, x)
+      let sweep = edge.angle_end - edge.angle_start
+      if (sweep <= 0) sweep += Math.PI * 2
+      const out: Vec3[] = []
+      for (let i = 0; i <= 8; i++) {
+        const angle = edge.angle_start + (sweep * i) / 8
+        const radial = vecScale(x, Math.cos(angle) * edge.a)
+        const along = vecScale(y, Math.sin(angle) * edge.b)
+        out.push([
+          edge.center[0] + radial[0] + along[0],
+          edge.center[1] + radial[1] + along[1],
+          edge.center[2] + radial[2] + along[2],
+        ])
+      }
+      return out
+    }
+    case 'spline':
+      return edge.points
+  }
+}
+
+/**
+ * The surface normal at `point`, from the face's analytic facts, or null when
+ * the point is on a degenerate offset (a cone apex, a torus axis). A cone's
+ * signed slope is read off the sampled points because the stored semi angle is
+ * a magnitude: the radius change per unit axial travel recovers the sign.
+ */
+function surfaceNormalAt(
+  fact: FaceFact,
+  point: Vec3,
+  coneSlope: number,
+): Vec3 | null {
+  const surface = fact.surfaceFrame
+  if (surface === null) return null
+  if (fact.surfaceType === 'sphereface') return vecSub(point, surface.origin)
+  const axis = vecUnit(surface.axis)
+  if (axis === null) return null
+  const offset = vecSub(point, surface.origin)
+  const axial = vecDot(offset, axis)
+  const radial = vecSub(offset, vecScale(axis, axial))
+  if (fact.surfaceType === 'cylinderface') {
+    return vecLength(radial) <= SEAM_SILHOUETTE_TOL ? null : radial
+  }
+  if (fact.surfaceType === 'coneface') {
+    const radialUnit = vecUnit(radial)
+    if (radialUnit === null) return null
+    return vecSub(radialUnit, vecScale(axis, coneSlope))
+  }
+  if (fact.surfaceType === 'torusface') {
+    const radialUnit = vecUnit(radial)
+    if (radialUnit === null || surface.radius === undefined) return null
+    const tubeCentre = [
+      surface.origin[0] + radialUnit[0] * surface.radius,
+      surface.origin[1] + radialUnit[1] * surface.radius,
+      surface.origin[2] + radialUnit[2] * surface.radius,
+    ]
+    return vecSub(point, tubeCentre)
+  }
+  return null
+}
+
+function coneSlopeOf(fact: FaceFact, samples: readonly Vec3[]): number {
+  const surface = fact.surfaceFrame
+  if (surface === null || surface.radius === undefined) return 0
+  const axis = vecUnit(surface.axis)
+  if (axis === null) return 0
+  for (const sample of samples) {
+    const offset = vecSub(sample, surface.origin)
+    const axial = vecDot(offset, axis)
+    if (Math.abs(axial) <= SEAM_SILHOUETTE_TOL) continue
+    const radial = vecSub(offset, vecScale(axis, axial))
+    return (vecLength(radial) - surface.radius) / axial
+  }
+  return 0
+}
+
+/**
+ * Whether a sewn seam really lies on its face's silhouette in this view: the
+ * face meets the viewer edge-on all along it, so the seam projects onto the
+ * outline instead of across the face. A seam seen face-on (a sphere's meridian
+ * diameter in an axial view) or one that projects to a point (a cylinder seam
+ * down the view axis) is not a silhouette and must stay dropped.
+ */
+function seamOnSilhouette(edge: EdgeData, fact: FaceFact, frame: ViewFrame): boolean {
+  if (fact.surfaceFrame === null) return false
+  if (fact.surfaceType !== 'sphereface' && fact.surfaceType !== 'cylinderface'
+    && fact.surfaceType !== 'coneface' && fact.surfaceType !== 'torusface') {
+    return false
+  }
+  const samples = edgeSamples(edge)
+  if (samples.length === 0) return false
+  // A seam that projects to a point or a hair has no outline to restore.
+  const projected = samples.map(sample => projectPoint(sample, frame))
+  let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity
+  for (const [x, y] of projected) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+  }
+  if (maxX - minX <= SEAM_SILHOUETTE_TOL && maxY - minY <= SEAM_SILHOUETTE_TOL) return false
+  const coneSlope = fact.surfaceType === 'coneface' ? coneSlopeOf(fact, samples) : 0
+  for (const sample of samples) {
+    const normal = surfaceNormalAt(fact, sample, coneSlope)
+    if (normal === null) return false
+    const scale = vecLength(normal)
+    if (scale <= 0) return false
+    if (Math.abs(vecDot(normal, frame.dir)) > SEAM_SILHOUETTE_TOL * scale) return false
+  }
+  return true
+}
+
+/** How a sewn seam piece relates to its face's outline in this view. */
+interface SeamVerdict {
+  // The seam is HLR's own visible silhouette (or geometrically lies on the
+  // face's edge-on outline), so it must still be drawn.
+  silhouette: boolean
+  // The face row to relabel the piece to, or -1 when none exists.
+  faceRow: number
+}
+
+/**
+ * Decide what a sewn seam piece is in this view. OCCT reports a face's seam as
+ * an edge, so a silhouette that falls on the seam arrives with an edge source;
+ * the body's `face_seam_queries` names the face that meets that edge twice. The
+ * geometric test keeps a seam seen face-on (a sphere's meridian diameter, a
+ * cone's or torus's radial line in an axial view) out of the relabel.
+ */
+function seamVerdict(
+  table: BodySourceTable,
+  edge: number,
+  cls: number,
+  frame: ViewFrame,
+  faceCanon: Int32Array,
+  faceRowByBodyFace: Int32Array,
+): SeamVerdict {
+  const outlineMarked = (cls & HLR_OUTLINE) !== 0
+  const query = table.edgeQueries[edge]
+  if (query === '') return { silhouette: true, faceRow: -1 }
+  const candidates = table.seamFaces.get(query) ?? []
+  // No owning-face list (an older body payload, or a section cut's rebuilt
+  // face) cannot prove the seam is display-only, so a visible piece is
+  // reported as lost rather than dropped in silence.
+  if (candidates.length === 0) return { silhouette: true, faceRow: -1 }
+  const geometry = table.edges[edge]
+  let fallbackRow = -1
+  for (const face of candidates) {
+    const row = faceRowByBodyFace[face] ?? -1
+    const canon = faceCanon[face] ?? -1
+    const fact = canon >= 0 ? table.faceFacts[canon] : undefined
+    if (fact === undefined) continue
+    const periodic = fact.surfaceType === 'sphereface' || fact.surfaceType === 'cylinderface'
+      || fact.surfaceType === 'coneface' || fact.surfaceType === 'torusface'
+    if (periodic && fallbackRow < 0 && row >= 0) fallbackRow = row
+    if (!seamOnSilhouette(geometry, fact, frame)) continue
+    if (row >= 0) return { silhouette: true, faceRow: row }
+  }
+  if (outlineMarked) return { silhouette: true, faceRow: fallbackRow }
+  return { silhouette: false, faceRow: -1 }
 }
 
 /**
@@ -218,6 +524,7 @@ function encodeFrame(
   const edgeRowByBodyEdge: Int32Array[] = []
   const vertexRowByBodyVertex: Int32Array[] = []
   const faceRowByBodyFace: Int32Array[] = []
+  const faceCanonByBody: Int32Array[] = []
 
   tables.forEach((table, bodyIndex) => {
     bodies.push({ id: table.bodyId, instancePath: table.instancePath })
@@ -259,10 +566,12 @@ function encodeFrame(
       })
     })
     faceRowByBodyFace.push(faceRows)
+    faceCanonByBody.push(canonOfFace)
   })
 
   const segments: DvpSegment[] = []
   const silhouette: SilhouettePiece[] = []
+  const drops = emptyDropTally()
   let otherVisible = 0
   for (let i = 0; i < raw.segClass.length; i++) {
     const table = tables[raw.segShape[i]]
@@ -272,27 +581,50 @@ function encodeFrame(
     const source = raw.segSource[i]
     const isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
     let row: number
+    let outKind: 0 | 1 = srcKind === 1 ? 1 : 0
     if (srcKind === 0) {
       const edge = table.edgeByCanon[source]
-      if (edge === undefined || edge < 0) continue  // a degenerated edge is counted, never emitted
+      if (edge === undefined || edge < 0) {
+        // A degenerated edge (a sphere pole) is a point, not a line.
+        countDrop(drops, 'degenerated', cls)
+        continue
+      }
       if (table.edgeQueries[edge].startsWith('section:')) {
         // A cut edge has no authored part identity. The region table draws it
         // with a `SectionEdge` face pick instead, so the HLR edge copy is not
         // emitted at all (no anonymous pick can be stored).
+        countDrop(drops, 'section', cls)
         continue
       }
       if (table.hiddenEdges.has(edge)) {
         // R7: a periodic face's seam is display-only in the viewport, and the
-        // view must drop it by the same rule. A silhouette that OCCT reports
-        // as this seam edge drops with it, so a side view of a periodic face
-        // can lose one of its two lateral silhouettes. Relabelling it as the
-        // owning face's outline is backlog work: it first needs a proof that
-        // an axial view of the face gains no false radial line.
-        if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
-        continue
+        // view must drop it by the same rule. When the seam itself is the
+        // VISIBLE silhouette, dropping it deletes real outline; relabel that
+        // piece as the owning face's outline instead. The proof is geometric:
+        // the face meets the viewer edge-on along the seam, so an axial view (a
+        // sphere's meridian diameter, a cone's or torus's radial line) is never
+        // relabelled. A hidden seam stays dropped: HLR normally splits a hidden
+        // silhouette into its own visible piece, so a lone hidden seam would
+        // draw the whole curve dashed over the visible half.
+        const visible = (cls & HLR_VISIBLE) !== 0
+        const verdict = isSilhouetteClass && visible
+          ? seamVerdict(table, edge, cls, frame, faceCanonByBody[table.bodyIndex], faceRowByBodyFace[table.bodyIndex])
+          : { silhouette: false, faceRow: -1 }
+        if (verdict.silhouette && verdict.faceRow >= 0) {
+          row = verdict.faceRow
+          outKind = 1
+        } else {
+          // A visible silhouette that could not be relabelled is a real loss;
+          // every hidden seam is a display-only drop, counted but silent.
+          if (verdict.silhouette || !visible) countDrop(drops, 'seam', cls)
+          else drops.displayOnly++
+          if (isSilhouetteClass) silhouette.push({ cls, dropped: true })
+          continue
+        }
+      } else {
+        row = edgeRowByBodyEdge[table.bodyIndex][edge]
+        if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
       }
-      row = edgeRowByBodyEdge[table.bodyIndex][edge]
-      if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
     } else if (srcKind === 1) {
       const face = table.faceByCanon[source]
       if (face === undefined || face < 0) {
@@ -309,14 +641,18 @@ function encodeFrame(
     const end = raw.segParamStart[i + 1]
     segments.push({
       cls,
-      sourceKind: srcKind === 1 ? 1 : 0,
+      sourceKind: outKind,
       source: row,
       curve: raw.segCurve[i],
       params: Array.from(raw.params.subarray(start, end)),
     })
   }
   const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
-  if (seamNote !== null) notes.push(seamNote)
+  if (seamNote !== null) addNote(notes, seamNote)
+  else {
+    const dropNote = linesDroppedNote(frameIndex, drops)
+    if (dropNote !== null) addNote(notes, dropNote)
+  }
 
   // The region table names face rows, so the canonical cut-face index is
   // mapped through the cut table's own render row here.
