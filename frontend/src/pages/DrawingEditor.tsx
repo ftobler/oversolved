@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import type { Anchor, DimKind, DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import type { DocLoadError } from '@/persistence/docSchema'
+import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
+import { FailureDialog } from '@/components/shared/FailurePanel'
 import { backendBundle } from '@/adapters/backend'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { downloadBlob } from '@/utils/core/downloadBlob'
@@ -162,6 +165,9 @@ export default function DrawingEditor({
   const [docName, setDocName] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // The refusal in the form the one failure surface reads: the field, the
+  // sentence and the bytes when the store gave any.
+  const [loadFailure, setLoadFailure] = useState<DocLoadError | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportSheetId, setExportSheetId] = useState<string | null>(null)
   const [entries, setEntries] = useState<EntryMeta[]>([])
@@ -219,11 +225,17 @@ export default function DrawingEditor({
     let cancelled = false
     setLoading(true)
     setError(null)
+    setLoadFailure(null)
     void (async () => {
+      // The store's bytes, when the load reached that far: a refusal keeps them
+      // for the read-only body and the raw export.
+      let stored: { name: string; content: string } | null = null
       try {
         if (!await ensureDrawingWasm()) throw new Error('the drawing document package is not available in this build')
         const data = await backendBundle.documents.load(uuid)
         if (cancelled) return
+        stored = data
+        setDocName(data.name)
         const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: resetEditState })
         if (!opened.ok) throw new Error(opened.message)
         if (cancelled) {
@@ -232,11 +244,17 @@ export default function DrawingEditor({
         }
         savedHashRef.current = opened.session.handle.hash()
         setSession(opened.session)
-        setDocName(data.name)
         setLoading(false)
       } catch (e) {
         if (cancelled) return
-        setError(errorMessage(e, 'Failed to load drawing'))
+        const message = errorMessage(e, 'Failed to load drawing')
+        setError(message)
+        setLoadFailure({
+          docName: stored?.name ?? '',
+          field: 'document',
+          message,
+          rawText: stored?.content,
+        })
         setLoading(false)
       }
     })()
@@ -973,10 +991,37 @@ export default function DrawingEditor({
 
   if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
   if (!session) {
+    // A failed load has no sheet to draw. The toolbar and trail still mount so
+    // the user can leave, and the one document-scope FailurePanel dialog holds
+    // the refusal and its raw bytes. The editing gestures are inert: there is
+    // no session to place a view into.
+    const noop = () => {}
     return (
+      <CommandRegistryProvider value={commandRegistry}>
       <div className="document-viewer">
-        <p className="status">Error: {error ?? 'The drawing could not be loaded.'}</p>
+        <DrawingToolbar
+          docName={docName}
+          onRename={name => renameDoc(uuid, name)}
+          handleSave={handleSave}
+          handleClone={() => { void handleClone() }}
+          onBaseView={noop}
+          onProjectedView={noop}
+          onNote={noop}
+          onDimension={noop}
+          onExportSvg={noop}
+          onFit={noop}
+          canProject={false}
+          canNote={false}
+          canDimension={false}
+        />
+        <FailureDialog
+          scope="document"
+          failure={loadFailure}
+          detail={loadFailure ? null : (error ?? 'The drawing could not be loaded.')}
+          onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+        />
       </div>
+      </CommandRegistryProvider>
     )
   }
 
@@ -1006,6 +1051,9 @@ export default function DrawingEditor({
           undoLabel={session.history().undo.at(-1)}
           redoLabel={session.history().redo.at(-1)}
         />
+        {/* Below the shell: a throw in the drawing body keeps the toolbar, the
+            breadcrumb and the way out standing. */}
+        <EditorErrorBoundary scope="editor" subject="drawing editor">
         <div className="drawing-workspace">
           <aside className="drawing-left">
             {doc && (
@@ -1130,6 +1178,7 @@ export default function DrawingEditor({
           onConfirm={handleDeleteConfirm}
           confirmLabel="Delete"
         />
+        </EditorErrorBoundary>
       </div>
     </CommandRegistryProvider>
   )

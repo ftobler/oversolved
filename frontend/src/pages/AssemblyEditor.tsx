@@ -56,7 +56,7 @@ import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/di
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
-import RawDocumentView, { exportRawDocument, rawDocumentTitle } from '@/components/dialogs/RawDocumentView'
+import { FailureDialog } from '@/components/shared/FailurePanel'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
@@ -1086,39 +1086,30 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
 
   // A failed load has no document to edit. Rendering the editor over a null doc
   // leaves a live-looking toolbar and tree whose every mutation silently
-  // no-ops, so this is terminal: one surface, with the refusal's own field and
-  // raw text inline (the same body the part editor's dialog shows), the raw
-  // export and one way out. A modal over this message would be a second surface
-  // for one refusal.
+  // no-ops, so the panels stay off: the shell (toolbar and trail) mounts and
+  // the one document-scope FailurePanel dialog carries the refusal, its raw
+  // text and the way back. The dialog is sealed, because closing it could only
+  // reveal an empty editor.
   if (error && !doc) {
     return (
-      <div className="document-viewer">
-        <div className="assembly-load-failed" role="alert">
-          {loadFailure ? (
-            <>
-              <p>{rawDocumentTitle(loadFailure)}</p>
-              <div className="assembly-load-failed-body">
-                <RawDocumentView failure={loadFailure} />
-              </div>
-              <div className="assembly-load-failed-actions">
-                <button className="toolbar-btn" onClick={() => exportRawDocument(loadFailure)}>
-                  Export raw
-                </button>
-                <button className="toolbar-btn" onClick={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}>
-                  Back to documents
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p>Error: {error}</p>
-              <button className="toolbar-btn" onClick={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}>
-                Back to documents
-              </button>
-            </>
-          )}
+      <CommandRegistryProvider value={commandRegistry}>
+        <div className="document-viewer">
+          <AssemblyToolbar
+            docName={loadFailure?.docName || docName}
+            onRename={handleRename}
+            handleSave={handleSave}
+            handleClone={handleClone}
+            onImport={handleImportStep}
+            onExport={() => runCommand('export_assembly')}
+          />
+          <FailureDialog
+            scope="document"
+            failure={loadFailure}
+            detail={loadFailure ? null : error}
+            onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+          />
         </div>
-      </div>
+      </CommandRegistryProvider>
     )
   }
 
@@ -1133,6 +1124,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onImport={handleImportStep}
         onExport={() => runCommand('export_assembly')}
       />
+      {/* Below the shell: a throw in the body keeps the toolbar, the breadcrumb
+          and the way out standing. */}
+      <EditorErrorBoundary scope="editor" subject="assembly editor">
       <div className={`doc-container${panelsOpen ? ' panels-open' : ''}`}>
         <div className="doc-editor">
           <div className="editor-toolbar">
@@ -1159,7 +1153,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
             ))}
           </div>
           <div className="viewport-stage">
-            <EditorErrorBoundary label="assembly viewport">
+            <EditorErrorBoundary scope="viewport">
               <AssemblyViewport
                 ref={viewportRef}
                 readout={<AssemblyMeasurementDisplay measurementIcon={measurementIcon} />}
@@ -1282,6 +1276,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onCancel={() => setStepImport(null)}
       />
       <AssemblyExport ref={exportRef} doc={doc} docName={docName} docNames={docNames} />
+      </EditorErrorBoundary>
     </div>
     </CommandRegistryProvider>
   )

@@ -5,36 +5,6 @@
    assembly editor deliberately mirrors the part editor, floating glass cards
    included. Only what the assembly adds or must tint for the frost lives here. */
 
-/* A failed load is terminal: the error and a single way back, no editor behind
-   it over a null document. */
-.assembly-load-failed {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  color: #c8ccd0;
-}
-
-/* The refusal body is a document dump: it needs the page's width, not the
-   centred line the message gets. */
-.assembly-load-failed-body {
-  box-sizing: border-box;
-  width: min(90vw, 720px);
-  max-height: 60vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  text-align: left;
-}
-
-.assembly-load-failed-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
 /* The fixed glyph after a part's name. A step below .feature-icon's text-2
    keeps it reading as a status mark rather than a button, without dropping it
    out of sight (text-disabled would; it is for what need not be read). */

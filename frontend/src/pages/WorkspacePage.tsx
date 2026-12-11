@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import AppHeader from '@/components/layout/AppHeader'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import { backendBundle } from '@/adapters/backend'
@@ -10,7 +10,8 @@ import { useRecoveryStore } from '@/stores/recoveryStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import RecoveryDialog from '@/components/dialogs/RecoveryDialog'
 import RecoveryRestoreDialog from '@/components/dialogs/RecoveryRestoreDialog'
-import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
+import { FailureDialog } from '@/components/shared/FailurePanel'
+import type { DocLoadError } from '@/persistence/docSchema'
 import { findRecoveryOffer, type RecoveryOffer } from '@/recovery/offer'
 import { clearRecoveryJournal } from '@/recovery/journal'
 import { requestRecoveryRestore } from '@/recovery/restore'
@@ -32,8 +33,11 @@ import '@/pages/Documents.css'
 // document navigator alone.
 export default function WorkspacePage() {
   const { workspaceId, entryId } = useParams<{ workspaceId: string; entryId?: string }>()
+  const navigate = useNavigate()
   const [kind, setKind] = useState<'part' | 'assembly' | 'drawing' | null>(null)
-  const [kindError, setKindError] = useState<string | null>(null)
+  // A load refusal is the document-scope fatal: the shell (header and trail)
+  // mounts and the FailurePanel dialog carries the reason and the raw bytes.
+  const [kindError, setKindError] = useState<DocLoadError | null>(null)
   // The recovery journal's open-time offer, held while the user answers. The
   // editor stays unmounted until then: an accepted snapshot must reach the
   // loader before it reads the store's bytes.
@@ -106,7 +110,12 @@ export default function WorkspacePage() {
           const view = { kind: data.kind, name: data.name, docKind: data.docKind ?? parseDocKind(data.content) }
           const interpreted = interpretEntry(view)
           if (!interpreted.ok) {
-            setKindError(refusalMessage(view, interpreted))
+            setKindError({
+              docName: data.name,
+              field: 'kind',
+              message: refusalMessage(view, interpreted),
+              rawText: data.content,
+            })
             return
           }
           // U7's workspace prompt and the journal's entry prompt are different
@@ -128,7 +137,7 @@ export default function WorkspacePage() {
           setKind(interpreted.docKind)
         } catch (e) {
           if (cancelled) return
-          setKindError(errorMessage(e, 'Failed to load document'))
+          setKindError({ docName: '', field: 'document', message: errorMessage(e, 'Failed to load document') })
         }
       }
       void loadKind()
@@ -214,35 +223,31 @@ export default function WorkspacePage() {
   }
 
   if (entryId) {
-    if (kindError) return chrome(<p className="status">Error: {kindError}</p>)
-    if (!kind) return chrome(<LoadingState />)
-    // The boundary is keyed with the editor so a crash on one document cannot
-    // leave the recovery screen standing over the next one. What it renders on
-    // a catch is the recovery screen: reload, or download the flushed doc.
-    if (kind === 'assembly') {
-      // Keying by entry forces a full remount per document, the same contract
-      // the part editor keeps below: a route change must not leak the previous
-      // document's undo history, open edit sessions or stale refs into the new one.
-      return (
-        <EditorErrorBoundary key={entryId} variant="page" label="assembly editor">
-          <AssemblyEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
-        </EditorErrorBoundary>
+    if (kindError) {
+      return chrome(
+        <FailureDialog
+          scope="document"
+          failure={kindError}
+          onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+        />,
       )
+    }
+    if (!kind) return chrome(<LoadingState />)
+    // Each editor owns its shell and an inner boundary around its body, so a
+    // throw in the body leaves the header, the trail and the way out standing
+    // (EditorErrorBoundary). Keying by entry forces a full remount per document,
+    // the same contract the part editor keeps below: a route change must not
+    // leak the previous document's undo history, open edit sessions or stale
+    // refs into the new one. The drawing engine is remounted for the same
+    // reason: its history and its projection slots describe the document it
+    // opened.
+    if (kind === 'assembly') {
+      return <AssemblyEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
     }
     if (kind === 'drawing') {
-      // The drawing engine is remounted per entry for the same reason: its
-      // history and its projection slots describe the document it opened.
-      return (
-        <EditorErrorBoundary key={entryId} variant="page" label="drawing editor">
-          <DrawingEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
-        </EditorErrorBoundary>
-      )
+      return <DrawingEditor key={entryId} uuid={entryId} workspaceId={workspaceId} />
     }
-    return (
-      <EditorErrorBoundary key={entryId} variant="page" label="part editor">
-        <Part key={entryId} />
-      </EditorErrorBoundary>
-    )
+    return <Part key={entryId} />
   }
 
   // The view mounts the app header itself (it carries the entry order toggle in

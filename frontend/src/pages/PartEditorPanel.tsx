@@ -177,7 +177,7 @@ export default function PartEditorPanel({
         </div>
 
         <div className="viewport-stage">
-          <EditorErrorBoundary label="viewport">
+          <EditorErrorBoundary scope="viewport">
             <Viewport
               ref={viewportRef}
               onRightClick={(pos) => handleRightClick(pos)}

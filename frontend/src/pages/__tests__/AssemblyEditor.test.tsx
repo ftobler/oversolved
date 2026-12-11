@@ -961,14 +961,16 @@ describe('AssemblyEditor (Stage 6b)', () => {
   })
 
   // A failed load has no document. The editor previously rendered its toolbar,
-  // tree and viewport over the null doc (every mutation a silent no-op); now it
-  // is terminal, with one way back.
-  it('shows a terminal panel and no live editor when the load fails', async () => {
+  // tree and viewport over the null doc (every mutation a silent no-op); now
+  // only the shell mounts, with the one failure dialog over it.
+  it('shows the shell and one failure dialog, and no live editor, when the load fails', async () => {
     vi.mocked(backendBundle.documents.load).mockRejectedValueOnce(new Error('boom'))
     renderEditor()
     await tick()
     await tick()
-    expect(screen.getByText(/Error: boom/)).toBeTruthy()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByText('The document could not be opened')).toBeTruthy()
+    expect(screen.getByText('boom')).toBeTruthy()
     expect(screen.queryByLabelText('Insert part')).toBeNull()
   })
 
@@ -984,13 +986,13 @@ describe('AssemblyEditor (Stage 6b)', () => {
   })
 
   // One refusal, one surface: the page used to stack a modal over the terminal
-  // panel and show the same failure twice. The panel now carries the field and
-  // the raw text itself.
+  // panel and show the same failure twice. The shell now stays and the one
+  // document-scope failure dialog carries the field and the raw text itself.
   it('shows an unreadable assembly as one failure surface with its raw text', async () => {
     h.loadContent = 'features:\n  - id: f1\n    kind: not_a_kind\n'
     await renderLoaded()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelectorAll('.failure-dialog')).toHaveLength(1)
     expect(screen.getByText('Could not open "My Assembly"')).toBeTruthy()
     expect(screen.getAllByText(/features\[0\]\.kind/).length).toBeGreaterThan(0)
     const text = screen.getByLabelText('Raw document text') as HTMLTextAreaElement
