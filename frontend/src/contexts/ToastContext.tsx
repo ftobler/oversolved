@@ -16,8 +16,8 @@
 //   both readable instead of the second replacing the first;
 // - an identical message already showing restarts its timer instead of
 //   stacking a second copy;
-// - `persist: true` is sticky (a failed load or autosave must outlive the
-//   toast life) and dismisses only by the close button;
+// - `persist: true` is sticky (a failed autosave or a refused save must outlive
+//   the toast life) and dismisses only by the close button;
 // - every toast is a live region of its own: `role="alert"` for errors,
 //   `role="status"` for the rest.
 
@@ -35,7 +35,7 @@ export interface ToastOptions {
   // have to cram in. Always one line, never a title.
   detail?: string
   // Sticky until dismissed: a failure that must not vanish after the toast
-  // life (a failed load, a failed autosave).
+  // life (a failed autosave, a refused save).
   persist?: boolean
 }
 

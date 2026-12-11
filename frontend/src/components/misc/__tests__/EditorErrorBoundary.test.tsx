@@ -6,7 +6,7 @@
 // handle is still registered when it is asked to flush.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useEffect, type ReactNode } from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
@@ -110,7 +110,7 @@ describe('EditorErrorBoundary', () => {
     registerRecoveryEditor(handle)
 
     render(
-      <EditorErrorBoundary label="editor">
+      <EditorErrorBoundary scope="editor" subject="editor">
         <Boom />
       </EditorErrorBoundary>,
     )
@@ -140,7 +140,7 @@ describe('EditorErrorBoundary', () => {
   it('flushes before the failed subtree effect cleanup runs', async () => {
     const { cell, handle } = makeEditor()
     const tree = (boom: boolean) => (
-      <EditorErrorBoundary label="editor">
+      <EditorErrorBoundary scope="editor" subject="editor">
         <RegisteredEditor handle={handle}>
           <MaybeBoom boom={boom} />
         </RegisteredEditor>
@@ -162,7 +162,7 @@ describe('EditorErrorBoundary', () => {
     const { handle } = makeEditor()
     registerRecoveryEditor(handle)
     const first = render(
-      <EditorErrorBoundary label="editor">
+      <EditorErrorBoundary scope="editor" subject="editor">
         <Boom />
       </EditorErrorBoundary>,
     )
@@ -184,7 +184,7 @@ describe('EditorErrorBoundary', () => {
     first.unmount()
     resetRecoveryEditor()
     render(
-      <EditorErrorBoundary label="editor">
+      <EditorErrorBoundary scope="editor" subject="editor">
         <Boom />
       </EditorErrorBoundary>,
     )
@@ -197,11 +197,44 @@ describe('EditorErrorBoundary', () => {
 
   it('renders children untouched while nothing throws', () => {
     render(
-      <EditorErrorBoundary label="viewport">
+      <EditorErrorBoundary scope="viewport">
         <p>healthy editor</p>
       </EditorErrorBoundary>,
     )
     expect(screen.getByText('healthy editor')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('reports a viewport crash under its own source and reloads only its subtree', async () => {
+    // A module flag, not a render count: React 19 retries a failed concurrent
+    // render synchronously, so the first attempt is not the only one.
+    let shouldThrow = true
+    function FlakyViewport(): ReactNode {
+      if (shouldThrow) throw new Error('viewport exploded')
+      return <p>viewport alive</p>
+    }
+    render(
+      <>
+        <EditorErrorBoundary scope="viewport">
+          <FlakyViewport />
+        </EditorErrorBoundary>
+        <button type="button">outside the viewport</button>
+      </>,
+    )
+
+    expect(screen.getByText('The viewport hit an error')).toBeInTheDocument()
+    expect(screen.getByText('viewport exploded')).toBeInTheDocument()
+    // The repaired subtree is what the local reload mounts.
+    shouldThrow = false
+    fireEvent.click(screen.getByRole('button', { name: 'Reload viewport' }))
+
+    // The subtree remounted; the sibling outside the boundary never left.
+    expect(screen.getByText('viewport alive')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'outside the viewport' })).toBeInTheDocument()
+    await waitFor(async () => {
+      const reports = await listCrashReports()
+      expect(reports[0]?.source).toBe('viewport')
+      expect(reports[0]?.message).toBe('viewport exploded')
+    })
   })
 })

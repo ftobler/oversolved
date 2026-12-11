@@ -8,11 +8,13 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { installGlobalErrorHandlers, type GlobalErrorTarget } from '@/recovery/globalErrors'
 import { listCrashReports } from '@/recovery/crashReports'
+import { useFatalFailureStore } from '@/stores/fatalFailureStore'
 import { resetDbConnection } from '@/persistence/idb'
 
 function freshDb(): void {
   globalThis.indexedDB = new IDBFactory()
   resetDbConnection()
+  useFatalFailureStore.getState().clear()
 }
 
 beforeEach(freshDb)
@@ -58,6 +60,8 @@ describe('global error handlers', () => {
     const report = await waitForReport(message => message === 'kaboom in a timer')
     expect(report.source).toBe('error')
     expect(report.stack).toContain('kaboom in a timer')
+    // The same message reaches the one fatal surface, not only the report log.
+    expect(useFatalFailureStore.getState().failure?.message).toBe('kaboom in a timer')
     uninstall()
   })
 
@@ -70,6 +74,7 @@ describe('global error handlers', () => {
 
     const report = await waitForReport(message => message === 'promise gave up')
     expect(report.source).toBe('rejection')
+    expect(useFatalFailureStore.getState().failure?.message).toBe('promise gave up')
     uninstall()
   })
 

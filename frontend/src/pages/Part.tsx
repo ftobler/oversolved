@@ -83,7 +83,8 @@ import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurfa
 import { resolveSelectionNormalTarget } from './selectionNormalTarget'
 import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import RenameDialog from '@/components/dialogs/RenameDialog'
-import RawDocumentDialog from '@/components/dialogs/RawDocumentDialog'
+import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
+import { FailureDialog } from '@/components/shared/FailurePanel'
 import { suggestedCloneName } from '@/workspace/cloneName'
 import { stepImportLimitError } from '@/persistence/stepImport'
 import { getFileRegistry } from '@/persistence/fileRegistry'
@@ -344,9 +345,9 @@ export default function Part() {
   const autosaveError = useAutosaveStore(s => s.error)
 
   // The three failures the old top banner carried. A load refusal with a
-  // structured report is the RawDocumentDialog's job (it keeps the raw text),
-  // so it is not repeated here. A store-level load, save or rename failure is
-  // sticky (it must not vanish after the toast life and is not a rejected
+  // structured report is the document-scope FailurePanel's job (it keeps the
+  // raw text), so it is not repeated here. A store-level save or rename failure
+  // is sticky (it must not vanish after the toast life and is not a rejected
   // action); a solve failure is a warning that the next solve withdraws; an
   // autosave failure is sticky until dismissed. The document keeps its own
   // per-feature marks either way.
@@ -354,7 +355,10 @@ export default function Part() {
   loadFailureRef.current = loadFailure
   const shownError = useRef<string | null>(null)
   useEffect(() => {
-    if (error !== null && loadFailureRef.current === null) {
+    // A load that never produced a document is the document-scope fatal below,
+    // not a sticky toast. A save or rename failure while a document is open
+    // keeps the toast, because that failure has no place in the document.
+    if (error !== null && loadFailureRef.current === null && doc !== null) {
       shownError.current = error
       toast.reject(error, { persist: true })
       return
@@ -365,7 +369,7 @@ export default function Part() {
       toast.dismiss(shownError.current)
       shownError.current = null
     }
-  }, [error, toast])
+  }, [error, doc, toast])
   const shownSolveError = useRef<string | null>(null)
   useEffect(() => {
     if (solveError !== null) {
@@ -1826,29 +1830,62 @@ export default function Part() {
     handleMutation, commitMutationGroup, handleUserRollbackChange,
     handleClearCacheAndRebuild])
 
+  // A refused document has no panels to show: the editor shell (title,
+  // breadcrumb, save and clone) still mounts, and the one FailurePanel dialog
+  // carries the refusal and the raw text. The document panels stay out, so the
+  // editor does not look live over a document it never loaded. A store read
+  // failure has no structured report and no bytes, but it is the same fatal:
+  // there is no document to edit.
+  const documentFailure = loadFailure
+    ?? (error !== null && doc === null
+      ? { docName: '', field: 'document', message: error }
+      : null)
+  const toolbar = (
+    <PartToolbar
+      docName={documentFailure?.docName || docName}
+      onRename={(name) => renameDoc(uuid!, name)}
+      handleSave={handleSave}
+      handleClone={handleClone}
+      onImport={handleImportStep}
+      onExport={handleExportStep}
+      rightContent={
+        <>
+          <button
+            className={`toolbar-btn ${debugOpen ? 'active' : ''}`}
+            aria-label="Toggle debug panel"
+            title="Toggle debug panel (F2)"
+            onClick={() => setDebugOpen(v => !v)}
+          >
+            <span className="material-icons-outlined">terminal</span>
+          </button>
+        </>
+      }
+    />
+  )
+
+  if (documentFailure) {
+    return (
+      <CommandRegistryProvider value={commandRegistry}>
+        <div className="document-viewer">
+          {toolbar}
+          <FailureDialog
+            scope="document"
+            failure={documentFailure}
+            onClose={() => { setLoadFailure(null); setError(null) }}
+            onBack={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}
+          />
+        </div>
+      </CommandRegistryProvider>
+    )
+  }
+
   return (
     <CommandRegistryProvider value={commandRegistry}>
     <div className="document-viewer">
-      <PartToolbar
-        docName={docName}
-        onRename={(name) => renameDoc(uuid!, name)}
-        handleSave={handleSave}
-        handleClone={handleClone}
-        onImport={handleImportStep}
-        onExport={handleExportStep}
-        rightContent={
-          <>
-            <button
-              className={`toolbar-btn ${debugOpen ? 'active' : ''}`}
-              aria-label="Toggle debug panel"
-              title="Toggle debug panel (F2)"
-              onClick={() => setDebugOpen(v => !v)}
-            >
-              <span className="material-icons-outlined">terminal</span>
-            </button>
-          </>
-        }
-      />
+      {toolbar}
+      {/* Below the shell on purpose: a throw in the editor body must leave the
+          title, the breadcrumb and the way out standing. */}
+      <EditorErrorBoundary scope="editor" subject="part editor">
 
       {/* One provider for both overlays and the editor chrome between them:
           the part panels and the toolbar all answer the same callbacks. */}
@@ -1930,7 +1967,6 @@ export default function Part() {
         onRename={handleCloneConfirm}
         onCancel={() => setCloneName(null)}
       />
-      <RawDocumentDialog failure={loadFailure} onClose={() => setLoadFailure(null)} />
       <DxfLayerDialog
         isOpen={dxfChooser !== null}
         fileName={dxfChooser?.fileName ?? ''}
@@ -1956,6 +1992,7 @@ export default function Part() {
         variant={messageDialog?.variant ?? 'info'}
         onClose={() => setMessageDialog(null)}
       />
+      </EditorErrorBoundary>
     </div>
     </CommandRegistryProvider>
   )

@@ -208,17 +208,27 @@ what the failure is about, not by which editor raised it.
 |---|---|---|
 | A user action was refused (a pick, a paste, a constraint, a mirror/fillet/pattern, an export, a bad import, a refused command) | The toast stack, bottom centre, `role="alert"` for errors | `ToastContext.tsx` `reject(message)` (the sentence names the object and the reason: "Cannot apply Tangent: pick a line and an arc") |
 | The action finished, or a notice was worth saying | The same toast stack, `role="status"` | `succeed`, `info`, `warn` |
-| A failure that must outlive the toast life and is not a rejected action (a failed load, a failed autosave) | The same stack, sticky until dismissed | `reject(message, { persist: true })`, withdrawn with `dismiss(message)` when it recovers |
+| A failure that must outlive the toast life and is not fatal (a failed autosave, or a save that was refused) | The same stack, sticky until dismissed | `reject(message, { persist: true })`, withdrawn with `dismiss(message)` when it recovers |
 | A failure with a place in the document (a feature that will not solve, an unsatisfiable mate, a dropped drawing primitive) | The tree, the status row or the feature editor where it happened | the existing per-row status marks, never a toast |
-| A fatal document, editor or viewport crash, and a load refusal that has no usable document | The standard fatal-failure panel/dialog | `feature/fatal-failure-surface.md` (`FailurePanel`), never a toast and never a second look |
+| A fatal with no place in the document: a load refusal, an editor render throw, a viewport crash, a kernel trap | The one standard failure surface: a dialog for the document/editor scopes, a non-blocking strip for the viewport | `components/shared/FailurePanel.tsx` (`FailurePanel`, `FailureDialog`); never a toast and never a second look |
+
+A failure that has a place in the document is shown there; only a failure with
+no place in the document uses `FailurePanel`, and then always through it. The
+scope decides the crash source in `recordCrashReport`: a load refusal is
+`load`, an editor throw `boundary`, a viewport crash `viewport`, a kernel trap
+`worker`; the report sentence and the actions are produced by the panel, not
+retyped at the call site.
 
 The generic `notify(message, severity)` stays only for a caller whose severity
-is computed at run time; new code names the function. The source guard
-`frontend/src/__tests__/failureSinks.test.ts` fails on a new `ErrorBanner`, a
-`showMessage` with `variant: 'error'`, or a literal severity passed to
-`notify`. `ToastProvider` is mounted once in `main.tsx` and in the shared test
-`Wrapper`; `useToastSafe` is the lenient variant for a page that can render in
-a provider-less harness.
+is computed at run time; new code names the function. The source guards
+`frontend/src/__tests__/failureSinks.test.ts` and
+`frontend/src/__tests__/failureSurface.test.ts` fail on a new `ErrorBanner`, a
+`showMessage` with `variant: 'error'`, a literal severity passed to `notify`,
+an `editor-error-boundary` / `assembly-load-failed` / `raw-document-dialog`
+class, a bare `role="alert"` failure block, or a retyped "Could not open" title
+outside the panel and its named exceptions. `ToastProvider` is mounted once in
+`main.tsx` and in the shared test `Wrapper`; `useToastSafe` is the lenient
+variant for a page that can render in a provider-less harness.
 
 ### Registry Pattern
 

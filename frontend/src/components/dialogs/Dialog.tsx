@@ -18,6 +18,10 @@ interface DialogProps {
   // browser) can widen the standardized shell without forking its styling.
   className?: string
   showCancel?: boolean  // confirm-only mode: keep the onConfirm semantics but drop the cancel button
+  // The X in the header. A fatal with no document behind it must not dismiss
+  // into an empty shell, so its dialog hides the one close control while it
+  // keeps the Escape claim (acquireModalEscape still runs).
+  showClose?: boolean
   autoFocusConfirm?: boolean  // for dialogs the user only acknowledges; leave off where a field should take focus
   // A third choice beside confirm/cancel, for the dialogs where the decision is
   // not binary (leaving with unsaved edits: save, discard, or stay). Rendered
@@ -39,6 +43,7 @@ export default function Dialog({
   busy = false,
   className,
   showCancel = true,
+  showClose = true,
   autoFocusConfirm = false,
   extraAction,
 }: DialogProps) {
@@ -117,15 +122,17 @@ export default function Dialog({
         <div className="dialog-component-header">
           {icon && <span className="material-icons-outlined dialog-component-icon">{icon}</span>}
           <h2 className="dialog-component-title">{title}</h2>
-          <button
-            className="dialog-component-close-btn"
-            onClick={handleClose}
-            disabled={busy}
-            title="Close"
-            type="button"
-          >
-            <span className="material-icons">close</span>
-          </button>
+          {showClose && (
+            <button
+              className="dialog-component-close-btn"
+              onClick={handleClose}
+              disabled={busy}
+              title="Close"
+              type="button"
+            >
+              <span className="material-icons">close</span>
+            </button>
+          )}
         </div>
         <div className="dialog-component-divider" />
         <div className="dialog-component-body">{children}</div>

@@ -1,42 +1,43 @@
-// The recovery screen a crashed editor (or viewport) lands on. Catches render
-// errors in its subtree, flushes the recovery journal and records a crash
-// report, then offers the two exits that cannot lose the work: reload, and
-// download the live document as YAML.
+// The catch for a crashed editor body or viewport. It owns the part React can
+// only do from a boundary: flush the recovery journal before the failed
+// subtree's cleanup runs, capture the live document for a download, and record
+// the local crash report with the component stack. The fallback itself is the
+// shared FailurePanel, so a crash reads like every other fatal.
+//
+// The scope decides the severity. An editor throw takes the whole editor body
+// down and the panel is a sealed dialog over the shell. A viewport throw only
+// takes the 3D subtree: the tree, the undo history, save and the document
+// panels do not need the renderer, so the panel is a strip and its reload
+// remounts that subtree alone, never the page.
 //
 // The flush reads the session through the recovery registry, never React
 // state: at this point the failed tree's state is exactly what cannot be
 // trusted, while the DocSession and its journal sink are plain objects that
 // outlive the render.
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, Fragment, type ErrorInfo, type ReactNode } from 'react'
 import { stringify as stringifyYaml } from 'yaml'
 import { errorParts, recordCrashReport } from '@/recovery/crashReports'
 import { flushRecoveryEditor, recoveryEditorSnapshot } from '@/recovery/autosave'
-import { downloadBlob } from '@/utils/core/downloadBlob'
-import './EditorErrorBoundary.css'
+import FailurePanel, { FailureDialog, type CapturedDownload } from '@/components/shared/FailurePanel'
 
 interface EditorErrorBoundaryProps {
   children: ReactNode
-  // What the fallback says came down ("editor", "viewport").
-  label?: string
-  // page fills the window (the editor route's whole body); the default fits
-  // whatever box the boundary was mounted in (a viewport host).
-  variant?: 'page' | 'inline'
-}
-
-// The document download, serialized at catch time: after the subtree unmounts
-// no editor is registered any more, so a later click cannot read the session.
-interface CapturedDownload {
-  filename: string
-  text: string
+  scope: 'editor' | 'viewport'
+  // What the editor-scope dialog names as having come down ("part editor").
+  subject?: string
 }
 
 interface EditorErrorBoundaryState {
   error: Error | null
   download: CapturedDownload | null
+  stack: string | null
+  // Bumped by a viewport reload so the recovered subtree is a fresh mount
+  // rather than a reuse of the tree React kept from before the throw.
+  generation: number
 }
 
 export default class EditorErrorBoundary extends Component<EditorErrorBoundaryProps, EditorErrorBoundaryState> {
-  state: EditorErrorBoundaryState = { error: null, download: null }
+  state: EditorErrorBoundaryState = { error: null, download: null, stack: null, generation: 0 }
 
   static getDerivedStateFromError(error: Error): Partial<EditorErrorBoundaryState> {
     return { error }
@@ -47,7 +48,12 @@ export default class EditorErrorBoundary extends Component<EditorErrorBoundaryPr
     // it must be captured before the failed subtree's cleanup can run.
     flushRecoveryEditor()
     const facts = recoveryEditorSnapshot()
+    const parts = errorParts(error)
+    const stack = [parts.stack, info.componentStack ? `Component stack:${info.componentStack}` : null]
+      .filter((part): part is string => part !== null && part !== '')
+      .join('\n')
     this.setState({
+      stack: stack || null,
       download: facts?.doc
         ? {
             filename: `${facts.docName.trim() || facts.docId || 'document'}.yaml`,
@@ -55,58 +61,54 @@ export default class EditorErrorBoundary extends Component<EditorErrorBoundaryPr
           }
         : null,
     })
-    const parts = errorParts(error)
-    const stack = [parts.stack, info.componentStack ? `Component stack:${info.componentStack}` : null]
-      .filter((part): part is string => part !== null && part !== '')
-      .join('\n')
     void recordCrashReport({
-      source: 'boundary',
+      source: this.props.scope === 'viewport' ? 'viewport' : 'boundary',
       message: parts.message,
       stack: stack || null,
     })
   }
 
   private handleReload = (): void => {
+    // The viewport's reload is local: nothing outside the viewport subtree has
+    // failed, so the page and its document state must survive.
+    if (this.props.scope === 'viewport') {
+      this.setState(previous => ({
+        error: null,
+        download: null,
+        stack: null,
+        generation: previous.generation + 1,
+      }))
+      return
+    }
     window.location.reload()
   }
 
-  private handleDownload = (): void => {
-    const download = this.state.download
-    if (!download) return
-    downloadBlob(new Blob([download.text], { type: 'text/yaml' }), download.filename)
-  }
-
   render(): ReactNode {
-    const { error, download } = this.state
-    if (!error) return this.props.children
-    const label = this.props.label ?? 'editor'
+    const { error, download, stack, generation } = this.state
+    const { children, scope, subject } = this.props
+    if (!error) return <Fragment key={generation}>{children}</Fragment>
+    const message = error.message || String(error)
+    if (scope === 'viewport') {
+      return (
+        <FailurePanel
+          scope="viewport"
+          detail={message}
+          stack={stack}
+          report={false}
+          onReload={this.handleReload}
+        />
+      )
+    }
     return (
-      <div
-        className={`editor-error-boundary${this.props.variant === 'page' ? ' editor-error-boundary-page' : ''}`}
-        role="alert"
-      >
-        <span className="material-icons-outlined editor-error-boundary-icon">error_outline</span>
-        <h2 className="editor-error-boundary-title">The {label} hit an error</h2>
-        <p className="editor-error-boundary-message">{error.message || String(error)}</p>
-        <p className="editor-error-boundary-hint">
-          {download
-            ? 'The unsaved edits were written to the recovery journal and are offered when the document reopens. A crash report was recorded locally.'
-            : 'A crash report was recorded locally.'}
-        </p>
-        <div className="editor-error-boundary-actions">
-          <button className="btn btn-primary" type="button" onClick={this.handleReload}>
-            Reload editor
-          </button>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={this.handleDownload}
-            disabled={download === null}
-          >
-            Download document
-          </button>
-        </div>
-      </div>
+      <FailureDialog
+        scope="editor"
+        subject={subject}
+        detail={message}
+        stack={stack}
+        report={false}
+        download={download}
+        onReload={this.handleReload}
+      />
     )
   }
 }

@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import DisclaimerDialog from '@/components/dialogs/DisclaimerDialog'
 import SplashScreen from '@/components/SplashScreen'
 import { TooltipLayer } from '@/components/shared/TooltipLayer'
+import { KernelFailureDialog } from '@/components/shared/FailurePanel'
 import { useKernelReady } from '@/hooks/useKernelReady'
 import Workspaces from '@/pages/Workspaces'
 import WorkspacePage from '@/pages/WorkspacePage'
@@ -69,6 +70,9 @@ function App() {
         )}
       </Routes>
       )}
+      {/* Route-independent: a kernel trap or an uncaught error is fatal wherever
+          it happens, so the one failure surface mounts above the route tree. */}
+      <KernelFailureDialog />
     </>
   )
 }

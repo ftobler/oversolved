@@ -204,9 +204,25 @@ beforeEach(() => {
   backend.save.mockClear()
   backend.clone.mockClear()
   backend.content = defaultValue
+  backend.name = 'Sheet'
 })
 
 describe('drawing editor page', () => {
+  it('shows a refused drawing as the shell plus one document failure dialog', async () => {
+    backend.content = 'not: a drawing\n'
+    backend.name = 'Broken Sheet'
+    renderEditor()
+
+    expect(await screen.findByText('Could not open "Broken Sheet"')).toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    const raw = screen.getByLabelText('Raw document text') as HTMLTextAreaElement
+    expect(raw.value).toBe('not: a drawing\n')
+    expect(screen.getByRole('button', { name: 'Back to documents' })).toBeInTheDocument()
+    // The toolbar and trail are the shell the failure dialog leaves standing.
+    expect(screen.getByLabelText('Base View')).toBeInTheDocument()
+    expect(screen.getByTitle('Workspaces')).toBeInTheDocument()
+  })
+
   it('shows the sheet, places a base view through the toolbar, and hovers one edge by style', async () => {
     const { container } = renderEditor()
     await screen.findByText('Sheet 1')

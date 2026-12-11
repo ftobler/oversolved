@@ -23,16 +23,14 @@ const TEXT_EXCEPTIONS = [
   '.status-message',
   '.status',
   '.feature-status-panel',
-  '.assembly-load-failed',
   '.assembly-verdict-message',
   '.mate-param-error',
   '.drawing-status-panel',
-  '.editor-error-boundary',
+  '.failure-panel',
   '.bug-report-error',
   '.bug-report-warning',
   '.measurement-display',
   '.debug-drawer',
-  '.raw-document-dialog',
 ]
 
 // Elements, not classes: the field rules already make these editable, and the
