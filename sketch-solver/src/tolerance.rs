@@ -160,6 +160,20 @@ pub fn verdict_tol(scale: f64) -> f64 {
 /// changes size. See `RANK_TOL` for the same bound stated from the rank side.
 pub(crate) const MIN_SKETCH_SCALE: f64 = 0.01;
 
+/// The sketch scale a measured bounding-box diagonal stands for: a finite,
+/// nonzero diagonal is floored at [`MIN_SKETCH_SCALE`], while an empty or
+/// exactly collapsed sketch has no length of its own and keeps the historical
+/// `1.0`. Every reader keeps its own measurement (seed geometry, solved
+/// geometry, or the oracle's curve hulls); this one rule turns any of them into
+/// a scale, so the floor and the fallback cannot drift apart.
+pub(crate) fn sketch_scale_of(diag: f64) -> f64 {
+    if diag.is_finite() && diag > 0.0 {
+        diag.max(MIN_SKETCH_SCALE)
+    } else {
+        1.0
+    }
+}
+
 // ─── The kernel precision contract ───
 
 /// OCC's `Precision::Confusion()`: the world width under which the kernel reads

@@ -1326,7 +1326,8 @@ Derived from the constraint Jacobian at the solution
   parameter count.
 - **overconstrained** - the final residual norm is not within
   `LOSS_REL = 1e-7` times the sketch's size (`Problem::scale`, the diagonal of
-  the seed geometry's bounding box, `residuals/scale.rs`), or it is not finite.
+  the seed geometry's bounding box floored at 0.01, `residuals/scale.rs`), or it
+  is not finite. A sub-0.01 sketch is judged at the floor's width, 1e-9 world.
   The solver then reports a per-constraint miss fraction so the UI can localise
   the conflict.
 

@@ -77,9 +77,10 @@ describe.skipIf(!solveBytes)('a sketch on the projected document origin', () => 
     expect(out.status).toBe('underconstrained')
     expect(out.dof).toBe(2)
     // The mechanism: the frame, not a user coordinate, decides the projected
-    // origin. A fix that snapped the projection would move these numbers.
-    expect(out.originLocal?.[0]).toBeCloseTo(ORIGIN_LOCAL_X)
-    expect(out.originLocal?.[1]).toBeCloseTo(ORIGIN_LOCAL_Y)
+    // origin. Pin the noise itself, exactly: `toBeCloseTo` defaults to two
+    // digits, so a fix that snapped originLocal to exact zero would pass it.
+    expect(out.originLocal?.[0]).toBe(-1.7763568394002505e-15)
+    expect(out.originLocal?.[1]).toBe(-8.304468224196171e-16)
     const o = out.geometry?.o
     expect(o).toBeDefined()
     expect(Math.abs(o![0] - ORIGIN_LOCAL_X)).toBeLessThanOrEqual(1e-12)

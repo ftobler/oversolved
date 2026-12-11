@@ -1,8 +1,8 @@
 {
   "origin": {
     "kind": "bug_report",
-    "ref": "the 2026-12-09 projected-origin collapse report (an uncommitted session upload)",
-    "date": "2026-12-10"
+    "ref": "rebuilt through mutations from the 2026-12-09 projected-origin collapse report, which was never committed",
+    "date": "2026-12-11"
   },
   "license": "own",
   "severity": "hard",
