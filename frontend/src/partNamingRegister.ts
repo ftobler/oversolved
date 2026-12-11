@@ -376,4 +376,9 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
     files: ['kernel/drawing/**'],
     reason: 'the per-body map from a canonical face to its DVP1 row',
   },
+  {
+    name: 'faceCanonByBody',
+    files: ['kernel/drawing/**'],
+    reason: 'the per-body map from a render face back to its canonical order, beside the DVP row tables',
+  },
 ]

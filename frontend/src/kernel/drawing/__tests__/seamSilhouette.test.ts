@@ -4,7 +4,7 @@
 // empty (a cone seen down its axis).
 
 import { describe, expect, it } from 'vitest'
-import { seamSilhouetteNote } from '../projectViews'
+import { emptyDropTally, linesDroppedNote, seamSilhouetteNote } from '../projectViews'
 import { HLR_OUTLINE, HLR_SEWN, HLR_VISIBLE } from '../types'
 
 const VISIBLE_SEWN = HLR_VISIBLE | HLR_SEWN
@@ -50,5 +50,40 @@ describe('seamSilhouetteNote', () => {
 
   it('a dropped hidden piece is not a lost visible silhouette', () => {
     expect(seamSilhouetteNote(0, [{ cls: HIDDEN_SEWN, dropped: true }], 0)).toBeNull()
+  })
+})
+
+describe('linesDroppedNote', () => {
+  it('fires for a visible dropped piece even when the view still shows other geometry', () => {
+    const tally = emptyDropTally()
+    tally.visible.seam = 2
+    tally.classes.set(VISIBLE_SEWN, 2)
+    const note = linesDroppedNote(3, tally)
+    expect(note?.code).toBe('lines-dropped')
+    expect(note?.message).toContain('view 3: 2 visible seam lines')
+    expect(note?.message).toContain('0x9')
+  })
+
+  it('does not fire for a hidden drop', () => {
+    const tally = emptyDropTally()
+    tally.hidden.seam = 3
+    expect(linesDroppedNote(0, tally)).toBeNull()
+  })
+
+  it('does not fire for a degenerated edge, which is dropped on purpose', () => {
+    const tally = emptyDropTally()
+    tally.visible.degenerated = 4
+    tally.classes.set(HLR_VISIBLE, 4)
+    expect(linesDroppedNote(0, tally)).toBeNull()
+  })
+
+  it('does not fire when only display-only seams were dropped', () => {
+    const tally = emptyDropTally()
+    tally.displayOnly = 5
+    expect(linesDroppedNote(0, tally)).toBeNull()
+  })
+
+  it('does not fire when nothing was dropped', () => {
+    expect(linesDroppedNote(0, emptyDropTally())).toBeNull()
   })
 })

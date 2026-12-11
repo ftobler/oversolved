@@ -145,6 +145,18 @@
   ],
   "segments": [
     {
+      "class": 9,
+      "source_kind": 1,
+      "source": 2,
+      "curve": 0,
+      "params": [
+        5,
+        0,
+        5,
+        20
+      ]
+    },
+    {
       "class": 2,
       "source_kind": 0,
       "source": 0,

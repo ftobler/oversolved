@@ -494,6 +494,9 @@ pub(super) fn detail_geometry(
         primitives,
         status: parent_geometry.status,
         picks,
+        // A detail draws the parent's lines, so its silent losses are the
+        // parent's.
+        drops: parent_geometry.drops,
     }
 }
 
@@ -502,7 +505,7 @@ mod tests {
     use super::*;
     use crate::doc::features::{HlrAlgo, NamedView, SourceKind, SourceRef};
     use crate::layout::Placement;
-    use crate::render::ViewStatus;
+    use crate::render::{RenderDrops, ViewStatus};
     use crate::style;
     use export_2d::Style;
 
@@ -570,6 +573,7 @@ mod tests {
                     },
                 ),
             ],
+            drops: RenderDrops::default(),
         };
         geometry.picks.retain(|(pick, _)| pick == "e:v1:q1");
         let out = detail_geometry(&detail, &parent, &geometry);
@@ -616,6 +620,7 @@ mod tests {
                     instance: None,
                 },
             )],
+            drops: RenderDrops::default(),
         };
         let out = detail_geometry(&detail, &parent, &geometry);
         assert_eq!(
@@ -647,6 +652,7 @@ mod tests {
                     instance: None,
                 },
             )],
+            drops: RenderDrops::default(),
         };
         let out = detail_geometry(&detail, &parent, &geometry);
         assert_eq!(out.primitives.len(), 1);

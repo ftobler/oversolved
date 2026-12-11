@@ -25,6 +25,7 @@ pub(super) fn geometry(
         return placeholder(placement);
     };
     let mut shapes: Vec<StyledShape> = Vec::new();
+    let mut drops = super::RenderDrops::default();
     // A section's regions fill before the projected lines draw over them, so
     // the outline is never buried under its own hatch.
     let mut section_primitives = crate::section::hatch(&projection.regions, placement);
@@ -33,7 +34,12 @@ pub(super) fn geometry(
     section_primitives.extend(outline_primitives);
     let mut outline_index: HashMap<String, u32> = HashMap::new();
     for (order, segment) in projection.segments.iter().enumerate() {
+        let visible = segment.class & 0x01 != 0;
         let Some(style_id) = style::segment_style(segment.class, placement.options) else {
+            // A hidden piece dropped because hidden lines are off is intended.
+            if visible {
+                drops.style += 1;
+            }
             continue;
         };
         if !body_allowed(
@@ -42,10 +48,14 @@ pub(super) fn geometry(
             placement.bodies.as_deref(),
             placement.instances.as_deref(),
         ) {
+            if visible {
+                drops.body += 1;
+            }
             continue;
         }
         let Some((pick, _, _)) = segment_pick(placement, projection, segment, &mut outline_index)
         else {
+            drops.pick += 1;
             continue;
         };
         let shape = transform_curve(&segment.curve, placement);
@@ -96,6 +106,7 @@ pub(super) fn geometry(
         primitives,
         status,
         picks: picks.into_iter().collect(),
+        drops,
     }
 }
 
@@ -149,6 +160,7 @@ fn placeholder(placement: &Placement) -> super::DerivedGeometry {
                 view: placement.id.clone(),
             },
         )],
+        drops: super::RenderDrops::default(),
     }
 }
 
@@ -770,5 +782,168 @@ fn note_height(note: &NoteDef) -> f64 {
     match note.height {
         Some(height) if height > 0.0 => height,
         _ => 3.5,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frames::ViewFrame;
+    use crate::projection::{
+        Body, Curve2d, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Segment, SurfaceFacts,
+    };
+
+    fn placement(options: style::LineOptions) -> Placement {
+        Placement {
+            id: "v1".to_string(),
+            projection_view: "v1".to_string(),
+            sheet: "s1".to_string(),
+            source: crate::doc::features::SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: crate::doc::features::SourceKind::Part,
+            },
+            frame: ViewFrame::named(crate::doc::features::NamedView::Front),
+            at: [100.0, 100.0],
+            scale: 1.0,
+            box_centre: [5.0, 0.0],
+            box_size: [10.0, 10.0],
+            origin_on_sheet: [95.0, 100.0],
+            options,
+            algo: crate::doc::features::HlrAlgo::Exact,
+            bodies: None,
+            instances: None,
+        }
+    }
+
+    fn projection(segments: Vec<Segment>, edges: Vec<EdgeRow>, faces: Vec<FaceRow>) -> Projection {
+        Projection {
+            version: 2,
+            unit_to_mm: 1.0,
+            frame: Frame {
+                origin: [0.0, 0.0, 0.0],
+                dir: [0.0, 0.0, -1.0],
+                x_dir: [1.0, 0.0, 0.0],
+            },
+            strings: vec!["body".to_string(), "?edge".to_string(), "?face".to_string()],
+            bodies: vec![Body {
+                id: 0,
+                instance_path: None,
+            }],
+            edges,
+            vertices: Vec::new(),
+            faces,
+            segments,
+            regions: Vec::new(),
+            hlr_ms: 0.0,
+        }
+    }
+
+    fn line_segment(class: u8, source_kind: u8, source: u32) -> Segment {
+        Segment {
+            class,
+            source_kind,
+            source,
+            curve: Curve2d::Line {
+                p0: [0.0, 0.0],
+                p1: [10.0, 0.0],
+            },
+        }
+    }
+
+    fn edge() -> EdgeRow {
+        EdgeRow {
+            body: 0,
+            query: 1,
+            geom: EdgeGeom::Line {
+                start: [0.0, 0.0, 0.0],
+                end: [10.0, 0.0, 0.0],
+            },
+        }
+    }
+
+    fn face() -> FaceRow {
+        FaceRow {
+            body: 0,
+            query: 2,
+            facts: SurfaceFacts::Flat {
+                centroid: [5.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+            },
+        }
+    }
+
+    fn shown() -> style::LineOptions {
+        style::LineOptions {
+            hidden_lines: true,
+            tangent_edges: crate::doc::features::TangentEdges::Hidden,
+        }
+    }
+
+    #[test]
+    fn a_visible_smooth_piece_is_a_counted_style_drop() {
+        let out = geometry(
+            &placement(shown()),
+            Some(&projection(
+                vec![line_segment(0x05, 0, 0)],
+                vec![edge()],
+                Vec::new(),
+            )),
+            false,
+        );
+        assert!(out.primitives.is_empty());
+        assert_eq!(out.drops.style, 1);
+        assert_eq!(out.drops.lost(), 1);
+    }
+
+    #[test]
+    fn a_hidden_piece_off_is_not_counted_as_a_loss() {
+        let out = geometry(
+            &placement(style::LineOptions {
+                hidden_lines: false,
+                tangent_edges: crate::doc::features::TangentEdges::Hidden,
+            }),
+            Some(&projection(
+                vec![line_segment(0x02, 0, 0)],
+                vec![edge()],
+                Vec::new(),
+            )),
+            false,
+        );
+        assert!(out.primitives.is_empty());
+        assert_eq!(out.drops.style, 0);
+    }
+
+    #[test]
+    fn a_segment_whose_face_row_does_not_exist_is_skipped_and_counted() {
+        // A face-source segment whose row index does not exist has no pick, so
+        // the encoder must never draw it anonymously; the count says it went.
+        let out = geometry(
+            &placement(shown()),
+            Some(&projection(
+                vec![line_segment(0x11, 1, 9)],
+                Vec::new(),
+                vec![face()],
+            )),
+            false,
+        );
+        assert!(out.primitives.is_empty());
+        assert_eq!(out.drops.pick, 1);
+        assert_eq!(out.drops.lost(), 1);
+    }
+
+    #[test]
+    fn a_good_edge_piece_draws_and_counts_no_drop() {
+        let out = geometry(
+            &placement(shown()),
+            Some(&projection(
+                vec![line_segment(0x01, 0, 0)],
+                vec![edge()],
+                Vec::new(),
+            )),
+            false,
+        );
+        assert_eq!(out.primitives.len(), 1);
+        assert!(out.drops.is_empty());
+        assert_eq!(out.drops.lost(), 0);
     }
 }

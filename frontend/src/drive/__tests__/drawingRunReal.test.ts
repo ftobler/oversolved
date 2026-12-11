@@ -8,14 +8,38 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installDrawingWasm, openDrawing } from '@/drawing/engine'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
+import { loadPartDoc } from '@/persistence/docSchema'
+import type { PartDoc } from '@/types/cad'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp } from '@/kernel/drawing/dvpCodec'
-import { FRAMES, installProjectionKernel, oc, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { cutSpheresSpec, FRAMES, installProjectionKernel, oc, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
 import { exportDrawing, measureDrawing, runDrawing } from '../headlessOps'
-import { memoryProjectionCache } from '../headlessDrawing'
+import { memoryProjectionCache, type DrawingScriptStep } from '../headlessDrawing'
 import { DocHandleStore } from '@/drive/docHandleStore'
 import { drawingRunReply } from '../drawingDetail'
 import { boxHolePart, goldenSteps } from './drawingFixtures'
+
+function cutSpheresPart(): PartDoc {
+  const loaded = loadPartDoc(cutSpheresSpec(), { name: 'cut-spheres' })
+  if (!loaded.ok) throw new Error(loaded.error.message)
+  return loaded.doc
+}
+
+function cutSpheresSteps(): DrawingScriptStep[] {
+  const view = (name: 'front' | 'top' | 'right' | 'iso', at: [number, number]): DrawingScriptStep => ({
+    mutation: {
+      type: 'add_base_view', id: 'v_' + name, sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: name }, at,
+    },
+  })
+  return [
+    view('front', [90, 180]),
+    view('top', [210, 180]),
+    view('right', [330, 180]),
+    view('iso', [430, 130]),
+  ]
+}
 
 const docWasm = loadDocWasmNode()
 const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
@@ -116,6 +140,31 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
     const exported = await exportDrawing(result.doc, { sources: new Map([['part-1', part]]), cache: memoryProjectionCache() })
     expect(exported.ok, exported.error).toBe(true)
     expect(exported.sheet).toBe('s1')
+  }, 180_000)
+
+  it('draws the cut spheres complete, with no lost-line note at run or measure', async () => {
+    const part = cutSpheresPart()
+    const result = await runDrawing({
+      doc: null,
+      steps: cutSpheresSteps(),
+      sources: new Map([['part-1', part]]),
+    })
+    expect(result.ok, result.summary).toBe(true)
+    expect(result.features).toEqual([])
+    expect(result.views.map(row => row.view)).toEqual(['v_front', 'v_top', 'v_right', 'v_iso'])
+    for (const row of result.views) expect(row.notes, row.view).toEqual([])
+    // The front view's left silhouette half is the revolve seam. Dropped, the
+    // bbox started at the slot edge (-3.39); relabelled, it reaches the sphere
+    // (-5).
+    const front = result.views.find(row => row.view === 'v_front')!
+    expect(front.bbox_mm![0]).toBeCloseTo(-5, 6)
+    expect(front.bbox_mm![2]).toBeCloseTo(19, 6)
+
+    const measured = await measureDrawing(result.doc, { sources: new Map([['part-1', part]]), cache: memoryProjectionCache() })
+    expect(measured.ok, measured.features.map(row => row.message ?? row.status).join('; ')).toBe(true)
+    const measuredFront = measured.views.find(row => row.view === 'v_front')!
+    expect(measuredFront.notes).toEqual([])
+    expect(measuredFront.bbox_mm![0]).toBeCloseTo(-5, 6)
   }, 180_000)
 })
 
