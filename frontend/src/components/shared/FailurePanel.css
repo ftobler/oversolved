@@ -1,0 +1,144 @@
+/* The one fatal-failure look: the document, editor and viewport scopes share
+   the title, icon, detail, hint and action row. The old EditorErrorBoundary.css
+   and RawDocumentDialog.css are folded in here so a new failure has nowhere
+   else to grow a look (frontend/src/__tests__/failureSurface.test.ts). */
+
+.failure-dialog.dialog-component {
+  width: min(90vw, 720px);
+  max-width: 720px;
+}
+
+.failure-panel {
+  color: var(--text);
+  text-align: left;
+}
+
+.failure-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.failure-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.failure-panel-icon {
+  flex: none;
+  font-size: 22px;
+  color: var(--error-text);
+}
+
+.failure-panel-title {
+  margin: 0;
+  font: var(--text-body);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.failure-panel-detail {
+  margin: 0;
+  max-width: 640px;
+  font: 400 13px/1.5 var(--font-mono);
+  color: var(--error-text);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.failure-panel-hint {
+  margin: 0;
+  max-width: 560px;
+  font: var(--text-small);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.failure-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* The refusal body: the offending field, the raw text and its raw export. The
+   dump stays at the small mono size so a document line fits the dialog. */
+.failure-raw-field {
+  margin: 0;
+  color: var(--error-text);
+}
+
+.failure-raw-hint {
+  margin: 0;
+  font: var(--text-small);
+  color: var(--text-3);
+}
+
+.failure-raw-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: 320px;
+  max-height: 40vh;
+  resize: vertical;
+  padding: var(--space-2) 10px;
+  border: none;
+  border-radius: var(--radius-block);
+  background: var(--well);
+  color: var(--text);
+  font: 400 12px/1.5 var(--font-mono);
+  white-space: pre;
+}
+
+.failure-raw-actions {
+  display: flex;
+  gap: 10px;
+}
+
+/* The viewport crash is not a block pasted into the 3D area: the stage keeps
+   its chrome and the crash is one compact strip on a dimmed, empty canvas. The
+   dim wrapper is click-through so the floating cards beside it stay live; only
+   the strip itself takes a pointer. */
+.failure-panel-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.failure-panel-viewport > .failure-panel-body {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92%, 760px);
+  padding: 8px 12px;
+  border: 1px solid var(--well);
+  border-radius: var(--radius-block);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.failure-panel-viewport .failure-panel-title,
+.failure-panel-viewport .failure-panel-detail {
+  margin: 0;
+  font: var(--text-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.failure-panel-viewport .failure-panel-hint {
+  display: none;
+}
+
+.failure-panel-viewport .failure-panel-actions {
+  margin-top: 0;
+  flex: none;
+}
