@@ -13,3 +13,4 @@ mod fit_spline;
 mod group;
 mod line_spline_tangent;
 mod midpoint_spline_jacobian;
+mod scale;

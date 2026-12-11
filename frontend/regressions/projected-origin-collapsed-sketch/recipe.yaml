@@ -1,0 +1,76 @@
+version: 10
+kind: part
+features:
+  - id: Origin
+    kind: origin
+  - id: Top
+    kind: plane
+    visible: false
+  - id: Front
+    kind: plane
+    visible: false
+  - id: Right
+    kind: plane
+    visible: false
+  - id: sk1
+    kind: sketch
+    label: Block
+    plane: "@builtin_plane_top"
+    entities:
+      - id: l1
+        kind: line
+      - id: l2
+        kind: line
+      - id: l3
+        kind: line
+    initial:
+      l1: [-10, -30, 20, -30]
+      l2: [20, -30, -10, 60]
+      l3: [-10, 60, -10, -30]
+    constraints:
+      - id: c_fixed_QKlDv1Ug
+        kind: fixed
+        target: "$l1"
+      - id: c_fixed_Lm9jhDJI
+        kind: fixed
+        target: "$l2"
+      - id: c_fixed_0UKSrsXG
+        kind: fixed
+        target: "$l3"
+  - id: ex1
+    kind: extrude
+    label: Block
+    extrude:
+      sketch:
+        - "$sk1"
+      distance: 20
+      direction: normal
+      operation: new
+  - id: sk2
+    kind: sketch
+    label: Points
+    plane: "?15,4,9,7,7,7,7;@u|u_7f86b7193f8acbdc@ex1@body_ex1@sk1/l1@sk1/l2@sk1/l3@cls_yp:flatface"
+    entities:
+      - id: a
+        kind: point
+      - id: b
+        kind: point
+      - id: o
+        kind: point
+    initial:
+      a: [0, 0]
+      b: [0, 0]
+    constraints:
+      - id: proj_o
+        kind: projection
+        target: "$o"
+        source: "@builtin_origin"
+      - id: c_coincident__JfrXNTt
+        kind: coincident
+        a: "$oxy"
+        b: "$axy"
+part_style:
+  body_ex1:
+    name: part 1
+    color: "#6AB59B"
+    created_by: ex1

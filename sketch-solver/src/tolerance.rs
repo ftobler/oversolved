@@ -13,8 +13,10 @@
 //! Two scales feed the ladder and they are NOT interchangeable:
 //!   - the SKETCH scale, `Problem::scale()`: the bounding-box diagonal of the
 //!     seed geometry and of every external point the constraints name
-//!     (`residuals::scale::geometry_scale`). The solve's verdict and the
-//!     null-space decisions read against it.
+//!     (`residuals::scale::geometry_scale`), floored at [`MIN_SKETCH_SCALE`] so
+//!     a box collapsed by the 1e-6 storage grid or a face frame's rounding
+//!     cannot size the verdict. The solve's verdict and the null-space
+//!     decisions read against it.
 //!   - a CURVE's characteristic radius (`curve_scale` in `topology`): how big
 //!     the curve a contact is computed on is. A tangency's ambiguity is a
 //!     world distance on that curve, so the tangency budgets read against it,
@@ -52,6 +54,10 @@
 //!     resolution. `topology`'s degeneracy guards (`ZERO_LENGTH_SQ`,
 //!     `CIRCLE_TANGENT_EPS`) are guards on the shape of an expression (a
 //!     division, a segment test), absolute by construction.
+//!   - [`MIN_SKETCH_SCALE`]: the floor on the measured sketch scale, 0.01
+//!     world. Absolute on purpose, because the artefact it guards (the 1e-6
+//!     write-back grid and a face frame's ulp rounding) is absolute, and it is
+//!     the app's smallest modelled sketch, so no modelled sketch changes size.
 //!
 //! The kernel precision contract ([`OCC_CONFUSION`], [`OCC_ANGULAR`]) is the
 //! newest deliberately absolute rung, and the only one this crate does not own:
@@ -137,6 +143,22 @@ pub const VERDICT_RESOLUTIONS: f64 = 1e8;
 pub fn verdict_tol(scale: f64) -> f64 {
     VERDICT_RESOLUTIONS * resolution(scale)
 }
+
+// ─── The smallest sketch the app models ───
+
+/// The smallest sketch the app models. A seed bounding box under this is a
+/// representation artefact, not a sketch size: the write-back stores on the
+/// 1e-6 document grid and a face-plane origin carries the frame's own f64
+/// noise, so a sketch whose geometry sits on that origin can measure only
+/// that noise. At 0.01 the verdict width is `verdict_tol(0.01) = 1e-9`,
+/// exactly [`contract_positional`], so the verdict asks for no more
+/// precision than the finish phase already promises.
+///
+/// Deliberately ABSOLUTE in world units: the artefact it guards (the storage
+/// grid and the frame's rounding) does not grow with the sketch, and the
+/// fuzz suite's scale set starts here, so no sketch inside the modelled range
+/// changes size. See `RANK_TOL` for the same bound stated from the rank side.
+pub(crate) const MIN_SKETCH_SCALE: f64 = 0.01;
 
 // ─── The kernel precision contract ───
 

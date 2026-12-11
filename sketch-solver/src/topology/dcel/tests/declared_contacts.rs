@@ -304,6 +304,26 @@ fn declared_on_contact_splits_the_host() {
 }
 
 #[test]
+fn a_sub_floor_sketch_takes_the_same_floor_as_the_solver_scale() {
+    use crate::test_util::{input, line as solver_line};
+
+    // A collapsed seed cannot size a contact cap: the document grid and a face
+    // frame's rounding can leave a sketch a few ulp wide, and the solver's
+    // `geometry_scale` floors that at the smallest modelled sketch. This reader
+    // measures the same bbox on the solved geometry, so it takes the same floor
+    // from the same constant and cannot drift.
+    let geometry = vec![("tiny".to_string(), line([0.0, 0.0], [1e-9, 0.0]))];
+    let scale = contact_scale(&geometry);
+    assert_eq!(scale, 0.01);
+    // The cap is unchanged at this size because the builder's absolute merge
+    // already dominates any sub-millimetre sketch.
+    assert_eq!(verdict_tol(scale).max(MERGE), MERGE);
+    // The two readers agree by construction on the same diagonal.
+    let solver_side = input(vec![solver_line(0)], vec![0.0, 0.0, 1e-9, 0.0], vec![]);
+    assert_eq!(scale, crate::residuals::Problem::new(&solver_side).scale());
+}
+
+#[test]
 fn unmet_contact_is_reported_not_welded() {
     let gap = 2e-4;
     let geometry = gapped_triangle(gap);

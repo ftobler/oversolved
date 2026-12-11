@@ -31,7 +31,7 @@ use super::angle_in_arc;
 use super::intersect::Classified;
 use super::pymod;
 use super::{Contact, ContactKind, ContactRef, InputEntity, TopoEntity, UnmetContact};
-use crate::tolerance::verdict_tol;
+use crate::tolerance::{verdict_tol, MIN_SKETCH_SCALE};
 
 /// Which end of a curve a contact ref names. Only curve ENDPOINTS take part:
 /// a closed carrier (a circle or a full ellipse) is a locus, never a join.
@@ -396,10 +396,11 @@ fn param_point(e: &TopoEntity, param: f64) -> Option<Vec2> {
 }
 
 /// The sketch's characteristic length from the SOLVED real geometry: the bbox
-/// diagonal of every defining point, padded by a radius or semi-axis, exactly
-/// the shape the solver's `geometry_scale` measures on its seeds. Construction
-/// entities are excluded because they bound no area and the area builder never
-/// sees them.
+/// diagonal of every defining point, padded by a radius or semi-axis. The same
+/// measurement and floor as the solver's `geometry_scale`, on the same
+/// [`MIN_SKETCH_SCALE`]: a collapsed seed box cannot size a contact cap either.
+/// Construction entities are excluded because they bound no area and the area
+/// builder never sees them.
 pub(super) fn contact_scale(geometry: &[(String, InputEntity)]) -> f64 {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
@@ -447,7 +448,7 @@ pub(super) fn contact_scale(geometry: &[(String, InputEntity)]) -> f64 {
     }
     let diag = ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2)).sqrt();
     if diag.is_finite() && diag > 0.0 {
-        diag
+        diag.max(MIN_SKETCH_SCALE)
     } else {
         1.0
     }
