@@ -90,7 +90,7 @@ describe('PartExportImport worker export', () => {
 
     await clickDownload()
 
-    expect(await screen.findByText(/Export error: kernel boom/)).toBeInTheDocument()
+    expect(await screen.findByText(/Could not export: kernel boom/)).toBeInTheDocument()
     expect(screen.queryByText('Export Model')).toBeNull()
   })
 
@@ -273,7 +273,7 @@ describe('PartExportImport worker export', () => {
     fireEvent.click(screen.getByLabelText('YAML'))
     await clickDownload()
 
-    expect(await screen.findByText(/Export error: bad doc/)).toBeInTheDocument()
+    expect(await screen.findByText(/Could not export: bad doc/)).toBeInTheDocument()
     expect(downloadBlob).not.toHaveBeenCalled()
   })
 })
@@ -337,7 +337,7 @@ describe('PartExportImport length unit', () => {
     fireEvent.click(screen.getByLabelText('in'))
     await clickDownload()
 
-    expect(await screen.findByText(/Export error: kernel boom/)).toBeInTheDocument()
+    expect(await screen.findByText(/Could not export: kernel boom/)).toBeInTheDocument()
     expect(onSetLengthUnit).not.toHaveBeenCalled()
   })
 
@@ -383,7 +383,7 @@ describe('PartExportImport length unit', () => {
     act(() => ref.current!.openExport('body_a', 'Body'))
 
     expect(screen.queryByText('Export Model')).toBeNull()
-    expect(await screen.findByText('Finish the edit to export')).toBeInTheDocument()
+    expect(await screen.findByText('Cannot export while an edit is open: finish the edit first.')).toBeInTheDocument()
   })
 
   it('does not overwrite a unit change made while the export ran', async () => {

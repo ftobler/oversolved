@@ -386,6 +386,16 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(backend.clone).toHaveBeenCalledWith('dwg'))
   })
 
+  it('rejects a failed clone through the toast, not a banner', async () => {
+    backend.content = drawingYaml(true)
+    backend.clone.mockRejectedValueOnce(new Error('disk full'))
+    renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByLabelText('Clone document'))
+    expect(await screen.findByText('disk full')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('disk full')
+  })
+
   it('asks before deleting a parent, names the dependents, and cascades', async () => {
     backend.content = drawingYaml(true)
     renderEditor()

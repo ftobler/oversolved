@@ -33,10 +33,6 @@ function renderPanel(
       mode={mode}
       setMode={setMode}
       isMutation={isMutation}
-      solveError={null}
-      setSolveError={vi.fn()}
-      error={null}
-      setError={vi.fn()}
       loading={false}
       planeSelectionFeatureId={null}
       handleAddFeature={handleAddFeature}

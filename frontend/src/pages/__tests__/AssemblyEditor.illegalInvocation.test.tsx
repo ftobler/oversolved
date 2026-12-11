@@ -92,8 +92,8 @@ import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assembl
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { tick, renderEditor, installSessionFromList, insertPart } from './AssemblyEditor.harness'
 
-function bannerMessage(): string | null {
-  return document.querySelector('.error-banner-message')?.textContent ?? null
+function toastMessage(): string | null {
+  return document.querySelector('[role="alert"]')?.textContent ?? null
 }
 
 describe('AssemblyEditor with a receiver-checking structuredClone', () => {
@@ -122,15 +122,15 @@ describe('AssemblyEditor with a receiver-checking structuredClone', () => {
     await tick()
   }
 
-  it('picking a part adds one instance and leaves the error banner empty', async () => {
+  it('picking a part adds one instance and leaves the toast stack empty', async () => {
     await renderLoaded()
     await insertPart('Bracket')
 
     expect(useAssemblyStore.getState().instances.map(inst => inst.doc_id)).toEqual(['part-1'])
-    expect(bannerMessage()).toBeNull()
+    expect(toastMessage()).toBeNull()
   })
 
-  it('flips a plane visible from the tree eye without a banner', async () => {
+  it('flips a plane visible from the tree eye without a toast', async () => {
     await renderLoaded()
 
     fireEvent.click(screen.getByLabelText('Show Top'))
@@ -139,12 +139,12 @@ describe('AssemblyEditor with a receiver-checking structuredClone', () => {
     expect(screen.getByLabelText('Hide Top')).toBeTruthy()
     const top = (useAssemblyStore.getState().doc?.features ?? []).find(f => f.id === 'AssemblyTop')
     expect(top?.visible).toBe(true)
-    expect(bannerMessage()).toBeNull()
+    expect(toastMessage()).toBeNull()
   })
 
   // The tree used to discard failed Results, so a refused operation looked dead.
-  // The one page-level helper puts the refusal in the banner instead.
-  it('shows a refused tree action message in the banner', async () => {
+  // The one page-level helper rejects the refusal through the toast instead.
+  it('shows a refused tree action message in the toast', async () => {
     await renderLoaded()
 
     const refusing = new CommandRegistry<AssemblyCommandContext>(() => assemblyContext())
@@ -161,6 +161,6 @@ describe('AssemblyEditor with a receiver-checking structuredClone', () => {
     fireEvent.click(screen.getByLabelText('Show Top'))
     await tick()
 
-    expect(bannerMessage()).toContain('Cannot change this reference plane')
+    expect(toastMessage()).toContain('Cannot change this reference plane')
   })
 })

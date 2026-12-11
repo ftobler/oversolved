@@ -30,7 +30,10 @@ const F = vi.hoisted(() => {
 
 const h = vi.hoisted(() => ({
   requestSolve: vi.fn(),
-  handleMutation: vi.fn(),
+  handleMutation: vi.fn<(mutation: unknown) => (
+    | { ok: true; createdIds: string[] }
+    | { ok: false; code: string; message: string }
+  )>(() => ({ ok: true, createdIds: [] })),
   saveDoc: vi.fn(async () => true),
   renameDoc: vi.fn(async () => true),
   setError: vi.fn(),
@@ -158,7 +161,7 @@ describe('Part DXF import', () => {
     renderPart()
     await pickDxf({ name: 'broken.dxf', size: 12, text: async () => 'not a dxf file' })
 
-    expect(h.setError).toHaveBeenCalledWith(expect.stringContaining('malformed DXF'))
+    expect(await screen.findByText(/malformed DXF/)).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
 
@@ -167,7 +170,7 @@ describe('Part DXF import', () => {
     const text = vi.fn(async () => DXF)
     await pickDxf({ name: 'huge.dxf', size: MAX_DXF_IMPORT_BYTES + 1, text })
 
-    expect(h.setError).toHaveBeenCalledWith(expect.stringContaining('too large'))
+    expect(await screen.findByText(/too large/)).toBeInTheDocument()
     expect(text).not.toHaveBeenCalled()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
@@ -176,7 +179,7 @@ describe('Part DXF import', () => {
     renderPart()
     await pickDxf({ name: 'broken.dxf', size: 12, text: async () => { throw new Error('io') } })
 
-    expect(h.setError).toHaveBeenCalledWith('Failed to read DXF file')
+    expect(await screen.findByText('Failed to read DXF file')).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
 
@@ -191,8 +194,16 @@ describe('Part DXF import', () => {
       },
     })
 
-    expect(h.setError).toHaveBeenCalledWith('The open sketch changed; import the DXF again')
+    expect(await screen.findByText('The open sketch changed; import the DXF again')).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
+  })
+
+  it('reports a refused import mutation with its own reason', async () => {
+    renderPart()
+    h.handleMutation.mockReturnValueOnce({ ok: false, code: 'refused', message: 'That DXF has no closed profile.' })
+    await pickDxf({ name: 'open.dxf', size: DXF.length, text: async () => DXF })
+
+    expect(await screen.findByText('That DXF has no closed profile.')).toBeInTheDocument()
   })
 
   it('asks which layers to import and dispatches only the unchecked-away ones', async () => {

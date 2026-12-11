@@ -20,18 +20,27 @@ import {
   PASTE_NEEDS_SKETCH, type SketchEntitiesClip,
 } from '@/utils/clipboard/sketchClipboard'
 
-export type ClipboardSeverity = 'info' | 'success' | 'error' | 'warning'
-
 export interface SketchClipboardOptions {
   // The live document and solve; both update per render, so the hook keeps
   // them in a ref and the document listeners stay mounted once.
   doc: PartDoc | null
   solveResults: Record<string, SketchData>
-  // The editor's one mutation sink, so a paste is one undo entry and a refusal
-  // reaches the existing refusal toast through usePartDoc.
+  // The editor's one mutation sink, so a paste is one undo entry. A refusal is
+  // reported here too: the sink may report it (a MutationRefusal) and this hook
+  // repeats it, which the toast dedupes into one restarted message.
   onMutation: (m: Mutation) => Result | null
-  notify: (message: string, severity?: ClipboardSeverity) => void
+  reject: (message: string) => void
+  info: (message: string) => void
 }
+
+/** What a clipboard with no usable text holds, in the words the toast uses. */
+function unusableClipboardItems(items: readonly DataTransferItem[]): string | null {
+  if (items.some(item => item.kind === 'file' && item.type.startsWith('image/'))) return 'an image'
+  if (items.some(item => item.kind === 'file')) return 'a file'
+  return null
+}
+
+const PASTE_NO_DOC = 'Cannot paste: the sketch is no longer open.'
 
 interface LastPaste {
   anchor: Point | null
@@ -100,9 +109,12 @@ export function useSketchClipboard(options: SketchClipboardOptions): void {
   useEffect(() => {
     const onCopy = (event: Event): void => {
       if (isEditableTarget(event)) return
-      const { doc, solveResults, notify } = live.current
+      const { doc, solveResults, info, reject } = live.current
       const editor = useEditorState.getState()
       const featureId = editor.activeFeatureId
+      // The browser's own copy, not an editor action: no sketch is open, the
+      // open edit is not a sketch, or nothing of the sketch is selected. Each
+      // is a "not mine" return, so the native copy runs untouched.
       if (doc === null || featureId === null) return
       const sketch = doc.features?.find(f => f.id === featureId)
       if (sketch?.kind !== 'sketch') return
@@ -115,49 +127,62 @@ export function useSketchClipboard(options: SketchClipboardOptions): void {
       })
       if ('reason' in built) {
         event.preventDefault()
-        notify(built.reason, 'error')
+        reject(built.reason)
         return
       }
       const text = serializeClip(built.clip)
       const data = (event as ClipboardEvent).clipboardData
       if (data === null || data === undefined) {
-        notify('This browser did not provide a clipboard for the copy.', 'error')
+        reject('Cannot copy: this browser did not provide a clipboard.')
         return
       }
       data.setData('text/plain', text)
       event.preventDefault()
-      notify(copyMessage(
+      info(copyMessage(
         built.clip.entities.length,
         built.clip.constraints.length,
         built.broken.fixed,
         built.broken.outside,
-      ), 'info')
+      ))
     }
 
     const onPaste = (event: Event): void => {
       if (isEditableTarget(event)) return
-      const text = (event as ClipboardEvent).clipboardData?.getData('text/plain') ?? ''
-      if (text.trim().length === 0) return
-      const parsed = parseClip(text)
-      const { doc, onMutation, notify } = live.current
+      const data = (event as ClipboardEvent).clipboardData
+      const text = data?.getData('text/plain') ?? ''
+      const { doc, onMutation, reject } = live.current
       const featureId = useEditorState.getState().activeFeatureId
+      if (text.trim().length === 0) {
+        // Empty text is the browser's business outside a sketch (someone may be
+        // pasting an image into a page form). Inside one, the paste is meant for
+        // the sketch, so a clipboard that carries no geometry is rejected out
+        // loud instead of vanishing: an image is the common case.
+        if (featureId === null) return
+        event.preventDefault()
+        const kind = unusableClipboardItems(Array.from(data?.items ?? []))
+        reject(kind === null
+          ? 'Cannot paste: there is nothing to paste.'
+          : `Cannot paste: the clipboard holds ${kind}, not sketch geometry.`)
+        return
+      }
+      const parsed = parseClip(text)
       if ('reason' in parsed) {
         // Random text that is not a clip is the browser's business unless the
         // user is in a sketch, where a paste is meant for the sketch.
         if (featureId !== null) {
           event.preventDefault()
-          notify(parsed.reason, 'error')
+          reject(parsed.reason)
         }
         return
       }
       event.preventDefault()
       if (doc === null || featureId === null) {
-        notify(PASTE_NEEDS_SKETCH, 'error')
+        reject(PASTE_NEEDS_SKETCH)
         return
       }
       const sketch = doc.features?.find(f => f.id === featureId)
       if (sketch?.kind !== 'sketch') {
-        notify(PASTE_NEEDS_SKETCH, 'error')
+        reject(PASTE_NEEDS_SKETCH)
         return
       }
 
@@ -171,7 +196,17 @@ export function useSketchClipboard(options: SketchClipboardOptions): void {
       const repeats = samePlace ? previous.repeats + 1 : 0
       const offset = addStep(pasteOffset(parsed, targetUnit, anchor), parsed, targetUnit, repeats)
       const result = onMutation({ type: 'paste_sketch_entities', featureId, clip: parsed, offset })
-      if (result === null || !result.ok) return
+      // The sink reports a refusal it recognises; a null or failed result still
+      // ends here, so this branch owns the message rather than assuming another
+      // layer already did.
+      if (result === null) {
+        reject(PASTE_NO_DOC)
+        return
+      }
+      if (!result.ok) {
+        reject(result.message)
+        return
+      }
       lastPaste.current = { anchor, text, repeats }
       const selected = new Set(result.createdIds.map(id => `entity:${featureId}:${id}`))
       useEditorState.getState().setNormalSelection(selected)

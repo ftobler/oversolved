@@ -236,7 +236,7 @@ export class LocalPreferences implements PreferencesAdapter {
   read(): UserPreferences { return readLocalPrefs() }
   async save(next: UserPreferences): Promise<void> {
     // A browser with site data disabled throws here. Losing a view preference is
-    // not worth an error banner over, let alone an unhandled rejection, so the
+    // not worth an error toast over, let alone an unhandled rejection, so the
     // write is best-effort and the in-memory value stands for this session.
     try { localStorage.setItem(LS_KEY, JSON.stringify(next)) } catch {  /* quota / disabled */ }
   }

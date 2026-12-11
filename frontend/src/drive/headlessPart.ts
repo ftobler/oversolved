@@ -509,6 +509,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     showMessage: (payload) => {
       console.error(`[drive] ${payload.title}: ${payload.message}`)
     },
+    reject: (message) => {
+      console.error(`[drive] ${message}`)
+    },
   }
 
   const registry = new CommandRegistry<PartCommandContext>(() => context)

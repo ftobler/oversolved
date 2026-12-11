@@ -110,7 +110,7 @@ describe('Workspaces create dialog', () => {
     })
 
     // A create that the store refused is a failure inside the dialog that owns
-    // it, not a banner behind it: the typed name has to survive the failure.
+    // it, not a toast behind it: the typed name has to survive the failure.
     await waitFor(() => expect(screen.getByText('quota exceeded')).toBeInTheDocument())
     expect(screen.getByPlaceholderText('Workspace name')).toBeInTheDocument()
   })

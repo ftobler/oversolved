@@ -6,6 +6,7 @@ import { resetDbConnection } from '@/persistence/idb'
 import { resetPreviewDbConnection } from '@/persistence/previewStore'
 import { getWorkspaceStore, type WorkspaceStore } from '@/workspace/store'
 import Workspaces from '@/pages/Workspaces'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 // Shared setup for the U1 grid suites. The page reads the real workspace seam,
 // so these run against the shipped persistence path rather than a mocked one --
@@ -27,8 +28,10 @@ export function seedStore(): WorkspaceStore {
 
 export function renderWorkspaces() {
   return render(
-    <BrowserRouter>
-      <Workspaces />
-    </BrowserRouter>
+    <ToastProvider>
+      <BrowserRouter>
+        <Workspaces />
+      </BrowserRouter>
+    </ToastProvider>
   )
 }

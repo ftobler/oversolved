@@ -6,7 +6,6 @@ import type { ActiveTool } from '@/types/cad'
 import { filletSelectionPlan, mirrorSelectionPlan, patternSelectionPlan } from '@/utils/geometry/selectionPlans'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import { CORE_KEYBINDINGS, SKETCH_KEYBINDINGS } from '@/utils/core/keymaps'
-import { CANNOT_APPLY_TITLE } from '@/utils/core/applyTitles'
 import { canFinishDraw } from '@/utils/geometry/drawFinish'
 import { narrowCommandName } from '@/utils/core/commandNames'
 import { cannotEvaluate } from '@/utils/core/valueRules'
@@ -149,6 +148,9 @@ export interface PartCommandContext {
   // A feature add: the session Result when the mutation ran, null when there
   // is no document yet.
   addFeature(kind: string, extra?: Record<string, unknown>): Result | null
+  // A refusal the user's action earned: the one transient surface, the toast.
+  // The modal stays for what needs a decision or a long explanation.
+  reject(message: string): void
   showMessage(payload: ShowMessagePayload): void
 }
 
@@ -461,10 +463,11 @@ const freezeProjectionSpec: CommandSpec<PartCommandContext, { mode: FreezeProjec
 }
 
 /**
- * Maps one constraint definition to its `apply_<kind>` command spec. The toast
- * branch is reachable only for a constraint explicitly flagged
+ * Maps one constraint definition to its `apply_<kind>` command spec. The
+ * not-implemented notice is reachable only for a constraint explicitly flagged
  * `implemented: false`; a missing keyboard shortcut never means "not
- * implemented", only that the constraint is not bound to a key.
+ * implemented", only that the constraint is not bound to a key. A refusal from
+ * the applier is a rejection toast, not the notice modal.
  */
 export function constraintCommandSpec(c: ConstraintDef): CommandSpec<PartCommandContext, null> {
   return {
@@ -480,7 +483,7 @@ export function constraintCommandSpec(c: ConstraintDef): CommandSpec<PartCommand
         return okResult()
       }
       const reason = ctx.state().applyConstraint(c.kind)
-      if (reason !== null) ctx.showMessage({ title: CANNOT_APPLY_TITLE, message: reason, variant: 'error' })
+      if (reason !== null) ctx.reject(reason)
       return okResult()
     },
   }
@@ -574,7 +577,7 @@ const mirrorSpec: PartCommandSpec = {
   },
   run: ctx => {
     const reason = ctx.state().mirrorSelection()
-    if (reason !== null) ctx.showMessage({ title: 'Cannot mirror selection', message: reason, variant: 'error' })
+    if (reason !== null) ctx.reject(reason)
     return okResult()
   },
 }
@@ -597,7 +600,7 @@ const filletCornersSpec: CommandSpec<PartCommandContext, { radius: number }> = {
   },
   run: (ctx, { radius }) => {
     const reason = ctx.state().filletCorners(radius)
-    if (reason !== null) ctx.showMessage({ title: 'Cannot fillet corner', message: reason, variant: 'error' })
+    if (reason !== null) ctx.reject(reason)
     return okResult()
   },
 }
@@ -629,12 +632,12 @@ const patternEntitiesSpec: CommandSpec<PartCommandContext, { count: number; pitc
         featureId: st.activeFeatureId!, sourceIds: selection.sourceIds, mode: 'linear', count, pitch,
       })
       if ('reason' in plan) {
-        ctx.showMessage({ title: 'Cannot pattern entities', message: plan.reason, variant: 'error' })
+        ctx.reject(plan.reason)
         return okResult()
       }
     }
     const reason = st.patternEntities(count, pitch)
-    if (reason !== null) ctx.showMessage({ title: 'Cannot pattern entities', message: reason, variant: 'error' })
+    if (reason !== null) ctx.reject(reason)
     return okResult()
   },
 }

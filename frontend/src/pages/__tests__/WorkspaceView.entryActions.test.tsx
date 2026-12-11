@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 // The header's explicit add buttons and the per-row Export action. The store is
 // mocked; the worker is the only export seam mocked, so the shared part-export
@@ -81,12 +82,14 @@ function EntrySentinel() {
 
 function renderView() {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<EntrySentinel />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<EntrySentinel />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -224,7 +227,7 @@ describe('WorkspaceView entry export', () => {
     expect(downloads.calls[0].blob.type).toBe('application/step')
   })
 
-  it('reports a part with no solid geometry in the banner', async () => {
+  it('reports a part with no solid geometry in the toast', async () => {
     exportViaWorker.mockResolvedValue(null)
     installSession()
     renderView()

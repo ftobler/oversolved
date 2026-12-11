@@ -11,7 +11,6 @@ import { findEdgeKindForQuery } from '@/picking/partDispatchCallbacks'
 import { classifyPendingAdd, redundantWithoutConstraint, decideUnDrive } from '@/kernel/features/constraintProbe'
 import { isDrivableConstraintKind } from '@/registry/constraintRegistry'
 import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
-import { CANNOT_APPLY_TITLE } from '@/utils/core/applyTitles'
 import { variableRenameProblem, variableNameInput } from '@/kernel/features/variable'
 import { PROJECTION_NOT_FROZEN_TITLE, projectionNotFrozenMessage } from '@/kernel/features/projectionMembers'
 import { projectedSelectionTargets } from '@/utils/yamlMutations/freezeProjection'
@@ -51,7 +50,7 @@ import PartDebugPanel from '@/pages/PartDebugPanel'
 import PartColorPopover from '@/pages/PartColorPopover'
 import PartExportImport, { type PartExportImportHandle } from '@/pages/PartExportImport'
 import { usePartCommands } from '@/pages/PartKeyboardShortcuts'
-import { useNotifySafe } from '@/contexts/ToastContext'
+import { useToastSafe } from '@/contexts/ToastContext'
 import {
   dxfImportLimitError, dxfLayerOptions, dxfSelectedLayers, parseDxfProfile,
   type DxfLayerOption, type DxfProfile,
@@ -190,10 +189,10 @@ export default function Part() {
   const uuid = params.entryId ?? params.uuid
   const workspaceId = params.workspaceId
   const navigate = useNavigate()
-  const notify = useNotifySafe()
+  const toast = useToastSafe()
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
-  const notifyRefusal = useCallback((message: string) => notify(message, 'error'), [notify])
+  const notifyRefusal = useCallback((message: string) => toast.reject(message), [toast])
   // End sheet metal is offered only while a tracked sheet exists to end: on a
   // part without one its row could never solve. The command carries the same
   // predicate for non-toolbar callers.
@@ -278,7 +277,6 @@ export default function Part() {
     solveResults,
     solving,
     solveError,
-    setSolveError,
     requestSolve,
     handleMutation,
     commitMutationGroup,
@@ -315,7 +313,7 @@ export default function Part() {
   // Ctrl+C / Ctrl+V ride the native clipboard events; the registry never
   // dispatches them. One paste is one mutation, so undo and the journal see a
   // single entry.
-  useSketchClipboard({ doc, solveResults, onMutation: handleMutation, notify })
+  useSketchClipboard({ doc, solveResults, onMutation: handleMutation, reject: toast.reject, info: toast.info })
 
   // The autosave shadow copy of this document's unsaved edits. It reads the
   // session directly (never React state), so the crash flush and the error
@@ -344,6 +342,48 @@ export default function Part() {
   }, [session, uuid, workspaceId])
   const autosaveStatus = useAutosaveStore(s => s.status)
   const autosaveError = useAutosaveStore(s => s.error)
+
+  // The three failures the old top banner carried. A load refusal with a
+  // structured report is the RawDocumentDialog's job (it keeps the raw text),
+  // so it is not repeated here. A store-level load, save or rename failure is
+  // sticky (it must not vanish after the toast life and is not a rejected
+  // action); a solve failure is a warning that the next solve withdraws; an
+  // autosave failure is sticky until dismissed. The document keeps its own
+  // per-feature marks either way.
+  const loadFailureRef = useRef(loadFailure)
+  loadFailureRef.current = loadFailure
+  const shownError = useRef<string | null>(null)
+  useEffect(() => {
+    if (error !== null && loadFailureRef.current === null) {
+      shownError.current = error
+      toast.reject(error, { persist: true })
+      return
+    }
+    // The error cleared (a save succeeded, or a retry started): withdraw the
+    // sticky message rather than leave it claiming the failure still stands.
+    if (shownError.current !== null) {
+      toast.dismiss(shownError.current)
+      shownError.current = null
+    }
+  }, [error, toast])
+  const shownSolveError = useRef<string | null>(null)
+  useEffect(() => {
+    if (solveError !== null) {
+      const message = `Solver error: ${solveError}`
+      shownSolveError.current = message
+      toast.warn(message)
+      return
+    }
+    if (shownSolveError.current !== null) {
+      toast.dismiss(shownSolveError.current)
+      shownSolveError.current = null
+    }
+  }, [solveError, toast])
+  useEffect(() => {
+    if (autosaveStatus === 'error' && autosaveError !== null) {
+      toast.reject(`Autosave failed: ${autosaveError}`, { persist: true })
+    }
+  }, [autosaveStatus, autosaveError, toast])
 
   const features = useMemo(() => extractFeatures(doc), [doc])
   // The rename dialog's subject decides whether the variable name rule runs and
@@ -929,23 +969,24 @@ export default function Part() {
     input.accept = '.step,.stp'
     input.onchange = async () => {
       const file = input.files?.[0]
+      // Picker cancelled: no file, no action, nothing to report.
       if (!file) return
       // Same up-front cap as the library-level STEP import: reject before the
       // read allocates the ArrayBuffer the kernel then parses.
       const tooBig = stepImportLimitError(file.size)
       if (tooBig) {
-        setError(tooBig)
+        toast.reject(tooBig)
         return
       }
       let bytes: Uint8Array
       try {
         bytes = new Uint8Array(await file.arrayBuffer())
       } catch {
-        setError('Failed to read STEP file')
+        toast.reject('Failed to read STEP file')
         return
       }
       if (bytes.byteLength === 0) {
-        setError('STEP file is empty')
+        toast.reject('STEP file is empty')
         return
       }
       const featureId = randomId(18)
@@ -982,18 +1023,18 @@ export default function Part() {
         const scale = importScaleFor(lengthUnitOf(docRef.current?.length_unit))
         handleMutation({ type: 'add_import_step', featureId, fileId: entry.id, label, insertAt, scale })
       } catch (e) {
-        setError(errorMessage(e, 'Failed to import STEP'))
+        toast.reject(errorMessage(e, 'Failed to import STEP'))
       }
     }
     input.click()
-  }, [handleMutation, features, setError, closeOpenEditorForAdd, docRef])
+  }, [handleMutation, features, toast, closeOpenEditorForAdd, docRef])
 
   const handleExportStep = useCallback(() => {
     exportImportRef.current?.openExport(null, docName || 'export')
   }, [docName])
 
   // The sketch toolbar's import. The file is parsed before dispatch so the
-  // banner names the exact refusal (an unsupported entity, a bad unit) instead
+  // toast names the exact refusal (an unsupported entity, a bad unit) instead
   // of the session swallowing a no-op; the mutation itself parses again at the
   // document boundary, so a direct caller cannot skip the contract.
   //
@@ -1013,12 +1054,12 @@ export default function Part() {
     // toast claimed it landed, so the target is re-read from the live editor
     // and document.
     if (editorState.getState().editingFeatureId !== featureId) {
-      setError('The open sketch changed; import the DXF again')
+      toast.reject('The open sketch changed; import the DXF again')
       return
     }
     const target = docRef.current?.features?.some(f => f.id === featureId && f.kind === 'sketch')
     if (!target) {
-      setError('The sketch is no longer open')
+      toast.reject('The sketch is no longer open')
       return
     }
     let profile: DxfProfile
@@ -1027,7 +1068,7 @@ export default function Part() {
         layers,
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to import DXF'))
+      toast.reject(errorMessage(e, 'Failed to import DXF'))
       return
     }
     const result = handleMutation({
@@ -1036,15 +1077,23 @@ export default function Part() {
       content,
       ...(layers !== undefined && { layers }),
     })
-    if (result?.ok === false) return
-    setError(null)
-    notify(dxfImportMessage(profile, fileName), 'success')
-  }, [handleMutation, setError, notify, docRef])
+    // The sink reports a refusal it recognises; a null or failed Result still
+    // ends here, so this branch owns the message instead of returning silently.
+    if (result === null) {
+      toast.reject('The sketch is no longer open')
+      return
+    }
+    if (!result.ok) {
+      toast.reject(result.message)
+      return
+    }
+    toast.succeed(dxfImportMessage(profile, fileName))
+  }, [handleMutation, toast, docRef])
 
   const handleImportDxf = useCallback(() => {
     const featureId = editorState.getState().editingFeatureId
     if (!featureId) {
-      setError('Open a sketch before importing a DXF')
+      toast.reject('Open a sketch before importing a DXF')
       return
     }
     const input = document.createElement('input')
@@ -1052,21 +1101,22 @@ export default function Part() {
     input.accept = '.dxf'
     input.onchange = async () => {
       const file = input.files?.[0]
+      // Picker cancelled: no file, no action, nothing to report.
       if (!file) return
       const tooBig = dxfImportLimitError(file.size)
       if (tooBig) {
-        setError(tooBig)
+        toast.reject(tooBig)
         return
       }
       let content: string
       try {
         content = await file.text()
       } catch {
-        setError('Failed to read DXF file')
+        toast.reject('Failed to read DXF file')
         return
       }
       if (content.trim() === '') {
-        setError('DXF file is empty')
+        toast.reject('DXF file is empty')
         return
       }
       // The layer map comes from the file, not from a successful whole-file
@@ -1077,17 +1127,16 @@ export default function Part() {
       try {
         options = dxfLayerOptions(content, lengthUnitOf(docRef.current?.length_unit))
       } catch (e) {
-        setError(errorMessage(e, 'Failed to import DXF'))
+        toast.reject(errorMessage(e, 'Failed to import DXF'))
         return
       }
-      if (options.length > 1) {
-        setDxfChooser({ featureId, content, fileName: file.name, options })
+      if (options.length > 1) {        setDxfChooser({ featureId, content, fileName: file.name, options })
         return
       }
       commitDxfImport(featureId, content, file.name)
     }
     input.click()
-  }, [commitDxfImport, setError, docRef])
+  }, [commitDxfImport, toast, docRef])
 
   // The chooser's confirm: an all-checked choice is the unfiltered mutation it
   // always was, so only an unchecking user dispatches a `layers` field.
@@ -1300,10 +1349,11 @@ export default function Part() {
     hasSheetMetal: () => hasSheetMetal(usePartEditorStore.getState().features),
     projectSelection,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,
+    reject: toast.reject,
     showMessage,
   }), [
     session, handleUndoNoFit, handleRedoNoFit, handleDeleteSelectedFeatures,
-    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleAddFeature, showMessage,
+    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleAddFeature, toast, showMessage,
   ])
   // One registry per live context. The journal no longer wraps the registry:
   // recording moved to the session mutation seam, which also sees drawing and
@@ -1340,7 +1390,7 @@ export default function Part() {
       editorState: getSketchState,
       idle: () => session.idle(),
       // The bridge is a user edit like any other: handleMutation clears the
-      // stale solve banner and mirrors the dirty decision, which a raw
+      // stale solve error and mirrors the dirty decision, which a raw
       // session.execute leaves undone.
       executeMutation: mutation => handleMutation(mutation),
       doc: () => session.getDoc(),
@@ -1378,7 +1428,7 @@ export default function Part() {
       const target = `/workspaces/${workspaceId ?? uuid}/entries/${data.uuid}`
       if (confirmDiscardUnsavedChanges(() => navigate(target))) navigate(target)
     } catch (e) {
-      setError(errorMessage(e, 'Failed to clone document'))
+      toast.reject(errorMessage(e, 'Failed to clone document'))
     }
   }
 
@@ -1716,7 +1766,7 @@ export default function Part() {
             : Object.values(projectionMembers).flatMap(report => report.entities)
           const decision = decideUnDrive(docRef.current, featureId, constraintId, resolvedKinds, derivedMembers)
           if (!decision.allowed) {
-            showMessage({ title: CANNOT_APPLY_TITLE, message: decision.reason!, variant: 'error' })
+            toast.reject(decision.reason!)
             setContextMenu(null)
             return
           }
@@ -1738,7 +1788,7 @@ export default function Part() {
   }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, handleExitSketch, handleDeleteFeature,
     handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane, handleNewSketchOnPlane,
     features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
-    effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, showMessage, solveResults, docRef])
+    effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, solveResults, docRef, toast])
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
@@ -1807,12 +1857,6 @@ export default function Part() {
           mode={mode}
           setMode={chooseMode}
           isMutation={isMutation}
-          solveError={solveError}
-          setSolveError={setSolveError}
-          error={error}
-          setError={setError}
-          autosaveError={autosaveStatus === 'error' ? autosaveError : null}
-          onDismissAutosaveError={() => useAutosaveStore.setState({ status: 'idle', error: null })}
           loading={loading}
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}

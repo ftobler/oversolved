@@ -1,54 +1,77 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
-import { memo } from 'react'
-import { ToastProvider, useNotify } from '@/contexts/ToastContext'
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
+import { memo, useEffect } from 'react'
+import { ToastProvider, useNotify, useToast, type ToastApi } from '@/contexts/ToastContext'
 
-// Memoize context values: the value object handed to ToastContext.Provider must keep
-// its identity across renders that do not touch notify (e.g. the snackbar opening or
-// closing), so a consumer wrapped in React.memo does not re-render for unrelated
-// reasons.
+// The one transient-message surface: named functions, a three-toast stack,
+// hover pause, dedupe/restart, sticky toasts and the two live-region roles.
+
+let api: ToastApi | null = null
+
+function Capture() {
+  const toast = useToast()
+  // Assign in an effect, not during render: the test reads the api after the
+  // render flushes, and render must stay side-effect free.
+  useEffect(() => { api = toast }, [toast])
+  return null
+}
+
+function mount() {
+  render(
+    <ToastProvider>
+      <Capture />
+    </ToastProvider>,
+  )
+}
+
+async function fire(fn: (toast: ToastApi) => void) {
+  await act(async () => {
+    fn(api as ToastApi)
+  })
+}
+
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
 describe('ToastContext', () => {
-  it('notify shows a toast with the given message and severity', async () => {
-    function Trigger() {
-      const notify = useNotify()
-      return (
-        <button data-testid="fire" onClick={() => notify('hello there', 'error')}>
-          fire
-        </button>
-      )
-    }
+  it('reject renders one role="alert" toast with the message', async () => {
+    mount()
+    await fire(toast => toast.reject('Cannot apply Tangent: pick a line and an arc.'))
 
-    render(
-      <ToastProvider>
-        <Trigger />
-      </ToastProvider>,
-    )
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('fire'))
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('hello there')).toBeInTheDocument()
-    })
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Cannot apply Tangent: pick a line and an arc.')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByTestId('toast-stack')).toContainElement(alert)
   })
 
-  it('does not re-render a memoized consumer when only the snackbar open/close state changes', async () => {
-    // useContext forces a re-render on any consumer whenever the provider hands out
-    // a NEW value object, regardless of React.memo on the consumer itself (memo only
-    // protects against prop changes, not context changes). So a memoized consumer
-    // that never re-renders across a notify() call is direct proof the context value
-    // object kept its identity even though ToastProvider's internal snackbar state
-    // (open/message/severity) changed underneath it.
+  it('succeed, info and warn render role="status"', async () => {
+    mount()
+    await fire(toast => toast.succeed('Document unit set to inch.'))
+    expect(screen.getByRole('status')).toHaveTextContent('Document unit set to inch.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('renders the optional detail as a second line, with no title', async () => {
+    mount()
+    await fire(toast => toast.reject('Could not load the workspace.', { detail: 'QuotaExceededError' }))
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Could not load the workspace.')
+    expect(alert).toHaveTextContent('QuotaExceededError')
+  })
+
+  it('does not re-render a memoized consumer when only the toast stack changes', async () => {
+    // useContext forces a re-render on any consumer whenever the provider hands
+    // out a NEW value object. A memoized consumer that never re-renders across
+    // a notify() call is direct proof the API object kept its identity even
+    // though the toast state changed underneath it.
     let renderCount = 0
     const Consumer = memo(function Consumer() {
-      const notify = useNotify()
+      const toast = useToast()
       renderCount++
-      return (
-        <button data-testid="fire" onClick={() => notify('hi there')}>
-          fire
-        </button>
-      )
+      return <button data-testid="fire" onClick={() => toast.info('hi there')}>fire</button>
     })
 
     render(
@@ -64,46 +87,18 @@ describe('ToastContext', () => {
     await waitFor(() => {
       expect(screen.getByText('hi there')).toBeInTheDocument()
     })
-
     expect(renderCount).toBe(1)
+  })
+
+  it('keeps notify as the generic severity escape hatch', async () => {
+    mount()
+    await fire(toast => toast.notify('saved', 'success'))
+    expect(screen.getByRole('status')).toHaveTextContent('saved')
+    expect(useNotify).toBeTypeOf('function')
   })
 })
 
-// The snackbar must remount per notification: MUI arms its auto-hide effect on
-// mount only, so without the per-notification remount a second notify() while
-// the snackbar is open inherits whatever was left of the first toast's 5s
-// window and vanishes early.
-describe('ToastContext auto-hide', () => {
-  function Trigger() {
-    const notify = useNotify()
-    return (
-      <>
-        <button data-testid="save" onClick={() => notify('saved')}>
-          save
-        </button>
-        <button data-testid="fail" onClick={() => notify('save failed', 'error')}>
-          fail
-        </button>
-      </>
-    )
-  }
-
-  const fire = async (testId: string) => {
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(testId))
-    })
-  }
-
-  // Async advancing lets React flush between chained timers. After a toast's
-  // auto-hide timer fires, the Grow exit transition fallback only gets
-  // scheduled on the open:false re-render, so it takes one further advance
-  // before the alert actually leaves the DOM.
-  const advance = async (ms: number) => {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(ms)
-    })
-  }
-
+describe('ToastContext life', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -112,53 +107,109 @@ describe('ToastContext auto-hide', () => {
     vi.useRealTimers()
   })
 
-  it('a single notification stays up for its full duration then hides', async () => {
-    render(
-      <ToastProvider>
-        <Trigger />
-      </ToastProvider>,
-    )
+  it('an error lives 7 s, a success 4 s', async () => {
+    mount()
+    await fire(toast => { toast.reject('refused'); toast.succeed('done') })
 
-    await fire('save')
-    expect(screen.getByText('saved')).toBeInTheDocument()
-
-    await advance(4999)
-    expect(screen.getByText('saved')).toBeInTheDocument()
+    await advance(3999)
+    expect(screen.getByText('done')).toBeInTheDocument()
+    expect(screen.getByText('refused')).toBeInTheDocument()
 
     await advance(1)
-    await advance(300)
-    expect(screen.queryByText('saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('done')).not.toBeInTheDocument()
+    expect(screen.getByText('refused')).toBeInTheDocument()
+
+    await advance(2999)
+    expect(screen.getByText('refused')).toBeInTheDocument()
+    await advance(1)
+    expect(screen.queryByText('refused')).not.toBeInTheDocument()
   })
 
-  it('a second notification gets a full window instead of inheriting the first one remainder', async () => {
-    render(
-      <ToastProvider>
-        <Trigger />
-      </ToastProvider>,
-    )
+  it('pauses on hover and resumes with the remaining life', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
 
-    await fire('save')
-    await advance(4000)
-    expect(screen.getByText('saved')).toBeInTheDocument()
+    await advance(3000)
+    fireEvent.mouseEnter(screen.getByRole('alert'))
+    await advance(60_000)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
 
-    // One second left on the 'saved' window when the error arrives.
-    await fire('fail')
-    expect(screen.getByText('save failed')).toBeInTheDocument()
+    fireEvent.mouseLeave(screen.getByRole('alert'))
+    await advance(3999)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await advance(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 
+  it('restarts the timer for an identical message instead of stacking it', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
+
+    await advance(6000)
+    await fire(toast => toast.reject('refused'))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+
+    // Without the restart the original window would close at t=7000; a
+    // restarted one closes at t=13000.
     await advance(999)
-    expect(screen.getByText('save failed')).toBeInTheDocument()
-
-    // t=5000: the original 'saved' timer elapses here; the error toast must
-    // survive past it because it remounted with its own timer at t=4000.
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await advance(6000)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
     await advance(1)
-    await advance(300)
-    expect(screen.getByText('save failed')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 
-    await advance(3699)
-    expect(screen.getByText('save failed')).toBeInTheDocument()
+  it('shows at most three and drops the oldest', async () => {
+    mount()
+    await fire(toast => toast.reject('first'))
+    await fire(toast => toast.reject('second'))
+    await fire(toast => toast.reject('third'))
+    await fire(toast => toast.reject('fourth'))
 
-    await advance(1)
-    await advance(300)
-    expect(screen.queryByText('save failed')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(3)
+    expect(screen.queryByText('first')).not.toBeInTheDocument()
+    expect(screen.getByText('second')).toBeInTheDocument()
+    expect(screen.getByText('fourth')).toBeInTheDocument()
+  })
+
+  it('never drops a sticky toast for a transient one', async () => {
+    mount()
+    await fire(toast => toast.reject('load failed', { persist: true }))
+    await fire(toast => toast.reject('second'))
+    await fire(toast => toast.reject('third'))
+    await fire(toast => toast.reject('fourth'))
+
+    expect(screen.getByText('load failed')).toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(3)
+  })
+
+  it('a sticky toast outlives every duration until dismissed', async () => {
+    mount()
+    await fire(toast => toast.reject('autosave failed', { persist: true }))
+
+    await advance(600_000)
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('autosave failed')
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('withdraws a message that later recovered', async () => {
+    mount()
+    await fire(toast => toast.warn('Solver error: boom'))
+    await fire(toast => toast.warn('Solver error: other'))
+    await fire(toast => toast.dismiss('Solver error: boom'))
+
+    expect(screen.queryByText('Solver error: boom')).not.toBeInTheDocument()
+    expect(screen.getByText('Solver error: other')).toBeInTheDocument()
+  })
+
+  it('closes on the close button', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
+
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

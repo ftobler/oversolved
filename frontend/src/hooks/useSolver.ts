@@ -22,7 +22,7 @@ import { useDevSettingsStore } from '@/stores/devSettingsStore'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
 // Solve failures that are not document errors and must not reach the error
-// banner: the user cancelled, a Worker trap (the crash itself or its cooldown
+// toast: the user cancelled, a Worker trap (the crash itself or its cooldown
 // backoff), or a newer solve flushed this one out of the Worker queue before it
 // ran. The trap is crash noise, not a document failure: the console error
 // already surfaced it, and every reSolve inside the cooldown rejects with the
@@ -576,7 +576,7 @@ export function useSolver(
         bypassCache: opts?.bypassCache,
       }, files)
       // A stale solve must exit before any setState: a newer reSolve owns the
-      // banner and the spinner, so a stale null must not paint "Local solver
+      // toast and the spinner, so a stale null must not paint "Local solver
       // unavailable" nor clear solving under the newer solve. An unmounted hook
       // must exit too: no newer reSolve ever bumps the request id, so only the
       // cancelled flag can see the component is gone. StrictMode's remount
@@ -608,11 +608,11 @@ export function useSolver(
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e)
       // Every failure restores the pruned entries (guarded against a stale
-      // failure); the error banner stays suppressed for the benign kinds.
+      // failure); the error toast stays suppressed for the benign kinds.
       restorePrunedResults()
       // A stale non-benign failure (e.g. a crash surfaced after dropWorker
-      // rejected a superseded solve) must not banner either: the newer solve's
-      // outcome owns the banner, and its benign result will never clear it.
+      // rejected a superseded solve) must not toast either: the newer solve's
+      // outcome owns the toast, and its benign result will never clear it.
       if (isStale()) return
       if (!BENIGN_SOLVE_FAILURES.has(reason)) {
         setSolveError(String(e))

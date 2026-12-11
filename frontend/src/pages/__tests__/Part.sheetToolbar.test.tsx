@@ -89,7 +89,7 @@ describe('part editor sheet toolbar', () => {
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
   })
 
-  it('shows the no-sheet refusal as a self-clearing toast, not the error banner', async () => {
+  it('shows the no-sheet refusal as a self-clearing toast, not the top banner', async () => {
     vi.useFakeTimers()
     partDocStoreMock({ content: SHEET_DOC })
     renderPart()
@@ -101,8 +101,7 @@ describe('part editor sheet toolbar', () => {
     // involved in a refused command.
     expect(screen.queryByText(/^Error: /)).toBeNull()
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000) })
     expect(screen.queryByText('no sheet to toggle; convert a part first')).not.toBeInTheDocument()
   })
 })

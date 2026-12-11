@@ -199,6 +199,27 @@ export const KEYMAP: Record<string, string> = {
 }
 ```
 
+### Where a failure goes
+
+**Rule:** A user action that is refused ends in the toast. The sink is chosen by
+what the failure is about, not by which editor raised it.
+
+| The failure | The surface | The API |
+|---|---|---|
+| A user action was refused (a pick, a paste, a constraint, a mirror/fillet/pattern, an export, a bad import, a refused command) | The toast stack, bottom centre, `role="alert"` for errors | `ToastContext.tsx` `reject(message)` (the sentence names the object and the reason: "Cannot apply Tangent: pick a line and an arc") |
+| The action finished, or a notice was worth saying | The same toast stack, `role="status"` | `succeed`, `info`, `warn` |
+| A failure that must outlive the toast life and is not a rejected action (a failed load, a failed autosave) | The same stack, sticky until dismissed | `reject(message, { persist: true })`, withdrawn with `dismiss(message)` when it recovers |
+| A failure with a place in the document (a feature that will not solve, an unsatisfiable mate, a dropped drawing primitive) | The tree, the status row or the feature editor where it happened | the existing per-row status marks, never a toast |
+| A fatal document, editor or viewport crash, and a load refusal that has no usable document | The standard fatal-failure panel/dialog | `feature/fatal-failure-surface.md` (`FailurePanel`), never a toast and never a second look |
+
+The generic `notify(message, severity)` stays only for a caller whose severity
+is computed at run time; new code names the function. The source guard
+`frontend/src/__tests__/failureSinks.test.ts` fails on a new `ErrorBanner`, a
+`showMessage` with `variant: 'error'`, or a literal severity passed to
+`notify`. `ToastProvider` is mounted once in `main.tsx` and in the shared test
+`Wrapper`; `useToastSafe` is the lenient variant for a page that can render in
+a provider-less harness.
+
 ### Registry Pattern
 
 **Rule:** Define tools/constraints in registries, derive shortcuts automatically.

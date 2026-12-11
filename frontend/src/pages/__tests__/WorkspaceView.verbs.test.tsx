@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 // The identity card's own verbs and the two guards on the row-level delete. The
 // other WorkspaceView suites drive the entry rows; these drive add, rename,
@@ -77,14 +78,16 @@ function EntrySentinel() {
 
 function renderView() {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
-        <Route path="/workspaces/ws2" element={<div>WS2</div>} />
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<EntrySentinel />} />
-        <Route path="/workspaces" element={<div>LIBRARY</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
+          <Route path="/workspaces/ws2" element={<div>WS2</div>} />
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<EntrySentinel />} />
+          <Route path="/workspaces" element={<div>LIBRARY</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -191,7 +194,7 @@ describe('WorkspaceView identity-card verbs', () => {
     await screen.findByText('LIBRARY')
   })
 
-  it('reports a failed identity-card verb in the banner', async () => {
+  it('reports a failed identity-card verb in the toast', async () => {
     installSession()
     storeMock.duplicate.mockRejectedValueOnce(new Error('db locked'))
     renderView()
@@ -219,7 +222,7 @@ describe('WorkspaceView identity-card verbs', () => {
 })
 
 describe('WorkspaceView delete guards', () => {
-  it('reports a plain delete failure in the banner', async () => {
+  it('reports a plain delete failure in the toast', async () => {
     installSession()
     storeMock.removeEntry.mockRejectedValueOnce(new Error('index corrupt'))
     renderView()

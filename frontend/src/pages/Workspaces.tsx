@@ -9,7 +9,7 @@ import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import importFileIcon from '@/assets/icons/import-file.svg'
 import importFolderIcon from '@/assets/icons/import-folder.svg'
 import importArchiveIcon from '@/assets/icons/import-archive.svg'
-import { ErrorBanner } from '@/components/shared/ErrorBanner'
+import { useToastSafe } from '@/contexts/ToastContext'
 import { LoadingState } from '@/components/shared/LoadingState'
 import DocTilePreview from '@/components/shared/DocTilePreview'
 import { formatRelativeDate } from '@/utils/core/relativeDate'
@@ -61,12 +61,15 @@ interface TileDragView {
 export default function Workspaces() {
   const store = getWorkspaceStore()
   const navigate = useNavigate()
+  const toast = useToastSafe()
   const [summaries, setSummaries] = useState<WorkspaceSummary[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  // Whether the last list failed, kept apart from `error` because the banner is
-  // dismissible and the empty claim must stay suppressed after it is.
+  // Whether the last list failed, kept apart from the toast because the empty
+  // claim must stay suppressed after the toast is dismissed.
   const [loadFailed, setLoadFailed] = useState(false)
+  // The load-failure message this page raised, so a later successful refresh
+  // withdraws the sticky toast instead of leaving it claiming the opposite.
+  const shownLoadError = useRef<string | null>(null)
   const [trashView, setTrashView] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -128,18 +131,24 @@ export default function Workspaces() {
       const list = await store.list({ includeTrashed, sort: orderMode === 'custom' ? 'custom' : 'modified', search })
       if (seq !== refreshSeq.current) return
       setSummaries(list)
-      setError(null)
       setLoadFailed(false)
+      if (shownLoadError.current !== null) {
+        toast.dismiss(shownLoadError.current)
+        shownLoadError.current = null
+      }
     } catch (e) {
       if (seq !== refreshSeq.current) return
-      // A failed list is not an empty library. The flag survives the banner's
-      // dismissal so the page never claims "No workspaces yet." over a failure.
-      setError(errorMessage(e, 'Failed to load workspaces'))
+      // A failed list is not an empty library. The flag survives the toast's
+      // dismissal so the page never claims "No workspaces yet." over a failure,
+      // and the toast is sticky because the message must outlive the toast life.
+      const message = errorMessage(e, 'Failed to load workspaces')
+      shownLoadError.current = message
+      toast.reject(message, { persist: true })
       setLoadFailed(true)
     } finally {
       if (seq === refreshSeq.current) setLoading(false)
     }
-  }, [store, orderMode])
+  }, [store, orderMode, toast])
 
   useEffect(() => {
     void refresh(trashView, debouncedSearch)
@@ -181,7 +190,7 @@ export default function Workspaces() {
         await refresh(trashView, debouncedSearch)
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to rename workspace'))
+      toast.reject(errorMessage(e, 'Failed to rename workspace'))
     }
   }
 
@@ -192,7 +201,7 @@ export default function Workspaces() {
         await refresh(trashView, debouncedSearch)
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to duplicate workspace'))
+      toast.reject(errorMessage(e, 'Failed to duplicate workspace'))
     }
   }
 
@@ -203,7 +212,7 @@ export default function Workspaces() {
         await refresh(trashView, debouncedSearch)
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to move to trash'))
+      toast.reject(errorMessage(e, 'Failed to move to trash'))
     }
   }
 
@@ -214,7 +223,7 @@ export default function Workspaces() {
         await refresh(trashView, debouncedSearch)
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to recover workspace'))
+      toast.reject(errorMessage(e, 'Failed to recover workspace'))
     }
   }
 
@@ -226,7 +235,7 @@ export default function Workspaces() {
       await store.purge(target.workspace)
       await refresh(trashView, debouncedSearch)
     } catch (e) {
-      setError(errorMessage(e, 'Failed to delete workspace'))
+      toast.reject(errorMessage(e, 'Failed to delete workspace'))
     }
   }
 
@@ -238,7 +247,7 @@ export default function Workspaces() {
         downloadBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), `${summary.name}.zip`)
       })
     } catch (e) {
-      setError(errorMessage(e, 'Failed to export workspace'))
+      toast.reject(errorMessage(e, 'Failed to export workspace'))
     }
   }
 
@@ -253,12 +262,13 @@ export default function Workspaces() {
         await refresh(false, debouncedSearch)
       })
     } catch (err) {
-      setError(errorMessage(err, 'Failed to import file'))
+      toast.reject(errorMessage(err, 'Failed to import file'))
     }
   }
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    // Picker cancelled: no file, no action, nothing to report.
     if (!file) return
     e.target.value = ''
     if (isStepFileName(file.name)) {
@@ -280,7 +290,7 @@ export default function Workspaces() {
         await refresh(false, debouncedSearch)
       })
     } catch (err) {
-      setError(errorMessage(err, 'Failed to import folder'))
+      toast.reject(errorMessage(err, 'Failed to import folder'))
     }
   }
 
@@ -295,7 +305,7 @@ export default function Workspaces() {
         await refresh(false, debouncedSearch)
       })
     } catch (err) {
-      setError(errorMessage(err, 'Failed to open archive'))
+      toast.reject(errorMessage(err, 'Failed to open archive'))
     }
   }
 
@@ -434,7 +444,7 @@ export default function Workspaces() {
           await store.moveWorkspace(workspace, toIndex)
           await refresh(trashView, debouncedSearch)
         } catch (err) {
-          setError(errorMessage(err, 'Failed to reorder workspaces'))
+          toast.reject(errorMessage(err, 'Failed to reorder workspaces'))
         }
       })()
     }
@@ -467,7 +477,7 @@ export default function Workspaces() {
       window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [gesture, store, refresh, trashView, debouncedSearch])
+  }, [gesture, store, refresh, trashView, debouncedSearch, toast])
 
   const dragged = dragView === null ? undefined : visible.find(summary => summary.workspace === dragView.workspace)
   const rendered = dragged === undefined || dragView === null ? visible : (() => {
@@ -656,7 +666,6 @@ export default function Workspaces() {
           />
 
           {loading && <LoadingState label="Loading workspaces..." />}
-          {error && <ErrorBanner message={`Error: ${error}`} onDismiss={() => setError(null)} />}
           {!loading && !loadFailed && visible.length === 0 && (
             <p className="status">
               {trashView ? 'Trash is empty.' : debouncedSearch ? `No workspaces match "${debouncedSearch}"` : 'No workspaces yet.'}
