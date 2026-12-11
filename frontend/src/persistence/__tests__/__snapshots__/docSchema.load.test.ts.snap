@@ -493,3 +493,73 @@ exports[`golden documents load and migrate > loads legacy v3 assembly offsets: f
   "mate-offset-plus-convention",
 ]
 `;
+
+exports[`golden documents load and migrate > loads untagged assembly with an empty mate: no format stamp; a fixed mate added before its picks 1`] = `
+{
+  "features": [
+    {
+      "id": "AssemblyOrigin",
+      "kind": "origin",
+    },
+    {
+      "id": "f1",
+      "instance": {
+        "doc_id": "part-1",
+        "doc_rev": 1,
+        "handle": "hA",
+        "transform": {
+          "qw": 1,
+          "qx": 0,
+          "qy": 0,
+          "qz": 0,
+          "tx": 0,
+          "ty": 0,
+          "tz": 0,
+        },
+      },
+      "kind": "part_instance",
+    },
+    {
+      "id": "f2",
+      "instance": {
+        "doc_id": "part-1",
+        "doc_rev": 1,
+        "handle": "hB",
+        "transform": {
+          "qw": 1,
+          "qx": 0,
+          "qy": 0,
+          "qz": 0,
+          "tx": 40,
+          "ty": 0,
+          "tz": 0,
+        },
+      },
+      "kind": "part_instance",
+    },
+    {
+      "id": "m1",
+      "kind": "mate",
+      "mate": {
+        "kind": "fixed",
+        "label": "Fixed 1",
+        "ref_a": {
+          "anchor": "",
+          "part": "",
+        },
+        "ref_b": {
+          "anchor": "",
+          "part": "",
+        },
+      },
+    },
+  ],
+  "kind": "assembly",
+}
+`;
+
+exports[`golden documents load and migrate > loads untagged assembly with an empty mate: no format stamp; a fixed mate added before its picks 2`] = `
+[
+  "assembly-kind-stamp",
+]
+`;

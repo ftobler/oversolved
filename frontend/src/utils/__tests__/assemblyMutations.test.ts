@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { stringify } from 'yaml'
 import type { AssemblyDoc, AssemblyFeature, PartInstance } from '@/types/cad'
+import { loadAssemblyDocText } from '@/persistence/docSchema'
 import {
   appendMate,
   appendPartInstance,
@@ -759,6 +761,16 @@ describe('partInstances', () => {
 describe('emptyAssemblyDoc', () => {
   it('is what DocumentPage routes to the assembly editor on', () => {
     expect(emptyAssemblyDoc().kind).toBe('assembly')
+  })
+
+  it('round-trips through the loader with its kind intact', () => {
+    // The one writer every new assembly starts from: its YAML must carry the
+    // format stamp, or the document opens kind-less.
+    const loaded = loadAssemblyDocText(stringify(emptyAssemblyDoc()))
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) return
+    expect(loaded.doc.kind).toBe('assembly')
+    expect(loaded.migrations).toEqual([])
   })
 
   it('leaves features empty so useAssemblyDoc prepends the assembly built-ins', () => {

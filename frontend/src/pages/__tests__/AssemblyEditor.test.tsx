@@ -972,6 +972,34 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.queryByLabelText('Insert part')).toBeNull()
   })
 
+  // The stored document that failed to open: no `oversolved`, `version` or
+  // `kind`, so the gate stamps the kind and the editor mounts instead of the
+  // modal-plus-panel dead end.
+  it('opens a stored assembly that lost its kind stamp', async () => {
+    h.loadContent = 'features:\n  - id: AssemblyOrigin\n    kind: origin\n'
+    await renderLoaded()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Insert part')).toBeTruthy()
+    expect(useAssemblyStore.getState().doc?.kind).toBe('assembly')
+  })
+
+  // One refusal, one surface: the page used to stack a modal over the terminal
+  // panel and show the same failure twice. The panel now carries the field and
+  // the raw text itself.
+  it('shows an unreadable assembly as one failure surface with its raw text', async () => {
+    h.loadContent = 'features:\n  - id: f1\n    kind: not_a_kind\n'
+    await renderLoaded()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('Could not open "My Assembly"')).toBeTruthy()
+    expect(screen.getAllByText(/features\[0\]\.kind/).length).toBeGreaterThan(0)
+    const text = screen.getByLabelText('Raw document text') as HTMLTextAreaElement
+    expect(text.value).toBe(h.loadContent)
+    expect(text.readOnly).toBe(true)
+    expect(screen.getByRole('button', { name: 'Export raw' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Back to documents' })).toBeTruthy()
+  })
+
   it('the failed-load shell navigates back to the workspace, not the documents grid', async () => {
     vi.mocked(backendBundle.documents.load).mockRejectedValueOnce(new Error('boom'))
     renderEditor()

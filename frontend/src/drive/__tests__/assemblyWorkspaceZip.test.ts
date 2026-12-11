@@ -5,6 +5,7 @@
 // adoption path lands a workspace where every part_instance.doc_id resolves.
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { buildAssemblyWorkspaceTree, buildAssemblyWorkspaceZip } from '../assemblyWorkspaceZip'
 import { readZipBag, importBag } from '@/workspace/import'
@@ -98,5 +99,8 @@ describe('assembly workspace zip', () => {
       .find(([, row]) => row.docKind === 'assembly')![0])
     expect(assembly.text).toContain('doc_id: plate')
     expect(assembly.text).toContain('doc_id: pin')
+    // The written text carries the format stamp the loader routes on; a
+    // hand-off that dropped it would open as a kind-less document.
+    expect((parseYaml(assembly.text ?? '') as { kind?: string }).kind).toBe('assembly')
   })
 })

@@ -286,8 +286,42 @@ features:
 `,
 }
 
-export const ALL_HISTORICAL_PART_DOCS: HistoricalDocument[] = [
-  LEGACY_V0_PART,
+// The stored assembly the kind-less bug came from: no `oversolved`, `version`
+// or `kind` key at all, two instances of one part, and one `fixed` mate whose
+// references were never picked (the shape `append_mate` writes through
+// `empty_mate_ref`). The gate stamps the kind; the empty mate stays an
+// incomplete row for the tree to mark, never a refused document.
+export const UNTAGGED_ASSEMBLY_EMPTY_MATE: HistoricalDocument = {
+  name: 'untagged assembly with an empty mate',
+  note: 'no format stamp; a fixed mate added before its picks',
+  text: `features:
+  - id: AssemblyOrigin
+    kind: origin
+  - id: f1
+    kind: part_instance
+    instance:
+      handle: hA
+      doc_id: part-1
+      doc_rev: 1
+      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
+  - id: f2
+    kind: part_instance
+    instance:
+      handle: hB
+      doc_id: part-1
+      doc_rev: 1
+      transform: { tx: 40, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
+  - id: m1
+    kind: mate
+    mate:
+      kind: fixed
+      label: Fixed 1
+      ref_a: { part: "", anchor: "" }
+      ref_b: { part: "", anchor: "" }
+`,
+}
+
+export const ALL_HISTORICAL_PART_DOCS: HistoricalDocument[] = [  LEGACY_V0_PART,
   LEGACY_V1_PART,
   CURRENT_PART,
   CURRENT_V2_PART,
@@ -299,4 +333,5 @@ export const ALL_HISTORICAL_PART_DOCS: HistoricalDocument[] = [
 export const ALL_HISTORICAL_ASSEMBLY_DOCS: HistoricalDocument[] = [
   CURRENT_ASSEMBLY,
   LEGACY_V3_ASSEMBLY_OFFSETS,
+  UNTAGGED_ASSEMBLY_EMPTY_MATE,
 ]

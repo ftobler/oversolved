@@ -42,6 +42,23 @@ fn read_fixture(rung: &str) -> Fixture {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path:?}: {error}"))
 }
 
+/// Every assembly document a ladder fixture carries, named by rung and case,
+/// for the gate/type agreement sweep. A rung that only ever heals parts
+/// contributes nothing here.
+pub(crate) fn assembly_fixture_cases() -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    for rung in rungs::rung_ids() {
+        let fixture = read_fixture(rung);
+        for case in fixture.cases {
+            if case.input.get("kind").and_then(Value::as_str) != Some("assembly") {
+                continue;
+            }
+            out.push((format!("{rung}: {}", case.name), case.input));
+        }
+    }
+    out
+}
+
 #[test]
 fn every_rung_matches_its_golden_cases() {
     for rung in rungs::rung_ids() {

@@ -48,6 +48,9 @@ publish = false
 # pull in `argmin`.
 nalgebra = { version = "0.33", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
+# Names the path to the field a typed read refused, so a document the gate let
+# through reports `features[0].mate`, not a whole-document "cannot be read".
+serde_path_to_error = "0.1"
 # float_roundtrip makes a decimal double parse to the same IEEE value JavaScript
 # gets; the document hash needs it and the solvers then parse alike natively and
 # in wasm.
