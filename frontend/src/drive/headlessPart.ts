@@ -51,6 +51,7 @@ import { expandExtendSugar, extendStepNote } from '@/drive/extendSugar'
 import { usesSettledSketchGeometry } from '@/drive/solveDependencies'
 import { DxfImportError, dxfImportReply, parseDxfProfile, type DxfImportReply, type DxfProfile } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
+import { hasSheetMetal } from '@/utils/sheetMetalPart'
 import { setIdSource } from '@/utils/yamlMutations'
 
 /** The most solves one headless flush may spend on the settle: the first on the
@@ -494,6 +495,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
         type: 'set_sheet_view', featureId: start.id, view: start.sheet_view === 'flat' ? 'folded' : 'flat',
       })
     },
+    hasSheetMetal: () => hasSheetMetal(session.getDoc()?.features ?? []),
     projectSelection: () => false,
     addFeature: (kind, extra) => {
       const next = nextFeatureId(kind)

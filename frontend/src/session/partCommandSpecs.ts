@@ -1,8 +1,7 @@
 import { CONSTRAINTS, ENTITIES, CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
 import type { ConstraintDef } from '@/registry'
 import type { DocSession } from '@/session/DocSession'
-import type { Result } from '@/session/result'
-import { okResult } from '@/session/result'
+import { errorResult, okResult, type Result, type SessionFailure } from '@/session/result'
 import type { ActiveTool } from '@/types/cad'
 import { filletSelectionPlan, mirrorSelectionPlan, patternSelectionPlan } from '@/utils/geometry/selectionPlans'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
@@ -19,6 +18,8 @@ import { noParams, objectParams, Field, type CommandResult, type ErasedCommandSp
 import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
 import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
+import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import { gate, type ToolGate } from '@/utils/toolGate'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
 // The four ordered outcomes of the Escape key in the sketch editor. The first
@@ -137,6 +138,10 @@ export interface PartCommandContext {
   // metal" is offered only when it can name one. A context that cannot answer
   // (a headless run) leaves it armed; the leaf refuses by name.
   hasTrackedSheet?(): boolean
+  // Whether the authored part is sheet metal, so the tools that need a body
+  // report the same lock the toolbar shows. A context that cannot answer (the
+  // headless command sweep) leaves them armed; the leaf refuses by name.
+  hasSheetMetal?(): boolean
   // The project tool's selection-first action lives in the UI (it reads the
   // sketch store); a context that cannot project returns false.
   projectSelection(): boolean
@@ -312,15 +317,21 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
 // The flat view's command, with no default key binding: it flips the sheet the
 // open feature or the single selected tracked body names. The page owns that
 // resolution (it reads the sheets map and the selection), so a headless context
-// answers unsupported rather than silently doing nothing.
+// answers unsupported rather than silently doing nothing. A part that is not
+// sheet metal has no sheet to flip, and the command reports the same lock the
+// toolbar disables with.
 const toggleSheetViewSpec: PartCommandSpec = {
   id: 'toggle_sheet_view',
   label: 'Toggle flat view',
   shortcut: partShortcut('toggle_sheet_view'),
   params: noParams(),
   undoable: true,
-  enabled: () => true,
-  run: ctx => ctx.toggleSheetView() ?? okResult(),
+  enabled: sheetMetalVerdict,
+  run: ctx => {
+    const locked = sheetMetalRefusal(ctx)
+    if (locked !== null) return locked
+    return ctx.toggleSheetView() ?? okResult()
+  },
 }
 
 // The store spells select mode `activeTool: null`, so this disarms rather
@@ -632,6 +643,20 @@ const offsetSpec: CommandSpec<PartCommandContext, { distance: number }> = {
   },
 }
 
+/** The one verdict the sheet-metal-body tools report: true, or the lock the
+ *  toolbar also shows. Shared by the three sheet specs below. */
+function sheetMetalVerdict(ctx: PartCommandContext): ToolGate {
+  return ctx.hasSheetMetal === undefined ? true : gate(ctx.hasSheetMetal(), NEEDS_SHEET_METAL)
+}
+
+/** The same verdict as a refusal, for a caller that executed a locked command
+ *  anyway (a script, a future key binding): the lock is not only a rendering
+ *  concern, so a refused command writes nothing and names the reason. */
+function sheetMetalRefusal(ctx: PartCommandContext): SessionFailure | null {
+  const verdict = sheetMetalVerdict(ctx)
+  return verdict === true ? null : errorResult('refused', verdict)
+}
+
 function addFeatureSpec(id: CommandName, label: string, kind: string, extra?: Record<string, unknown>): PartCommandSpec {
   return {
     id,
@@ -671,10 +696,14 @@ const addSheetMetalStartSpec: PartCommandSpec = {
 // An edge selection arms the flange's edge list; with none the form opens
 // waiting for the first outline-edge pick. The leaf owns the outline test, so a
 // bend line or a thickness edge picked here lands as the feature's refusal with
-// its nearest-outline hint.
+// its nearest-outline hint. A plain part is refused up front by the same lock
+// the toolbar disables with, from the one sheet-metal predicate.
 const addSheetEdgeFlangeSpec: PartCommandSpec = {
   ...addFeatureSpec('add_sheet_edge_flange', 'Edge flange', 'sheet_edge_flange'),
+  enabled: sheetMetalVerdict,
   run: ctx => {
+    const locked = sheetMetalRefusal(ctx)
+    if (locked !== null) return locked
     const edges = [...ctx.state().normalSelection]
       .map(edgeSelectionQuery)
       .filter((query): query is string => query !== null)
@@ -682,14 +711,18 @@ const addSheetEdgeFlangeSpec: PartCommandSpec = {
   },
 }
 
-// The end is offered only when a tracked body exists to end. The start id is
-// left empty: the leaf resolves the one tracked sheet, and a document with
-// several leaves the form to name one.
+// The end is offered only when a tracked body exists to end, and only on a
+// sheet part at all. The start id is left empty: the leaf resolves the one
+// tracked sheet, and a document with several leaves the form to name one.
 const addSheetMetalEndSpec: PartCommandSpec = {
   ...addFeatureSpec('add_sheet_metal_end', 'End sheet metal', 'sheet_metal_end'),
-  enabled: ctx => (ctx.hasTrackedSheet === undefined || ctx.hasTrackedSheet()
-    ? true
-    : 'no tracked sheet body'),
+  enabled: ctx => {
+    const sheet = sheetMetalVerdict(ctx)
+    if (sheet !== true) return sheet
+    return ctx.hasTrackedSheet === undefined || ctx.hasTrackedSheet()
+      ? true
+      : 'no tracked sheet body'
+  },
 }
 
 /**

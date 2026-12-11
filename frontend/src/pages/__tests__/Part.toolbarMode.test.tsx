@@ -4,12 +4,13 @@
 // in. The page owns the inputs (editingFeatureId and the feature list), so this
 // walks the page the way a user does.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import Part from '@/pages/Part'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
+import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -77,6 +78,20 @@ function editSketch(label: string) {
     .map(node => node.closest('.feature-item'))
     .find((node): node is HTMLElement => node !== null)!
   fireEvent.click(within(row).getByTitle('Edit sketch'))
+}
+
+/** A tree row by the kind icon it draws, for rows whose label is generated. */
+function featureRow(kind: string): HTMLElement {
+  const icon = document.querySelector(`.feature-item .icon[aria-label="${kind}"]`)
+  expect(icon).not.toBeNull()
+  return icon!.closest('.feature-item') as HTMLElement
+}
+
+/** Open the tree row's board and run one of its items. */
+async function contextMenuOn(row: HTMLElement, item: string) {
+  fireEvent.contextMenu(row)
+  const menu = await screen.findByRole('menu')
+  fireEvent.click(within(menu).getByRole('menuitem', { name: item }))
 }
 
 async function closeEditingRow() {
@@ -202,5 +217,42 @@ describe('Part toolbar mode', () => {
     await closeEditingRow()
     await waitForEdit(null)
     expectTab('sheet', false)
+  })
+
+  it('locks Edge flange and Toggle flat view on a plain part and enables them on a sheet part', async () => {
+    partDocStoreMock({ content: SKETCH_DOC })
+    renderPart()
+    await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
+    fireEvent.click(screen.getByTitle('Sheet metal mode'))
+    expectTab('sheet', false)
+    expect(screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`)).toBeDisabled()
+    expect(screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`)).toBeDisabled()
+    // Convert is the entry point, so it stays available to make this a sheet part.
+    expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
+    cleanup()
+
+    partDocStoreMock({ content: SHEET_DOC })
+    renderPart()
+    await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
+    expectTab('sheet', false)
+    expect(screen.getByTitle('Edge flange')).toBeEnabled()
+    expect(screen.getByTitle('Toggle flat view')).toBeEnabled()
+  })
+
+  it('closes an open sheet tool when the part stops being sheet metal', async () => {
+    partDocStoreMock({ content: SHEET_DOC })
+    renderPart()
+    await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
+
+    // The sheet part boots on Sheet, so the flange tool is one click away.
+    fireEvent.click(screen.getByTitle('Edge flange'))
+    await waitFor(() => expect(useEditorState.getState().editingFeatureId).not.toBeNull())
+    const flangeId = useEditorState.getState().editingFeatureId
+    expect(flangeId).not.toBe('sm1')
+
+    // Suppressing the Convert takes the part's sheet identity away while the
+    // flange tool is still open. The tool cannot outlive it.
+    await contextMenuOn(featureRow('sheet_metal_start'), 'Suppress')
+    await waitFor(() => expect(useEditorState.getState().editingFeatureId).toBeNull())
   })
 })

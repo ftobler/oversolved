@@ -37,6 +37,7 @@ import featureSheetFlatIcon from '@/assets/icons/feature-sheet-flat.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import featureAddPlaneIcon from '@/assets/icons/feature-add-plane.svg'
+import { toolButtonState, type ToolGate } from '@/utils/toolGate'
 import type { PartToolbarMode } from './partToolbarMode'
 
 interface PartEditorPanelProps {
@@ -71,6 +72,10 @@ interface PartEditorPanelProps {
   // End sheet metal needs a tracked sheet to name; the page reads the solve and
   // disables the button rather than let it commit a row that cannot solve.
   canAddSheetEnd: boolean
+  // The part's sheet-metal identity lock: the tools that need a sheet-metal
+  // body are disabled with this verdict's reason, the same one their command
+  // reports. Convert is exempt: it is how a plain part becomes sheet metal.
+  sheetGate: ToolGate
   handleAddSketch: () => void
   handleAddPlane: () => void
   // The sketch toolbar's DXF import; the page owns the picker and the write.
@@ -100,6 +105,7 @@ export default function PartEditorPanel({
   handleAddFeature,
   onToggleFlatView,
   canAddSheetEnd,
+  sheetGate,
   handleAddSketch,
   handleAddPlane,
   handleImportDxf,
@@ -112,6 +118,13 @@ export default function PartEditorPanel({
   // The phone drawer's open flag. It only means anything below the breakpoint
   // (Part.css): above it the cards are always out and the toggle is not shown.
   const [panelsOpen, setPanelsOpen] = useState(false)
+
+  // One verdict per sheet-metal-body button. The tooltip carries the reason so
+  // the greyed button explains itself, and the same verdict is what the command
+  // registry reports.
+  const edgeFlange = toolButtonState('Edge flange', sheetGate)
+  const endSheet = toolButtonState('End sheet metal', sheetGate)
+  const flatView = toolButtonState('Toggle flat view', sheetGate)
 
   return (
     <div className={`doc-container${panelsOpen ? ' panels-open' : ''}`}>
@@ -165,12 +178,12 @@ export default function PartEditorPanel({
           {mode === 'sheet' && (
             <>
               <button className="editor-btn" title="Convert to sheet metal" onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
-              <button className="editor-btn" title="Edge flange" onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
-              <button className="editor-btn" title="End sheet metal" disabled={!canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
+              <button className="editor-btn" title={edgeFlange.title} disabled={edgeFlange.disabled} onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
+              <button className="editor-btn" title={endSheet.title} disabled={endSheet.disabled || !canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
 
               <div className="toolbar-group-gap" />
 
-              <button className="editor-btn" title="Toggle flat view" onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
+              <button className="editor-btn" title={flatView.title} disabled={flatView.disabled} onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
             </>
           )}
         </div>

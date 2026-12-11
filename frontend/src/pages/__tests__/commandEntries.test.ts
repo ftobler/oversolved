@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { KEYMAP, FEATURE_KEYMAP, SKETCH_KEYMAP } from '@/hooks/commandRegistry'
 import { CONSTRAINTS } from '@/registry'
+import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import { okResult } from '@/session/result'
 import { partContext, partRegistry } from './commandFixtures'
 
 // Commands that intentionally have no keyboard shortcut.
@@ -85,5 +87,45 @@ describe('PART_COMMAND_SPECS', () => {
     const registry = partRegistry(partContext({ toggleSheetView }))
     expect(registry.execute('toggle_sheet_view')).toEqual({ ok: true, createdIds: [] })
     expect(toggleSheetView).toHaveBeenCalledOnce()
+  })
+
+  // The sheet tools that need a sheet-metal body report the same verdict the
+  // toolbar disables with, so key bindings, the MCP command list and the
+  // buttons cannot disagree. Convert stays available: it is how a plain part
+  // becomes sheet metal.
+  it('reports the sheet-metal lock for the tools that need a sheet body', () => {
+    const plain = partRegistry(partContext({ hasSheetMetal: () => false }))
+    expect(plain.enabled('add_sheet_edge_flange')).toBe(NEEDS_SHEET_METAL)
+    expect(plain.enabled('toggle_sheet_view')).toBe(NEEDS_SHEET_METAL)
+    expect(plain.enabled('add_sheet_metal_end')).toBe(NEEDS_SHEET_METAL)
+    expect(plain.enabled('add_sheet_metal_start')).toBe(true)
+
+    const sheet = partRegistry(partContext({ hasSheetMetal: () => true }))
+    expect(sheet.enabled('add_sheet_edge_flange')).toBe(true)
+    expect(sheet.enabled('toggle_sheet_view')).toBe(true)
+  })
+
+  it('leaves the sheet tools armed for a context that cannot answer (a headless sweep)', () => {
+    const registry = partRegistry(partContext())
+    expect(registry.enabled('add_sheet_edge_flange')).toBe(true)
+    expect(registry.enabled('toggle_sheet_view')).toBe(true)
+  })
+
+  it('refuses a locked sheet command instead of writing a feature', () => {
+    const addFeature = vi.fn(() => okResult())
+    const toggleSheetView = vi.fn()
+    const registry = partRegistry(partContext({
+      hasSheetMetal: () => false,
+      addFeature,
+      toggleSheetView,
+    }))
+    expect(registry.execute('add_sheet_edge_flange')).toEqual({
+      ok: false, code: 'refused', message: NEEDS_SHEET_METAL,
+    })
+    expect(registry.execute('toggle_sheet_view')).toEqual({
+      ok: false, code: 'refused', message: NEEDS_SHEET_METAL,
+    })
+    expect(addFeature).not.toHaveBeenCalled()
+    expect(toggleSheetView).not.toHaveBeenCalled()
   })
 })

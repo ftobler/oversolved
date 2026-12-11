@@ -2,12 +2,14 @@
 // part action. A no-sheet refusal is a command Result, which no button reads on
 // its own, so the page surfaces it in the self-clearing refusal toast: this pins
 // that the refusal appears and clears, and that it leaves the general error
-// banner alone.
+// banner alone. The tools that need a sheet-metal body are locked on a part that
+// is not sheet metal, so their click never reaches the command.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { type ReactNode } from 'react'
 import Part from '@/pages/Part'
+import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import { partDocStoreMock, Wrapper } from '@/__tests__/test-utils'
 
 vi.mock('../../components/Viewport', async () =>
@@ -28,6 +30,18 @@ vi.mock('@/kernel/worker/solverClient', () => ({
   cancelSolver: vi.fn(),
 }))
 
+// A Convert makes the part sheet metal before any build lands; the solve mock
+// reports no tracked sheet, which is the state the toggle refuses in.
+const SHEET_DOC = `version: 1
+kind: part
+features:
+  - id: sm1
+    kind: sheet_metal_start
+    label: Convert
+    sheet_metal_start:
+      fixed_face: '?01;deadbeef:face'
+`
+
 function renderPart() {
   return render(
     <MemoryRouter initialEntries={['/documents/doc-1']}>
@@ -39,26 +53,47 @@ function renderPart() {
   )
 }
 
+async function openSheetTab() {
+  await act(async () => { fireEvent.click(screen.getByTitle('Sheet metal mode')) })
+}
+
 describe('part editor sheet toolbar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    partDocStoreMock()
   })
 
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('offers End sheet metal only once a tracked sheet exists', () => {
+  it('offers End sheet metal only once a tracked sheet exists', async () => {
+    partDocStoreMock({ content: SHEET_DOC })
     renderPart()
-    fireEvent.click(screen.getByTitle('Sheet metal mode'))
-    expect(screen.getByTitle('End sheet metal')).toBeDisabled()
+    expect(await screen.findByTitle('End sheet metal')).toBeDisabled()
+  })
+
+  it('locks Edge flange and Toggle flat view on a part that is not sheet metal', async () => {
+    partDocStoreMock()
+    renderPart()
+    await openSheetTab()
+
+    const flange = screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`)
+    const flat = screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`)
+    expect(flange).toBeDisabled()
+    expect(flat).toBeDisabled()
+
+    // A click on a disabled button is inert: no tool starts, no toast fires.
+    fireEvent.click(flange)
+    fireEvent.click(flat)
+    expect(screen.queryByText(/no sheet to toggle/)).toBeNull()
+    expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
   })
 
   it('shows the no-sheet refusal as a self-clearing toast, not the error banner', async () => {
     vi.useFakeTimers()
+    partDocStoreMock({ content: SHEET_DOC })
     renderPart()
-    await act(async () => { fireEvent.click(screen.getByTitle('Sheet metal mode')) })
+    await openSheetTab()
     await act(async () => { fireEvent.click(screen.getByTitle('Toggle flat view')) })
 
     expect(screen.getByText('no sheet to toggle; convert a part first')).toBeInTheDocument()
