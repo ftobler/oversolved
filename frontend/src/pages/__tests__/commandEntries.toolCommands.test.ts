@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { TOOLBAR_ENTITIES, ENTITIES } from '@/registry/entityRegistry'
 import { TOOLBAR_CONSTRAINTS } from '@/registry/constraintRegistry'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { useEditorState } from '@/hooks/useEditorState'
 import { narrowCommandName } from '@/utils/core/commandNames'
 import { partContext, partRegistry } from './commandFixtures'
 
@@ -43,7 +44,16 @@ describe('set_tool commands for entity tools', () => {
 })
 
 describe('apply commands for toolbar constraints', () => {
-  afterEach(() => { vi.restoreAllMocks() })
+  // The constraint tools are sketch-only, so the routing proof runs with a
+  // sketch as the open edit; the lockout itself is pinned in
+  // commandEntries.sketchLockout.test.ts.
+  beforeEach(() => {
+    useEditorState.setState({ activeFeatureId: 'Sketch1' })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    useEditorState.setState({ activeFeatureId: null })
+  })
 
   it('every showInToolbar constraint with implemented !== false routes to applyConstraint', () => {
     const store = useSketchEditorStore.getState()
