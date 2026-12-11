@@ -20,7 +20,6 @@ const CHROME_ROOTS = ['.app-header', '.doc-container', '.drawing-workspace', '.t
 // ones rendered inside it; the value dialog's own error stays where it is
 // styled.
 const TEXT_EXCEPTIONS = [
-  '.error-banner-box',
   '.status-message',
   '.status',
   '.feature-status-panel',

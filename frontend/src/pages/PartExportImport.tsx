@@ -4,7 +4,7 @@ import ExportDialog from '@/components/dialogs/ExportDialog'
 import type { ExportFormat, ExportRequest, ExportSheetPart } from '@/components/dialogs/ExportDialog'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { useNotify } from '@/contexts/ToastContext'
+import { useToast } from '@/contexts/ToastContext'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { swapExtension } from '@/utils/core/exportFileName'
@@ -33,7 +33,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
   function PartExportImport({ uuid, onSetLengthUnit }, ref) {
     const doc = usePartEditorStore(s => s.doc)
     const lengthUnit = lengthUnitOf(doc?.length_unit)
-    const notify = useNotify()
+    const toast = useToast()
 
     const [exportDialogOpen, setExportDialogOpen] = useState(false)
     const [exportDefaultName, setExportDefaultName] = useState('export')
@@ -51,7 +51,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         // document is half authored; the body context menu reaches this same
         // dialog, so it takes the same gate instead of reading the draft.
         if (useEditorState.getState().editingFeatureId !== null) {
-          notify('Finish the edit to export')
+          toast.reject('Cannot export while an edit is open: finish the edit first.')
           return
         }
         const name = defaultName ?? 'export'
@@ -103,11 +103,11 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         if (!live?.features || lengthUnitOf(live.length_unit) !== lengthUnit) {
           // The unit moved during the download (an undo, a document swap), so
           // applying this stale pick would overwrite a newer decision.
-          notify('Document unit unchanged: the document changed during the export')
+          toast.warn('Document unit unchanged: the document changed during the export')
           return
         }
         onSetLengthUnit(unit)
-        notify(`Document unit set to ${LENGTH_UNIT_NAME[unit]}`, 'success')
+        toast.succeed(`Document unit set to ${LENGTH_UNIT_NAME[unit]}`)
       }
       // A flat DXF is one body's pattern, written by the Rust export in the
       // Worker. There is no document change and no unit reinterpretation: the
@@ -115,7 +115,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
       if (format === 'dxf_flat') {
         const partId = sheetPartId ?? exportSheetParts[0]?.id
         if (partId === undefined) {
-          notify('Export failed: the part has no sheet body', 'error')
+          toast.reject('Could not export: the part has no sheet body')
           setExportDialogOpen(false)
           return
         }
@@ -128,7 +128,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
             includeBendTable: true,
           })
           if (bytes === null) {
-            notify('Export failed: the solver worker is not available', 'error')
+            toast.reject('Could not export: the solver worker is not available')
             return
           }
           downloadBlob(
@@ -137,7 +137,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
           )
           recordUnit()
         } catch (e) {
-          notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+          toast.reject(`Could not export: ${e instanceof Error ? e.message : e}`)
         } finally {
           setExportDialogOpen(false)
         }
@@ -152,14 +152,14 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
           downloadBlob(blob, fileName || `${exportDefaultName}.yaml`)
         } catch (e) {
           console.error('Export error:', e)
-          notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+          toast.reject(`Could not export: ${e instanceof Error ? e.message : e}`)
         } finally {
           setExportDialogOpen(false)
         }
         return
       }
       if (format === 'svg' || format === 'pdf' || format === 'dxf') {
-        notify('Export failed: a drawing format is not a part export', 'error')
+        toast.reject('Could not export: a drawing format is not a part export')
         setExportDialogOpen(false)
         return
       }
@@ -173,7 +173,7 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         ? planExport(exportParts, selection, format, fileName)
         : [{ name: fileName, partIds: [] }]
       if (plan.length === 0) {
-        notify('Export failed: no parts selected', 'error')
+        toast.reject('Could not export: no parts selected')
         setExportDialogOpen(false)
         return
       }
@@ -203,11 +203,11 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         recordUnit()
       } catch (e) {
         if (e instanceof EmptyExportError) {
-          notify(`Export failed: ${e.message}`, 'error')
+          toast.reject(`Could not export: ${e.message}`)
           return
         }
         console.error('Export error:', e)
-        notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+        toast.reject(`Could not export: ${e instanceof Error ? e.message : e}`)
       } finally {
         setExportDialogOpen(false)
       }

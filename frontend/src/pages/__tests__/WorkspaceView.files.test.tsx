@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 // R5, the files half: everything FilesPanel owned is asserted here on the row
 // or the identity card that inherited it.
@@ -68,12 +69,14 @@ function installSession(all: EntryMeta[] = entries, edges: Record<string, string
 
 function renderView() {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<div>EDITOR</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<div>EDITOR</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -176,7 +179,7 @@ describe('WorkspaceView files', () => {
     expect(screen.queryByLabelText('Replace Bracket')).toBeNull()
   })
 
-  it('reports a failed replace in the banner instead of swallowing it', async () => {
+  it('reports a failed replace in the toast instead of swallowing it', async () => {
     const session = installSession()
     session.writeEntry.mockRejectedValueOnce(new Error('quota exceeded'))
     renderView()

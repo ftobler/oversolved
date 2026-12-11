@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Dialog from '@/components/dialogs/Dialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import ExportDialog, { type ExportRequest } from '@/components/dialogs/ExportDialog'
-import { ErrorBanner } from '@/components/shared/ErrorBanner'
 import { LoadingState } from '@/components/shared/LoadingState'
 import DocTilePreview from '@/components/shared/DocTilePreview'
 import { formatRelativeDate } from '@/utils/core/relativeDate'
@@ -33,6 +32,7 @@ import { SortToggle } from '@/components/shared/SortToggle'
 import { moveEntryInGroup, readEntryOrderIds, sortEntries, writeEntryOrderIds } from '@/workspace/entryOrder'
 import { previewGroupOrder, useEntryRowDrag } from '@/pages/useEntryRowDrag'
 import { useWhereUsed } from '@/components/layout/filesSeams'
+import { useToastSafe } from '@/contexts/ToastContext'
 import { fileSizeOf, orphanFileIds, referrersOf } from '@/components/layout/filesModel'
 import { dropWorkerFileId } from '@/kernel/worker/workerFiles'
 import type { EntryMeta } from '@/workspace/types'
@@ -71,6 +71,7 @@ export default function WorkspaceView() {
   const store = getWorkspaceStore()
   const { preferences, updatePreference } = useUserPreferences()
   const entrySort = preferences.entry_sort
+  const toast = useToastSafe()
 
   // Register the durable discard for this workspace view: no document is open
   // here, so only the working copy is reset when it is ahead.
@@ -88,24 +89,21 @@ export default function WorkspaceView() {
   // `orderIds` is the workspace's stored custom entry order (entryOrder.ts),
   // read with the rows so the first paint already has it.
   const [loaded, setLoaded] = useState<{ workspace: string; entries: EntryMeta[]; savedRevs: Map<string, number>; summary: WorkspaceSummary | null; orderIds: string[] } | null>(null)
-  // Errors from a verb that owns a dialog belong inside that dialog: the banner
-  // renders in the main column, which the open modal covers.
+  // Errors from a verb that owns a dialog belong inside that dialog: the toast
+  // renders globally, behind the open modal's own copy is the only readable one.
   //
-  // Both are tagged with the workspace they were raised under, and that tag is
-  // what clears them: a banner names a workspace, so carrying it to the next one
-  // would blame the wrong workspace for a failure it had nothing to do with. An
-  // effect that reset them on workspaceId could only do so after the new
-  // workspace had already painted the old message once.
-  const [errors, setErrors] = useState<{ workspace: string | undefined; banner: string | null; dialog: string | null }>(
-    { workspace: workspaceId, banner: null, dialog: null },
-  )
-  const raised = errors.workspace === workspaceId ? errors : null
-  const error = raised?.banner ?? null
-  const dialogError = raised?.dialog ?? null
-  const setError = (message: string | null) =>
-    setErrors(prev => ({ workspace: workspaceId, banner: message, dialog: prev.workspace === workspaceId ? prev.dialog : null }))
+  // The dialog error is tagged with the workspace it was raised under, and that
+  // tag is what clears it: carrying it to the next workspace would blame the
+  // wrong workspace for a failure it had nothing to do with.
+  const [dialogErrorState, setDialogErrorState] = useState<{ workspace: string | undefined; message: string } | null>(null)
+  const dialogError = dialogErrorState !== null && dialogErrorState.workspace === workspaceId
+    ? dialogErrorState.message
+    : null
   const setDialogError = (message: string | null) =>
-    setErrors(prev => ({ workspace: workspaceId, banner: prev.workspace === workspaceId ? prev.banner : null, dialog: message }))
+    setDialogErrorState(message === null ? null : { workspace: workspaceId, message })
+  // The one load-failure toast this view raised, so a successful retry (or a
+  // workspace switch, whose toast would blame the wrong workspace) withdraws it.
+  const shownLoadError = useRef<string | null>(null)
   // The kind of the document being added, fixed by the header button that
   // opened the dialog; null while the dialog is closed.
   const [addKind, setAddKind] = useState<'part' | 'assembly' | 'drawing' | null>(null)
@@ -140,9 +138,9 @@ export default function WorkspaceView() {
     { workspace: workspaceId, keys: EMPTY_KEYS },
   )
   const busy = inFlight.workspace === workspaceId ? inFlight.keys : EMPTY_KEYS
-  // The load A failed state, kept apart from the dismissible error banner: the
-  // spinner must not come back when the banner is dismissed, and a retry has to
-  // be reachable. `attempt` is what re-runs the effect.
+  // The load A failed state, kept apart from the error toast: the spinner must
+  // not come back when that toast is dismissed, and a retry has to be
+  // reachable. `attempt` is what re-runs the effect.
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   // The picked STEP waiting for its import mode, and the report an assembly
@@ -164,6 +162,11 @@ export default function WorkspaceView() {
   useEffect(() => {
     if (!session || !workspaceId || session.workspace !== workspaceId) return
     let cancelled = false
+    // A message about the workspace just left must not follow the user.
+    if (shownLoadError.current !== null) {
+      toast.dismiss(shownLoadError.current)
+      shownLoadError.current = null
+    }
     const load = async () => {
       setLoadFailed(false)
       try {
@@ -174,12 +177,22 @@ export default function WorkspaceView() {
           readEntryOrderIds(workspaceId),
         ])
         if (cancelled) return
+        // A successful retry retracts the earlier failure.
+        if (shownLoadError.current !== null) {
+          toast.dismiss(shownLoadError.current)
+          shownLoadError.current = null
+        }
         setLoaded({ workspace: workspaceId, entries, savedRevs, summary: all.find(row => row.workspace === workspaceId) ?? null, orderIds })
       } catch (e) {
         if (!cancelled) {
-          setErrors({ workspace: workspaceId, banner: errorMessage(e, 'Failed to read this workspace'), dialog: null })
-          // Drop any prior workspace's rows too: under the banner they would
-          // read as this workspace's current content.
+          // A failed read is not a rejected action: it is sticky, and the
+          // inline panel below carries the retry. The message names the reason
+          // the panel's generic sentence cannot.
+          const message = errorMessage(e, 'Failed to read this workspace')
+          shownLoadError.current = message
+          toast.reject(message, { persist: true })
+          // Drop any prior workspace's rows too: under the failure panel they
+          // would read as this workspace's current content.
           setLoaded(null)
           setLoadFailed(true)
         }
@@ -187,7 +200,7 @@ export default function WorkspaceView() {
     }
     void load()
     return () => { cancelled = true }
-  }, [session, workspaceId, revision, store, attempt])
+  }, [session, workspaceId, revision, store, attempt, toast])
 
   const ready = loaded !== null && loaded.workspace === workspaceId
   const entries = ready ? loaded.entries : EMPTY_ENTRIES
@@ -207,7 +220,7 @@ export default function WorkspaceView() {
     const next = moveEntryInGroup(full, groupIds, id, slot)
     setLoaded({ ...loaded, orderIds: next })
     writeEntryOrderIds(workspaceId, next).catch(err => {
-      setError(errorMessage(err, 'Failed to reorder entries'))
+      toast.reject(errorMessage(err, 'Failed to reorder entries'))
     })
   })
   const dirty = useMemo(() => dirtyEntryIds(entries, savedRevs), [entries, savedRevs])
@@ -247,21 +260,21 @@ export default function WorkspaceView() {
   // uncaught handlers and no error surface at all, so a refused rename or a
   // failed duplicate was an invisible no-op.
   // `into` picks the surface: a verb that owns a dialog reports inside it, the
-  // rest report in the banner. Nothing rethrows -- every caller is a `void`, so
-  // an escaping rejection would be unhandled rather than shown.
-  const run = async (what: string, action: () => Promise<void>, into: 'banner' | 'dialog' = 'banner') => {
-    const report = into === 'dialog' ? setDialogError : setError
+  // rest reject through the toast. Nothing rethrows -- every caller is a `void`,
+  // so an escaping rejection would be unhandled rather than shown.
+  const run = async (what: string, action: () => Promise<void>, into: 'toast' | 'dialog' = 'toast') => {
     try {
-      report(null)
       await action()
     } catch (e) {
-      report(errorMessage(e, what))
+      const message = errorMessage(e, what)
+      if (into === 'dialog') setDialogError(message)
+      else toast.reject(message)
     }
   }
 
   // A long verb keeps its own key busy, so its control goes disabled and no
   // second duplicate, add or rename can start while one is in flight.
-  const runBusy = async (key: string, what: string, action: () => Promise<void>, into: 'banner' | 'dialog' = 'banner') => {
+  const runBusy = async (key: string, what: string, action: () => Promise<void>, into: 'toast' | 'dialog' = 'toast') => {
     // The workspace the verb was started on, not the one that is current when
     // it settles: releasing the key under a workspace the verb never ran on
     // would write the old set onto the new workspace's tag.
@@ -351,7 +364,7 @@ export default function WorkspaceView() {
   }
 
   // Runs inside the dialog's own busy state and closes it either way, so the
-  // failure lands in the banner the closed dialog uncovers.
+  // failure lands in the toast the closed dialog uncovers.
   const handleExportDownload = ({ format, tessellation, fileName }: ExportRequest) => {
     const entry = exportTarget
     if (!entry) return Promise.resolve()
@@ -392,7 +405,7 @@ export default function WorkspaceView() {
       // A referenced entry is refused with its live referrers, which is a
       // guard rather than a failure and gets its own dialog.
       if (e instanceof EntryReferencedError) setReferenced({ entry, referrers: e.referrers })
-      else setError(errorMessage(e, 'Failed to delete the entry'))
+      else toast.reject(errorMessage(e, 'Failed to delete the entry'))
     } finally {
       setDeleting(prev => { const next = new Set(prev); next.delete(entry.id); return next })
     }
@@ -571,8 +584,6 @@ export default function WorkspaceView() {
       </aside>
 
       <div className="documents-main workspace-entries">
-        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
-
         <div className="workspace-entries-header">
           <span className="workspace-entries-title">Entries</span>
           {/* One button per thing that can be added, so the kind is the gesture
@@ -628,7 +639,7 @@ export default function WorkspaceView() {
         </div>
 
         {/* A failed load must not keep the spinner up, and the failure has to
-            survive the banner's dismissal: the flag, not the banner, decides. */}
+            survive the toast's dismissal: the flag, not the toast, decides. */}
         {!ready && !loadFailed && <LoadingState label="Loading workspace..." />}
         {!ready && loadFailed && (
           <p className="workspace-entries-empty">

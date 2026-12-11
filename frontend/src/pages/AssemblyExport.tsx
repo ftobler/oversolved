@@ -3,7 +3,7 @@ import { stringify as stringifyYaml } from 'yaml'
 import ExportDialog from '@/components/dialogs/ExportDialog'
 import type { ExportFormat, ExportRequest } from '@/components/dialogs/ExportDialog'
 import { useAssemblyStore } from '@/stores/assemblyStore'
-import { useNotify } from '@/contexts/ToastContext'
+import { useToast } from '@/contexts/ToastContext'
 import { exportAssemblyViaWorker } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
@@ -51,7 +51,7 @@ interface AssemblyExportProps {
  */
 const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
   function AssemblyExport({ doc, docName, docNames = {} }, ref) {
-    const notify = useNotify()
+    const toast = useToast()
     const [isOpen, setIsOpen] = useState(false)
     const subject = useAssemblyStore(s => s.subject)
 
@@ -78,32 +78,32 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
           downloadBlob(new Blob([stringifyYaml(doc)], { type: 'application/yaml' }), fileName)
         } catch (e) {
           console.error('Assembly export error:', e)
-          notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+          toast.reject(`Could not export: ${e instanceof Error ? e.message : e}`)
         } finally {
           setIsOpen(false)
         }
         return
       }
       if (instances.length === 0) {
-        notify('Export failed: the assembly has no visible parts', 'error')
+        toast.reject('Could not export: the assembly has no visible parts')
         setIsOpen(false)
         return
       }
       if (format === 'dxf_flat') {
         // The assembly dialog never offers a flat DXF: a flat is one part body,
         // exported from its own editor.
-        notify('Export failed: a flat DXF is a part export', 'error')
+        toast.reject('Could not export: a flat DXF is a part export')
         setIsOpen(false)
         return
       }
       if (format === 'svg' || format === 'pdf' || format === 'dxf') {
-        notify('Export failed: a drawing format is not an assembly export', 'error')
+        toast.reject('Could not export: a drawing format is not an assembly export')
         setIsOpen(false)
         return
       }
       const plan = planExport(exportParts, selection, format, fileName)
       if (plan.length === 0) {
-        notify('Export failed: no parts selected', 'error')
+        toast.reject('Could not export: no parts selected')
         setIsOpen(false)
         return
       }
@@ -131,11 +131,11 @@ const AssemblyExport = forwardRef<AssemblyExportHandle, AssemblyExportProps>(
         }
       } catch (e) {
         if (e instanceof EmptyAssemblyError) {
-          notify('Export failed: no solid geometry to export', 'error')
+          toast.reject('Could not export: no solid geometry to export')
           return
         }
         console.error('Assembly export error:', e)
-        notify(`Export error: ${e instanceof Error ? e.message : e}`, 'error')
+        toast.reject(`Could not export: ${e instanceof Error ? e.message : e}`)
       } finally {
         setIsOpen(false)
       }

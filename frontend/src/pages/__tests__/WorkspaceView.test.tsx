@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import { resetWorkspaceIdb } from '@/workspace/__tests__/idbHarness'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 const storeMock = vi.hoisted(() => ({
   list: vi.fn(async () => [{
@@ -61,12 +62,14 @@ function installSession(all: EntryMeta[] = entries, edges: Record<string, string
 const navigateSpy = vi.fn()
 function renderView() {
   return render(
-    <MemoryRouter initialEntries={['/workspaces/ws']}>
-      <Routes>
-        <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
-        <Route path="/workspaces/:workspaceId/entries/:entryId" element={<div>EDITOR</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/workspaces/ws']}>
+        <Routes>
+          <Route path="/workspaces/:workspaceId" element={<WorkspaceView />} />
+          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<div>EDITOR</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -325,7 +328,7 @@ describe('WorkspaceView', () => {
   })
 
   // A failed load is not a wait: the error shows and the spinner must go, then
-  // stay gone even after the banner is dismissed, with a retry reachable.
+  // stay gone even after the sticky toast is closed, with a retry reachable.
   it('drops the loading state when the workspace load fails', async () => {
     const session = installSession()
     session.listEntries.mockRejectedValueOnce(new Error('index corrupt'))
@@ -333,7 +336,7 @@ describe('WorkspaceView', () => {
     await screen.findByText(/index corrupt/)
     expect(screen.queryByText('Loading workspace...')).toBeNull()
 
-    fireEvent.click(screen.getByTitle('Dismiss'))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByText('Loading workspace...')).toBeNull()
     expect(screen.getByText('Retry')).toBeInTheDocument()
   })
@@ -391,7 +394,7 @@ describe('WorkspaceView', () => {
     expect(screen.queryByText('This workspace is empty.')).toBeNull()
   })
 
-  // The banner renders in the main column, which an open modal covers.
+  // The toast renders above the page, while an open modal covers the page's own copy.
   it('reports a failed dialog verb inside the dialog, not behind it', async () => {
     installSession()
     storeMock.renameEntry.mockRejectedValueOnce(new Error('name taken'))

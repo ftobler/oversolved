@@ -74,7 +74,7 @@ describe('Workspaces rename', () => {
     fireEvent.change(within(dialog()).getByRole('textbox'), { target: { value: 'Beta' } })
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Rename' }))
 
-    await waitFor(() => expect(screen.getByText('Error: db is down')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('db is down')).toBeInTheDocument())
   })
 })
 
@@ -113,7 +113,7 @@ describe('Workspaces export', () => {
     vi.spyOn(store, 'export').mockRejectedValue(new Error('archive gone'))
     fireEvent.click(screen.getByTitle('Export workspace'))
 
-    await waitFor(() => expect(screen.getByText('Error: archive gone')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('archive gone')).toBeInTheDocument())
     expect(downloads.calls).toHaveLength(0)
   })
 })

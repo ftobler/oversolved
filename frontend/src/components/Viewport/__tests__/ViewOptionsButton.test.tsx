@@ -13,7 +13,15 @@ import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
 
 const h = vi.hoisted(() => ({ notify: vi.fn() }))
-vi.mock('@/contexts/ToastContext', () => ({ useNotifySafe: () => h.notify }))
+vi.mock('@/contexts/ToastContext', () => ({
+  useToastSafe: () => ({
+    notify: h.notify,
+    reject: h.notify,
+    warn: h.notify,
+    info: h.notify,
+    succeed: h.notify,
+  }),
+}))
 
 const SHOW_STATES: Record<ShowGroup, ShowGroupState> = {
   planes: { visible: true, disabled: false },
@@ -348,7 +356,7 @@ describe('ViewOptionsButton Section', () => {
     useSectionStore.setState({ enabled: true, pickError: 'Click a flat face or a reference plane.' })
     render(<ViewOptionsButton />)
 
-    expect(h.notify).toHaveBeenCalledWith('Click a flat face or a reference plane.', 'warning')
+    expect(h.notify).toHaveBeenCalledWith('Click a flat face or a reference plane.')
   })
 })
 

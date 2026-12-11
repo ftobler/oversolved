@@ -21,7 +21,7 @@ import AssemblyEditor from '@/pages/AssemblyEditor'
 import DrawingEditor from '@/pages/DrawingEditor'
 import { interpretEntry, parseDocKind, refusalMessage } from '@/workspace/kinds'
 import { migrateInlineStepPayloads } from '@/workspace/inlineStepMigration'
-import { useNotifySafe } from '@/contexts/ToastContext'
+import { useToastSafe } from '@/contexts/ToastContext'
 import { errorMessage } from '@/utils/core/errorMessage'
 import '@/pages/Documents.css'
 
@@ -40,7 +40,7 @@ export default function WorkspacePage() {
   const [recoveryOffer, setRecoveryOffer] = useState<RecoveryOffer | null>(null)
   const [recoveryBusy, setRecoveryBusy] = useState(false)
   const [recoveryError, setRecoveryError] = useState<string | null>(null)
-  const notify = useNotifySafe()
+  const toast = useToastSafe()
   const recoveryStatus = useRecoveryStore(s => s.status)
   const recoveryWorkspace = useRecoveryStore(s => s.workspace)
   const askingRecovery = recoveryStatus === 'asking' && recoveryWorkspace === workspaceId
@@ -83,10 +83,10 @@ export default function WorkspacePage() {
       try {
         const report = await migrateInlineStepPayloads(workspaceId)
         if (cancelled || report.skipped || report.documents === 0) return
-        notify(`Moved ${report.files} embedded STEP file(s) out of ${report.documents} document(s)`, 'info')
+        toast.info(`Moved ${report.files} embedded STEP file(s) out of ${report.documents} document(s)`)
       } catch (e) {
         console.error('Inline STEP migration failed:', e)
-        if (!cancelled) notify(errorMessage(e, 'Could not migrate embedded STEP files'), 'error')
+        if (!cancelled) toast.reject(errorMessage(e, 'Could not migrate embedded STEP files'))
       }
     }
 
@@ -143,7 +143,7 @@ export default function WorkspacePage() {
       useUnsavedChangesStore.getState().setWorkspace(null)
       useRecoveryStore.getState().reset()
     }
-  }, [workspaceId, entryId, notify])
+  }, [workspaceId, entryId, toast])
 
   // The key dispatcher must know which editor owns the document before it can
   // pick an assembly binding, and it must stay router-free, so the page writes

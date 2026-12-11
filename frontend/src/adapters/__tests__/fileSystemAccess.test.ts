@@ -43,7 +43,7 @@ describe('file system access capability', () => {
   })
 
   // Cancelling a picker is a non-event, not a failure: it must not reach an
-  // error banner.
+  // error toast.
   it('folds a user cancellation into null', async () => {
     installPickers({ showDirectoryPicker: abort })
     expect(await pickLibraryDirectory()).toBeNull()
