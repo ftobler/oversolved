@@ -28,6 +28,7 @@ export function partContext(overrides: Partial<PartCommandContext> = {}): PartCo
     projectSelection: () => false,
     addFeature: () => null,
     showMessage: () => {},
+    reject: () => {},
     ...overrides,
   }
 }

@@ -75,6 +75,6 @@ describe('Part - the first solve writes a preview', () => {
 
     await waitFor(() => expect(h.capture).toHaveBeenCalled())
     expect(await getPreviewStore().get('ws-1', 'entry-1')).toBeUndefined()
-    expect(container.querySelector('.error-banner')).toBeNull()
+    expect(container.querySelector('[role="alert"]')).toBeNull()
   })
 })

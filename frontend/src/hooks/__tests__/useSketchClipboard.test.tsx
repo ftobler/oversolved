@@ -31,11 +31,12 @@ interface HarnessProps {
   doc: PartDoc | null
   solveResults?: Record<string, SketchData>
   onMutation: (m: Mutation) => Result | null
-  notify: (message: string, severity?: string) => void
+  reject: (message: string) => void
+  info: (message: string) => void
 }
 
-function Harness({ doc, solveResults = {}, onMutation, notify }: HarnessProps) {
-  useSketchClipboard({ doc, solveResults, onMutation, notify })
+function Harness({ doc, solveResults = {}, onMutation, reject, info }: HarnessProps) {
+  useSketchClipboard({ doc, solveResults, onMutation, reject, info })
   return <input data-testid="text" />
 }
 
@@ -43,7 +44,8 @@ function mount(overrides: Partial<HarnessProps> = {}) {
   const props: HarnessProps = {
     doc: DOC,
     onMutation: vi.fn(() => okResult([])),
-    notify: vi.fn(),
+    reject: vi.fn(),
+    info: vi.fn(),
     ...overrides,
   }
   return { props, ...render(<Harness {...props} />) }
@@ -62,9 +64,15 @@ function copyEvent(target: EventTarget = document): { event: Event; text: () => 
   return { event, text: () => stored }
 }
 
-function pasteEvent(text: string, target: EventTarget = document): Event {
+function pasteEvent(
+  text: string,
+  target: EventTarget = document,
+  items: ReadonlyArray<Pick<DataTransferItem, 'kind' | 'type'>> = [],
+): Event {
   const event = new Event('paste', { bubbles: true, cancelable: true })
-  Object.defineProperty(event, 'clipboardData', { value: { getData: () => text, setData: () => {} } })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: () => text, setData: () => {}, items },
+  })
   target.dispatchEvent(event)
   return event
 }
@@ -90,9 +98,9 @@ describe('useSketchClipboard copy', () => {
         normalSelection: new Set(['entity:sk1:l1', 'entity:sk1:l2']),
       })
     })
-    const notify = vi.fn()
+    const info = vi.fn()
     const onMutation = vi.fn(() => okResult([]))
-    mount({ notify, onMutation })
+    mount({ info, onMutation })
     const { event, text } = copyEvent()
     expect(event.defaultPrevented).toBe(true)
     const parsed = parseClip(text())
@@ -100,7 +108,7 @@ describe('useSketchClipboard copy', () => {
     if ('reason' in parsed) return
     expect(parsed.entities.map(e => e.id)).toEqual(['l1', 'l2'])
     expect(parsed.constraints.map(c => c.id)).toEqual(['c1'])
-    expect(notify).toHaveBeenCalledWith('Copied 2 entities and 1 constraint.', 'info')
+    expect(info).toHaveBeenCalledWith('Copied 2 entities and 1 constraint.')
     expect(onMutation).not.toHaveBeenCalled()
   })
 
@@ -111,22 +119,22 @@ describe('useSketchClipboard copy', () => {
         normalSelection: new Set(['entity:sk1:l1']),
       })
     })
-    const notify = vi.fn()
-    const { getByTestId } = mount({ notify })
+    const info = vi.fn()
+    const { getByTestId } = mount({ info })
     const input = getByTestId('text')
     input.focus()
     const { event } = copyEvent(input)
     expect(event.defaultPrevented).toBe(false)
-    expect(notify).not.toHaveBeenCalled()
+    expect(info).not.toHaveBeenCalled()
   })
 
   it('does nothing with an empty selection, so the browser default runs', () => {
     act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
-    const notify = vi.fn()
-    mount({ notify })
+    const info = vi.fn()
+    mount({ info })
     const { event } = copyEvent()
     expect(event.defaultPrevented).toBe(false)
-    expect(notify).not.toHaveBeenCalled()
+    expect(info).not.toHaveBeenCalled()
   })
 })
 
@@ -145,38 +153,103 @@ describe('useSketchClipboard paste', () => {
     expect([...useEditorState.getState().normalSelection].sort()).toEqual(['entity:sk1:n1', 'entity:sk1:n2'])
   })
 
-  it('shows the error toast for text that is not a clip and dispatches nothing', () => {
+  it('rejects text that is not a clip and dispatches nothing', () => {
     act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
-    const notify = vi.fn()
+    const reject = vi.fn()
     const onMutation = vi.fn(() => okResult([]))
-    mount({ notify, onMutation })
+    mount({ reject, onMutation })
     const event = pasteEvent('hello world')
     expect(event.defaultPrevented).toBe(true)
     expect(onMutation).not.toHaveBeenCalled()
-    expect(notify).toHaveBeenCalledWith('The clipboard does not hold Oversolved sketch geometry.', 'error')
+    expect(reject).toHaveBeenCalledWith('The clipboard does not hold Oversolved sketch geometry.')
   })
 
   it('points a feature-mode paste at opening a sketch', () => {
-    const notify = vi.fn()
+    const reject = vi.fn()
     const onMutation = vi.fn(() => okResult([]))
-    mount({ notify, onMutation })
+    mount({ reject, onMutation })
     const event = pasteEvent(clipText())
     expect(event.defaultPrevented).toBe(true)
     expect(onMutation).not.toHaveBeenCalled()
-    expect(notify).toHaveBeenCalledWith('Open a sketch to paste sketch geometry.', 'error')
+    expect(reject).toHaveBeenCalledWith('Open a sketch to paste sketch geometry.')
+  })
+
+  it('rejects an image paste inside a sketch out loud and changes nothing', () => {
+    act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
+    const reject = vi.fn()
+    const onMutation = vi.fn(() => okResult([]))
+    mount({ reject, onMutation })
+    const event = pasteEvent('', document, [{ kind: 'file', type: 'image/png' }])
+    expect(event.defaultPrevented).toBe(true)
+    expect(reject).toHaveBeenCalledWith('Cannot paste: the clipboard holds an image, not sketch geometry.')
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(useEditorState.getState().normalSelection.size).toBe(0)
+  })
+
+  it('names a non-image file paste as a file', () => {
+    act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
+    const reject = vi.fn()
+    mount({ reject })
+    pasteEvent('', document, [{ kind: 'file', type: 'application/pdf' }])
+    expect(reject).toHaveBeenCalledWith('Cannot paste: the clipboard holds a file, not sketch geometry.')
+  })
+
+  it('leaves an image paste outside a sketch to the browser', () => {
+    const reject = vi.fn()
+    const onMutation = vi.fn(() => okResult([]))
+    mount({ reject, onMutation })
+    const event = pasteEvent('', document, [{ kind: 'file', type: 'image/png' }])
+    expect(event.defaultPrevented).toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+
+  it('reports an empty clipboard inside a sketch as nothing to paste', () => {
+    act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
+    const reject = vi.fn()
+    mount({ reject })
+    const event = pasteEvent('')
+    expect(event.defaultPrevented).toBe(true)
+    expect(reject).toHaveBeenCalledWith('Cannot paste: there is nothing to paste.')
+  })
+
+  it('leaves an empty clipboard outside a sketch to the browser', () => {
+    const reject = vi.fn()
+    mount({ reject })
+    const event = pasteEvent('')
+    expect(event.defaultPrevented).toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+  })
+
+  it('reports a refused paste mutation with its own reason', () => {
+    act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
+    const reject = vi.fn()
+    const onMutation = vi.fn((): Result => ({ ok: false, code: 'refused', message: 'The clip has no geometry.' }))
+    mount({ reject, onMutation })
+    pasteEvent(clipText())
+    expect(reject).toHaveBeenCalledWith('The clip has no geometry.')
+  })
+
+  it('reports a paste sink that answers null instead of assuming it reported', () => {
+    act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
+    const reject = vi.fn()
+    const onMutation = vi.fn(() => null)
+    mount({ reject, onMutation })
+    pasteEvent(clipText())
+    expect(reject).toHaveBeenCalledWith('Cannot paste: the sketch is no longer open.')
   })
 
   it('leaves a text-input paste to the browser', () => {
     act(() => useEditorState.setState({ activeFeatureId: 'sk1' }))
-    const notify = vi.fn()
+    const reject = vi.fn()
     const onMutation = vi.fn(() => okResult([]))
-    const { getByTestId } = mount({ notify, onMutation })
+    const { getByTestId } = mount({ reject, onMutation })
     const input = getByTestId('text')
     input.focus()
     const event = pasteEvent(clipText(), input)
     expect(event.defaultPrevented).toBe(false)
     expect(onMutation).not.toHaveBeenCalled()
-    expect(notify).not.toHaveBeenCalled()
+    expect(reject).not.toHaveBeenCalled()
   })
 
   it('steps two pastes at the same cursor apart', () => {

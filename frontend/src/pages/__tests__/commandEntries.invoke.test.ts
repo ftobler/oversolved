@@ -134,7 +134,7 @@ describe('command bodies that drive the sketch editor store', () => {
     setSketchCallback('onMutation', null)
   })
 
-  it('mirror_entities is refused, not silently dropped, when the selection has no axis', () => {
+  it('mirror_entities is refused through reject, not silently dropped, when the selection has no axis', () => {
     setSketchCallback('onMutation', null)
     useEditorState.setState({
     normalSelection: new Set(['entity:Sketch1:C1']),
@@ -143,17 +143,13 @@ describe('command bodies that drive the sketch editor store', () => {
   })
     const handler = vi.fn()
     setSketchCallback('onMutation', handler)
-    const showMessage = vi.fn()
-    const registry = partRegistry(partContext({ showMessage }))
+    const reject = vi.fn()
+    const registry = partRegistry(partContext({ reject }))
 
     expect(registry.enabled('mirror_entities')).toBe('mirror needs a selected line to mirror across')
     expect(registry.execute('mirror_entities')).toMatchObject({ ok: true })
     expect(handler).not.toHaveBeenCalled()
-    expect(showMessage).toHaveBeenCalledWith({
-      title: 'Cannot mirror selection',
-      message: 'mirror needs a selected line to mirror across',
-      variant: 'error',
-    })
+    expect(reject).toHaveBeenCalledWith('mirror needs a selected line to mirror across')
     setSketchCallback('onMutation', null)
   })
 
@@ -225,19 +221,15 @@ describe('command bodies that drive the sketch editor store', () => {
     expect(showMessage).not.toHaveBeenCalled()
   })
 
-  it('surfaces an operand-kind rejection from applyConstraint via showMessage', () => {
+  it('surfaces an operand-kind rejection from applyConstraint via reject', () => {
     const store = useSketchEditorStore.getState()
     vi.spyOn(store, 'applyConstraint').mockReturnValue('Parallel cannot be applied to those entity kinds (arc, arc).')
-    const showMessage = vi.fn()
+    const reject = vi.fn()
 
-    execute('apply_parallel', partContext({ showMessage }))
+    execute('apply_parallel', partContext({ reject }))
 
-    expect(showMessage).toHaveBeenCalledOnce()
-    expect(showMessage).toHaveBeenCalledWith({
-      title: 'Cannot apply constraint',
-      message: 'Parallel cannot be applied to those entity kinds (arc, arc).',
-      variant: 'error',
-    })
+    expect(reject).toHaveBeenCalledOnce()
+    expect(reject).toHaveBeenCalledWith('Parallel cannot be applied to those entity kinds (arc, arc).')
   })
 
   it('surfaces the lone-operand pair refusal the [e] key press now returns', () => {
@@ -249,15 +241,11 @@ describe('command bodies that drive the sketch editor store', () => {
       activeFeatureId: 'Sketch1',
       entityKindMap: { 'entity:Sketch1:L1': 'line' },
     })
-    const showMessage = vi.fn()
+    const reject = vi.fn()
 
-    execute('apply_equal_length', partContext({ showMessage }))
+    execute('apply_equal_length', partContext({ reject }))
 
-    expect(showMessage).toHaveBeenCalledWith({
-      title: 'Cannot apply constraint',
-      message: 'Equal needs two operands (two lines, or two arcs/circles), got one',
-      variant: 'error',
-    })
+    expect(reject).toHaveBeenCalledWith('Equal needs two operands (two lines, or two arcs/circles), got one')
   })
 
   it('apply_horizontal clears the selection once the constraint is authored', () => {
@@ -287,15 +275,11 @@ describe('command bodies that drive the sketch editor store', () => {
       activeFeatureId: 'Sketch1',
       entityKindMap: { 'entity:Sketch1:L1': 'line' },
     })
-    const showMessage = vi.fn()
+    const reject = vi.fn()
 
-    execute('apply_parallel', partContext({ showMessage }))
+    execute('apply_parallel', partContext({ reject }))
 
-    expect(showMessage).toHaveBeenCalledWith({
-      title: 'Cannot apply constraint',
-      message: 'Parallel needs two operands (two lines), got one',
-      variant: 'error',
-    })
+    expect(reject).toHaveBeenCalledWith('Parallel needs two operands (two lines), got one')
     expect(useSketchEditorStore.getState().normalSelection).toEqual(new Set(['entity:Sketch1:L1']))
     expect(handler).not.toHaveBeenCalled()
   })

@@ -5,7 +5,6 @@ import { Icon } from '@/components/shared/Icon'
 import SketchToolbar from '@/components/Toolbar/SketchToolbar'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import { PanelsToggle } from '@/components/layout/PanelsToggle'
-import { ErrorBanner } from '@/components/shared/ErrorBanner'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import type { ContextMenuSurface } from './buildContextMenu'
 
@@ -55,14 +54,6 @@ interface PartEditorPanelProps {
   // True only while the shown tab is the open edit (a sketch or a sheet
   // feature): the thumb's pink fill. A sheet part at rest stays neutral.
   isMutation: boolean
-  solveError: string | null
-  setSolveError: (v: string | null) => void
-  error: string | null
-  setError: (v: string | null) => void
-  // The autosave's journal-write failure, if any. A banner, not a blocker: the
-  // doc is untouched in memory and the next debounce retries.
-  autosaveError?: string | null
-  onDismissAutosaveError?: () => void
   loading: boolean
   planeSelectionFeatureId: string | null
   handleAddFeature: (kind: string, extra?: Record<string, unknown>) => void
@@ -97,9 +88,6 @@ export default function PartEditorPanel({
   rightOverlay,
   rightPanel,
   mode, setMode, isMutation,
-  solveError, setSolveError,
-  error, setError,
-  autosaveError, onDismissAutosaveError,
   loading,
   planeSelectionFeatureId,
   handleAddFeature,
@@ -188,12 +176,6 @@ export default function PartEditorPanel({
           )}
         </div>
 
-        {(solveError || error || autosaveError) && (
-          <ErrorBanner
-            message={solveError ? `Solver error: ${solveError}` : error ? `Error: ${error}` : `Autosave failed: ${autosaveError}`}
-            onDismiss={() => { setSolveError(null); setError(null); onDismissAutosaveError?.() }}
-          />
-        )}
         <div className="viewport-stage">
           <EditorErrorBoundary label="viewport">
             <Viewport

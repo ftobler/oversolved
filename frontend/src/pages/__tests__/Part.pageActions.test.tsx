@@ -969,8 +969,8 @@ describe('Part page actions', () => {
   })
 
   // A constraint the store refuses (parallel across a line and a circle) has to
-  // say why rather than do nothing, and the message box it raises has to close.
-  it('a refused constraint surfaces a dismissible message dialog', async () => {
+  // say why rather than do nothing, and the refusal must not open a modal.
+  it('a refused constraint surfaces one rejection toast, not a dialog', async () => {
     renderPart()
     act(() => {
       useEditorState.setState({
@@ -982,9 +982,9 @@ describe('Part page actions', () => {
 
     await act(async () => { executeCommand('apply_parallel') })
 
-    expect(screen.getByText('Cannot apply constraint')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
-    expect(screen.queryByText('Cannot apply constraint')).toBeNull()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(/parallel/i)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   async function importStep(file: { name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> }) {
@@ -1030,7 +1030,7 @@ describe('Part page actions', () => {
 
     await importStep({ name: 'huge.step', size: MAX_STEP_IMPORT_BYTES + 1, arrayBuffer })
 
-    expect(h.setError).toHaveBeenCalledWith(expect.stringContaining('too large'))
+    expect(await screen.findByText(/too large/)).toBeInTheDocument()
     expect(arrayBuffer).not.toHaveBeenCalled()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
@@ -1040,7 +1040,7 @@ describe('Part page actions', () => {
 
     await importStep({ name: 'broken.step', size: 32, arrayBuffer: async () => { throw new Error('io') } })
 
-    expect(h.setError).toHaveBeenCalledWith('Failed to read STEP file')
+    expect(await screen.findByText('Failed to read STEP file')).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
 
@@ -1049,7 +1049,7 @@ describe('Part page actions', () => {
 
     await importStep({ name: 'empty.step', size: 0, arrayBuffer: async () => new ArrayBuffer(0) })
 
-    expect(h.setError).toHaveBeenCalledWith('STEP file is empty')
+    expect(await screen.findByText('STEP file is empty')).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
 
@@ -1059,7 +1059,7 @@ describe('Part page actions', () => {
 
     await importStep({ name: 'bracket.step', size: 32, arrayBuffer: async () => new ArrayBuffer(8) })
 
-    expect(h.setError).toHaveBeenCalledWith('quota exceeded')
+    expect(await screen.findByText('quota exceeded')).toBeInTheDocument()
     expect(h.handleMutation).not.toHaveBeenCalled()
   })
 })

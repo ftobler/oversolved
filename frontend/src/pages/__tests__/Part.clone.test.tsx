@@ -97,6 +97,6 @@ describe('Part clone dialog', () => {
 
     await act(async () => { fireEvent.click(dialogButton('Clone')) })
 
-    expect(mockSetError).toHaveBeenCalledWith('disk full')
+    expect(await screen.findByText('disk full')).toBeInTheDocument()
   })
 })

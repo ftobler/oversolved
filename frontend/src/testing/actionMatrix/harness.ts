@@ -49,9 +49,13 @@ export interface MatrixSolver {
 export interface MatrixHarness {
   session: DocSession
   registry: CommandRegistry<PartCommandContext>
-  // Every showMessage the run produced, in order: the constraint rejections and
-  // not-implemented notices that are the command's observable refusal.
+  // Every showMessage the run produced, in order: the long-explanation modal
+  // notices (a constraint not yet implemented), not a refusal sink.
   messages: ShowMessagePayload[]
+  // Every reject the run produced, in order: the action refusals (a refused
+  // constraint, mirror, fillet or pattern), which the classifier reads as the
+  // entry's refusal.
+  refusals: string[]
   // Session failures observed on the sketch mutation seam. The UI surfaces
   // these through failLoud (a throw in test mode, a warning in dev), which the
   // matrix cannot use: the regeneration script runs through vite-node
@@ -169,6 +173,7 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
   })
 
   const messages: ShowMessagePayload[] = []
+  const refusals: string[] = []
   const features = (): PartFeature[] => cell.current?.features ?? []
 
   // Part.tsx's handleDeleteSelectedFeatures without solved bodies: the doc-only
@@ -230,6 +235,7 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
     },
     projectSelection: () => false,
     addFeature,
+    reject: message => { refusals.push(message) },
     showMessage: payload => { messages.push(payload) },
   }
 
@@ -240,6 +246,7 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
     session,
     registry,
     messages,
+    refusals,
     mutationFailures,
     handleMutation,
     handleMutationBatch,

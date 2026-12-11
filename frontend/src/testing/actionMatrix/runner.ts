@@ -8,7 +8,7 @@
 // the main gate) and a per-document hook (the real kernel resets its cross-solve
 // cache per document there).
 import type { PartDoc } from '@/types/cad'
-import { PART_COMMAND_SPECS, type PartCommandSpec, type ShowMessagePayload } from '@/pages/commandEntries'
+import { PART_COMMAND_SPECS, type PartCommandSpec } from '@/pages/commandEntries'
 import { createFakeSolveScheduler } from '@/session/__tests__/fakeSolveScheduler'
 import type { SessionFailure } from '@/session/result'
 import type { CommandResult } from '@/utils/core/commandSpec'
@@ -62,17 +62,17 @@ export interface MatrixRunOptions {
 // first: a registry/session failure on the command, then a store-driven
 // mutation that failed on the seam (the UI's failLoud path, recorded instead
 // of swallowed so a store body cannot report ok over a failed mutation), then
-// a showMessage refusal, then ok. Exported for the classifier contract test.
+// a reject refusal, then ok. Exported for the classifier contract test.
 export function classifyEntry(
   result: CommandResult,
-  messages: readonly ShowMessagePayload[],
+  refusals: readonly string[],
   mutationFailures: readonly SessionFailure[],
 ): { status: MatrixStatus; error: string | null } {
   if (!result.ok) return { status: 'failed', error: result.message }
   const mutationFailure = mutationFailures[0]
   if (mutationFailure) return { status: 'failed', error: `${mutationFailure.code}: ${mutationFailure.message}` }
-  const refusal = messages[0]
-  if (refusal) return { status: 'refused', error: refusal.message }
+  const refusal = refusals[0]
+  if (refusal !== undefined) return { status: 'refused', error: refusal }
   return { status: 'ok', error: null }
 }
 
@@ -193,7 +193,7 @@ export async function runMatrixEntry(
     if ((options.failOnSolveError ?? true) && solveError !== null) {
       throw new Error(`[action-matrix] solve error at ${doc.label} / ${target.id} / ${command}: ${solveError}`)
     }
-    const classification = classifyEntry(result, harness.messages, harness.mutationFailures)
+    const classification = classifyEntry(result, harness.refusals, harness.mutationFailures)
     return { doc: doc.label, target: target.id, command, ...classification }
   } finally {
     harness.dispose()

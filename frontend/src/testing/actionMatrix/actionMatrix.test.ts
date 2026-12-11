@@ -149,7 +149,7 @@ describe('the action-matrix sweep coverage ratchet', () => {
 describe('the action-matrix entry classification', () => {
   it('classifies a store-driven mutation failure as failed, over a refusal message', () => {
     const failure: SessionFailure = { ok: false, code: 'rollback-unsynced', message: 'set_rollback dispatched with the rollback store not pre-synced' }
-    expect(classifyEntry(okResult(), [{ title: 'Cannot apply', message: 'refused by message', variant: 'error' }], [failure]))
+    expect(classifyEntry(okResult(), ['refused by message'], [failure]))
       .toEqual({ status: 'failed', error: 'rollback-unsynced: set_rollback dispatched with the rollback store not pre-synced' })
   })
 

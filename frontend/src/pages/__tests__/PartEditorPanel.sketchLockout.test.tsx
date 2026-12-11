@@ -55,10 +55,6 @@ function renderPanel(mode: PartToolbarMode) {
         mode={mode}
         setMode={vi.fn()}
         isMutation={false}
-        solveError={null}
-        setSolveError={vi.fn()}
-        error={null}
-        setError={vi.fn()}
         loading={false}
         planeSelectionFeatureId={null}
         handleAddFeature={vi.fn()}
