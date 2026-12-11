@@ -8,7 +8,7 @@ import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
 import { assemblyHistory } from '@/stores/assemblyHistory'
 import { useAssemblyStore, setAssemblyCallbacks, DEFAULT_ASSEMBLY_EDITOR_DATA, type MateFieldTarget } from '@/stores/assemblyStore'
 import { useSolverStore } from '@/stores/solverStore'
-import { ErrorBanner } from '@/components/shared/ErrorBanner'
+import { useToast } from '@/contexts/ToastContext'
 import { LoadingState } from '@/components/shared/LoadingState'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
@@ -89,7 +89,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     docRef,
     loading,
     error,
-    setError,
     loadFailure,
     docName,
     instances,
@@ -99,6 +98,22 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     cloneDoc,
   } = useAssemblyDoc(uuid, workspaceId)
   const navigate = useNavigate()
+  const toast = useToast()
+  // The load refusal has its own terminal panel below (or a failed Result's
+  // message); everything that fails after the editor is up is a rejection the
+  // user has to see, and a save or rename failure is sticky until it clears.
+  const shownError = useRef<string | null>(null)
+  useEffect(() => {
+    if (error !== null && doc !== null) {
+      shownError.current = error
+      toast.reject(error, { persist: true })
+      return
+    }
+    if (shownError.current !== null) {
+      toast.dismiss(shownError.current)
+      shownError.current = null
+    }
+  }, [error, doc, toast])
   // One mounted dialog serves both gestures. Rebind carries the handle and the
   // doc it binds, so the picker can mark the current tile and the confirm knows
   // what to write; insert carries neither.
@@ -501,9 +516,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       const target = `/workspaces/${workspaceId ?? uuid}/entries/${data.uuid}`
       if (confirmDiscardUnsavedChanges(() => navigate(target))) navigate(target)
     } catch (e) {
-      setError(errorMessage(e, 'Failed to clone document'))
+      toast.reject(errorMessage(e, 'Failed to clone document'))
     }
-  }, [uuid, workspaceId, cloneDoc, navigate, setError])
+  }, [uuid, workspaceId, cloneDoc, navigate, toast])
 
   const handleRename = useCallback(
     (name: string) => renameDoc(uuid, name),
@@ -579,17 +594,17 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // refusal the user has to see: the tree and editor commands used to drop it,
   // which left visibility toggles and edits looking dead. Dialog-opening and
   // no-document commands still do their thing (their Result is ok); the helper
-  // only adds the failure report every command's caller owes the banner.
+  // only adds the failure report every command's caller owes the user.
   const runCommand = useCallback((id: CommandName, input?: unknown) => {
     const result = executeCommand(id, input)
-    if (!result.ok) setError(result.message)
-  }, [setError])
+    if (!result.ok) toast.reject(result.message)
+  }, [toast])
 
   // Both modes commit through the registry, the one path every other mutation
   // takes. Rebind names the instance the dialog was opened for; confirming the
   // doc it already binds is a no-op close, not an undo step that changes
   // nothing. A refused write comes back as a failed Result and reaches the
-  // banner instead of closing the dialog into silence.
+  // rejection toast instead of closing the dialog into silence.
   const handlePick = useCallback((docId: string, docRev: number) => {
     if (picker?.kind === 'rebind') {
       if (docId !== picker.currentDocId) {
@@ -650,27 +665,28 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     input.accept = '.step,.stp'
     input.onchange = async () => {
       const file = input.files?.[0]
+      // Picker cancelled: no file, no action, nothing to report.
       if (!file) return
       const tooBig = stepImportLimitError(file.size)
       if (tooBig) {
-        setError(tooBig)
+        toast.reject(tooBig)
         return
       }
       let bytes: Uint8Array
       try {
         bytes = new Uint8Array(await file.arrayBuffer())
       } catch {
-        setError('Failed to read STEP file')
+        toast.reject('Failed to read STEP file')
         return
       }
       if (bytes.byteLength === 0) {
-        setError('STEP file is empty')
+        toast.reject('STEP file is empty')
         return
       }
       setStepImport({ fileName: file.name, bytes })
     }
     input.click()
-  }, [setError])
+  }, [toast])
 
   // The STEP mode the user picked. A adds the whole file as one part through
   // the ordinary add_part command; B2 splits the file into per-solid STEP bytes,
@@ -695,11 +711,11 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       }
       const split = await splitStepViaWorker(picked.bytes)
       if (split === null) {
-        setError('STEP splitting needs the local kernel; reload the page and try again')
+        toast.reject('STEP splitting needs the local kernel; reload the page and try again')
         return
       }
       if (split.solids.length === 0) {
-        setError(STEP_NO_SOLIDS)
+        toast.reject(STEP_NO_SOLIDS)
         return
       }
       if (split.solids.length === 1) {
@@ -715,9 +731,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       registerImportedParts(imported.parts)
       runOperation('add_parts', imported.parts.map(part => ({ docId: part.id, docRev: 0 })))
     } catch (e) {
-      setError(errorMessage(e, 'Failed to import STEP'))
+      toast.reject(errorMessage(e, 'Failed to import STEP'))
     }
-  }, [uuid, workspaceId, session, stepImport, setError, registerImportedParts, runOperation, runCommand])
+  }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, runOperation, runCommand])
 
   const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
   const handleOpenPartNewTab = useCallback((handle: string, docId?: string) => {
@@ -1040,13 +1056,29 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     />
   ), [solveStatus, activeMateField, labelFor, kindOf, handleArmMateField, runOperation, runCommand])
 
-  // The banner names the unsatisfiable mates by their authored label when they
-  // have one, falling back to the feature id.
+  // The solver verdict names the unsatisfiable mates by their authored label
+  // when they have one, falling back to the feature id.
   const mateNameFor = useCallback(
     (id: string) => mates.find(m => m.id === id)?.mate.label || undefined,
     [mates],
   )
+  // The tree's root row already badges a failed solve persistently, so the
+  // toast is the transient notice the old banner gave: a solver failure that
+  // left every row unchanged must still say why.
   const verdict = assemblyVerdict(solveStatus, mateNameFor)
+  const shownVerdict = useRef<string | null>(null)
+  useEffect(() => {
+    if (verdict.failed) {
+      const message = `Solver error: ${verdict.message}`
+      shownVerdict.current = message
+      toast.warn(message)
+      return
+    }
+    if (shownVerdict.current !== null) {
+      toast.dismiss(shownVerdict.current)
+      shownVerdict.current = null
+    }
+  }, [verdict.failed, verdict.message, toast])
 
   if (loading) {
     return <div className="document-viewer"><LoadingState label="Loading..." /></div>
@@ -1126,21 +1158,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
               </button>
             ))}
           </div>
-          {(verdict.failed || error) && (
-            <ErrorBanner
-              message={verdict.failed ? `Solver error: ${verdict.message}` : `Error: ${error}`}
-              onDismiss={() => {
-                // Retire only the verdict the banner reads; the per-mate and
-                // per-part row marks stay, exactly as the old solveError clear
-                // left mateResults in place.
-                const current = useAssemblyStore.getState().solveStatus
-                useAssemblyStore.setState({
-                  solveStatus: current ? { ...current, verdict: 'none', error: undefined } : null,
-                })
-                setError(null)
-              }}
-            />
-          )}
           <div className="viewport-stage">
             <EditorErrorBoundary label="assembly viewport">
               <AssemblyViewport

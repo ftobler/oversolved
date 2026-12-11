@@ -98,6 +98,6 @@ describe('AssemblyEditor - the first solve writes a preview', () => {
 
     await waitFor(() => expect(h.capture).toHaveBeenCalled())
     expect(await getPreviewStore().get('ws-2', 'asm-1')).toBeUndefined()
-    expect(container.querySelector('.error-banner')).toBeNull()
+    expect(container.querySelector('[role="alert"]')).toBeNull()
   }, 10000)
 })

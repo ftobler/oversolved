@@ -5,7 +5,7 @@
 // measurement has (the pending key and the last reply), writes no document and
 // records no undo entry. It renders nothing for a refusal: a stale generation, an
 // unresolved element and a dead Worker are all "no answer", never an error
-// banner. The debounce and staleness machinery is `useKernelAsk`, shared with
+// toast. The debounce and staleness machinery is `useKernelAsk`, shared with
 // the assembly's kernel measure.
 import type { LengthUnit } from '@/types/cad'
 import { measureViaWorker, type MeasureReply } from '@/kernel/worker/solverClient'

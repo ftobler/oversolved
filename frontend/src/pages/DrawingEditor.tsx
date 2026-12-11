@@ -13,7 +13,7 @@ import {
   useUnsavedChangesStore,
 } from '@/stores/unsavedChangesStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
-import { useNotify } from '@/contexts/ToastContext'
+import { useToast } from '@/contexts/ToastContext'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
@@ -63,7 +63,6 @@ import ExportDialog from '@/components/dialogs/ExportDialog'
 import type { ExportRequest } from '@/components/dialogs/ExportDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
-import { ErrorBanner } from '@/components/shared/ErrorBanner'
 import { LoadingState } from '@/components/shared/LoadingState'
 import '@/pages/Part.css'
 import '@/pages/Drawing.css'
@@ -158,7 +157,7 @@ export default function DrawingEditor({
   projector?: ProjectionProjector
 }) {
   const navigate = useNavigate()
-  const notify = useNotify()
+  const toast = useToast()
   const [session, setSession] = useState<DrawingSession | null>(null)
   const [docName, setDocName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -260,6 +259,21 @@ export default function DrawingEditor({
   const { saveDoc, renameDoc, cloneDoc } = useDocPersistence<DrawingDoc>({
     docRef, setError, setDocName, workspace: workspaceId,
   })
+
+  // A load refusal is the terminal panel below (it has no session to edit); a
+  // save or rename failure after the drawing opened is sticky until it clears.
+  const shownError = useRef<string | null>(null)
+  useEffect(() => {
+    if (error !== null && session !== null) {
+      shownError.current = error
+      toast.reject(error, { persist: true })
+      return
+    }
+    if (shownError.current !== null) {
+      toast.dismiss(shownError.current)
+      shownError.current = null
+    }
+  }, [error, session, toast])
 
   const handleSave = useCallback(async () => {
     if (!uuid || !session) return false
@@ -485,7 +499,7 @@ export default function DrawingEditor({
       }
       const started = session.beginPreview()
       if (!started.ok || started.id === undefined) {
-        setError(started.ok ? 'The dimension could not be placed.' : started.message)
+        toast.reject(started.ok ? 'The dimension could not be placed.' : started.message)
         return null
       }
       const added = session.preview({
@@ -498,7 +512,7 @@ export default function DrawingEditor({
       })
       if (!added.ok || added.createdIds[0] === undefined) {
         session.cancelPreview(started.id)
-        setError(added.ok ? 'The dimension could not be placed.' : added.message)
+        toast.reject(added.ok ? 'The dimension could not be placed.' : added.message)
         dimensionArmedRef.current = null
         setDimensionPlacing(false)
         return null
@@ -507,7 +521,7 @@ export default function DrawingEditor({
       dimensionTxnRef.current = info
       return info
     },
-    [session],
+    [session, toast],
   )
 
   const onDimensionTextMove = useCallback((at: [number, number]) => {
@@ -534,11 +548,11 @@ export default function DrawingEditor({
     dimensionArmedRef.current = null
     setDimensionPlacing(false)
     if (!committed.ok) {
-      setError(committed.message)
+      toast.reject(committed.message)
       return
     }
     setSelectedId(info.id)
-  }, [session, ensureDimensionTxn, cancelDimension])
+  }, [session, ensureDimensionTxn, cancelDimension, toast])
 
   const handleAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
     if (!session) return
@@ -546,11 +560,11 @@ export default function DrawingEditor({
       if (pick === null) return
       const result = session.handle.anchorAt(pick, at[0], at[1])
       if (result === null) {
-        setError('That element cannot be anchored.')
+        toast.reject('That element cannot be anchored.')
         return
       }
       if (result.view !== repick.view) {
-        setError('Re-pick an element in the dimension own view.')
+        toast.reject('Re-pick an element in the dimension own view.')
         return
       }
       hostRef.current?.seedAnchors(result.view, [{
@@ -564,7 +578,7 @@ export default function DrawingEditor({
         anchor: result.anchor,
       })
       if (!done.ok) {
-        setError(done.message)
+        toast.reject(done.message)
         return
       }
       setRepick(null)
@@ -590,7 +604,7 @@ export default function DrawingEditor({
     }
     const result: DrawingAnchorResult | null = session.handle.anchorAt(pick, at[0], at[1])
     if (result === null || result.origin === undefined) {
-      setError('That element cannot be dimensioned.')
+      toast.reject('That element cannot be dimensioned.')
       return
     }
     if (picks.length === 0) {
@@ -618,7 +632,7 @@ export default function DrawingEditor({
     }
     const first = picks[0]
     if (result.view !== first.view) {
-      setError('Both anchors of a dimension must be in one view.')
+      toast.reject('Both anchors of a dimension must be in one view.')
       return
     }
     hostRef.current?.seedAnchors(result.view, [{
@@ -633,7 +647,7 @@ export default function DrawingEditor({
       ...(result.point !== undefined && { bPoint: result.point }),
       origin: first.origin ?? result.origin,
     })
-  }, [session, repick, armDimension])
+  }, [session, repick, armDimension, toast])
 
   const onDimensionDragStart = useCallback((id: string, at: [number, number]) => {
     if (!session || !doc) return
@@ -644,7 +658,10 @@ export default function DrawingEditor({
     if (origin === null) return
     closeEdit(true)
     const started = session.beginPreview()
-    if (!started.ok || started.id === undefined) return
+    if (!started.ok || started.id === undefined) {
+      toast.reject(started.ok ? 'The dimension could not be moved.' : started.message)
+      return
+    }
     // Keep the grab offset: the pointer can land anywhere on the glyph, and
     // the text must not jump under it.
     const textAt = feature.dimension.text_at
@@ -656,7 +673,7 @@ export default function DrawingEditor({
       grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
     }
     setSelectedId(id)
-  }, [session, doc, closeEdit])
+  }, [session, doc, closeEdit, toast])
 
   const onDimensionDragMove = useCallback((at: [number, number]) => {
     if (!session) return
@@ -674,9 +691,13 @@ export default function DrawingEditor({
     const drag = dimensionDragRef.current
     dimensionDragRef.current = null
     if (drag === null) return
-    if (moved) session.commitPreview(drag.txn, 'move dimension text')
-    else session.cancelPreview(drag.txn)
-  }, [session])
+    if (moved) {
+      const result = session.commitPreview(drag.txn, 'move dimension text')
+      if (!result.ok) toast.reject(result.message)
+    } else {
+      session.cancelPreview(drag.txn)
+    }
+  }, [session, toast])
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
@@ -745,7 +766,7 @@ export default function DrawingEditor({
         const bytes = session.handle.exportPdf()
         downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), name)
         const notes = session.handle.exportNotes()
-        if (notes.length > 0) notify(notes.join(' '), 'warning')
+        if (notes.length > 0) toast.warn(notes.join(' '))
       } else if (request.format === 'dxf' || request.format === 'svg') {
         const sheet = request.sheet ?? sheetId
         if (!sheet) throw new Error('The drawing has no sheet to export.')
@@ -759,10 +780,10 @@ export default function DrawingEditor({
       }
       setExportOpen(false)
     } catch (e) {
-      setError(errorMessage(e, 'Failed to export the drawing'))
+      toast.reject(errorMessage(e, 'Failed to export the drawing'))
       setExportOpen(false)
     }
-  }, [session, sheetId, notify])
+  }, [session, sheetId, toast])
 
   const addNote = useCallback(() => {
     if (!doc || sheetId === null) return
@@ -772,11 +793,11 @@ export default function DrawingEditor({
     const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
     const result = executeCommand('add_note', { attach, at, text: 'NOTE', height: 3.5 })
     if (!result.ok) {
-      setError(result.message)
+      toast.reject(result.message)
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension])
+  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension, toast])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
@@ -826,8 +847,8 @@ export default function DrawingEditor({
     }
     if (!session) return
     const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind } })
-    if (!result.ok) setError(result.message)
-  }, [entries, picker, session])
+    if (!result.ok) toast.reject(result.message)
+  }, [entries, picker, session, toast])
 
   const onPlace = useCallback((at: [number, number]) => {
     if (dimensionArmedRef.current !== null) {
@@ -841,7 +862,7 @@ export default function DrawingEditor({
     if (current.kind === 'base') {
       const result = executeCommand('add_base_view', { source: current.source, orientation: { named: 'front' }, at })
       if (!result.ok) {
-        setError(result.message)
+        toast.reject(result.message)
         return
       }
       if (result.createdIds[0]) beginEdit(result.createdIds[0])
@@ -850,7 +871,7 @@ export default function DrawingEditor({
     if (!doc) return
     const parentAt = canvasRef.current?.viewCenter(current.parent) ?? viewPlacement(doc, current.parent)
     if (!parentAt) {
-      setError('the parent view could not be located on the sheet')
+      toast.reject('the parent view could not be located on the sheet')
       return
     }
     const dx = at[0] - parentAt[0]
@@ -864,11 +885,11 @@ export default function DrawingEditor({
       offset: Math.max(20, along),
     })
     if (!result.ok) {
-      setError(result.message)
+      toast.reject(result.message)
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, beginEdit, closeEdit, placeDimension])
+  }, [doc, beginEdit, closeEdit, placeDimension, toast])
 
   const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
     setSelectedPick(pick)
@@ -882,13 +903,16 @@ export default function DrawingEditor({
     if (!session) return
     if (editingIdRef.current !== null) closeEdit(true)
     const started = session.beginPreview()
-    if (!started.ok || started.id === undefined) return
+    if (!started.ok || started.id === undefined) {
+      toast.reject(started.ok ? 'The view could not be moved.' : started.message)
+      return
+    }
     editTxnRef.current = started.id
     editingIdRef.current = null
     dragViewRef.current = viewId
     setEditingId(null)
     setSelectedId(viewId)
-  }, [session, closeEdit])
+  }, [session, closeEdit, toast])
 
   const onViewDragMove = useCallback((to: [number, number]) => {
     const txn = editTxnRef.current
@@ -902,9 +926,13 @@ export default function DrawingEditor({
     editTxnRef.current = null
     dragViewRef.current = null
     if (!session || txn === null) return
-    if (moved) session.commitPreview(txn, 'move view')
-    else session.cancelPreview(txn)
-  }, [session])
+    if (moved) {
+      const result = session.commitPreview(txn, 'move view')
+      if (!result.ok) toast.reject(result.message)
+    } else {
+      session.cancelPreview(txn)
+    }
+  }, [session, toast])
 
   const handleDeleteConfirm = useCallback(() => {
     const target = deleteTarget
@@ -912,11 +940,11 @@ export default function DrawingEditor({
     if (!target || !session) return
     const result = session.execute({ type: 'delete_feature', target: `@${target.id}`, cascade: true })
     if (!result.ok) {
-      setError(result.message)
+      toast.reject(result.message)
       return
     }
     clearSelectionIfRemoved(target.id)
-  }, [deleteTarget, session, clearSelectionIfRemoved])
+  }, [deleteTarget, session, clearSelectionIfRemoved, toast])
 
   const handleRenameConfirm = useCallback((name: string) => {
     const target = renameTarget
@@ -924,8 +952,8 @@ export default function DrawingEditor({
     if (!target || !session) return
     closeEdit(true)
     const result = session.execute({ type: 'rename_feature', target: `@${target.id}`, label: name })
-    if (!result.ok) setError(result.message)
-  }, [renameTarget, session, closeEdit])
+    if (!result.ok) toast.reject(result.message)
+  }, [renameTarget, session, closeEdit, toast])
 
   const handleClone = useCallback(async () => {
     if (!uuid) return
@@ -934,9 +962,9 @@ export default function DrawingEditor({
       const target = `/workspaces/${workspaceId ?? uuid}/entries/${data.uuid}`
       if (confirmDiscardUnsavedChanges(() => navigate(target))) navigate(target)
     } catch (e) {
-      setError(errorMessage(e, 'Failed to clone the drawing'))
+      toast.reject(errorMessage(e, 'Failed to clone the drawing'))
     }
-  }, [uuid, workspaceId, cloneDoc, navigate])
+  }, [uuid, workspaceId, cloneDoc, navigate, toast])
 
   const ghost: DrawingGhost | null = placement === null ? null : {
     kind: placement.kind === 'base' ? 'base' : 'projected',
@@ -978,7 +1006,6 @@ export default function DrawingEditor({
           undoLabel={session.history().undo.at(-1)}
           redoLabel={session.history().redo.at(-1)}
         />
-        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         <div className="drawing-workspace">
           <aside className="drawing-left">
             {doc && (
@@ -994,14 +1021,14 @@ export default function DrawingEditor({
                 onToggleVisible={(id, visible) => {
                   closeEdit(true)
                   const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
-                  if (!result.ok) setError(result.message)
+                  if (!result.ok) toast.reject(result.message)
                 }}
                 onDelete={deleteFeature}
                 onReorderSheet={(id, fromIndex, slot) => {
                   closeEdit(true)
                   const target = slot > fromIndex ? slot - 1 : slot
                   const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
-                  if (!result.ok) setError(result.message)
+                  if (!result.ok) toast.reject(result.message)
                 }}
                 onCommitEdit={() => closeEdit(true)}
                 onCancelEdit={() => closeEdit(false)}

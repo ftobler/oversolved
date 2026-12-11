@@ -33,7 +33,7 @@ import type { EntryMeta, ReferenceEdges } from '@/workspace/types'
 import { livePartPose } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
-// A failure the user walked into is not an error to banner: a cancel kills the
+// A failure the user walked into is not an error to toast: a cancel kills the
 // in-flight solve deliberately, and a watchdog timeout is the same drop of a
 // presumed-stuck worker as the part path (`useSolver`'s benign set). A worker
 // trap and its cooldown backoff are infrastructure noise too -- the console
@@ -52,7 +52,7 @@ const BENIGN_ASSEMBLY_FAILURES = new Set([
 
 // A live drag tick carries the per-mate and per-part marks only. Withholding the
 // overall verdict (and its error) keeps a per-frame overconstrained from
-// flickering the banner; the pointer-up full solve owns the real verdict.
+// flickering the toast; the pointer-up full solve owns the real verdict.
 function liveStatus(status: AssemblySolveStatus | undefined): AssemblySolveStatus | null {
   if (!status) return null
   return { ...status, verdict: 'none', error: undefined }
@@ -493,13 +493,13 @@ export function useAssemblySolve(
     } catch (e) {
       // A failure from a solve a newer request superseded belongs to that older
       // request, not the one the user is waiting on: dropping it keeps a stale
-      // banner from painting over a queued re-solve that is about to own the
+      // toast from painting over a queued re-solve that is about to own the
       // record. A live tick fails quietly regardless: the pointer-up solve is
-      // the one that must surface a persistent error, and a per-frame banner
+      // the one that must surface a persistent error, and a per-frame toast
       // would only flicker.
       if (version !== solveVersion.current) return
       // A user cancel (or a watchdog drop of a presumed-stuck worker) is not an
-      // error worth a banner - the user asked for it. A worker throw and a Rust
+      // error worth a toast - the user asked for it. A worker throw and a Rust
       // overconstrained both arrive through the same `solveStatus` field.
       const reason = extractErrorMessage(e)
       if (!live && !BENIGN_ASSEMBLY_FAILURES.has(reason)) {
