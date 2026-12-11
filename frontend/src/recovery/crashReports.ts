@@ -15,7 +15,8 @@ import type { PartDoc } from '@/types/cad'
 import { docHashOf } from '@/drive/docHash'
 import { snapshotJson, type ReproPayload } from '@/drive/journal'
 import { randomUuid } from '@/utils/randomUuid'
-import { recoveryEditorSnapshot, type EditorSnapshot } from '@/recovery/autosave'
+import { flushRecoveryEditor, recoveryEditorSnapshot, type EditorSnapshot } from '@/recovery/autosave'
+import { useFatalFailureStore } from '@/stores/fatalFailureStore'
 import { APP_VERSION } from '@/recovery/version'
 import {
   STORE_CRASH_REPORTS,
@@ -24,7 +25,11 @@ import {
   idbPutTo,
 } from '@/persistence/idb'
 
-export type CrashSource = 'error' | 'rejection' | 'worker' | 'boundary'
+// `boundary` is an editor render throw, `viewport` a crashed 3D subtree,
+// `load` a document the loader refused, `worker` a kernel trap. The window
+// handlers keep `error` and `rejection` so a report says which uncaught path
+// produced it.
+export type CrashSource = 'error' | 'rejection' | 'worker' | 'boundary' | 'viewport' | 'load'
 
 export interface CrashReportRecord {
   version: 1
@@ -139,10 +144,17 @@ export async function recordCrashReport(input: CrashReportInput): Promise<CrashR
   return record
 }
 
-/** Record a worker trap. Called from the worker clients' onerror hooks. */
+/** Record a worker trap and hand it to the shell's fatal surface. Called from
+ *  the worker clients' onerror hooks: a trap never reaches window.onerror and
+ *  never hits a React boundary, so this is its one path to the user. */
 export function noteWorkerError(name: string, event: unknown): void {
+  // Flush first, exactly as a boundary does: the trap may have interrupted a
+  // solve the user was editing against, and the journal is the one durable copy.
+  flushRecoveryEditor()
   const parts = errorParts(event)
-  void recordCrashReport({ source: 'worker', message: `${name}: ${parts.message}`, stack: parts.stack })
+  const message = `${name}: ${parts.message}`
+  void recordCrashReport({ source: 'worker', message, stack: parts.stack })
+  useFatalFailureStore.getState().report(message)
 }
 
 /** Every report, newest first. */

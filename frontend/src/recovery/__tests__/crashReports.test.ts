@@ -24,10 +24,12 @@ import { docHashOf } from '@/drive/docHash'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { resetDbConnection } from '@/persistence/idb'
 import type { PartDoc } from '@/types/cad'
+import { useFatalFailureStore } from '@/stores/fatalFailureStore'
 
 function freshDb(): void {
   globalThis.indexedDB = new IDBFactory()
   resetDbConnection()
+  useFatalFailureStore.getState().clear()
 }
 
 beforeEach(freshDb)
@@ -116,6 +118,9 @@ describe('crash reports', () => {
     })
     expect(read.source).toBe('worker')
     expect(read.message).toBe('solver worker: uncaught trap (solverWorker.js:12)')
+    // A trap never reaches window.onerror or a React boundary, so the shell's
+    // fatal surface is told through the store.
+    expect(useFatalFailureStore.getState().failure?.message).toBe(read.message)
   })
 
   it('exposes the error shapes the handlers actually see', () => {
