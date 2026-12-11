@@ -142,7 +142,7 @@ README it concerns; this list is the index.
   since lighting sets their brightness anyway.
 - 2026-12-05, Design tool output: `api/`, `manifest.json` and `tokens.json`
   dropped; `tokens.css` is the one token source. Since 2026-12-07 that is
-  the app's `frontend/src/components/shared/tokens.css`; the study's copy
+  the app's `app/src/components/shared/tokens.css`; the study's copy
   is gone and the gallery links the app's.
 - 2026-12-05, Toolbar: the docked band (the study's alternative), as the
   less intrusive change for now; the floating strip stays in the preview,

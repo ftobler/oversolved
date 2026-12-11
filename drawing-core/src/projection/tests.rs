@@ -1,7 +1,7 @@
 //! Golden-fixture and hand-built-byte tests for the `DVP1` decoder.
 //!
 //! The fixtures under `tests/fixtures/` are written by the real-OCC vitest
-//! suite (`frontend/src/kernel/drawing/__tests__/dvpFixturesReal.test.ts`,
+//! suite (`app/src/kernel/drawing/__tests__/dvpFixturesReal.test.ts`,
 //! `just drawing-fixtures`): every fixture part in four named views, each as a
 //! `.dvp` buffer and a `.json` twin read by the TS decoder. These tests prove
 //! every checked-in buffer decodes, every decoded value equals the twin's,

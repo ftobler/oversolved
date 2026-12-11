@@ -17,7 +17,7 @@ A build produces static files that any static host can serve.
 
 ## Stack
 
-- React + TypeScript frontend (`frontend/`), built with Vite
+- React + TypeScript frontend (`app/`), built with Vite
 - OpenCascade (OCCT 8.0.1, built to WASM by
   [oversolved-occt](https://github.com/ftobler/oversolved-occt)) as the geometry
   kernel, in a Web Worker. It uses WebAssembly exception handling, so the app
@@ -35,7 +35,7 @@ A build produces static files that any static host can serve.
 ```bash
 just install    # .venv, npm install, wasm-pack, solver wasm build, the OCCT release
 just dev        # Vite dev server: this is the whole running app
-just build      # static app into frontend/dist
+just build      # static app into app/dist
 ```
 
 Prerequisites and the full setup are in `docs/setup.md`.
@@ -44,9 +44,9 @@ Prerequisites and the full setup are in `docs/setup.md`.
 
 ```bash
 just            # list the recipes
-just check      # every gate (python + rust + frontend)
+just check      # every gate (python + rust + app)
 just python     # mypy, ruff, lint.py, pytest over the repo tooling
-just frontend   # icons check, lint, typecheck, vitest, licenses, build
+just app   # icons check, lint, typecheck, vitest, licenses, build
 just typecheck  # tsc -b over every referenced tsconfig
 just rust-test  # cargo test over the solver workspace
 just rust-lint  # cargo clippy over the solver workspace
@@ -59,7 +59,7 @@ without re-running it.
 
 ## Layout
 
-- `frontend/` - the React app, which is the whole product
+- `app/` - the React app, which is the whole product
 - `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `doc-core/`, `drawing-core/`, `doc-wasm/` - the Rust workspace
 - `oversolved/` - icon generation
 - `tests/` - pytest suite for the Python tooling and the docs invariants

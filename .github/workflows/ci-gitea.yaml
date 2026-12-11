@@ -54,20 +54,20 @@ jobs:
       # justfile mypy/ruff recipes: package, tests, lint.py, mergeCorpus.py,
       # cadqueryReference.py.
       - name: flake8
-        run: flake8 oversolved tests lint.py frontend/scripts/mergeCorpus.py frontend/scripts/cadqueryReference.py
+        run: flake8 oversolved tests lint.py app/scripts/mergeCorpus.py app/scripts/cadqueryReference.py
 
       - name: mypy
-        run: mypy tests/ oversolved/ lint.py frontend/scripts/mergeCorpus.py frontend/scripts/cadqueryReference.py
+        run: mypy tests/ oversolved/ lint.py app/scripts/mergeCorpus.py app/scripts/cadqueryReference.py
 
       # The comment-style linter's Python dialect (dashes, banners) is local to
       # `just lint-py` otherwise; run it here so the same files are enforced.
       - name: Comment lint (Python)
-        run: python lint.py oversolved tests frontend/scripts --language python
+        run: python lint.py oversolved tests app/scripts --language python
 
       - name: pytest
         run: pytest tests
 
-  frontend:
+  app:
     if: github.server_url != 'https://github.com'  # gitea
     strategy:
       matrix:
@@ -97,15 +97,15 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/package-lock.json
 
       - name: npm ci
         run: npm ci
-        working-directory: frontend
+        working-directory: app
 
       - name: npm build
         run: npm run build
-        working-directory: frontend
+        working-directory: app
         env:
           # The 4 GB arm runner OOMs in the cold tsc -b at Node's ~2 GB default;
           # only that leg gets a raised V8 cap, x86 keeps Node's default.
@@ -113,10 +113,10 @@ jobs:
 
       - name: npm lint
         run: npm run lint
-        working-directory: frontend
+        working-directory: app
 
       - name: Comment lint (lint.py)
-        run: python lint.py frontend/src frontend/scripts frontend/eslint.config.js frontend/resolve-alias.loader.mjs frontend/vite.config.ts frontend/vitest.config.ts
+        run: python lint.py app/src app/scripts app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
 
       # ~70 test files under src/kernel self-skip when their dependencies are
       # absent: they gate on the provisioned OCC build (describe.skipIf(!oc), or
@@ -125,10 +125,10 @@ jobs:
       # both, the whole B-rep layer silently passes as skipped. Install the OCC
       # release
       # and build every wasm crate here so `vitest run` actually exercises them
-      # (matches the local `just wasm` + `just frontend` flow): sketch-solver
+      # (matches the local `just wasm` + `just app` flow): sketch-solver
       # backs the sketch/topology tests, mate-solver backs solveAssemblyReal.
       # fullDocRegression.test.ts (the frozen full-document replay) and the
-      # reference-oracle corpus (frontend/oracle, docs/oracle.md drift) run here
+      # reference-oracle corpus (app/oracle, docs/oracle.md drift) run here
       # too and fail, rather than skip, under CI when any of it is missing.
       # sketch-solver's nodejs build carries `--features fuzz` because
       # sketchReprosReal.test.ts drives the fuzz-gated oracle export; the web build
@@ -158,7 +158,7 @@ jobs:
       # be answering a question about a tree the app does not actually have.
       - name: Third-party notices are current
         run: npm run licenses:check
-        working-directory: frontend
+        working-directory: app
 
       # OCC serves only the tests, so a light leg skips its download too. The
       # headless kernel loads the provisioned copy in public/occ, hence both steps.
@@ -167,20 +167,20 @@ jobs:
         run: |
           npm run occ:install
           npm run occ:provision
-        working-directory: frontend
+        working-directory: app
 
       - name: npm test (vitest)
         if: env.RUN_TESTS == 'true'
         run: npx vitest run
-        working-directory: frontend
+        working-directory: app
         env:
           KERNEL_PROVISIONED: "1"  # arms the fullDocRegression + oracle provisioning guards
 
-      - name: Upload frontend build
+      - name: Upload app build
         uses: actions/upload-artifact@v4
         with:
-          name: frontend-dist-${{ matrix.os }}-node${{ matrix.node-version }}
-          path: frontend/dist/
+          name: app-dist-${{ matrix.os }}-node${{ matrix.node-version }}
+          path: app/dist/
 
   rust:
     if: github.server_url != 'https://github.com'  # gitea
@@ -237,7 +237,7 @@ jobs:
   # and the geometry fuzz take about 17 minutes together. It runs on every
   # Gitea push and PR, like the other jobs here: a branch gate meant dev only
   # saw the long suite after a merge, too late to catch a regression. The
-  # provisioning mirrors the frontend job (nodejs WASM solvers + OCC.js)
+  # provisioning mirrors the app job (nodejs WASM solvers + OCC.js)
   # because all three recipes use the real kernel where it is installed; the
   # recipes tee their full output to tmp/ and keep their exit codes, so each job
   # step is its own gate, and the logs upload as the fuzz report artifact. The
@@ -263,11 +263,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/package-lock.json
 
       - name: npm ci
         run: npm ci
-        working-directory: frontend
+        working-directory: app
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -291,7 +291,7 @@ jobs:
         run: |
           npm run occ:install
           npm run occ:provision
-        working-directory: frontend
+        working-directory: app
 
       - name: Install just
         uses: taiki-e/install-action@v2

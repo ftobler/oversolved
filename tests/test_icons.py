@@ -53,7 +53,7 @@ def test_every_committed_svg_has_a_generator(monkeypatch):
     """
     _icons, icon_cairo = _load(monkeypatch)
     generated = {pathlib.Path(entry[0]).name for entry in icon_cairo._registry}
-    committed = {path.name for path in (ROOT / "frontend/src/assets/icons").glob("*.svg")}
+    committed = {path.name for path in (ROOT / "app/src/assets/icons").glob("*.svg")}
 
     assert not committed - generated, f"SVGs with no generator: {sorted(committed - generated)}"
     assert not generated - committed, f"generators with no SVG: {sorted(generated - committed)}"
@@ -64,7 +64,7 @@ def test_context_menu_svgs_render_distinct_pictures(monkeypatch):
     shared drawing under two paths, which a name comparison passes. Comparing
     the rendered content is what makes every context-menu slot its own icon."""
     _icons, _icon_cairo = _load(monkeypatch)
-    files = sorted((ROOT / "frontend/src/assets/icons").glob("context-*.svg"))
+    files = sorted((ROOT / "app/src/assets/icons").glob("context-*.svg"))
     assert files, "the context menu has no icons to compare"
 
     seen: dict[str, str] = {}
@@ -147,7 +147,7 @@ def test_icons_check_exits_nonzero_on_drift(tmp_path):
     )
 
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "frontend/src/assets/icons/" in result.stdout
+    assert "app/src/assets/icons/" in result.stdout
     assert "run `just icons` and commit the result" in result.stdout
     assert list(tmp_path.iterdir()) == [], "the check wrote into the tree"
 

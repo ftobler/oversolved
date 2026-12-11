@@ -5,7 +5,7 @@ from icon_cairo import icon, px, stroke
 from .helpers import _arrowhead, _draw_arrow, _draw_iso_cube, _draw_x
 
 
-@icon("frontend/src/assets/icons/viewport-reset.svg")
+@icon("app/src/assets/icons/viewport-reset.svg")
 def viewport_reset(ctx):
     # Square outline
     m = 0.12
@@ -20,7 +20,7 @@ def viewport_reset(ctx):
     _draw_arrow(ctx, n, 0.5, 1 - n, 0.5, px(6))
 
 
-@icon("frontend/src/assets/icons/measurement.svg", angle=90)
+@icon("app/src/assets/icons/measurement.svg", angle=90)
 def measurement(ctx):
     # Ruler icon with tick marks (centered)
     x_start, x_end = 0.12, 0.87
@@ -44,7 +44,7 @@ def measurement(ctx):
         stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/dialog-ok.svg")
+@icon("app/src/assets/icons/dialog-ok.svg")
 def dialog_ok(ctx):
     # Checkmark
     ctx.move_to(0.15, 0.5)
@@ -53,12 +53,12 @@ def dialog_ok(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/dialog-cancel.svg")
+@icon("app/src/assets/icons/dialog-cancel.svg")
 def dialog_cancel(ctx):
     _draw_x(ctx)
 
 
-@icon("frontend/src/assets/icons/bug-report.svg")
+@icon("app/src/assets/icons/bug-report.svg")
 def bug_report(ctx):
     """Icon for Report a bug: a beetle silhouette, so the card's white tint
     reads the same as every feature icon beside it."""
@@ -105,7 +105,7 @@ def bug_report(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/icon-eye.svg")
+@icon("app/src/assets/icons/icon-eye.svg")
 def icon_eye(ctx):
     """Icon for Eye symbol: visible state."""
     x = 0.5
@@ -127,7 +127,7 @@ def icon_eye(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/icon-eye-off.svg")
+@icon("app/src/assets/icons/icon-eye-off.svg")
 def icon_eye_off(ctx):
     """Icon for Eye with strikethrough: hidden state, with eyelids."""
     x = 0.5
@@ -168,7 +168,7 @@ def icon_eye_off(ctx):
         stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/icon-upload.svg")
+@icon("app/src/assets/icons/icon-upload.svg")
 def icon_upload(ctx):
     """Icon for Upload: upward arrow from a bracket."""
     # Left bracket
@@ -189,13 +189,13 @@ def icon_upload(ctx):
     _arrowhead(ctx, 0.5, 0.20, -90, px(6))
 
 
-@icon("frontend/src/assets/icons/icon-download.svg", angle=180)
+@icon("app/src/assets/icons/icon-download.svg", angle=180)
 def icon_download(ctx):
     """Icon for Download: downward arrow from a bracket (flipped upload)."""
     icon_upload(ctx)
 
 
-@icon("frontend/src/assets/icons/import-assembly.svg")
+@icon("app/src/assets/icons/import-assembly.svg")
 def import_assembly(ctx):
     """Icon for importing a STEP as an assembly: one part sitting in a holder."""
     _draw_iso_cube(ctx, 0.5, 0.37, 0.21)
@@ -208,7 +208,7 @@ def import_assembly(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/import-assembly-parts.svg")
+@icon("app/src/assets/icons/import-assembly-parts.svg")
 def import_assembly_parts(ctx):
     """Icon for importing a STEP as a part per solid: several parts in a holder."""
     for cx in (0.18, 0.5, 0.82):
@@ -237,7 +237,7 @@ def _page(ctx, x0, y0, x1, y1, ear):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/import-file.svg")
+@icon("app/src/assets/icons/import-file.svg")
 def import_file(ctx):
     """Icon for the workspace import menu's Import file: one sheet, with an
     arrow coming down into it, so the three import sources share the arrow and
@@ -249,7 +249,7 @@ def import_file(ctx):
     _arrowhead(ctx, 0.5, 0.74, 90, px(5))
 
 
-@icon("frontend/src/assets/icons/import-folder.svg")
+@icon("app/src/assets/icons/import-folder.svg")
 def import_folder(ctx):
     """Icon for Import folder: a folder with its tab, the same arrow inside."""
     ctx.move_to(0.1, 0.82)
@@ -267,7 +267,7 @@ def import_folder(ctx):
     _arrowhead(ctx, 0.5, 0.7, 90, px(5))
 
 
-@icon("frontend/src/assets/icons/import-archive.svg")
+@icon("app/src/assets/icons/import-archive.svg")
 def import_archive(ctx):
     """Icon for Open archive: the sheet with a zipper down its middle, the
     common mark of a zip file, and a pull at the zipper's foot."""
@@ -283,13 +283,13 @@ def import_archive(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/exit-sketch.svg")
+@icon("app/src/assets/icons/exit-sketch.svg")
 def exit_sketch(ctx):
     """Icon for Exit sketch context menu entry: simple X cross."""
     _draw_x(ctx)
 
 
-@icon("frontend/src/assets/icons/dots.svg")
+@icon("app/src/assets/icons/dots.svg")
 def icon_dots(ctx):
     """Icon for Dots: three vertical dots."""
     ctx.arc(0.5, 0.2, 0.1, 0, 2 * math.pi)
@@ -300,7 +300,7 @@ def icon_dots(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/status-warning.svg")
+@icon("app/src/assets/icons/status-warning.svg")
 def status_warning(ctx):
     """Warning triangle for a solver mark. Single ink like every icon: the
     status card's CSS colours it with the warning text beside it."""
@@ -318,7 +318,7 @@ def status_warning(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/status-error.svg")
+@icon("app/src/assets/icons/status-error.svg")
 def status_error(ctx):
     """Error disc for a solver mark. Single ink like every icon: the status
     card's CSS colours it with the error text beside it."""
@@ -333,7 +333,7 @@ def status_error(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/rename.svg")
+@icon("app/src/assets/icons/rename.svg")
 def icon_rename(ctx):
     """Icon for Rename: a text cursor"""
     top = 0.2  # y coordinate of top of cursor

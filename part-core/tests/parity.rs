@@ -1,5 +1,5 @@
 //! The mirror's own invariants. The cross-language corpus gate lives in
-//! `frontend/src/persistence/__tests__/partCoreParity.test.ts`, which runs the
+//! `app/src/persistence/__tests__/partCoreParity.test.ts`, which runs the
 //! Rust helpers through `doc-wasm`; these tests cover what pure Rust can prove
 //! without the TypeScript loader.
 

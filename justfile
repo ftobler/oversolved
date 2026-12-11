@@ -3,8 +3,8 @@
 # `just` command runner. Targets can be run with `just <target>`.
 #
 #   everyday   dev, build, serve
-#   gates      check (python + rust + frontend), python (mypy, ruff, lint-py,
-#              pytest), frontend (icons-check, frontend-lint, typecheck, vitest,
+#   gates      check (python + rust + app), python (mypy, ruff, lint-py,
+#              pytest), app (icons-check, app-lint, typecheck, vitest,
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
@@ -17,7 +17,7 @@
 # fuzz section below says what it runs and how fuzz and ratchet differ.
 #
 # Start here: `just install` once, then `just dev` to run the app. The everyday
-# gate is `just check` (Python + Rust + frontend).
+# gate is `just check` (Python + Rust + app).
 #
 # A bare `just` lists the recipes.
 
@@ -52,35 +52,35 @@ help:
 # storage is IndexedDB, compute is WASM, nothing else needs to be running.
 
 # Run the app (Vite dev server, HMR).
-[working-directory: "frontend"]
+[working-directory: "app"]
 dev:
     npm run dev
 
-# Build the deployable app into frontend/dist. One build, one artifact: the app
+# Build the deployable app into app/dist. One build, one artifact: the app
 # is static files, so any file server can host it and there is nothing to
 # configure per deployment. Assumes public/occ + public/wasm are already
 # provisioned by `just install` (occ:provision needs the downloaded OCCT
 # release, so it belongs to install, not to every build).
 
-# Build the deployable static app into frontend/dist.
-[working-directory: "frontend"]
+# Build the deployable static app into app/dist.
+[working-directory: "app"]
 build:
     mkdir -p ../tmp
     npm run build 2>&1 | tee ../tmp/npm_build.log
 
 # Run `just build` first; this serves the artifact, it does not create it.
 
-# Serve frontend/dist on a plain static server (npx serve, SPA fallback).
+# Serve app/dist on a plain static server (npx serve, SPA fallback).
 serve:
-    npx --yes serve -s frontend/dist
+    npx --yes serve -s app/dist
 
 
 # ─── gates ───
 
-# Run every gate (Python + Rust + frontend).
+# Run every gate (Python + Rust + app).
 check:
     mkdir -p tmp
-    { just python && just rust && just frontend; } 2>&1 | tee tmp/just_check.log
+    { just python && just rust && just app; } 2>&1 | tee tmp/just_check.log
 
 # Every Python gate. No Python runs at app runtime any more, so this covers only
 # the repo's own tooling: the icon generator under oversolved/ and the tests
@@ -94,9 +94,9 @@ python:
 # Each gate tees its full output to tmp/<gate>.log as well as stdout. One run is
 # slow, so the log lets you re-grep the result afterwards without re-running it.
 # Aggregate and asset recipes tee their whole run to tmp/just_<recipe>.log on
-# top of that, so `just frontend` needs no hand-written `| tee` to be re-grepped.
+# top of that, so `just app` needs no hand-written `| tee` to be re-grepped.
 
-# frontend/scripts/ holds two Python files outside the package
+# app/scripts/ holds two Python files outside the package
 # (mergeCorpus.py and cadqueryReference.py), and lint.py is the repo linter, so
 # all three are checked alongside the package. CadQuery is imported lazily by
 # the reference runner, so mypy sees it without requiring the optional extra.
@@ -104,60 +104,60 @@ python:
 # Type-check the surviving Python tooling.
 mypy:
     mkdir -p tmp
-    .venv/bin/python -m mypy tests/ oversolved/ lint.py frontend/scripts/mergeCorpus.py frontend/scripts/cadqueryReference.py 2>&1 | tee tmp/mypy.log
+    .venv/bin/python -m mypy tests/ oversolved/ lint.py app/scripts/mergeCorpus.py app/scripts/cadqueryReference.py 2>&1 | tee tmp/mypy.log
 
 # CI still runs flake8 (same E/F/W rule set) as the safety net.
 
 # Lint the Python tooling with ruff.
 ruff:
     mkdir -p tmp
-    .venv/bin/python -m ruff check tests/ oversolved/ lint.py frontend/scripts/mergeCorpus.py frontend/scripts/cadqueryReference.py 2>&1 | tee tmp/ruff.log
+    .venv/bin/python -m ruff check tests/ oversolved/ lint.py app/scripts/mergeCorpus.py app/scripts/cadqueryReference.py 2>&1 | tee tmp/ruff.log
 
 # lint.py itself is not listed: it holds the rule fixtures and is not a folder.
 
 # Comment-style lint over the repo's Python (dashes, banners).
 lint-py:
     mkdir -p tmp
-    .venv/bin/python lint.py oversolved tests frontend/scripts --language python 2>&1 | tee tmp/lint_python.log
+    .venv/bin/python lint.py oversolved tests app/scripts --language python 2>&1 | tee tmp/lint_python.log
 
 # Run the Python test suite.
 pytest:
     mkdir -p tmp
     .venv/bin/python -m pytest tests/ 2>&1 | tee tmp/pytest.log
 
-# Every frontend gate (icons check + lint + typecheck + tests + licenses + build).
-frontend:
+# Every app gate (icons check + lint + typecheck + tests + licenses + build).
+app:
     mkdir -p tmp
-    { just icons-check && just frontend-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_frontend.log
+    { just icons-check && just app-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_app.log
 
 # Regenerating the notices is a separate, deliberate act
 # (npm run licenses:generate).
 
 # Verify the checked-in third-party notice bundles are current.
-[working-directory: "frontend"]
+[working-directory: "app"]
 licenses:
     mkdir -p ../tmp
     npm run licenses:check 2>&1 | tee ../tmp/licenses_check.log
 
-# ESLint plus the comment-style lint over the frontend TypeScript.
-[working-directory: "frontend"]
-frontend-lint:
+# ESLint plus the comment-style lint over the app TypeScript.
+[working-directory: "app"]
+app-lint:
     mkdir -p ../tmp
     npm run lint 2>&1 | tee ../tmp/npm_lint.log
     ../.venv/bin/python ../lint.py src scripts eslint.config.js resolve-alias.loader.mjs vite.config.ts vitest.config.ts 2>&1 | tee ../tmp/lint_ts.log
 
-# `tsc --noEmit` from frontend/ checks nothing: the root tsconfig.json has
+# `tsc --noEmit` from app/ checks nothing: the root tsconfig.json has
 # `"files": []` and only `references`, so only `tsc -b` reaches the sources.
 # This is the cheap failure, so it runs before vitest, which strips types.
 
 # Type-check every referenced tsconfig (tsc -b, never --noEmit).
-[working-directory: "frontend"]
+[working-directory: "app"]
 typecheck:
     mkdir -p ../tmp
     npx tsc -b 2>&1 | tee ../tmp/tsc.log
 
-# Run the frontend unit tests (vitest, real kernel where provisioned).
-[working-directory: "frontend"]
+# Run the app unit tests (vitest, real kernel where provisioned).
+[working-directory: "app"]
 vitest:
     mkdir -p ../tmp
     npx vitest run 2>&1 | tee ../tmp/vitest.log
@@ -203,7 +203,7 @@ fuzz:
 # `shards=1` replays every seed in one fork, as the PR gate does.
 
 # Seeded mutation and undo/redo fuzz (real kernel required).
-[working-directory: "frontend"]
+[working-directory: "app"]
 fuzz-session seeds="200" steps="40" shards="":
     mkdir -p ../tmp
     . {{machine_budget}} && FUZZ_SHARDS=$(shard_count "${FUZZ_SHARDS:-{{shards}}}" 18) FUZZ_REQUIRE_REAL=1 FUZZ_SEEDS={{seeds}} FUZZ_STEPS={{steps}} FUZZ_FAKE_SEEDS={{seeds}} FUZZ_FAKE_STEPS={{steps}} npx vitest run src/hooks/__tests__/fuzz.test.ts src/hooks/__tests__/fuzzReal.test.ts src/hooks/__tests__/fuzzShard1Real.test.ts src/hooks/__tests__/fuzzShard2Real.test.ts src/hooks/__tests__/fuzzShard3Real.test.ts src/hooks/__tests__/fuzzShard4Real.test.ts src/hooks/__tests__/fuzzShard5Real.test.ts src/hooks/__tests__/fuzzShard6Real.test.ts src/hooks/__tests__/fuzzShard7Real.test.ts src/hooks/__tests__/fuzzShard8Real.test.ts src/hooks/__tests__/fuzzShard9Real.test.ts src/hooks/__tests__/fuzzShard10Real.test.ts src/hooks/__tests__/fuzzShard11Real.test.ts src/hooks/__tests__/fuzzShard12Real.test.ts src/hooks/__tests__/fuzzShard13Real.test.ts src/hooks/__tests__/fuzzShard14Real.test.ts src/hooks/__tests__/fuzzShard15Real.test.ts src/hooks/__tests__/fuzzShard16Real.test.ts src/hooks/__tests__/fuzzShard17Real.test.ts 2>&1 | tee ../tmp/fuzz_session.log
@@ -216,10 +216,10 @@ fuzz-session seeds="200" steps="40" shards="":
 # the bounded smoke slices. The corpus splits round robin over the shard files;
 # the count defaults to half the host's CPUs, or OVERSOLVED_CPUS when it is set,
 # capped at the 18 files. Regenerate the baseline with
-# `npm run regen:action-matrix` from frontend/.
+# `npm run regen:action-matrix` from app/.
 
 # Full action-matrix sweep against the committed baseline.
-[working-directory: "frontend"]
+[working-directory: "app"]
 action-matrix:
     mkdir -p ../tmp
     . {{machine_budget}} && ACTION_MATRIX_FULL=1 ACTION_MATRIX_SHARDS=$(shard_count "${ACTION_MATRIX_SHARDS:-}" 18) npx vitest run src/testing/actionMatrix/actionMatrixReal.test.ts src/testing/actionMatrix/actionMatrixShard1Real.test.ts src/testing/actionMatrix/actionMatrixShard2Real.test.ts src/testing/actionMatrix/actionMatrixShard3Real.test.ts src/testing/actionMatrix/actionMatrixShard4Real.test.ts src/testing/actionMatrix/actionMatrixShard5Real.test.ts src/testing/actionMatrix/actionMatrixShard6Real.test.ts src/testing/actionMatrix/actionMatrixShard7Real.test.ts src/testing/actionMatrix/actionMatrixShard8Real.test.ts src/testing/actionMatrix/actionMatrixShard9Real.test.ts src/testing/actionMatrix/actionMatrixShard10Real.test.ts src/testing/actionMatrix/actionMatrixShard11Real.test.ts src/testing/actionMatrix/actionMatrixShard12Real.test.ts src/testing/actionMatrix/actionMatrixShard13Real.test.ts src/testing/actionMatrix/actionMatrixShard14Real.test.ts src/testing/actionMatrix/actionMatrixShard15Real.test.ts src/testing/actionMatrix/actionMatrixShard16Real.test.ts src/testing/actionMatrix/actionMatrixShard17Real.test.ts 2>&1 | tee ../tmp/action_matrix.log
@@ -231,7 +231,7 @@ action-matrix:
 # scheduled through a bounded pool (ROBUSTNESS_FUZZ_WORKERS), so a hung OCC
 # clean is reported with its seed and step instead of wedging the run (the
 # browser worker keeps the same 30 s kill for the same reason: see
-# frontend/src/testing/robustnessFuzz/chainTimeout.ts). Each chain child holds
+# app/src/testing/robustnessFuzz/chainTimeout.ts). Each chain child holds
 # its own ~0.75 GB OCC kernel, so the pool defaults to 2 and the vitest forks
 # are pinned to 1: the two suites run in sequence instead of two extra kernels
 # deep. The main gate asks for 4 chain workers; the machine budget lowers that
@@ -244,7 +244,7 @@ action-matrix:
 # it and reporting green.
 
 # Seeded feature chains and primitive boolean pairs against the real kernel.
-[working-directory: "frontend"]
+[working-directory: "app"]
 fuzz-geometry seeds="200" workers="2":
     mkdir -p ../tmp
     . {{machine_budget}} && KERNEL_PROVISIONED=1 FUZZ_REQUIRE_REAL=1 VITEST_MAX_FORKS=1 ROBUSTNESS_FUZZ_WORKERS=${ROBUSTNESS_FUZZ_WORKERS:-$(budget_width "{{workers}}" 2 1)} ROBUSTNESS_FUZZ_SEEDS={{seeds}} npx vitest run src/testing/robustnessFuzz 2>&1 | tee ../tmp/fuzz_geometry.log
@@ -273,7 +273,7 @@ alias default := check
 
 # Deprecated alias for `vitest`.
 [private]
-alias frontend-test := vitest
+alias app-test := vitest
 
 # Deprecated alias for `serve`.
 [private]
@@ -313,7 +313,7 @@ rust-fmt:
 
 # ─── assets ───
 
-# Build the Rust packages to WASM (web target for frontend + nodejs target for
+# Build the Rust packages to WASM (web target for app + nodejs target for
 # tests). Three crates, three binaries: the sketch/OCC worker and the anchor
 # solver worker each load only their own, and the document package is loaded on
 # the main thread by the drawing editor. `geom-core` and `sheet-core` have no
@@ -326,7 +326,7 @@ rust-fmt:
 # The web target and the other five builds stay feature-free (the production
 # WASM binary never pays for the oracle).
 
-# Build every Rust package to WASM and copy them into the frontend.
+# Build every Rust package to WASM and copy them into the app.
 wasm:
     mkdir -p tmp
     . {{machine_budget}} CARGO_BUILD_JOBS && { \
@@ -336,12 +336,12 @@ wasm:
         (cd mate-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
         (cd doc-wasm && {{wasm_pack}} build --target web --out-dir pkg --release) && \
         (cd doc-wasm && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
-        (cd frontend && node scripts/copyWasm.mjs); \
+        (cd app && node scripts/copyWasm.mjs); \
     } 2>&1 | tee tmp/wasm.log
 
 # Every document kind regenerates here: the test kind keeps its fixtures current,
 # and the drawing and part kinds write the TypeScript view and the document JSON
-# Schema (plus the drawing mutation catalog) under frontend/src/. Their drift
+# Schema (plus the drawing mutation catalog) under app/src/. Their drift
 # tests run in cargo test.
 
 # Regenerate the generated document types and JSON Schema.
@@ -353,7 +353,7 @@ doc-types:
 # .json twin; the checked-in pair is what drawing-core's decoder tests read.
 
 # Regenerate the DVP1 projection fixtures from real OCC.
-[working-directory: "frontend"]
+[working-directory: "app"]
 drawing-fixtures:
     mkdir -p ../tmp
     DVP_UPDATE=1 npx vitest run src/kernel/drawing/__tests__/dvpFixturesReal.test.ts 2>&1 | tee ../tmp/drawing_fixtures.log
@@ -374,7 +374,7 @@ icons-check:
 # The solver build is not optional for the gates: without pkg-node every
 # real-kernel suite skips silently.
 
-# Install all dependencies (Python + frontend + wasm tools + solver build + OCCT release).
+# Install all dependencies (Python + app + wasm tools + solver build + OCCT release).
 install:
     mkdir -p tmp
     # note cairo needs apt libcairo2-dev
@@ -387,8 +387,8 @@ install:
         just install-occ; \
     } 2>&1 | tee tmp/just_install.log
 
-# Install the frontend npm dependencies.
-[working-directory: "frontend"]
+# Install the app npm dependencies.
+[working-directory: "app"]
 install-npm:
     mkdir -p ../tmp
     npm install 2>&1 | tee ../tmp/npm_install.log
@@ -403,7 +403,7 @@ install-wasm-pack:
     . {{machine_budget}} CARGO_BUILD_JOBS && cargo install wasm-pack --version 0.15.0 --locked --root tmp/tools 2>&1 | tee tmp/cargo_install_wasm_pack.log
 
 # Download, verify and provision the pinned OCCT release into public/occ.
-[working-directory: "frontend"]
+[working-directory: "app"]
 install-occ:
     mkdir -p ../tmp
     { npm run occ:install && npm run occ:provision; } 2>&1 | tee ../tmp/occ_install.log
@@ -411,7 +411,7 @@ install-occ:
 # A worktree shares what no branch writes and copies what a branch builds. The
 # dependencies are symlinked to the main tree: .venv, node_modules, the
 # wasm-pack tool under tmp/tools and the vendored OCC build. The Rust WASM
-# (every wasm crate's pkg and pkg-node, plus frontend/public/wasm) is copied
+# (every wasm crate's pkg and pkg-node, plus app/public/wasm) is copied
 # instead, because it is the output of the branch's own Rust: while it was a
 # shared symlink, one worktree's `just wasm` swapped the solver under every
 # other tree's gates. The copy is the main tree's last build, a seed that lets
@@ -435,14 +435,14 @@ worktree topic:
         git -C "$root" worktree add -b "feature/{{topic}}" "$wt" dev
     fi
     mkdir -p "$wt/tmp"
-    for dep in .venv frontend/node_modules frontend/public/occ tmp/tools; do
+    for dep in .venv app/node_modules app/public/occ tmp/tools; do
         if [ ! -e "$root/$dep" ]; then
             echo "missing $root/$dep: run \`just install\` in the main tree first" >&2
             exit 1
         fi
         ln -sfn "$root/$dep" "$wt/$dep"
     done
-    for out in sketch-solver/pkg sketch-solver/pkg-node mate-solver/pkg mate-solver/pkg-node doc-wasm/pkg doc-wasm/pkg-node frontend/public/wasm; do
+    for out in sketch-solver/pkg sketch-solver/pkg-node mate-solver/pkg mate-solver/pkg-node doc-wasm/pkg doc-wasm/pkg-node app/public/wasm; do
         if [ ! -d "$root/$out" ]; then
             echo "missing $root/$out: run \`just wasm\` in the main tree first" >&2
             exit 1
@@ -462,7 +462,7 @@ mcp-config:
 # ─── occt build repo ───
 
 # The OCCT kernel is built in its own repo, ftobler/oversolved-occt, and this
-# one consumes only its pinned release (frontend/occ.pin.json). A capability
+# one consumes only its pinned release (app/occ.pin.json). A capability
 # bump (a class the kernel needs that the release does not bind) is worked in
 # one checkout at external/oversolved-occt, gitignored, in the main tree: a
 # worktree uses the same checkout, branched there per bump. These recipes are
@@ -505,7 +505,7 @@ occt +args:
 # no pinned release carries yet. A read-only report.
 
 # Diff the kernel's OCCT usage against the pinned release and the build repo.
-[working-directory: "frontend"]
+[working-directory: "app"]
 occt-diff:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -521,12 +521,12 @@ occt-diff:
 
 # Remove this tree's build outputs (keeps dependencies and the OCCT release).
 clean:
-    find . \( -path ./.worktrees -o -path ./external -o -path ./feature -o -path ./.venv -o -path ./frontend/node_modules -o -path ./target -o -path ./.git \) -prune -o \( -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -o -name '*.pyc' \) -exec rm -rf {} +
+    find . \( -path ./.worktrees -o -path ./external -o -path ./feature -o -path ./.venv -o -path ./app/node_modules -o -path ./target -o -path ./.git \) -prune -o \( -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \) -o -name '*.pyc' \) -exec rm -rf {} +
     rm -rf *.egg-info dist build
     rm -rf sketch-solver/pkg sketch-solver/pkg-node
     rm -rf mate-solver/pkg mate-solver/pkg-node
     rm -rf doc-wasm/pkg doc-wasm/pkg-node
-    rm -rf frontend/dist frontend/public/wasm
+    rm -rf app/dist app/public/wasm
 
 # deepclean also removes the downloaded and shared inputs. Deleting the main
 # tree's .venv, node_modules or OCCT release breaks every worktree that links
@@ -544,9 +544,9 @@ deepclean:
     fi
     just clean
     rm -rf .venv
-    rm -rf frontend/node_modules
+    rm -rf app/node_modules
     # The downloaded OCCT release (restored by `just install-occ`); worktrees
     # link to this directory.
-    rm -rf frontend/public/occ
+    rm -rf app/public/occ
     # wasm-pack, installed by `just install-wasm-pack`.
     rm -rf tmp/tools

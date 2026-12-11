@@ -47,7 +47,7 @@ def test_recipes_are_found() -> None:
     # description test vacuously.
     docs = recipe_docs()
     assert {
-        "dev", "python", "frontend", "wasm", "install", "fuzz",
+        "dev", "python", "app", "wasm", "install", "fuzz",
         "help", "check", "vitest", "serve", "install-wasm-pack",
     } <= docs.keys()
 
@@ -118,7 +118,7 @@ def test_renamed_recipes_keep_private_aliases() -> None:
     lines = (ROOT / "justfile").read_text().splitlines()
     for old, new in (
         ("default", "check"),
-        ("frontend-test", "vitest"),
+        ("app-test", "vitest"),
         ("static", "serve"),
         ("install-wasm", "install-wasm-pack"),
     ):
@@ -144,13 +144,13 @@ def test_rust_recipe_runs_every_ci_rust_gate() -> None:
 def test_frontend_gate_never_writes_icons() -> None:
     """A gate must name a stale icon, not repair it.
 
-    `just frontend` used to run `just icons`, which rewrote the working tree
+    `just app` used to run `just icons`, which rewrote the working tree
     before anyone could see the diff, so a forgotten regeneration went green.
     """
-    body = recipe_body("frontend")
-    assert "just icons-check" in body, "`just frontend` no longer checks the icon SVGs"
+    body = recipe_body("app")
+    assert "just icons-check" in body, "`just app` no longer checks the icon SVGs"
     assert "just icons " not in body and "just icons &&" not in body, (
-        "`just frontend` regenerates the icon SVGs in place"
+        "`just app` regenerates the icon SVGs in place"
     )
 
 
@@ -168,7 +168,7 @@ def test_worktree_copies_the_solver_wasm_instead_of_linking_it() -> None:
     outputs = (
         "sketch-solver/pkg ", "sketch-solver/pkg-node", "mate-solver/pkg ",
         "mate-solver/pkg-node", "doc-wasm/pkg ", "doc-wasm/pkg-node",
-        "frontend/public/wasm",
+        "app/public/wasm",
     )
     for out in outputs:
         assert out in copy_line + " ", f"`just worktree` no longer copies {out.strip()}"
@@ -282,23 +282,23 @@ def test_clean_never_walks_other_trees() -> None:
     """`just clean` must not reach into another tree's state.
 
     The main tree holds .worktrees/* (each a live worktree), external/ (the
-    separate OCCT build repo), .venv and frontend/node_modules. A walk that
+    separate OCCT build repo), .venv and app/node_modules. A walk that
     entered them deleted caches in every tree from one clean.
     """
     body = recipe_body("clean")
     assert "-prune" in body, "`just clean` walks the whole tree"
-    for pruned in (".worktrees", "external", "feature", ".venv", "frontend/node_modules"):
+    for pruned in (".worktrees", "external", "feature", ".venv", "app/node_modules"):
         assert f"-path ./{pruned}" in body, f"`just clean` no longer prunes {pruned}"
 
 
 def test_clean_keeps_the_occt_release() -> None:
     """The OCCT release is a download, not a build output of this tree.
 
-    In the main tree every worktree links to frontend/public/occ, so one clean
+    In the main tree every worktree links to app/public/occ, so one clean
     there broke every worktree's real-kernel gates; only deepclean removes it.
     """
-    assert "frontend/public/occ" not in recipe_body("clean")
-    assert "frontend/public/occ" in recipe_body("deepclean")
+    assert "app/public/occ" not in recipe_body("clean")
+    assert "app/public/occ" in recipe_body("deepclean")
 
 
 def test_clean_does_not_silence_errors() -> None:
@@ -328,7 +328,7 @@ def test_docs_name_no_retired_recipe() -> None:
     """
     retired = (
         "just default",
-        "just frontend-test",
+        "just app-test",
         "just static",
         "just install-wasm",
     )
@@ -336,7 +336,7 @@ def test_docs_name_no_retired_recipe() -> None:
         ROOT / "AGENTS.md",
         ROOT / "README.md",
         ROOT / "code_guideline.md",
-        ROOT / "frontend" / "README.md",
+        ROOT / "app" / "README.md",
         *(path for path in sorted((ROOT / "docs").glob("*.md")) if path.name != "notes.md"),
     ]
     stale = []
@@ -438,8 +438,8 @@ def test_no_machine_specs_in_comments() -> None:
     files = (
         ROOT / "justfile",
         ROOT / "machine-budget.sh",
-        ROOT / "frontend" / "vitest.config.ts",
-        ROOT / "frontend" / "scripts" / "forkBudget.mjs",
+        ROOT / "app" / "vitest.config.ts",
+        ROOT / "app" / "scripts" / "forkBudget.mjs",
     )
     offenders: list[str] = []
     for path in files:
@@ -463,8 +463,8 @@ def test_frontend_typechecks_before_vitest() -> None:
     surfaced only after the full vitest run, which strips types and never
     reports one.
     """
-    body = recipe_body("frontend")
-    assert "just typecheck" in body, "`just frontend` no longer runs `just typecheck`"
+    body = recipe_body("app")
+    assert "just typecheck" in body, "`just app` no longer runs `just typecheck`"
     assert body.index("just typecheck") < body.index("just vitest"), (
         "`just typecheck` runs after `just vitest`"
     )
@@ -473,7 +473,7 @@ def test_frontend_typechecks_before_vitest() -> None:
 def test_typecheck_uses_build_mode() -> None:
     """`tsc --noEmit` checks nothing here.
 
-    The root frontend/tsconfig.json has `"files": []` and only `references`,
+    The root app/tsconfig.json has `"files": []` and only `references`,
     so a plain `tsc --noEmit` sees no sources. Only `tsc -b` walks them.
     """
     body = recipe_body("typecheck")
@@ -484,12 +484,12 @@ def test_typecheck_uses_build_mode() -> None:
 def test_tsbuildinfo_is_per_tree() -> None:
     """Build info must live in the tree's own tmp/, not the shared node_modules.
 
-    `just worktree` symlinks frontend/node_modules to the main tree, so a
+    `just worktree` symlinks app/node_modules to the main tree, so a
     tsBuildInfoFile under node_modules/ is written by whichever tree ran last
     and shared by all of them.
     """
     for name in ("tsconfig.app.json", "tsconfig.node.json", "tsconfig.scripts.json"):
-        text = (ROOT / "frontend" / name).read_text()
+        text = (ROOT / "app" / name).read_text()
         # The configs are JSONC; the comments here are whole-line and block.
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
         text = re.sub(r"(?m)^\s*//.*$", "", text)

@@ -2,7 +2,7 @@
 //!
 //! This is the canonical implementation of the `fit_spline` entity: the solver
 //! residuals, the area builder's piece expansion and the TypeScript mirror
-//! (`frontend/src/utils/geometry/fitSpline.ts`) all agree with it, and the
+//! (`app/src/utils/geometry/fitSpline.ts`) all agree with it, and the
 //! golden fixture beside this file (generated from OCP's
 //! `GeomAPI_Interpolate`) pins the agreement. Both `cargo test` and the
 //! TypeScript suite read that one fixture.

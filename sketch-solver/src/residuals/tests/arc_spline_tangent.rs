@@ -676,7 +676,7 @@ fn a_swapped_line_arc_role_pair_is_dropped_by_the_gate() {
 #[test]
 fn the_admitted_tangent_pairs_match_the_literal_table_and_live_gate() {
     // Keep this literal table in step with TANGENT_KIND_PAIRS in
-    // frontend/src/utils/constraintApplicability.ts. Every row is judged twice:
+    // app/src/utils/constraintApplicability.ts. Every row is judged twice:
     // by the table helper and by the live survivors gate, so a row cannot pass
     // here while the solver drops the same pair.
     let admitted = [

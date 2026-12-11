@@ -49,7 +49,7 @@ use solver_core::bytes::{Eof, Reader, Writer};
 const MAGIC_IN: u32 = 0x314c_5047;
 /// Output magic, ASCII `GPR1` on the wire.
 const MAGIC_OUT: u32 = 0x3152_5047;
-/// Layout version. Bump BOTH sides (`frontend/src/wasm-kernel/profileLoopsCodec.ts`)
+/// Layout version. Bump BOTH sides (`app/src/wasm-kernel/profileLoopsCodec.ts`)
 /// on any change, exactly like the sketch solver's magics.
 pub const VERSION: u8 = 1;
 

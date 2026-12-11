@@ -1,8 +1,8 @@
 //! Golden replay for the profile-loop family.
 //!
 //! The fixture is generated from the TypeScript implementation that used to
-//! live in `frontend/src/kernel/profileLoops.ts` (see
-//! `frontend/src/kernel/__tests__/profileLoopsGolden.test.ts` for the generator
+//! live in `app/src/kernel/profileLoops.ts` (see
+//! `app/src/kernel/__tests__/profileLoopsGolden.test.ts` for the generator
 //! and the case list). It covers every edge kind, the concave containment
 //! probe, and every surface of the frozen Python-parity topology fixture, so
 //! the corpus is real builder output rather than hand-built shapes only.

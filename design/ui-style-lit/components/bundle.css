@@ -4,7 +4,7 @@
 
 /* Oversolved Lit component styles: rounded-rect controls; one quiet lit finish on primary, commit and the selected segment, everything else flat. Rules: no `border` anywhere; radius from the shape class; color from tokens. */
 
-/* The tokens are the app's (frontend/src/components/shared/tokens.css); the
+/* The tokens are the app's (app/src/components/shared/tokens.css); the
    type classes stay here, since the app reaches type through the shorthands. */
 .title { font: var(--text-title); letter-spacing: 0; }
 .title-regular { font: var(--text-title-regular); letter-spacing: 0; }

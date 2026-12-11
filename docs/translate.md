@@ -3,7 +3,7 @@
 CadQuery is the first translation source because it wraps the same OCCT kernel
 family and its workplane / sketch / extrude / fillet / selector vocabulary maps
 closely onto Oversolved features plus the `select` tool. A translation case is
-three files in `frontend/translations/<NN-name>/`:
+three files in `app/translations/<NN-name>/`:
 
 - `source.py`: the CadQuery script, run as written, never interpreted by a model.
 - `recipe.yaml`: the Oversolved part document, built by the real kernel.
@@ -29,9 +29,9 @@ The script must name its finished workplane or shape `result` (or `model` /
 viewer and the source is executed unmodified. Then run the reference runner:
 
 ```bash
-.venv/bin/python frontend/scripts/cadqueryReference.py \
-    frontend/translations/02-box-fillet-vertical/source.py \
-    --out frontend/translations/02-box-fillet-vertical/reference.json
+.venv/bin/python app/scripts/cadqueryReference.py \
+    app/translations/02-box-fillet-vertical/source.py \
+    --out app/translations/02-box-fillet-vertical/reference.json
 ```
 
 The runner writes `source { tool: "cadquery", version, file }`, the stated
@@ -49,7 +49,7 @@ Do not hand-edit the numbers. Rerun the source when it changes.
 Start the MCP server (the JSON-RPC stdio surface over the real kernel):
 
 ```bash
-cd frontend
+cd app
 node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/mcpServer.ts
 ```
 
@@ -155,11 +155,11 @@ Measure the recipe against the reference over MCP:
 }}}
 ```
 
-Or from `frontend/`, directly on the files:
+Or from `app/`, directly on the files:
 
 ```bash
-npm run drive -- compare ../frontend/translations/02-box-fillet-vertical/recipe.yaml \
-    ../frontend/translations/02-box-fillet-vertical/reference.json
+npm run drive -- compare ../app/translations/02-box-fillet-vertical/recipe.yaml \
+    ../app/translations/02-box-fillet-vertical/reference.json
 ```
 
 The result is `{ ok, pass, rows, measures }`. A failing row is data, not an
@@ -175,6 +175,6 @@ genuinely cannot be expressed, report it rather than deleting it.
 ## 4. Commit the case
 
 Keep `source.py`, `recipe.yaml` and `reference.json` together. The reference is
-frozen truth for the frontend gate, which builds every case through
+frozen truth for the app gate, which builds every case through
 `measureLocally` and compares with `compareMeasures`; CadQuery is needed only
-when the reference is regenerated. Run `just frontend` before committing.
+when the reference is regenerated. Run `just app` before committing.

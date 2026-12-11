@@ -22,15 +22,15 @@ output to tmp/ and the job uploads the logs as its report artifact; the fuzz
 steps use `!cancelled()` so a failure in one still lets the others report.
 
 The other fuzzes are not in the long job: the document loader fuzz
-(`frontend/src/persistence/__tests__/docSchema.fuzz.test.ts`) and the volume
+(`app/src/persistence/__tests__/docSchema.fuzz.test.ts`) and the volume
 oracle run in the regular `just vitest`; the sketch area-builder fuzz
 runs in `just rust-test` (seeds 0..300) and `just fuzz-sketch <from> <to>`
 harvests wider ranges.
 
 ## Action matrix
 
-`frontend/src/testing/actionMatrix/` replays the corpus documents
-(`frontend/src/wasm-kernel/regression-baseline.json` specs plus the doc-shaped
+`app/src/testing/actionMatrix/` replays the corpus documents
+(`app/src/wasm-kernel/regression-baseline.json` specs plus the doc-shaped
 `kernel/features/__fixtures__` files). The baseline holds the 55 curated specs;
 real documents and bug reports live in the folder regression corpus and are not
 swept here. For each document it enumerates targets
@@ -41,7 +41,7 @@ calls a mutation handler directly; the context callbacks perform the same
 session calls the page handlers do.
 
 Each entry records `ok`, `failed` or `refused` plus its error or refusal text
-in `frontend/src/testing/actionMatrix/baseline.json` (59 documents x up to 12
+in `app/src/testing/actionMatrix/baseline.json` (59 documents x up to 12
 targets x 68 commands, 40,188 rows, one row per line so the diff is readable).
 
 - PR gate: `actionMatrix.test.ts` replays a bounded smoke slice (5 documents,
@@ -55,25 +55,25 @@ targets x 68 commands, 40,188 rows, one row per line so the diff is readable).
   corpus splits round robin over up to 18 shard files (`actionMatrixReal.test.ts`
   is shard 0, `actionMatrixShard<N>Real.test.ts` the rest), sized from
   `OVERSOLVED_CPUS` or half the host's CPUs, capped at those files.
-- Update: `cd frontend && npm run regen:action-matrix` (vite-node), then review
+- Update: `cd app && npm run regen:action-matrix` (vite-node), then review
   the row diff. A new command or corpus document fails the full sweep until the
   baseline is regenerated and reviewed. A row that disappears or changes status
   is a regression.
 
 ## Folder regression corpus
 
-`frontend/regressions/<kebab-name>/` holds one directory per real document or
+`app/regressions/<kebab-name>/` holds one directory per real document or
 bug report (no `NN-` order): `recipe.yaml` (the exported document, loaded
 through `partSpecFromText`), `checks.json` (origin, licence, severity, expected
 feature statuses, tolerance, topology and the measures to freeze) and an
 optional `snapshot.json` with the per-body face/edge fingerprint sets.
-`severity: hard` fails `just frontend`; `soft` warns, and `REGRESSION_SOFT=1`
+`severity: hard` fails `just app`; `soft` warns, and `REGRESSION_SOFT=1`
 downgrades every case to a warning.
 
-- PR gate: `frontend/src/regressions/__tests__/regressionsReal.test.ts` builds
+- PR gate: `app/src/regressions/__tests__/regressionsReal.test.ts` builds
   every case once for statuses and measures; the no-kernel
   `regressionsMeta.test.ts` guards the layout, licence allow list and loader.
-- Add: `cd frontend && npm run regressions:add -- <doc.yaml> <name>
+- Add: `cd app && npm run regressions:add -- <doc.yaml> <name>
   [--snapshot]` refuses to overwrite and writes a passing manifest from the
   live result.
 - Update: `npm run regressions:regen [name...]` rewrites only the live-derived
@@ -81,11 +81,11 @@ downgrades every case to a warning.
   `origin`, `license`, `severity`, `what` and `tolerance` stay untouched.
 - The 15 former `real_doc` baseline anchors and the first bug case `two-rings`
   are the seed corpus. The layout, checks schema and the decisions that stay
-  with the user are in `frontend/regressions/README.md`.
+  with the user are in `app/regressions/README.md`.
 
 ## Session fuzz
 
-`frontend/src/hooks/__tests__/fuzz.test.ts` (fake scheduler, harness
+`app/src/hooks/__tests__/fuzz.test.ts` (fake scheduler, harness
 `fuzzHarness.ts`, minimiser `fuzzMinimizer.ts`) and its real-kernel half
 `fuzzReal.test.ts` generate seeded sequences over the 142-type
 mutation example registry plus random undo/redo, and drives them through a
@@ -110,7 +110,7 @@ document, by deep equality.
 
 ## Geometry fuzz
 
-`frontend/src/testing/robustnessFuzz/` is the geometry side of the fuzz, built
+`app/src/testing/robustnessFuzz/` is the geometry side of the fuzz, built
 on the same seeded PRNG (`makePrng` from `utils/core/prng.ts`, the one
 generator every fuzz and the drive id source share) and
 the same minimiser (`fuzzMinimizer.ts`). `recipe.ts` draws a recipe per seed: a
@@ -169,7 +169,7 @@ reached again, a completed one also reports references it never reached.
 
 ## Volume oracle
 
-The ratchet is a corpus: `frontend/oracle/<NN-name>/` holds one directory per
+The ratchet is a corpus: `app/oracle/<NN-name>/` holds one directory per
 case with a `recipe.yaml` (a normal Oversolved part document, built through
 the real loader and kernel) and an `expected.json` whose `method` states the
 closed-form formula for the measures it lists (volume, area, centroid, bbox,
@@ -177,13 +177,13 @@ and optional face/edge counts). A case may carry an `edit` block: an upstream
 dimension is changed, the document is rebuilt, and the downstream
 fillet/chamfer must still resolve its stored picks (counts and measures).
 
-`frontend/src/oracle/__tests__/oracleReal.test.ts` (node, real OCC) measures
+`app/src/oracle/__tests__/oracleReal.test.ts` (node, real OCC) measures
 every case with GProp and Bnd_Box, round-trips the part through STEP and
 re-measures, and compares against `expected.json` with the tolerance
-comparator in `frontend/src/kernel/occ/measureTolerance.ts` (also used by the
+comparator in `app/src/kernel/occ/measureTolerance.ts` (also used by the
 original seed, `volumeOracleReal.test.ts`, which keeps its own unit tests).
 `docs/oracle.md` is generated from the run and drift-checked; regenerate with
-`cd frontend && npm run docs:oracle`.
+`cd app && npm run docs:oracle`.
 
 - Provisioning: the suites self-skip without OCC.js, but both CI workflows set
   `KERNEL_PROVISIONED` on their provisioned vitest jobs, arming a guard that

@@ -1,6 +1,6 @@
 //! The shared stableJson/docHash golden, run against the Rust implementation.
 //! The reference text is written by
-//! `frontend/src/drive/__tests__/stableJsonFixture.test.ts`.
+//! `app/src/drive/__tests__/stableJsonFixture.test.ts`.
 
 use serde::Deserialize;
 use serde_json::Value;

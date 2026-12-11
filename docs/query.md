@@ -1,8 +1,8 @@
 # Query System
 
 The kernel uses queries to reference geometry. A query is a string (or typed
-`Query` object, `frontend/src/types/query.ts`) that names an element registered
-in the `Repository` (`frontend/src/kernel/queryRepository.ts`). The wire codec
+`Query` object, `app/src/types/query.ts`) that names an element registered
+in the `Repository` (`app/src/kernel/queryRepository.ts`). The wire codec
 lives in `queryWire.ts`, type coercion in `queryCoerce.ts`, registration and
 eviction in `queryAncestryOps.ts`; `query.ts` is the barrel.
 

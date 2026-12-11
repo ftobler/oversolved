@@ -2,7 +2,7 @@
 //!
 //! This crate is the MIT-side home of the geometry algorithms that used to live
 //! in `sketch-solver/src/topology/` and, in a second copy, in TypeScript
-//! (`frontend/src/kernel/profileLoops.ts`). It compiles into our own WASM
+//! (`app/src/kernel/profileLoops.ts`). It compiles into our own WASM
 //! binary beside OpenCascade, but it is never linked into OCCT (LGPL 2.1 with
 //! the Open CASCADE exception): nothing here takes or produces a shape handle,
 //! and the wire crossing carries plain numbers only.
@@ -60,7 +60,7 @@ pub mod wire;
 
 pub use profile_loops::{BoundaryEdge, EdgeGeom};
 
-// Tolerances mirrored from frontend/src/kernel/solverConstants.ts. These four
+// Tolerances mirrored from app/src/kernel/solverConstants.ts. These four
 // must stay byte-equal to their TS counterparts; solverConstants.test.ts reads
 // them back out of this file to enforce it. The ladder they belong to (which
 // thresholds are resolution-derived and which are deliberately absolute) is

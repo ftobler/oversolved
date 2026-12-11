@@ -331,15 +331,12 @@ mod tests {
 
     #[test]
     fn generated_types_are_current() {
-        compare_or_write("frontend/src/types/generated/drawing.ts", &typescript());
+        compare_or_write("app/src/types/generated/drawing.ts", &typescript());
         compare_or_write(
-            "frontend/src/persistence/generated/drawingDocSchema.json",
+            "app/src/persistence/generated/drawingDocSchema.json",
             &document_schema(),
         );
-        compare_or_write(
-            "frontend/src/drive/generated/drawingMutations.json",
-            &catalog(),
-        );
+        compare_or_write("app/src/drive/generated/drawingMutations.json", &catalog());
     }
 
     #[test]

@@ -5,8 +5,8 @@
         "args": [
           "--no-warnings",
           "--experimental-strip-types",
-          "--import=./frontend/scripts/driveCli.register.mjs",
-          "frontend/scripts/mcpServer.ts"
+          "--import=./app/scripts/driveCli.register.mjs",
+          "app/scripts/mcpServer.ts"
         ]
       },
       "webview": {

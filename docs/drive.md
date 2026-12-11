@@ -10,13 +10,13 @@ same command set:
 - the headless CLI, which runs the same scripts and replays journals through
   the real kernel in node, with no browser at all.
 
-The source lives in `frontend/src/drive/` (bridge, script runner, journal,
-replay, seeded ids, headless session) and `frontend/scripts/driveCli.ts` (CLI).
+The source lives in `app/src/drive/` (bridge, script runner, journal,
+replay, seeded ids, headless session) and `app/scripts/driveCli.ts` (CLI).
 
 ## Gating and installation
 
 `Part.tsx` installs the bridge only when `DRIVE_ENABLED` is true
-(`frontend/src/drive/gate.ts`):
+(`app/src/drive/gate.ts`):
 
 ```ts
 export const DRIVE_ENABLED = import.meta.env.DEV || import.meta.env.MODE === 'test'
@@ -27,7 +27,7 @@ references the constant directly. In a production build Vite folds
 `import.meta.env.DEV` to `false` and `import.meta.env.MODE` to `"production"`,
 so the initializer becomes `false || "production" === "test"`, which the
 minifier folds to `false`, dropping the installer and `driveSurface.ts`.
-Verified on `frontend/dist`: `__oversolved` does not appear in the bundle.
+Verified on `app/dist`: `__oversolved` does not appear in the bundle.
 Routing the check through a function defeats the fold (a call is not a
 constant), which is why the guarded site reads the constant. The install
 returns an uninstall that clears the global only while it still holds that
@@ -36,7 +36,7 @@ same surface, so a remount cannot delete a newer bridge.
 The session journal sink is deliberately not gated: `Part.tsx` attaches it in
 every build, because the recovery autosave borrows the journal's replayable
 tail for the recovery journal and the crash reports. A production bundle
-therefore carries `frontend/src/drive/journal.ts` (and the `oversolved-repro`
+therefore carries `app/src/drive/journal.ts` (and the `oversolved-repro`
 payload kind) while the bridge itself stays absent.
 
 The bridge is installed by the part editor (the assembly editor has none in
@@ -114,7 +114,7 @@ One readout, three sections:
   counts, so the readout stays small and JSON-safe.
 - `editor` is the live `stores/editorState.ts` subset.
 - `probe` comes from `getSceneProbe()` (revision, camera, canvas, pickables)
-  and `getSceneHandles()` (handle count) in `frontend/src/picking/`; the
+  and `getSceneHandles()` (handle count) in `app/src/picking/`; the
   handles themselves stay behind `handles(prefix?)`.
 
 ## Script format
@@ -138,7 +138,7 @@ A script is an array (or `{ steps: [...] }`) of steps:
   run unless that step sets `continueOnError`.
 - The caller's settle function (the session idle) runs after every executed
   step, so awaiting the script also awaits the solves it started.
-- `frontend/src/drive/scriptRunner.ts` is the one runner: the bridge and the
+- `app/src/drive/scriptRunner.ts` is the one runner: the bridge and the
   CLI both call `runScript`, so the semantics cannot drift.
 - A successful step can also carry `captured` (the orientation an assembly
   mate measured), `poseKept` (a fixed toggle's kept pose), `part` (the part an
@@ -152,7 +152,7 @@ A script is an array (or `{ steps: [...] }`) of steps:
 ## Journal and repro replay
 
 The journal is a ring (capacity 500) of entries recorded at the `DocSession`
-mutation seam (`frontend/src/drive/journal.ts`, attached through
+mutation seam (`app/src/drive/journal.ts`, attached through
 `DocSessionDeps.journal`; `usePartDoc` wires it from the part page in every
 build, because the recovery autosave reads the tail):
 
@@ -187,7 +187,7 @@ build, because the recovery autosave reads the tail):
   apply as its first entry: what remains is always a contiguous, replayable
   suffix with a matching baseline.
 - `docHashOf` is the one canonical document hash: `stableJson` (the checkpoint
-  serializer from `frontend/src/kernel/builderHash.ts`) hashed with
+  serializer from `app/src/kernel/builderHash.ts`) hashed with
   `sha256Hex`. `authoredHashOf` hashes the same way over a shallow projection
   without `part_style` and each feature's `initial`, the two fields the solve
   write-back writes; a repro's baseline and final hash stay the full hash. In
@@ -195,7 +195,7 @@ build, because the recovery autosave reads the tail):
   `doc_hash`/`authored_hash` (the same bytes by the phase-1 parity); the
   TypeScript pair stays for the UI, recovery and the browser. The dirty
   fingerprint over saved YAML text
-  (`frontend/src/session/dirty.ts`) is a different mechanism on the save path.
+  (`app/src/session/dirty.ts`) is a different mechanism on the save path.
 
 `repro()` returns the payload `downloadRepro` writes:
 
@@ -220,7 +220,7 @@ version 2 adds a per-step seed on a script entry; version 3, the current shape,
 hashes the authored projection. All three replay. The baseline `docHash` is
 always the full document hash, so it compares with a `run` reply's `docHash`.
 
-`replayJournal` (`frontend/src/drive/replay.ts`) reproduces a repro on a fresh
+`replayJournal` (`app/src/drive/replay.ts`) reproduces a repro on a fresh
 session: it checks the baseline hash first, then for every entry checks the
 running doc against `docHashBefore`, seeks the id source to `mintIndex`,
 applies the mutation (a batch through `executeGroup`), hashes synchronously
@@ -246,7 +246,7 @@ Replay is guaranteed when every entry was settled:
   corruption, and the payload's `warnings` names the entries before replay is
   attempted.
 
-The seed travels in the payload (`frontend/src/drive/seededIds.ts`):
+The seed travels in the payload (`app/src/drive/seededIds.ts`):
 
 - Each generation opens an id source under a recorded seed: the browser draws
   the seed from crypto once per generation (and per document reset), the drive
@@ -259,7 +259,7 @@ The seed travels in the payload (`frontend/src/drive/seededIds.ts`):
   the previous solve's write-back still mints what the same step mid-chunk mints.
   `randomId` and every mint site
   that routes through it (`uniqueConstraintId`, `freshEntityIds`, `mintEntityId`
-  in `frontend/src/utils/yamlMutations/helpers.ts`) mint under that source, so
+  in `app/src/utils/yamlMutations/helpers.ts`) mint under that source, so
   an id a handler mints internally (`add_rect`, `add_ngon`, a fresh constraint
   id) is a function of the seed and the source position.
 - A minted id the starting document already carries is skipped and the next one
@@ -325,20 +325,20 @@ the pattern step whose second apply starts at a nonzero cursor), while
 The journal is deliberately kept beside the workspace recovery mechanic, not
 inside it:
 
-- `frontend/src/stores/recoveryStore.ts` owns crash-at-restart: the U7 prompt
+- `app/src/stores/recoveryStore.ts` owns crash-at-restart: the U7 prompt
   over the `workingRev`/`savedRev` pair in `workspace/store.ts`. It asks
   whether to keep (adopt) or discard the working copy and writes nothing until
   the user answers. It answers "adopt or discard the working copy".
 - The command journal owns mutation-level reproduction. It answers "here is
   the exact mutation sequence that produced this document".
-- The recovery journal (`frontend/src/recovery/journal.ts` plus
+- The recovery journal (`app/src/recovery/journal.ts` plus
   `recovery/autosave.ts`) is the autosave shadow copy: one row per document
   uuid holding the live doc and the command journal's repro tail, written
   debounced after each session change and cleared by an explicit save. The
   open-time offer (`recovery/offer.ts`) compares its hash against the stored
   bytes, and an accepted restore is adopted in memory only, so a recovery path
   never writes the working copy.
-- Local crash reports (`frontend/src/recovery/crashReports.ts`) record stack,
+- Local crash reports (`app/src/recovery/crashReports.ts`) record stack,
   build identity, the live doc snapshot and the same repro tail; the
   `/docs/crash-reports` page lists them and exports one as a zip, so a bug
   report carries a replay.
@@ -351,15 +351,15 @@ way.
 
 ## Headless CLI
 
-The CLI runs beside `frontend/scripts/regenCorpus.ts` with the same
+The CLI runs beside `app/scripts/regenCorpus.ts` with the same
 `--experimental-strip-types` recipe, plus a loader shim for `import.meta.env`.
 Its operations (run, measure, compare, export) live in
-`frontend/src/drive/headlessOps.ts` and are shared with the MCP server (which
+`app/src/drive/headlessOps.ts` and are shared with the MCP server (which
 adds `select`, a predicate selector over the solve output), so the two external
 surfaces cannot drift:
 
 ```bash
-cd frontend
+cd app
 npm run drive -- run script.json [--doc doc.yaml] [--out tmp/doc.(yaml|json)] [--repro tmp/repro.json] [--file id=path] [--doc-id id] [--frames all]
 npm run drive -- commands
 npm run drive -- measure doc.yaml [--file id=path]
@@ -382,7 +382,7 @@ npm run drive -- replay repro.json
   is never filtered. The `--out` format is
   chosen by the extension: `.json` writes JSON, anything else writes YAML. The
   `--out` path must resolve inside the project's `tmp/` or `bugreports/`
-  (relative paths resolve against the repo root, not `frontend/`). `--repro`
+  (relative paths resolve against the repo root, not `app/`). `--repro`
   follows the same rule. Both are checked before the script runs, so a refused
   path writes nothing, and both create a missing parent directory at write time.
   An empty script still solves the given document once and prints the same
@@ -514,19 +514,19 @@ reused for later calls.
 
 ## MCP Server
 
-`frontend/scripts/mcpServer.ts` serves the same headless surface over the MCP
+`app/scripts/mcpServer.ts` serves the same headless surface over the MCP
 stdio transport (newline-delimited JSON-RPC 2.0), hand-rolled with no SDK
 dependency. `initialize`, `tools/list`, `tools/call`, `resources/list` and
 `resources/read` live in
-`frontend/src/drive/mcpServer.ts`; the tool ops call the same `headlessOps.ts`
+`app/src/drive/mcpServer.ts`; the tool ops call the same `headlessOps.ts`
 functions the CLI does. Point an MCP client at it directly (`cwd` is
-`frontend/`):
+`app/`):
 
 ```json
 {
   "command": "node",
   "args": ["--experimental-strip-types", "--import=./scripts/driveCli.register.mjs", "scripts/mcpServer.ts"],
-  "cwd": "frontend"
+  "cwd": "app"
 }
 ```
 
@@ -632,7 +632,7 @@ banner on stdout, so a client config must use the direct node invocation.
   rather than spend the caller's token limit on geometry. The values are
   select's own (`full`, `queries`); the assembly tools' `detail` (`summary`,
   `changed`, `full`) is a separate per-tool enum. The engine is pure TS in
-  `frontend/src/kernel/select/`.
+  `app/src/kernel/select/`.
 
   To name one outer vertical corner edge of a plate, chain the direction and
   kind with the two extremes that leave the corner. Each `extreme` groups what
@@ -852,7 +852,7 @@ banner on stdout, so a client config must use the direct node invocation.
 - `files` is `[{ id, path }]`, the CLI's `--file` flags in JSON form. A path
   resolves through the same project rule as `out`: relative paths against the
   repo root, so `tmp/x.step` names the project's tmp even though the server runs
-  with cwd `frontend/`, and the file must stay inside `tmp/`, `bugreports/` or
+  with cwd `app/`, and the file must stay inside `tmp/`, `bugreports/` or
   `scratch/`. A missing file or a path outside those roots is a tool error
   naming the `files[]` entry, not a JSON-RPC internal error. The map carries
   the bytes an `import_step` feature's `file_id` names and the DXF text an
@@ -869,7 +869,7 @@ banner on stdout, so a client config must use the direct node invocation.
   reference from a file instead of inline. `run`'s `out`, `export`'s `out` and
   `compare`'s `referencePath` all resolve relative paths against the repo root,
   so `tmp/x.json` names the project's tmp even though the server runs with cwd
-  `frontend/`. A written document or export must stay inside `tmp/` or
+  `app/`. A written document or export must stay inside `tmp/` or
   `bugreports/`; a reference may also come from `scratch/`. Anything else is
   refused with the allowed directories named. A missing parent directory is
   created at write time, so a fresh run directory needs no pre-making. The file
@@ -914,7 +914,7 @@ banner on stdout, so a client config must use the direct node invocation.
   a different sub-shape population even when the geometry matches. The five
   measures `bodies`, `volume`, `area`, `centroid` and `bbox`
   are required as well, and the CadQuery runner
-  (`frontend/scripts/cadqueryReference.py`) already emits all five, so a
+  (`app/scripts/cadqueryReference.py`) already emits all five, so a
   reference produced by another tool's exporter that omits `area` is refused
   naming the field rather than compared on a narrower set. The measures are
   top-level keys: nesting them under `measures` is refused with a message

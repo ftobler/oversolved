@@ -12,7 +12,7 @@
 //! violation text.
 //!
 //! The PRNG is mulberry32 ported 1:1 from
-//! `frontend/src/hooks/__tests__/fuzzHarness.ts` `makePrng`: the same seed
+//! `app/src/hooks/__tests__/fuzzHarness.ts` `makePrng`: the same seed
 //! names the same sequence in both harnesses, and the port is pinned against
 //! recorded JS output values so a drift cannot pass silently.
 
@@ -809,7 +809,7 @@ pub(crate) type Fails<'a> = dyn Fn(&[(String, InputEntity)]) -> bool + 'a;
 /// Greedy delta minimisation: drop one entity at a time, accept while the
 /// violation persists, repeat to a fixpoint, then drop whole motifs and run
 /// the entity pass once more. Same shape as
-/// `frontend/src/hooks/__tests__/fuzzMinimizer.ts`. The predicate must be a
+/// `app/src/hooks/__tests__/fuzzMinimizer.ts`. The predicate must be a
 /// pure function of the candidate; the caller guarantees the input fails and
 /// the minimiser returns it unchanged otherwise.
 pub(crate) fn minimise(

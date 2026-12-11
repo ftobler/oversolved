@@ -7,7 +7,7 @@ from .helpers import _arrowhead, _draw_rect_outline, _pencil, _question_mark, dr
 
 # Toolbar icons
 @icon(
-    "frontend/src/assets/icons/toolbar-select.svg", angle=-30
+    "app/src/assets/icons/toolbar-select.svg", angle=-30
 )  # double use: constraint-horizontal (normal)
 def toolbar_select(ctx):
     """Select tool icon: simple cursor arrow pointing up-left."""
@@ -22,7 +22,7 @@ def toolbar_select(ctx):
     _arrowhead(ctx, 0.5, 0.2, 270, px(10))
 
 
-@icon("frontend/src/assets/icons/toolbar-menu.svg")
+@icon("app/src/assets/icons/toolbar-menu.svg")
 def toolbar_menu(ctx):
     # Hamburger menu icon (three horizontal lines)
     y_positions = [0.25, 0.5, 0.75]
@@ -33,7 +33,7 @@ def toolbar_menu(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-line.svg")
+@icon("app/src/assets/icons/toolbar-line.svg")
 def toolbar_line(ctx):
     # Simple diagonal line
     ctx.move_to(0.2, 0.8)
@@ -41,7 +41,7 @@ def toolbar_line(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-rectangle.svg")
+@icon("app/src/assets/icons/toolbar-rectangle.svg")
 def toolbar_rectangle(ctx):
     # Rectangle
     x0, x1 = 0.2, 0.8
@@ -49,7 +49,7 @@ def toolbar_rectangle(ctx):
     _draw_rect_outline(ctx, x0, x1, y0, y1)
 
 
-@icon("frontend/src/assets/icons/toolbar-center-rectangle.svg")
+@icon("app/src/assets/icons/toolbar-center-rectangle.svg")
 def toolbar_center_rectangle(ctx):
     # Center-point rectangle: rectangle outline with center point marked
     x0, x1 = 0.2, 0.8
@@ -63,7 +63,7 @@ def toolbar_center_rectangle(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/toolbar-circle.svg")
+@icon("app/src/assets/icons/toolbar-circle.svg")
 def toolbar_circle(ctx):
     # Circle
     cx, cy = 0.5, 0.5
@@ -72,7 +72,7 @@ def toolbar_circle(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-arc.svg")
+@icon("app/src/assets/icons/toolbar-arc.svg")
 def toolbar_arc(ctx):
     # Arc
     cx, cy = 0.5, 0.5
@@ -81,7 +81,7 @@ def toolbar_arc(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-point.svg")
+@icon("app/src/assets/icons/toolbar-point.svg")
 def toolbar_point(ctx):
     # Point (circle)
     cx, cy = 0.5, 0.5
@@ -90,7 +90,7 @@ def toolbar_point(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/toolbar-help.svg")
+@icon("app/src/assets/icons/toolbar-help.svg")
 def toolbar_help(ctx):
     # Question mark
     cx, cy = 0.5, 0.5
@@ -103,7 +103,7 @@ def toolbar_help(ctx):
     _question_mark(ctx, cx, cy, r)
 
 
-@icon("frontend/src/assets/icons/feature-extrude.svg")
+@icon("app/src/assets/icons/feature-extrude.svg")
 def toolbar_extrude(ctx):
     # Extrude icon: a rectangle with an arrow pointing outward
     # Base rectangle
@@ -135,7 +135,7 @@ def toolbar_extrude(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-revolve.svg")
+@icon("app/src/assets/icons/feature-revolve.svg")
 def toolbar_revolve(ctx):
     # Revolve icon: a profile rectangle with a curved arrow indicating rotation
     # Base rectangle (profile)
@@ -162,7 +162,7 @@ def toolbar_revolve(ctx):
     _arrowhead(ctx, end_x - 0.13, end_y + 0.08, math.degrees(end_angle) + 80, px(8))
 
 
-@icon("frontend/src/assets/icons/feature-sweep.svg")
+@icon("app/src/assets/icons/feature-sweep.svg")
 def toolbar_sweep(ctx):
     # Sweep icon: a profile rectangle swept along a curved path arrow
     # Profile rectangle at the start of the path
@@ -182,7 +182,7 @@ def toolbar_sweep(ctx):
     _arrowhead(ctx, 0.82, 0.70, -25, px(8))
 
 
-@icon("frontend/src/assets/icons/feature-wrap.svg")
+@icon("app/src/assets/icons/feature-wrap.svg")
 def toolbar_wrap(ctx):
     # Wrap icon: a cylinder seen from the side with a label band bent onto it
     x0, x1 = 0.25, 0.75
@@ -210,12 +210,12 @@ def toolbar_wrap(ctx):
         stroke(ctx, 2.5)
 
 
-@icon("frontend/src/assets/icons/feature-sketch.svg", angle=120)
+@icon("app/src/assets/icons/feature-sketch.svg", angle=120)
 def toolbar_sketch(ctx):
     _pencil(ctx)
 
 
-@icon("frontend/src/assets/icons/toolbar-project.svg")
+@icon("app/src/assets/icons/toolbar-project.svg")
 def toolbar_project(ctx):
     """Icon for Project tool"""
     r = 0.3
@@ -230,7 +230,7 @@ def toolbar_project(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-fit-spline.svg")
+@icon("app/src/assets/icons/toolbar-fit-spline.svg")
 def toolbar_fit_spline(ctx):
     """Interpolating spline: a smooth curve through its fit points."""
     ctx.move_to(0.12, 0.78)
@@ -241,7 +241,7 @@ def toolbar_fit_spline(ctx):
         ctx.fill()
 
 
-@icon("frontend/src/assets/icons/toolbar-ellipse.svg")
+@icon("app/src/assets/icons/toolbar-ellipse.svg")
 def toolbar_ellipse(ctx):
     # Ellipse drawn point by point: a scaled arc would distort the stroke.
     cx, cy = 0.5, 0.5
@@ -258,7 +258,7 @@ def toolbar_ellipse(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-ngon.svg")
+@icon("app/src/assets/icons/toolbar-ngon.svg")
 def toolbar_ngon(ctx):
     # Regular hexagon: pointy top and bottom, flat left and right.
     cx, cy, r = 0.5, 0.5, 0.333333
@@ -273,7 +273,7 @@ def toolbar_ngon(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/toolbar-offset.svg")
+@icon("app/src/assets/icons/toolbar-offset.svg")
 def toolbar_offset(ctx):
     # The source outline, and the dashed offset it will follow.
     ctx.rectangle(0.166667, 0.166667, 0.666666, 0.666666)
@@ -285,7 +285,7 @@ def toolbar_offset(ctx):
     ctx.set_dash([])
 
 
-@icon("frontend/src/assets/icons/toolbar-split.svg")
+@icon("app/src/assets/icons/toolbar-split.svg")
 def toolbar_split(ctx):
     # One line cut in two: the halves stop short of the split point, which a
     # perpendicular cut mark crosses.
@@ -303,7 +303,7 @@ def toolbar_split(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/toolbar-trim.svg")
+@icon("app/src/assets/icons/toolbar-trim.svg")
 def toolbar_trim(ctx):
     # A horizontal line crossed by two verticals; the piece between them is the
     # one the tool removes, so it is drawn dashed.
@@ -326,7 +326,7 @@ def toolbar_trim(ctx):
     ctx.set_dash([])
 
 
-@icon("frontend/src/assets/icons/toolbar-extend.svg")
+@icon("app/src/assets/icons/toolbar-extend.svg")
 def toolbar_extend(ctx):
     # A horizontal line stops short of a vertical wall; the continuation up to
     # the wall is dashed, the piece the tool adds.
@@ -345,7 +345,7 @@ def toolbar_extend(ctx):
     ctx.set_dash([])
 
 
-@icon("frontend/src/assets/icons/toolbar-import-dxf.svg")
+@icon("app/src/assets/icons/toolbar-import-dxf.svg")
 def toolbar_import_dxf(ctx):
     """Import DXF: a picture, a framed image with mountains and a sun."""
     # The frame keeps viewport-reset's 0.12 margin so the two icons sit on the
@@ -373,7 +373,7 @@ def toolbar_import_dxf(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/toolbar-spline.svg")
+@icon("app/src/assets/icons/toolbar-spline.svg")
 def toolbar_spline(ctx):
     # A cubic spline between its two control points.
     ctx.move_to(0.125, 0.791667)

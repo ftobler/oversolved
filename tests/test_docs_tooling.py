@@ -24,18 +24,18 @@ def _squashed(text: str) -> str:
 
 
 def _mutation_example_count() -> int:
-    text = _read("frontend/src/hooks/__tests__/mutationExamples.ts")
+    text = _read("app/src/hooks/__tests__/mutationExamples.ts")
     start = text.index("export const MUTATION_EXAMPLES")
     end = text.index("\n}", start)
     return len(re.findall(r"^  [a-z][a-z0-9_]*: \{", text[start:end], re.M))
 
 
 def _action_matrix() -> dict:
-    return json.loads(_read("frontend/src/testing/actionMatrix/baseline.json"))
+    return json.loads(_read("app/src/testing/actionMatrix/baseline.json"))
 
 
 def _oracle_case_count() -> int:
-    return sum(1 for path in (ROOT / "frontend" / "oracle").iterdir() if path.is_dir() and re.match(r"\d\d-", path.name))
+    return sum(1 for path in (ROOT / "app" / "oracle").iterdir() if path.is_dir() and re.match(r"\d\d-", path.name))
 
 
 # AR-M1 originally guarded one dead variable (OVERSOLVED_DB_PATH) in
@@ -120,7 +120,7 @@ def test_env_example_is_gone() -> None:
 
 def test_frontend_package_json_declares_node_floor() -> None:
     # AR-L1: pin the Node floor Vite 8 actually requires.
-    pkg = json.loads(_read("frontend/package.json"))
+    pkg = json.loads(_read("app/package.json"))
     assert pkg.get("engines", {}).get("node") == ">=22.12.0"
 
 
@@ -133,9 +133,9 @@ def test_runtime_config_file_is_gone() -> None:
     it -- and the file is loaded by a blocking script tag in index.html, so it
     would be doing that invisibly, before any test-covered code runs.
     """
-    assert not (ROOT / "frontend/public/runtime-config.js").exists()
-    assert not (ROOT / "frontend/scripts/writeRuntimeConfig.mjs").exists()
-    assert "runtime-config" not in _read("frontend/index.html")
+    assert not (ROOT / "app/public/runtime-config.js").exists()
+    assert not (ROOT / "app/scripts/writeRuntimeConfig.mjs").exists()
+    assert "runtime-config" not in _read("app/index.html")
 
 
 def test_setup_doc_states_node_floor() -> None:
@@ -146,7 +146,7 @@ def test_setup_doc_states_node_floor() -> None:
 
 def test_setup_doc_quotes_the_mypy_recipe() -> None:
     # AR-N: the canonical type-check is `just mypy`. A quoted bare command
-    # drifted once already (it missed frontend/scripts/cadqueryReference.py),
+    # drifted once already (it missed app/scripts/cadqueryReference.py),
     # so the doc points at the recipe and the target list lives in the justfile.
     text = _read("docs/setup.md")
     assert "just mypy" in text
@@ -228,12 +228,12 @@ def test_frontend_lint_scans_the_root_configs() -> None:
     """The root configs sit beside src/ and scripts/, so the folders alone miss
     them; the recipe and CI name them explicitly."""
     justfile = _read("justfile")
-    start = justfile.index("frontend-lint:")
+    start = justfile.index("app-lint:")
     body = justfile[start:].split("\n\n", 1)[0]
     for name in ("eslint.config.js", "resolve-alias.loader.mjs", "vite.config.ts", "vitest.config.ts"):
-        assert name in body, f"frontend-lint no longer lints {name}"
+        assert name in body, f"app-lint no longer lints {name}"
     for rel in (".github/workflows/ci-gitea.yaml", ".github/workflows/ci-github.yaml"):
-        assert "frontend/eslint.config.js" in _read(rel), f"{rel} no longer lints the frontend root configs"
+        assert "app/eslint.config.js" in _read(rel), f"{rel} no longer lints the frontend root configs"
 
 
 def test_testing_doc_action_matrix_counts_match_the_baseline() -> None:
@@ -295,7 +295,7 @@ def test_testing_doc_node_matrix_matches_ci() -> None:
 
 
 def test_testing_doc_regressions_replay_matches_the_suite() -> None:
-    suite = _read("frontend/src/testing/robustnessFuzz/regressionsReal.test.ts")
+    suite = _read("app/src/testing/robustnessFuzz/regressionsReal.test.ts")
     assert re.search(r"endsWith\(\s*['\"]-minimal\.json['\"]\s*\)", suite), (
         "the fixture replay suite stopped reading *-minimal.json"
     )

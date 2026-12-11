@@ -93,7 +93,7 @@ instructions.
   sketch relates to existing geometry, and record every projection failure or
   awkwardness as a finding. `fixed` is not allowed except on imported geometry.
 - `compare` against a reference only if one is cheap to get (a CadQuery
-  example run through `frontend/scripts/cadqueryReference.py`, see
+  example run through `app/scripts/cadqueryReference.py`, see
   `docs/translate.md`; CadQuery is in `.venv`). Optional.
 - At the end, `run` with `returnDoc: true` and save the document as
   `bugreports/mcp-practice/<slug>/<slug>.yaml` (or `.json`). Save intermediate

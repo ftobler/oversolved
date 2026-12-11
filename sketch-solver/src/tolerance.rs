@@ -185,7 +185,7 @@ pub(crate) fn sketch_scale_of(diag: f64) -> f64 {
 /// tolerance to reads it for point identity too, the BOP fuse and
 /// `ShapeUpgrade_UnifySameDomain` included. A relative width would disagree
 /// with those calls on every sketch but one size. Mirrored on the TS side as
-/// `OCC_CONFUSION` (`frontend/src/kernel/solverConstants.ts`); that test pins
+/// `OCC_CONFUSION` (`app/src/kernel/solverConstants.ts`); that test pins
 /// the pair equal.
 pub const OCC_CONFUSION: f64 = 1e-7;
 
@@ -230,7 +230,7 @@ pub fn contract_positional() -> f64 {
 
 /// The relative slack for "this authored length equals that one": the case A
 /// test for an axis distance whose value is the arc's own radius. By value the
-/// frontend's `TOL_LENGTH_SLACK` rung (`frontend/src/kernel/solverConstants.ts`),
+/// frontend's `TOL_LENGTH_SLACK` rung (`app/src/kernel/solverConstants.ts`),
 /// two orders under OCC's confusion, so it absorbs f64 noise on host-evaluated
 /// values without accepting a real separation. Named without the `TOL_` prefix
 /// on purpose: that namespace belongs to the frontend ladder, while this is the

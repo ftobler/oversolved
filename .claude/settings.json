@@ -2,7 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(just python *)",
-      "Bash(just frontend *)",
+      "Bash(just app *)",
       "Bash(.venv/bin/python -m mypy *)",
       "Bash(.venv/bin/python -m ruff *)",
       "Bash(.venv/bin/python -m pytest *)"

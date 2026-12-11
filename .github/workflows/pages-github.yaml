@@ -41,7 +41,7 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: flake8
-        run: flake8 oversolved tests lint.py frontend/scripts/mergeCorpus.py frontend/scripts/cadqueryReference.py
+        run: flake8 oversolved tests lint.py app/scripts/mergeCorpus.py app/scripts/cadqueryReference.py
 
       - name: pytest
         run: pytest tests
@@ -50,22 +50,22 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/package-lock.json
 
       - name: npm ci
         run: npm ci
-        working-directory: frontend
+        working-directory: app
 
       - name: npm lint
         run: npm run lint
-        working-directory: frontend
+        working-directory: app
 
       - name: Comment lint (lint.py)
-        run: python lint.py frontend/src frontend/scripts frontend/eslint.config.js frontend/resolve-alias.loader.mjs frontend/vite.config.ts frontend/vitest.config.ts
+        run: python lint.py app/src app/scripts app/eslint.config.js app/resolve-alias.loader.mjs app/vite.config.ts app/vitest.config.ts
 
       - name: npm build
         run: npm run build
-        working-directory: frontend
+        working-directory: app
 
       # The profile-loop geometry (centroid, point-in-loop, containment) has no
       # TS fallback any more: it runs in the Rust core the sketch-solver package
@@ -86,7 +86,7 @@ jobs:
 
       - name: npm test (vitest)
         run: npx vitest run
-        working-directory: frontend
+        working-directory: app
 
   # GitHub Pages deploy, only after `check` is green, so it is a no-op on Gitea
   # too. The ref guard keeps a manual dispatch from another branch from
@@ -126,11 +126,11 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: app/package-lock.json
 
       - name: npm ci
         run: npm ci
-        working-directory: frontend
+        working-directory: app
 
       # The same provisioning `just install` + `just wasm` do locally: the
       # pinned OCCT release into public/occ (~21 MB, under the 100 MB Pages file
@@ -140,27 +140,27 @@ jobs:
           npm run occ:install
           npm run occ:provision
           node scripts/copyWasm.mjs
-        working-directory: frontend
+        working-directory: app
 
       - name: Build for /${{ github.event.repository.name }}/
         run: npm run build -- --base=/${{ github.event.repository.name }}/
-        working-directory: frontend
+        working-directory: app
 
       # LGPL corresponding source for the OCC binary in /occ/, served from the
       # same site at the relative links in third_party/opencascade/README.md.
       # The pinned digests fail the deploy if upstream moves an archive.
       - name: Ship the OpenCascade source beside the binary
-        run: node frontend/scripts/fetchOccSource.mjs frontend/dist/third_party/opencascade/source
+        run: node app/scripts/fetchOccSource.mjs app/dist/third_party/opencascade/source
 
       # Pages has no rewrite rules. Its 404 page is served for any unknown path,
       # so making it the app lets a deep link or reload on /workspaces/... boot
       # the router instead of showing GitHub's 404.
       - name: SPA fallback
-        run: cp frontend/dist/index.html frontend/dist/404.html
+        run: cp app/dist/index.html app/dist/404.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: frontend/dist
+          path: app/dist
       - id: deploy
         uses: actions/deploy-pages@v4

@@ -137,7 +137,7 @@ effect reports a length change.
 
 `stores/editorState.ts` is the L2 editor-state store (vanilla zustand, no React; its React binding is `hooks/useEditorState.ts`). It owns selection (normal, dynamic, hover), drag/draw state, tool state (`activeTool`, `activeFeatureId`, `activePickField`), the part rollback/edit FSM (`rollbackPosition`, `pickBoundary`, `editingFeatureId`) and the derived non-solve viewport fields (`ghostMode`, `partColors`, `partStyle`, `activeSketchFeatureId`). `sketchEditorStore.ts` keeps the UI-facing remainder (prefs, the pending value dialog, the context menu) as `useSketchUiStore` and re-exports the editor-state hook under its historical name `useSketchEditorStore`. Solve results, bodies, timings and validation are session/solver facts and live in `stores/partEditorStore.ts`.
 
-### Tool Implementations (`frontend/src/tools/`)
+### Tool Implementations (`app/src/tools/`)
 
 | Tool | File | Behavior |
 |---|---|---|
@@ -151,7 +151,7 @@ constraints are applied via the `apply_<kind>` commands -> `store.applyConstrain
 
 Initialized in `tools/index.ts` via `initializeTools()`.
 
-### Toolbar Components (`frontend/src/components/Toolbar/tools/`)
+### Toolbar Components (`app/src/components/Toolbar/tools/`)
 
 Tool and constraint buttons route through `executeCommand(name)` - no direct
 store calls. Components for entity tools, constraint tools, dimension, drag,
@@ -381,7 +381,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 <!-- command-table:end -->
 
 The assembly editor's document operations are one declarative table,
-`ASSEMBLY_OPERATIONS` (`frontend/src/utils/assemblyOperations.ts`), not command
+`ASSEMBLY_OPERATIONS` (`app/src/utils/assemblyOperations.ts`), not command
 ids: each row states `bake`/`undo`/`solve` and a pure `apply`. Commands call
 `runOperation(id, input)`; the drive calls the same table through
 `planAssemblyOperation`. Two rows have no command of their own: the store's

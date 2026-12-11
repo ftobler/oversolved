@@ -11,7 +11,7 @@ Comprehensive coding standards for the Oversolved CAD system.
 - Tests live in `__tests__/` adjacent to module under test
 - Pure logic must have unit tests
 - No mocked store methods where Zustand works directly
-- Frontend changes must pass `just frontend`
+- App changes must pass `just app`
 - Python tooling changes must pass `just python`
 
 ## 2. Code Style
@@ -52,9 +52,9 @@ length = distance_between(A, B)
   a part. Stored keys, ids, mutation types, result fields and the stored
   `'body'` enum value keep `body`, and a document's authored label is user text
   that is never rewritten.
-- `frontend/src/partNamingRegister.ts` is the keeps-body register: one entry per
+- `app/src/partNamingRegister.ts` is the keeps-body register: one entry per
   surviving `body` spelling with the stored key, wire field, fixture shape or
-  third-party reason. `frontend/src/__tests__/partNaming.test.ts` fails on a
+  third-party reason. `app/src/__tests__/partNaming.test.ts` fails on a
   declaration, export alias or file name that is not on it, and on an assembly
   file where one identifier means both the part document and a user part. Name
   a user part `part` or add the stored key to the register; never invent a
@@ -122,14 +122,14 @@ The headless core must run in node with no React, three, DOM or editor store:
 `pages/`, `picking/`, `hooks/`, `stores/`, `tools/`, `viewport/`, `contexts/`)
 is UI.
 
-`frontend/eslint.config.js` enforces the wall with a `no-restricted-imports`
+`app/eslint.config.js` enforces the wall with a `no-restricted-imports`
 rule over every core folder. The `CORE_ALLOW` list is empty: a new file lands on
 the core side only if it imports no UI, and a UI import fails `npm run lint`.
 Tests are exempt; `src/__tests__/coreHeadless.test.ts` imports each core folder
 in the node environment as the runtime backstop. A core service that the UI
 needs gets a React view in `hooks/` and a pure implementation beside its core
 consumer (for example `persistence/fileRegistry/` plus `hooks/useFileMeta.ts`).
-`frontend/scripts/coreSize.mjs` reports the lines per side.
+`app/scripts/coreSize.mjs` reports the lines per side.
 
 ### Command System
 
@@ -140,13 +140,13 @@ interaction state may call the store's own setters directly.
 Document mutations, by editor:
 
 - Sketch: toolbar buttons and shortcuts dispatch `executeCommand(name)` into the
-  command registry (`frontend/src/hooks/commandRegistry.ts`), whose specs
+  command registry (`app/src/hooks/commandRegistry.ts`), whose specs
   are the static `PART_COMMAND_SPECS` table in
-  `frontend/src/session/partCommandSpecs.ts`. Tool and constraint commands reach the
+  `app/src/session/partCommandSpecs.ts`. Tool and constraint commands reach the
   document through the sketch store's `onMutation` callback.
 - Part: feature and style edits call `handleMutation` (the `usePartDoc`
   adapter), both directly and from the command specs; the adapter forwards
-  them to the `DocSession` (`frontend/src/session/`), the framework-free engine
+  them to the `DocSession` (`app/src/session/`), the framework-free engine
   that owns the doc, history, transactions, dirty policy and solve scheduling.
   The session is the one path that records undo history and triggers a
   re-solve. `PartEditorContext` exposes the same callbacks to the tree.
@@ -181,7 +181,7 @@ Do not use a raw `setState` to change `doc`, `features`, `instances`, or any
 other persisted-document field; route that through the funnel so undo, redo, and
 the save path see it.
 
-**Keymap construction** (`frontend/src/utils/core/keymaps.ts`):
+**Keymap construction** (`app/src/utils/core/keymaps.ts`):
 ```ts
 // Core bindings are data so the Registry page can render them.
 export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
@@ -221,8 +221,8 @@ retyped at the call site.
 
 The generic `notify(message, severity)` stays only for a caller whose severity
 is computed at run time; new code names the function. The source guards
-`frontend/src/__tests__/failureSinks.test.ts` and
-`frontend/src/__tests__/failureSurface.test.ts` fail on a new `ErrorBanner`, a
+`app/src/__tests__/failureSinks.test.ts` and
+`app/src/__tests__/failureSurface.test.ts` fail on a new `ErrorBanner`, a
 `showMessage` with `variant: 'error'`, a literal severity passed to `notify`,
 an `editor-error-boundary` / `assembly-load-failed` / `raw-document-dialog`
 class, a bare `role="alert"` failure block, or a retyped "Could not open" title
@@ -242,7 +242,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
 ]
 ```
 
-**Location:** `frontend/src/registry/constraintRegistry.ts`, `frontend/src/registry/entityRegistry.ts`
+**Location:** `app/src/registry/constraintRegistry.ts`, `app/src/registry/entityRegistry.ts`
 
 ### State Store
 
@@ -254,14 +254,14 @@ the store's setters are for the transient fields the store itself owns.
 onClick={() => executeCommand('apply_horizontal')}
 ```
 
-**Location:** `frontend/src/stores/editorState.ts` (selection, tool, draw state and the rollback/edit FSM; UI prefs and the value dialog live in `frontend/src/stores/sketchEditorStore.ts`)
+**Location:** `app/src/stores/editorState.ts` (selection, tool, draw state and the rollback/edit FSM; UI prefs and the value dialog live in `app/src/stores/sketchEditorStore.ts`)
 
 ## 5. Query System
 
 ### ID Generation
 
 **Rule:** Generate unique IDs as random base64url (`randomId` in
-`frontend/src/utils/yamlMutations/helpers.ts`).
+`app/src/utils/yamlMutations/helpers.ts`).
 
 ```ts
 export function randomId(bytes: number): string {
@@ -279,7 +279,7 @@ export function randomId(bytes: number): string {
 **Format:** `$<ELE>`, `@<FEAT>`, `?<hex-lengths>;<ids>[:<TYPE>]`
 
 An ancestry id is one of three roles (`partitionAncestryIds` in
-`frontend/src/kernel/queryWire.ts`): a construction UUID `@u|<uuid>` (the
+`app/src/kernel/queryWire.ts`): a construction UUID `@u|<uuid>` (the
 identity), a classifier `@cls_*` (a tie-break), or lineage (everything else).
 
 **Classifiers** (edit-stable tie-break tier; minted `@cls_*` tokens that ride the
@@ -307,7 +307,7 @@ side and `@cls_ld_<lineid>_n` for the other.
 **Rule:** Use normalized coordinates (0-1), draw with Cairo, regenerate at build time.
 
 ```python
-@icon("frontend/src/assets/icons/my-icon.svg")
+@icon("app/src/assets/icons/my-icon.svg")
 def my_icon(ctx):
     ctx.move_to(0.2, 0.5)
     ctx.line_to(0.8, 0.5)
@@ -339,7 +339,7 @@ draw_all()  # Required at end
 
 ## 7. Command Families
 
-The full list is `COMMAND_NAMES` (`frontend/src/utils/core/commandNames.ts`);
+The full list is `COMMAND_NAMES` (`app/src/utils/core/commandNames.ts`);
 the tables here name the families. Sketch/part families live in
 `PART_COMMAND_SPECS` (`session/partCommandSpecs.ts`), assembly families in
 `ASSEMBLY_COMMAND_SPECS` (`session/assemblyCommandSpecs.ts`). Every command has
@@ -410,7 +410,7 @@ describe('buildKeyString', () => {
 ### Test Environment
 
 - `*.test.ts` files run in the vitest `node` project and `*.test.tsx` in the
-  `jsdom` project (`frontend/vitest.config.ts`). A jsdom environment costs
+  `jsdom` project (`app/vitest.config.ts`). A jsdom environment costs
   ~0.4 s per file, and logic tests should not need the DOM.
 - A `.ts` test that does need it (`renderHook`, `document`, `localStorage`)
   puts `// @vitest-environment jsdom` on its first line.
@@ -429,10 +429,10 @@ describe('buildKeyString', () => {
 Three sibling folder corpora share one loader shape (`recipe.yaml` plus a JSON
 manifest) and differ in what makes their expectation true:
 
-- `frontend/oracle/<NN-name>/` - a closed-form `expected.json` (`src/oracle/`).
-- `frontend/translations/<NN-name>/` - another tool's `reference.json`
+- `app/oracle/<NN-name>/` - a closed-form `expected.json` (`src/oracle/`).
+- `app/translations/<NN-name>/` - another tool's `reference.json`
   (`src/translations/`).
-- `frontend/regressions/<kebab-name>/` - a real exported document plus a
+- `app/regressions/<kebab-name>/` - a real exported document plus a
   readable `checks.json` and optional `snapshot.json` (`src/regressions/`);
   one directory per bug report or real file, no `NN-` order.
 
@@ -441,7 +441,7 @@ manifest) and differ in what makes their expectation true:
 - `window.__oversolved` exists in dev/test builds only; it is a test and
   debugging surface, not a product API.
 - A document can be driven headlessly with one `DocSession` per operation:
-  `npm run drive -- run|commands|measure|compare|export|replay ...` from `frontend/`.
+  `npm run drive -- run|commands|measure|compare|export|replay ...` from `app/`.
 - The same surface (plus `compare`, `measure` and `export`) is served over MCP stdio by
   `npm run mcp`, a hand-rolled JSON-RPC loop with no SDK dependency; the tool
   ops and the CLI share `src/drive/headlessOps.ts`. The MCP server runs the
@@ -456,9 +456,9 @@ manifest) and differ in what makes their expectation true:
 
 ### Command Registry
 
-**Location:** `frontend/src/utils/core/commandSpec.ts` (specs + registry),
-`frontend/src/utils/core/keymaps.ts` (key binding data),
-`frontend/src/hooks/commandRegistry.ts` (module-level dispatch)
+**Location:** `app/src/utils/core/commandSpec.ts` (specs + registry),
+`app/src/utils/core/keymaps.ts` (key binding data),
+`app/src/hooks/commandRegistry.ts` (module-level dispatch)
 
 **Core API:**
 ```ts
@@ -484,8 +484,8 @@ export function dispatchKey(e: KeyboardEvent): boolean
 export function dispatchKeyOutcome(e: KeyboardEvent): DispatchOutcome
 ```
 
-Spec tables live in `frontend/src/session/partCommandSpecs.ts`
-(`PART_COMMAND_SPECS`) and `frontend/src/session/assemblyCommandSpecs.ts`
+Spec tables live in `app/src/session/partCommandSpecs.ts`
+(`PART_COMMAND_SPECS`) and `app/src/session/assemblyCommandSpecs.ts`
 (`ASSEMBLY_COMMAND_SPECS`); pages install them through
 `useCommandRegistration(kind, registry, specs)` with a page-built
 `CommandContext`. The legacy `registerCommand`/`clearAllHandlers` pair remains
@@ -493,7 +493,7 @@ as a fallback seam for tests only.
 
 ### Geometry Mapping
 
-**Location:** `frontend/src/utils/geometry/geometryMapping.ts`
+**Location:** `app/src/utils/geometry/geometryMapping.ts`
 
 - Convert flat array format to UI Sketch format
 - Resolve query strings to entity references
@@ -503,16 +503,16 @@ as a fallback seam for tests only.
 
 | Task | Command | Location |
 |------|---------|----------|
-| Session engine rules | `session/DocSession.ts`, `session/History.ts` | `frontend/src/session/` |
+| Session engine rules | `session/DocSession.ts`, `session/History.ts` | `app/src/session/` |
 | Run Python tooling tests | `pytest tests/` | `tests/` |
-| Run frontend tests | `npx vitest run` | `frontend/` |
-| Drive a doc headlessly | `npm run drive -- run <script.json>` | `frontend/scripts/driveCli.ts` |
-| Serve the drive surface over MCP | `npm run mcp` | `frontend/scripts/mcpServer.ts` |
-| Run linter | `npm run lint` | `frontend/` |
+| Run app tests | `npx vitest run` | `app/` |
+| Drive a doc headlessly | `npm run drive -- run <script.json>` | `app/scripts/driveCli.ts` |
+| Serve the drive surface over MCP | `npm run mcp` | `app/scripts/mcpServer.ts` |
+| Run linter | `npm run lint` | `app/` |
 | Run type checker | `just mypy` | root |
-| Add new command | add a `CommandSpec` to the editor's table | `frontend/src/session/partCommandSpecs.ts` / `assemblyCommandSpecs.ts` |
-| Add new feature kind | the compile-time tethers, in order: `PartFeature` (`types/cad.ts`) -> `FEATURE_SCHEMA_BY_KIND` (`persistence/partDocSchema.ts`) -> `FEATURE_DEF_SUBKEY` (`kernel/features/shared/featureParams.ts`) -> `KIND_SOLVER` (`kernel/solverRegistry.ts`); then the runtime tables: `FEATURE_DEF_CHECKS` (`persistence/docSchema.ts`), `IDEMPOTENT_MUTATION`, `FIELD_SETTER_KIND` and the `MUTATION_VALUE_RULES` row, `mutationExamples`, and the editor schema; the untyped lists a solid producer also joins: `consumedSketchIds` (`utils/query/consumedSketches.ts`), `NO_FALLBACK_BREP_KINDS` (`session/sessionDiff.ts`), the icon switch and edit label (`components/layout/featureIcons.ts`, `featureItemKinds.ts`), the command spec + `COMMAND_NAMES` + `npm run docs:commands`, and, for a pattern/mirror source, `TOOL_LEAVES` (`kernel/features/patternFeature.ts`) with `PATTERN_SOURCE_KINDS` and the shared "extrude, revolve, sweep or wrap" sentence; then the ratchets: `npm run regen:action-matrix`, `featureUnionRatchet` counts and the solver-registry kind list | `frontend/src/` |
-| Add new tool | `frontend/src/registry/entityRegistry.ts` | `frontend/src/registry/` |
-| Add new constraint | `frontend/src/registry/constraintRegistry.ts` | `frontend/src/registry/` |
-| Add new measurement | `frontend/src/utils/measure/rules.ts` (pair table) | `frontend/src/utils/measure/` |
+| Add new command | add a `CommandSpec` to the editor's table | `app/src/session/partCommandSpecs.ts` / `assemblyCommandSpecs.ts` |
+| Add new feature kind | the compile-time tethers, in order: `PartFeature` (`types/cad.ts`) -> `FEATURE_SCHEMA_BY_KIND` (`persistence/partDocSchema.ts`) -> `FEATURE_DEF_SUBKEY` (`kernel/features/shared/featureParams.ts`) -> `KIND_SOLVER` (`kernel/solverRegistry.ts`); then the runtime tables: `FEATURE_DEF_CHECKS` (`persistence/docSchema.ts`), `IDEMPOTENT_MUTATION`, `FIELD_SETTER_KIND` and the `MUTATION_VALUE_RULES` row, `mutationExamples`, and the editor schema; the untyped lists a solid producer also joins: `consumedSketchIds` (`utils/query/consumedSketches.ts`), `NO_FALLBACK_BREP_KINDS` (`session/sessionDiff.ts`), the icon switch and edit label (`components/layout/featureIcons.ts`, `featureItemKinds.ts`), the command spec + `COMMAND_NAMES` + `npm run docs:commands`, and, for a pattern/mirror source, `TOOL_LEAVES` (`kernel/features/patternFeature.ts`) with `PATTERN_SOURCE_KINDS` and the shared "extrude, revolve, sweep or wrap" sentence; then the ratchets: `npm run regen:action-matrix`, `featureUnionRatchet` counts and the solver-registry kind list | `app/src/` |
+| Add new tool | `app/src/registry/entityRegistry.ts` | `app/src/registry/` |
+| Add new constraint | `app/src/registry/constraintRegistry.ts` | `app/src/registry/` |
+| Add new measurement | `app/src/utils/measure/rules.ts` (pair table) | `app/src/utils/measure/` |
 | Add icon | `@icon()` decorator | `oversolved/icons/` (family module, e.g. `toolbar.py`; launcher is `icons.py`) |

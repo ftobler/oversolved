@@ -5,7 +5,7 @@ from icon_cairo import icon, px, stroke
 from .helpers import _draw_arc_arrow, _draw_arrow, _question_mark, draw_dotted_line
 
 
-@icon("frontend/src/assets/icons/constraint-angle.svg", angle=-20)
+@icon("app/src/assets/icons/constraint-angle.svg", angle=-20)
 def constraint_angle(ctx):
     # Draw two lines forming an angle
     x0, y0 = 0.8, 0.2
@@ -30,7 +30,7 @@ def constraint_angle(ctx):
 
 
 @icon(
-    "frontend/src/assets/icons/constraint-coincident.svg", angle=-10, offset_y=-0.15
+    "app/src/assets/icons/constraint-coincident.svg", angle=-10, offset_y=-0.15
 )  # double use: toolbar
 def constraint_coincident(ctx):
     # a line with a point on it and a dotted line coming off that point
@@ -52,7 +52,7 @@ def constraint_coincident(ctx):
 
 
 @icon(
-    "frontend/src/assets/icons/constraint-colinear.svg", angle=15
+    "app/src/assets/icons/constraint-colinear.svg", angle=15
 )  # double use: toolbar
 def constraint_colinear(ctx):
     # two parallel lines, one dotted. shifted at an angle.
@@ -69,7 +69,7 @@ def constraint_colinear(ctx):
     draw_dotted_line(ctx, x0, y0, x1, y1, num_dots)
 
 
-@icon("frontend/src/assets/icons/constraint-dimension.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-dimension.svg")  # double use: toolbar
 def constraint_dimension(ctx):
     # Parameters
     x0, x1 = 0.15, 0.85  # left/right x of the measured feature
@@ -92,7 +92,7 @@ def constraint_dimension(ctx):
 # The drawn bbox (legs, arc and both heads) centres on (0.55, 0.553); the
 # offset lands it on (0.5, 0.5) so the pair with constraint-dimension fills the
 # same 20px slot.
-@icon("frontend/src/assets/icons/dimension-angle.svg", offset_x=-0.05, offset_y=-0.053)
+@icon("app/src/assets/icons/dimension-angle.svg", offset_x=-0.05, offset_y=-0.053)
 def dimension_angle(ctx):
     # The angular sibling of constraint_dimension: the two measured legs meet at
     # a vertex, and the dimension line is an arc between them carrying the same
@@ -111,7 +111,7 @@ def dimension_angle(ctx):
     _draw_arc_arrow(ctx, vx, vy, 0.34, -45, 0, px(6))
 
 
-@icon("frontend/src/assets/icons/constraint-square.svg")  # double use: toolbar (normal)
+@icon("app/src/assets/icons/constraint-square.svg")  # double use: toolbar (normal)
 def constraint_square(ctx):
     # Parameters
     cx, cy = 0.2, 0.8  # corner (vertex of the right angle)
@@ -131,7 +131,7 @@ def constraint_square(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/constraint-horizontal.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-horizontal.svg")  # double use: toolbar
 def constraint_horizontal(ctx):
     # Parameters
     x0, x1 = 0.15, 0.85  # left and right endpoints
@@ -154,7 +154,7 @@ def constraint_horizontal(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/constraint-vertical.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-vertical.svg")  # double use: toolbar
 def constraint_vertical(ctx):
     # Parameters
     y0, y1 = 0.15, 0.85  # top and bottom endpoints
@@ -177,7 +177,7 @@ def constraint_vertical(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/constraint-equal.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-equal.svg")  # double use: toolbar
 def constraint_equal(ctx):
     # Draw a simple equal sign (two horizontal lines)
     x0, x1 = 0.25, 0.75
@@ -194,7 +194,7 @@ def constraint_equal(ctx):
 
 
 @icon(
-    "frontend/src/assets/icons/constraint-tangent.svg", angle=-20, offset_x=0.1
+    "app/src/assets/icons/constraint-tangent.svg", angle=-20, offset_x=0.1
 )  # double use: toolbar
 def constraint_tangent(ctx):
     # Parameters
@@ -214,7 +214,7 @@ def constraint_tangent(ctx):
 
 
 @icon(
-    "frontend/src/assets/icons/constraint-midpoint.svg", angle=-15
+    "app/src/assets/icons/constraint-midpoint.svg", angle=-15
 )  # double use: toolbar
 def constraint_midpoint(ctx):
     # Parameters
@@ -232,7 +232,7 @@ def constraint_midpoint(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/constraint-concentric.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-concentric.svg")  # double use: toolbar
 def constraint_concentric(ctx):
     # Parameters
     cx, cy = 0.5, 0.5  # shared center
@@ -246,7 +246,7 @@ def constraint_concentric(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/constraint-fixed.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-fixed.svg")  # double use: toolbar
 def constraint_fixed(ctx):
     # Parameters
     x0, x1 = 0.2, 0.8  # endpoints of the fixed line
@@ -272,7 +272,7 @@ def constraint_fixed(ctx):
 
 
 @icon(
-    "frontend/src/assets/icons/constraint-parallel.svg", angle=20
+    "app/src/assets/icons/constraint-parallel.svg", angle=20
 )  # double use: toolbar
 def constraint_parallel(ctx):
     # Two parallel lines with arrow indicators
@@ -291,7 +291,7 @@ def constraint_parallel(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/constraint-line-swap.svg")
+@icon("app/src/assets/icons/constraint-line-swap.svg")
 def constraint_line_swap(ctx):
     # Dashed line at the top
     x0, x1 = 0.15, 0.85
@@ -309,7 +309,7 @@ def constraint_line_swap(ctx):
     _draw_arrow(ctx, 0.5, arrow_height, 0.5, 1 - arrow_height, px(6))
 
 
-@icon("frontend/src/assets/icons/constraint-unknown.svg")
+@icon("app/src/assets/icons/constraint-unknown.svg")
 def constraint_unknown(ctx):
     # An unknown constraint keeps the family's circle and asks its question.
     ctx.arc(0.5, 0.5, 0.375, 0, 2 * math.pi)
@@ -317,7 +317,7 @@ def constraint_unknown(ctx):
     _question_mark(ctx, 0.5, 0.5, 0.375)
 
 
-@icon("frontend/src/assets/icons/constraint-projection.svg")
+@icon("app/src/assets/icons/constraint-projection.svg")
 def constraint_projection(ctx):
     # A held projection: a short segment with a pin dot at its midpoint.
     ctx.move_to(0.2, 0.5)
@@ -327,7 +327,7 @@ def constraint_projection(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/constraint-group.svg")  # double use: toolbar
+@icon("app/src/assets/icons/constraint-group.svg")  # double use: toolbar
 def constraint_group(ctx):
     # A dotted enclosure around three linked members: the group holds their
     # shape and relative placement, and the loose border says the set itself can

@@ -386,7 +386,7 @@ fn hand_fixtures() -> Vec<(&'static str, Vec<(String, InputEntity)>)> {
 /// The Python-parity fixture the TS suite pins, fed through the same JSON
 /// boundary the WASM entry point uses.
 fn json_fixture_inputs() -> Vec<(String, Vec<(String, InputEntity)>)> {
-    let raw = include_str!("../../../../frontend/src/kernel/occ/__fixtures__/topology.json");
+    let raw = include_str!("../../../../app/src/kernel/occ/__fixtures__/topology.json");
     let parsed: serde_json::Value = serde_json::from_str(raw).expect("fixture parses");
     let mut out = Vec::new();
     for (name, scenario) in parsed.as_object().expect("fixture is an object") {

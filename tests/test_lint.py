@@ -681,8 +681,8 @@ def test_the_frontend_scan_covers_the_whole_tree(tmp_path):
         [
             sys.executable,
             str(LINT_PY),
-            str(root / "frontend" / "src"),
-            str(root / "frontend" / "scripts"),
+            str(root / "app" / "src"),
+            str(root / "app" / "scripts"),
             str(dirty),
         ],
         capture_output=True,
@@ -699,7 +699,7 @@ def test_the_frontend_scan_covers_the_whole_tree(tmp_path):
     # hidden by phantom strings on dev before the fix, and if the blindness
     # ever returns they disappear from the scan and this test fails.
     lint = load_lint_module()
-    source_scan = lint.scan_comments((root / "frontend" / "src" / "testing" / "sourceScan.ts").read_text())
+    source_scan = lint.scan_comments((root / "app" / "src" / "testing" / "sourceScan.ts").read_text())
     assert any("Resolve an `@/` alias" in c.text for c in source_scan), "sourceScan.ts hid or reworded its alias doc comment"
-    conventions = lint.scan_comments((root / "frontend" / "src" / "utils" / "__tests__" / "codeConventions.test.ts").read_text())
+    conventions = lint.scan_comments((root / "app" / "src" / "utils" / "__tests__" / "codeConventions.test.ts").read_text())
     assert any("Comments are blanked (not deleted)" in c.text for c in conventions), "codeConventions.test.ts hid or reworded its blanking rationale"

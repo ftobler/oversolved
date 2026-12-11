@@ -4,7 +4,7 @@
        paints its "Black on white" letters #14161A; the README logo uses full black so it
        stays one ink at any size. The viewBox is the glyphs' own box (the app's
        OS_VIEWBOX), so the logo sizes by its letters. The glyph path is the outlined
-       Montserrat ExtraBold "OS" of frontend/src/components/brand/osGlyphs.ts (a test
+       Montserrat ExtraBold "OS" of app/src/components/brand/osGlyphs.ts (a test
        keeps the two equal); the slash is the study's -37.8 degree line, 8 units wide,
        through (100,100), the point the app's own mark cuts at, cut out of the letters so
        it always shows the page behind them. -->

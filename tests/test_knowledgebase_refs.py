@@ -22,8 +22,8 @@ SOURCE_EXTS = (".ts", ".tsx", ".mjs", ".py", ".rs")
 # Where source can live. The frontend root is scanned flat (config files only)
 # so its node_modules and build output never enter the index.
 SOURCE_TREES = (
-    "frontend/src",
-    "frontend/scripts",
+    "app/src",
+    "app/scripts",
     "geom-core",
     "sheet-core",
     "sketch-solver",
@@ -36,7 +36,7 @@ SOURCE_TREES = (
     "oversolved",
     "tests",
 )
-FLAT_SOURCE_DIRS = ("", "frontend")
+FLAT_SOURCE_DIRS = ("", "app")
 
 # Build output and vendored trees: a ref that only resolves into these names a
 # generated artifact, not source, so it must not count as present.
@@ -79,7 +79,7 @@ def _resolves(ref: str, files: list[str]) -> bool:
     path suffix of a real file, so `utils/foo.ts` cannot match `bar/foo.ts`."""
     ref = ref.removeprefix("./")
     if ref.startswith("@/"):
-        ref = "frontend/src/" + ref.removeprefix("@/")
+        ref = "app/src/" + ref.removeprefix("@/")
     if "/" not in ref:
         return any(f.rsplit("/", 1)[-1] == ref for f in files)
     return any(f == ref or f.endswith("/" + ref) for f in files)
@@ -121,7 +121,7 @@ def _kb_text() -> str:
 def test_ref_matchers_on_synthetic_text() -> None:
     """Pins the matcher shapes without the gitignored knowledge base, so this
     one runs everywhere the others skip."""
-    files = ["frontend/src/kernel/query.ts", "frontend/src/utils/foo.tsx", "frontend/scripts/copyWasm.mjs"]
+    files = ["app/src/kernel/query.ts", "app/src/utils/foo.tsx", "app/scripts/copyWasm.mjs"]
     text = (
         "`kernel/query.ts` `@/utils/foo.tsx` `query.ts::resolve` `foo.tsx Bar` `scripts/copyWasm.mjs`\n"
         "`utils/query.ts` `gone.py` (deleted) `kernel/query.ts` (deleted)\n"

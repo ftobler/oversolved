@@ -1,5 +1,5 @@
 //! Pure curve-curve intersection for the sketch area builder, ported from the
-//! former `frontend/src/kernel/curveIntersect.ts` (deleted once this port
+//! former `app/src/kernel/curveIntersect.ts` (deleted once this port
 //! reached parity). Plain numbers in, intersection points + per-curve
 //! parameters out. No topology / query dependencies.
 //!

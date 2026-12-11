@@ -12,12 +12,12 @@ from .helpers import (
 )
 
 
-@icon("frontend/src/assets/icons/context-edit.svg", angle=120)
+@icon("app/src/assets/icons/context-edit.svg", angle=120)
 def context_edit(ctx):
     _pencil(ctx)
 
 
-@icon("frontend/src/assets/icons/context-color.svg")
+@icon("app/src/assets/icons/context-color.svg")
 def context_color(ctx):
     """Icon for Color: a paint drop, not the pencil, because colour is a
     property of the body rather than an edit of its geometry."""
@@ -33,7 +33,7 @@ def context_color(ctx):
     stroke(ctx, 1.0)
 
 
-@icon("frontend/src/assets/icons/feature-origin.svg")
+@icon("app/src/assets/icons/feature-origin.svg")
 def feature_origin(ctx):
     # Origin point icon: larger filled circle
     cx, cy = 0.5, 0.5
@@ -47,13 +47,13 @@ def feature_origin(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/feature-plane.svg")
+@icon("app/src/assets/icons/feature-plane.svg")
 def feature_plane(ctx):
     # Plane icon: 3D tilted 3x2 grid (isometric-like view)
     _draw_plane_grid(ctx, 0.2, 0.7, 0.8, 0.65, 0.75, 0.2, 0.15, 0.25)
 
 
-@icon("frontend/src/assets/icons/feature-section.svg")
+@icon("app/src/assets/icons/feature-section.svg")
 def feature_section(ctx):
     # A part cut by a plane: the cube's silhouette with the cutting line across
     # it, so the card reads as a view of the model, not as a feature that built
@@ -73,7 +73,7 @@ def feature_section(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/feature-variable.svg")
+@icon("app/src/assets/icons/feature-variable.svg")
 def feature_variable(ctx):
     # Variable icon: an italic "x" (left) and an "=" sign (right): x = ...
     # x: two crossing diagonal strokes
@@ -91,7 +91,7 @@ def feature_variable(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-add-plane.svg")
+@icon("app/src/assets/icons/feature-add-plane.svg")
 def feature_add_plane(ctx):
     # Plane icon scaled to left portion, plus sign in top-right
     _draw_plane_grid(ctx, 0.1, 0.75, 0.65, 0.7, 0.6, 0.35, 0.05, 0.4)
@@ -106,7 +106,7 @@ def feature_add_plane(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-part.svg")
+@icon("app/src/assets/icons/feature-part.svg")
 def feature_part(ctx):
     # Draw a cube using a hexagon outline (isometric projection)
     # Hexagon vertices (isometric cube corners)
@@ -133,7 +133,7 @@ def feature_part(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-duplicate.svg")
+@icon("app/src/assets/icons/context-duplicate.svg")
 def context_duplicate(ctx):
     # The copy icon's two sheets, left bare: duplicating a part copies the thing
     # itself, so the front sheet carries no content glyph the way the toolbar's
@@ -151,7 +151,7 @@ def context_duplicate(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-rebuild.svg")
+@icon("app/src/assets/icons/context-rebuild.svg")
 def context_rebuild(ctx):
     """Icon for Rebuild context menu entry: refresh/circular arrow."""
     arc_radius = 0.3
@@ -166,7 +166,7 @@ def context_rebuild(ctx):
     _arrowhead(ctx, end_x + 0.05, end_y + 0.15, math.degrees(end_angle) + 80, px(8))
 
 
-@icon("frontend/src/assets/icons/context-cleanup.svg")
+@icon("app/src/assets/icons/context-cleanup.svg")
 def context_cleanup(ctx):
     """Icon for the dangling-content cleanup: a broom, because leftovers are
     swept out rather than recomputed the way the circular arrow means."""
@@ -195,7 +195,7 @@ def context_cleanup(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-exit.svg")
+@icon("app/src/assets/icons/context-exit.svg")
 def context_exit(ctx):
     """Icon for Exit Sketch context menu entry: door + arrow."""
     # Door frame (left rectangle)
@@ -224,7 +224,7 @@ def _eye(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/context-hide.svg")
+@icon("app/src/assets/icons/context-hide.svg")
 def context_hide(ctx):
     """Icon for Hide context menu entry: eye with strikethrough."""
     _eye(ctx)
@@ -235,13 +235,13 @@ def context_hide(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-show.svg")
+@icon("app/src/assets/icons/context-show.svg")
 def context_show(ctx):
     """Icon for Show context menu entry: the same eye, unstruck."""
     _eye(ctx)
 
 
-@icon("frontend/src/assets/icons/context-delete.svg")
+@icon("app/src/assets/icons/context-delete.svg")
 def context_delete(ctx):
     """Icon for Delete context menu entry: trash can."""
     _trashcan(ctx)
@@ -254,7 +254,7 @@ def _suppress_block(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-suppress.svg")
+@icon("app/src/assets/icons/context-suppress.svg")
 def context_suppress(ctx):
     """Icon for Suppress: a pause bar in the feature block, which sets the
     feature aside without hiding it."""
@@ -264,7 +264,7 @@ def context_suppress(ctx):
         ctx.fill()
 
 
-@icon("frontend/src/assets/icons/context-unsuppress.svg")
+@icon("app/src/assets/icons/context-unsuppress.svg")
 def context_unsuppress(ctx):
     """Icon for Unsuppress: the same block with a play triangle, so the feature
     runs again."""
@@ -276,13 +276,13 @@ def context_unsuppress(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/feature-delete-body.svg")
+@icon("app/src/assets/icons/feature-delete-body.svg")
 def feature_delete_body(ctx):
     """Icon for Delete Body: trashcan."""
     _trashcan(ctx)
 
 
-@icon("frontend/src/assets/icons/feature-fillet.svg")
+@icon("app/src/assets/icons/feature-fillet.svg")
 def feature_fillet(ctx):
     """Icon for Fillet: an L-shape with a rounded corner."""
     offset = 0.05
@@ -310,7 +310,7 @@ def feature_fillet(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-chamfer.svg")
+@icon("app/src/assets/icons/feature-chamfer.svg")
 def feature_chamfer(ctx):
     """Icon for Chamfer: an L-shape with a beveled corner."""
     offset = 0.05
@@ -333,7 +333,7 @@ def feature_chamfer(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-shell.svg")
+@icon("app/src/assets/icons/feature-shell.svg")
 def feature_shell(ctx):
     """Icon for Shell: a box hollowed to a wall, with the top face open."""
     left, right = 0.18, 0.82
@@ -353,7 +353,7 @@ def feature_shell(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-move-face.svg")
+@icon("app/src/assets/icons/feature-move-face.svg")
 def feature_move_face(ctx):
     """Icon for Move Face: a face with its outward normal arrow and the dashed
     outline it moves to."""
@@ -385,7 +385,7 @@ def feature_move_face(ctx):
     ctx.set_dash([])
 
 
-@icon("frontend/src/assets/icons/feature-delete-face.svg")
+@icon("app/src/assets/icons/feature-delete-face.svg")
 def feature_delete_face(ctx):
     """Icon for Delete Face: a box with a dashed hole outline, struck through."""
     # Solid box outline: the body that keeps its material.
@@ -408,7 +408,7 @@ def feature_delete_face(ctx):
     stroke(ctx, 2.0)
 
 
-@icon("frontend/src/assets/icons/feature-boolean.svg")
+@icon("app/src/assets/icons/feature-boolean.svg")
 def feature_boolean(ctx):
     """Icon for Boolean: two overlapping circles (Venn diagram style)."""
     r = 0.25
@@ -420,7 +420,7 @@ def feature_boolean(ctx):
         stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-hole.svg")
+@icon("app/src/assets/icons/feature-hole.svg")
 def feature_hole(ctx):
     """Icon for Hole: circle with center-mark cross."""
     r = 0.25
@@ -445,7 +445,7 @@ def feature_hole(ctx):
         ctx.restore()
 
 
-@icon("frontend/src/assets/icons/feature-mirror.svg")
+@icon("app/src/assets/icons/feature-mirror.svg")
 def feature_mirror(ctx):
     """Icon for Mirror: two congruent triangles mirrored across a dashed vertical centerline."""
     # Left triangle (dashed)
@@ -466,7 +466,7 @@ def feature_mirror(ctx):
     draw_dotted_line(ctx, 0.5, 0.12, 0.5, 0.88, 3)
 
 
-@icon("frontend/src/assets/icons/feature-split.svg")
+@icon("app/src/assets/icons/feature-split.svg")
 def feature_split(ctx):
     """Icon for Split: a block cut by a plane line, the kept half solid."""
     left, top, right, bottom = 0.2, 0.18, 0.8, 0.82
@@ -497,7 +497,7 @@ def feature_split(ctx):
     stroke(ctx, 2.0)
 
 
-@icon("frontend/src/assets/icons/feature-transform.svg")
+@icon("app/src/assets/icons/feature-transform.svg")
 def feature_transform(ctx):
     """Icon for Transform: ghost box shifted with translation arrows."""
     # Ghost box (thin, left+down)
@@ -525,7 +525,7 @@ def feature_transform(ctx):
     partial_line(box_left + box_w, box_top + box_h, box_left + 0.3 + box_w, box_top - 0.25 + box_h, 0.3, 0.65)
 
 
-@icon("frontend/src/assets/icons/feature-helix.svg")
+@icon("app/src/assets/icons/feature-helix.svg")
 def feature_helix(ctx):
     """Icon for Helix: a three-turn coil seen at a slant over its axis."""
     # The axis the coil climbs about, drawn faint behind it.
@@ -548,7 +548,7 @@ def feature_helix(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/context-camera.svg")
+@icon("app/src/assets/icons/context-camera.svg")
 def context_camera(ctx):
     """Camera body, lens and hot shoe. The bezel around the lens is a hole cut
     through the body rather than a white fill, so the icon stays single ink and
@@ -571,7 +571,7 @@ def context_camera(ctx):
     ctx.fill()
 
 
-@icon("frontend/src/assets/icons/context-normal-sketch.svg")
+@icon("app/src/assets/icons/context-normal-sketch.svg")
 def context_normal_sketch(ctx):
     """Icon for Normal to sketch: the sketch plane at a slant with its normal
     coming out toward the viewer, so it cannot read as the camera."""
@@ -597,13 +597,13 @@ def _constraint_tile(ctx):
     draw_dotted_line(ctx, 0.50, 0.66, 0.36, 0.28, 2)
 
 
-@icon("frontend/src/assets/icons/context-constraints-show.svg")
+@icon("app/src/assets/icons/context-constraints-show.svg")
 def context_constraints_show(ctx):
     """Icon for Show Constraints: a constraint tile on show."""
     _constraint_tile(ctx)
 
 
-@icon("frontend/src/assets/icons/context-constraints-hide.svg")
+@icon("app/src/assets/icons/context-constraints-hide.svg")
 def context_constraints_hide(ctx):
     """Icon for Hide Constraints: the same tile struck through, because the
     marks are hidden rather than deleted."""
@@ -614,7 +614,7 @@ def context_constraints_hide(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/feature-curve-pattern.svg")
+@icon("app/src/assets/icons/feature-curve-pattern.svg")
 def feature_curve_pattern(ctx):
     """Source blocks repeated along an S-curve path, the source filled."""
     size = 0.18
@@ -641,7 +641,7 @@ def feature_curve_pattern(ctx):
             stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-instance-pattern.svg")
+@icon("app/src/assets/icons/feature-instance-pattern.svg")
 def feature_instance_pattern(ctx):
     """A filled source block repeated onto sketch points: three dots and copies."""
     size = 0.16
@@ -660,7 +660,7 @@ def feature_instance_pattern(ctx):
             stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/feature-linear-pattern.svg")
+@icon("app/src/assets/icons/feature-linear-pattern.svg")
 def feature_linear_pattern(ctx):
     """A filled source block repeated to the right: one feature patterned in place."""
     size = 0.24
@@ -682,7 +682,7 @@ def feature_linear_pattern(ctx):
     _arrowhead(ctx, left + 2 * (size + gap) + size - 0.02, 0.2, 0, 0.1)
 
 
-@icon("frontend/src/assets/icons/feature-circular-pattern.svg")
+@icon("app/src/assets/icons/feature-circular-pattern.svg")
 def feature_circular_pattern(ctx):
     """A filled source block repeated along an arc, with the sweep direction."""
     size = 0.2

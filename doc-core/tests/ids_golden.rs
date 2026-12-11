@@ -1,5 +1,5 @@
 //! The shared prng and id-source golden, run against the Rust port. The
-//! reference streams are written by `frontend/src/drive/__tests__/idsGolden.test.ts`.
+//! reference streams are written by `app/src/drive/__tests__/idsGolden.test.ts`.
 
 use serde::Deserialize;
 use serde_json::Value;

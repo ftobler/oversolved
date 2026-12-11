@@ -1,4 +1,4 @@
-"""Tests for frontend/scripts/mergeCorpus.py.
+"""Tests for app/scripts/mergeCorpus.py.
 
 The script rewrites the frozen regression goldens (regression-baseline.json
 and corpus-manifest.json), so a crash mid-write must never leave a truncated
@@ -13,7 +13,7 @@ import pathlib
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPT = REPO_ROOT / "frontend" / "scripts" / "mergeCorpus.py"
+SCRIPT = REPO_ROOT / "app" / "scripts" / "mergeCorpus.py"
 
 spec = importlib.util.spec_from_file_location("mergeCorpus", SCRIPT)
 assert spec is not None and spec.loader is not None

@@ -1,7 +1,7 @@
 from icon_cairo import icon, stroke
 
 
-@icon("frontend/src/assets/icons/feature-sheet-metal.svg")
+@icon("app/src/assets/icons/feature-sheet-metal.svg")
 def feature_sheet_metal(ctx):
     """Icon for Convert to sheet metal: a plate bent up at its edge, with the
     bend line dashed so the fold reads as a soft bend rather than a corner."""
@@ -31,7 +31,7 @@ def feature_sheet_metal(ctx):
     stroke(ctx, 1.0)
 
 
-@icon("frontend/src/assets/icons/feature-edge-flange.svg")
+@icon("app/src/assets/icons/feature-edge-flange.svg")
 def feature_edge_flange(ctx):
     """Icon for Edge flange: a flat plate with a flange turned up on one edge,
     the picked outline edge marked so the command reads as adding to an edge."""
@@ -58,7 +58,7 @@ def feature_edge_flange(ctx):
     stroke(ctx, 2.5)
 
 
-@icon("frontend/src/assets/icons/feature-sheet-metal-end.svg")
+@icon("app/src/assets/icons/feature-sheet-metal-end.svg")
 def feature_sheet_metal_end(ctx):
     """Icon for End sheet metal: the same bent plate, with a stop bar across its
     free edge so the row reads as "the sheet finishes here"."""
@@ -97,7 +97,7 @@ def _dashed_bend(ctx, x, y):
     stroke(ctx, 1.0)
 
 
-@icon("frontend/src/assets/icons/feature-sheet-flat.svg")
+@icon("app/src/assets/icons/feature-sheet-flat.svg")
 def feature_sheet_flat(ctx):
     """Icon for Toggle flat view: the unfolded blank, its bend lines dashed so
     the view reads as the flat pattern the sheet folds from, not a bent plate."""

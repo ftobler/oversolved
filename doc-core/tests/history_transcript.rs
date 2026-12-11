@@ -1,5 +1,5 @@
 //! The shared undo/redo transcript, run against the Rust History. The same
-//! fixture runs in `frontend/src/session/__tests__/historyTranscript.test.ts`
+//! fixture runs in `app/src/session/__tests__/historyTranscript.test.ts`
 //! against the TypeScript machine.
 
 use serde::Deserialize;

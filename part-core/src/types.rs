@@ -430,13 +430,13 @@ mod tests {
 
     #[test]
     fn generated_types_are_current() {
-        compare_or_write("frontend/src/types/generated/part.ts", &typescript());
+        compare_or_write("app/src/types/generated/part.ts", &typescript());
         compare_or_write(
-            "frontend/src/persistence/generated/partDocSchema.json",
+            "app/src/persistence/generated/partDocSchema.json",
             &schema_text(&document_schema(true)),
         );
         compare_or_write(
-            "frontend/src/persistence/generated/assemblyDocSchema.json",
+            "app/src/persistence/generated/assemblyDocSchema.json",
             &schema_text(&document_schema(false)),
         );
         // The executable catalog: one row per variant with a runnable example,
@@ -444,13 +444,13 @@ mod tests {
         // standalone `partMutationSchema.json`: every row carries its variant's
         // payload schema and the catalog root carries the shared `$defs`.
         compare_or_write(
-            "frontend/src/drive/generated/partMutations.json",
+            "app/src/drive/generated/partMutations.json",
             &crate::catalog::catalog(),
         );
         // The assembly vocabulary's Rust twin: the drive catalog overlays each
         // shared row's summary from this schema.
         compare_or_write(
-            "frontend/src/drive/generated/assemblyMutationSchema.json",
+            "app/src/drive/generated/assemblyMutationSchema.json",
             &schema_text(&assembly_mutation_schema()),
         );
     }

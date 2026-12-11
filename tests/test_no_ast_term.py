@@ -24,8 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The authored surface. docs/ was cleaned when docs/ast.md became
 # docs/document.md; this ratchet keeps it clean.
 TREES = (
-    "frontend/src",
-    "frontend/scripts",
+    "app/src",
+    "app/scripts",
     "docs",
     "geom-core",
     "sketch-solver",

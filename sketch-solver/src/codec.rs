@@ -118,7 +118,7 @@
 //! 9f81d31f) without moving these values, so a stale js/wasm pairing decoded
 //! shifted offsets instead of failing loudly. The magic IS the version handshake
 //! for a buffer that is built and consumed within one process: bump BOTH sides
-//! of the boundary (this file and frontend/src/wasm-kernel/codec.ts) on any
+//! of the boundary (this file and app/src/wasm-kernel/codec.ts) on any
 //! layout change. Invalidating old cached payloads is acceptable and safe
 //! post-wave-1: bundle-cache reads of stale buffers degrade to cold rebuilds.
 pub const MAGIC: u32 = 0x4347_4B53; // "SKGC" in LE memory order

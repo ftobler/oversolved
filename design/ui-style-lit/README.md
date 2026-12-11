@@ -166,7 +166,7 @@ The designer's note on the set: Oversolved has its own outline icon set: 71 tool
 
 ## Using this system
 
-Load the app's tokens (`frontend/src/components/shared/tokens.css`, the one token source) and `components/bundle.css`; components are plain HTML with `os-` classes (no JavaScript bundle). Each component's README says which states it has and which tokens it uses. Write new components by choosing a shape class first (control, surface, block), then a tone step, then — only if the element carries one of the five hue jobs — a hue.
+Load the app's tokens (`app/src/components/shared/tokens.css`, the one token source) and `components/bundle.css`; components are plain HTML with `os-` classes (no JavaScript bundle). Each component's README says which states it has and which tokens it uses. Write new components by choosing a shape class first (control, surface, block), then a tone step, then — only if the element carries one of the five hue jobs — a hue.
 
 ## Open decisions
 

@@ -3,7 +3,7 @@
 //! Native bodies are scaled by the sheet thickness, imported ones additionally
 //! take the shape's own largest face and edge tolerance, capped so a sloppy
 //! STEP import cannot make a 2.00 sheet accept a 2.03 panel. The constants are
-//! mirrored in `frontend/src/kernel/solverConstants.ts` and held equal by the
+//! mirrored in `app/src/kernel/solverConstants.ts` and held equal by the
 //! `solverConstants` mirror test.
 
 /// The linear tolerance as a fraction of thickness: `max(TOL_TOPOLOGY_MERGE,

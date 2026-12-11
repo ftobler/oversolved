@@ -1,6 +1,6 @@
 //! Sketch area builder (topology): the geometry half of the sketch area
 //! pipeline, ported from the former TypeScript implementation
-//! (`frontend/src/kernel/topology.ts` and its numeric companions
+//! (`app/src/kernel/topology.ts` and its numeric companions
 //! `curveIntersect.ts`/`curveSplit.ts`, deleted once the port reached parity;
 //! the TS side keeps only the decorator, see below).
 //!
@@ -13,14 +13,14 @@
 //! yields its two ring halves, not four regions, while an untouched shell keeps
 //! its standalone island. It emits NO ancestry query strings; the TS layer
 //! decorates the structural output with queries and classifiers in
-//! `frontend/src/kernel/topologyDecorate.ts` (driven by `query.ts`). The loop
+//! `app/src/kernel/topologyDecorate.ts` (driven by `query.ts`). The loop
 //! sampling helpers live in `geom-core` and the TS kernel reaches them through
 //! the `profile_loops_bytes` facade; both languages sample the same edge list.
 //!
 //! Float parity with the original TS source is load-bearing: vertex-merge
 //! order, the surface/edge index ordering, and sort tie-breaks all feed the
 //! strings the TS decorator builds. Tolerances are mirrored exactly from
-//! `frontend/src/kernel/solverConstants.ts`, and a vitest guard
+//! `app/src/kernel/solverConstants.ts`, and a vitest guard
 //! (`solverConstants.test.ts`) parses `geom-core/src/lib.rs` to fail when
 //! either side of that mirror drifts. Which of them are resolution-derived and
 //! which are deliberately absolute is the ladder in

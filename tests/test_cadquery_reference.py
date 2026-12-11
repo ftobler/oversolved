@@ -1,4 +1,4 @@
-"""Tests for frontend/scripts/cadqueryReference.py.
+"""Tests for app/scripts/cadqueryReference.py.
 
 The runner is the dev-only bridge that turns a CadQuery script into a
 translation `reference.json`. It needs CadQuery, so this module skips entirely
@@ -17,7 +17,7 @@ import pytest
 cq = pytest.importorskip("cadquery")
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPT = REPO_ROOT / "frontend" / "scripts" / "cadqueryReference.py"
+SCRIPT = REPO_ROOT / "app" / "scripts" / "cadqueryReference.py"
 
 spec = importlib.util.spec_from_file_location("cadqueryReference", SCRIPT)
 assert spec is not None and spec.loader is not None

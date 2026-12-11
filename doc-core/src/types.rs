@@ -1,6 +1,6 @@
 //! Generated-type wiring. Step 2 has no shipping document kind, so the test
 //! kind proves both generators and their drift check. A drawing kind replaces
-//! the target with `frontend/src/types/generated/` and `TS_RS_EXPORT_DIR`; the
+//! the target with `app/src/types/generated/` and `TS_RS_EXPORT_DIR`; the
 //! recipe and the drift-test shape stay the same.
 
 #[cfg(test)]

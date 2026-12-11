@@ -12,7 +12,7 @@ from .helpers import _draw_arrow, _rotation_arc
 # marks the side that cannot move.
 
 
-@icon("frontend/src/assets/icons/mate-fixed.svg")
+@icon("app/src/assets/icons/mate-fixed.svg")
 def mate_fixed(ctx):
     """Fixed mate: a block welded onto hatched ground, no freedom left."""
     x0, x1 = 0.32, 0.68
@@ -34,7 +34,7 @@ def mate_fixed(ctx):
     stroke(ctx, 1)
 
 
-@icon("frontend/src/assets/icons/mate-sliding.svg")
+@icon("app/src/assets/icons/mate-sliding.svg")
 def mate_sliding(ctx):
     """Sliding mate: a block on a rail, free along it both ways."""
     _draw_arrow(ctx, 0.16, 0.24, 0.84, 0.24, px(6))
@@ -47,7 +47,7 @@ def mate_sliding(ctx):
     stroke(ctx, 1.5)
 
 
-@icon("frontend/src/assets/icons/mate-rotating.svg")
+@icon("app/src/assets/icons/mate-rotating.svg")
 def mate_rotating(ctx):
     """Rotating mate: a hinge axis with the swirl around it."""
     ctx.arc(0.5, 0.5, px(2.5), 0, 2 * math.pi)
@@ -55,7 +55,7 @@ def mate_rotating(ctx):
     _rotation_arc(ctx, 0.5, 0.5, 0.3)
 
 
-@icon("frontend/src/assets/icons/mate-sliding-rotating.svg")
+@icon("app/src/assets/icons/mate-sliding-rotating.svg")
 def mate_sliding_rotating(ctx):
     """Cylindrical mate: slide arrow stacked over the rotation swirl."""
     _draw_arrow(ctx, 0.16, 0.2, 0.84, 0.2, px(6))
@@ -65,7 +65,7 @@ def mate_sliding_rotating(ctx):
     _rotation_arc(ctx, 0.5, 0.62, 0.24)
 
 
-@icon("frontend/src/assets/icons/mate-spherical.svg")
+@icon("app/src/assets/icons/mate-spherical.svg")
 def mate_spherical(ctx):
     """Spherical mate: ball resting in an open socket on a stem."""
     cx, cy = 0.5, 0.4
@@ -81,7 +81,7 @@ def mate_spherical(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/mate-parallel.svg", angle=20)
+@icon("app/src/assets/icons/mate-parallel.svg", angle=20)
 def mate_parallel(ctx):
     """Parallel mate: same glyph family as the sketch parallel constraint."""
     for y in (0.35, 0.65):
@@ -90,7 +90,7 @@ def mate_parallel(ctx):
         stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/mate-parallel-plane-distance.svg", angle=20)
+@icon("app/src/assets/icons/mate-parallel-plane-distance.svg", angle=20)
 def mate_parallel_plane_distance(ctx):
     """Parallel at distance: the parallel pair plus a dimension between them."""
     for y in (0.2, 0.8):
@@ -101,7 +101,7 @@ def mate_parallel_plane_distance(ctx):
     _draw_arrow(ctx, 0.5, 0.28, 0.5, 0.72, px(5))
 
 
-@icon("frontend/src/assets/icons/mate-tangential.svg")
+@icon("app/src/assets/icons/mate-tangential.svg")
 def mate_tangential(ctx):
     """Tangential mate: circle kissing a plane."""
     cx, cy, r = 0.5, 0.34, 0.22
@@ -113,7 +113,7 @@ def mate_tangential(ctx):
     stroke(ctx, 2)
 
 
-@icon("frontend/src/assets/icons/mate-copy-rotation.svg")
+@icon("app/src/assets/icons/mate-copy-rotation.svg")
 def mate_copy_rotation(ctx):
     """Copy rotation: two axes swirling in lockstep, gear-train style."""
     for cx in (0.27, 0.73):

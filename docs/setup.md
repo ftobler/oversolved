@@ -30,11 +30,11 @@ just install
 
 That creates `.venv`, installs the Python dev extra, runs `npm install`,
 installs `wasm-pack`, and provisions the OpenCascade build into
-`frontend/public/occ`. It is an opt-in ~21 MB download, not a `package.json`
+`app/public/occ`. It is an opt-in ~21 MB download, not a `package.json`
 dependency, which is why it belongs to install rather than to every build. The
 release (a GitHub release of
 [oversolved-occt](https://github.com/ftobler/oversolved-occt)), the OCCT version
-it built and a sha256 per file are pinned in `frontend/occ.pin.json`;
+it built and a sha256 per file are pinned in `app/occ.pin.json`;
 `occ:install` downloads the files into `node_modules/.occt/<tag>/` and verifies
 them, and `occ:provision` refuses to copy anything that does not match.
 
@@ -44,7 +44,7 @@ To do it by hand:
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .[dev]
-cd frontend && npm install
+cd app && npm install
 ```
 
 The package declares no runtime dependencies. Everything Python needs lives in
@@ -86,18 +86,18 @@ There is no second process to start. Nothing proxies anywhere.
 ## Building and serving
 
 ```bash
-just build      # static deploy build into frontend/dist
-just serve      # serve frontend/dist with an SPA-fallback static server
+just build      # static deploy build into app/dist
+just serve      # serve app/dist with an SPA-fallback static server
 ```
 
-`just build` is the app build step that `just frontend` also runs: one build,
+`just build` is the app build step that `just app` also runs: one build,
 one artifact, nothing to configure per deployment. Both assume `public/occ` and
 `public/wasm` are already provisioned by `just install`.
 
 ## Hosting the OCC payload
 
 The app is static files, and the largest of them is the OCC artifact under
-`/occ/`. Sizes of the pinned `occt-8.0.1-r4` build (`frontend/occ.pin.json`;
+`/occ/`. Sizes of the pinned `occt-8.0.1-r4` build (`app/occ.pin.json`;
 its `occt.js` and `occt.wasm` are byte-identical to r3's, where they were
 measured 2026-11-18) with Node's zlib (gzip level 9; brotli quality 11 at zlib's
 default 22-bit window):
@@ -138,9 +138,9 @@ upstream OCCT release, generates the embind layer from its
 the emcc version, the build commit and every file's sha256) as a GitHub release
 tagged `occt-<version>-r<n>`.
 
-The classes the kernel touches are listed in `frontend/occ.used.json`, generated
+The classes the kernel touches are listed in `app/occ.used.json`, generated
 (`npm run occ:usage`) from the declared embind surface in `occTypes.ts` and
-every `oc.` / `occ.` access under `frontend/src`, and verified by
+every `oc.` / `occ.` access under `app/src`, and verified by
 `src/__tests__/occUsage.test.ts`: an access missing from the list fails the
 suite, and so does a listed binding nothing uses any more. That list is the
 input for the build repo's `classes.txt`; keep the two in step. The runtime
@@ -150,7 +150,7 @@ the build's `EXPORTED_RUNTIME_METHODS`.
 Taking a new release is one command and a review of the diff:
 
 ```bash
-cd frontend
+cd app
 node scripts/occProvision.mjs repin <tag>       # writes occ.pin.json from the release manifest
 just install-occ                                     # download, verify, provision
 ```
@@ -166,7 +166,7 @@ contract: it parses `occTypes.ts` and checks every declared constructor, static
 and method against the live module, by name and by arity (embind binds no
 default arguments, so a signature that grew a defaulted parameter changes the
 arity). A binding the release lacks fails there by name. Then run the full
-`just frontend` gate and `just fuzz` against the new bytes; expect the volume
+`just app` gate and `just fuzz` against the new bytes; expect the volume
 oracle, the action matrix and the fuzz pins to move with a new OCCT, and review
 each moved baseline before re-ratcheting it.
 
@@ -181,10 +181,10 @@ back up server-side.
 
 ```bash
 just python      # mypy + ruff + lint.py + pytest over the Python tooling (CI still runs flake8)
-just frontend    # icons check + lint + typecheck + test + licenses + build
+just app    # icons check + lint + typecheck + test + licenses + build
 just wasm        # rebuild both Rust solvers (web + nodejs targets)
 just rust-test   # cargo test over the solver workspace
-just icons       # regenerate frontend/src/assets/icons from oversolved/icons.py
+just icons       # regenerate app/src/assets/icons from oversolved/icons.py
 just icons-check # fail if a committed SVG differs from its generator (writes nothing)
 ```
 
@@ -192,9 +192,9 @@ just icons-check # fail if a committed SVG differs from its generator (writes no
 
 ```bash
 pytest tests/ -v                            # Python tooling tests
-cd frontend && npx vitest run                # frontend
+cd app && npx vitest run                # app
 just mypy && just ruff                      # Python checks (CI still runs flake8)
-cd frontend && npm run lint                  # frontend lint
+cd app && npm run lint                  # app lint
 ```
 
 No test needs a database or a network service. The frontend suite self-skips

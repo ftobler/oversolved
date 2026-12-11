@@ -6,7 +6,7 @@ persisted to IndexedDB; a folder or zip is only imported or exported.
 There is no server and no database process.
 
 ## Structure
-- `frontend/` - React app, the whole product (must `cd frontend` before running frontend commands)
+- `app/` - React app, the whole product (must `cd app` before running app commands)
 - `sketch-solver/`, `geom-core/`, `mate-solver/`, `solver-core/`, `sheet-core/`, `export-2d/`, `doc-core/`, `drawing-core/`, `part-core/`, `doc-wasm/` - Rust workspace (solvers and the document engine), built to WASM
 - `oversolved/` - dev tooling only: build-time icon generation (`icons/` package, `icon_cairo.py`; `icons.py` is the launcher) and the webview MCP server (`webview.py`, see "Webview")
 - `tests/` - pytest suite for the Python tooling and the docs/config invariants
@@ -28,24 +28,24 @@ log lets you re-grep the result afterwards without re-running the gate.
 just python    # every Python gate, aggregate log in tmp/just_python.log
 just mypy      # type-check the tooling; the target list lives in the recipe
 just ruff      # lint the tooling (CI still runs flake8 as the safety net)
-just lint-py   # comment style and file hygiene over oversolved, tests and frontend/scripts
+just lint-py   # comment style and file hygiene over oversolved, tests and app/scripts
 just pytest    # the tooling and docs/config tests
 ```
 
-## Frontend Commands
-from the justfile: `just frontend`
+## App Commands
+from the justfile: `just app`
 
-`just frontend` chains six recipes: `icons-check` (fail on a stale SVG
-against `oversolved/icons.py`), `frontend-lint` (`npm run lint` plus `lint.py
+`just app` chains six recipes: `icons-check` (fail on a stale SVG
+against `oversolved/icons.py`), `app-lint` (`npm run lint` plus `lint.py
 src scripts`), `typecheck` (`npx tsc -b`), `vitest` (`npx vitest run`),
 `licenses` (verify the checked-in notice bundles are current), and `build`
 (`npm run build`). Run from the project root; the aggregate tees to
-`tmp/just_frontend.log` and each gate to its own `tmp/` log.
+`tmp/just_app.log` and each gate to its own `tmp/` log.
 
 ```bash
-just icons          # regenerate frontend/src/assets/icons from oversolved/icons.py
+just icons          # regenerate app/src/assets/icons from oversolved/icons.py
 just icons-check    # fail if a committed SVG differs from its generator (writes nothing)
-just frontend-lint  # npm run lint + .venv/bin/python lint.py src scripts
+just app-lint  # npm run lint + .venv/bin/python lint.py src scripts
 just typecheck      # tsc -b over every referenced tsconfig
 just vitest         # npx vitest run
 just licenses       # npm run licenses:check
@@ -58,7 +58,7 @@ from the justfile: `just rust`
 `just rust` chains `rust-fmt` (`cargo fmt --all --check`), `rust-lint` (clippy
 with `-D warnings` plus `lint.py` on the crates) and `rust-test` (`cargo test
 --workspace`), the same three CI runs. Any Rust change must pass it, and must
-rebuild the WASM with `just wasm` before `just frontend`.
+rebuild the WASM with `just wasm` before `just app`.
 
 ```bash
 just rust-fmt   # cargo fmt --all --check (run `cargo fmt --all` to fix)
@@ -103,7 +103,7 @@ OVERSOLVED_CPUS=4
 ```
 
 `just` loads it itself (`set dotenv-load`, so a worktree finds the main tree's
-file by walking up) and `frontend/scripts/forkBudget.mjs` walks up to it for a
+file by walking up) and `app/scripts/forkBudget.mjs` walks up to it for a
 direct `npx vitest` call, so both read the same file. It is a per-run budget,
 not the machine total: an orchestrator that runs N implementers at once picks N
 so that N x `OVERSOLVED_CPUS` stays within the machine's cores.
@@ -124,10 +124,10 @@ used for a direct `npx vitest` does not strip quotes. The file is gitignored
 
 ## OCCT build repo
 OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
-release (`frontend/occ.pin.json`). Its one checkout is `external/oversolved-occt`
+release (`app/occ.pin.json`). Its one checkout is `external/oversolved-occt`
 in the main tree (gitignored, its own git and its own `AGENTS.md`); worktrees
 share it, branched there per change. Each release ships `bound.json` (what it
-binds), and `frontend/src/__tests__/occUsage.test.ts` (in `just vitest`)
+binds), and `app/src/__tests__/occUsage.test.ts` (in `just vitest`)
 fails by name when the kernel uses a class the pinned release does not bind.
 
 ```bash
@@ -181,7 +181,7 @@ UI change in the real app, not as a substitute for tests.
 ## Conventions
 - The frontend goal is: If I delete the Viewport, the logic should still pass unit tests.
 - `code_guideline.md` should help navigate the codebase.
-- Test driven development. Frontend changes must pass `just frontend`. Python tooling changes must pass `just python`. Rust changes must pass `just rust`.
+- Test driven development. App changes must pass `just app`. Python tooling changes must pass `just python`. Rust changes must pass `just rust`.
 - Gates tee a full copy of their output to `tmp/<gate>.log` while also printing to stdout.
 - For each feature try to make a test.
 - All CAD computation (solver + OpenCascade) runs in WASM inside Web Workers in the browser. Documents are stored in IndexedDB, the only permanent store; a folder or zip is only an import source or export destination. Nothing is sent to a server; there is no server.

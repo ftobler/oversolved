@@ -12,7 +12,7 @@ and every measure is re-asserted on each provisioned run.
 
 ## Layout
 
-One directory per case: `frontend/oracle/<NN-name>/`.
+One directory per case: `app/oracle/<NN-name>/`.
 
 - `recipe.yaml`: a normal Oversolved part document (same loader as a stored
   part), built by the real kernel.

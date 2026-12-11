@@ -48,7 +48,7 @@
 //! There is no per-record version field: the header magic is the version
 //! handshake. Any change to this record's shape, field meaning or stride MUST
 //! bump `MATE_MAGIC` in the same commit on both sides (this file and
-//! frontend/src/kernel/solveAssembly.ts). The buffer is built and consumed
+//! app/src/kernel/solveAssembly.ts). The buffer is built and consumed
 //! within one solve, but the WASM decoder is fetched from a fixed, unhashed URL
 //! and can be a stale cache, so the magic is what makes a width mismatch fail
 //! loud instead of being silently dropped. The strides below are additionally
