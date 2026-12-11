@@ -59,6 +59,11 @@ describe('an unresolved projection reaches the drive as a feature warning', () =
     const row = problems.find(problem => problem.id === 'sk2')
     expect(row).toBeDefined()
     expect(row!.message).toContain('projection 1 did not resolve')
+    expect(row!.message).toContain(
+      'the geometry stays in the sketch as free geometry and the link resumes if the source returns',
+    )
+    // The precise resolution-failure list the write-back installs as `dormant`.
+    expect(out.projection_dormant).toEqual(['proj_held'])
     // The structured split rides the same problem row: this one had a position.
     expect(row!.projectionErrors).toEqual({ keeps_last_position: ['proj_held'], unpositioned: [] })
   })

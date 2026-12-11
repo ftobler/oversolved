@@ -103,6 +103,18 @@ describe.skipIf(!ready)('regression corpus (real OCC)', () => {
     expect(run.issues.every((issue) => issue.check === 'volume')).toBe(true)
   })
 
+  it('explains the two-rings underconstrained row by its four dormant projections', async () => {
+    const pinned = cases.find((c) => c.name === 'two-rings') as RegressionCase
+    const run = await runRegressionCase(pinned)
+    const id = 'eG6DKBSW-XtU1SNEpN8-q91S'
+    expect(run.statuses[id]).toBe('underconstrained')
+    const detail = run.details[id] ?? ''
+    for (const ordinal of [1, 2, 3, 4]) {
+      expect(detail).toContain(`projection ${ordinal} did not resolve`)
+    }
+    expect(detail).toContain('the geometry stays in the sketch as free geometry')
+  })
+
   it('pins a known exception: it passes while the feature errors', async () => {
     // two-rings pins its legacy `origin`/`plane` features as exceptions. The
     // ordinary case test already proves the pass; assert the pin explicitly so

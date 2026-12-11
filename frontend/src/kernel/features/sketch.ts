@@ -103,16 +103,21 @@ export interface SketchResult {
    *  empty); the drag path commits through a mutation, not this report. */
   entity_moved?: string[]
   /** Entity ids of projected entities whose source query could not be resolved
-   *  this solve. An unresolved projection with a cached position keeps it; one
-   *  that never had a position is also left out of the geometry and the profile. */
+   *  this solve. An unresolved projection with a cached position keeps it as
+   *  free geometry; one that never had a position is also left out of the
+   *  geometry and the profile. */
   projection_errors?: string[]
   /** The subset of `projection_errors` whose held entity has no position: the
    *  rows the solve also leaves out of the geometry and the profile. */
   projection_unpositioned?: string[]
+  /** The projection constraints whose source did not resolve this solve. The
+   *  write-back installs them as `dormant`, so their geometry lowers free. */
+  projection_dormant?: string[]
   /** Face projections only: the per-constraint derived membership this solve.
    *  The ids and params are solve-time facts (no member is a document row); the
-   *  write-back installs only the `members` map, and a freeze mutation copies
-   *  the entities into document rows through the journal. */
+   *  write-back installs the `members` map and the face's last good `cast`, and
+   *  a freeze mutation copies the entities into document rows through the
+   *  journal. */
   projection_members?: Record<string, ProjectionMemberReport>
   /** The solved curves the size rule rejected, with the reason each one is left
    *  out of the profile topology. Kept structured so the verdict code can name
@@ -410,6 +415,24 @@ export function projectSourceQuery(
 }
 
 /**
+ * The stored cast rows of a projection constraint, defensively read: a solve
+ * runs on an in-memory document, so a malformed row contributes nothing rather
+ * than poisoning the lowering.
+ */
+function projectionCastRows(pc: Dict): Record<string, { kind: string; params: number[] }> {
+  const rows: Record<string, { kind: string; params: number[] }> = {}
+  const cast = (pc as { cast?: Record<string, { kind?: unknown; params?: unknown }> }).cast
+  if (typeof cast !== 'object' || cast === null) return rows
+  for (const [token, row] of Object.entries(cast)) {
+    if (typeof row !== 'object' || row === null) continue
+    if (typeof row.kind !== 'string' || row.kind.length === 0) continue
+    if (!Array.isArray(row.params) || !row.params.every(v => typeof v === 'number' && Number.isFinite(v))) continue
+    rows[token] = { kind: row.kind, params: [...row.params] as number[] }
+  }
+  return rows
+}
+
+/**
  * Lower every projected entity (one carrying a ``source`` ancestry query) in a
  * sketch feature: resolve the source geometry via the repository, project it
  * onto the sketch plane, and fold the resulting 2D params into ``initial``.
@@ -425,9 +448,10 @@ export function projectSourceQuery(
  * Returns the mutated feature plus the bookkeeping the caller surfaces to the
  * doc (resolved kinds for tilted-circle/partial-ellipse lowering) and to the
  * UI (ids of projections that could not be resolved this solve). An unresolved
- * projection that already had a position keeps it; one that never had any is
- * reported in `unpositionedIds` so the solve can leave its default all-zero
- * params out of the geometry and the profile.
+ * projection that already had a position keeps it as ordinary free geometry
+ * (its constraint is reported in `projectionDormant` for the write-back); one
+ * that never had any is reported in `unpositionedIds` so the solve can leave
+ * its default all-zero params out of the geometry and the profile.
  * Mirrors Python's
  * ``_project_source_to_params`` + ``_resolve_source_geometry``.
  */
@@ -445,6 +469,10 @@ function lowerProjectionConstraints(
   projectionWarnings: string[]
   pinnedIds: string[]
   unpositionedIds: string[]
+  /** The projection constraints whose source did not resolve this solve, the
+   *  precise list the write-back installs as `dormant`. `projectionErrors` stays
+   *  the broader user-facing channel. */
+  projectionDormant: string[]
   /** The projection constraints whose held entity never had a position: the
    *  subset of `projectionErrors` that is also left out of the profile. */
   projectionUnpositioned: string[]
@@ -472,6 +500,7 @@ function lowerProjectionConstraints(
   const projectionWarnings: string[] = []
   const pinnedIds: string[] = []
   const unpositionedIds: string[] = []
+  const projectionDormant: string[] = []
   const projectionUnpositioned: string[] = []
   // Entities derived from a face boundary are passed to `partDocToSketches` as
   // solve facts (with the resolved kinds), never written into the feature or
@@ -480,7 +509,7 @@ function lowerProjectionConstraints(
   if (projections.length === 0) {
     return {
       loweredFeature: feature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings,
-      pinnedIds, unpositionedIds, projectionUnpositioned,
+      pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned,
     }
   }
 
@@ -504,14 +533,17 @@ function lowerProjectionConstraints(
     const targetRef = typeof pc.target === 'string' ? pc.target : ''
     const source = typeof pc.source === 'string' ? pc.source : ''
     // A face projection (no target) is one live constraint whose members are
-    // derived here. The face miss edits nothing: the stored map stays pinned and
-    // the members return with the same ids when the face resolves again.
+    // derived here. A resolved face pins them; a miss lowers the constraint's
+    // stored `cast` as ordinary free geometry, and the members return pinned
+    // with the same ids when the face resolves again.
     if (targetRef === '') {
       const boundary = faceBoundary?.(source) ?? null
       const reconciled = reconcileFaceProjection(
         pc as { id: string; members?: Record<string, string>; excluded?: string[] },
         boundary,
       )
+      const cast = projectionCastRows(pc)
+      const excludedTokens = new Set((pc.excluded as string[] | undefined) ?? [])
       const report: ProjectionMemberReport = {
         members: reconciled.members,
         entities: [],
@@ -521,14 +553,22 @@ function lowerProjectionConstraints(
       const projectionName = constraintDisplayName(feature, cid) ?? 'the projection'
       if (boundary === null) {
         projectionErrors.push(cid)
+        projectionDormant.push(cid)
+        for (const [token, memberId] of Object.entries(reconciled.members)) {
+          if (excludedTokens.has(token)) continue
+          const row = cast[token]
+          if (row === undefined) continue
+          report.entities.push({ id: memberId, kind: row.kind, params: [...row.params] })
+        }
         projectionWarnings.push(
-          `${projectionName} did not resolve; `
-          + 'no face members are derived this solve, so there is nothing to freeze',
+          report.entities.length > 0
+            ? `${projectionName} did not resolve; its cast boundary stays in the sketch as `
+              + 'free geometry and the link follows the face again if it returns'
+            : `${projectionName} did not resolve; nothing was cast yet, so it adds no geometry`,
         )
         continue
       }
       const edgeByToken = new Map(boundary.edges.map((edge) => [edge.token, edge]))
-      const excludedTokens = new Set((pc.excluded as string[] | undefined) ?? [])
       const seams = new Set(boundary.seams ?? [])
       // A face whose every edge is excluded is an intentionally empty live
       // projection, not a failure: only live edges that all failed to project
@@ -548,6 +588,13 @@ function lowerProjectionConstraints(
           projectionWarnings.push(
             `${projectionName}: a projected member's source did not resolve`,
           )
+          // The face is alive, only this edge's query failed: keep the member
+          // at its cast so a stale row cannot drift, and pin it like a live one.
+          const row = cast[token]
+          if (row !== undefined) {
+            pinnedIds.push(memberId)
+            report.entities.push({ id: memberId, kind: row.kind, params: [...row.params] })
+          }
           continue
         }
         pinnedIds.push(memberId)
@@ -608,19 +655,21 @@ function lowerProjectionConstraints(
     } catch (e) {
       swallowUnlessTrap(e)
     }
-    // Whether resolved or not, the entity stays in the solve and is pinned:
-    // resolved -> at the freshly projected params; unresolved -> at its cached
-    // (last projected) params, or default params when the stored block is not a
-    // position in this kind (it never had one, or it is another kind's block).
-    // A foreign block is replaced rather than kept: passing it on would make the
-    // solver pad or truncate it to this kind's arity. The projection constraint
-    // id is reported as an error only when unresolved.
+    // A resolved projection pins its entity at the freshly projected params. A
+    // miss leaves the entity in the solve at its cached (last projected) params
+    // -- the cast -- but FREE: the write-back marks the constraint dormant, and
+    // a later resolve re-pins it. A stored block that is not a position in this
+    // kind (it never had one, or it is another kind's block) is replaced with
+    // the kind's default rather than passed on, because the solver would pad or
+    // truncate it to this kind's arity.
     if (!resolved && !hadPosition) {
       initial[targetId] = defaultProjectionBlock(declaredKind, ent?.handles)
     }
-    pinnedIds.push(targetId)
-    if (!resolved) {
+    if (resolved) {
+      pinnedIds.push(targetId)
+    } else {
       projectionErrors.push(cid)
+      projectionDormant.push(cid)
       // A sketch source carries its cause in the document, so name it instead of
       // the generic did-not-resolve sentence. A body query keeps the two-state
       // wording: whether the face still exists is only known to the solve, not
@@ -629,7 +678,7 @@ function lowerProjectionConstraints(
         ? null
         : classifyProjectionSource(documentForSources(), featureId, source, targetId)
       const stateText = hadPosition
-        ? 'the entity keeps its last position; convert the projection to fixed to unlink it'
+        ? 'the geometry stays in the sketch as free geometry and the link resumes if the source returns'
         : 'the entity has no position yet and is left out of the profile; delete the projection, there is nothing to freeze'
       // Named, not silent: the drive reply reads this as a warning row on the
       // sketch, so an unresolved projection cannot read as a clean build. The
@@ -654,6 +703,7 @@ function lowerProjectionConstraints(
     projectionWarnings,
     pinnedIds,
     unpositionedIds,
+    projectionDormant,
     projectionUnpositioned,
   }
 }
@@ -998,12 +1048,12 @@ export function solveSketch(
     globalRepo,
     { sketchId: featureId, featuresById },
   )
-  const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionUnpositioned } =
+  const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned } =
     lowerProjectionConstraints(feature, plane, globalRepo, faceBoundary, featuresById)
-  // A projection that never had a position stays pinned in the solve but is kept
-  // out of the solved geometry below, and therefore out of the profile topology:
-  // baking its default all-zero params would make that degenerate curve both a
-  // profile edge and the "last position" every later failed solve claims to keep.
+  // A projection that never had a position is kept out of the solved geometry
+  // below, and therefore out of the profile topology: baking its default
+  // all-zero params would make that degenerate curve both a profile edge and
+  // the "last position" every later failed solve claims to keep.
   const unpositioned = new Set(unpositionedIds)
 
   // ─── Lower the live PartDoc feature to SketchInput ───
@@ -1245,6 +1295,7 @@ export function solveSketch(
     ...(Object.keys(resolvedKinds).length ? { resolved_kinds: resolvedKinds } : {}),
     ...(Object.keys(projectionMembers).length ? { projection_members: projectionMembers } : {}),
     ...(projectionErrors.length ? { projection_errors: projectionErrors } : {}),
+    ...(projectionDormant.length ? { projection_dormant: projectionDormant } : {}),
     ...(projectionUnpositioned.length ? { projection_unpositioned: projectionUnpositioned } : {}),
     ...(degenerateList.length ? { degenerate_entities: degenerateList } : {}),
     ...(droppedList.length ? { dropped_constraints: droppedList } : {}),

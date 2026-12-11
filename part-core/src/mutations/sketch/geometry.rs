@@ -314,6 +314,76 @@ pub(crate) fn adopt_solved_geometry(
     true
 }
 
+/// Bake the last drag frame onto the authored rows and onto every face
+/// projection's `cast`. A cast member has no entity row, so its movement only
+/// persists through the cast; the solve write-back writes the same rounded
+/// values, so the two stay idempotent. Returns whether a frame was present.
+pub(crate) fn adopt_solved_frame(
+    feature: &mut Map<String, Value>,
+    solved: Option<&Map<String, Value>>,
+) -> bool {
+    let Some(solved) = solved else {
+        return false;
+    };
+    if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+        adopt_solved_geometry(initial, Some(solved));
+    }
+    adopt_cast_solved_geometry(feature, solved);
+    true
+}
+
+/// Overwrite each face projection cast row with the solve's params for its
+/// member id. Only a row that already has the member's layout is written: the
+/// cast carries the token's kind, and a different arity means the member
+/// resolved to another kind, which the write-back owns.
+fn adopt_cast_solved_geometry(feature: &mut Map<String, Value>, solved: &Map<String, Value>) {
+    let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for constraint in constraints.iter_mut().filter_map(Value::as_object_mut) {
+        if constraint.get("kind").and_then(Value::as_str) != Some("projection") {
+            continue;
+        }
+        let Some(members) = constraint
+            .get("members")
+            .and_then(Value::as_object)
+            .cloned()
+        else {
+            continue;
+        };
+        let Some(cast) = constraint.get_mut("cast").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for (token, member) in members {
+            let Some(member_id) = member.as_str() else {
+                continue;
+            };
+            let Some(next) = solved.get(member_id).and_then(Value::as_array) else {
+                continue;
+            };
+            let Some(params) = cast
+                .get_mut(&token)
+                .and_then(Value::as_object_mut)
+                .and_then(|row| row.get_mut("params"))
+                .and_then(Value::as_array_mut)
+            else {
+                continue;
+            };
+            if params.len() != next.len() {
+                continue;
+            }
+            let rounded: Vec<Value> = next
+                .iter()
+                .filter_map(Value::as_f64)
+                .map(|value| crate::mutations::defs::num(round_stored(value)))
+                .collect();
+            if rounded.len() == next.len() {
+                *params = rounded;
+            }
+        }
+    }
+}
+
 /// True when a stored `$` ref names the entity: the bare `$<eid>` or a vertex
 /// sub-point `$<eid><key>`.
 pub(crate) fn ref_matches_entity(reference: Option<&Value>, entity_id: &str) -> bool {
@@ -364,15 +434,26 @@ pub(crate) const CONSTRAINT_REF_FIELDS: [&str; 8] = [
 /// derived face members, plus a legacy `source` entity.
 pub(crate) fn pinned_projection_ids(feature: &Map<String, Value>) -> BTreeSet<String> {
     let mut pinned = BTreeSet::new();
+    let mut dormant_targets = BTreeSet::new();
     if let Some(constraints) = feature.get("constraints").and_then(Value::as_array) {
         for constraint in constraints.iter().filter_map(Value::as_object) {
             if constraint.get("kind").and_then(Value::as_str) != Some("projection") {
                 continue;
             }
-            if let Some(target) = constraint.get("target").and_then(Value::as_str) {
-                if !target.is_empty() {
-                    pinned.insert(target.strip_prefix('$').unwrap_or(target).to_string());
+            let target = constraint
+                .get("target")
+                .and_then(Value::as_str)
+                .filter(|target| !target.is_empty());
+            // A dormant projection's source did not resolve: its target and
+            // members are ordinary free geometry, so a drag may move them.
+            if constraint.get("dormant").and_then(Value::as_bool) == Some(true) {
+                if let Some(target) = target {
+                    dormant_targets.insert(target.strip_prefix('$').unwrap_or(target).to_string());
                 }
+                continue;
+            }
+            if let Some(target) = target {
+                pinned.insert(target.strip_prefix('$').unwrap_or(target).to_string());
             }
             if let Some(members) = constraint.get("members").and_then(Value::as_object) {
                 for member in members.values().filter_map(Value::as_str) {
@@ -389,7 +470,11 @@ pub(crate) fn pinned_projection_ids(feature: &Map<String, Value>) -> BTreeSet<St
                 .is_some_and(|source| !source.is_empty());
             if sourced {
                 if let Some(id) = entity.get("id").and_then(Value::as_str) {
-                    pinned.insert(id.to_string());
+                    // A legacy `source` entity whose owning projection is
+                    // dormant is free, exactly like a migrated target.
+                    if !dormant_targets.contains(id) {
+                        pinned.insert(id.to_string());
+                    }
                 }
             }
         }

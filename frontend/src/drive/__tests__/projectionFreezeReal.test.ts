@@ -172,6 +172,49 @@ describe.skipIf(!ready)('frozen projections (real OCC + Rust solver)', () => {
     expect(frozen.features.some(feature => feature.id === 'sk2')).toBe(false)
   }, 180_000)
 
+  it('freezes a dormant face projection from its cast rows', async () => {
+    const topFace = '?15,4,9,15,15,15,15,7;@u|u_ecef3db5d2b83b9c@ex1@body_ex1@sk1/FTWh9huZRvo1rGJ6@sk1/Xkck0RRPy6V4_iVJ@sk1/eKPSVl164lTIlYEW@sk1/usUy8mnQpMYZgmKh@cls_yp:flatface'
+    const setup = await runHeadless({
+      doc: emptyDoc(),
+      steps: [
+        ...example('box').steps,
+        { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Face', plane: '@builtin_plane_top' } },
+        { mutation: { type: 'add_projected_entity', featureId: 'sk2', source: topFace } },
+      ],
+    })
+    expect(setup.ok).toBe(true)
+    const projection = (sketchOf(setup.doc!, 'sk2').constraints ?? [])
+      .find(c => c.kind === 'projection')!
+
+    // Delete the body: the face stops resolving but keeps its cast boundary.
+    const dead = await runHeadless({
+      doc: setup.doc!,
+      steps: [{ mutation: { type: 'delete_feature', featureId: 'ex1' } }],
+      featureDeltas: 'all',
+    })
+    const dormant = (sketchOf(dead.doc!, 'sk2').constraints ?? [])
+      .find(c => c.id === projection.id)!
+    expect(dormant.dormant).toBe(true)
+    expect(Object.keys(dormant.cast ?? {})).toHaveLength(Object.keys(projection.members ?? {}).length)
+    const baked = Object.fromEntries(Object.entries(dormant.cast ?? {}).map(([token, row]) => [
+      dormant.members![token], row.params,
+    ]))
+
+    const frozen = await runHeadless({
+      doc: dead.doc!,
+      steps: [{ mutation: { type: 'freeze_projection', featureId: 'sk2', target: projection.id } }],
+    })
+    expect(frozen.ok).toBe(true)
+    expect(frozen.outcome.steps[0].ok).toBe(true)
+    const feature = sketchOf(frozen.doc!, 'sk2')
+    expect(feature.constraints?.some(c => c.kind === 'projection')).toBe(false)
+    expect((feature.entities ?? []).map(e => e.id).sort()).toEqual(Object.keys(baked).sort())
+    expect(feature.constraints?.filter(c => c.kind === 'fixed')).toHaveLength(Object.keys(baked).length)
+    for (const [id, params] of Object.entries(baked)) {
+      expect(feature.initial?.[id]).toEqual(params)
+    }
+  }, 180_000)
+
   it('fails a freeze that names no projection', async () => {
     const setup = await runHeadless({ doc: emptyDoc(), steps: example('box').steps })
     expect(setup.ok).toBe(true)

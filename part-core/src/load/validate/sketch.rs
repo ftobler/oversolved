@@ -195,6 +195,21 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
         }
         Ok(())
     })?;
+    check_optional(constraint, "dormant", field, |value, field| {
+        if value != &Value::Bool(true) {
+            return fail(
+                field,
+                format!("must be true when present, got {}", js_json(value)),
+            );
+        }
+        if kind != "projection" {
+            return fail(
+                field,
+                format!("is only valid on a projection constraint, not {kind}"),
+            );
+        }
+        Ok(())
+    })?;
     for key in CONSTRAINT_OPERAND_KEYS {
         check_optional(constraint, key, field, check_reference_operand)?;
     }
@@ -253,6 +268,15 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
             }
             check_boolean(construction, &format!("{field}.construction"))?;
         }
+        if let Some(cast) = constraint.get("cast") {
+            if !derived_form || constraint.get("members").is_none() {
+                return fail(
+                    &format!("{field}.cast"),
+                    "is only valid on a face projection's member map",
+                );
+            }
+            check_projection_cast(constraint, field, cast)?;
+        }
     } else if constraint.contains_key("members") || constraint.contains_key("excluded") {
         return fail(
             &format!("{field}.members"),
@@ -261,6 +285,11 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
     } else if constraint.contains_key("construction") {
         return fail(
             &format!("{field}.construction"),
+            "is only valid on a projection constraint",
+        );
+    } else if constraint.contains_key("cast") {
+        return fail(
+            &format!("{field}.cast"),
             "is only valid on a projection constraint",
         );
     }
@@ -309,6 +338,54 @@ fn check_projection_members(
                 ),
             );
         }
+    }
+    Ok(())
+}
+
+fn check_projection_cast(
+    constraint: &Map<String, Value>,
+    field: &str,
+    cast_value: &Value,
+) -> R<()> {
+    let cast_field = format!("{field}.cast");
+    let cast = check_record(cast_value, &cast_field)?;
+    if cast.len() > MAX_FEATURE_LIST {
+        return fail(
+            &cast_field,
+            format!(
+                "has {} entries, the limit is {MAX_FEATURE_LIST}",
+                cast.len()
+            ),
+        );
+    }
+    let members = constraint.get("members").and_then(Value::as_object);
+    for (token, row) in cast {
+        let token_field = format!("{cast_field}[{}]", js_json(&Value::String(token.clone())));
+        check_construction_token(&Value::String(token.clone()), &token_field)?;
+        if !members.is_some_and(|members| members.contains_key(token)) {
+            return fail(
+                &token_field,
+                "must be a token in members; a cast key names a member the constraint owns",
+            );
+        }
+        let row = check_record(row, &token_field)?;
+        match row.get("kind").and_then(Value::as_str) {
+            Some(kind) if !kind.is_empty() => {}
+            _ => {
+                return fail(
+                    &format!("{token_field}.kind"),
+                    format!(
+                        "must be a non-empty kind string, got {}",
+                        js_json(row.get("kind").unwrap_or(&Value::Null))
+                    ),
+                )
+            }
+        }
+        let Some(params) = row.get("params") else {
+            return fail(&format!("{token_field}.params"), "is required");
+        };
+        let params = check_list(params, &format!("{token_field}.params"), MAX_INITIAL_PARAMS)?;
+        each_entry(params, &format!("{token_field}.params"), check_finite)?;
     }
     Ok(())
 }

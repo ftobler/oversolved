@@ -456,6 +456,10 @@ export interface SketchData {
   // The subset of `projection_errors` whose held entity never had a position:
   // the rows the solve also leaves out of the geometry and the profile.
   projection_unpositioned?: string[]
+  // The projection constraints whose source did not resolve this solve: the
+  // write-back marks them `dormant`, so their geometry is free. Narrower than
+  // `projection_errors`, which also carries non-resolution failures.
+  projection_dormant?: string[]
   // Face projections: the derived members this solve. Kept here so the editor
   // renders them and the delete command can freeze them into entity rows.
   projection_members?: Record<string, ProjectionMemberReportData>
@@ -842,7 +846,8 @@ export interface ProjectionMemberEntityData {
 }
 
 /** Face-projection membership as the solve reports it. The ids and params are
- *  solve facts, never document rows; the write-back installs only `members`. */
+ *  solve facts, never document rows; the write-back installs the `members` map
+ *  and the face's last good `cast` geometry. */
 export interface ProjectionMemberReportData {
   members: Record<string, string>
   entities: ProjectionMemberEntityData[]
@@ -863,6 +868,10 @@ export interface SketchData {
   // The subset of `projection_errors` whose held entity never had a position:
   // the rows the solve also leaves out of the geometry and the profile.
   projection_unpositioned?: string[]
+  // The projection constraints whose source did not resolve this solve: the
+  // write-back marks them `dormant`, so their geometry is free. Narrower than
+  // `projection_errors`, which also carries non-resolution failures.
+  projection_dormant?: string[]
   // Face projections: the derived members this solve. Kept here so the editor
   // renders them and the delete command can freeze them into entity rows.
   projection_members?: Record<string, ProjectionMemberReportData>

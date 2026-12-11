@@ -29,8 +29,16 @@ fn sketch_with_projection() -> Value {
                         "id": "c1",
                         "kind": "projection",
                         "target": "$p1",
-                        "source": "?@ex1:flatface",
-                        "members": { "tok": "m1" }
+                        "source": "?@ex1:flatface"
+                    },
+                    {
+                        "id": "proj_face",
+                        "kind": "projection",
+                        "source": "?8;@u|e_abc:flatface",
+                        "members": { "u|e_abc": "proj_face.eabc" },
+                        "excluded": ["u|e_skip"],
+                        "cast": { "u|e_abc": { "kind": "line", "params": [0, 0, 10, 0] } },
+                        "dormant": true
                     },
                     { "id": "c2", "kind": "horizontal", "a": "$l1" }
                 ]
@@ -42,8 +50,11 @@ fn sketch_with_projection() -> Value {
 
 #[test]
 fn the_authored_hash_ignores_the_solver_write_back() {
-    let before = part(sketch_with_projection());
-    let baked = part(json!({
+    let authored_value = sketch_with_projection();
+    part_core::load::load(authored_value.clone(), part_core::load::DocKind::Part)
+        .expect("the authored parity fixture loads");
+    let before = part(authored_value);
+    let baked_value = json!({
         "version": 10,
         "kind": "part",
         "features": [
@@ -57,13 +68,29 @@ fn the_authored_hash_ignores_the_solver_write_back() {
                     { "id": "p1", "kind": "circle" }
                 ],
                 "constraints": [
-                    { "id": "c1", "kind": "projection", "target": "$p1", "source": "?@ex1:flatface" },
+                    {
+                        "id": "c1",
+                        "kind": "projection",
+                        "target": "$p1",
+                        "source": "?@ex1:flatface"
+                    },
+                    {
+                        "id": "proj_face",
+                        "kind": "projection",
+                        "source": "?8;@u|e_abc:flatface",
+                        "members": { "u|e_abc": "proj_face.eabc" },
+                        "excluded": ["u|e_skip"],
+                        "cast": { "u|e_abc": { "kind": "line", "params": [5, 5, 15, 5] } }
+                    },
                     { "id": "c2", "kind": "horizontal", "a": "$l1" }
                 ]
             }
         ],
         "part_style": { "body_ex1": { "color": "#123456" } }
-    }));
+    });
+    part_core::load::load(baked_value.clone(), part_core::load::DocKind::Part)
+        .expect("the baked parity fixture loads");
+    let baked = part(baked_value);
     assert_eq!(authored_hash(&before), authored_hash(&baked));
     assert_ne!(
         doc_core::hash::doc_hash_of(&before),

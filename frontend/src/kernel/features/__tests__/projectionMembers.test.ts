@@ -70,6 +70,34 @@ describe('held and pinned ids', () => {
     expect([...pinnedProjectionIds(feature)].sort()).toEqual(['l1', 'm1', 'p1'])
   })
 
+  it('skips a dormant projection target and members and nothing else', () => {
+    const constraints: Array<{
+      id: string
+      kind: string
+      target?: string
+      source?: string
+      members?: Record<string, string>
+      dormant?: true
+    }> = [
+      { id: 'p_edge', kind: 'projection', target: '$l1', dormant: true },
+      { id: 'p_legacy', kind: 'projection', target: '$legacy', dormant: true },
+      { id: 'p_face', kind: 'projection', source: '?face', members: { a: 'm1' }, dormant: true },
+      { id: 'p_live', kind: 'projection', source: '?face', members: { b: 'm2' } },
+      { id: 'f1', kind: 'fixed', target: '$l1' },
+    ]
+    const feature = {
+      entities: [
+        { id: 'l1', kind: 'line' },
+        { id: 'legacy', kind: 'line', source: '?edge;x' },
+      ],
+      constraints,
+    }
+    expect([...pinnedProjectionIds(feature)].sort()).toEqual(['m2'])
+    // The fixed row still holds l1 on the entity path, but the dormant legacy
+    // source projection is free like a migrated dormant target.
+    expect([...heldEntityIds(feature)].sort()).toEqual(['l1', 'm2'])
+  })
+
   it('also holds every entity a fixed constraint names, whole or by point', () => {
     const feature = {
       entities: [

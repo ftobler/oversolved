@@ -176,6 +176,18 @@ type PartConstraintKeys = Expect<Equal<
   | 'id' | 'kind' | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
   | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
   | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'hold'
+  | 'cast' | 'dormant'
+>>
+type ProjectionCastKeys = Expect<Equal<
+  keyof Generated.ProjectionCast,
+  'kind' | 'params'
+>>
+type PartConstraintOptional = Expect<Equal<
+  OptionalKeys<Generated.PartConstraint>,
+  | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
+  | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
+  | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'hold'
+  | 'cast' | 'dormant'
 >>
 type PlaneDefKeys = Expect<Equal<
   keyof Generated.PlaneDef,
@@ -234,3 +246,4 @@ export type PartDocTypecheck =
   | PartEntityDefKeys | RevolveFeatureDefKeys | SweepFeatureDefKeys | BooleanFeatureDefKeys
   | MirrorFeatureDefKeys | PartConstraintKeys | PlaneDefKeys | MateFeatureDefKeys
   | AssemblyFeatureKeys | FeatureKindsHold | FeatureKindHolds | FeatureAliasHolds
+  | PartConstraintOptional | ProjectionCastKeys

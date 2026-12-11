@@ -19,9 +19,10 @@ export function docHashOf(doc: unknown): string {
  * That write-back bakes solved geometry into each feature's `initial`,
  * reconciles `part_style`, adopts the kind a projected entity resolved to, and
  * reconciles a face projection's member map. None of those is authored, so this
- * projection removes them: `initial` and `part_style` wholesale, `members` from
- * a projection constraint, and the `kind` of any entity a projection holds (the
- * pick-time kind is a hint; the solve owns the resolved one). The projection is
+ * projection removes them: `initial` and `part_style` wholesale, `members`,
+ * `cast` and `dormant` from a projection constraint, and the `kind` of any
+ * entity a projection holds (the pick-time kind is a hint; the solve owns the
+ * resolved one). The projection is
  * shallow on purpose: `stableJson` only reads the features, and a deep clone
  * would cost the whole document on every step.
  *
@@ -43,8 +44,10 @@ export function authoredHashOf(doc: PartDoc): string {
         if (constraint.kind === 'projection' && typeof constraint.target === 'string') {
           held.add(constraint.target.replace(/^\$/, ''))
         }
-        if (constraint.members === undefined) return constraint
-        const { members: _members, ...rest } = constraint
+        if (constraint.members === undefined && constraint.cast === undefined && constraint.dormant === undefined) {
+          return constraint
+        }
+        const { members: _members, cast: _cast, dormant: _dormant, ...rest } = constraint
         return rest
       })
       const entities = held.size > 0 && authoredFeature.entities !== undefined
