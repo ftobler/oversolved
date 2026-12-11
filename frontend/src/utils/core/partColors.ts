@@ -25,24 +25,32 @@ export const COLOR_ERROR_DEEP = '#b71c1c'
 export const COLOR_CONSTRAINT_AT_EXTREME = '#29b6f6'
 export const COLOR_INACTIVE = '#3a4048'
 export const COLOR_HOVER = '#ffffff'
-// Selection takes one of two hues, by whether an edit is open (user,
-// 2026-12-05). Inside an edit a pick is an input to it and wears the pink of
-// the chip it becomes (`--mutation-light`); outside, selection is orange
-// (`--pick`), never blue, which the relation hint and the part palette already
-// claim. Every painter asks `selectionColor`, so the two can never split
-// between primitives; `viewportSelectionHue.test.ts` pins both against
-// tokens.css.
+// Selection takes one of three hues, by what is open (user, 2026-12-05, and
+// 2026-12-10 for the sketch violet). Inside a feature edit a pick is an input to
+// it and wears the pink of the chip it becomes (`--mutation-light`); inside a
+// sketch it wears the preview violet, because a sketch has no pick chips for its
+// entities, so the chip pink has nothing to match there and the user asked for
+// the preview outline's own violet; outside, selection is orange (`--pick`),
+// never blue, which the relation hint and the part palette already claim. Every
+// painter asks `selectionColor`, so the three can never split between
+// primitives; `viewportSelectionHue.test.ts` pins them against tokens.css.
 export const COLOR_SELECTED = '#ff9800'
 export const COLOR_SELECTED_EDITING = '#ff8fd0'
 
-export function selectionColor(editOpen: boolean): string {
-  return editOpen ? COLOR_SELECTED_EDITING : COLOR_SELECTED
+/** What a selection is drawn for: nothing open, a feature edit (its picks
+ *  become chips of that pink), or an open sketch (violet, no chips). */
+export type SelectionContext = 'none' | 'feature' | 'sketch'
+
+export function selectionColor(context: SelectionContext): string {
+  return context === 'sketch' ? COLOR_SELECTED_SKETCH
+    : context === 'feature' ? COLOR_SELECTED_EDITING
+    : COLOR_SELECTED
 }
 // The relation hint: a third, weaker state meaning "this is related to what you
 // selected". Cyan is the vocabulary the assembly cross-highlight already used for
 // its `.related` rows, so the tree and the viewport now speak one colour. It has
-// to stay clear of hover white, selection orange, the pink removal mark and the
-// default body green; `hintColorsAreDistinct` pins that distance.
+// to stay clear of hover white, selection orange, the violet sketch selection and
+// the default body green; `hintColorsAreDistinct` pins that distance.
 export const COLOR_HINT = '#4fc3f7'
 // The failure tier of the relation hint: a pick the modifier resolved but the
 // last solve refused. It is the error red the pick chip's failed fill is mixed
@@ -56,10 +64,19 @@ export const COLOR_CONSTRAINT_HOVER = '#fff176'  // entity highlighted because a
 export const COLOR_PREVIEW = '#aaaaaa'
 // The edge-only preview overlay: what the open edit will add. Violet, moved off
 // the earlier pink #bb5be1 when picks inside an edit turned pink: the two share
-// a scene and differed only in lightness (RECONCILE, 2026-12-05). The removal
-// mark below shares it, so `partRemovedColorIsDistinct` keeps it apart from both
-// selection hues.
+// a scene and differed only in lightness (RECONCILE, 2026-12-05). It is also the
+// sketch selection ink below. The removal mark shares it too, so
+// `partRemovedColorIsDistinct` keeps it apart from the orange pick and the chip
+// pink (the sketch hue is deliberately the same value and cannot be guarded).
 export const COLOR_PREVIEW_EDGE = '#a878ff'
+// The sketch's selection ink IS the preview wire's, by user decision: the same
+// violet marks the geometry the open edit will add and the geometry the user is
+// picking inside a sketch. One token, one screen colour, so the selected line
+// and the preview outline cannot drift apart when the violet is re-hued. A
+// sketch and a feature preview are never open at once (one open edit), so the
+// two meanings cannot meet on screen; the pink stays for feature edits, whose
+// picks become chips.
+export const COLOR_SELECTED_SKETCH = COLOR_PREVIEW_EDGE
 // The mark of a body the edit in the editor is about to consume (delete_body,
 // a boolean that swallows its tool). It lives on the doomed body's WIREFRAME:
 // the face is drawn fully transparent, so the edges are what show which body is

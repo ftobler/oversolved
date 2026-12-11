@@ -43,7 +43,7 @@
   --error-chip: #602b28; /* Fill of a pick chip that resolved but could not be applied (a radius past what the edge admits). error at 30% over surface. */
   --mutation-bg: rgba(183,61,135,0.30); /* Row of the feature being edited. Over surface about #4d293f. */
   --mutation-text: #f29ad0; /* Name of the feature being edited (row and edit-panel title). 6:1 on mutation-bg. Changed: #df60af was 3.8:1 on the edit row. */
-  --mutation-light: #ff8fd0; /* Viewport: geometry picked while an edit is open (sketch entities to constrain, faces for a profile); the app's COLOR_SELECTED_EDITING. Preview wires moved off it to a violet (COLOR_PREVIEW_EDGE). 5.5:1 on geo-fill. */
+  --mutation-light: #ff8fd0; /* Viewport: geometry picked inside a FEATURE edit (faces for a profile, sketch geometry its editor can still pick), the app's COLOR_SELECTED_EDITING; a sketch's own selection is the preview violet (COLOR_SELECTED_SKETCH). Preview wires moved off it to that violet (COLOR_PREVIEW_EDGE). 5.5:1 on geo-fill. */
   --warn: #ebac2f; /* Warning ONLY: row badge, message icon and first line. 8.1:1 on surface. Never selection, never unsaved state. */
   --warn-bg: rgba(235,172,47,0.12); /* Warning message surface. warn text on it 6.4:1. */
   --error: #f44539; /* Error badge, error icon, destructive confirm fill. As text use error-text (this is 4.47:1 on surface). */

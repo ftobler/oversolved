@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
-// The viewport selection hue (RECONCILE, 2026-12-05): a pick is pink while an
-// edit is open, since it feeds that edit and becomes one of its chips, and
-// orange outside edits; the preview violet stays apart from both; selection
-// marks reach the screen as their token, past the output tone mapping. All of
-// it is pinned here on constants, pure functions and the two store hooks, so
-// none of it needs a canvas.
+// The viewport selection hue (RECONCILE, 2026-12-05): a pick is pink while a
+// feature edit is open, since it feeds that edit and becomes one of its chips;
+// inside a sketch it is the preview violet (the sketch's picks are not chips);
+// outside edits it is orange. Selection marks reach the screen as their token,
+// past the output tone mapping. All of it is pinned here on constants, pure
+// functions and the two store hooks, so none of it needs a canvas.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,8 @@ import { act, renderHook } from '@testing-library/react'
 import * as THREE from 'three'
 import {
   COLOR_HINT, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE,
-  COLOR_SELECTED, COLOR_SELECTED_EDITING, REMOVED_COLOR_MIN_DISTANCE, selectionColor,
+  COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH,
+  HINT_COLOR_MIN_DISTANCE, REMOVED_COLOR_MIN_DISTANCE, selectionColor,
 } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
@@ -38,9 +39,16 @@ function distance(a: string, b: string): number {
 }
 
 describe('selection colour roles', () => {
-  it('is pink while an edit is open and orange outside', () => {
-    expect(selectionColor(true)).toBe(COLOR_SELECTED_EDITING)
-    expect(selectionColor(false)).toBe(COLOR_SELECTED)
+  it('is orange with nothing open, pink in a feature edit and violet in a sketch', () => {
+    expect(selectionColor('none')).toBe(COLOR_SELECTED)
+    expect(selectionColor('feature')).toBe(COLOR_SELECTED_EDITING)
+    expect(selectionColor('sketch')).toBe(COLOR_SELECTED_SKETCH)
+  })
+
+  it('draws a sketch selection in the preview violet, by one constant', () => {
+    // The user's ask: a selected sketch line is the same violet as the preview
+    // outline, so the sketch reads as one family and the token stays one value.
+    expect(COLOR_SELECTED_SKETCH).toBe(COLOR_PREVIEW_EDGE)
   })
 
   it('mirrors the tokens the panels draw the same roles with', () => {
@@ -52,9 +60,19 @@ describe('selection colour roles', () => {
     expect(COLOR_HINT.toLowerCase()).toBe(token('pick-related'))
   })
 
-  it('keeps the preview violet apart from both selection hues', () => {
-    expect(distance(COLOR_PREVIEW_EDGE, COLOR_SELECTED_EDITING)).toBeGreaterThanOrEqual(REMOVED_COLOR_MIN_DISTANCE)
+  it('keeps the orange pick apart from the preview violet', () => {
+    // The pink-to-violet pair is deliberately NOT pinned: they are the same
+    // role in two contexts (a feature edit's chips vs a sketch's selection),
+    // and only one edit is open at a time, so they never share a scene. The
+    // orange and the violet are two strong marks that can pass within a frame
+    // of a transition, so they stay apart.
     expect(distance(COLOR_PREVIEW_EDGE, COLOR_SELECTED)).toBeGreaterThanOrEqual(REMOVED_COLOR_MIN_DISTANCE)
+  })
+
+  it('keeps the relation hint apart from the violet it now shares a sketch with', () => {
+    // Inside a sketch the hint cyan and a selected violet line sit in the same
+    // scene; the hint must stay the weaker, separate state it was designed as.
+    expect(distance(COLOR_HINT, COLOR_SELECTED_SKETCH)).toBeGreaterThanOrEqual(HINT_COLOR_MIN_DISTANCE)
   })
 
   it('draws the removal mark in the preview hue, by one constant', () => {
@@ -64,20 +82,32 @@ describe('selection colour roles', () => {
 
 describe('the edit switch', () => {
   beforeEach(() => {
-    useEditorState.setState({ editingFeatureId: null })
+    useEditorState.setState({ editingFeatureId: null, activeSketchFeatureId: null })
     useAssemblyStore.setState({ editingSubject: { kind: 'none' } })
   })
 
-  it('follows the part editor: pink exactly while a feature or sketch edit is open', () => {
+  it('follows the part editor: violet in an open sketch, pink in a feature edit, orange outside', () => {
     const { result } = renderHook(() => usePartSelectionColor())
     expect(result.current).toBe(COLOR_SELECTED)
-    act(() => { useEditorState.setState({ editingFeatureId: 'sk1' }) })
+    act(() => { useEditorState.setState({ editingFeatureId: 'ex1' }) })
     expect(result.current).toBe(COLOR_SELECTED_EDITING)
-    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+    act(() => { useEditorState.setState({ editingFeatureId: 'sk1', activeSketchFeatureId: 'sk1' }) })
+    expect(result.current).toBe(COLOR_SELECTED_SKETCH)
+    // Closing the sketch flips it back on the same fact the page clears.
+    act(() => { useEditorState.setState({ editingFeatureId: null, activeSketchFeatureId: null }) })
+    expect(result.current).toBe(COLOR_SELECTED)
+  })
+
+  it('keeps the orange with no edit open even if a sketch id is left behind', () => {
+    // The open edit gates the two edit hues; a stale derived sketch id alone
+    // must not violet a part-view selection.
+    const { result } = renderHook(() => usePartSelectionColor())
+    act(() => { useEditorState.setState({ editingFeatureId: null, activeSketchFeatureId: 'sk1' }) })
     expect(result.current).toBe(COLOR_SELECTED)
   })
 
   it('follows the assembly editor: pink while an instance or mate editor is open', () => {
+    // Assemblies have no sketch, so the twin only ever asks for feature/none.
     const { result } = renderHook(() => useAssemblySelectionColor())
     expect(result.current).toBe(COLOR_SELECTED)
     act(() => { useAssemblyStore.setState({ editingSubject: { kind: 'mate', id: 'm1' } }) })
@@ -90,7 +120,7 @@ describe('the edit switch', () => {
 })
 
 describe('selection marks reach the screen as authored', () => {
-  const MARKS = [COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_PREVIEW_EDGE]
+  const MARKS = [COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH]
   const close = (a: Rgb, b: Rgb) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6))
 
   it('inverts the output transform exactly, at any exposure', () => {
