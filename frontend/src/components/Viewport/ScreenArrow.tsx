@@ -1,9 +1,15 @@
 // The editing arrow: a screen-sized shaft and cone, optionally with a
 // world-sized tail behind the grab point. Shared by the feature handles and the
 // section plane's offset arrow so their proportions and materials cannot drift.
+//
+// The arrow is a mark: callers hand it the hex token (handleColor) and it
+// resolves that through useMarkColor, the same inverse the preview outline runs,
+// so the arrow at rest shows exactly the wire's on-screen colour. A plain hex on
+// the material would be tone mapped and land on a different hue.
 import type { ReactNode, RefObject } from 'react'
 import type * as THREE from 'three'
 import { RENDER_ORDER_GIZMO } from '@/utils/core/partColors'
+import { useMarkColor } from '@/components/Viewport/markColor'
 
 // Proportions in screen pixels. The head is rescaled to p2w(camera) every frame
 // by its owner, so it keeps a constant on-screen size at any zoom.
@@ -41,6 +47,8 @@ export default function ScreenArrow({
   pixelsPerWorld = 1,
   children,
 }: ScreenArrowProps) {
+  // One hook call for all three materials, so the shaft, cone and tail agree.
+  const mark = useMarkColor(color)
   return (
     <>
       {tailLength > 1e-9 && (
@@ -51,17 +59,17 @@ export default function ScreenArrow({
           renderOrder={RENDER_ORDER_GIZMO}
         >
           <cylinderGeometry args={[1, 1, 1, 12]} />
-          <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
+          <meshBasicMaterial color={mark} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>
       )}
       <group ref={headRef}>
         <mesh position={[0, (headStartPx + SHAFT_END) / 2, 0]} renderOrder={RENDER_ORDER_GIZMO}>
           <cylinderGeometry args={[SHAFT_RADIUS, SHAFT_RADIUS, SHAFT_END - headStartPx, 12]} />
-          <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
+          <meshBasicMaterial color={mark} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>
         <mesh position={[0, SHAFT_END + CONE_LEN / 2, 0]} renderOrder={RENDER_ORDER_GIZMO}>
           <coneGeometry args={[CONE_RADIUS, CONE_LEN, 16]} />
-          <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
+          <meshBasicMaterial color={mark} transparent opacity={opacity} depthTest={false} depthWrite={false} />
         </mesh>
         {children}
       </group>

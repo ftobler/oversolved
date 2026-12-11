@@ -108,10 +108,12 @@ export function labelOffsetPx(
 }
 
 /**
- * Arrow (shaft, cone, label) color. At rest the handle wears the same pink as
- * the preview wireframe it drives, so the arrow reads as part of the preview
- * rather than as a selected entity. Hover and drag brighten it to white, the
- * project-wide "you are touching this" signal.
+ * Arrow (shaft, cone, label) color as the token. At rest the handle wears the
+ * same pink as the preview wireframe it drives, so the arrow reads as part of
+ * the preview rather than as a selected entity. Hover and drag brighten it to
+ * white, the project-wide "you are touching this" signal. ScreenArrow resolves
+ * this hex through useMarkColor for its meshes; the HTML value label is not
+ * tone mapped, so it takes the hex as-is.
  */
 export function handleColor(hovered: boolean, dragging: boolean): string {
   return hovered || dragging ? COLOR_HOVER : COLOR_PREVIEW_EDGE

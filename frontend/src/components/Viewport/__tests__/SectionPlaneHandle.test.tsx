@@ -9,6 +9,9 @@ import { render, act, cleanup } from '@testing-library/react'
 import { useSketchEditorStore, setSketchCallback } from '@/stores/sketchEditorStore'
 import { DEFAULT_PART_EDITOR_DATA, usePartEditorStore } from '@/stores/partEditorStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { markColor } from '@/components/Viewport/markColor'
+import { COLOR_HOVER, COLOR_PREVIEW_EDGE } from '@/utils/core/partColors'
 import { TurntableControls } from '@/components/Viewport/turntable'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
@@ -168,6 +171,15 @@ function screenOf(camera: THREE.Camera, point: [number, number, number]): [numbe
 
 function pixelDistance(a: [number, number], b: [number, number]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1])
+}
+
+/** The colour prop React handed the offset arrow's material (a three Color). */
+function arrowMarkColor(container: HTMLElement): THREE.Color {
+  const material = container.querySelector('meshbasicmaterial')
+  if (!material) throw new Error('no arrow material rendered')
+  const key = Object.getOwnPropertyNames(material).find(k => k.startsWith('__reactProps'))
+  if (!key) throw new Error('material carries no React props')
+  return (material as unknown as Record<string, Record<string, unknown>>)[key].color as THREE.Color
 }
 
 beforeEach(() => {
@@ -521,5 +533,23 @@ describe('SectionPlaneHandle', () => {
       expect(localX.getComponent(i)).toBeCloseTo(tilted.u[i], 6)
       expect(localY.getComponent(i)).toBeCloseTo(tilted.v[i], 6)
     }
+  })
+})
+
+describe('SectionPlaneHandle mark colour', () => {
+  beforeEach(() => { useViewOptionsStore.setState({ brightness: 1 }) })
+  afterEach(() => { useViewOptionsStore.setState({ brightness: 1 }) })
+
+  it('draws the offset arrow at rest with the preview outline colour', () => {
+    useSectionStore.setState({ enabled: true })
+    const { container } = render(<SectionPlaneHandle />)
+    expect(arrowMarkColor(container).equals(markColor(COLOR_PREVIEW_EDGE))).toBe(true)
+  })
+
+  it('brightens the arrow to hover white while it is hovered', () => {
+    useSectionStore.setState({ enabled: true })
+    const { container } = render(<SectionPlaneHandle />)
+    act(() => { useSketchEditorStore.setState({ hoveredSelectionId: SECTION_HANDLE_KEY }) })
+    expect(arrowMarkColor(container).equals(markColor(COLOR_HOVER))).toBe(true)
   })
 })
