@@ -3,7 +3,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   evaluatedToolbarMode,
-  hasSheetMetal,
   openEditMode,
 } from '@/pages/partToolbarMode'
 import type { PartFeature } from '@/types/cad'
@@ -35,20 +34,6 @@ describe('openEditMode', () => {
   it('is feature for a general feature or a plane edit', () => {
     expect(openEditMode(EXTRUDE)).toBe('feature')
     expect(openEditMode(PLANE)).toBe('feature')
-  })
-})
-
-describe('hasSheetMetal', () => {
-  it('reads a live Convert out of the feature list', () => {
-    expect(hasSheetMetal([SKETCH, CONVERT])).toBe(true)
-  })
-
-  it('ignores a suppressed Convert, which tracks no sheet', () => {
-    expect(hasSheetMetal([SKETCH, feature('sm1', 'sheet_metal_start', true)])).toBe(false)
-  })
-
-  it('is false on a part with no Convert', () => {
-    expect(hasSheetMetal([SKETCH, EXTRUDE])).toBe(false)
   })
 })
 

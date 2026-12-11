@@ -1,11 +1,14 @@
 // The Sheet metal tab gathers the sheet tools in one place so the Feature tab
 // stays the general one. The tab runs the flat-view command through the page,
 // which is what makes its refusal visible: a toolbar button's own click does
-// not inspect a command Result.
+// not inspect a command Result. The tools that need a sheet-metal body are
+// disabled with the same verdict the command registry reports.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent } from '@testing-library/react'
 import PartEditorPanel from '@/pages/PartEditorPanel'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
+import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import type { ToolGate } from '@/utils/toolGate'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -18,7 +21,10 @@ const SHEET_TOOLS = [
   { title: 'End sheet metal', kind: 'sheet_metal_end' },
 ] as const
 
-function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true, isMutation = false } = {}) {
+function renderPanel(
+  mode: PartToolbarMode,
+  { canAddSheetEnd = true, isMutation = false, sheetGate = true as ToolGate } = {},
+) {
   const handleAddFeature = vi.fn()
   const onToggleFlatView = vi.fn()
   const setMode = vi.fn()
@@ -42,6 +48,7 @@ function renderPanel(mode: PartToolbarMode, { canAddSheetEnd = true, isMutation 
       handleRightClick={vi.fn()}
       onToggleFlatView={onToggleFlatView}
       canAddSheetEnd={canAddSheetEnd}
+      sheetGate={sheetGate}
     />,
   )
   return { ...utils, handleAddFeature, onToggleFlatView, setMode }
@@ -114,6 +121,30 @@ describe('PartEditorPanel sheet metal tab', () => {
     // The other add tools do not depend on a tracked sheet.
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
+  })
+
+  it('locks the tools that need a sheet-metal body on a plain part, with the reason', () => {
+    const { handleAddFeature, onToggleFlatView } = renderPanel('sheet', {
+      canAddSheetEnd: true,
+      sheetGate: NEEDS_SHEET_METAL,
+    })
+    // The lock is the sheet-metal identity, not the tracked-sheet condition:
+    // End is disabled here even though canAddSheetEnd says a sheet exists.
+    for (const title of [`Edge flange: ${NEEDS_SHEET_METAL}`, `Toggle flat view: ${NEEDS_SHEET_METAL}`, `End sheet metal: ${NEEDS_SHEET_METAL}`]) {
+      expect(screen.getByTitle(title)).toBeDisabled()
+    }
+    fireEvent.click(screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`))
+    fireEvent.click(screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`))
+    expect(handleAddFeature).not.toHaveBeenCalled()
+    expect(onToggleFlatView).not.toHaveBeenCalled()
+    // Convert is how a plain part becomes sheet metal: it stays armed.
+    expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
+  })
+
+  it('enables the sheet-metal-body tools on a sheet-metal part', () => {
+    renderPanel('sheet')
+    expect(screen.getByTitle('Edge flange')).toBeEnabled()
+    expect(screen.getByTitle('Toggle flat view')).toBeEnabled()
   })
 
   it('runs the page flat-view command from its button', () => {

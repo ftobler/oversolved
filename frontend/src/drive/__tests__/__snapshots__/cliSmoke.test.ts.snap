@@ -61,14 +61,14 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
       "undoable": true,
     },
     {
-      "enabled": true,
+      "enabled": "needs a sheet metal part",
       "id": "add_sheet_edge_flange",
       "label": "Edge flange",
       "params": [],
       "undoable": true,
     },
     {
-      "enabled": true,
+      "enabled": "needs a sheet metal part",
       "id": "add_sheet_metal_end",
       "label": "End sheet metal",
       "params": [],
@@ -511,7 +511,7 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
       "undoable": true,
     },
     {
-      "enabled": true,
+      "enabled": "needs a sheet metal part",
       "id": "toggle_sheet_view",
       "label": "Toggle flat view",
       "params": [],

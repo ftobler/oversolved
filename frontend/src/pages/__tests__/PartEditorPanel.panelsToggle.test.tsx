@@ -33,6 +33,7 @@ function renderPanel() {
       handleRightClick={vi.fn()}
       onToggleFlatView={vi.fn()}
       canAddSheetEnd={false}
+      sheetGate={true}
     />,
   )
 }

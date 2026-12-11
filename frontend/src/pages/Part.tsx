@@ -68,6 +68,7 @@ import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandResult } from '@/utils/core/commandSpec'
 import { okResult } from '@/session/result'
 import { sheetTargetFor } from '@/utils/sheetView'
+import { hasSheetMetal, sheetEditToClose, sheetMetalGate } from '@/utils/sheetMetalPart'
 import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
@@ -482,6 +483,20 @@ export default function Part() {
   // The shown tab and its pink thumb follow the open edit and the document's
   // Convert; a manually chosen tab is a peek the hook drops on its own.
   const { mode, isMutation, chooseMode } = usePartToolbarMode(editingFeatureId, features)
+
+  // The authored sheet-metal identity gate. The Sheet tab's tools that need a
+  // sheet-metal body are disabled with this verdict and their commands report
+  // it, so the toolbar, a key binding and the MCP command list agree.
+  const sheetGate = useMemo(() => sheetMetalGate(features), [features])
+
+  // A sheet feature edit cannot outlive the Convert: suppressing it, deleting
+  // it or undoing it makes the open tool meaningless on the next build. Cancel
+  // the edit (its pre-add snapshot is exactly the work that no longer applies)
+  // rather than leave an editor open on a part that is no longer sheet metal.
+  const sheetEditToCancel = sheetEditToClose(editingFeatureId, features)
+  useEffect(() => {
+    if (sheetEditToCancel !== null) cancelEditFeature()
+  }, [sheetEditToCancel, cancelEditFeature])
 
   // The page-owned chrome every history move invalidates. The UI store's reset
   // closes the value dialog, and the popover goes because an undo or redo
@@ -1282,6 +1297,7 @@ export default function Part() {
     toggleSheetView: handleToggleSheetView,
     hasTrackedSheet: () =>
       Object.values(usePartEditorStore.getState().sheets).some(sheet => sheet.status === 'tracked'),
+    hasSheetMetal: () => hasSheetMetal(usePartEditorStore.getState().features),
     projectSelection,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,
     showMessage,
@@ -1802,6 +1818,7 @@ export default function Part() {
           handleAddFeature={handleAddFeature}
           onToggleFlatView={handleToggleFlatView}
           canAddSheetEnd={canAddSheetEnd}
+          sheetGate={sheetGate}
           handleAddSketch={handleAddSketch}
           handleAddPlane={handleAddPlane}
           handleImportDxf={handleImportDxf}
