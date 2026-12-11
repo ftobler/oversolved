@@ -389,7 +389,12 @@ fn declared_seals(
     let span = bbox_of(&pts)
         .map(|b| (b[2] - b[0]).hypot(b[3] - b[1]))
         .unwrap_or(0.0);
-    let cap = crate::tolerance::verdict_tol(if span > 0.0 { span } else { 1.0 }).max(MERGE);
+    // The bbox comes from the oracle's own curve hulls (a fit spline
+    // contributes its Bezier control points), not from the authoring records
+    // `contact_scale` reads, so the measurement stays local. The scale RULE is
+    // shared through `sketch_scale_of`, so the floor and the exact-zero
+    // fallback cannot drift from the builder's cap.
+    let cap = crate::tolerance::verdict_tol(crate::tolerance::sketch_scale_of(span)).max(MERGE);
 
     let by_id: BTreeMap<&str, &InputEntity> =
         input.iter().map(|(id, e)| (id.as_str(), e)).collect();

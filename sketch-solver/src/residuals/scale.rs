@@ -14,6 +14,7 @@
 use super::{Problem, P2};
 use crate::constraints::{Constraint, Ref};
 use crate::fit_spline::split_params;
+use crate::tolerance::sketch_scale_of;
 use crate::{Input, Kind};
 
 /// Floor on a seed length, relative to the sketch scale, so a line drawn with
@@ -22,8 +23,14 @@ const MIN_LEN_REL: f64 = 1e-6;
 
 /// Characteristic length of a sketch: the diagonal of the bounding box of its
 /// seed geometry (every entity's defining points, padded by radii and
-/// semi-axes) and of the external points its constraints name. `1.0` for an
-/// empty or fully collapsed sketch, which has no length of its own.
+/// semi-axes) and of the external points its constraints name. A nonzero
+/// diagonal is floored at [`crate::tolerance::MIN_SKETCH_SCALE`]: a box that
+/// small is the document grid or a face frame's rounding, not a sketch size,
+/// and letting it size the verdict turns machine noise into an overconstrained
+/// sketch. The floor adds no jump of its own inside the band above it, so every
+/// modelled sketch keeps its measured diagonal. An empty or exactly collapsed
+/// sketch takes `1.0` under a separate rule (see [`sketch_scale_of`]): it has
+/// no length at all, and that fallback is the only jump the measurement has.
 pub(super) fn geometry_scale(input: &Input, x0: &[f64], constraints: &[&Constraint]) -> f64 {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
@@ -68,11 +75,7 @@ pub(super) fn geometry_scale(input: &Input, x0: &[f64], constraints: &[&Constrai
         }
     }
     let diag = ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2)).sqrt();
-    if diag.is_finite() && diag > 0.0 {
-        diag
-    } else {
-        1.0
-    }
+    sketch_scale_of(diag)
 }
 
 impl Problem<'_> {

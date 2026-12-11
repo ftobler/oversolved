@@ -1,0 +1,47 @@
+{
+  "origin": {
+    "kind": "bug_report",
+    "ref": "rebuilt through mutations from the 2026-12-09 projected-origin collapse report, which was never committed",
+    "date": "2026-12-11"
+  },
+  "license": "own",
+  "severity": "hard",
+  "what": "a point sketch on a triangular face plane whose geometry sits on the projected document origin, so the seed box measures only the face frame's rounding",
+  "features": {
+    "default": "ok",
+    "except": {
+      "Origin": "exception",
+      "Top": "exception",
+      "Front": "exception",
+      "Right": "exception",
+      "sk1": "fully_constrained",
+      "sk2": "underconstrained"
+    }
+  },
+  "tolerance": {
+    "rel": 0.000001,
+    "abs": 0.000001
+  },
+  "topology": "strict",
+  "measures": {
+    "bodies": 1,
+    "volume": 27000,
+    "area": 6997.366596101027,
+    "centroid": [
+      -5.389598232728464e-16,
+      10,
+      -2.6947991163642317e-15
+    ],
+    "bbox": [
+      -10,
+      0,
+      -60,
+      20,
+      20,
+      30
+    ],
+    "faces": 5,
+    "edges": 9
+  },
+  "snapshot": false
+}

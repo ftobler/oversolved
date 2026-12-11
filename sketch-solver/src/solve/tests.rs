@@ -230,6 +230,95 @@ fn a_small_sketch_with_a_four_percent_conflict_is_overconstrained() {
 }
 
 #[test]
+fn a_collapsed_sketch_at_a_projected_origin_is_underconstrained() {
+    // The reported graph: a point sketch on a face plane whose geometry sits
+    // on the projected document origin. a is the user point the projected
+    // point is tied to, b an unused free point, proj the projected
+    // `@builtin_origin` point held at the face frame's noise pair by
+    // pinned_mask (bits 4, 5), and the last point is the implicit origin row.
+    // Before the scale floor the bounding box is that noise (1.96e-15), so the
+    // verdict width is 1.96e-22 and the machine-noise residual reads
+    // Overconstrained with constraint_miss[0] == 0.6405635338327041. The
+    // residual itself never changes; only the sketch's measured size does.
+    const E0: f64 = -1.7763568394002505e-15;
+    const E1: f64 = -8.304468224196171e-16;
+    let mut fixed_origin = c_target(ConstraintKind::Fixed, 3, PointSelector::Xy);
+    fixed_origin.xy = Some((0.0, 0.0));
+    let mut inp = input(
+        vec![point(0), point(2), point(4), point(6)],
+        vec![0.0, 0.0, 0.0, 0.0, E0, E1, 0.0, 0.0],
+        vec![
+            cons(
+                ConstraintKind::Coincident,
+                ab(e_ref(0, PointSelector::Xy), e_ref(2, PointSelector::Xy)),
+            ),
+            fixed_origin,
+        ],
+    );
+    inp.pinned_mask = vec![0b0011_0000];
+    let out = solve_sketch(&inp);
+    assert_eq!(out.overall_status, Status::Underconstrained.to_u8());
+    assert_eq!(out.diagnostics.dof, 2);
+    let width = crate::tolerance::verdict_tol(Problem::new(&inp).scale());
+    assert!(
+        out.diagnostics.residual_norm <= width,
+        "residual {:e} is outside the verdict width {width:e}",
+        out.diagnostics.residual_norm
+    );
+}
+
+#[test]
+fn the_floor_does_not_hide_a_conflict_at_the_floor() {
+    // The floor absorbs representation noise, not a user's disagreement. Two
+    // points 1e-8 apart are ten times the floor's 1e-9 width and the coincident
+    // cannot be removed, so the solve must still report it.
+    let pinned_pair = |gap: f64| {
+        let mut inp = input(
+            vec![point(0), point(2)],
+            vec![0.0, 0.0, gap, 0.0],
+            vec![cons(
+                ConstraintKind::Coincident,
+                ab(e_ref(0, PointSelector::Xy), e_ref(1, PointSelector::Xy)),
+            )],
+        );
+        inp.pinned_mask = vec![0b1111];
+        inp
+    };
+    assert!(1e-8 >= 10.0 * crate::tolerance::verdict_tol(0.01));
+    let conflict = solve_sketch(&pinned_pair(1e-8));
+    assert_eq!(
+        conflict.overall_status,
+        Status::Overconstrained.to_u8(),
+        "a 1e-8 gap is ten times the floor's width"
+    );
+    // The mirror case is below the floor's width and below OCC's own point
+    // identity: the app cannot tell these two points apart, so the solve reads
+    // it as satisfied.
+    assert!(1e-10 < crate::tolerance::verdict_tol(0.01));
+    let noise = solve_sketch(&pinned_pair(1e-10));
+    assert_eq!(noise.overall_status, Status::FullyConstrained.to_u8());
+}
+
+#[test]
+fn the_floor_does_not_mask_a_four_percent_conflict_at_its_own_size() {
+    // The 0.1-wide conflict above shrunk to exactly the floor's size: 4% of
+    // 0.01 is still 4e-4, five orders above the floor's 1e-9 verdict width.
+    let mut fixed_start = c_target(ConstraintKind::Fixed, 0, PointSelector::Start);
+    fixed_start.xy = Some((0.0, 0.0));
+    let mut short = c_target(ConstraintKind::Length, 0, PointSelector::Absent);
+    short.value = Some(0.01);
+    let mut long = short.clone();
+    long.value = Some(0.0104);
+    let inp = input(
+        vec![line(0)],
+        vec![0.0, 0.0, 0.01, 0.0],
+        vec![fixed_start, short, long],
+    );
+    let out = solve_sketch(&inp);
+    assert_eq!(out.overall_status, Status::Overconstrained.to_u8());
+}
+
+#[test]
 fn a_user_typeable_conflict_at_a_metre_scale_is_overconstrained() {
     // The verdict is relative (tolerance::verdict_tol: 1e8 resolutions of
     // the sketch scale), so the question is whether the smallest conflict a
