@@ -56,7 +56,7 @@ import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/di
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { assemblyMenuItems } from '@/utils/assemblyContextMenu'
-import RawDocumentDialog from '@/components/dialogs/RawDocumentDialog'
+import RawDocumentView, { exportRawDocument, rawDocumentTitle } from '@/components/dialogs/RawDocumentView'
 import AssemblyExport, { type AssemblyExportHandle } from '@/pages/AssemblyExport'
 import { getAssemblyBuiltins } from '@/utils/assemblyRender'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
@@ -91,7 +91,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     error,
     setError,
     loadFailure,
-    setLoadFailure,
     docName,
     instances,
     mates,
@@ -1055,20 +1054,38 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
 
   // A failed load has no document to edit. Rendering the editor over a null doc
   // leaves a live-looking toolbar and tree whose every mutation silently
-  // no-ops, so this is terminal: the error and one way out, no retry token that
-  // would just re-expose the dead editor.
+  // no-ops, so this is terminal: one surface, with the refusal's own field and
+  // raw text inline (the same body the part editor's dialog shows), the raw
+  // export and one way out. A modal over this message would be a second surface
+  // for one refusal.
   if (error && !doc) {
     return (
       <div className="document-viewer">
         <div className="assembly-load-failed" role="alert">
-          <p>Error: {error}</p>
-          <button className="toolbar-btn" onClick={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}>
-            Back to documents
-          </button>
+          {loadFailure ? (
+            <>
+              <p>{rawDocumentTitle(loadFailure)}</p>
+              <div className="assembly-load-failed-body">
+                <RawDocumentView failure={loadFailure} />
+              </div>
+              <div className="assembly-load-failed-actions">
+                <button className="toolbar-btn" onClick={() => exportRawDocument(loadFailure)}>
+                  Export raw
+                </button>
+                <button className="toolbar-btn" onClick={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}>
+                  Back to documents
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>Error: {error}</p>
+              <button className="toolbar-btn" onClick={() => navigate(workspaceId ? `/workspaces/${workspaceId}` : '/workspaces')}>
+                Back to documents
+              </button>
+            </>
+          )}
         </div>
-        {/* A document the loader refused keeps its bytes reachable: the dialog
-            is the read-only view plus the raw export. */}
-        <RawDocumentDialog failure={loadFailure} onClose={() => setLoadFailure(null)} />
       </div>
     )
   }

@@ -13,6 +13,8 @@ pub(crate) mod eval;
 mod golden_tests;
 pub(crate) mod rungs;
 pub(crate) mod tables;
+#[cfg(test)]
+mod type_readable;
 mod validate;
 
 use serde_json::Value;
@@ -65,7 +67,16 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
     }
     let from = doc_version(&value);
     let mut logs = Vec::new();
-    let migrations = rungs::migrate(&mut value, from, &mut logs);
+    let mut migrations = Vec::new();
+    // The assembly stamp runs before the ladder so a rung that reads the
+    // document kind sees the document's real kind.
+    if kind == DocKind::Assembly && rungs::stamp_assembly_kind(&mut value) {
+        migrations.push("assembly-kind-stamp".to_string());
+        logs.push(
+            "docSchema: the assembly document had no kind; stamped kind: assembly".to_string(),
+        );
+    }
+    migrations.extend(rungs::migrate(&mut value, from, &mut logs));
     if kind == DocKind::Part {
         rungs::normalize_part_value(&mut value);
     }
@@ -82,6 +93,28 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
         doc: value,
         migrations,
         logs,
+    })
+}
+
+/// Read a passed assembly document as its typed mirror.
+///
+/// The gate leaves the document a `Value`, and the assembly engine reads it
+/// again as `AssemblyDoc` to build its session: this is the second half of the
+/// same boundary, so a document `load` accepted must always be readable here.
+/// A refusal (when the two halves have drifted) names the path to the offending
+/// field, `features[0].mate`, rather than the whole document.
+pub fn read_assembly(value: Value) -> Result<crate::assembly::AssemblyDoc, LoadRefusal> {
+    serde_path_to_error::deserialize(value).map_err(|error| {
+        let path = error.path().to_string();
+        let field = if path.is_empty() {
+            "document".to_string()
+        } else {
+            path
+        };
+        LoadRefusal::new(
+            field,
+            format!("the assembly cannot be read: {}", error.into_inner()),
+        )
     })
 }
 
@@ -108,6 +141,7 @@ pub fn doc_version(doc: &Value) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds::AssemblyKind;
     use serde_json::json;
 
     #[test]
@@ -116,6 +150,74 @@ mod tests {
         assert_eq!(loaded.doc, json!({}));
         assert!(loaded.migrations.is_empty());
         assert!(loaded.logs.is_empty());
+    }
+
+    #[test]
+    fn an_assembly_without_a_kind_stamp_is_stamped_and_reads_as_an_assembly() {
+        // The stored document this bug came from starts at `features:`: no
+        // `oversolved`, `version` or `kind`. The gate used to accept it and the
+        // typed mirror then refused it with "missing field `kind`".
+        let loaded =
+            load(json!({ "features": [] }), DocKind::Assembly).expect("a kind-less assembly loads");
+        assert_eq!(loaded.doc["kind"], json!("assembly"));
+        assert_eq!(loaded.migrations, vec!["assembly-kind-stamp".to_string()]);
+        assert!(loaded.logs.iter().any(|log| log.contains("kind: assembly")));
+        let doc = read_assembly(loaded.doc).expect("the gate's output is type-readable");
+        assert_eq!(doc.kind, AssemblyKind::Assembly);
+    }
+
+    #[test]
+    fn a_present_wrong_kind_still_refuses_by_name() {
+        let error = load(json!({ "kind": "part", "features": [] }), DocKind::Assembly)
+            .expect_err("a part document does not open as an assembly");
+        assert_eq!(error.field, "kind");
+    }
+
+    #[test]
+    fn a_part_document_is_not_stamped_as_an_assembly() {
+        let loaded =
+            load(json!({ "features": [] }), DocKind::Part).expect("a kind-less part loads");
+        assert!(loaded.doc.get("kind").is_none());
+        assert!(!loaded
+            .migrations
+            .contains(&"assembly-kind-stamp".to_string()));
+    }
+
+    #[test]
+    fn a_fixed_mate_whose_refs_were_never_picked_loads_as_an_incomplete_mate() {
+        // The shape `append_mate` writes through `empty_mate_ref()`: a mate
+        // added before its picks. It must open (empty strings are valid refs to
+        // the schema) and stay a mate row for the tree to mark incomplete.
+        let loaded = load(
+            json!({
+                "features": [
+                    {
+                        "id": "f1", "kind": "part_instance",
+                        "instance": {
+                            "handle": "hA", "doc_id": "part-1", "doc_rev": 1,
+                            "transform": { "tx": 0.0, "ty": 0.0, "tz": 0.0, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0 }
+                        }
+                    },
+                    {
+                        "id": "m1", "kind": "mate",
+                        "mate": {
+                            "kind": "fixed", "label": "Fixed 1",
+                            "ref_a": { "part": "", "anchor": "" },
+                            "ref_b": { "part": "", "anchor": "" }
+                        }
+                    }
+                ]
+            }),
+            DocKind::Assembly,
+        )
+        .expect("an empty mate is a valid, unfinished document");
+        let doc = read_assembly(loaded.doc).expect("the gate's output is type-readable");
+        let features = doc.features.expect("the features list survives");
+        let mate = features[1].mate.as_ref().expect("the mate row survives");
+        assert_eq!(mate.ref_a.part, "");
+        assert_eq!(mate.ref_a.anchor, "");
+        assert_eq!(mate.ref_b.part, "");
+        assert_eq!(mate.ref_b.anchor, "");
     }
 
     #[test]

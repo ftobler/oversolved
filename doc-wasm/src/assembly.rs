@@ -99,14 +99,19 @@ impl AssemblyEngine {
                 refusal.logs,
             )
         })?;
-        let doc: AssemblyDoc = serde_json::from_value(loaded.doc).map_err(|error| {
+        // The gate leaves a `Value`; the session needs the typed mirror. The
+        // refusal names the field the two halves disagree on, so a document the
+        // gate let through is never reported as an unreadable "document".
+        let load::Loaded { doc, logs, .. } = loaded;
+        let doc: AssemblyDoc = load::read_assembly(doc).map_err(|refusal| {
+            let message = refusal.message.clone();
             report(
                 "validate",
                 RefusalCode::Refused.as_str(),
-                format!("the assembly cannot be read: {error}"),
-                None,
-                Vec::new(),
-                loaded.logs,
+                message.clone(),
+                Some(refusal.field),
+                vec![Diagnostic::new("refused", message)],
+                logs,
             )
         })?;
         let cap = if cap == 0 {
@@ -610,5 +615,25 @@ mod tests {
         let report: Value = serde_json::from_str(&error).expect("the report is JSON");
         assert_eq!(report["ok"], json!(false));
         assert!(report["message"].as_str().unwrap().contains("bogus"));
+        // The typed read names the offending field, not the whole document.
+        assert_eq!(report["field"], json!("features[0].bogus"));
+    }
+
+    #[test]
+    fn an_untagged_assembly_opens_with_its_kind_stamped() {
+        // The stored shape this bug came from: no `oversolved`, `version` or
+        // `kind`, one fixed mate whose references were never picked.
+        let engine = AssemblyEngine::open(
+            r#"{"features":[
+                {"id":"f1","kind":"part_instance","instance":{"handle":"hA","doc_id":"d-a","doc_rev":1,"transform":{"tx":0.0,"ty":0.0,"tz":0.0,"qx":0.0,"qy":0.0,"qz":0.0,"qw":1.0}}},
+                {"id":"m1","kind":"mate","mate":{"kind":"fixed","ref_a":{"part":"","anchor":""},"ref_b":{"part":"","anchor":""}}}
+            ]}"#,
+            7,
+        )
+        .expect("a kind-less assembly opens");
+        assert_eq!(doc(&engine)["kind"], json!("assembly"));
+        let mate = &doc(&engine)["features"][1]["mate"];
+        assert_eq!(mate["ref_a"]["part"], json!(""));
+        assert_eq!(mate["ref_b"]["anchor"], json!(""));
     }
 }

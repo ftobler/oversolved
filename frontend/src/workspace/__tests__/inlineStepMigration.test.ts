@@ -62,6 +62,20 @@ describe('lifting an inline STEP payload out of a document', () => {
     expect(liftInlineStepPayloads('[unparseable\n')).toBeNull()
   })
 
+  it('keeps an assembly document format stamp through the rewrite', () => {
+    const text = [
+      'kind: assembly',
+      'features:',
+      '  - id: imp1',
+      '    kind: import_step',
+      `    file_data: ${base64Of(STEP)}`,
+      '',
+    ].join('\n')
+    const result = liftInlineStepPayloads(text, () => 'file-1')
+    expect(result).not.toBeNull()
+    expect((parseYaml(result!.text) as { kind?: string }).kind).toBe('assembly')
+  })
+
   it('stores the bytes under an existing file_id rather than minting a second one', () => {
     const text = docWithInlineStep(base64Of(STEP), { file_id: 'already-there' })
     const result = liftInlineStepPayloads(text, () => 'minted')

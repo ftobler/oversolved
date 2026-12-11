@@ -23,7 +23,9 @@ import {
   CURRENT_V10_PART,
   LEGACY_V0_PART,
   LEGACY_V1_PART,
+  UNTAGGED_ASSEMBLY_EMPTY_MATE,
 } from '@/persistence/__fixtures__/historicalDocs'
+import { mateFailure } from '@/utils/core/assemblyStatus'
 
 describe('golden documents load and migrate', () => {
   for (const fixture of ALL_HISTORICAL_PART_DOCS) {
@@ -251,6 +253,30 @@ describe('kind is checked against the loader', () => {
   it('accepts a kind-less part payload', () => {
     const result = loadPartDocText('features: []')
     expect(result.ok).toBe(true)
+  })
+
+  it('accepts a kind-less assembly payload and stamps its kind', () => {
+    const result = loadAssemblyDocText('features: []')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.doc.kind).toBe('assembly')
+    expect(result.migrations).toEqual(['assembly-kind-stamp'])
+  })
+
+  it('loads an untagged assembly whose mate was never picked', () => {
+    const result = loadAssemblyDocText(UNTAGGED_ASSEMBLY_EMPTY_MATE.text, {
+      name: UNTAGGED_ASSEMBLY_EMPTY_MATE.name,
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const mate = (result.doc.features ?? []).find(f => f.kind === 'mate')?.mate
+    expect(mate?.ref_a).toEqual({ part: '', anchor: '' })
+    expect(mate?.ref_b).toEqual({ part: '', anchor: '' })
+    // The loaded document reads as incomplete, not as a lost row: the tree's
+    // mark keys off the empty refs the document still carries.
+    expect(mateFailure('m1', null, mate!)).toMatchObject({
+      failed: true, cause: 'incomplete', message: 'Pick both references.',
+    })
   })
 })
 

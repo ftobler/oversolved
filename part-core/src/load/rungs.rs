@@ -643,6 +643,23 @@ pub(crate) fn normalize_part_value(doc: &mut Value) {
     }
 }
 
+/// An assembly document's format stamp, written when the key is absent. The
+/// typed mirror requires `kind`, but the validator treats it as optional (only a
+/// present wrong value refuses), so a stored document without it used to pass
+/// the gate and then fail to deserialise with "missing field `kind`". The
+/// repair runs on every load, like the part cleanups, and a present wrong value
+/// is still left to the validator, which refuses it by field name.
+pub(crate) fn stamp_assembly_kind(doc: &mut Value) -> bool {
+    let Value::Object(map) = doc else {
+        return false;
+    };
+    if map.contains_key("kind") {
+        return false;
+    }
+    map.insert("kind".to_string(), Value::String("assembly".to_string()));
+    true
+}
+
 pub(crate) fn normalize_through_all_distance(doc: &mut Value) {
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return;

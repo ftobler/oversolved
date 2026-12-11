@@ -85,6 +85,49 @@ describe('useAssemblyDoc', () => {
     expect(result.current.loading).toBe(false)
   })
 
+  // The stored document that failed to open: no `oversolved`, `version` or
+  // `kind`, so the gate stamps the kind and the editor opens instead of
+  // showing the modal plus the terminal panel.
+  it('opens a kind-less assembly document and stamps its kind', async () => {
+    const content = 'features:\n  - id: AssemblyOrigin\n    kind: origin\n'
+    const { result } = renderHookStrict(() => useAssemblyDoc('K'))
+    await tick()
+    await act(async () => { h.loads.K.resolve({ content, name: 'Untagged' }) })
+    await tick()
+    expect(result.current.doc?.kind).toBe('assembly')
+    expect(result.current.doc?.features?.map(f => f.id)).toEqual(['AssemblyOrigin'])
+    expect(result.current.docName).toBe('Untagged')
+    expect(result.current.loadFailure).toBeNull()
+    expect(result.current.error).toBeNull()
+    expect(result.current.loading).toBe(false)
+  })
+
+  it('saves a repaired kind-less document with its stamp', async () => {
+    const { result } = renderHookStrict(() => useAssemblyDoc('KS'))
+    await tick()
+    await act(async () => { h.loads.KS.resolve({ content: 'features: []', name: 'Untagged' }) })
+    await tick()
+
+    let savePromise!: Promise<boolean>
+    await act(async () => { savePromise = result.current.saveDoc('KS', result.current.doc!) })
+    await act(async () => { h.saveGates[0].resolve(undefined) })
+    expect(await savePromise).toBe(true)
+    expect(h.saves[0].content).toContain('kind: assembly')
+  })
+
+  // A residual typed-read refusal names the field path, so the one failure
+  // surface can point at the row instead of the whole document.
+  it('names the offending field when the typed read refuses a nested row', async () => {
+    const content = 'kind: assembly\nfeatures:\n  - id: f1\n    kind: origin\n    bogus: 1\n'
+    const { result } = renderHookStrict(() => useAssemblyDoc('N'))
+    await tick()
+    await act(async () => { h.loads.N.resolve({ content, name: 'Typo' }) })
+    await tick()
+    expect(result.current.doc).toBeNull()
+    expect(result.current.loadFailure?.field).toBe('features[0].bogus')
+    expect(result.current.error).toContain('bogus')
+  })
+
   it('shows the engine refusal text, not its JSON load report', async () => {
     const { result } = renderHookStrict(() => useAssemblyDoc('U'))
     await tick()
@@ -96,7 +139,7 @@ describe('useAssemblyDoc', () => {
     expect(result.current.error).toContain('Could not open "Typo"')
     expect(result.current.error).toContain('bogus')
     expect(result.current.error).not.toContain('"ok":false')
-    expect(result.current.loadFailure?.field).toBe('document')
+    expect(result.current.loadFailure?.field).toBe('bogus')
   })
 
   it('prepends assembly built-ins (not part built-ins) to an empty-feature assembly', async () => {

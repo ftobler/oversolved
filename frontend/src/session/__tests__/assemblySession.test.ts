@@ -40,11 +40,13 @@ describe('AssemblySession', () => {
     }
   })
 
-  it('refuses a document whose kind is missing', () => {
+  it('opens a document whose kind is missing and stamps it', () => {
+    // The gate treats the stamp as optional and the session's typed read
+    // requires it, so the gate repairs the document on the way in.
     const session = new AssemblySession()
     const opened = session.open({ version: 10, features: [] } as unknown as AssemblyDoc)
-    expect(opened.ok).toBe(false)
-    if (!opened.ok) expect(opened.message).toContain('kind')
+    expect(opened.ok).toBe(true)
+    expect(session.doc()).toEqual(EMPTY)
   })
 
   it('opens a document and reports its content and authored hashes', () => {
