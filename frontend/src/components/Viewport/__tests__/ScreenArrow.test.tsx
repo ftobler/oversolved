@@ -1,11 +1,17 @@
 // The shared editing arrow: one screen-sized head, an optional world-sized tail,
 // and content pinned to the tip. Both the feature handles and the section plane
 // draw through it, so the proportions are pinned here once.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ScreenArrow, { CONE_LEN, SHAFT_END, SHAFT_START } from '@/components/Viewport/ScreenArrow'
+
+// These cases look the mark up by its `color` attribute, so the hook is mocked
+// to identity (the knowledge-base convention for colour lookups). The real
+// resolution and its parity with the preview outline are pinned in
+// ScreenArrow.markColor.test.tsx.
+vi.mock('@/components/Viewport/markColor', () => ({ useMarkColor: (hex: string) => hex }))
 
 describe('ScreenArrow', () => {
   it('draws a shaft and a cone in the head, and nothing else', () => {

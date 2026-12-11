@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { render, act, cleanup } from '@testing-library/react'
 import { useSketchEditorStore, setSketchCallback, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore, DEFAULT_PART_EDITOR_DATA } from '@/stores/partEditorStore'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { markColor } from '@/components/Viewport/markColor'
+import { COLOR_HOVER, COLOR_PREVIEW_EDGE } from '@/utils/core/partColors'
 import { TurntableControls } from '@/components/Viewport/turntable'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
@@ -117,6 +120,24 @@ function installFeature(feature: PartFeature) {
   useEditorState.setState({
     editingFeatureId: 'F1',
   })
+}
+
+/** The colour prop React handed the arrow's material (a three Color). */
+function arrowMarkColor(container: HTMLElement): THREE.Color {
+  const material = container.querySelector('meshbasicmaterial')
+  if (!material) throw new Error('no arrow material rendered')
+  const key = Object.getOwnPropertyNames(material).find(k => k.startsWith('__reactProps'))
+  if (!key) throw new Error('material carries no React props')
+  return (material as unknown as Record<string, Record<string, unknown>>)[key].color as THREE.Color
+}
+
+/** The label's authored CSS colour: the plain token, before jsdom normalises it. */
+function labelHex(container: HTMLElement): unknown {
+  const label = container.querySelector('group div div')
+  if (!label) throw new Error('no value label rendered')
+  const key = Object.getOwnPropertyNames(label).find(k => k.startsWith('__reactProps'))
+  if (!key) throw new Error('label carries no React props')
+  return ((label as unknown as Record<string, Record<string, unknown>>)[key].style as { color: string }).color
 }
 
 beforeEach(() => {
@@ -748,5 +769,35 @@ describe('FeatureHandles measures travel from the solved handle', () => {
     })
     expect(grabPoint(container)[1]).toBeCloseTo(5, 2)
     expect(container.textContent).toContain('15.00')
+  })
+})
+
+describe('FeatureHandles mark colour', () => {
+  beforeEach(() => { useViewOptionsStore.setState({ brightness: 1 }) })
+  afterEach(() => { useViewOptionsStore.setState({ brightness: 1 }) })
+
+  it('draws the arrow at rest with the preview outline colour', () => {
+    const { container } = render(<FeatureHandles />)
+    expect(arrowMarkColor(container).equals(markColor(COLOR_PREVIEW_EDGE))).toBe(true)
+  })
+
+  it('brightens to hover white while hovered, keeping the label on the plain hex', () => {
+    const { container } = render(<FeatureHandles />)
+    act(() => { useEditorState.setState({ hoveredSelectionId: 'fhandle:F1:distance' }) })
+
+    expect(arrowMarkColor(container).equals(markColor(COLOR_HOVER))).toBe(true)
+    expect(labelHex(container)).toBe(COLOR_HOVER)
+  })
+
+  it('brightens to hover white while the drag is held', () => {
+    setSketchCallback('onMutation', vi.fn())
+    const { container } = render(<FeatureHandles />)
+    act(() => seams.callbacks!.onPointerDown(100, 200))
+    seams.closestParam.mockReturnValueOnce(10).mockReturnValueOnce(12)
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 200 }))
+    })
+
+    expect(arrowMarkColor(container).equals(markColor(COLOR_HOVER))).toBe(true)
   })
 })

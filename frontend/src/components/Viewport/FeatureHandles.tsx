@@ -500,6 +500,8 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
         pixelsPerWorld={pxToWorld}
       >
         {showLabel && (
+          // The label is HTML, so no tone mapping sits between it and the page:
+          // it keeps the plain hex while the arrow meshes resolve it.
           <OverlayHtml position={[0, TIP, 0]} center style={{ pointerEvents: 'none' }} zIndexRange={[100, 0]}>
             <div style={{
               color, fontSize: LABEL_FONT_PX, fontFamily: "'Roboto Mono', monospace", background: '#111',
