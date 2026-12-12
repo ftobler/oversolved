@@ -9,6 +9,23 @@ import { resetStoragePersistenceRequest } from '@/stores/storagePersistenceStore
 
 const DIALOG_CSS = readFileSync(join(__dirname, '../DisclaimerDialog.css'), 'utf8')
 
+// The rules inside the phone media block, sliced by balanced braces so moving a
+// rule out of the block cannot still match here.
+function phoneRules(): string {
+  const start = DIALOG_CSS.indexOf('@media (max-width: 480px), (max-height: 640px)')
+  if (start < 0) throw new Error('no phone media block in DisclaimerDialog.css')
+  const open = DIALOG_CSS.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < DIALOG_CSS.length; i++) {
+    if (DIALOG_CSS[i] === '{') depth += 1
+    else if (DIALOG_CSS[i] === '}') {
+      depth -= 1
+      if (depth === 0) return DIALOG_CSS.slice(open + 1, i)
+    }
+  }
+  throw new Error('unbalanced phone media block in DisclaimerDialog.css')
+}
+
 function clearDisclaimerCookie() {
   document.cookie = 'oversolved_disclaimer_ack=; max-age=0; path=/'
 }
@@ -143,11 +160,15 @@ describe('DisclaimerDialog', () => {
 
   // BrandMark.css sizes .brand-mark by height (1em), which would collapse this
   // mark. The dialog's two-class selector has to outrank it rather than depend
-  // on which sheet the bundler loads last.
+  // on which sheet the bundler loads last. The mark is small on purpose: it is a
+  // signature, and the copy is what a first-time visitor has to read.
   it('sizes its mark past the shared brand-mark rule', () => {
     expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*display:\s*block;/)
-    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*width:\s*180px;[^}]*height:\s*auto;/)
-    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*margin:\s*0 auto var\(--space-4\);/)
+    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*width:\s*96px;[^}]*height:\s*auto;/)
+    expect(DIALOG_CSS).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*margin:\s*0 auto var\(--space-3\);/)
+    // On a phone the mark shrinks too, so logo to OK still fits without a
+    // scroll.
+    expect(phoneRules()).toMatch(/\.brand-mark\.disclaimer-logo\s*\{[^}]*width:\s*72px;/)
   })
 
   // The same notice doubles as the app's about box (the documents-overview
