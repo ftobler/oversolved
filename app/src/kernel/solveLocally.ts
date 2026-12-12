@@ -1553,7 +1553,13 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    // The stepper yields a macrotask between features, so a heavy document does
+    // not hold this thread for the whole build (a corpus case's 16 s defeaturing
+    // call is one feature; everything around it can breathe). The result is the
+    // same state a synchronous build produces, and this path never aborts.
+    const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), () => false)
+    if ('aborted' in built) throw new Error('buildAndMeasureLocally: the build aborted without being asked to')
+    const response = built
     response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
     const order = response._build_state.feature_order
     const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined

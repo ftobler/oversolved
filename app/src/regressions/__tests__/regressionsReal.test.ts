@@ -3,7 +3,9 @@
 // The regression corpus against the real kernel: one `it` per case. Each case
 // is built once (`buildAndMeasureLocally`), its per-feature statuses, measures
 // and optional per-body snapshot are compared with `checks.json`, and a failure
-// names the row as `<case>/<check>: ours=... expected=...`.
+// names the row as `<case>/<check>: ours=... expected=...`. A case marked
+// `heavy` is built in a forked child instead (src/regressions/heavyBuild.ts):
+// its one synchronous kernel call is longer than the suite's event-loop guard.
 //
 // Same guard as every *Real suite: skips when OCC.js or the pkg-node solver is
 // absent, fails a KERNEL_PROVISIONED job instead, and skips on a local Node
@@ -17,6 +19,7 @@ import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { setSolveLocalsForTest } from '@/kernel/solveLocally'
 import { partSpecFromText } from '@/utils/partExport'
 import { listRegressionCases, type RegressionCase } from '../corpus'
+import { runRegressionCaseInChild } from '../heavyBuild'
 import {
   issueLines,
   recipeFeatureIds,
@@ -70,8 +73,12 @@ describe.skipIf(!ready)('regression corpus (real OCC)', () => {
   })
 
   for (const regressionCase of cases) {
-    it(regressionCase.name, { timeout: 120_000 }, async () => {
-      const run = await runRegressionCase(regressionCase)
+    it(regressionCase.name, { timeout: 300_000 }, async () => {
+      // A heavy case builds in a child: its one synchronous kernel call is
+      // longer than the suite's event-loop-starvation guard can allow.
+      const run = regressionCase.checks.heavy === true
+        ? await runRegressionCaseInChild(regressionCase)
+        : await runRegressionCase(regressionCase)
       const warningLines = issueLines(regressionCase.name, run.warnings)
       if (warningLines.length > 0) {
         console.warn(`[regression] ${regressionCase.name} (reported, not enforced):\n${warningLines.join('\n')}`)

@@ -60,6 +60,7 @@ import { transferBooleanNames } from '../features/booleanLineage'
 import { deriveEdgeUuid } from '../constructionName'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { isHeapCorruptionTrap, swallowUnlessTrap } from '../errors'
+import { timePhase } from './phaseTimer'
 
 /** One connected group of picked faces that the operator refused, with its reason. */
 export interface FailedDefeatureGroup {
@@ -573,7 +574,9 @@ export function applyDeleteFacesWithLineage(
       maker.SetShape(shape)
       for (const g of gs) for (const i of g) maker.AddFaceToRemove(faces[i])
       maker.SetToFillHistory(true)
-      maker.Build(noProgress(oc))
+      // One synchronous kernel call: on a many-face body it is the whole cost of
+      // the feature, so the build bench attributes it by name.
+      timePhase('defeature.occt', () => maker.Build(noProgress(oc)))
       if (!maker.IsDone()) return null
       return { maker, built: scope.track(maker.Shape()) }
     } catch (e) {
@@ -612,13 +615,13 @@ export function applyDeleteFacesWithLineage(
   if (bandPicks) {
     const only = succeeded[0]
     try {
-      const plan = modifierWedge({
+      const plan = timePhase('defeature.wedge', () => modifierWedge({
         oc,
         scope,
         part: shape,
         groupFaces: only.map((i) => faces[i]),
         ring: neighbourRing(oc, scope, shape, only.map((i) => faces[i])),
-      })
+      }))
       const beforeVolume = volumeOf(oc, scope, shape)
       const delta = volumeOf(oc, scope, first.built) - beforeVolume
       const signOk = plan.action === 'fuse' ? delta > 0 : delta < 0

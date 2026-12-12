@@ -58,8 +58,15 @@ export function recipeFeatureIds(doc: Record<string, unknown>): string[] {
     .filter((id): id is string => typeof id === 'string' && id !== '')
 }
 
-/** Build one case from its recipe and reduce the bodies to the snapshot shape. */
-export async function buildRegression(name: string, recipe: string): Promise<RegressionBuild> {
+/** Build one case from its recipe and reduce the bodies to the snapshot shape.
+ *  `names` also freezes each body's construction names; it is opt-in per case,
+ *  because a case that only wants geometry fingerprints stays smaller and a
+ *  regen never adds the fields a case did not ask for. */
+export async function buildRegression(
+  name: string,
+  recipe: string,
+  options: { names?: boolean } = {},
+): Promise<RegressionBuild> {
   const doc = partSpecFromText(recipe)
   const built = await buildAndMeasureLocally(doc)
   if (built === null) {
@@ -78,12 +85,25 @@ export async function buildRegression(name: string, recipe: string): Promise<Reg
 
   const parts: Record<string, RegressionSnapshotPart> = {}
   for (const [bid, body] of Object.entries(built.response.bodies)) {
-    const golden = buildBaselineBody(bid, body as Record<string, unknown>)
+    const row = body as Record<string, unknown>
+    const golden = buildBaselineBody(bid, row)
+    // The construction names, sorted and nulls dropped: the same shape the
+    // hashes pin, but for the naming transfer itself. Face names ride on the
+    // mesh (one per rendered face); edge names on the body row.
+    const namesOf = (list: unknown): string[] | undefined => {
+      if (!Array.isArray(list)) return undefined
+      return list.filter((name): name is string => typeof name === 'string').sort()
+    }
+    const mesh = row.mesh as { face_uuids?: unknown } | undefined
+    const faceNames = options.names === true ? namesOf(mesh?.face_uuids) : undefined
+    const edgeNames = options.names === true ? namesOf(row.edge_uuids) : undefined
     parts[bid] = {
       created_by: golden.created_by,
       modified_by: golden.modified_by,
       face_hashes: golden.face_hashes,
       edge_hashes: golden.edge_hashes,
+      ...(faceNames !== undefined && { face_names: faceNames }),
+      ...(edgeNames !== undefined && { edge_names: edgeNames }),
     }
   }
   return { measures: built.measures, statuses, details, snapshot: { bodies: parts } }
@@ -138,6 +158,13 @@ function snapshotIssues(ours: RegressionSnapshot, expected: RegressionSnapshot):
     }
     for (const field of ['face_hashes', 'edge_hashes'] as const) {
       const issue = hashSetIssue(`snapshot/${id}/${field}`, live[field], want[field])
+      if (issue !== null) issues.push(issue)
+    }
+    // Names are pinned only by a case that states them; the geometry fingerprints
+    // above stay the default contract.
+    for (const field of ['face_names', 'edge_names'] as const) {
+      if (want[field] === undefined) continue
+      const issue = hashSetIssue(`snapshot/${id}/${field}`, live[field] ?? [], want[field])
       if (issue !== null) issues.push(issue)
     }
   }
@@ -242,11 +269,9 @@ function regressionWarningIssues(checks: RegressionChecks, build: RegressionBuil
   return rows
 }
 
-/** Build and compare one case. */
-export async function runRegressionCase(regressionCase: RegressionCase): Promise<RegressionRun> {
-  const doc = partSpecFromText(regressionCase.recipe)
-  const featureIds = recipeFeatureIds(doc)
-  // Arm the same cross-check the meta-test applies to the real corpus.
+/** The cross-check the meta-test also applies: every id a case names must exist
+ *  in its recipe. Shared by the in-process and child build paths. */
+export function assertCaseFeatureIds(regressionCase: RegressionCase, featureIds: readonly string[]): void {
   const except = regressionCase.checks.features.except
   if (except !== undefined) {
     for (const id of Object.keys(except)) {
@@ -266,8 +291,31 @@ export async function runRegressionCase(regressionCase: RegressionCase): Promise
       )
     }
   }
+}
 
-  const build = await buildRegression(regressionCase.name, regressionCase.recipe)
+/** Build and compare one case. */
+export async function runRegressionCase(regressionCase: RegressionCase): Promise<RegressionRun> {
+  const doc = partSpecFromText(regressionCase.recipe)
+  const featureIds = recipeFeatureIds(doc)
+  // Arm the same cross-check the meta-test applies to the real corpus.
+  assertCaseFeatureIds(regressionCase, featureIds)
+
+  const build = await buildRegression(regressionCase.name, regressionCase.recipe, {
+    names: regressionCase.checks.names === true,
+  })
+  return compareRegressionBuild(regressionCase, featureIds, build)
+}
+
+/**
+ * Compare one live build (from this process or from `heavyBuild.ts`'s child)
+ * against the case's checks. Split out so a heavy case can build elsewhere and
+ * still report its rows exactly like an in-process one.
+ */
+export function compareRegressionBuild(
+  regressionCase: RegressionCase,
+  featureIds: readonly string[],
+  build: RegressionBuild,
+): RegressionRun {
   const issues = regressionIssues(regressionCase.checks, featureIds, build)
   const warnings = regressionWarnings(regressionCase.checks, build)
   // The snapshot is diffed only when the case carries one; `loadRegressionCase`

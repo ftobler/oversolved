@@ -67,7 +67,7 @@ describe.skipIf(!ready)('regression corpus writer (real kernel)', () => {
   })
 
   it('add writes a case the meta-loader accepts and the real runner passes', { timeout: 120_000 }, async () => {
-    const added = await addCase(sourcePath, caseName, { root: workDir, snapshot: true })
+    const added = await addCase(sourcePath, caseName, { root: workDir, snapshot: true, names: true })
     expect(added.dir).toBe(caseDir)
     expect(existsSync(join(caseDir, 'recipe.yaml'))).toBe(true)
     expect(existsSync(join(caseDir, 'checks.json'))).toBe(true)
@@ -78,6 +78,10 @@ describe.skipIf(!ready)('regression corpus writer (real kernel)', () => {
     expect(loaded.checks.severity).toBe('hard')
     expect(loaded.checks.measures.bodies).toBe(1)
     expect(Object.keys(loaded.snapshot?.bodies ?? {})).toHaveLength(1)
+    // --names froze the cylinder's construction names beside the fingerprints.
+    const snapPart = Object.values(loaded.snapshot?.bodies ?? {})[0]
+    expect(snapPart?.face_names?.length).toBeGreaterThan(0)
+    expect(snapPart?.edge_names?.length).toBeGreaterThan(0)
 
     const run = await runRegressionCase(loaded)
     expect(run.issues).toEqual([])

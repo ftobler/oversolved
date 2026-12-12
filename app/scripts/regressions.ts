@@ -1,13 +1,16 @@
 /**
  * Add and regenerate regression-corpus cases.
  *
- *   npm run regressions:add -- <path/to/doc.yaml> <name> [--snapshot]
+ *   npm run regressions:add -- <path/to/doc.yaml> <name> [--snapshot] [--names]
  *   npm run regressions:regen [name...]
  *
  * `add` copies the document as the case's `recipe.yaml`, solves it through the
  * live kernel once, and writes a `checks.json` whose live-derived parts
  * (features, measures, optional snapshot) already pass; the provenance fields
  * are defaults to edit by hand. It refuses to overwrite an existing case.
+ * `--names` also freezes each body's construction names in the snapshot; it is
+ * opt-in, and a regen keeps the names only for a case whose checks say
+ * `names: true`.
  *
  * `regen` rewrites only the live-derived parts (`features`, `measures`, and
  * `snapshot.json` when the case asks for one) for the named cases, or all of
@@ -108,7 +111,7 @@ export function liveFeatures(build: RegressionBuild, featureIds: readonly string
   return Object.keys(except).length === 0 ? { default: 'ok' } : { default: 'ok', except }
 }
 
-/** Snapshot bodies in a stable order (ids sorted, hash/modified arrays sorted). */
+/** Snapshot bodies in a stable order (ids sorted, hash/name/modified arrays sorted). */
 export function stableSnapshot(snapshot: RegressionSnapshot): RegressionSnapshot {
   const bodies: RegressionSnapshot['bodies'] = {}
   for (const id of Object.keys(snapshot.bodies).sort()) {
@@ -118,6 +121,8 @@ export function stableSnapshot(snapshot: RegressionSnapshot): RegressionSnapshot
       modified_by: [...body.modified_by].sort(),
       face_hashes: [...body.face_hashes].sort(),
       edge_hashes: [...body.edge_hashes].sort(),
+      ...(body.face_names !== undefined && { face_names: [...body.face_names].sort() }),
+      ...(body.edge_names !== undefined && { edge_names: [...body.edge_names].sort() }),
     }
   }
   return { bodies }
@@ -150,6 +155,8 @@ function localDate(): string {
 export interface AddCaseOptions {
   root?: string
   snapshot?: boolean
+  // Freeze each body's construction names too (the optional snapshot fields).
+  names?: boolean
   origin?: RegressionOrigin
   license?: RegressionLicense
   severity?: Severity
@@ -186,7 +193,7 @@ export async function addCase(
   const featureIds = recipeFeatureIds(doc)
 
   await initKernel()
-  const build = await buildRegression(name, recipe)
+  const build = await buildRegression(name, recipe, { names: options.names === true })
   const checks: RegressionChecks = {
     origin: options.origin ?? { kind: 'bug_report', ref: relative(process.cwd(), sourcePath), date: localDate() },
     license: options.license ?? 'own',
@@ -197,6 +204,7 @@ export async function addCase(
     topology: 'strict',
     measures: liveMeasures(build),
     snapshot: options.snapshot ?? false,
+    ...(options.names === true && { names: true }),
   }
   // Re-read the text the writer will produce, so a case that would fail the
   // meta-test cannot be written in the first place.
@@ -253,7 +261,9 @@ export async function regenCases(names: readonly string[], options: RegenOptions
   const results: RegenResult[] = []
   for (const name of targets) {
     const regressionCase = readCase(root, name)
-    const build = await buildRegression(name, regressionCase.recipe)
+    const build = await buildRegression(name, regressionCase.recipe, {
+      names: regressionCase.checks.names === true,
+    })
     const doc = partSpecFromText(regressionCase.recipe)
     const checksPath = join(root, name, 'checks.json')
     const before = readFileSync(checksPath, 'utf8')
@@ -287,28 +297,31 @@ export async function regenCases(names: readonly string[], options: RegenOptions
 interface CliArgs {
   positional: string[]
   snapshot: boolean
+  names: boolean
 }
 
 function parseArgs(args: readonly string[]): CliArgs {
   const positional: string[] = []
   let snapshot = false
+  let names = false
   for (const arg of args) {
     if (arg === '--snapshot') snapshot = true
+    else if (arg === '--names') names = true
     else if (arg.startsWith('--')) throw new Error(`unknown flag ${arg}`)
     else positional.push(arg)
   }
-  return { positional, snapshot }
+  return { positional, snapshot, names }
 }
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2)
   if (command === 'add') {
-    const { positional, snapshot } = parseArgs(rest)
+    const { positional, snapshot, names } = parseArgs(rest)
     if (positional.length !== 2) {
-      throw new Error('usage: npm run regressions:add -- <path/to/doc.yaml> <name> [--snapshot]')
+      throw new Error('usage: npm run regressions:add -- <path/to/doc.yaml> <name> [--snapshot] [--names]')
     }
     const [source, name] = positional
-    const added = await addCase(source, name, { snapshot })
+    const added = await addCase(source, name, { snapshot, names })
     console.log(`added ${name} at ${added.dir}`)
     console.log(`edit ${join(added.dir, 'checks.json')}: origin, license, severity and what are defaults`)
     return

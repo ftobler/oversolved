@@ -146,6 +146,11 @@ describe('regression corpus meta', () => {
             .toEqual([...body.edge_hashes].sort())
           expect(body.modified_by, `${regressionCase.name}/${bodyId}/modified_by sorted`)
             .toEqual([...body.modified_by].sort())
+          for (const field of ['face_names', 'edge_names'] as const) {
+            if (body[field] === undefined) continue
+            expect(body[field], `${regressionCase.name}/${bodyId}/${field} sorted`)
+              .toEqual([...(body[field] as string[])].sort())
+          }
         }
       }
     }
@@ -200,6 +205,15 @@ describe('regression corpus meta', () => {
     expect(() => loadRegressionCase('snapshot-case', stray)).toThrow(/snapshot\.json: present/)
   })
 
+  it('rejects names without a snapshot', () => {
+    expect(() => parseChecks('broken-case', JSON.stringify({ ...VALID_CHECKS, names: true })))
+      .toThrow(/names: requires "snapshot": true/)
+  })
+
+  it('accepts the heavy flag that moves a case into the child build tier', () => {
+    expect(parseChecks('ok-case', JSON.stringify({ ...VALID_CHECKS, heavy: true })).heavy).toBe(true)
+  })
+
   it('rejects an unknown features.except id', () => {
     const checks = {
       ...VALID_CHECKS,
@@ -229,6 +243,25 @@ describe('regression corpus meta', () => {
     expect(() => parseSnapshot('broken-case', JSON.stringify({
       bodies: { body_1: { created_by: 'ex1', modified_by: [], face_hashes: [] } },
     }))).toThrow(/edge_hashes/)
+  })
+
+  it('accepts optional sorted construction names and rejects unsorted ones', () => {
+    const names = {
+      bodies: {
+        body_1: {
+          created_by: 'ex1',
+          modified_by: [],
+          face_hashes: [],
+          edge_hashes: [],
+          face_names: ['@u|a', '@u|b'],
+          edge_names: [],
+        },
+      },
+    }
+    expect(parseSnapshot('ok-case', JSON.stringify(names)).bodies.body_1.face_names).toEqual(['@u|a', '@u|b'])
+    expect(() => parseSnapshot('broken-case', JSON.stringify({
+      bodies: { body_1: { ...names.bodies.body_1, face_names: ['@u|b', '@u|a'] } },
+    }))).toThrow(/face_names: must be sorted/)
   })
 
   it('treats soft cases as warnings and hard cases as failures unless REGRESSION_SOFT=1', () => {
