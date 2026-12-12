@@ -51,8 +51,8 @@ import { heldEntityIds } from '@/kernel/features/projectionMembers'
 import { DrawPreview, DrawPlane } from '@/components/Geometry3D/Drawing'
 
 // Utilities
-import { planeRotation, planeRotationFromTransform } from '@/components/Geometry3D/utils'
-import { resolvePlaneTransform } from '@/utils/geometry/partSnapProjection'
+import { planeRotationFromTransform } from '@/components/Geometry3D/utils'
+import { sketchFrame, type RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 // Colors
 import { entityStatusColor, sketchStatusColor } from '@/utils/core/entityStatusColor'
@@ -61,6 +61,9 @@ import { nextHeldPreview, sketchToDisplay, type HeldPreviewState } from '@/utils
 // ID-buffer registration
 import { useSketchIdRegistration, useSketchSurfaceIdRegistration, publishProbeSketchPlane } from '@/picking'
 import { sketchPickRegistrationEnabled } from '@/registry/toolPickConfig'
+
+// The fallback origin keeps a stable identity where the read is not a frame.
+const ZERO_ORIGIN: [number, number] = [0, 0]
 
 export interface Geometry3DProps {
   featureId: string
@@ -74,9 +77,13 @@ export interface Geometry3DProps {
   activeFeatureId?: string
   plane?: string
   planeTransform?: PlaneTransform
+  /** The last frame this sketch resolved to. Used when this solve carries no
+   *  transform (a pruned result, a failed resolve): the sketch stays on the
+   *  frame it had instead of springing back to the world origin. */
+  rememberedFrame?: RememberedSketchFrame
   /** The document origin expressed in the sketch's local 2D frame. Passed from
-   *  the solve result so both the hard solve and drag preview pin @builtin_origin
-   *  to the same point. When absent (no solve yet), falls back to [0,0]. */
+   *  the solve result; the component pairs it with the frame and falls back to
+   *  the remembered (or builtin) origin when this solve carries none. */
   originLocal?: [number, number]
   solveStatus?: string
   entityStatus?: EntityStatus
@@ -100,7 +107,7 @@ export interface Geometry3DProps {
   onSelectionContextMenu?: (selectionId: string, pos: [number, number]) => void
 }
 
-export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, planeTransform, originLocal, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
+export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, planeTransform, rememberedFrame, originLocal, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const drag = useSketchEditorStore(s => s.drag)
   // Whether the gesture that just ended dispatched a mutation. Read here (not
@@ -112,17 +119,16 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   const activeTool = useSketchEditorStore(s => s.activeTool)
   const isDraggingThis = !!drag && drag.featureId === featureId
 
-  const resolvedPlaneTransform: PlaneTransform | undefined = useMemo(
-    () => resolvePlaneTransform(planeTransform, plane),
-    [planeTransform, plane],
+  const frame = useMemo(
+    () => sketchFrame({ plane_transform: planeTransform, originLocal }, rememberedFrame, plane),
+    [planeTransform, originLocal, rememberedFrame, plane],
   )
+  const resolvedPlaneTransform: PlaneTransform | undefined = frame?.plane_transform
 
-  // Document origin (0,0,0) expressed in this sketch's local 2D frame: the hard
-  // solve computes this from the resolved plane; the solve result carries it so
-  // the drag preview pins @builtin_origin to the exact same point -- no round-
-  // trip through plane_transform, no divergence possible. Memoised so the
-  // fall-back [0,0] keeps a stable identity across renders.
-  const dragOrigin = useMemo<[number, number]>(() => originLocal ?? [0, 0], [originLocal])
+  // Document origin (0,0,0) expressed in this sketch's local 2D frame: this
+  // solve's own origin, else the remembered frame's, else the builtin plane's.
+  // The frame memo keeps the pair stable across renders.
+  const dragOrigin = frame?.originLocal ?? ZERO_ORIGIN
 
   // The last solve's resolved kinds, from the render sketch. A projected entity
   // can render as a kind the document does not store (a circle seen edge-on is
@@ -245,7 +251,7 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
 
   const rot = resolvedPlaneTransform
     ? planeRotationFromTransform(resolvedPlaneTransform)
-    : planeRotation(plane)
+    : [0, 0, 0] as [number, number, number]
   const pos = resolvedPlaneTransform?.origin as [number, number, number] | undefined
   const kindMap = useMemo(() =>
     Object.fromEntries((entities ?? []).map(e => [e.id, e.kind])),
@@ -349,7 +355,7 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
     featureId,
     sketch: nextHeld ?? solved,
     planeTransform: resolvedPlaneTransform,
-    enabled: pickRegistrationEnabled,
+    enabled: pickRegistrationEnabled && resolvedPlaneTransform !== undefined,
     constraints: featureDef?.constraints,
     // Treat topology as absent while stale: drops the `isect:` half of the
     // inferred-contact ID registration (pre-drag crossings), keeps the
@@ -377,13 +383,21 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
     // registers. Under project the edited sketch registers nothing at all, so
     // its area is not drawn into the pick buffer and the B-rep behind it
     // answers the click.
-    enabled: pickRegistrationEnabled && (!activeFeatureId || isEditing) && !stale,
+    enabled: pickRegistrationEnabled && resolvedPlaneTransform !== undefined
+      && (!activeFeatureId || isEditing) && !stale,
   })
 
   const getEntityColor = (entityId: string): string =>
     entityStatusColor(entityStatus?.[entityId], solveStatus, isEditing)
 
   const baseColor = sketchStatusColor(solveStatus, isEditing)
+
+  // No frame, no sketch. A face sketch whose very first solve failed (or whose
+  // face is missing on load) has nothing to draw on: drawing it at the origin
+  // was the spring-back itself, and mounting DrawPlane/DragPlane there would
+  // write Front-local points into the document as if they were the face's. The
+  // tree already marks the sketch failed, which is the one failure surface.
+  if (!resolvedPlaneTransform) return null
 
   // R3F EVENT OWNERSHIP STACK (highest to lowest, by raycast z-depth). This is
   // event ownership only: selection and hover resolve through the ID buffer

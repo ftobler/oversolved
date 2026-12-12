@@ -6,6 +6,7 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
+import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
 import { failLoud } from '@/stores/stateInvariants'
@@ -102,6 +103,11 @@ export function useSolver(
   writeBack?: SolveWriteBackPort,
 ) {
   const [solveResults, setSolveResults] = useState<Record<string, SketchData>>({})
+  // The last frame each sketch (and plane) resolved to, beside the result map
+  // rather than inside it. A prune removes a result's geometry; it must not take
+  // the frame along, or a face sketch springs back to Front for the solve's
+  // duration. Frame memory is reset only when its feature leaves the document.
+  const [sketchFrames, setSketchFrames] = useState<Record<string, RememberedSketchFrame>>({})
   // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
   // the status card; never part of a body result or the mesh-reuse stamp.
   const [sheets, setSheets] = useState<Record<string, SheetResult>>({})
@@ -335,6 +341,26 @@ export function useSolver(
         }
       }
     }
+    // Frame memory outlives this solve: a result that carries no transform (an
+    // exception, a suppressed sketch) leaves the previous frame in place, and an
+    // entry is dropped only when its feature is no longer in the document. The
+    // prune in DocSession never sees this map, so deleting a line in a face
+    // sketch cannot take its frame down for the solve's duration.
+    setSketchFrames(prev => {
+      const liveIds = new Set((cloned.features ?? []).map(f => f.id))
+      const next: Record<string, RememberedSketchFrame> = {}
+      for (const [id, frame] of Object.entries(prev)) {
+        if (liveIds.has(id)) next[id] = frame
+      }
+      for (const [id, feature] of Object.entries(result)) {
+        if (!feature.plane_transform) continue
+        next[id] = {
+          plane_transform: feature.plane_transform,
+          ...(feature.originLocal && { originLocal: feature.originLocal }),
+        }
+      }
+      return next
+    })
     if (data.bodies) {
       reconcilePartStyle(cloned, data.bodies)
     }
@@ -530,6 +556,7 @@ export function useSolver(
       if (solveFeatures.length === 0) {
         if (isStale()) return
         setSolveResults({})
+        setSketchFrames({})
         setSheets({})
         const empty: WorldState = { status: 'full', parts: {}, generation: null }
         worldRef.current = empty
@@ -624,8 +651,13 @@ export function useSolver(
 
   // The applied-solve count belongs to one document. The part editor is keyed by
   // entry, but the legacy route can swap the doc under a live hook, and the
-  // viewport's fit hold must not inherit the previous document's marker.
-  useEffect(() => { setSolveApplied(0) }, [uuid])
+  // viewport's fit hold must not inherit the previous document's marker. Frame
+  // memory belongs to the document too: the same ids in a new document must not
+  // inherit the old one's frames.
+  useEffect(() => {
+    setSolveApplied(0)
+    setSketchFrames({})
+  }, [uuid])
 
   useEffect(() => {
     cancelledRef.current = false
@@ -667,6 +699,7 @@ export function useSolver(
   useEffect(() => {
     usePartEditorStore.getState().publishSolve({
       solveResults,
+      sketchFrames,
       parts: world.parts,
       pickParts: world.status === 'editing' ? { ...world.pickParts } : {},
       sheets,
@@ -674,10 +707,11 @@ export function useSolver(
       validation,
       solveApplied,
     })
-  }, [solveResults, world, sheets, featureTimings, validation, solveApplied])
+  }, [solveResults, sketchFrames, world, sheets, featureTimings, validation, solveApplied])
 
   return {
     solveResults,
+    sketchFrames,
     setSolveResults,
     bodies: parts,
     pickBodies: pickParts,

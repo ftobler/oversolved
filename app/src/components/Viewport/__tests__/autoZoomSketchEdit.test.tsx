@@ -90,6 +90,7 @@ async function publishAndDrawFrame(parts: Record<string, PartResult> = {}) {
   await act(async () => {
     usePartEditorStore.getState().publishSolve({
       solveResults: {},
+      sketchFrames: {},
       parts,
       pickParts: {},
       sheets: {},

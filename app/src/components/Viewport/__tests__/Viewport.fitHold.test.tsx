@@ -69,6 +69,7 @@ function partWithVertices(): Record<string, PartResult> {
 function publishSolve(parts: Record<string, PartResult>): void {
   usePartEditorStore.getState().publishSolve({
     solveResults: {},
+    sketchFrames: {},
     parts,
     pickParts: {},
     sheets: {},

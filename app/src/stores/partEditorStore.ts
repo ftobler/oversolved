@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import type { PartResult, PartFeature, PartDoc, Sketch, Mutation, RebuildValidation } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import type { ActivePickField } from '@/stores/sketchEditorTypes'
+import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 type UndoEntry = { doc: unknown; mutation: Mutation }
 
@@ -24,6 +25,9 @@ export interface PartEditorData {
   visibleParts: Set<string> | undefined
   partLabels: Record<string, string>
   solveResults: Record<string, unknown>
+  // The last frame each sketch resolved to, kept beside the results so a prune
+  // can remove a result without losing the frame it was drawn on.
+  sketchFrames: Record<string, RememberedSketchFrame>
   // The solver's count of applied solves, carried by every solve publication.
   // The viewport holds its unforced zoom-to-fit until this is no longer zero:
   // fitToContent's plane fallback must only answer "this document has no
@@ -55,6 +59,7 @@ export const DEFAULT_PART_EDITOR_DATA: PartEditorData = {
   visibleParts: undefined,
   partLabels: {},
   solveResults: {},
+  sketchFrames: {},
   solveApplied: 0,
   parts: {},
   pickParts: {},
@@ -76,7 +81,7 @@ interface PartEditorState extends PartEditorData {
   // React state, so the solver remains the writer. The applied-solve marker is
   // the solver's own count, not a publication count: the hook publishes once on
   // mount, before any solve has run, and that publication must leave it at zero.
-  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation' | 'solveApplied'>) => void
+  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'sketchFrames' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation' | 'solveApplied'>) => void
   // The doc-derived view data the page computes (visibility sets, labels,
   // sibling sketches) plus its own rebuild flag. Editor-derived fields
   // (ghostMode, partColors, partStyle, activeSketchFeatureId) go to the L2

@@ -2,7 +2,8 @@ import type { Feature, SketchFeature, PartResult, PartStyleEntry, Constraints, S
 import { getPartsToRender } from '@/utils/partRender'
 import type { PartRenderItem } from '@/utils/partRender'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
-import { partSnapSketches, builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
+import { partSnapSketches } from '@/utils/geometry/partSnapProjection'
+import { sketchFrame, type RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 // `BodyRenderItem` and `getBodiesToRender` live in the utils leaf so the
 // assembly render path can use them without importing the UI tree. They are
@@ -88,21 +89,23 @@ export function getGhostPartsToRender(
  * a solve has landed, else the authored `initial` geometry unflattened into the
  * UI shape with its constraints derived from the feature. A sketch that has not
  * solved yet therefore still draws, and still shows the constraints the user
- * authored, instead of rendering empty. The fallback derives with the solve
- * result's `originLocal`; before the first solve there is none, so a face
- * sketch's origin dimension uses the plane-local `[0,0]` default until the
- * solve lands.
+ * authored, instead of rendering empty. The fallback derives with the frame's
+ * `originLocal` (the solve result's own first, else the remembered frame's), so
+ * a face sketch whose result was pruned keeps pinning @builtin_origin to the
+ * same point.
  */
 export function sketchForRender(
   solveResult: SketchData | undefined,
   featureDef: SketchFeature,
+  rememberedOriginLocal?: [number, number],
 ): { sketch: Sketch; constraints: Constraints } {
   const sketch = solveResult?.solved
     ? solveResult.solved
     : unflattenGeometry(featureDef.initial || {}, featureDef.entities)
+  const originLocal = solveResult?.originLocal ?? rememberedOriginLocal
   const constraints = solveResult?.constraints
     ? solveResult.constraints
-    : deriveConstraints(featureDef, sketch, { originLocal: solveResult?.originLocal })
+    : deriveConstraints(featureDef, sketch, { originLocal })
   return { sketch, constraints }
 }
 
@@ -124,14 +127,17 @@ export function snapSketchesFor(
   activeResult: SketchData | undefined,
   activeFeature: Feature | undefined,
   partItems: ReadonlyArray<PartRenderItem>,
+  rememberedFrame?: RememberedSketchFrame,
 ): Record<string, Sketch> {
   if (!activeFeatureId) return otherSketches
-  // Kernel-provided when the sketch has solved, else derived from the builtin
-  // plane string the feature names.
-  const planeTransform = activeResult?.plane_transform
-    ?? (activeFeature?.kind === 'sketch' && activeFeature.plane
-      ? builtinPlaneTransform(activeFeature.plane)
-      : null)
+  // The active sketch's own frame, through the same rule the render path uses:
+  // this solve's transform, else the last one it had, else the builtin plane it
+  // names. A face sketch in its pruned window still projects against its face.
+  const planeTransform = sketchFrame(
+    activeResult,
+    rememberedFrame,
+    activeFeature?.kind === 'sketch' ? activeFeature.plane : undefined,
+  )?.plane_transform
   if (!planeTransform || partItems.length === 0) return otherSketches
 
   const partSketchEntries = partSnapSketches(partItems, planeTransform)

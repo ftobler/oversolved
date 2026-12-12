@@ -93,7 +93,8 @@ import { normalizeHexColor } from '@/utils/core/partColors'
 import { DEFAULT_LABEL_PREFIXES } from '@/utils/core/displayNames'
 import { partIdOfPick } from '@/utils/query/partIdOfPick'
 import { computeEffectiveVisibleParts } from '@/components/Viewport/partUtils'
-import { builtinPlaneTransform, planeTransformNormal, resolvePlaneTransform } from '@/utils/geometry/partSnapProjection'
+import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/partSnapProjection'
+import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
 import { hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
@@ -276,6 +277,7 @@ export default function Part() {
     loadFailure,
     setLoadFailure,
     solveResults,
+    sketchFrames,
     solving,
     solveError,
     requestSolve,
@@ -1577,13 +1579,18 @@ export default function Part() {
     if (!activeSketch || activeSketch.kind !== 'sketch') return
 
     // The sketch's own solved frame covers every plane kind (builtin, user
-    // plane, face); the builtin fallback keeps a sketch the solve has no frame
-    // for yet (or a failed one) framable on Front/Top/Right.
-    const frame = resolvePlaneTransform(solveResults?.[activeSketchFeatureId]?.plane_transform, activeSketch.plane)
+    // plane, face); the remembered frame keeps a sketch framable after its
+    // result was pruned, and the builtin fallback covers one the solve has no
+    // frame for yet. No frame at all means no camera move.
+    const frame = sketchFrame(
+      solveResults?.[activeSketchFeatureId],
+      sketchFrames?.[activeSketchFeatureId],
+      activeSketch.plane,
+    )
     if (!frame) return
 
-    viewportRef.current?.alignCameraToFrame(frame)  // camera-only; intentional no-op when Viewport absent
-  }, [activeSketchFeatureId, features, solveResults])
+    viewportRef.current?.alignCameraToFrame(frame.plane_transform)  // camera-only; intentional no-op when Viewport absent
+  }, [activeSketchFeatureId, features, solveResults, sketchFrames])
 
   // Built-in planes never reach the kernel, so only user-defined ones carry a
   // solved plane_transform; the built-ins are derived locally from their query.

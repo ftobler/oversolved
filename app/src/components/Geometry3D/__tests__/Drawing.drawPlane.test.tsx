@@ -5,6 +5,8 @@ import { useSketchEditorStore, setSketchCallback } from '@/stores/sketchEditorSt
 import { toolRegistry } from '@/registry/toolRegistry'
 import type { Tool } from '@/registry/toolRegistry'
 import { takeDrawToolClickConsumed } from '@/components/Viewport/idDispatch/drawToolClickGuard'
+import { sketchFrame } from '@/utils/geometry/sketchFrame'
+import { planeRotationFromTransform } from '@/components/Geometry3D/utils'
 
 /**
  * DrawPlane owns two seams: the window-level hover that projects the cursor onto
@@ -579,6 +581,46 @@ describe('DrawPlane commit click', () => {
       // The chain's start follows the segment before it, not a lost hover.
       expect(add.snapVertexId).toBe('vertex:S1:B:start')
     }
+  })
+
+  it('commits a face sketch point in the face frame, not Front', () => {
+    // The pruned window: this solve's result is gone, the remembered frame still
+    // places the group. A click at a world point on the face must commit the
+    // face-local coordinates, not the Front ones the world origin would give.
+    const face = {
+      rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
+      origin: [2, 4, 6],
+    }
+    const frame = sketchFrame(undefined, { plane_transform: face, originLocal: [1, 2] }, '?1;@sketch0abc:flatface')
+    expect(frame).toBeDefined()
+    const group = new THREE.Group()
+    const [rx, ry, rz] = planeRotationFromTransform(frame!.plane_transform)
+    group.rotation.set(rx, ry, rz)
+    group.position.set(...frame!.plane_transform.origin as [number, number, number])
+    group.updateMatrixWorld(true)
+
+    const local: [number, number] = [5, 3]
+    const world = group.localToWorld(new THREE.Vector3(local[0], local[1], 0))
+    // Front's local frame is the world frame, so the two answers differ.
+    expect(Math.abs(world.x - local[0]) + Math.abs(world.y - local[1])).toBeGreaterThan(1)
+
+    const onPointerDown = vi.fn()
+    toolRegistry.register(stubTool('line', onPointerDown))
+    useEditorState.setState({ activeTool: 'line', activeFeatureId: 'S1' })
+    proj.point = { x: world.x, y: world.y, z: world.z }
+    const { container } = render(
+      <DrawPlane
+        featureId="S1"
+        activeFeatureId="S1"
+        sketchGroupRef={{ current: group }}
+      />,
+    )
+
+    clickDrawMesh(container.querySelector('mesh')!)
+
+    const point = onPointerDown.mock.calls[0][1] as [number, number]
+    expect(point[0]).toBeCloseTo(local[0], 4)
+    expect(point[1]).toBeCloseTo(local[1], 4)
   })
 
   it('fails loud and drops the click when the ray misses the plane', () => {

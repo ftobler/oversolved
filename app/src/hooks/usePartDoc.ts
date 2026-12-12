@@ -125,7 +125,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     session.requestSolve(opts), [session])
 
   const {
-    solveResults, setSolveResults, bodies, pickBodies, pickStateReady,
+    solveResults, sketchFrames, setSolveResults, bodies, pickBodies, pickStateReady,
     generation, measureSet,
     solving, solveError, setSolveError,
     featureTimings, reSolve,
@@ -367,6 +367,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     loadFailure,
     setLoadFailure,
     solveResults,
+    sketchFrames,
     featureTimings,
     bodies,
     pickBodies,

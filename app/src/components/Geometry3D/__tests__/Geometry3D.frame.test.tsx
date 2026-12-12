@@ -1,0 +1,115 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render } from '@testing-library/react'
+import type { PlaneTransform } from '@/types/cad'
+
+/**
+ * The sketch group's frame is not allowed to spring back to the world origin.
+ * When the solve result is gone (the optimistic prune) the last frame the sketch
+ * had still places it; when no frame is known at all the sketch is not drawn and
+ * no draw/drag plane is mounted, because a gesture on it would write Front-local
+ * points into a face sketch's document.
+ */
+
+const mounts = vi.hoisted(() => ({ drawPlane: 0, dragPlane: 0 }))
+
+vi.mock('@react-three/fiber', () => ({
+  useThree: () => ({ camera: {} }),
+  useFrame: () => {},
+}))
+vi.mock('@react-three/drei', () => ({
+  Html: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Line: () => null,
+}))
+vi.mock('@/components/Geometry3D/VertexDots', () => ({ VertexDot: () => null, VertexHighlight: () => null }))
+vi.mock('@/components/Geometry3D/EntityLines', () => ({ EntityLines: () => null }))
+vi.mock('@/components/Geometry3D/Surfaces', () => ({ TopologySurfaces: () => null }))
+vi.mock('@/components/Geometry3D/Constraints', () => ({ ConstraintOverlays: () => null }))
+vi.mock('@/components/Geometry3D/Dragging', () => ({
+  DragPlane: () => { mounts.dragPlane++; return null },
+  DragSnapIndicator: () => null,
+}))
+vi.mock('@/components/Geometry3D/InferredContactMarkers', () => ({ InferredContactMarkers: () => null }))
+vi.mock('@/components/Geometry3D/Drawing', () => ({
+  DrawPreview: () => null,
+  DrawPlane: () => { mounts.drawPlane++; return null },
+}))
+vi.mock('@/components/Geometry3D/dimensions/Preview', () => ({ DimensionPreview: () => null }))
+vi.mock('@/hooks/useWasmDragSolve', () => ({
+  useWasmDragSolve: () => ({ sketch: null, engaged: false }),
+}))
+vi.mock('@/kernel/features/sketch', () => ({
+  resolvedKindsOfSketch: () => ({}),
+  setSketchTopology: () => {},
+}))
+vi.mock('@/picking', () => ({
+  useSketchIdRegistration: () => {},
+  useSketchSurfaceIdRegistration: () => {},
+  publishProbeSketchPlane: () => {},
+}))
+
+import Geometry3D from '@/components/Geometry3D'
+import { useSketchUiStore } from '@/stores/sketchEditorStore'
+import { useEditorState } from '@/hooks/useEditorState'
+import { planeRotationFromTransform } from '@/components/Geometry3D/utils'
+
+const FEATURE = 'S1'
+const FACE_QUERY = '?1;@sketch0abc:flatface'
+
+// Rx(-90) with an offset origin: unmistakably not the identity frame.
+const FACE: PlaneTransform = {
+  rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
+  origin: [2, 4, 6],
+}
+
+function renderSketch(props: {
+  plane?: string
+  planeTransform?: PlaneTransform
+  rememberedFrame?: { plane_transform: PlaneTransform; originLocal?: [number, number] }
+}) {
+  return render(
+    <Geometry3D
+      featureId={FEATURE}
+      solved={{}}
+      activeFeatureId={FEATURE}
+      visible
+      suppressed={false}
+      {...props}
+    />,
+  )
+}
+
+beforeEach(() => {
+  mounts.drawPlane = 0
+  mounts.dragPlane = 0
+  useSketchUiStore.setState({ showConstraintTiles: true })
+  useEditorState.setState({ drag: null, dragCommitted: false, activeFeatureId: FEATURE })
+})
+
+describe('Geometry3D frame resolution', () => {
+  it('places the group on the remembered frame when this solve has none', () => {
+    const { container } = renderSketch({
+      plane: FACE_QUERY,
+      rememberedFrame: { plane_transform: FACE, originLocal: [1, 2] },
+    })
+    const group = container.querySelector('group')
+    expect(group).not.toBeNull()
+    expect(group!.getAttribute('position')).toBe('2,4,6')
+    const expected = planeRotationFromTransform(FACE)
+    for (const angle of expected) {
+      expect(group!.getAttribute('rotation')).toContain(String(angle))
+    }
+  })
+
+  it('renders nothing and mounts no draw plane when no frame is known', () => {
+    const { container } = renderSketch({ plane: FACE_QUERY })
+    expect(container.innerHTML).toBe('')
+    expect(mounts.drawPlane).toBe(0)
+    expect(mounts.dragPlane).toBe(0)
+  })
+
+  it('still draws a builtin sketch with no solve result', () => {
+    const { container } = renderSketch({ plane: '@builtin_plane_top' })
+    expect(container.querySelector('group')).not.toBeNull()
+    expect(mounts.drawPlane).toBe(1)
+  })
+})
