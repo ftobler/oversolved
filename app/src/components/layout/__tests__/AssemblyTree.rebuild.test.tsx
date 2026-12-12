@@ -3,9 +3,10 @@
 // from the tree and must show that the solve it asked for is running.
 
 import { describe, it, expect, vi } from 'vitest'
-import { render, fireEvent, within } from '@testing-library/react'
+import { render, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
 import type { PartInstance, MateFeature } from '@/types/cad'
+import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 const instances: PartInstance[] = [
@@ -83,5 +84,23 @@ describe('AssemblyTree rebuild action', () => {
     expect(button).not.toBeDisabled()
     expect(button.querySelector('.rebuild-spinner')).toBeNull()
     expect(button.querySelector('.icon')).not.toBeNull()
+  })
+
+  // The sidebar card clips its children and the Parts card paints over them, so
+  // the timing popover has to leave the card to be readable.
+  it('portals the timing popover out of the sidebar card', async () => {
+    const status: AssemblySolveStatus = {
+      verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0,
+      mates: {}, parts: {},
+      timings: { parts: {}, cached: [], mates: 2 },
+    }
+    const { container } = renderTree({ onRebuild: noop, status })
+    const header = container.querySelector('.sidebar-top .sidebar-header') as HTMLElement
+    fireEvent.mouseEnter(within(header).getByRole('button', { name: /Rebuild geometry/i }))
+
+    await waitFor(() => expect(screen.getByText('Rebuild Times')).toBeInTheDocument())
+    const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+    expect(header.contains(popover)).toBe(false)
+    expect(popover.parentElement).toBe(document.body)
   })
 })

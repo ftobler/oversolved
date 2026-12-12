@@ -1,0 +1,92 @@
+/* The rebuild timing popover. It is portaled to the document body and placed by
+   `placeAnchoredPopover` (components/dialogs/menuPosition.ts), so no card can
+   clip it. Only the per-feature rows scroll; the header and the Total stay put. */
+.rebuild-timing-popover {
+  position: fixed;
+  z-index: 10000;
+  background: #1e1e1e;
+  border: none;
+  border-radius: 16px;
+  padding: 0;
+  min-width: 200px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ddd;
+  text-transform: none;
+  display: flex;
+  flex-direction: column;
+  /* The rows scroll inside the rounded surface instead of painting past it. */
+  overflow: hidden;
+}
+
+.rebuild-timing-popover .popover-header {
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid #333;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: #f3f4f6;
+  text-align: left;
+  margin: 0;
+}
+
+.rebuild-timing-popover .popover-header strong {
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.rebuild-validation-badge {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.popover-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.popover-total {
+  flex: none;
+  padding: 0 16px 12px;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.stat-row .label {
+  color: #888;
+  text-transform: none;
+}
+
+.stat-row .value {
+  color: #ccc;
+  font-weight: 500;
+}
+
+.stat-row.total {
+  padding-top: 6px;
+  border-top: 1px solid #333;
+}
+
+.stat-row.total .label {
+  color: #f3f4f6;
+  font-weight: 600;
+}
+
+.stat-row.total .value {
+  color: #f3f4f6;
+  font-weight: 600;
+}

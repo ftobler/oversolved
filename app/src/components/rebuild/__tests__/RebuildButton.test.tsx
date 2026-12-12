@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 
 const defaultProps = {
@@ -90,6 +90,75 @@ describe('RebuildButton', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // The button is the anchor, but the popover is drawn on the document body, so
+  // the only thing tying the two together is the rect the helper is given.
+  // jsdom reports zero rects; the stubs make the layout a known one.
+  describe('placement', () => {
+    const domRect = (r: { left: number; top: number; width: number; height: number }): DOMRect => ({
+      ...r,
+      x: r.left,
+      y: r.top,
+      right: r.left + r.width,
+      bottom: r.top + r.height,
+      toJSON: () => r,
+    })
+
+    function stubLayout(anchorLeft: number, anchorTop: number) {
+      const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('rebuild-timing-popover')) {
+          return domRect({ left: 0, top: 0, width: 220, height: 320 })
+        }
+        return domRect({ left: anchorLeft, top: anchorTop, width: 100, height: 30 })
+      })
+      const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000)
+      const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800)
+      return () => {
+        rects.mockRestore()
+        width.mockRestore()
+        height.mockRestore()
+      }
+    }
+
+    const propsWithEntries = {
+      ...defaultProps,
+      timings: [{ id: 'ex1', label: 'Extrude 1', ms: 12 }],
+    }
+
+    it('takes its left, top and cap from the helper', () => {
+      const restore = stubLayout(600, 100)
+      try {
+        render(<RebuildButton {...propsWithEntries} />)
+        fireEvent.mouseEnter(screen.getByRole('button', { name: /Rebuild geometry/i }))
+
+        const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+        // Right-aligned at 700 + 8, so the 220 px box starts at 488; below the
+        // 130 px bottom edge with the gap, and 654 px of window left under it.
+        expect(popover.style.left).toBe('488px')
+        expect(popover.style.top).toBe('138px')
+        expect(popover.style.maxHeight).toBe('min(60vh, 654px)')
+      } finally {
+        restore()
+      }
+    })
+
+    it('re-places when the window resizes', () => {
+      const restore = stubLayout(800, 100)
+      try {
+        render(<RebuildButton {...propsWithEntries} />)
+        fireEvent.mouseEnter(screen.getByRole('button', { name: /Rebuild geometry/i }))
+        const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+        expect(popover.style.left).toBe('688px')
+
+        // A narrower window clamps the same popover to the new right margin.
+        vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(700)
+        act(() => { window.dispatchEvent(new Event('resize')) })
+        expect(popover.style.left).toBe('472px')
+      } finally {
+        restore()
+      }
+    })
   })
 
   describe('validation badge', () => {

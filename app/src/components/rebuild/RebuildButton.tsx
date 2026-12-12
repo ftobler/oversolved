@@ -25,6 +25,9 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
   const [isButtonHovered, setIsButtonHovered] = useState(false)
   const [isPopoverHovered, setIsPopoverHovered] = useState(false)
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The popover lives on the document body, so it is placed against the button
+  // itself rather than its DOM parent.
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   const isVisible = isButtonHovered || isPopoverHovered
   const totalMs = timings.reduce((sum, row) => sum + row.ms, 0)
@@ -55,6 +58,7 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
         <span className="rebuild-time-label">{formatMs(totalMs)}</span>
       )}
       <button
+        ref={buttonRef}
         className="rebuild-button"
         onClick={onClick}
         disabled={disabled || isLoading}
@@ -77,6 +81,7 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
         timings={timings}
         isVisible={isVisible}
         validation={validation}
+        anchorRef={buttonRef}
         onMouseEnter={() => {
           cancelHide()
           setIsPopoverHovered(true)
