@@ -26,14 +26,16 @@ const SIZE = 128
 const RADIUS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 8
 const CURSOR = { x: 64.5, y: 64.5 }
 
-// Ascending pick precedence, as IdPipeline mounts them.
+// Ascending pick precedence, as IdPipeline mounts them. sketchSurface shares
+// the face rung and is listed after face because the render order breaks the
+// tie by ladder position.
 const LADDER = [
   PLANE_LAYER_NAME,          // -10
   FACE_LAYER_NAME,           //   0
+  SKETCH_SURFACE_LAYER_NAME, //   0
   EDGE_LAYER_NAME,           //  10
   REFERENCE_EDGE_LAYER_NAME, //  10
   VERTEX_LAYER_NAME,         //  20
-  SKETCH_SURFACE_LAYER_NAME, //  30
   SKETCH_ENTITY_LAYER_NAME,  //  40
   ORIGIN_LAYER_NAME,         //  45
   SKETCH_VERTEX_LAYER_NAME,  //  50
@@ -97,6 +99,41 @@ describe('pick precedence: the mounted ladder', () => {
         p.dispose()
       }
     }
+  })
+
+  it('lets an edge, reference curve or vertex on the rim beat an area under the cursor', () => {
+    // An area is a plane: everything with a line or a point on it outranks it
+    // across the whole 8 px reach, exactly as an edge beats a face. This is
+    // what lets a body edge on a sketch area be picked through it.
+    for (const layer of [EDGE_LAYER_NAME, REFERENCE_EDGE_LAYER_NAME, VERTEX_LAYER_NAME]) {
+      const { image, p, renderer } = fresh()
+      const surface = p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'srf')
+      const winner = p.registry.allocate(layer, 'win')
+      image.disc(64.5, 64.5, 20, surface)
+      image.mark(64 + 7, 64 + 3, winner)  // 7.7 px out, still inside
+      expect({ layer, won: p.resolveSync(renderer, CURSOR)?.entityKey }).toEqual({ layer, won: 'win' })
+      p.dispose()
+    }
+  })
+
+  it('decides a body face against an area by distance alone', () => {
+    // They share the face rung, so neither outranks the other across the reach:
+    // a face under the cursor is never lost to an area pixel 5 px away.
+    const first = fresh()
+    const face = first.p.registry.allocate(FACE_LAYER_NAME, 'f')
+    const surface = first.p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'srf')
+    first.image.mark(64, 64, face)  // under the cursor, ~0.7 px
+    first.image.mark(64 + 5, 64, surface)  // 4.5 px out
+    expect(first.p.resolveSync(first.renderer, CURSOR)!.entityKey).toBe('f')
+    first.p.dispose()
+
+    const second = fresh()
+    const nearArea = second.p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'srf')
+    const farFace = second.p.registry.allocate(FACE_LAYER_NAME, 'f')
+    second.image.mark(64, 64, nearArea)
+    second.image.mark(64 + 5, 64, farFace)
+    expect(second.p.resolveSync(second.renderer, CURSOR)!.entityKey).toBe('srf')
+    second.p.dispose()
   })
 
   it('lets a single point beat a line and an area that flood the whole disc', () => {

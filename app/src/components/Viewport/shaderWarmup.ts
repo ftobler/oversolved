@@ -28,7 +28,7 @@ import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
 import { selectPartPatch, type PartAnalysisParams } from '@/components/Geometry3D/partAnalysisMaterial'
 import { partMaterialProps, assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { buildSectionCapFillMaterial, buildSectionCapStencilMaterial } from '@/components/Geometry3D/sectionCaps'
-import { buildFaceIdMaterial } from '@/picking/FaceIdLayer'
+import { buildFaceIdDepthMaterial, buildFaceIdMaterial } from '@/picking/FaceIdLayer'
 import { buildEdgeIdMaterial } from '@/picking/EdgeIdLayer'
 import { buildVertexIdMaterial } from '@/picking/VertexIdLayer'
 import {
@@ -302,6 +302,9 @@ function addOverlay(b: WarmupBuilder, clipped: boolean): void {
 
 function addIdMaterials(b: WarmupBuilder, clipped: boolean): void {
   b.mesh(b.hold(withClipping(buildFaceIdMaterial(), clipped)))
+  // The face-depth restore after a sketch area pass draws the same triangles
+  // with a colourless variant; without it the first area hover compiles.
+  b.mesh(b.hold(withClipping(buildFaceIdDepthMaterial(), clipped)))
   b.lineSegments(b.hold(withClipping(buildEdgeIdMaterial(), clipped)))
   b.mesh(b.hold(withClipping(buildVertexIdMaterial(VERTEX_PICK_CUBE_PIXELS), clipped)))
   // The sketch, origin and dimension-label pick layers draw 1-pixel points,

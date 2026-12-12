@@ -150,8 +150,11 @@ function isDimensionToolArmed(): boolean {
 /**
  * Area layers that name no dimension target. The ladder keeps them above the
  * planes and below sketch geometry, so a hit on one means no curve or point is
- * within reach. Planes are absent: the dimension preset never resolves them
- * (toolPickConfig.ts), so they already arrive here as a miss.
+ * within reach. They share the face rung because both are areas: an edge or
+ * vertex outranks either, a B-rep face in front of an area still occludes it by
+ * depth, and between the two distance decides. Planes are absent: the dimension
+ * preset never resolves them (toolPickConfig.ts), so they already arrive here as
+ * a miss.
  */
 const DIMENSION_BACKDROP_LAYERS: ReadonlySet<string> = new Set([
   SKETCH_SURFACE_LAYER_NAME, FACE_LAYER_NAME,

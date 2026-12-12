@@ -41,17 +41,26 @@ export interface PickLayerRung {
  *
  * Within a layer, later-rendered primitives win their pixels; across layers the
  * resolver orders by priority descending first, distance second (see
- * IdResolver.resolvePixelWindowAll). The one intentional inversion is the
- * origin marker at 45, below the sketch vertex at 50: see the construction
- * note in IdPipeline.
+ * IdResolver.resolvePixelWindowAll). Two layers may share a rung: an equal
+ * priority is decided by distance inside the pick reach, then by position in
+ * this list (the pipeline's explicit render tie-break, not insertion order).
+ * referenceEdge shares edge's rung for that reason, and sketchSurface shares
+ * face's: an area is a plane, and a plane sits below every edge, reference
+ * curve and vertex, so those pick through it while a nearer B-rep face is
+ * decided by distance alone.
+ *
+ * The one intentional inversion is the origin marker at 45, below the sketch
+ * vertex at 50: see the construction note in IdPipeline.
  */
 export const PICK_LADDER: readonly PickLayerRung[] = [
   { name: PLANE_LAYER_NAME, priority: -10 },
   { name: FACE_LAYER_NAME, priority: 0 },
+  // Right after face: same rung, and it renders right after the faces so the
+  // pipeline's depth restore runs between the area and the edges that follow.
+  { name: SKETCH_SURFACE_LAYER_NAME, priority: 0 },
   { name: EDGE_LAYER_NAME, priority: 10 },
   { name: REFERENCE_EDGE_LAYER_NAME, priority: 10 },
   { name: VERTEX_LAYER_NAME, priority: 20 },
-  { name: SKETCH_SURFACE_LAYER_NAME, priority: 30 },
   { name: SKETCH_ENTITY_LAYER_NAME, priority: 40 },
   { name: ORIGIN_LAYER_NAME, priority: 45 },
   { name: SKETCH_VERTEX_LAYER_NAME, priority: 50 },
@@ -64,6 +73,18 @@ export const PICK_LADDER: readonly PickLayerRung[] = [
 export const PICK_LAYER_PRIORITIES: Readonly<Record<string, number>> = Object.freeze(
   Object.fromEntries(PICK_LADDER.map(rung => [rung.name, rung.priority])),
 )
+
+/** Layer name -> position in PICK_LADDER. The pipeline's render tie-break for
+ *  two layers on one rung, so an equal priority draws in ladder order instead
+ *  of in registration order. An unknown layer sorts after the known ones. */
+export const PICK_LADDER_POSITIONS: Readonly<Record<string, number>> = Object.freeze(
+  Object.fromEntries(PICK_LADDER.map((rung, position) => [rung.name, position])),
+)
+
+/** Ladder position of `layer`, or a large value for a layer the ladder omits. */
+export function pickLadderPosition(layer: string): number {
+  return PICK_LADDER_POSITIONS[layer] ?? Number.MAX_SAFE_INTEGER
+}
 
 /** Priority of `layer`, defaulting to 0 like the resolver's own fallback. */
 export function pickPriorityOf(layer: string): number {

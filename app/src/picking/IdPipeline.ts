@@ -11,7 +11,7 @@ import {
   FACE_LAYER_NAME, EDGE_LAYER_NAME, REFERENCE_EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
   PLANE_LAYER_NAME, SKETCH_SURFACE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME,
   SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME,
-  FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME, pickPriorityOf,
+  FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME, pickPriorityOf, pickLadderPosition,
 } from './layerNames'
 import { DEFAULT_WINDOW_SIZE, pickRadiusPx } from './screenSpaceScale'
 import { getSectionClipPlane } from '@/viewport/sectionClipping'
@@ -244,9 +244,11 @@ export class IdPipeline {
     this.referenceEdgeLayer = new EdgeIdLayer(this.registry, {
       name: REFERENCE_EDGE_LAYER_NAME, priority: pickPriorityOf(REFERENCE_EDGE_LAYER_NAME),
     })
-    // depth-test-against-prev keeps B-rep face depth alive for the sketch surface
-    // layer. The vertex cubes have real depth extent, so ordinary depth testing
-    // ranks vertex over edge over face without any always-win escape hatch.
+    // depth-test-against-prev ranks the vertex cubes against the face depth,
+    // which the pipeline restores after an area pass so a face still culls the
+    // vertices behind it. The cubes have real depth extent, so ordinary depth
+    // testing ranks vertex over edge over face without any always-win escape
+    // hatch.
     this.vertexLayer = new VertexIdLayer(this.registry, {
       name: VERTEX_LAYER_NAME, priority: pickPriorityOf(VERTEX_LAYER_NAME),
       zPolicy: 'depth-test-against-prev', cubePixels: VERTEX_PICK_CUBE_PIXELS,
@@ -254,9 +256,13 @@ export class IdPipeline {
 
     // Helper layers. The plane renders at a negative priority so it sits
     // behind the B-rep stack -- bodies occlude the plane in the ID buffer.
-    // Order: planeFace (-10) -> B-rep (0/10/20) -> sketchSurface (30) ->
-    // sketchEntity (40) -> originMarker (45) -> sketchVertex (50) -> ...
-    // Priorities come from PICK_LADDER, the one data table the probe reads too.
+    // Order: planeFace (-10) -> face (0) -> sketchSurface (0) -> edge (10) ->
+    // referenceEdge (10) -> vertex (20) -> sketchEntity (40) -> originMarker
+    // (45) -> sketchVertex (50) -> ...
+    // sketchSurface shares the face rung and renders right after it: an area is
+    // a plane, so edges and vertices pick through it, and the pipeline restores
+    // the face-only depth between the two passes. Priorities come from
+    // PICK_LADDER, the one data table the probe reads too.
     this.planeLayer = new FaceIdLayer(this.registry, {
       name: PLANE_LAYER_NAME, priority: pickPriorityOf(PLANE_LAYER_NAME), zPolicy: 'clear-then-fresh',
     })
@@ -313,10 +319,10 @@ export class IdPipeline {
     this.layers = []
     this.addLayer(this.planeLayer)           // -10  behind everything
     this.addLayer(this.faceLayer)            //   0
+    this.addLayer(this.sketchSurfaceLayer)   //   0  an area is a plane: edges pick through it
     this.addLayer(this.edgeLayer)            //  10
     this.addLayer(this.referenceEdgeLayer)   //  10
     this.addLayer(this.vertexLayer)  //  20
-    this.addLayer(this.sketchSurfaceLayer)  //  30
     this.addLayer(this.sketchEntityLayer)    //  40
     this.addLayer(this.originLayer)          //  45
     this.addLayer(this.sketchVertexLayer)    //  50
@@ -368,12 +374,15 @@ export class IdPipeline {
   /**
    * Mount a layer. Layers are rendered in ascending `priority` order
    * (lowest priority first, highest priority drawn last and therefore
-   * highest pick precedence within the depth-test policy).
+   * highest pick precedence within the depth-test policy). Two layers on one
+   * rung draw in PICK_LADDER order, not registration order, so the pass list
+   * cannot shift when a constructor happens to add them differently.
    * Lets the pipeline grow its layer set without modifying this class.
    */
   addLayer(layer: IdLayer): void {
     this.layers.push(layer)
-    this.layers.sort((a, b) => a.priority - b.priority)
+    this.layers.sort((a, b) => (a.priority - b.priority)
+      || (pickLadderPosition(a.name) - pickLadderPosition(b.name)))
     // A content change on any layer clears its latch and asks for a repaint;
     // that is how a re-admitted layer gets a frame without waiting for an
     // unrelated write.
@@ -559,6 +568,14 @@ export class IdPipeline {
       const w = this.target.getWidth()
       const h = this.target.getHeight()
       let firstLayer = true
+      // An area writes depth for its own overlaps, so two overlapping areas of
+      // different sketches order by depth instead of draw order. Edges and
+      // vertices must see the faces' depth only, never an area's: before the
+      // first depth-testing layer after an area pass, the restore below puts
+      // the face-only depth back. With no area registered it never runs and the
+      // pass list is exactly the pre-area one.
+      let areaDrew = false
+      let restoredFaceDepth = false
 
       for (const layer of this.layers) {
         if (layer.scene.children.length === 0) continue
@@ -567,6 +584,10 @@ export class IdPipeline {
         // inheriting its stale decision, exactly as a throw would.
         if (this.latchedOutLayers.has(layer.name)) continue
         try {
+          if (areaDrew && !restoredFaceDepth && layer.zPolicy === 'depth-test-against-prev') {
+            this.restoreFaceDepth(renderer, camera)
+            restoredFaceDepth = true
+          }
           layer.onBeforeRender?.(w, h, this.pixelRatio)
 
           switch (layer.zPolicy) {
@@ -593,6 +614,7 @@ export class IdPipeline {
           firstLayer = false
           renderer.render(layer.scene, camera)
           this.layerFailureStreak.set(layer.name, 0)
+          if (layer === this.sketchSurfaceLayer) areaDrew = true
           // The cap occluder is part of the face pass: it runs after the face
           // ids have written depth, before edges and vertices test against it.
           // Its stencil is local to the ID target, so it is cleared inside.
@@ -661,6 +683,25 @@ export class IdPipeline {
     if (!this.target.isDirty()) return false
     this.render(renderer, camera)
     return true
+  }
+
+  /**
+   * Put the face-only depth back after a sketch area wrote its own.
+   *
+   * An area writes depth so overlapping areas order by depth, but an edge or
+   * vertex that follows would then be culled by the very area the user wants to
+   * see through. Only an area is see-through, never a B-rep face: redrawing the
+   * faces' depth (same triangles, polygon offset and clipping, no colour) keeps
+   * a face in front culling what lies behind it, and the section cap's depth
+   * fill keeps a cut opening opaque. Runs at most once per render cycle, and
+   * only when the area pass actually drew.
+   */
+  private restoreFaceDepth(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    renderer.clearDepth()
+    this.faceLayer.renderDepthOnly(renderer, camera)
+    // The cap's fill also writes depth over the cut opening. Without this the
+    // restored buffer would let an edge behind the cap be picked again.
+    if (this.sectionActive) this.renderSectionCapOccluder(renderer, camera)
   }
 
   /**

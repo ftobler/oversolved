@@ -50,13 +50,13 @@ describe('project pick through the edited sketch', () => {
     const { image, p, renderer } = scene()
     const face = p.registry.allocate(FACE_LAYER_NAME, 'face:F1')
     const area = p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'area:S1:0')
-    // The pipeline's order: the B-rep face at 0, then the sketch surface at 30.
-    // This harness paints with an unconditional overwrite and no depth model,
-    // while the real sketchSurface layer is depth-test-against-prev: on a
-    // coplanar face whether it wins is the unreliable case. What this pins is
-    // the resolve outcome, not a guaranteed depth win: a pixel the excluded
-    // layer painted leaves nothing, so the project filter answers a miss even
-    // though a body is right underneath.
+    // The pipeline's order: the B-rep face at 0, then the sketch surface right
+    // after it on the same face rung. This harness paints with an unconditional
+    // overwrite and no depth model, while the real sketchSurface layer is
+    // depth-test-against-prev: on a coplanar face whether it wins is the
+    // unreliable case. What this pins is the resolve outcome, not a guaranteed
+    // depth win: a pixel the excluded layer painted leaves nothing, so the
+    // project filter answers a miss even though a body is right underneath.
     image.mark(MID, MID, face).mark(MID, MID, area)
 
     expect(resolveUnderProject(p, renderer)).toBeNull()

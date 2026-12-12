@@ -69,6 +69,17 @@ describe('VertexIdLayer', () => {
     expect(mat.depthTest).toBe(false)
   })
 
+  it('the B-rep cube form runs with depthTest=true so a face still culls it', () => {
+    // The pipeline's vertex layer is this form. It must rank through the depth
+    // buffer (face culls a vertex behind it) instead of the point form's
+    // always-win escape hatch.
+    const cubes = new VertexIdLayer(reg, { cubePixels: 3 })
+    cubes.registerPart(makeReg())
+    const mesh = cubes.scene.children[0] as import('three').Mesh
+    expect((mesh.material as import('three').ShaderMaterial).depthTest).toBe(true)
+    cubes.dispose()
+  })
+
   it('skips vertices whose query is missing', () => {
     layer.registerPart({
       partKey: 'partial',

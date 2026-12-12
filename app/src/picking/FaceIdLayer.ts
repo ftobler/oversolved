@@ -80,6 +80,20 @@ export function buildFaceIdMaterial(): THREE.ShaderMaterial {
   })
 }
 
+/**
+ * The depth-only stand-in the pipeline redraws the faces with after a sketch
+ * area pass: the same triangles, polygon offset and clipping as the face IDs,
+ * but no colour. Areas write depth so overlapping areas order by depth; this
+ * puts the face-only depth back before the edges and vertices, so only an area
+ * can be seen through, never a face. A factory, not a one-off clone, so the
+ * shader warm-up manifest builds the same program.
+ */
+export function buildFaceIdDepthMaterial(): THREE.ShaderMaterial {
+  const material = buildFaceIdMaterial()
+  material.colorWrite = false
+  return material
+}
+
 export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
   readonly name: string
   readonly priority: number
@@ -87,6 +101,7 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
   protected readonly primitiveNounPlural = 'faces'
 
   private material = buildFaceIdMaterial()
+  private readonly depthMaterial = buildFaceIdDepthMaterial()
 
   constructor(registry: IdRegistry, config?: FaceIdLayerConfig) {
     super(registry)
@@ -177,12 +192,16 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
   dispose(): void {
     this.disposeParts()
     this.material.dispose()
+    this.depthMaterial.dispose()
   }
 
   // Attach or clear the section plane on every face this layer draws. The
-  // pipeline owns the timing; this only routes the shared plane list.
+  // pipeline owns the timing; this only routes the shared plane list. The
+  // depth-only stand-in follows the same clip so a restore pass can never
+  // re-introduce depth from the cut-away side.
   setClipping(active: boolean): void {
     applySectionClipping(this.material, active)
+    applySectionClipping(this.depthMaterial, active)
   }
 
   // Whether this layer currently carries the section plane (test/debug).
@@ -191,9 +210,11 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
   }
 
   // Draw the registered bodies with a stand-in material, for the section cap's
-  // stencil count and cap fill. The bodies are the same triangles the face IDs
-  // are drawn from, so the cap can never disagree with the silhouette the ID
-  // pass already has. The real material is restored before returning.
+  // stencil count and cap fill and for the pipeline's face-depth restore after
+  // an area pass. The bodies are the same triangles the face IDs are drawn
+  // from, so the cap and the restored depth can never disagree with the
+  // silhouette the ID pass already has. The real material is restored before
+  // returning.
   renderPartsWith(renderer: THREE.WebGLRenderer, camera: THREE.Camera, material: THREE.Material): void {
     if (this.parts.size === 0) return
     const previous: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = []
@@ -206,5 +227,10 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
     } finally {
       for (const entry of previous) entry.mesh.material = entry.material
     }
+  }
+
+  // Redraw the faces' depth with no colour; see buildFaceIdDepthMaterial.
+  renderDepthOnly(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    this.renderPartsWith(renderer, camera, this.depthMaterial)
   }
 }

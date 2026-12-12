@@ -10,6 +10,7 @@ import {
 import { initializeTools } from '@/tools'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { newIdBufferDispatchFixture, disposeIdBufferDispatchFixture } from './idBufferDispatchHarness'
+import { IdImage } from '@/picking/__tests__/pickCanvasHarness'
 import { useEditorState } from '@/hooks/useEditorState'
 
 describe('useIdBufferPointerDispatch', () => {
@@ -321,6 +322,53 @@ describe('useIdBufferPointerDispatch', () => {
 
     expect(spy).toHaveBeenCalledWith('?03;abc:edge', { isVertexPick: false, sourceKind: null })
     spy.mockRestore()
+  })
+
+  it('routes an edge over a sketch area as a B-rep dimension pick, not an area placement', async () => {
+    // The user's case: a dimension is pending and a body edge sits inside a
+    // visible sketch area. The REAL resolver reads both marks from the ID
+    // image, so this pins the end-to-end rule: the ladder puts the area on the
+    // face rung, below every edge, and the dispatcher must auto-project the
+    // edge rather than treat the hit as the area backdrop that places the
+    // dimension.
+    initializeTools()
+    pipeline.target.markClean()
+    const area = pipeline.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'sk1/surf:face0', 'sk1/surf:face0')
+    const edge = pipeline.registry.allocate(EDGE_LAYER_NAME, '?03;abc:edge', 'b#edge#0')
+    const image = new IdImage(800, 600)
+    image.disc(100.5, 100.5, 20, area)
+    image.mark(106, 103, edge)  // 7.4 px from the 100,100 cursor, inside the 8 px reach
+    // The dispatcher attaches its listeners through gl.domElement, so the
+    // image-backed read stub has to carry the canvas too.
+    const renderer = image.renderer() as import('three').WebGLRenderer & { domElement?: HTMLCanvasElement }
+    renderer.domElement = canvas
+    glRef.current = renderer
+    expect(pipeline.resolveSync(renderer, { x: 100, y: 100 }, {
+      allowedLayers: new Set([SKETCH_SURFACE_LAYER_NAME, EDGE_LAYER_NAME]),
+    })?.pickKey).toBe('b#edge#0')
+    useEditorState.setState({
+      activeTool: 'dimension',
+      activeFeatureId: 'feat1',
+      normalSelection: new Set(),
+      dimensionPicks: [{ isVertex: false, target: 'entity:feat1:l1' }],
+    })
+    const dimSpy = vi.spyOn(useSketchEditorStore.getState(), 'addBrepDimensionPick')
+    const placeSpy = vi.spyOn(useSketchEditorStore.getState(), 'finalizeDimensionPlacement')
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([SKETCH_SURFACE_LAYER_NAME, EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('click', { button: 0, clientX: 100, clientY: 100 }))
+    })
+
+    expect(dimSpy).toHaveBeenCalledWith('?03;abc:edge', { isVertexPick: false, sourceKind: null })
+    expect(placeSpy).not.toHaveBeenCalled()
+    expect(useSketchEditorStore.getState().normalSelection.has('?03;abc:edge')).toBe(false)
+    dimSpy.mockRestore()
+    placeSpy.mockRestore()
   })
 
   it('a B-rep face click under the dimension tool falls through to the generic selection toggle (pinned decision)', async () => {

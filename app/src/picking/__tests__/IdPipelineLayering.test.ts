@@ -11,8 +11,8 @@ describe('IdPipeline layering', () => {
     const layers = p.getLayers()
     expect(layers.map(l => l.name)).toEqual([
       'planeFace',
-      FACE_LAYER_NAME, EDGE_LAYER_NAME, 'referenceEdge', VERTEX_LAYER_NAME,
-      'sketchSurface', 'sketchEntity', 'originMarker', 'sketchVertex', 'dimensionLabel',
+      FACE_LAYER_NAME, 'sketchSurface', EDGE_LAYER_NAME, 'referenceEdge', VERTEX_LAYER_NAME,
+      'sketchEntity', 'originMarker', 'sketchVertex', 'dimensionLabel',
       'featureHandle', 'gizmoHandle',
     ])
     p.dispose()
@@ -21,12 +21,12 @@ describe('IdPipeline layering', () => {
   it('declares the documented z-policy on each layer', () => {
     const p = new IdPipeline({ width: 100, height: 100 })
     const layers = p.getLayers()
-    expect(layers[0].zPolicy).toBe('clear-then-fresh')  // planeFace (behind)
-    expect(layers[1].zPolicy).toBe('clear-then-fresh')         // face
-    expect(layers[2].zPolicy).toBe('depth-test-against-prev')  // edge: reuse face depth
-    expect(layers[3].zPolicy).toBe('depth-test-against-prev')  // reference curves: reuse face depth
-    expect(layers[4].zPolicy).toBe('depth-test-against-prev')   // vertex: preserves face depth for sketch surface
-    expect(layers[5].zPolicy).toBe('depth-test-against-prev')   // sketchSurface: occluded by real B-rep depth
+    expect(layers[0].zPolicy).toBe('clear-then-fresh')          // planeFace (behind)
+    expect(layers[1].zPolicy).toBe('clear-then-fresh')          // face
+    expect(layers[2].zPolicy).toBe('depth-test-against-prev')   // sketchSurface: over the face depth, writes its own
+    expect(layers[3].zPolicy).toBe('depth-test-against-prev')   // edge: reuse the restored face depth
+    expect(layers[4].zPolicy).toBe('depth-test-against-prev')   // reference curves: reuse the restored face depth
+    expect(layers[5].zPolicy).toBe('depth-test-against-prev')   // vertex: ranks against the restored face depth
     expect(layers[6].zPolicy).toBe('clear-then-fresh')          // sketchEntity
     expect(layers[7].zPolicy).toBe('no-depth')                  // originMarker
     expect(layers[8].zPolicy).toBe('no-depth')                  // sketchVertex
@@ -36,12 +36,15 @@ describe('IdPipeline layering', () => {
     p.dispose()
   })
 
-  it('addLayer keeps the array sorted by priority', () => {
+  it('addLayer keeps the array sorted by priority then ladder position', () => {
     const p = new IdPipeline({ width: 100, height: 100 })
     // originMarker at 45, between sketchEntity and sketchVertex: it must beat
     // the plane and the sketch curves it sits on, and lose to a sketch point
-    // that shares its position. See the note at its construction.
-    expect(p.getLayers().map(l => l.priority)).toEqual([-10, 0, 10, 10, 20, 30, 40, 45, 50, 70, 80, 90])
+    // that shares its position. See the note at its construction. sketchSurface
+    // and face share 0 and sit in ladder order.
+    expect(p.getLayers().map(l => l.priority)).toEqual([-10, 0, 0, 10, 10, 20, 40, 45, 50, 70, 80, 90])
+    expect(p.getLayers().findIndex(l => l.name === 'sketchSurface'))
+      .toBe(p.getLayers().findIndex(l => l.name === FACE_LAYER_NAME) + 1)
     p.dispose()
   })
 

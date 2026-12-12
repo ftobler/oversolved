@@ -53,11 +53,13 @@ describe('scene probe hitTest ordering', () => {
       'sketchVertex',
       'originMarker',
       'sketchEntity',
-      'sketchSurface',
       'vertex',
       'edge',
       'referenceEdge',
+      // face and sketchSurface share the face rung; the probe breaks an equal
+      // priority by publication order here, which is the ladder's own order.
       'face',
+      'sketchSurface',
       'planeFace',
     ])
     expect(hits.map(h => h.distancePx)).toEqual(new Array(PICK_LADDER.length).fill(0))

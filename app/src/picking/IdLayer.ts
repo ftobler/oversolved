@@ -11,6 +11,10 @@ import { primitivePickKey } from './pickKey'
  * - 'depth-test-against-prev': reuse the previous layer's depth values;
  *   used by the B-rep edge (including the reference-edge layer), vertex and
  *   sketch-surface layers so the face depth already in the buffer culls them.
+ *   A sketch area is the exception in what it leaves behind: it writes depth
+ *   for its own overlaps, and the pipeline restores the faces' depth before the
+ *   first depth-testing layer that follows it (see IdPipeline.render), so only
+ *   an area is ever see-through.
  * - 'clear-then-fresh': clearDepth() then render with normal depth test
  *   and write; used by face layer here, and by helper/plane layers later.
  * - 'no-depth': depth test off, always wins where it draws; used by

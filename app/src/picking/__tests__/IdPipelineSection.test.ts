@@ -189,6 +189,36 @@ describe('IdPipeline section cap occluder', () => {
     p.dispose()
   })
 
+  it('re-runs the cap depth fill after an area pass, before the edge pass', () => {
+    // The area pass leaves its own depth; the restore clears it and redraws the
+    // faces, which also drops the cap's depth. Without the second cap fill an
+    // edge behind the cut opening would become pickable through the cap again.
+    setSectionClipPlane(sectionPlaneFromFrame({ normal: [0, 0, 1], point: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0] }, 0, false))
+    const p = new IdPipeline({ width: 8, height: 8 })
+    registerPart(p)
+    p.sketchSurfaceLayer.registerPart({
+      partKey: 'sk1',
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      triangleToFace: new Uint32Array([0]),
+      faceQueries: ['surface@sk1'],
+    })
+    p.setSectionActive(true)
+
+    const recorder = recordingRenderer()
+    p.markDirty()
+    p.render(recorder.renderer, new THREE.Camera())
+
+    const isCapFill = (r: RenderRecord) =>
+      r.scene !== p.faceLayer.scene
+      && (r.material as THREE.ShaderMaterial | null)?.stencilFunc === THREE.NotEqualStencilFunc
+    const fills = recorder.renders.filter(isCapFill)
+    expect(fills).toHaveLength(2)
+    const secondFillAt = recorder.renders.lastIndexOf(fills[1])
+    const edgeAt = recorder.renders.findIndex(r => r.scene === p.edgeLayer.scene)
+    expect(edgeAt).toBeGreaterThan(secondFillAt)
+    p.dispose()
+  })
+
   it('runs no cap pass while the section is off', () => {
     const p = new IdPipeline({ width: 8, height: 8 })
     registerPart(p)

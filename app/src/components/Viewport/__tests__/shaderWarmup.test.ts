@@ -103,10 +103,10 @@ describe('shader warm-up manifest', () => {
     expect(set.scene.children.some(object => (object as THREE.InstancedMesh).isInstancedMesh)).toBe(true)
   })
 
-  it('puts the four ID materials in the hover stage and keeps them target-bound', () => {
+  it('puts the five ID materials in the hover stage and keeps them target-bound', () => {
     const set = buildWarmupSet('part', 'hover')
     const shaders = materialsOf(set, m => m instanceof THREE.ShaderMaterial) as THREE.ShaderMaterial[]
-    expect(shaders).toHaveLength(4)
+    expect(shaders).toHaveLength(5)
     // The face and edge shaders write vertex colours; the cube shader scales by
     // a screen-space half extent, and the points form is a 1-pixel point.
     const sources = shaders.map(m => m.vertexShader)
@@ -116,6 +116,21 @@ describe('shader warm-up manifest', () => {
     expect(sources.some(s => s.includes('gl_PointSize = 1.0'))).toBe(true)
     expect(set.targetBound).toBe(true)
     for (const material of shaders) expect(material.clippingPlanes).toBeNull()
+  })
+
+  it('warms the face depth-only material from its factory', () => {
+    // The restore pass after a sketch area draws the faces with a colourless
+    // variant; it shares the face shader but is its own material instance, so
+    // the manifest has to build it or the first area hover compiles.
+    const set = buildWarmupSet('part', 'hover')
+    const depth = materialsOf(set, m => m instanceof THREE.ShaderMaterial && m.colorWrite === false)
+    expect(depth).toHaveLength(1)
+    const material = depth[0] as THREE.ShaderMaterial
+    expect(material.polygonOffset).toBe(true)
+    expect(material.polygonOffsetFactor).toBe(1)
+    expect(material.polygonOffsetUnits).toBe(1)
+    expect(material.clipping).toBe(true)
+    expect(material.vertexShader).toContain('vColor = color')
   })
 
   it('adds the points-form vertex program to the clipped section stage too', () => {
