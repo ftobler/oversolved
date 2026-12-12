@@ -1363,6 +1363,12 @@ export const editorState = createStore<EditorState>((set, get) => ({
       // double-click editor shows. Angle is the only angular dimension kind;
       // every other one (length, point distances, radius, diameter) is a length.
       quantity: constraintKind === 'angle' ? 'angle' : 'length',
+      // The first typed length may scale the whole sketch about the document
+      // origin, so every entity keeps its proportions and the origin-anchored
+      // corner stays put. Only this fresh placement sends the centre; a later
+      // double-click edit is a plain value write.
+      rescaleAbout: [activeOriginLocal[0], activeOriginLocal[1]],
+      onScaled: (factor, centre) => sketchCallbacks.followSketchScale?.(featureId, factor, centre),
       onFlip,
       driven: forcedDriven,
       ...(forcedDriven && { drivenLockHint: DRIVEN_LOCK_HINT }),

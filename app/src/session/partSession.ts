@@ -14,6 +14,9 @@ export interface PartApplied {
   created: string[]
   touched: string[]
   noOp: boolean
+  // The factor a reducer scaled the document by: the placement value box's
+  // camera follows it. Absent on every other reply.
+  scaled?: number
 }
 
 export interface PartFailure {
@@ -208,6 +211,7 @@ function parseResult(text: string): PartResult {
       created?: string[]
       touched?: string[]
       no_op?: boolean
+      scaled?: number
     }
     if (value.ok === true) {
       return {
@@ -215,6 +219,7 @@ function parseResult(text: string): PartResult {
         created: value.created ?? [],
         touched: value.touched ?? [],
         noOp: value.no_op === true,
+        ...(typeof value.scaled === 'number' && Number.isFinite(value.scaled) && { scaled: value.scaled }),
       }
     }
     return {

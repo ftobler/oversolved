@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   projectWorldToSketch,
+  projectSketchToWorld,
   builtinPlaneTransform,
   planeTransformNormal,
   buildPartSnapSketch,
@@ -43,6 +44,20 @@ describe('planeTransformNormal', () => {
   it('reads the normal of an arbitrary rotation', () => {
     const t: PlaneTransform = { rotation: [1, 0, 0,  0, 0, 1,  0, -1, 0], origin: [4, 5, 6] }
     expect(planeTransformNormal(t)).toEqual([0, -1, 0])
+  })
+})
+
+describe('projectSketchToWorld', () => {
+  it('round-trips a point on each builtin plane and its offset origin', () => {
+    const offset: PlaneTransform = { ...TOP_PT, origin: [3, -4, 5] }
+    for (const plane of [FRONT_PT, TOP_PT, RIGHT_PT, offset]) {
+      for (const local of [[0, 0], [2.5, -7], [-31.7, 18.3]] as [number, number][]) {
+        const world = projectSketchToWorld(local, plane)
+        const back = projectWorldToSketch(world, plane)
+        expect(back[0]).toBeCloseTo(local[0], 9)
+        expect(back[1]).toBeCloseTo(local[1], 9)
+      }
+    }
   })
 })
 

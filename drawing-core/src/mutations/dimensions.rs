@@ -90,6 +90,7 @@ pub(crate) fn add_dimension(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id, view],
     })
 }
@@ -107,6 +108,7 @@ pub(crate) fn move_dimension_text(
     let view = dimension_view(doc, &id);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: touched_dimension(id, view),
     })
 }
@@ -160,6 +162,7 @@ pub(crate) fn set_dimension_field(
     let view = dimension_view(doc, &id);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: touched_dimension(id, view),
     })
 }
@@ -202,6 +205,7 @@ pub(crate) fn reattach_anchor(
     let view = dimension_view(doc, &id);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: touched_dimension(id, view),
     })
 }

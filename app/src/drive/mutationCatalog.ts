@@ -1389,6 +1389,7 @@ export const MUTATION_CATALOG = {
       featureId: str(),
       constraintId: str(),
       value: scalar('A number, or an expression string such as `"width/2"` stored as typed and resolved by the solve. A `point_distance` value of 0 is refused; coincident points are a `coincident` constraint.'),
+      rescale_about: optPoint('Optional sketch-local centre: scales an otherwise unreferenced sketch so the first length dimension fits; a non-constant expression, a unit-suffixed constant such as `25.4mm` or any other document content makes it a plain value write.'),
     },
   },
   set_constraint_pos: {

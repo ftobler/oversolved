@@ -33,7 +33,7 @@ import { useSectionPipelineEffects } from '@/viewport/useSection'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
-import { fitToContent, alignToFrame, alignToFace, traceCamera } from '@/components/Viewport/cameraController'
+import { fitToContent, alignToFrame, alignToFace, scaleViewAbout, traceCamera } from '@/components/Viewport/cameraController'
 import type { TurntableControls } from '@/components/Viewport/turntable'
 import EnvLight, { ENV_INTENSITY } from '@/components/Viewport/EnvLight'
 import { ENV_HDR_URL } from '@/components/Viewport/envMap'
@@ -147,6 +147,9 @@ export interface ViewportHandle {
   cancelPendingFit: () => void
   alignCameraToFrame: (frame: PlaneTransform) => void
   alignCameraToFace: (faceNormal: [number, number, number], faceCenter: [number, number, number]) => void
+  // Follow a document scaled by `factor` about the world `centre`: the camera
+  // scales the same way so the picture does not move. Camera-only.
+  scaleCameraAbout: (factor: number, centre: [number, number, number]) => void
 }
 
 export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
@@ -478,6 +481,17 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // while acting through refs (the orientation cube's hover and snap).
   const requestRender = useCallback(() => invalidateRef.current?.(), [])
 
+  const scaleCameraAbout = useCallback(
+    (factor: number, centre: [number, number, number]) => {
+      noteUserCameraMove()  // a user gesture, not the load fit's
+      const camera = cameraRef.current
+      if (!camera) return
+      scaleViewAbout(camera, controlsRef.current, factor, new THREE.Vector3(...centre))
+      invalidateRef.current?.()  // camera move outside React, same as the fit
+    },
+    [noteUserCameraMove],
+  )
+
   useImperativeHandle(
     ref,
     () => ({
@@ -486,8 +500,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       cancelPendingFit,
       alignCameraToFrame,
       alignCameraToFace,
+      scaleCameraAbout,
     }),
-    [captureScreenshotForSaving, autoZoomToFit, cancelPendingFit, alignCameraToFrame, alignCameraToFace],
+    [captureScreenshotForSaving, autoZoomToFit, cancelPendingFit, alignCameraToFrame, alignCameraToFace, scaleCameraAbout],
   )
 
   // Which button opened the gesture and how far it travelled. Shared with the

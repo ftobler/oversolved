@@ -75,6 +75,7 @@ pub(crate) fn add_base_view(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -125,6 +126,7 @@ pub(crate) fn add_projected_view(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -231,6 +233,7 @@ pub(crate) fn add_section_view(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -279,6 +282,7 @@ pub(crate) fn set_section_field(
     touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }
@@ -341,6 +345,7 @@ pub(crate) fn add_detail_view(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -422,6 +427,7 @@ pub(crate) fn set_detail_field(
     touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }
@@ -485,6 +491,7 @@ pub(crate) fn move_view(
     touched.extend(notes);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }
@@ -661,6 +668,7 @@ pub(crate) fn set_view_field(
     touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }

@@ -38,6 +38,7 @@ pub(crate) fn add_sheet(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -72,6 +73,7 @@ pub(crate) fn set_sheet_field(
     }
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -106,6 +108,7 @@ pub(crate) fn set_title_block_field(
     }
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: vec![id],
     })
 }

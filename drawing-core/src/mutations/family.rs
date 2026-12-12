@@ -217,6 +217,7 @@ pub fn set_drawing_field(
     // rendered group, so the whole document is the dirty set.
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: doc
             .features
             .iter()
@@ -239,6 +240,7 @@ pub fn rename_feature(doc: &mut DrawingDoc, target: &str, label: &str) -> Result
     }
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -287,6 +289,7 @@ pub fn set_feature_visible(
     touched.extend(dimensions);
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }
@@ -328,6 +331,7 @@ pub fn move_feature(doc: &mut DrawingDoc, target: &str, index: u32) -> Result<Ap
     }
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched,
     })
 }
@@ -358,6 +362,7 @@ pub fn delete_feature(
         .retain(|feature| !removal.iter().any(|gone| gone == feature.id()));
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: removal,
     })
 }

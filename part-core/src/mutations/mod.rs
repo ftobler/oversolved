@@ -1518,6 +1518,15 @@ pub enum PartMutation {
         feature_id: String,
         constraint_id: String,
         value: ConstraintValue,
+        /// The optional sketch-local centre a first length dimension scales an
+        /// otherwise unreferenced sketch about; every other write (including a
+        /// unit-suffixed constant) is plain.
+        #[serde(
+            default,
+            rename = "rescale_about",
+            skip_serializing_if = "Option::is_none"
+        )]
+        rescale_about: Option<[f64; 2]>,
     },
     /// Flip a dimension between a driver and a reference measurement.
     SetConstraintDriven {
@@ -2476,6 +2485,21 @@ impl PartMutation {
                     env,
                 )
             }),
+            Self::SetConstraintValue {
+                feature_id,
+                constraint_id,
+                value,
+                rescale_about,
+            } => {
+                let scaled = sketch::set_constraint_value(
+                    doc,
+                    feature_id,
+                    constraint_id,
+                    value,
+                    *rescale_about,
+                )?;
+                Ok(scaled.map_or(Value::Null, |factor| json!({ "scaled": factor })))
+            }
             _ => self.apply_plain(doc, ctx).map(|()| Value::Null),
         }
     }
@@ -2623,11 +2647,6 @@ impl PartMutation {
                 sketch::set_constraint_sign(doc, feature_id, constraint_id, *sign);
                 Ok(())
             }
-            Self::SetConstraintValue {
-                feature_id,
-                constraint_id,
-                value,
-            } => sketch::set_constraint_value(doc, feature_id, constraint_id, value),
             Self::SetConstraintDriven {
                 feature_id,
                 constraint_id,

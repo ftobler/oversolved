@@ -548,6 +548,61 @@ describe('round-trip side effects', () => {
     expect(restored.initial.l1).toEqual([0, 0, 10, 0])
   })
 
+  it('a first length dimension scales the sketch and its placement undoes as one entry', () => {
+    docRef.current = {
+      version: 1,
+      kind: 'part',
+      features: [{
+        id: 'sk1',
+        kind: 'sketch',
+        plane: '@builtin_plane_front',
+        entities: [{ id: 'l1', kind: 'line' }],
+        initial: { l1: [0, 0, 31.7, 0] },
+        constraints: [],
+      }],
+    } as unknown as PartDoc
+    const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))
+
+    act(() => { result.current.beginPlacement() })
+    act(() => {
+      result.current.handleMutation({
+        type: 'add_constraint', id: 'c1', featureId: 'sk1', kind: 'length',
+        targets: ['entity:sk1:l1'], value: 31.7,
+      } as Mutation)
+    })
+    let scaled: number | undefined
+    act(() => {
+      const applied = result.current.handleMutation({
+        type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 300,
+        rescale_about: [0, 0],
+      } as Mutation) as { ok: true; scaled?: number }
+      scaled = applied.scaled
+    })
+    act(() => { result.current.commitPlacement() })
+
+    // The reducer's answer crossed the real WASM session: the whole sketch
+    // scaled, and the row landed with the typed value.
+    expect(scaled).toBeCloseTo(300 / 31.7, 9)
+    const sk = docRef.current!.features![0] as {
+      initial: Record<string, number[]>
+      constraints: Array<{ id: string; value?: number }>
+    }
+    expect(sk.initial.l1).toEqual([0, 0, 300, 0])
+    expect(sk.constraints).toHaveLength(1)
+    expect(sk.constraints[0].value).toBe(300)
+
+    // Place + type + confirm is one undo entry; undo restores both the old
+    // geometry and the absent dimension.
+    expect(result.current.undoStack).toHaveLength(1)
+    act(() => { result.current.handleUndo() })
+    const restored = docRef.current!.features![0] as {
+      initial: Record<string, number[]>
+      constraints: unknown[]
+    }
+    expect(restored.initial.l1).toEqual([0, 0, 31.7, 0])
+    expect(restored.constraints).toHaveLength(0)
+  })
+
   it('move_entity adopts the drag frame without applying the delta on top', () => {
     docRef.current = sketchDoc()
     const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: false }))

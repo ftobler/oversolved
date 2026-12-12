@@ -59,6 +59,7 @@ pub(crate) fn add_note(
     });
     Ok(Applied {
         created: vec![id.clone()],
+        scaled: None,
         touched: vec![id],
     })
 }
@@ -110,6 +111,7 @@ pub(crate) fn set_note_field(
     }
     Ok(Applied {
         created: Vec::new(),
+        scaled: None,
         touched: vec![id],
     })
 }

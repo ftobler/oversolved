@@ -147,6 +147,74 @@ pub(crate) fn coord_pairs(
     Some(pairs)
 }
 
+/// The entity kinds the document can hold, mirrored from the TypeScript
+/// registry's `ENTITY_PARAM_LAYOUT` and the solver's `Kind`. The scale reads it
+/// (and its coverage test enumerates it), so a kind added here without a scale
+/// layout fails that test instead of silently never scaling.
+pub(crate) const ENTITY_KINDS: [&str; 7] = [
+    "line",
+    "circle",
+    "arc",
+    "ellipse",
+    "spline",
+    "fit_spline",
+    "point",
+];
+
+/// The scalar block length of a fixed-size entity kind, for seeding a missing
+/// `initial` block with zeros the way the lowering does. None for a fit spline
+/// (its block is the authored point list) and an unknown kind.
+pub(crate) fn entity_param_count(kind: &str) -> Option<usize> {
+    Some(match kind {
+        "line" => 4,
+        "circle" => 3,
+        "arc" => 5,
+        "ellipse" => 5,
+        "spline" => 8,
+        "point" => 2,
+        _ => return None,
+    })
+}
+
+/// Scale one entity's stored params by `factor` about the sketch-local `centre`.
+/// Every coordinate pair moves; a circle or arc radius and an ellipse's two
+/// semi-axes grow by the factor, while arc angles and the ellipse rotation are
+/// left alone. None when the kind's block is not in the table, so a caller
+/// writes the value without a scale instead of half-scaling the sketch.
+pub(crate) fn scale_entity_params(
+    kind: &str,
+    n_params: usize,
+    handles: Option<Handles>,
+    params: &[f64],
+    centre: [f64; 2],
+    factor: f64,
+) -> Option<Vec<f64>> {
+    if !ENTITY_KINDS.contains(&kind) {
+        return None;
+    }
+    let pairs = coord_pairs(kind, n_params, handles)?;
+    let mut scaled = params.to_vec();
+    for (x, y) in pairs {
+        if x >= scaled.len() || y >= scaled.len() {
+            return None;
+        }
+        scaled[x] = centre[0] + factor * (params[x] - centre[0]);
+        scaled[y] = centre[1] + factor * (params[y] - centre[1]);
+    }
+    let sizes: &[usize] = match kind {
+        "circle" | "arc" => &[2],
+        "ellipse" => &[2, 3],
+        _ => &[],
+    };
+    for &index in sizes {
+        if index >= scaled.len() {
+            return None;
+        }
+        scaled[index] = factor * params[index];
+    }
+    Some(scaled)
+}
+
 fn circle_radius_problem(radius: f64, label: &str) -> Option<String> {
     if radius > ENTITY_SIZE_FLOOR {
         return None;
