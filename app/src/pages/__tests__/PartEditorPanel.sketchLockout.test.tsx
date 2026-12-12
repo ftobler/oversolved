@@ -54,7 +54,7 @@ function renderPanel(mode: PartToolbarMode) {
       <PartEditorPanel
         mode={mode}
         setMode={vi.fn()}
-        isMutation={false}
+        isAutomatic={false}
         loading={false}
         planeSelectionFeatureId={null}
         handleAddFeature={vi.fn()}

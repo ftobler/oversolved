@@ -21,9 +21,9 @@ export interface UsePartToolbarModeReturn {
   mode: PartToolbarMode
   evaluatedMode: PartToolbarMode
   openEditMode: PartToolbarMode | null
-  // True while the shown tab is the open edit and that edit is a sketch or a
-  // sheet feature: the thumb's pink fill. A sheet part at rest is not an edit.
-  isMutation: boolean
+  // True while the shown tab is the one the app evaluated: the thumb's pink
+  // fill marks the app's pick. Only a manual peek is neutral.
+  isAutomatic: boolean
   chooseMode: (next: PartToolbarMode) => void
 }
 
@@ -59,7 +59,7 @@ export function usePartToolbarMode(
   }, [contextKey, evaluatedMode])
 
   const mode = manual?.key === contextKey ? manual.mode : evaluatedMode
-  const isMutation = mode === open && (open === 'sketch' || open === 'sheet')
+  const isAutomatic = mode === evaluatedMode
 
-  return { mode, evaluatedMode, openEditMode: open, isMutation, chooseMode }
+  return { mode, evaluatedMode, openEditMode: open, isAutomatic, chooseMode }
 }
