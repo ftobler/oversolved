@@ -23,13 +23,13 @@ describe('subscribeSceneInvalidation', () => {
     unsubscribe = subscribeSceneInvalidation(invalidate)
 
     usePartEditorStore.setState({ isRebuilding: true })
-    editorState.getState().setHoveredSelectionId('@ex1')
+    editorState.getState().setHover('@ex1', null)
     useViewOptionsStore.getState().setBrightness(1.4)
 
     expect(invalidate).toHaveBeenCalledTimes(3)
 
     usePartEditorStore.setState({ isRebuilding: false })
-    editorState.getState().setHoveredSelectionId(null)
+    editorState.getState().setHover(null, null)
     useViewOptionsStore.getState().setBrightness(1)
   })
 
@@ -67,11 +67,11 @@ describe('subscribeSceneInvalidation', () => {
     stop()
 
     usePartEditorStore.setState({ isRebuilding: true })
-    editorState.getState().setHoveredSelectionId('@ex1')
+    editorState.getState().setHover('@ex1', null)
 
     expect(invalidate).not.toHaveBeenCalled()
 
     usePartEditorStore.setState({ isRebuilding: false })
-    editorState.getState().setHoveredSelectionId(null)
+    editorState.getState().setHover(null, null)
   })
 })

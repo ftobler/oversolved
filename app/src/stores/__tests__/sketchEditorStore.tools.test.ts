@@ -32,7 +32,7 @@ describe('sketchEditorStore', () => {
       // dispatcher keeps a hover whose layer the new tool still allows, and
       // sketchEntity is one, so the store has to drop it here.
       useSketchEditorStore.getState().setActiveTool('project')
-      useSketchEditorStore.getState().setHoveredSelectionId('entity:A:L1')
+      useSketchEditorStore.getState().setHover('entity:A:L1', null)
 
       useSketchEditorStore.getState().setActiveTool(null)
 
@@ -69,7 +69,7 @@ describe('sketchEditorStore', () => {
 
     it('keeps a hover when switching between tools that did not make it pickable', () => {
       useSketchEditorStore.getState().setActiveTool('line')
-      useSketchEditorStore.getState().setHoveredSelectionId('entity:S1:L1')
+      useSketchEditorStore.getState().setHover('entity:S1:L1', null)
       useSketchEditorStore.getState().setHoveredVertex('vertex:S1:L1:end', [10, 0], 'vertex')
 
       useSketchEditorStore.getState().setActiveTool('circle')

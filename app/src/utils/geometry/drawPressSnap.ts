@@ -5,6 +5,7 @@
 // vertex sometimes authored no coincident.
 import type { SnapKind } from '@/registry'
 import { ORIGIN_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '@/picking/layerNames'
+import { hoverPickKey } from '@/picking/pickKey'
 import { vertexPositionAt, type SketchGeometry } from '@/utils/geometry/drawAutoConstraints'
 
 /** The fields of the id-buffer hit a press needs. Structural on purpose: the
@@ -12,6 +13,9 @@ import { vertexPositionAt, type SketchGeometry } from '@/utils/geometry/drawAuto
 export interface DrawPressHit {
   layer: string
   entityKey: string
+  // Per-primitive identity of a B-rep hit; normalised into the paired hover
+  // field by hoverPickKey, the same rule the hover adapters use.
+  pickKey?: string
 }
 
 /** The snap fields a draw click reads, all derived from one press pixel. */
@@ -20,6 +24,9 @@ export interface DrawPressSnap {
   hoveredVertexPosition: [number, number] | null
   hoveredSnapKind: SnapKind | null
   hoveredSelectionId: string | null
+  // The press publish carries the pick key with the query, so the highlight it
+  // leaves behind names the exact primitive the click resolved.
+  hoveredPickKey: string | null
 }
 
 const NO_PRESS_SNAP: DrawPressSnap = {
@@ -27,6 +34,7 @@ const NO_PRESS_SNAP: DrawPressSnap = {
   hoveredVertexPosition: null,
   hoveredSnapKind: null,
   hoveredSelectionId: null,
+  hoveredPickKey: null,
 }
 
 /**
@@ -54,6 +62,7 @@ export function resolveDrawPressSnap(
       // foreign vertex ref to a projected point, and keeping the two fields in
       // step means no tool needs a second source for "what was picked".
       hoveredSelectionId: hit.entityKey,
+      hoveredPickKey: hoverPickKey(hit.entityKey, hit.pickKey),
     }
   }
   if (hit.layer === ORIGIN_LAYER_NAME) {
@@ -62,7 +71,12 @@ export function resolveDrawPressSnap(
       hoveredVertexPosition: [originLocal[0], originLocal[1]],
       hoveredSnapKind: 'vertex',
       hoveredSelectionId: hit.entityKey,
+      hoveredPickKey: hoverPickKey(hit.entityKey, hit.pickKey),
     }
   }
-  return { ...NO_PRESS_SNAP, hoveredSelectionId: hit.entityKey }
+  return {
+    ...NO_PRESS_SNAP,
+    hoveredSelectionId: hit.entityKey,
+    hoveredPickKey: hoverPickKey(hit.entityKey, hit.pickKey),
+  }
 }

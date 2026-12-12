@@ -56,17 +56,19 @@ describe('hover setters do not notify when nothing changed', () => {
     s.setHoveredVertex(null, null, null)
   })
 
-  it('setHoveredPickKey is silent on a repeated clear and fires on a real change', () => {
-    // The b-rep hover path tears the per-primitive key down before re-applying it
-    // (clearAllHover -> setHoveredPickKey(null)), so an unguarded write would
-    // wake every subscriber on every move, exactly like the other hover setters.
+  it('setHover is silent on a repeated clear and fires once for a real pair', () => {
+    // The hover path tears the pair down before re-applying it
+    // (clearAllHover -> setHover(null, null)), so an unguarded write would wake
+    // every subscriber on every move, exactly like the vertex setter above.
     const s = useSketchEditorStore.getState()
-    s.setHoveredPickKey(null)
+    s.setHover(null, null)
     expect(countNotifications(() => {
-      for (let i = 0; i < 50; i++) s.setHoveredPickKey(null)
+      for (let i = 0; i < 50; i++) s.setHover(null, null)
     })).toBe(0)
-    expect(countNotifications(() => s.setHoveredPickKey('ex1/b0#edge#2'))).toBe(1)
-    expect(countNotifications(() => s.setHoveredPickKey('ex1/b0#edge#2'))).toBe(0)
-    s.setHoveredPickKey(null)
+    expect(countNotifications(() => s.setHover('ex1/b0', 'ex1/b0#edge#2'))).toBe(1)
+    expect(countNotifications(() => s.setHover('ex1/b0', 'ex1/b0#edge#2'))).toBe(0)
+    // Only the pick key moving (two primitives sharing one query) still notifies.
+    expect(countNotifications(() => s.setHover('ex1/b0', 'ex1/b0#edge#3'))).toBe(1)
+    s.setHover(null, null)
   })
 })

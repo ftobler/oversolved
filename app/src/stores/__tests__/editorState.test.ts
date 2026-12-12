@@ -157,7 +157,7 @@ describe('resetSessionTransients', () => {
     store.setActiveFeatureId('sk1')
     editorState.setState({ activeTool: 'dimension', modeStack: ['tool:dimension'] })
     store.setNormalSelection(new Set(['entity:sk1:l1']))
-    store.setHoveredSelectionId('entity:sk1:l1')
+    store.setHover('entity:sk1:l1', null)
     store.setHoveredVertex('vertex:sk1:l1:start', [0, 0], 'vertex')
     store.setDrag({ type: 'vertex', vertexId: 'entity:sk1:l1', featureId: 'sk1', entityId: 'l1' } as never)
     store.setIsPointerDown(true)
@@ -201,6 +201,29 @@ describe('resetSessionTransients', () => {
     expect(after.activeTool).toBeNull()
     expect(after.modeStack).toEqual(['pick'])
     expect(after.activeFeatureId).toBe('sk1')
+  })
+})
+
+describe('setHover', () => {
+  it('writes the query and its pick key in one notification', () => {
+    // The pair is one hover value. Two separate writes would let a subscriber
+    // observe the new query with the previous primitive's key, which is exactly
+    // the cross-highlight the hover store used to show after a draw press.
+    const store = editorState.getState()
+    store.setHover('qA', 'b#edge#0')
+
+    const seen: { id: string | null; key: string | null }[] = []
+    const unsubscribe = editorState.subscribe((state) => {
+      seen.push({ id: state.hoveredSelectionId, key: state.hoveredPickKey })
+    })
+    try {
+      editorState.getState().setHover('qB', 'b#edge#1')
+    } finally {
+      unsubscribe()
+    }
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toEqual({ id: 'qB', key: 'b#edge#1' })
   })
 })
 

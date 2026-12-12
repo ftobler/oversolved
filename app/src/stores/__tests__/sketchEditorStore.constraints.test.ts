@@ -1276,7 +1276,7 @@ describe('sketchEditorStore', () => {
         setSketchCallback('onMutation', handler)
         useSketchEditorStore.getState().setActiveFeatureId('S1')
         useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L1')
-        useSketchEditorStore.getState().setHoveredSelectionId('entity:S1:L1')
+        useSketchEditorStore.getState().setHover('entity:S1:L1', null)
 
         expect(useSketchEditorStore.getState().applyConstraint('horizontal')).toBeNull()
 

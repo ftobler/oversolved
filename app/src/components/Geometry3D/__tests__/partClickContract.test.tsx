@@ -19,7 +19,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 // If the path ever re-introduces the @bodyId auto-add, this mirror must NOT be
 // updated to match -- it documents the intended contract.
 function simulateFaceClick(hoverQuery: string) {
-  useSketchEditorStore.getState().setHoveredSelectionId(hoverQuery)
+  useSketchEditorStore.getState().setHover(hoverQuery, null)
   const state = useSketchEditorStore.getState()
   const currentHover = state.hoveredSelectionId
   if (!currentHover) return

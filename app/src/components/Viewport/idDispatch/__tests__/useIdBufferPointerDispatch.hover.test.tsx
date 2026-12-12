@@ -1,10 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as THREE from 'three'
 import { renderHook, act } from '@testing-library/react'
 import { useIdBufferPointerDispatch } from '../useIdBufferPointerDispatch'
 import { registerDimCallbacks } from '../dimensionLabelCallbacks'
 import { IdPipeline, DIMENSION_LABEL_LAYER_NAME, SKETCH_SURFACE_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, EDGE_LAYER_NAME } from '@/picking'
+import { hoverActiveFrom } from '@/picking/highlightActive'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { newIdBufferDispatchFixture, disposeIdBufferDispatchFixture, flushHoverFrame } from './idBufferDispatchHarness'
+
+/** A stand-in renderer with only what IdPipeline.render touches, so a test can
+ *  drive the pipeline's clean-render notification without a GPU. */
+function goodRenderer(): THREE.WebGLRenderer {
+  return {
+    getRenderTarget: () => null,
+    setRenderTarget: () => {},
+    autoClear: true,
+    getClearColor: () => {},
+    getClearAlpha: () => 0,
+    setClearColor: () => {},
+    clear: () => {},
+    clearDepth: () => {},
+    render: () => {},
+  } as unknown as THREE.WebGLRenderer
+}
 
 describe('useIdBufferPointerDispatch', () => {
   let canvas: HTMLCanvasElement
@@ -223,8 +241,7 @@ describe('useIdBufferPointerDispatch', () => {
 
     act(() => {
       const s = useSketchEditorStore.getState()
-      s.setHoveredSelectionId(null)
-      s.setHoveredPickKey(null)
+      s.setHover(null, null)
     })
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
 
@@ -271,5 +288,242 @@ describe('useIdBufferPointerDispatch', () => {
     })
     await flushHoverFrame()
     expect(useSketchEditorStore.getState().hoveredVertexId).toBe(VERTEX_KEY)
+  })
+
+  // A3: the dedup cache is only correct while the dispatcher is the last writer.
+  // A foreign NON-NULL write used to be invisible (M1 watched only non-null to
+  // null on hoveredSelectionId), so the store showed the press's primitive
+  // while the cache named the earlier hover, and the next same-pixel move
+  // returned at the guard: the hovered edge stayed dark under the cursor.
+  it('heals a foreign non-null hover write on the next move', async () => {
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'qA', pickKey: 'b#edge#0', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+
+    act(() => {
+      // Exactly what the draw-plane press publishes: a different primitive's
+      // pair, written by a module the dispatcher does not own.
+      useSketchEditorStore.getState().setHover('qB', 'b#edge#1')
+    })
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    const s = useSketchEditorStore.getState()
+    expect(s.hoveredSelectionId).toBe('qA')
+    expect(s.hoveredPickKey).toBe('b#edge#0')
+  })
+
+  it('a hover write always leaves the pick key paired with its query', async () => {
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'qEdge', pickKey: 'b#edge#2', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    let s = useSketchEditorStore.getState()
+    expect(s.hoveredPickKey).toBe('b#edge#2')
+    expect(s.hoveredSelectionId).toBe('qEdge')
+    // The consumer's view of the pair: the claim lands under the hovered query,
+    // never under a sibling the pick key alone would name.
+    expect(hoverActiveFrom(s.hoveredPickKey, s.hoveredSelectionId).pickKeys.get('qEdge'))
+      .toEqual(new Set(['b#edge#2']))
+
+    // A layer with no per-primitive identity publishes no key at all.
+    act(() => { useSketchEditorStore.getState().setHover('qSurface', null) })
+    s = useSketchEditorStore.getState()
+    expect(s.hoveredSelectionId).toBe('qSurface')
+    expect(s.hoveredPickKey).toBeNull()
+    expect(hoverActiveFrom(s.hoveredPickKey, s.hoveredSelectionId).pickKeys.size).toBe(0)
+
+    // The solve seam clears the pair together.
+    act(() => { useSketchEditorStore.getState().setHover(null, null) })
+    s = useSketchEditorStore.getState()
+    expect(s.hoveredSelectionId).toBeNull()
+    expect(s.hoveredPickKey).toBeNull()
+  })
+
+  it('the dispatcher\'s own applies never trip the reconcile', async () => {
+    const originalSetHover = useSketchEditorStore.getState().setHover
+    const setHover = vi.spyOn(useSketchEditorStore.getState(), 'setHover')
+      .mockImplementation((id, key) => originalSetHover(id, key))
+    try {
+      pipeline.target.markClean()
+      pipeline.resolveAsync = vi.fn().mockImplementation(async (_gl, cursor: { x: number }) => ({
+        id: 1,
+        layer: EDGE_LAYER_NAME,
+        entityKey: cursor.x === 60 ? 'qB' : 'qA',
+        pickKey: cursor.x === 60 ? 'b#edge#1' : 'b#edge#0',
+        distancePx: 0,
+      })) as unknown as typeof pipeline.resolveAsync
+
+      renderHook(() => useIdBufferPointerDispatch({
+        glRef: glRef as { current: import('three').WebGLRenderer | null },
+        consumedLayers: new Set([EDGE_LAYER_NAME]),
+      }))
+
+      for (const x of [50, 60, 50]) {
+        await act(async () => {
+          canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: 50 }))
+          await Promise.resolve()
+        })
+        await flushHoverFrame()
+      }
+
+      // Three applies (the non-null writes; each teardown also clears the pair
+      // before the adapter re-applies it) and three resolves: a reconcile of the
+      // dispatcher's own writes would schedule an extra re-resolve per apply.
+      expect(setHover.mock.calls.filter(([id]) => id !== null)).toHaveLength(3)
+      expect(pipeline.resolveAsync).toHaveBeenCalledTimes(3)
+      expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+    } finally {
+      setHover.mockRestore()
+    }
+  })
+
+  it('leaves a dimension-label hover alone when a foreign store write lands', async () => {
+    const onOver = vi.fn()
+    const onOut = vi.fn()
+    registerDimCallbacks('c1', { onOver, onOut, onClick: () => {}, onDoubleClick: () => {}, onPointerDown: () => {} })
+
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: DIMENSION_LABEL_LAYER_NAME, entityKey: 'dim:c1', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([DIMENSION_LABEL_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    expect(onOver).toHaveBeenCalledTimes(1)
+
+    // A label writes none of the hover fields, so a hover-field write by
+    // another module is not a statement about the label: the reconcile must not
+    // drop its own class or re-resolve behind it.
+    act(() => { useSketchEditorStore.getState().setHover('qElsewhere', null) })
+    await flushHoverFrame()
+
+    expect(onOver).toHaveBeenCalledTimes(1)
+    expect(onOut).not.toHaveBeenCalled()
+    expect(pipeline.resolveAsync).toHaveBeenCalledTimes(1)
+  })
+
+  // A4: a foreign clear while the pointer sits still must not wait for a move.
+  // The highlight comes back at the last cursor, and a dirty buffer defers that
+  // one resolve to the pipeline's clean-render signal instead of reading stale
+  // pixels. Pointer-leave cancels the pending retry.
+  it('re-resolves the hover at the last cursor after a foreign clear', async () => {
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'qA', pickKey: 'b#edge#0', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+
+    act(() => { useSketchEditorStore.getState().setHover(null, null) })
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
+
+    // No pointer event: the scheduled resolve alone puts it back.
+    await flushHoverFrame()
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+  })
+
+  it('defers the post-clear re-resolve until the dirty buffer renders clean', async () => {
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'qA', pickKey: 'b#edge#0', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+    const resolvesBefore = vi.mocked(pipeline.resolveAsync).mock.calls.length
+
+    pipeline.markDirty('test')
+    act(() => { useSketchEditorStore.getState().setHover(null, null) })
+    expect(vi.mocked(pipeline.resolveAsync).mock.calls.length).toBe(resolvesBefore)
+
+    pipeline.render(goodRenderer(), new THREE.Camera())
+    await flushHoverFrame()
+    expect(vi.mocked(pipeline.resolveAsync).mock.calls.length).toBe(resolvesBefore + 1)
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('qA')
+  })
+
+  it('pointer-leave cancels a pending post-clear re-resolve', async () => {
+    pipeline.target.markClean()
+    pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
+      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'qA', pickKey: 'b#edge#0', distancePx: 0,
+    })) as unknown as typeof pipeline.resolveAsync
+
+    renderHook(() => useIdBufferPointerDispatch({
+      glRef: glRef as { current: import('three').WebGLRenderer | null },
+      consumedLayers: new Set([EDGE_LAYER_NAME]),
+    }))
+
+    await act(async () => {
+      canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 50 }))
+      await Promise.resolve()
+    })
+    await flushHoverFrame()
+    const resolvesBefore = vi.mocked(pipeline.resolveAsync).mock.calls.length
+
+    pipeline.markDirty('test')
+    act(() => { useSketchEditorStore.getState().setHover(null, null) })
+    expect(vi.mocked(pipeline.resolveAsync).mock.calls.length).toBe(resolvesBefore)
+
+    act(() => { canvas.dispatchEvent(new Event('pointerleave')) })
+    pipeline.render(goodRenderer(), new THREE.Camera())
+    await flushHoverFrame()
+
+    expect(vi.mocked(pipeline.resolveAsync).mock.calls.length).toBe(resolvesBefore)
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })
 })

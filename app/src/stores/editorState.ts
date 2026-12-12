@@ -262,14 +262,13 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
   },
 
-  setHoveredSelectionId: (id) => set(s => {
-    if (s.hoveredSelectionId === id) return s
-    return { hoveredSelectionId: id }
-  }),
-
-  setHoveredPickKey: (key) => set(s => {
-    if (s.hoveredPickKey === key) return s
-    return { hoveredPickKey: key }
+  // One action for the pair: no subscriber can ever observe the query with the
+  // previous primitive's pick key. The equality guard keeps a repeated hover
+  // from waking every subscriber in the scene, which is load-bearing on a
+  // pointer move (the teardown-then-apply cycle re-delivers null otherwise).
+  setHover: (id, key) => set(s => {
+    if (s.hoveredSelectionId === id && s.hoveredPickKey === key) return s
+    return { hoveredSelectionId: id, hoveredPickKey: key }
   }),
 
   setIsPointerDown: (down: boolean) => set({ isPointerDown: down }),
@@ -630,11 +629,12 @@ export const editorState = createStore<EditorState>((set, get) => ({
   // the sketch is left so a stale plane origin can never outlive its sketch.
   setActiveOriginLocal: (p) => set({ activeOriginLocal: p }),
 
-  // Both hover setters return the state object untouched when nothing changes,
-  // which makes zustand skip the notification entirely. Load-bearing for pointer
-  // performance: every pointer move tears the hover down before applying the new
-  // one, so without the guard each move woke every subscriber in the scene (and
-  // clearAllBodyHover did it once per registered body) to re-deliver null.
+  // Returns the state object untouched when nothing changes, which makes zustand
+  // skip the notification entirely. Load-bearing for pointer performance: every
+  // pointer move tears the hover down before applying the new one, so without
+  // the guard each move woke every subscriber in the scene (and
+  // clearAllPartHover did it once per registered body) to re-deliver null.
+  // setHover above carries the same guard for the query/pick-key pair.
   setHoveredVertex: (id, position, snapKind) => set(s => {
     const kind = snapKind ?? null
     if (s.hoveredVertexId === id && s.hoveredSnapKind === kind

@@ -77,7 +77,7 @@ describe('Part - undo inside a sketch keeps the sketch open', () => {
     await act(async () => {
       useSketchEditorStore.getState().setActiveTool('line')
       useEditorState.getState().setNormalSelection(new Set(['entity:sk1:l1']))
-      useEditorState.getState().setHoveredSelectionId('entity:sk1:l1')
+      useEditorState.getState().setHover('entity:sk1:l1', null)
       useSketchUiStore.getState().openDialog({
         position: [0, 0],
         label: 'Length',

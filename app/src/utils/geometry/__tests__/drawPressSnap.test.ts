@@ -25,6 +25,7 @@ describe('resolveDrawPressSnap', () => {
       hoveredVertexPosition: [10, 0],
       hoveredSnapKind: 'vertex',
       hoveredSelectionId: 'vertex:S1:L1:end',
+      hoveredPickKey: null,
     })
   })
 
@@ -46,6 +47,7 @@ describe('resolveDrawPressSnap', () => {
       hoveredVertexPosition: [-37.5, 12.25],
       hoveredSnapKind: 'vertex',
       hoveredSelectionId: '@builtin_origin',
+      hoveredPickKey: null,
     })
   })
 
@@ -59,6 +61,7 @@ describe('resolveDrawPressSnap', () => {
       hoveredVertexPosition: null,
       hoveredSnapKind: null,
       hoveredSelectionId: 'entity:S1:L1',
+      hoveredPickKey: null,
     })
   })
 
@@ -72,7 +75,32 @@ describe('resolveDrawPressSnap', () => {
       hoveredVertexPosition: null,
       hoveredSnapKind: null,
       hoveredSelectionId: '?4,4;@bxx@fyy:edge',
+      hoveredPickKey: null,
     })
+  })
+
+  it('carries a B-rep hit pickKey into the paired hover field', () => {
+    // The draw-press publish writes query and pickKey together, so the
+    // highlight it leaves behind names the exact primitive the press resolved,
+    // not just a sibling that shares the ancestral query.
+    const snap = resolveDrawPressSnap(
+      { layer: EDGE_LAYER_NAME, entityKey: '?4,4;@bxx@fyy:edge', pickKey: 'ex1/b0#edge#3' },
+      [0, 0],
+      GEO,
+    )
+    expect(snap.hoveredSelectionId).toBe('?4,4;@bxx@fyy:edge')
+    expect(snap.hoveredPickKey).toBe('ex1/b0#edge#3')
+  })
+
+  it('normalises a hit whose pickKey equals its query to a null pair half', () => {
+    // Planes, the origin, sketch surfaces and feature handles have no
+    // per-primitive identity: the same rule the hover adapters apply.
+    const snap = resolveDrawPressSnap(
+      { layer: ORIGIN_LAYER_NAME, entityKey: '@builtin_origin', pickKey: '@builtin_origin' },
+      [0, 0],
+      GEO,
+    )
+    expect(snap.hoveredPickKey).toBeNull()
   })
 
   it('answers a miss with no snap and no selection', () => {
@@ -81,6 +109,7 @@ describe('resolveDrawPressSnap', () => {
       hoveredVertexPosition: null,
       hoveredSnapKind: null,
       hoveredSelectionId: null,
+      hoveredPickKey: null,
     })
   })
 

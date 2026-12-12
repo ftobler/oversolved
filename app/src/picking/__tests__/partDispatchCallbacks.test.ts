@@ -44,8 +44,7 @@ function makeCallbacks(over: Partial<PartDispatchCallbacks> = {}): PartDispatchC
 beforeEach(() => {
   resetPartCallbacksForTest()
   const s = useSketchEditorStore.getState()
-  s.setHoveredSelectionId(null)
-  s.setHoveredPickKey(null)
+  s.setHover(null, null)
   s.setHoveredFaceGeometry(null, null)
 })
 
@@ -67,7 +66,7 @@ describe('registerBodyCallbacks', () => {
     const cb = makeCallbacks()
     const unregister = registerPartCallbacks('b1', cb)
     const s = useSketchEditorStore.getState()
-    s.setHoveredSelectionId('faceQ0')
+    s.setHover('faceQ0', null)
     s.setHoveredFaceGeometry([0, 0, 1], [1, 2, 3])
 
     unregister()
@@ -85,8 +84,7 @@ describe('registerBodyCallbacks', () => {
     // of the pair must go or hoverActiveFrom's pickKeys half keeps a stale key.
     const unregister = registerPartCallbacks('b1', makeCallbacks())
     const s = useSketchEditorStore.getState()
-    s.setHoveredSelectionId('faceQ0')
-    s.setHoveredPickKey('body_1#1')
+    s.setHover('faceQ0', 'body_1#1')
 
     unregister()
 
@@ -98,7 +96,7 @@ describe('registerBodyCallbacks', () => {
   it('unregister leaves hover untouched when another body owns the hover', () => {
     registerPartCallbacks('b1', makeCallbacks())
     const s = useSketchEditorStore.getState()
-    s.setHoveredSelectionId('someOtherBodyQuery')
+    s.setHover('someOtherBodyQuery', null)
 
     const unregister = registerPartCallbacks('b2', makeCallbacks({
       mesh: makeMesh({ face_queries: ['otherFace'] }),
@@ -116,14 +114,14 @@ describe('registerBodyCallbacks', () => {
   // is present but does not contain the hovered id.
   it('unregister clears a hovered edge query even when face_queries is present', () => {
     const unregister = registerPartCallbacks('b1', makeCallbacks())  // all three arrays present
-    useSketchEditorStore.getState().setHoveredSelectionId('edgeQ0')
+    useSketchEditorStore.getState().setHover('edgeQ0', null)
     unregister()
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })
 
   it('unregister clears a hovered vertex query even when face and edge arrays are present', () => {
     const unregister = registerPartCallbacks('b1', makeCallbacks())  // all three arrays present
-    useSketchEditorStore.getState().setHoveredSelectionId('vtxQ0')
+    useSketchEditorStore.getState().setHover('vtxQ0', null)
     unregister()
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })
@@ -131,7 +129,7 @@ describe('registerBodyCallbacks', () => {
   it('unregister clears a hovered edge query when face_queries is absent', () => {
     const cb = makeCallbacks({ mesh: makeMesh({ face_queries: undefined }) })
     const unregister = registerPartCallbacks('b1', cb)
-    useSketchEditorStore.getState().setHoveredSelectionId('edgeQ0')
+    useSketchEditorStore.getState().setHover('edgeQ0', null)
     unregister()
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })
@@ -139,7 +137,7 @@ describe('registerBodyCallbacks', () => {
   it('unregister clears a hovered vertex query when face and edge arrays are absent', () => {
     const cb = makeCallbacks({ mesh: makeMesh({ face_queries: undefined }), edgeQueries: undefined })
     const unregister = registerPartCallbacks('b1', cb)
-    useSketchEditorStore.getState().setHoveredSelectionId('vtxQ0')
+    useSketchEditorStore.getState().setHover('vtxQ0', null)
     unregister()
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })

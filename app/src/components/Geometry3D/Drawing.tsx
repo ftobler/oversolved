@@ -290,7 +290,7 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
         state.setHoveredVertex(
           pressSnap.hoveredVertexId, pressSnap.hoveredVertexPosition, pressSnap.hoveredSnapKind,
         )
-        state.setHoveredSelectionId(pressSnap.hoveredSelectionId)
+        state.setHover(pressSnap.hoveredSelectionId, pressSnap.hoveredPickKey)
         const context: DrawingToolContext = {
           normalSelection: state.normalSelection,
           hoveredSelectionId: pressSnap.hoveredSelectionId,

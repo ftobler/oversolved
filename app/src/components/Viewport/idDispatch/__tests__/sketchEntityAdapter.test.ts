@@ -29,9 +29,9 @@ describe('sketchEntityAdapter', () => {
     expect(s.hoveredSelectionId).toBe('entity:feat1:line1')
   })
 
-  it('setHoveredSelectionId(null) clears hoveredSelectionId', () => {
+  it('setHover(null, null) clears hoveredSelectionId', () => {
     sketchEntityAdapter.onHover('entity:feat1:arc1')
-    useSketchEditorStore.getState().setHoveredSelectionId(null)
+    useSketchEditorStore.getState().setHover(null, null)
     const s = useSketchEditorStore.getState()
     expect(s.hoveredSelectionId).toBeNull()
   })

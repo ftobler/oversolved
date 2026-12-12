@@ -29,7 +29,7 @@ describe('hover/normal never diverge', () => {
     const key = hitToSelectionKey(h)
 
     // hover store
-    useSketchEditorStore.getState().setHoveredSelectionId(key)
+    useSketchEditorStore.getState().setHover(key, null)
     // normal store, fed from the same key
     useSketchEditorStore.getState().toggleNormalSelection(key)
 
@@ -41,7 +41,7 @@ describe('hover/normal never diverge', () => {
   it('promoting the hovered key equals re-sampling the same hit', () => {
     const h = hit('plane', '@builtin_plane_top')
     // promote: toggle whatever hover holds
-    useSketchEditorStore.getState().setHoveredSelectionId(hitToSelectionKey(h))
+    useSketchEditorStore.getState().setHover(hitToSelectionKey(h), null)
     useSketchEditorStore.getState().toggleNormalSelection(useSketchEditorStore.getState().hoveredSelectionId!)
     const promoted = new Set(useSketchEditorStore.getState().normalSelection)
 

@@ -26,6 +26,21 @@ export function primitivePickKey(partKey: string, primitiveIndex: number, layer:
   return `${partKey}#${layer}#${primitiveIndex}`
 }
 
+/**
+ * The paired hover field's value for a hit: a pick key only when it adds
+ * identity beyond the query.
+ *
+ * The click router records no per-primitive claim when the hit's pickKey IS its
+ * query (plane / origin / sketch-surface / feature-handle: layers with no
+ * per-primitive identity -- `hit.pickKey === key ? undefined : hit.pickKey`).
+ * Hover must put the same value in the paired field, or the two halves of the
+ * one selection/hover mechanism disagree for one hit. One copy, used by the
+ * hover adapters and the draw-press publish.
+ */
+export function hoverPickKey(entityKey: string, pickKey?: string | null): string | null {
+  return pickKey != null && pickKey !== entityKey ? pickKey : null
+}
+
 // Structural "is this string a per-primitive pickKey" test, tolerant of a body
 // key that itself contains '#' (matched from the RIGHT): a pickKey ends
 // `#<layer>#<index>` with a non-empty layer and a bare non-negative integer

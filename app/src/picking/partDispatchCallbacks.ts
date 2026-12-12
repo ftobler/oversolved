@@ -117,8 +117,7 @@ export function registerPartCallbacks(partKey: string, cb: PartDispatchCallbacks
     const s = useSketchEditorStore.getState()
     const hovered = s.hoveredSelectionId
     if (hovered !== null && ownsQuery(entry, hovered)) {
-      s.setHoveredSelectionId(null)
-      s.setHoveredPickKey(null)
+      s.setHover(null, null)
       s.setHoveredFaceGeometry(null, null)
     }
   }

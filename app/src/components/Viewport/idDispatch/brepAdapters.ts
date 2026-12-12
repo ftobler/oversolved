@@ -1,4 +1,5 @@
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { hoverPickKey } from '@/picking/pickKey'
 import {
   findPartForFaceQuery,
   findPartFaceByPickKey,
@@ -9,24 +10,13 @@ import {
 /**
  * Hover adapters for the three B-rep ID layers.
  *
- * Hover writes a single `hoveredSelectionId` plus per-body face-geometry.
- * The caller (applyHoverHit) clears all hover state first, so each adapter
- * only sets the fields it cares about.
+ * Hover writes the single `setHover` pair (query plus per-primitive pick key)
+ * plus per-body face-geometry. The caller (applyHoverHit) clears all hover
+ * state first, so each adapter only sets the fields it cares about.
  *
  * Click handling is centralized in the dispatcher: every selectable layer
  * toggles normalSelection. These adapters carry no onClick.
  */
-
-/**
- * The click router records no per-primitive claim when the hit's pickKey IS its
- * query (plane / origin / sketch-surface / feature-handle: layers with no
- * per-primitive identity -- `hit.pickKey === key ? undefined : hit.pickKey`).
- * Hover must put the same value in the paired field, or the two halves of the
- * one selection/hover mechanism disagree for one hit.
- */
-function hoverPickKey(entityKey: string, pickKey?: string): string | null {
-  return pickKey != null && pickKey !== entityKey ? pickKey : null
-}
 
 export const brepFaceAdapter = {
   onHover(entityKey: string, pickKey?: string): void {
@@ -41,8 +31,7 @@ export const brepFaceAdapter = {
       clearAllPartHover()
       return
     }
-    s.setHoveredSelectionId(entityKey)
-    s.setHoveredPickKey(hoverPickKey(entityKey, pickKey))
+    s.setHover(entityKey, hoverPickKey(entityKey, pickKey))
     applyHoveredFaceGeometry(found)
   },
 }
@@ -56,7 +45,7 @@ export const brepVertexAdapter = {
 }
 
 /**
- * Shared hover handler for adapters that simply set hoveredSelectionId.
+ * Shared hover handler for adapters that simply set the hover pair.
  * Used by brepEdgeAdapter, brepVertexAdapter, planeAdapter, and the
  * sketch-surface inline handler in useIdBufferPointerDispatch.
  *
@@ -65,9 +54,7 @@ export const brepVertexAdapter = {
  * cursor even when its query string collides with a sibling's.
  */
 export function setSelectionIdOnHover(entityKey: string, pickKey?: string): void {
-  const s = useSketchEditorStore.getState()
-  s.setHoveredSelectionId(entityKey)
-  s.setHoveredPickKey(hoverPickKey(entityKey, pickKey))
+  useSketchEditorStore.getState().setHover(entityKey, hoverPickKey(entityKey, pickKey))
 }
 
 /**
@@ -76,8 +63,7 @@ export function setSelectionIdOnHover(entityKey: string, pickKey?: string): void
  */
 export function clearAllHover(): void {
   const s = useSketchEditorStore.getState()
-  s.setHoveredSelectionId(null)
-  s.setHoveredPickKey(null)
+  s.setHover(null, null)
   s.setHoveredVertex(null, null, null)
   s.setHoveredFaceGeometry(null, null)
   clearAllPartHover()

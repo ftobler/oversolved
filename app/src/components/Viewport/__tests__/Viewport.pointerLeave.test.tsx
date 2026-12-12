@@ -104,8 +104,7 @@ describe('Viewport pointer-leave hover clear', () => {
   it('clears hoveredSelectionId and hoveredPickKey when the pointer leaves', () => {
     const { container } = render(<Viewport />)
     const s = useSketchEditorStore.getState()
-    s.setHoveredSelectionId('face:sk1:?3;@sk1abc')
-    s.setHoveredPickKey('sk1abc#1')
+    s.setHover('face:sk1:?3;@sk1abc', 'sk1abc#1')
 
     fireEvent.pointerOut(container.firstChild as Element, { relatedTarget: null })
 
@@ -117,7 +116,7 @@ describe('Viewport pointer-leave hover clear', () => {
   it('a stale hover no longer blocks a rubber-band start after the pointer leaves', () => {
     const { container } = render(<Viewport />)
     const s = useSketchEditorStore.getState()
-    s.setHoveredSelectionId('face:sk1:?3;@sk1abc')
+    s.setHover('face:sk1:?3;@sk1abc', null)
 
     // The stale hover stands until the pointer leaves, so a press on empty
     // space is swallowed by the hasHover gate and never reaches the box-drag

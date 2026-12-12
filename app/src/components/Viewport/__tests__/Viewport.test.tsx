@@ -137,7 +137,7 @@ function makePart(): Record<string, PartResult> {
 beforeEach(() => {
   useEditorState.setState({
     clearNormalSelection: () => {},
-    setHoveredSelectionId: () => {},
+    setHover: () => {},
   })
   usePartEditorStore.setState({
     features: [],

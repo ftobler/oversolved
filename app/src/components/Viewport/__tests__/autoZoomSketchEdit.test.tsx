@@ -109,7 +109,7 @@ beforeEach(() => {
 
   useEditorState.setState({
     clearNormalSelection: () => {},
-    setHoveredSelectionId: () => {},
+    setHover: () => {},
   })
   usePartEditorStore.setState({
     features: [] as Feature[],

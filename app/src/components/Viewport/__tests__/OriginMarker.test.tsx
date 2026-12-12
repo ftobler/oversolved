@@ -36,7 +36,7 @@ beforeEach(() => {
     editingFeatureId: null,
     activeTool: null,
     isRotating: false,
-    setHoveredSelectionId: vi.fn(),
+    setHover: vi.fn(),
     setHoveredVertex: vi.fn(),
   })
 })

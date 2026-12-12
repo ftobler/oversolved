@@ -260,6 +260,21 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
     let lastHoverPickKey: string | null = null
     let attached: HTMLCanvasElement | null = null
     let raf = 0
+    // What the dispatcher's own last apply left in the store, field by field.
+    // The store listener compares these against the live values to notice a
+    // foreign writer (see M1 below); `applyingHover` is the latch that keeps the
+    // dispatcher's own writes out of that comparison.
+    let appliedSelectionId: string | null = null
+    let appliedPickKey: string | null = null
+    let appliedVertexId: string | null = null
+    let applyingHover = false
+    // The cursor and layer filter of the last pointer move, so a foreign clear
+    // can re-resolve without waiting for the pointer to move. Null after
+    // pointer-leave: a cursor that left the canvas must not get a hover back.
+    // The filter is re-derived at resolve time, not stored, so a tool switch
+    // that keeps the layer allowed cannot replay the pre-switch set.
+    let lastCursor: { x: number; y: number } | null = null
+    let cancelHoverReResolveWait: (() => void) | null = null
 
     // One gesture owner per attached dispatcher: its press/move/click state is
     // the whole-"gesture" rule, kept outside React so it unit-tests without a
@@ -315,18 +330,29 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       // (colliding query) while being different primitives, so a move between
       // them changes only pickKey and must still re-apply the highlight.
       if (layer === lastHoverLayer && entityKey === lastHoverEntity && pick === lastHoverPickKey) return
-      // Tear down old state (clearAllHover covers all store hover fields;
-      // dim-label is handled separately via its own callback).
-      if (lastHoverLayer === DIMENSION_LABEL_LAYER_NAME && lastHoverEntity !== null) {
-        dimensionLabelAdapter.onOut(lastHoverEntity)
-      } else if (lastHoverLayer !== null) {
-        clearAllHover()
-      }
-      // Apply new state.  Non-dim layers already had store cleared above.
-      if (layer === DIMENSION_LABEL_LAYER_NAME && entityKey !== null) {
-        dimensionLabelAdapter.onOver(entityKey)
-      } else if (layer !== null && entityKey !== null) {
-        hoverAdapters[layer]?.(entityKey, pick ?? undefined)
+      applyingHover = true
+      try {
+        // Tear down old state (clearAllHover covers all store hover fields;
+        // dim-label is handled separately via its own callback).
+        if (lastHoverLayer === DIMENSION_LABEL_LAYER_NAME && lastHoverEntity !== null) {
+          dimensionLabelAdapter.onOut(lastHoverEntity)
+        } else if (lastHoverLayer !== null) {
+          clearAllHover()
+        }
+        // Apply new state.  Non-dim layers already had store cleared above.
+        if (layer === DIMENSION_LABEL_LAYER_NAME && entityKey !== null) {
+          dimensionLabelAdapter.onOver(entityKey)
+        } else if (layer !== null && entityKey !== null) {
+          hoverAdapters[layer]?.(entityKey, pick ?? undefined)
+        }
+      } finally {
+        applyingHover = false
+        // Record exactly what this apply left behind, all three fields, after
+        // the adapters ran. The M1 reconcile compares against these.
+        const s = useSketchEditorStore.getState()
+        appliedSelectionId = s.hoveredSelectionId
+        appliedPickKey = s.hoveredPickKey
+        appliedVertexId = s.hoveredVertexId
       }
       lastHoverLayer = layer
       lastHoverEntity = entityKey
@@ -353,12 +379,51 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       },
     })
 
+    // A4: after another writer changes the hover fields, the dedup cache no
+    // longer describes the store and the pointer may never move again. One
+    // resolve at the last cursor puts the highlight back. A dirty buffer is
+    // waited out on the pipeline's own render-complete signal: the scheduler's
+    // stale-buffer retain would keep the old highlight on an empty read, so
+    // resolving now would change nothing.
+    const cancelReResolveWait = () => {
+      cancelHoverReResolveWait?.()
+      cancelHoverReResolveWait = null
+    }
+    const reResolveHoverAtCursor = () => {
+      cancelReResolveWait()
+      if (lastCursor === null) return
+      const schedule = () => {
+        if (lastCursor === null) return
+        const allowed = computeAllowed()
+        if (allowed.size === 0) return
+        hoverScheduler.schedule({ cursor: lastCursor, allowed })
+      }
+      const pipeline = getLivePipeline()
+      if (!pipeline || !pipeline.isDirty()) {
+        schedule()
+        return
+      }
+      // One shot: the first clean render retries, and any later foreign write
+      // starts a fresh wait (a burst collapses into the last one).
+      let off = () => {}
+      off = pipeline.subscribeRenderComplete(() => {
+        off()
+        cancelHoverReResolveWait = null
+        schedule()
+      })
+      cancelHoverReResolveWait = off
+    }
+
     // Tear the hover down AND make sure it cannot come back. The scheduler's
     // clear bumps its epoch and cancels the queued trailing frame, so an
     // already-launched resolveAsync readback lands as a no-op; the explicit
     // applyHoverHit(null, null) tears down even when the stale guard in onHits
-    // would have skipped the scheduler's empty report.
+    // would have skipped the scheduler's empty report. Forgetting the last
+    // cursor is what stops a foreign-clear re-resolve from resurrecting a hover
+    // after the pointer left the canvas.
     const clearHover = () => {
+      cancelReResolveWait()
+      lastCursor = null
       hoverScheduler.clear()
       applyHoverHit(null, null)
     }
@@ -412,34 +477,38 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
             }
           }
         }
-        // ─── M1: another writer cleared the store hover under us ───
-        // Part3D's per-body callback teardown (fires on every solve commit) and
-        // Part.tsx resetTransientState both null hoveredSelectionId directly.
-        // The dedup cache still names the old primitive, so the next same-pixel
-        // move returns at applyHoverHit's guard and the highlight never comes
-        // back. Drop the cache (no adapter call: the store is already clear) so
-        // that move re-resolves and re-applies.
-        // A sketch vertex rides hoveredVertexId only (sketchVertexAdapter), so
-        // its external clear leaves hoveredSelectionId null throughout and is
-        // invisible to the check above; watch hoveredVertexId too or the vertex
-        // highlight stays cleared until the pointer leaves its reach.
+        // ─── M1: any other writer changed the store hover under us ───
+        // Part3D's per-body callback teardown (fires on every solve commit),
+        // Part.tsx resetTransientState, the solve seam, and the draw-plane
+        // press publish all write the hover fields. The dedup cache still names
+        // what the dispatcher painted, so a later same-pixel move returns at
+        // applyHoverHit's guard: the wrong primitive stays lit, or the right
+        // one stays dark while its click still resolves. Compare every field
+        // the hover mechanism owns (a sketch vertex rides hoveredVertexId only,
+        // so a selection-only check misses it), drop the cache without an
+        // adapter call (the store already shows the new state), and re-resolve
+        // once at the still cursor.
+        // The dimension-label layer is excluded: it hovers through its own
+        // onOver/onOut and writes none of these fields, so a store write is not
+        // its business.
         // This branch also fires during the dispatcher's own applyHoverHit
-        // teardown (clearAllHover nulls the store mid-apply, and the latch is
-        // not held then because that call comes from the scheduler's resolve,
-        // not this listener). It is net-zero only because applyHoverHit
-        // unconditionally re-assigns all three lastHover* locals after the
-        // apply step; do not weaken that.
-        const selectionHoverCleared = prev.hoveredSelectionId !== null && state.hoveredSelectionId === null
-        const vertexHoverCleared = lastHoverLayer === SKETCH_VERTEX_LAYER_NAME
-          && prev.hoveredVertexId !== null && state.hoveredVertexId === null
+        // writes; those are latched by applyingHover, so they are skipped here.
+        // applyHoverHit unconditionally re-assigns all three lastHover* locals
+        // after the apply step, which keeps the cache paired with the store for
+        // every write it does; do not weaken either.
+        const foreignHoverWrite = state.hoveredSelectionId !== appliedSelectionId
+          || state.hoveredPickKey !== appliedPickKey
+          || state.hoveredVertexId !== appliedVertexId
         if (
-          (selectionHoverCleared || vertexHoverCleared)
+          foreignHoverWrite
+          && !applyingHover
           && lastHoverLayer !== null
           && lastHoverLayer !== DIMENSION_LABEL_LAYER_NAME
         ) {
           lastHoverEntity = null
           lastHoverLayer = null
           lastHoverPickKey = null
+          reResolveHoverAtCursor()
         }
       } finally {
         handlingStoreHoverChange = false
@@ -499,6 +568,10 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         clearHover()
         return
       }
+      // Remember where this move resolved: a foreign hover write while the
+      // pointer sits still re-resolves here under the then-current filter.
+      const cursor = cursorFromEvent(e, attached)
+      lastCursor = cursor
       // A dimension label's glyph block is DOM, not ID-buffer geometry, and its
       // box is already exact: apply the label hover now instead of paying a
       // readback that could only find the ring at the label's centre. The
@@ -515,7 +588,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       // A tool switch inside the frame cancels the queued resolve (the store
       // listener calls invalidate), so the trailing query always carries the
       // current allowed set rather than a stale one.
-      hoverScheduler.schedule({ cursor: cursorFromEvent(e, attached), allowed })
+      hoverScheduler.schedule({ cursor, allowed })
     }
 
     const onClick = (e: MouseEvent) => {

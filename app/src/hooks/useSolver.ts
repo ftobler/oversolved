@@ -395,8 +395,7 @@ export function useSolver(
     // the "Normal to" readout on every solve.
     const editorStore = editorState.getState()
     editorStore.clearSelectedPicks()
-    editorStore.setHoveredSelectionId(null)
-    editorStore.setHoveredPickKey(null)
+    editorStore.setHover(null, null)
     // A fresh result for a feature supersedes any retained pre-delete snapshot
     // of it (usePartDoc's undo stash). Only an APPLIED solve reaches this point
     // (the request-id staleness guard runs before applyBuildResponse calls us),

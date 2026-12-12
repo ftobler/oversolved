@@ -179,8 +179,14 @@ export interface SketchEditorState {
   // Derived domain of the current normal selection.
   selectionDomain: SelectionDomain
   isPointerDown: boolean
-  setHoveredSelectionId: (id: string | null) => void
-  setHoveredPickKey: (key: string | null) => void
+  // The hovered query and its per-primitive pick key are ONE value: a
+  // subscriber that saw the query with the previous primitive's key would
+  // highlight a neighbour, and every writer that sets a live pair (hover
+  // adapters, the draw-press publish, the solve seam) goes through this single
+  // action; the reset paths null the same pair in one set. `pickKey` is null
+  // when the hit carries no per-primitive identity (see hoverPickKey in
+  // picking/pickKey.ts).
+  setHover: (selectionId: string | null, pickKey: string | null) => void
   setIsPointerDown: (down: boolean) => void
   clearNormalSelection: () => void
   // The post-delete wipe: normalSelection plus the per-primitive claims, the

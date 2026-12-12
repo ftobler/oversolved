@@ -19,25 +19,27 @@ describe('sketchEditorStore', () => {
       expect(useSketchEditorStore.getState().hoveredSnapKind).toBe('midpoint')
     })
 
-    it('setHoveredSelectionId updates hoveredSelectionId', () => {
-      useSketchEditorStore.getState().setHoveredSelectionId('entity:S1:L1')
+    it('setHover updates the hovered query', () => {
+      useSketchEditorStore.getState().setHover('entity:S1:L1', null)
       expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('entity:S1:L1')
     })
 
-    it('setHoveredSelectionId clears on null', () => {
-      useSketchEditorStore.getState().setHoveredSelectionId('entity:S1:L1')
-      useSketchEditorStore.getState().setHoveredSelectionId(null)
+    it('setHover clears on a null pair', () => {
+      useSketchEditorStore.getState().setHover('entity:S1:L1', null)
+      useSketchEditorStore.getState().setHover(null, null)
       expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
     })
 
-    it('setHoveredPickKey records the per-primitive hover key', () => {
-      useSketchEditorStore.getState().setHoveredPickKey('ex1/b0#edge#2')
-      expect(useSketchEditorStore.getState().hoveredPickKey).toBe('ex1/b0#edge#2')
+    it('setHover records the per-primitive hover key with its query', () => {
+      useSketchEditorStore.getState().setHover('ex1/b0', 'ex1/b0#edge#2')
+      const s = useSketchEditorStore.getState()
+      expect(s.hoveredSelectionId).toBe('ex1/b0')
+      expect(s.hoveredPickKey).toBe('ex1/b0#edge#2')
     })
 
-    it('setHoveredPickKey clears on null', () => {
-      useSketchEditorStore.getState().setHoveredPickKey('ex1/b0#edge#2')
-      useSketchEditorStore.getState().setHoveredPickKey(null)
+    it('setHover clears the pick key with the query', () => {
+      useSketchEditorStore.getState().setHover('ex1/b0', 'ex1/b0#edge#2')
+      useSketchEditorStore.getState().setHover('ex1/b0', null)
       expect(useSketchEditorStore.getState().hoveredPickKey).toBeNull()
     })
 

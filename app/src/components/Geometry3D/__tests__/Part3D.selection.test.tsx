@@ -11,8 +11,8 @@ beforeEach(() => {
 })
 
 describe('Part3D selection - store behavior', () => {
-  it('setHoveredSelectionId updates store', () => {
-    useSketchEditorStore.getState().setHoveredSelectionId('ex1')
+  it('setHover updates store', () => {
+    useSketchEditorStore.getState().setHover('ex1', null)
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('ex1')
   })
 
@@ -20,7 +20,7 @@ describe('Part3D selection - store behavior', () => {
     // Regression: handleMeshClick used a closed-over hoveredSelectionId value
     // that could be stale if React had not re-rendered Part3D between
     // onPointerOver and onClick. Fix: read from store imperatively.
-    useSketchEditorStore.getState().setHoveredSelectionId('?d,d;@extrude1face0:face')
+    useSketchEditorStore.getState().setHover('?d,d;@extrude1face0:face', null)
     const currentHover = useSketchEditorStore.getState().hoveredSelectionId
     expect(currentHover).toBe('?d,d;@extrude1face0:face')
   })
@@ -116,19 +116,19 @@ describe('Part3D selection - edge queries', () => {
 })
 
 describe('Part3D hover surface - store behavior', () => {
-  it('setHoveredSelectionId sets hoveredSelectionId', () => {
-    useSketchEditorStore.getState().setHoveredSelectionId('?d,d;@extrude1face0:face')
+  it('setHover sets hoveredSelectionId', () => {
+    useSketchEditorStore.getState().setHover('?d,d;@extrude1face0:face', null)
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('?d,d;@extrude1face0:face')
   })
 
-  it('setHoveredSelectionId(null) clears hoveredSelectionId', () => {
-    useSketchEditorStore.getState().setHoveredSelectionId('?d,d;@extrude1face0:face')
-    useSketchEditorStore.getState().setHoveredSelectionId(null)
+  it('setHover(null, null) clears hoveredSelectionId', () => {
+    useSketchEditorStore.getState().setHover('?d,d;@extrude1face0:face', null)
+    useSketchEditorStore.getState().setHover(null, null)
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
   })
 
   it('hoveredSelectionId is independent from normalSelection', () => {
-    useSketchEditorStore.getState().setHoveredSelectionId('?d,d;@extrude1face0:face')
+    useSketchEditorStore.getState().setHover('?d,d;@extrude1face0:face', null)
     useSketchEditorStore.getState().toggleNormalSelection('@ex1/face/0')
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('?d,d;@extrude1face0:face')
     expect(useSketchEditorStore.getState().normalSelection.has('@ex1/face/0')).toBe(true)
