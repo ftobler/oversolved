@@ -169,7 +169,7 @@ export function applyAddConstraint(
     ...(hold === true ? { hold } : {}),
   }
   // The spelled value is the one field wider than the typed union; Rust's
-  // `AuthoredNumber` reads it.
+  // `ConstraintValue` reads it.
   const report = applyPortedMutationReport(doc, wire as Mutation, { brepOperands: brepOperandsOf(targets) })
   return readConstraintReport(report)
 }
@@ -220,7 +220,7 @@ export function applySetConstraintValue(
     const evaluated = typeof value === 'string' ? evalExpr(value, {}) : value
     if (!Number.isNaN(evaluated)) {
       if (constraint.kind === 'length' && evaluated < 0) {
-        warn('applySetConstraintValue: a length dimension must be greater than 0', {
+        warn('applySetConstraintValue: length must be greater than 0', {
           featureId, constraintId, value,
         })
         return

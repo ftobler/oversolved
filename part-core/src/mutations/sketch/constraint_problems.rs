@@ -679,6 +679,11 @@ pub(crate) fn constraint_shape_problem(
     if let Some(size) = numeric.and_then(|value| dimension_size_message(kind, value)) {
         return Some(size);
     }
+    if let Some(value) = numeric {
+        if kind == "length" && value < 0.0 {
+            return Some("length must be greater than 0".to_string());
+        }
+    }
     if let Some(at) = targets
         .iter()
         .position(|target| foreign_constraint_target(target, &facts.feature_id))

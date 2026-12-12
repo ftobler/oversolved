@@ -226,7 +226,13 @@ function lowerConstraint(
   // stripping it) would lower a dimension with no residual, so the sketch
   // silently solves underconstrained. Drop the whole constraint, the same
   // fail-loud rule the ref path uses, rather than weakening the model.
-  if (c.value != null && !isFiniteNumber(c.value)) return null
+  if (c.value != null && !isFiniteNumber(c.value)) {
+    dropped.push({
+      id: c.id, kind: authoredKind,
+      reason: 'its value is not a number; resolve the expression before lowering',
+    })
+    return null
+  }
   if (c.value != null) out.value = c.value
   if (c.x != null || c.y != null) {
     if (!isFiniteNumber(c.x) || !isFiniteNumber(c.y)) return null

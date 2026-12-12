@@ -628,6 +628,9 @@ function constraintShapeProblem(
   if (isConstraintKindName(kind)) {
     const zero = pointDistanceZeroProblem(kind, value)
     if (zero !== null) return zero
+    if (kind === 'length' && value !== undefined && value < 0) {
+      return 'length must be greater than 0'
+    }
     // A radius or diameter dimension is a size too: zero would drive the curve
     // to a point and leave it out of every profile. The setter path refuses the
     // same value, and both read one predicate.

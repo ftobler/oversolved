@@ -53,6 +53,27 @@ function lineLength(params: number[]): number {
   return Math.hypot(params[2] - params[0], params[3] - params[1])
 }
 
+function lineAngle(a: number[], b: number[]): number {
+  const ax = a[2] - a[0]
+  const ay = a[3] - a[1]
+  const bx = b[2] - b[0]
+  const by = b[3] - b[1]
+  return Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by) * 180 / Math.PI
+}
+
+function angleSketch(value: string, supplement?: true): SketchFeature {
+  return {
+    id: 'sk1', kind: 'sketch', label: 'Angle', plane: '@builtin_plane_front',
+    entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+    initial: { l1: [0, 0, 10, 0], l2: [0, 0, 10, 3] },
+    constraints: [
+      { id: 'c_start', kind: 'coincident', a: { entity: 'l1', point: 'start' }, b: { entity: 'l2', point: 'start' } },
+      { id: 'c_h', kind: 'horizontal', target: { entity: 'l1' } },
+      { id: 'c_a', kind: 'angle', a: { entity: 'l1' }, b: { entity: 'l2' }, value, ...(supplement && { supplement }) },
+    ],
+  } as unknown as SketchFeature
+}
+
 describe.skipIf(!solveBytes)('sketch dimension expressions (real Rust solver)', () => {
   beforeAll(() => setSketchSolver(solveBytes))
   afterAll(() => resetSketchSolver())
@@ -125,5 +146,35 @@ describe.skipIf(!solveBytes)('sketch dimension expressions (real Rust solver)', 
     expect(detail).not.toBeNull()
     expect(detail!.satisfied).toBe(true)
     expect(detail!.conflict).toBe(false)
+  })
+
+  it('applies the supplement conversion only to an angle', () => {
+    const resolved = resolveSketchConstraintValues({
+      constraints: [
+        { id: 'a', kind: 'angle', a: '$l1', b: '$l2', value: 'width', supplement: true },
+        { id: 'm', kind: 'length', target: '$l1', value: '20', supplement: true },
+      ],
+    }, { width: 40 })
+    const rows = (resolved.feature as unknown as { constraints: Array<{ id: string; value: number }> }).constraints
+    expect(rows.find(row => row.id === 'a')?.value).toBe(140)
+    expect(rows.find(row => row.id === 'm')?.value).toBe(20)
+  })
+
+  it('solves an angle expression end to end', () => {
+    const out = solveSketch(
+      angleSketch('width') as unknown as Record<string, unknown>,
+      initGlobalRepo(), {}, {}, undefined,
+      { variables: { width: 40 }, laterVariables: {} },
+    )
+    expect(lineAngle(out.geometry!.l1, out.geometry!.l2)).toBeCloseTo(40, 4)
+  })
+
+  it('solves a supplement-quadrant angle expression as 180 - value', () => {
+    const out = solveSketch(
+      angleSketch('40', true) as unknown as Record<string, unknown>,
+      initGlobalRepo(), {}, {}, undefined,
+      { variables: {}, laterVariables: {} },
+    )
+    expect(lineAngle(out.geometry!.l1, out.geometry!.l2)).toBeCloseTo(140, 4)
   })
 })

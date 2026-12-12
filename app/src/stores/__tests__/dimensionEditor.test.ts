@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { dimensionEditorIcon, formatDimensionInput, openDimensionEditor } from '@/stores/dimensionEditor'
+import { dimensionEditorIcon, dimensionInputValue, formatDimensionInput, openDimensionEditor } from '@/stores/dimensionEditor'
 import { setSketchCallback, clearSketchCallbacks } from '@/stores/sketchEditorCallbacks'
 import type { DialogState } from '@/stores/sketchEditorTypes'
 import type { PartDoc } from '@/types/cad'
@@ -56,6 +56,23 @@ describe('formatDimensionInput', () => {
   })
 })
 
+describe('dimensionInputValue', () => {
+  it('stores every plain literal spelling as a number', () => {
+    for (const [text, number] of [
+      ['42', 42], ['42.5', 42.5], ['.5', 0.5], ['5.', 5],
+      ['+5', 5], ['-5', -5], ['1e3', 1000], [' -2.5E-2 ', -0.025],
+    ] as const) {
+      expect(dimensionInputValue(text), text).toBe(number)
+    }
+  })
+
+  it('keeps an expression as trimmed text', () => {
+    expect(dimensionInputValue(' width/2 ')).toBe('width/2')
+    expect(dimensionInputValue('25.4*3')).toBe('25.4*3')
+    expect(dimensionInputValue('')).toBe('')
+  })
+})
+
 describe('dimension value expressions', () => {
   it('confirms an expression as typed and a plain literal as its number', () => {
     const handler = vi.fn()
@@ -90,14 +107,11 @@ describe('dimension value expressions', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
-  it('refuses an unknown variable in the box before confirm', () => {
-    const handler = vi.fn()
-    setSketchCallback('onMutation', handler)
+  it('refuses an unknown variable in the box', () => {
     const dialog = openEditor()
-    const refusal = dialog.validate!('depth')
-    expect(refusal).toContain('unknown variable "depth"')
-    if (refusal === null) dialog.onConfirm('depth')
-    expect(handler).not.toHaveBeenCalled()
+    // The dialog's own contract: the UI calls validate before onConfirm, so a
+    // refusal here is what keeps the mutation from being dispatched.
+    expect(dialog.validate!('depth')).toContain('unknown variable "depth"')
   })
 })
 

@@ -111,7 +111,7 @@ export interface PendingConstraint {
   featureId: string
   kind: string
   targets: string[]
-  value?: number
+  value?: number | string
   pos?: [number, number]
   sign?: number
   /** The projections the add depends on, applied to the probe's draft copy

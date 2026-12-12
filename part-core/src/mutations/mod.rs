@@ -197,8 +197,10 @@ impl ConstraintValue {
     }
 
     /// The stored JSON spelling: a finite number on the document grid, or the
-    /// trimmed expression text. None when the value can never be stored (a
-    /// non-finite number or an empty expression).
+    /// trimmed expression text. A literal-number string (`"42"`, `"+5"`, `".5"`,
+    /// `"1e3"`) stores as its number, the same spelling the editor writes.
+    /// None when the value can never be stored (a non-finite number or an empty
+    /// expression).
     fn stored_json(&self) -> Option<Value> {
         match self {
             Self::Number(value) if value.is_finite() => {
@@ -207,7 +209,15 @@ impl ConstraintValue {
             Self::Number(_) => None,
             Self::Expr(text) => {
                 let trimmed = text.trim();
-                (!trimmed.is_empty()).then(|| Value::from(trimmed.to_string()))
+                if trimmed.is_empty() {
+                    return None;
+                }
+                if let Ok(number) = trimmed.parse::<f64>() {
+                    if number.is_finite() {
+                        return Some(crate::mutations::defs::num(round_stored(number)));
+                    }
+                }
+                Some(Value::from(trimmed.to_string()))
             }
         }
     }

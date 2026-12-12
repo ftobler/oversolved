@@ -166,11 +166,29 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
     // A dimension value is a number or the expression text as typed. The
     // solver resolves the text; the load gate accepts the string spelling.
     check_optional(constraint, "value", field, |value, field| {
-        if value.is_string() {
+        if let Some(text) = value.as_str() {
+            if text.trim().is_empty() {
+                return fail(field, "must not be an empty expression");
+            }
             Ok(())
         } else {
             check_finite(value, field)
         }
+    })?;
+    check_optional(constraint, "supplement", field, |value, field| {
+        if value != &Value::Bool(true) {
+            return fail(
+                field,
+                format!("must be true when present, got {}", js_json(value)),
+            );
+        }
+        if kind != "angle" {
+            return fail(
+                field,
+                format!("is only valid on an angle constraint, not {kind}"),
+            );
+        }
+        Ok(())
     })?;
     check_optional(constraint, "driven", field, |value, field| {
         if value != &Value::Bool(true) {

@@ -390,6 +390,31 @@ fn paste_converts_units_offsets_and_rewrites_refs() {
 }
 
 #[test]
+fn paste_keeps_an_expression_value_and_a_supplement_flag() {
+    let mut source = clip("mm");
+    source["constraints"][0]["value"] = json!("width/2");
+    source["constraints"].as_array_mut().unwrap().push(json!({
+        "id": "ang", "kind": "angle", "a": "$a", "b": "$a",
+        "value": "width", "supplement": true,
+    }));
+    let mut doc = sketch_doc(json!({ "id": "sk", "kind": "sketch", "constraints": [] }));
+    paste_sketch_entities(&mut doc, "sk", &source, None, &mut counter()).unwrap();
+    let constraints = doc["features"][0]["constraints"].as_array().unwrap();
+    let length = constraints
+        .iter()
+        .find(|row| row["kind"] == "length")
+        .unwrap();
+    assert_eq!(length["value"], "width/2");
+    let angle = constraints
+        .iter()
+        .find(|row| row["kind"] == "angle")
+        .unwrap();
+    assert_eq!(angle["value"], "width");
+    assert_eq!(angle["supplement"], true);
+    assert_eq!(doc["features"][0]["initial"]["id1"], json!([0, 0, 1, 0]));
+}
+
+#[test]
 fn paste_refuses_with_the_toast_sentences() {
     let mut doc = json!({ "features": [{ "id": "pl", "kind": "plane" }] });
     let refusal =

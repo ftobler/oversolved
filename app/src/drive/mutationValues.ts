@@ -589,7 +589,7 @@ function authoredConstraintValue(
  *  stores a value. */
 function lengthNegativeProblem(kind: unknown, value: number | undefined): string | null {
   return kind === 'length' && value !== undefined && value < 0
-    ? 'a length dimension must be greater than 0'
+    ? 'length must be greater than 0'
     : null
 }
 

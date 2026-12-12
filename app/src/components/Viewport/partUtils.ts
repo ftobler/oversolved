@@ -91,18 +91,21 @@ export function getGhostPartsToRender(
  * authored, instead of rendering empty. The fallback derives with the solve
  * result's `originLocal`; before the first solve there is none, so a face
  * sketch's origin dimension uses the plane-local `[0,0]` default until the
- * solve lands.
+ * solve lands. `variables` is the same earlier-variable scope the builder gives
+ * the solve, so a pre-solve dimension expression shows its evaluated value
+ * rather than zero.
  */
 export function sketchForRender(
   solveResult: SketchData | undefined,
   featureDef: SketchFeature,
+  variables: Record<string, number> = {},
 ): { sketch: Sketch; constraints: Constraints } {
   const sketch = solveResult?.solved
     ? solveResult.solved
     : unflattenGeometry(featureDef.initial || {}, featureDef.entities)
   const constraints = solveResult?.constraints
     ? solveResult.constraints
-    : deriveConstraints(featureDef, sketch, { originLocal: solveResult?.originLocal })
+    : deriveConstraints(featureDef, sketch, { originLocal: solveResult?.originLocal, variables })
   return { sketch, constraints }
 }
 

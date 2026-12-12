@@ -61,6 +61,29 @@ describe.skipIf(!ready)('sketch dimension expressions through the drive (real OC
     expect(Math.hypot(line[2] - line[0], line[3] - line[1])).toBeCloseTo(20, 6)
   }, 120_000)
 
+  it('stores a literal-number string as the number it spells', async () => {
+    const result = await runHeadless({
+      doc: emptyDriveDoc(),
+      steps: expressionSteps('42'),
+      featureDeltas: 'all',
+    })
+    expect(result.ok).toBe(true)
+    const sketch = result.doc?.features?.find(feature => feature.id === 'sk1')
+    if (sketch?.kind !== 'sketch') throw new Error('unreachable')
+    expect(sketch.constraints?.find(c => c.kind === 'length')?.value).toBe(42)
+  }, 120_000)
+
+  it('refuses a negative length on add_constraint', async () => {
+    const result = await runHeadless({
+      doc: emptyDriveDoc(),
+      steps: expressionSteps('-5'),
+      featureDeltas: 'all',
+    })
+    const last = result.outcome.steps.at(-1)
+    expect(last?.ok).toBe(false)
+    expect(last?.error?.message).toContain('length must be greater than 0')
+  }, 120_000)
+
   it('refuses a malformed expression with the evaluation message', async () => {
     const result = await runHeadless({
       doc: emptyDriveDoc(),

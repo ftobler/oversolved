@@ -97,11 +97,13 @@ export function dimensionEditorAvailable(): boolean {
 }
 
 /** The number a plain numeric literal types, or the expression text as typed.
- *  The same literal shape `evalExpr`'s fast path accepts, so `42` and `42.5`
- *  store numbers and every other text keeps the words that explain it. */
+ *  Every ordinary literal spelling (`.5`, `5.`, `+5`, `1e3`) stores a number;
+ *  everything else keeps the words that explain it. */
 export function dimensionInputValue(input: string): number | string {
   const trimmed = input.trim()
-  return /^-?\d+(\.\d+)?$/.test(trimmed) ? parseFloat(trimmed) : trimmed
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)
+    ? parseFloat(trimmed)
+    : trimmed
 }
 
 export function openDimensionEditor(opts: DimensionEditorOptions): void {

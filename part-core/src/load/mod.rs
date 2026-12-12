@@ -184,6 +184,78 @@ mod tests {
     }
 
     #[test]
+    fn a_dimension_expression_loads_and_empty_or_misplaced_flags_are_refused() {
+        let expression = |constraint: serde_json::Value| {
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch", "plane": "@builtin_plane_front",
+                    "entities": [{ "id": "l1", "kind": "line" }],
+                    "initial": { "l1": [0, 0, 10, 0] },
+                    "constraints": [constraint],
+                }],
+            })
+        };
+        let ok = load(
+            expression(json!({ "id": "c", "kind": "length", "target": "$l1", "value": "width/2" })),
+            DocKind::Part,
+        );
+        assert!(ok.is_ok(), "a dimension expression is a stored value");
+
+        let empty = load(
+            expression(json!({ "id": "c", "kind": "length", "target": "$l1", "value": "  " })),
+            DocKind::Part,
+        )
+        .expect_err("an empty expression is not a value");
+        assert_eq!(empty.field, "features[0].constraints[0].value");
+
+        let wrong_kind = load(
+            expression(json!({
+                "id": "c", "kind": "length", "target": "$l1",
+                "value": "width/2", "supplement": true
+            })),
+            DocKind::Part,
+        )
+        .expect_err("supplement belongs to an angle");
+        assert_eq!(wrong_kind.field, "features[0].constraints[0].supplement");
+
+        let not_true = load(
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch", "plane": "@builtin_plane_front",
+                    "entities": [{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }],
+                    "initial": { "l1": [0, 0, 10, 0], "l2": [0, 0, 10, 10] },
+                    "constraints": [{
+                        "id": "a", "kind": "angle", "a": "$l1", "b": "$l2",
+                        "value": "width", "supplement": false
+                    }],
+                }],
+            }),
+            DocKind::Part,
+        )
+        .expect_err("supplement is true or absent");
+        assert_eq!(not_true.field, "features[0].constraints[0].supplement");
+
+        let angle = load(
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch", "plane": "@builtin_plane_front",
+                    "entities": [{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }],
+                    "initial": { "l1": [0, 0, 10, 0], "l2": [0, 0, 10, 10] },
+                    "constraints": [{
+                        "id": "a", "kind": "angle", "a": "$l1", "b": "$l2",
+                        "value": "width", "supplement": true
+                    }],
+                }],
+            }),
+            DocKind::Part,
+        );
+        assert!(angle.is_ok(), "a supplement angle expression loads");
+    }
+
+    #[test]
     fn a_fixed_mate_whose_refs_were_never_picked_loads_as_an_incomplete_mate() {
         // The shape `append_mate` writes through `empty_mate_ref()`: a mate
         // added before its picks. It must open (empty strings are valid refs to

@@ -496,7 +496,12 @@ export function lowerSketch(sk: SketchInput, opts?: LowerOptions): LowerResult {
       }
     }
     const out: FlatConstraint = { kind, refs }
-    if (typeof c.value === 'number') out.value = c.value
+    if (c.value !== undefined && c.value !== null) {
+      if (typeof c.value !== 'number') {
+        throw new Error(`lowerSketch: constraint '${String(c.id)}' has a non-numeric value '${String(c.value)}'; resolve expression values before lowering`)
+      }
+      out.value = c.value
+    }
     if (typeof c.x === 'number' && typeof c.y === 'number') out.xy = [c.x, c.y]
     // Fail loud: an unencoded axis would leave the flag unset so the Rust
     // decoder sees axis=None, bypassing its own BadAxis rejection.

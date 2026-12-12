@@ -160,6 +160,20 @@ fn a_non_finite_value_is_dropped_but_a_nan_radius_is_refused() {
 }
 
 #[test]
+fn a_negative_length_is_refused_on_the_add_path() {
+    let mut doc = sample();
+    let mut add = ConstraintAdd::plain("length", targets(&["entity:sk:l1"]));
+    add.value = Some(ConstraintValue::Number(-5.0));
+    let (outcome, warnings) = run(&mut doc, add);
+    assert_eq!(outcome, Outcome::Refused);
+    assert_eq!(
+        warnings,
+        vec!["applyAddConstraint: length must be greater than 0"]
+    );
+    assert!(rows(&doc).is_empty());
+}
+
+#[test]
 fn an_identical_expression_value_is_a_duplicate_and_a_different_one_is_not() {
     let mut doc = sketch(
         json!([{ "id": "l1", "kind": "line" }]),

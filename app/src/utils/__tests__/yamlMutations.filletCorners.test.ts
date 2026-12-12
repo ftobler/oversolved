@@ -150,6 +150,17 @@ describe('applyFilletCorners side dimensions', () => {
     ]
   }
 
+  it('refuses a trimmed side whose length is an expression', () => {
+    const { doc, ids } = dimensionedRect()
+    const length = feat(doc).constraints!.find(c => c.kind === 'length')!
+    length.value = 'width'
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 3, cornersOf(ids))
+    expect(plan).toMatchObject({ code: 'invalid' })
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('with an expression value')
+    expect(plan.reason).toContain('edit or delete the dimension first')
+  })
+
   it('replaces a trimmed side length with the overall size, and names both ids', () => {
     const { doc, ids } = dimensionedRect()
     const before = feat(doc)

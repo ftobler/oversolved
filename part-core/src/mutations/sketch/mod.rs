@@ -374,24 +374,21 @@ pub(crate) fn set_constraint_value(
     } else {
         None
     };
-    let stored = match value {
+    let stored_value = match value {
         ConstraintValue::Number(number) => {
             if !number.is_finite() {
                 return Ok(());
             }
-            let stored = if kind == "angle" {
+            let theta = if kind == "angle" {
                 angle::stored_theta(constraint, *number, feature).unwrap_or(*number)
             } else {
                 *number
             };
-            Some(crate::mutations::defs::num(round_stored(stored)))
+            ConstraintValue::Number(theta)
         }
-        ConstraintValue::Expr(text) => {
-            let trimmed = text.trim();
-            (!trimmed.is_empty()).then(|| Value::from(trimmed.to_string()))
-        }
+        ConstraintValue::Expr(_) => value.clone(),
     };
-    let Some(stored) = stored else {
+    let Some(stored) = stored_value.stored_json() else {
         return Ok(());
     };
     let Some(feature) = find_sketch_mut(doc, feature_id) else {
@@ -1060,6 +1057,30 @@ mod tests {
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], "25.4*3");
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("42".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 42);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("+5".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 5);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("1e3".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 1000);
     }
 
     #[test]

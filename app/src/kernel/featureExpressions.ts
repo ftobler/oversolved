@@ -140,7 +140,10 @@ export function resolveSketchConstraintValues<T extends object>(
       })
       continue
     }
-    resolved.push({ ...row, value: row.supplement === true ? 180 - value : value })
+    resolved.push({
+      ...row,
+      value: row.kind === 'angle' && row.supplement === true ? 180 - value : value,
+    })
     changed = true
   }
   if (!changed) return { feature, dropped }
