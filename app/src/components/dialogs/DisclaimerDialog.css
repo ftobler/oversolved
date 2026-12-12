@@ -4,7 +4,15 @@
    the viewBox's aspect ratio. */
 .brand-mark.disclaimer-logo {
   display: block;
-  width: 180px;
+  width: 96px;
   height: auto;
-  margin: 0 auto var(--space-4);
+  margin: 0 auto var(--space-3);
+}
+
+/* Same block as the shell's phone layout: there the copy needs the room more
+   than the mark does. */
+@media (max-width: 480px), (max-height: 640px) {
+  .brand-mark.disclaimer-logo {
+    width: 72px;
+  }
 }
