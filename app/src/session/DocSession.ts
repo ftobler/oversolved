@@ -402,7 +402,7 @@ function replacedDimensions(before: PartDoc, after: PartDoc): Array<{ from: stri
       // The overall-size rewrite keeps the value on another kind; the
       // straight-run rewrite keeps the kind and changes the value.
       let index = added.findIndex((c, i) =>
-        !used.has(i) && c.kind !== 'length' && Math.abs(c.value! - old.value!) < 1e-9)
+        !used.has(i) && c.kind !== 'length' && Math.abs((c.value as number) - (old.value as number)) < 1e-9)
       if (index < 0) index = added.findIndex((c, i) => !used.has(i) && c.kind === 'length')
       if (index < 0) continue
       used.add(index)

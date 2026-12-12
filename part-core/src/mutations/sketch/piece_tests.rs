@@ -265,6 +265,31 @@ fn a_fillet_trims_both_sides_mints_a_tangent_arc_and_dimensions_its_radius() {
 }
 
 #[test]
+fn a_fillet_refuses_a_trimmed_side_with_an_expression_length() {
+    let mut doc = sketch(
+        json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),
+        json!({ "a": [10, 0, 0, 0], "b": [0, 0, 0, 10] }),
+        json!([
+            { "id": "j", "kind": "coincident", "a": "$aend", "b": "$bstart" },
+            { "id": "d", "kind": "length", "target": "$a", "value": "width" },
+        ]),
+    );
+    let report = apply(
+        &mut doc,
+        json!({
+            "type": "fillet_corners", "featureId": "s", "radius": 2,
+            "corners": [{ "a": "a", "aVertex": "end", "b": "b", "bVertex": "start" }],
+        }),
+    );
+    assert_eq!(
+        report["refused"],
+        "the trimmed side \"a\" carries length dimension \"d\" with the expression value \"width\"; the fillet cannot evaluate it, so edit or delete the dimension first",
+    );
+    // The refused step wrote nothing.
+    assert_eq!(feature(&doc)["initial"]["a"], json!([10, 0, 0, 0]));
+}
+
+#[test]
 fn a_fillet_too_large_for_its_side_is_refused_with_the_greatest_radius() {
     let mut doc = sketch(
         json!([{ "id": "a", "kind": "line" }, { "id": "b", "kind": "line" }]),

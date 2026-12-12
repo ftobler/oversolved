@@ -41,22 +41,48 @@ pub(crate) fn stored_theta(
     value: f64,
     feature: &Map<String, Value>,
 ) -> Option<f64> {
+    let (_, placed) = constraint_geometry(constraint, feature)?;
+    Some(if placed.is_supplement {
+        180.0 - value
+    } else {
+        value
+    })
+}
+
+/// Whether an existing angle row's label sits in a supplement quadrant. A text
+/// value stores `180 - value` as theta through this flag instead of converting
+/// at write time, which would lose what the user typed.
+pub(crate) fn stored_supplement(
+    constraint: &Map<String, Value>,
+    feature: &Map<String, Value>,
+) -> Option<bool> {
+    let (_, placed) = constraint_geometry(constraint, feature)?;
+    Some(placed.is_supplement)
+}
+
+/// The row's label offset and the wedge it reads, or None when the row is not
+/// an angle over two drawable segments.
+fn constraint_geometry(
+    constraint: &Map<String, Value>,
+    feature: &Map<String, Value>,
+) -> Option<(Option<Point>, AngleGeometry)> {
     if constraint.get("kind").and_then(Value::as_str) != Some("angle") {
+        return None;
+    }
+    let (p1, p2) = render_segment(feature, constraint.get("a")?)?;
+    let (p3, p4) = render_segment(feature, constraint.get("b")?)?;
+    if segments_are_parallel((p1, p2), (p3, p4)) {
         return None;
     }
     let pos = constraint
         .get("pos")
         .and_then(Value::as_array)
         .and_then(|pair| Some([pair.first()?.as_f64()?, pair.get(1)?.as_f64()?]));
-    angle_stored_value(
-        constraint.get("a"),
-        constraint.get("b"),
-        value,
-        feature,
-        pos,
-        false,
-    )
-    .map(|stored| stored.theta)
+    let label_pos = pos.filter(|pos| pos[0].is_finite() && pos[1].is_finite());
+    Some((
+        label_pos,
+        compute_angle_dimension((p1, p2), (p3, p4), label_pos),
+    ))
 }
 
 /// `angleStoredValue` over the row's `a`/`b` operands. None when they do not

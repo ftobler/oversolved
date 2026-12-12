@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use doc_core::refusal::Refusal;
 
 use crate::load::tables::is_drivable_constraint_kind;
-use crate::mutations::round_stored;
+use crate::mutations::{round_stored, ConstraintValue};
 
 pub(crate) mod add_constraint;
 #[cfg(test)]
@@ -308,6 +308,24 @@ fn dimension_size_problem(kind: &str, value: f64) -> bool {
     }
 }
 
+/// A length is an unsigned size: the editor's value rule already refuses a
+/// negative one, and the reducer no-ops it so a script cannot author the same
+/// impossible row.
+fn length_negative_problem(kind: &str, value: f64) -> bool {
+    kind == "length" && value < 0.0
+}
+
+/// The write-time rules a constant value can fail. A non-constant expression
+/// (`evaluated()` is None) is left to the solve.
+fn constraint_value_problem(kind: &str, value: &ConstraintValue) -> bool {
+    let Some(evaluated) = value.evaluated() else {
+        return false;
+    };
+    point_distance_zero_problem(kind, evaluated)
+        || dimension_size_problem(kind, evaluated)
+        || length_negative_problem(kind, evaluated)
+}
+
 fn constraint_row<'a>(
     feature: &'a Map<String, Value>,
     constraint_id: &str,
@@ -330,17 +348,17 @@ fn constraint_row_mut<'a>(
         .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))
 }
 
-/// `applySetConstraintValue`: the value is stored on the document grid. An
-/// angle edit is resolved against the wedge its existing label sits in.
+/// `applySetConstraintValue`: a number is stored on the document grid; an
+/// expression string is stored as typed, and an angle edit resolves its theta
+/// against the wedge its existing label sits in. A constant string the write
+/// rules refuse is a no-op, exactly as its number would be; a variable string
+/// is left to the solve.
 pub(crate) fn set_constraint_value(
     doc: &mut Value,
     feature_id: &str,
     constraint_id: &str,
-    value: f64,
+    value: &ConstraintValue,
 ) -> Result<(), Refusal> {
-    if !value.is_finite() {
-        return Ok(());
-    }
     let Some(feature) = find_sketch(doc, feature_id) else {
         return Ok(());
     };
@@ -348,22 +366,41 @@ pub(crate) fn set_constraint_value(
         return Ok(());
     };
     let kind = constraint.get("kind").and_then(Value::as_str).unwrap_or("");
-    if point_distance_zero_problem(kind, value) || dimension_size_problem(kind, value) {
+    if constraint_value_problem(kind, value) {
         return Ok(());
     }
-    let stored = if kind == "angle" {
-        angle::stored_theta(constraint, value, feature).unwrap_or(value)
+    let supplement = if value.is_expression() && kind == "angle" {
+        angle::stored_supplement(constraint, feature)
     } else {
-        value
+        None
+    };
+    let stored_value = match value {
+        ConstraintValue::Number(number) => {
+            if !number.is_finite() {
+                return Ok(());
+            }
+            let theta = if kind == "angle" {
+                angle::stored_theta(constraint, *number, feature).unwrap_or(*number)
+            } else {
+                *number
+            };
+            ConstraintValue::Number(theta)
+        }
+        ConstraintValue::Expr(_) => value.clone(),
+    };
+    let Some(stored) = stored_value.stored_json() else {
+        return Ok(());
     };
     let Some(feature) = find_sketch_mut(doc, feature_id) else {
         return Ok(());
     };
     if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
-        constraint.insert(
-            "value".to_string(),
-            crate::mutations::defs::num(round_stored(stored)),
-        );
+        constraint.insert("value".to_string(), stored);
+        if supplement == Some(true) {
+            constraint.insert("supplement".to_string(), Value::Bool(true));
+        } else {
+            constraint.shift_remove("supplement");
+        }
     }
     Ok(())
 }
@@ -401,6 +438,7 @@ pub(crate) fn set_constraint_driven(
                     "value".to_string(),
                     crate::mutations::defs::num(round_stored(value)),
                 );
+                constraint.shift_remove("supplement");
             }
         }
         return Ok(());
@@ -431,6 +469,7 @@ pub(crate) fn set_constraint_driven(
             "value".to_string(),
             crate::mutations::defs::num(round_stored(stored)),
         );
+        constraint.shift_remove("supplement");
     }
     Ok(())
 }
@@ -936,9 +975,21 @@ mod tests {
             json!({}),
             json!([]),
         );
-        set_constraint_value(&mut doc, "Sketch1", "c1", 0.000_000_4).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(0.000_000_4),
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 5);
-        set_constraint_value(&mut doc, "Sketch1", "c1", 2.123_456_789).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(2.123_456_789),
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 2.123_457);
     }
 
@@ -951,7 +1002,13 @@ mod tests {
             initial.clone(),
             entities.clone(),
         );
-        set_constraint_value(&mut doc, "Sketch1", "c_angle", 30.0).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c_angle",
+            &ConstraintValue::Number(30.0),
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], 150.0);
 
         let mut doc = doc_with(
@@ -959,8 +1016,138 @@ mod tests {
             initial,
             entities,
         );
-        set_constraint_value(&mut doc, "Sketch1", "c_angle", 45.0).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c_angle",
+            &ConstraintValue::Number(45.0),
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], 135.0);
+    }
+
+    #[test]
+    fn set_value_stores_an_expression_as_typed_and_rounds_a_number() {
+        let mut doc = doc_with(
+            json!([{ "id": "c1", "kind": "length", "value": 10 }]),
+            json!({ "l1": [0, 0, 10, 0] }),
+            json!([{ "id": "l1", "kind": "line" }]),
+        );
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr(" width/2 ".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], "width/2");
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(42.50000001),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 42.5);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("25.4*3".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], "25.4*3");
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("42".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 42);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("+5".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 5);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Expr("1e3".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c1")["value"], 1000);
+    }
+
+    #[test]
+    fn set_value_refuses_a_constant_that_fails_the_size_rule_and_defers_a_variable() {
+        let mut doc = doc_with(
+            json!([
+                { "id": "d", "kind": "point_distance", "value": 5 },
+                { "id": "l", "kind": "length", "value": 10 },
+            ]),
+            json!({ "l1": [0, 0, 10, 0] }),
+            json!([{ "id": "l1", "kind": "line" }]),
+        );
+        set_constraint_value(&mut doc, "Sketch1", "d", &ConstraintValue::Expr("0".into())).unwrap();
+        assert_eq!(constraint(&doc, "d")["value"], 5);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "l",
+            &ConstraintValue::Expr("-5".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "l")["value"], 10);
+        set_constraint_value(&mut doc, "Sketch1", "l", &ConstraintValue::Number(-5.0)).unwrap();
+        assert_eq!(constraint(&doc, "l")["value"], 10);
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "l",
+            &ConstraintValue::Expr("width".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "l")["value"], "width");
+    }
+
+    #[test]
+    fn a_supplement_angle_expression_stores_the_text_and_the_flag() {
+        let initial = json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] });
+        let entities = json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]);
+        let mut doc = doc_with(
+            json!([{ "id": "c_angle", "kind": "angle", "a": "$l1", "b": "$l2", "value": 135, "pos": [-2, 1] }]),
+            initial.clone(),
+            entities.clone(),
+        );
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c_angle",
+            &ConstraintValue::Expr("width/2".into()),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c_angle")["value"], "width/2");
+        assert_eq!(constraint(&doc, "c_angle")["supplement"], true);
+
+        let mut doc = doc_with(
+            json!([{ "id": "c_angle", "kind": "angle", "a": "$l1", "b": "$l2", "value": 135, "pos": [-2, 1] }]),
+            initial,
+            entities,
+        );
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c_angle",
+            &ConstraintValue::Number(30.0),
+        )
+        .unwrap();
+        assert_eq!(constraint(&doc, "c_angle")["value"], 150.0);
+        assert!(constraint(&doc, "c_angle").get("supplement").is_none());
     }
 
     #[test]

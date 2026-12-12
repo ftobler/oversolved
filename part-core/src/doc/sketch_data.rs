@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::Handles;
-use crate::shared::{ConstraintOperand, TrueLiteral};
+use crate::shared::{ConstraintOperand, NumberOrExpr, TrueLiteral};
 
 /// One sketch entity's identity and the flags every kind shares. The geometry
 /// itself lives in the feature's `initial` table.
@@ -46,7 +46,7 @@ pub struct PartConstraint {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub value: Option<f64>,
+    pub value: Option<NumberOrExpr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub target: Option<ConstraintOperand>,
@@ -120,6 +120,11 @@ pub struct PartConstraint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub driven: Option<TrueLiteral>,
+    /// An angular dimension typed as an expression in the supplement quadrant:
+    /// the text is stored as typed and the solve reads `180 - value` as theta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub supplement: Option<TrueLiteral>,
     /// A redundant but deliberate geometric driver that rules out another
     /// branch of the same constraint set.
     #[serde(default, skip_serializing_if = "Option::is_none")]

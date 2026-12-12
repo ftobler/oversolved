@@ -128,7 +128,7 @@ describe('sketchEditorStore', () => {
       setSketchCallback('getSketch', null)
     })
 
-    it('evaluates a variable expression on confirm and sets the inserted row', () => {
+    it('stores a variable expression on confirm and sets the inserted row', () => {
       const handler = vi.fn()
       setSketchCallback('onMutation', handler)
       setSketchCallback('getDoc', () => ({
@@ -152,10 +152,10 @@ describe('sketchEditorStore', () => {
 
       dialog.onConfirm('2*w')
 
-      // The placement editor is an expression box: the variable scope is the
-      // document's own, the same one a feature field reads.
+      // The placement editor is an expression box: the text is stored as typed
+      // and the solve resolves it against the document's own variable scope.
       expect(handler).toHaveBeenCalledWith({
-        type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id, value: 10,
+        type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id, value: '2*w',
       })
       setSketchCallback('getDoc', null)
       setSketchCallback('getSketch', null)

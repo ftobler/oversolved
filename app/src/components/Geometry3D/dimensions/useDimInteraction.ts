@@ -128,11 +128,17 @@ export function useDimInteraction(
         ...(Number.isFinite(value) && { value }),
       })
     }
+    const doc = getSketchCallback('getDoc')?.()
+    const authored = doc?.features?.find(f => f.id === interaction.featureId)
+    const storedValue = authored?.kind === 'sketch'
+      ? authored.constraints?.find(c => c.id === cid)?.value
+      : undefined
     openDimensionEditor({
       featureId: interaction.featureId,
       cid,
       clientPos: [ev.clientX, ev.clientY],
       value,
+      storedValue,
       kind: constraintKind,
       label: interaction.promptLabel,
       quantity,

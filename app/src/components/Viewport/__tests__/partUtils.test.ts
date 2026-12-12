@@ -28,6 +28,20 @@ describe('sketchForRender', () => {
     expect(result.sketch.lineA).toMatchObject({ start: [0, 0], end: [2, 0] })
   })
 
+  it('uses the variable scope for a pre-solve expression label', () => {
+    const expression: SketchFeature = {
+      id: 'S1',
+      kind: 'sketch',
+      entities: [{ id: 'lineA', kind: 'line' }],
+      initial: { lineA: [0, 0, 2, 0] },
+      constraints: [{ id: 'd', kind: 'length', target: '$lineA', value: 'width/2' }],
+    }
+    const result = sketchForRender(undefined, expression, { width: 40 })
+    const render = result.constraints.d.render as DimLinearRender
+    expect(render.kind).toBe('dim_linear')
+    expect(render.value).toBe(20)
+  })
+
   it('still yields constraints when the solve supplied none', () => {
     const result = sketchForRender({ solved: {} } as SketchData, feature)
     expect(result.constraints).toEqual({})
@@ -68,7 +82,7 @@ describe('sketchForRender', () => {
         { id: 'dx', kind: 'point_distance_x', a: '@builtin_origin', b: '$PTxy' },
       ],
     }
-    const result = sketchForRender(undefined, faceFeature, [5, -2])
+    const result = sketchForRender(undefined, faceFeature, {}, [5, -2])
     const render = result.constraints.dx.render as DimLinearRender
     expect(render.kind).toBe('dim_linear')
     expect(render.p1[0]).toBe(5)

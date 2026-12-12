@@ -175,7 +175,7 @@ type PartConstraintKeys = Expect<Equal<
   keyof Generated.PartConstraint,
   | 'id' | 'kind' | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
   | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
-  | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'hold'
+  | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'supplement' | 'hold'
   | 'cast' | 'dormant'
 >>
 type ProjectionCastKeys = Expect<Equal<
@@ -186,7 +186,7 @@ type PartConstraintOptional = Expect<Equal<
   OptionalKeys<Generated.PartConstraint>,
   | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
   | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
-  | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'hold'
+  | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'supplement' | 'hold'
   | 'cast' | 'dormant'
 >>
 type PlaneDefKeys = Expect<Equal<

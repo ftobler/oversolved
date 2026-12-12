@@ -11,6 +11,7 @@ import {
 } from '@/kernel/features/projectionMembers'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
 import { applyPortedMutation, applyPortedMutationReport } from '@/session/partMutationBridge'
+import { evalExpr } from '@/kernel/evalExpr'
 
 // The rect/ngon/offset sugar lives in a sibling module so this file stays a
 // focused set of the core sketch mutations. Re-exported here so the historical
@@ -119,7 +120,8 @@ function brepOperandsOf(targets: readonly string[]): string[] {
  *  untyped caller's null crosses as NaN: a JSON null would read as an absent
  *  value, while the TypeScript applier judged it as a present non-number (the
  *  refusal sentence now says NaN where it said null). */
-function authoredNumber(value: number): number | string {
+function authoredNumber(value: number | string): number | string {
+  if (typeof value === 'string') return value
   if (value === null) return 'NaN'
   return Number.isFinite(value) ? value : String(value)
 }
@@ -141,7 +143,7 @@ export function applyAddConstraint(
   featureId: string,
   kind: string,
   targets: string[],
-  value?: number,
+  value?: number | string,
   pos?: [number, number],
   sign?: number,
   // A caller-supplied id, so the UI can open the value editor for the row it is
@@ -167,7 +169,7 @@ export function applyAddConstraint(
     ...(hold === true ? { hold } : {}),
   }
   // The spelled value is the one field wider than the typed union; Rust's
-  // `AuthoredNumber` reads it.
+  // `ConstraintValue` reads it.
   const report = applyPortedMutationReport(doc, wire as Mutation, { brepOperands: brepOperandsOf(targets) })
   return readConstraintReport(report)
 }
@@ -207,20 +209,30 @@ export function applySetConstraintValue(
   doc: PartDoc,
   featureId: string,
   constraintId: string,
-  value: number,
+  value: number | string,
 ): void {
   // The value rules stay in the applier as the authoring diagnostic the Rust
   // reducer deliberately does not print: both no-op the same seed, and a test
-  // pins that the coincident case still warns.
+  // pins that the coincident case still warns. An expression is judged by its
+  // constant value; a variable name defers to the solve.
   const constraint = findSketchFeature(doc, featureId)?.constraints?.find(c => c.id === constraintId)
   if (constraint) {
-    const zeroProblem = isConstraintKindName(constraint.kind)
-      ? pointDistanceZeroProblem(constraint.kind, value) : null
-    const sizeProblem = zeroProblem === null ? dimensionSizeProblem(constraint.kind, value) : null
-    const problem = zeroProblem ?? sizeProblem
-    if (problem !== null) {
-      warn(`applySetConstraintValue: ${problem}`, { featureId, constraintId, value })
-      return
+    const evaluated = typeof value === 'string' ? evalExpr(value, {}) : value
+    if (!Number.isNaN(evaluated)) {
+      if (constraint.kind === 'length' && evaluated < 0) {
+        warn('applySetConstraintValue: length must be greater than 0', {
+          featureId, constraintId, value,
+        })
+        return
+      }
+      const zeroProblem = isConstraintKindName(constraint.kind)
+        ? pointDistanceZeroProblem(constraint.kind, evaluated) : null
+      const sizeProblem = zeroProblem === null ? dimensionSizeProblem(constraint.kind, evaluated) : null
+      const problem = zeroProblem ?? sizeProblem
+      if (problem !== null) {
+        warn(`applySetConstraintValue: ${problem}`, { featureId, constraintId, value })
+        return
+      }
     }
   }
   applyPortedMutation(doc, { type: 'set_constraint_value', featureId, constraintId, value })

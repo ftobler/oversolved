@@ -92,11 +92,15 @@ export function getGhostPartsToRender(
  * authored, instead of rendering empty. The fallback derives with the frame's
  * `originLocal` (the solve result's own first, else the remembered frame's), so
  * a face sketch whose result was pruned keeps pinning @builtin_origin to the
- * same point.
+ * same point; before the first solve there is none, so it uses the plane-local
+ * `[0,0]` default until the solve lands. `variables` is the same earlier-variable
+ * scope the builder gives the solve, so a pre-solve dimension expression shows
+ * its evaluated value rather than zero.
  */
 export function sketchForRender(
   solveResult: SketchData | undefined,
   featureDef: SketchFeature,
+  variables: Record<string, number> = {},
   rememberedOriginLocal?: [number, number],
 ): { sketch: Sketch; constraints: Constraints } {
   const sketch = solveResult?.solved
@@ -105,7 +109,7 @@ export function sketchForRender(
   const originLocal = solveResult?.originLocal ?? rememberedOriginLocal
   const constraints = solveResult?.constraints
     ? solveResult.constraints
-    : deriveConstraints(featureDef, sketch, { originLocal })
+    : deriveConstraints(featureDef, sketch, { originLocal, variables })
   return { sketch, constraints }
 }
 

@@ -444,7 +444,7 @@ pub(crate) fn extend_entity(
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut row = ConstraintAdd::plain(tie.kind, targets);
-        row.value = tie.value;
+        row.value = tie.value.map(crate::mutations::ConstraintValue::Number);
         row.sign = tie.sign;
         let outcome = add_constraint(doc, feature_id, row, env)?;
         // The plan only authors a tie the moved end satisfies by construction.

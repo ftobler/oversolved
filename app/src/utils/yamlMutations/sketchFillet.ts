@@ -452,7 +452,13 @@ export function planFilletCorners(
     for (const dimension of constraints) {
       if (dimension.kind !== 'length' || dimension.value === undefined) continue
       if (!touchesEntity(dimension, id)) continue
-      if (!Number.isFinite(dimension.value)) continue
+      if (typeof dimension.value !== 'number' || !Number.isFinite(dimension.value)) {
+        return {
+          code: 'invalid',
+          reason: `the trimmed side "${id}" carries length dimension "${dimension.id}" with an expression value; `
+            + 'the fillet cannot evaluate it, so edit or delete the dimension first',
+        }
+      }
       const side = lineById.get(id)
       if (side === undefined) continue
       const pair = overallPair(side, dimension.value, lines, neighbours.get(id) ?? new Set(), usedPairs)

@@ -488,9 +488,26 @@ pub(crate) fn plan_fillet_corners(
             if !touches_entity(dimension, id) {
                 continue;
             }
-            let Some(value) = dimension.get("value").and_then(Value::as_f64) else {
-                continue;
+            let value = match dimension.get("value") {
+                Some(Value::Number(number)) => number.as_f64().unwrap_or(f64::NAN),
+                Some(Value::String(text)) => {
+                    return Err(format!(
+                        "the trimmed side \"{id}\" carries length dimension \"{}\" with the expression value \"{}\"; the fillet cannot evaluate it, so edit or delete the dimension first",
+                        constraint_id(dimension),
+                        text
+                    ));
+                }
+                Some(_) => {
+                    return Err(format!(
+                        "the trimmed side \"{id}\" carries length dimension \"{}\" with a value that is not a number; edit or delete the dimension first",
+                        constraint_id(dimension)
+                    ));
+                }
+                None => continue,
             };
+            if !value.is_finite() {
+                continue;
+            }
             let Some(side) = line_by_id(id) else {
                 continue;
             };
@@ -814,13 +831,13 @@ pub(crate) fn fillet_corners(
         )?;
         // One radius dimension per arc keeps the radius the user asked for.
         let mut radius_row = ConstraintAdd::plain("radius", vec![entity(&arc_id)]);
-        radius_row.value = Some(g.radius);
+        radius_row.value = Some(crate::mutations::ConstraintValue::Number(g.radius));
         add_row(doc, feature_id, radius_row, env)?;
     }
 
     for planned in &plan.add_constraints {
         let mut row = ConstraintAdd::plain(planned.kind, planned.targets.clone());
-        row.value = planned.value;
+        row.value = planned.value.map(crate::mutations::ConstraintValue::Number);
         // A non-finite pos or sign is never stored, exactly as if absent.
         row.pos = planned
             .pos

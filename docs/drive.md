@@ -982,7 +982,9 @@ banner on stdout, so a client config must use the direct node invocation.
   `pos` the corner nearest the authored geometry is taken and a label `pos` is
   written there. The document stores the angle between the two direction
   vectors, so a label in a supplement wedge shows, and accepts, the supplement
-  of that stored number.
+  of that stored number. An expression value is stored as typed and resolved by
+  the solve; when it was typed in a supplement wedge the row carries
+  `supplement: true` and the solve reads `180 - value` as theta.
   `import_dxf` takes the
   ASCII DXF text inline (`content`) or the id of a DXF entry in the run's `files` map
   (`file`; give exactly one of the two), parses it with the same module the sketch

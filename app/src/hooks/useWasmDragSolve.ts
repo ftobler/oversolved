@@ -37,6 +37,8 @@ import {
   probeGroupDragMode,
 } from '@/kernel/features/sketch'
 import { setLastDragSolve, clearLastDragSolveFor } from '@/utils/geometry/dragSolveRegistry'
+import { getSketchCallback } from '@/stores/sketchEditorCallbacks'
+import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
 import type { CircleDragMode } from '@/kernel/features/circleDragMode'
 import type { ProjectionMemberEntity } from '@/kernel/features/projectionMembers'
 
@@ -125,8 +127,26 @@ export function useWasmDragSolve(
     // resolved kinds come from the render sketch and are memoised per solve by
     // the caller, so this dependency stays stable across a drag's frames. A
     // group's member list is likewise fixed for the gesture.
-    return prepareDragContext(featureDef, dragEntityId, dragVertexKey, [originX, originY], resolvedKinds, derivedMembers, dragGroup)
-  }, [featureDef, dragEntityId, dragVertexKey, dragGroup, originX, originY, resolvedKinds, derivedMembers])
+    // Dimension expressions resolve against the same variable scope the hard
+    // solve sees, so the preview and the release lower the same numbers. A
+    // headless caller with no document port keeps the old argument shape.
+    const features = getSketchCallback('getDoc')?.()?.features
+    const index = features?.findIndex(candidate => candidate.id === featureId) ?? -1
+    let solveContext: { variables: Record<string, number>; laterVariables: Record<string, number> } | undefined
+    if (features !== undefined && index >= 0) {
+      const variables = variableScopeAt(features, index)
+      solveContext = { variables, laterVariables: laterVariablesAt(features, index, variables) }
+    }
+    return solveContext === undefined
+      ? prepareDragContext(
+          featureDef, dragEntityId, dragVertexKey, [originX, originY],
+          resolvedKinds, derivedMembers, dragGroup,
+        )
+      : prepareDragContext(
+          featureDef, dragEntityId, dragVertexKey, [originX, originY],
+          resolvedKinds, derivedMembers, dragGroup, solveContext,
+        )
+  }, [featureDef, featureId, dragEntityId, dragVertexKey, dragGroup, originX, originY, resolvedKinds, derivedMembers])
 
   // ─── Resolve the drag mode once per gesture ───
   // The mode is decided at activation by probing the real drag solver, then stays

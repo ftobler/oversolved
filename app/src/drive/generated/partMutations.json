@@ -3772,7 +3772,7 @@
             "type": "string"
           },
           "value": {
-            "type": "number"
+            "$ref": "#/$defs/ConstraintValue"
           }
         },
         "additionalProperties": false,
@@ -3786,7 +3786,7 @@
         "type": "set_constraint_value",
         "featureId": "sk1",
         "constraintId": "c9",
-        "value": 50
+        "value": "width/2"
       }
     },
     {
@@ -4266,7 +4266,7 @@
             }
           },
           "value": {
-            "$ref": "#/$defs/AuthoredNumber"
+            "$ref": "#/$defs/ConstraintValue"
           },
           "pos": {
             "type": "array",
@@ -5241,6 +5241,12 @@
     },
     "Given": {},
     "Lenient": {},
+    "ConstraintValue": {
+      "type": [
+        "number",
+        "string"
+      ]
+    },
     "DragMember": {
       "description": "One moved element of a group drag: the whole entity (`vertexKey: 'edge'`)\nor a single point of it.",
       "type": "object",
@@ -5296,9 +5302,6 @@
         "start",
         "end"
       ]
-    },
-    "AuthoredNumber": {
-      "type": "number"
     },
     "FilletCornerPick": {
       "description": "One requested corner (`FilletCorner`). The vertex keys stay loose strings,\nas the TypeScript planner read them: anything but `start` is the line end.",

@@ -38,6 +38,9 @@ import { pointDistanceZeroProblem } from '@/utils/yamlMutations/helpers'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { addConstraintProblem, constraintOperandRefProblem, isLegacyQueryWrapper } from '@/utils/constraintProblems'
 import { dimensionSizeProblem, entitySizeProblem } from '@/utils/entitySizeProblems'
+import { evalExpr, exprRefusal } from '@/kernel/evalExpr'
+import { cannotEvaluate } from '@/utils/core/valueRules'
+import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { isVertexPointKey } from '@/types/vertexKeys'
 import { lengthUnitOf } from '@/utils/lengthUnit'
@@ -46,7 +49,6 @@ import { arrayCountProblem } from '@/persistence/docSchema'
 import { skipValue } from '@/utils/core/patternSkip'
 import { linearDirectionModeOf, unreadDirectionFieldProblem } from '@/utils/core/linearPatternModes'
 import { MAX_TWIST_DEG } from '@/utils/core/twistLimits'
-import { evalExpr } from '@/kernel/evalExpr'
 import { MAX_ARRAY_CELLS } from '@/utils/core/arrayLimits'
 import { pickedSketchEntity } from '@/kernel/features/shared/partRef'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
@@ -558,6 +560,39 @@ function targetProblem(value: unknown, index: number): string | null {
 
 // ─── specific rules ───
 
+/** A dimension value a caller may send: a finite number, or an expression that
+ *  evaluates against the variables visible above its sketch. The solve owns a
+ *  variable it cannot see yet only when the expression is valid at the drive
+ *  boundary; a malformed or unknown string is refused here with the same
+ *  sentence the editor's box gives. */
+function authoredConstraintValue(
+  raw: unknown,
+  featureId: unknown,
+  ctx: ValueContext,
+): { value?: number; problem: string | null } {
+  if (raw === undefined || typeof raw === 'number') {
+    return { value: isFiniteNumber(raw) ? raw : undefined, problem: null }
+  }
+  if (typeof raw !== 'string') return { value: undefined, problem: null }
+  const text = raw.trim()
+  if (text === '') return { value: undefined, problem: 'value must be a non-empty expression' }
+  const features = ctx.doc?.features ?? []
+  const index = typeof featureId === 'string' ? features.findIndex(f => f.id === featureId) : -1
+  const variables = index >= 0 ? variableScopeAt(features, index) : {}
+  const laterVariables = index >= 0 ? laterVariablesAt(features, index, variables) : {}
+  const failure = exprRefusal(text, variables, laterVariables)
+  if (failure !== null) return { value: undefined, problem: cannotEvaluate(text, variables, laterVariables) }
+  return { value: evalExpr(text, variables), problem: null }
+}
+
+/** A length dimension is unsigned, the same rule the reducer applies before it
+ *  stores a value. */
+function lengthNegativeProblem(kind: unknown, value: number | undefined): string | null {
+  return kind === 'length' && value !== undefined && value < 0
+    ? 'length must be greater than 0'
+    : null
+}
+
 /** `add_constraint` has one refusal source with the applier: the shape rules
  *  live in utils/constraintProblems, so a drive or MCP caller learns the same
  *  sentence the applier would warn about instead of an ok that changed
@@ -614,11 +649,15 @@ function addConstraint(raw: RawStep, ctx: ValueContext): ValueViolation | null {
     const sketch = ctx.doc !== null && typeof raw.featureId === 'string'
       ? sketchOf(ctx.doc, raw.featureId)
       : undefined
+    const authored = authoredConstraintValue(raw.value, raw.featureId, ctx)
+    if (authored.problem !== null) return invalid(authored.problem)
+    const negative = lengthNegativeProblem(kind, authored.value)
+    if (negative !== null) return invalid(negative)
     const problem = addConstraintProblem(
       sketch,
       kind,
       refs,
-      isFiniteNumber(raw.value) ? raw.value : undefined,
+      authored.value,
       isFiniteNumber(raw.sign) ? raw.sign : undefined,
       ctx.doc?.features ?? [],
     )
@@ -712,17 +751,22 @@ function resizeCircle(raw: RawStep, ctx: ValueContext): ValueViolation | null {
 // The zero refusal needs the constraint's kind, which only the live document
 // names, so a shape-only caller cannot judge it here.
 function setConstraintValue(raw: RawStep, ctx: ValueContext): ValueViolation | null {
-  if (!isFiniteNumber(raw.value) || ctx.doc === null) return null
+  if (ctx.doc === null) return null
   if (typeof raw.featureId !== 'string' || typeof raw.constraintId !== 'string') return null
+  const authored = authoredConstraintValue(raw.value, raw.featureId, ctx)
+  if (authored.problem !== null) return invalid(authored.problem)
   const constraint = sketchOf(ctx.doc, raw.featureId)?.constraints
     ?.find(c => c.id === raw.constraintId)
   if (constraint === undefined || !isConstraintKindName(constraint.kind)) return null
-  const zero = pointDistanceZeroProblem(constraint.kind, raw.value)
+  if (authored.value === undefined) return null
+  const negative = lengthNegativeProblem(constraint.kind, authored.value)
+  if (negative !== null) return invalid(negative)
+  const zero = pointDistanceZeroProblem(constraint.kind, authored.value)
   if (zero !== null) return invalid(zero)
   // A radius or diameter dimension is also a size: zero drives the circle to a
   // point, which the sketch would then have to leave out of every profile. The
   // applier refuses it through the same helper.
-  const size = dimensionSizeProblem(constraint.kind, raw.value)
+  const size = dimensionSizeProblem(constraint.kind, authored.value)
   return size === null ? null : invalid(`set_constraint_value ${size}`)
 }
 

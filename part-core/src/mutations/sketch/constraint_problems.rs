@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use crate::load::checks::js_json;
 use crate::load::tables::{entity_point_keys, resolve_vertex_ref};
 use crate::mutations::names::{constraint_display_name, entity_display_name, feature_display_name};
-use crate::mutations::round_stored;
+use crate::mutations::{round_stored, ConstraintValue};
 
 use super::registry::{constraint_def, constraint_operand_problem, entity_kind_groups};
 
@@ -314,11 +314,11 @@ fn entity_name(facts: &SketchFacts, id: &str) -> String {
 }
 
 /// `groupProblem`.
-fn group_problem(facts: &SketchFacts, targets: &[String], value: Option<f64>) -> Option<String> {
+fn group_problem(facts: &SketchFacts, targets: &[String], has_value: bool) -> Option<String> {
     if targets.is_empty() {
         return Some("group needs at least one target".to_string());
     }
-    if value.is_some() {
+    if has_value {
         return Some(
             "group takes no value; delete the Group constraint to edit the entities freely"
                 .to_string(),
@@ -668,15 +668,21 @@ pub(crate) fn constraint_shape_problem(
     facts: &SketchFacts,
     kind: &str,
     targets: &[String],
-    value: Option<f64>,
+    value: Option<&ConstraintValue>,
     features: &[Value],
     brep: &[String],
 ) -> Option<String> {
-    if let Some(zero) = point_distance_zero_message(kind, value) {
+    let numeric = value.and_then(ConstraintValue::evaluated);
+    if let Some(zero) = point_distance_zero_message(kind, numeric) {
         return Some(zero);
     }
-    if let Some(size) = value.and_then(|value| dimension_size_message(kind, value)) {
+    if let Some(size) = numeric.and_then(|value| dimension_size_message(kind, value)) {
         return Some(size);
+    }
+    if let Some(value) = numeric {
+        if kind == "length" && value < 0.0 {
+            return Some("length must be greater than 0".to_string());
+        }
     }
     if let Some(at) = targets
         .iter()
@@ -729,7 +735,7 @@ pub(crate) fn constraint_shape_problem(
         return colinear_shape_problem(facts, &targets[0], &targets[1]);
     }
     if kind == "group" {
-        return group_problem(facts, targets, value);
+        return group_problem(facts, targets, value.is_some());
     }
     if let Some(problem) = constraint_operand_problem(kind, targets.len()) {
         return Some(problem);
@@ -838,7 +844,7 @@ fn duplicate_constraint_of<'a>(
     facts: &'a SketchFacts,
     kind: &str,
     targets: &[String],
-    value: Option<f64>,
+    value: Option<&ConstraintValue>,
     sign: Option<f64>,
 ) -> Option<&'a Map<String, Value>> {
     if targets.is_empty() {
@@ -856,15 +862,14 @@ fn duplicate_constraint_of<'a>(
     let wanted_sign = sign
         .filter(|sign| sign.is_finite())
         .map(|sign| if sign < 0.0 { -1 } else { 1 });
-    let wanted_value = value.map(round_stored);
     for c in constraint_rows(facts.feature) {
         if c.get("kind").and_then(Value::as_str) != Some(kind) {
             continue;
         }
         let held_value = c.get("value");
         if value.is_some() || held_value.is_some() {
-            let same = match (held_value, wanted_value) {
-                (Some(Value::Number(held)), Some(wanted)) => held.as_f64() == Some(wanted),
+            let same = match (held_value, value) {
+                (Some(held), Some(wanted)) => stored_value_matches(held, wanted),
                 _ => false,
             };
             if !same {
@@ -888,12 +893,25 @@ fn duplicate_constraint_of<'a>(
     None
 }
 
+/// Whether a stored value is the same authored dimension. A number compares on
+/// the document grid; an expression compares as the text the row stores, so an
+/// identical string is the exact copy and a different one is a new row.
+fn stored_value_matches(held: &Value, wanted: &ConstraintValue) -> bool {
+    match wanted {
+        ConstraintValue::Number(number) if number.is_finite() => {
+            held.as_f64() == Some(round_stored(*number))
+        }
+        ConstraintValue::Expr(text) => held.as_str() == Some(text.trim()),
+        ConstraintValue::Number(_) => false,
+    }
+}
+
 /// `duplicateConstraintProblem`.
 pub(crate) fn duplicate_constraint_problem(
     facts: &SketchFacts,
     kind: &str,
     targets: &[String],
-    value: Option<f64>,
+    value: Option<&ConstraintValue>,
     sign: Option<f64>,
 ) -> Option<String> {
     let duplicate = duplicate_constraint_of(facts, kind, targets, value, sign)?;

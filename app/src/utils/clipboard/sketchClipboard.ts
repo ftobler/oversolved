@@ -81,7 +81,7 @@ const isRecord = (value: unknown): value is RawRow =>
 const CONSTRAINT_FIELDS = [
   'value', 'target', 'a', 'b', 'refs', 'circle', 'line', 'arc', 'point',
   'point_a', 'point_b', 'host', 'x', 'y', 'axis', 'sign', 'pos', 'source',
-  'members', 'excluded', 'driven',
+  'members', 'excluded', 'driven', 'supplement',
 ] as const
 
 /** The flat params of one solved entity, in the registry's slot order. The
@@ -353,8 +353,11 @@ export function validateClip(value: unknown): SketchEntitiesClip | { reason: str
     if (clone.circle !== undefined && (typeof clone.circle !== 'string' || !refInClip(clone.circle, entityIds))) {
       return { reason: constraintNamesMissing(raw.id, String(clone.circle)) }
     }
-    if (clone.value !== undefined && (typeof clone.value !== 'number' || !Number.isFinite(clone.value))) {
-      return { reason: constraintInvalid(raw.id, 'value must be a finite number') }
+    if (clone.value !== undefined && !(
+      (typeof clone.value === 'number' && Number.isFinite(clone.value))
+      || (typeof clone.value === 'string' && clone.value.trim().length > 0)
+    )) {
+      return { reason: constraintInvalid(raw.id, 'value must be a finite number or a non-empty expression') }
     }
     if (clone.pos !== undefined && (
       !Array.isArray(clone.pos) || clone.pos.length !== 2
@@ -372,6 +375,14 @@ export function validateClip(value: unknown): SketchEntitiesClip | { reason: str
     // measurement must not become a driver in the target sketch.
     if (clone.driven !== undefined && clone.driven !== true) {
       return { reason: constraintInvalid(raw.id, 'driven must be true when present') }
+    }
+    if (clone.supplement !== undefined) {
+      if (clone.supplement !== true) {
+        return { reason: constraintInvalid(raw.id, 'supplement must be true when present') }
+      }
+      if (clone.kind !== 'angle') {
+        return { reason: constraintInvalid(raw.id, 'supplement is only valid on an angle') }
+      }
     }
     // x/y are a fixed row's pin, which the free-copy rule already refused; a
     // non-finite pair on any other kind would still be junk in the document.

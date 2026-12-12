@@ -114,6 +114,9 @@ const optAny = (note?: string) =>
 // A number-or-expression field a bulk add can carry in its own payload.
 const optScalar = (note?: string) =>
   ({ type: 'scalar', required: false, ...(note !== undefined && { note }) } as const)
+// A required number-or-expression field (a dimension value).
+const scalar = (note?: string) =>
+  ({ type: 'scalar', required: true, ...(note !== undefined && { note }) } as const)
 // The circular array's step_angle is the one inline field the union spells
 // `| null`; null is the documented clear, so the add row must admit it too.
 const optNullableScalar = (note?: string) =>
@@ -1363,7 +1366,7 @@ export const MUTATION_CATALOG = {
       featureId: str(),
       kind: str(CONSTRAINT_KIND_NOTE),
       targets: arr('Entity or vertex refs the constraint names; see the row note for the spelling.'),
-      value: optNum(),
+      value: optScalar('A number, or an expression string such as `"width/2"` stored as typed and resolved by the solve.'),
       pos: optPoint(),
       sign: optNum(CONSTRAINT_SIGN_NOTE),
       id: optStr('A caller-supplied constraint id (the editor names the row it opens for the value it just placed); omitted mints a unique one.'),
@@ -1377,7 +1380,7 @@ export const MUTATION_CATALOG = {
     fields: {
       featureId: str(),
       constraintId: str(),
-      value: num('A `point_distance` value of 0 is refused; coincident points are a `coincident` constraint.'),
+      value: scalar('A number, or an expression string such as `"width/2"` stored as typed and resolved by the solve. A `point_distance` value of 0 is refused; coincident points are a `coincident` constraint.'),
     },
   },
   set_constraint_pos: {

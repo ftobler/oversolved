@@ -95,7 +95,7 @@ type LeafSolver<K extends DispatchedKind> = (
 export type SolverTable = { [K in DispatchedKind]: LeafSolver<K> }
 
 const KIND_SOLVER: SolverTable = {
-  sketch: (oc, _scope, table, feature, globalRepo, partStore, featuresById) =>
+  sketch: (oc, _scope, table, feature, globalRepo, partStore, featuresById, solveContext) =>
     solveSketch(
       feature,
       globalRepo,
@@ -104,6 +104,9 @@ const KIND_SOLVER: SolverTable = {
       // The sketch leaf is blind to OCC; the builder hands it the one lookup it
       // needs for a face projection's boundary (plain strings out).
       faceBoundaryLookup(oc, table, partStore, globalRepo),
+      // Dimension expressions resolve against the same variable scope the
+      // feature fields do.
+      solveContext,
     ),
   plane: solvePlane,
   helix: solveHelix,

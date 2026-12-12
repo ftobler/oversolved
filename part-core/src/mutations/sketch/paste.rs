@@ -213,10 +213,13 @@ pub(crate) fn paste_sketch_entities(
             .unwrap_or("undefined");
         if let Some(value) = source.get("value") {
             if LENGTH_VALUE_KINDS.contains(&kind) {
-                cloned.insert(
-                    "value".to_string(),
-                    num(round_stored(js_num(value) * factor)),
-                );
+                // An expression keeps its text: a unit factor cannot be pushed
+                // through a variable name without changing what was typed.
+                let converted = match value {
+                    Value::String(_) => value.clone(),
+                    _ => num(round_stored(js_num(value) * factor)),
+                };
+                cloned.insert("value".to_string(), converted);
             }
         }
         // `pos` is the label's offset from its own anchor, not a sketch

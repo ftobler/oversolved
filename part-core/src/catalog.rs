@@ -571,7 +571,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "set_constraint_value",
-        r#"{"type":"set_constraint_value","featureId":"sk1","constraintId":"c9","value":50}"#,
+        r#"{"type":"set_constraint_value","featureId":"sk1","constraintId":"c9","value":"width/2"}"#,
     ),
     (
         "set_constraint_driven",

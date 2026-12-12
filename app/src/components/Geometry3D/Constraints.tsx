@@ -278,7 +278,9 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
         ...(held ? { held: true } : c.superfluous ? { superfluous: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),
       }, r.entities?.length ?? 0, r.points?.length ?? 0)
-      const extremeNoun = authored ? extremeDimensionNoun(authored.kind, authored.value) : tileName
+      const extremeNoun = authored
+        ? extremeDimensionNoun(authored.kind, typeof authored.value === 'number' ? authored.value : undefined)
+        : tileName
       const title = c.at_extreme
         ? extremeDimensionWarning(extremeNoun, extremeDimensionArcName(authored, naming))
         : tileName

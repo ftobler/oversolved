@@ -170,7 +170,7 @@ fn constrain(
     env: &mut AddEnv,
 ) -> Result<(), Refusal> {
     let mut add = ConstraintAdd::plain(kind, targets);
-    add.value = value;
+    add.value = value.map(crate::mutations::ConstraintValue::Number);
     add_constraint(doc, feature_id, add, env).map(|_| ())
 }
 

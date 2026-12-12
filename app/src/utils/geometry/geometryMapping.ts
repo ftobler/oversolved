@@ -13,6 +13,7 @@ import { ellipseAxisPoints } from '@/utils/geometry/ellipseAxis'
 import { resolveVertexRef } from '@/types/vertexRef'
 import { fitPointIndex } from '@/types/vertexKeys'
 import { dimensionValueFromRender } from '@/utils/geometry/dimensionMeasure'
+import { evalExpr } from '@/kernel/evalExpr'
 
 type ResolvedRef = { entity: string; point?: string } | null | undefined
 
@@ -26,6 +27,10 @@ const ORIGIN_REF = '@builtin_origin'
  *  [0,0], which is exact for the builtin planes. */
 export interface ConstraintRenderContext {
   originLocal?: Point
+  /** Variables for an expression constraint value the fallback render reads
+   *  before a solve has landed. A string that cannot evaluate renders 0, never
+   *  NaN; a solve publishes the resolved number instead. */
+  variables?: Record<string, number>
 }
 
 interface ResolvedConstraint {
@@ -284,6 +289,25 @@ function pointDistanceAxisRender(
   }
 }
 
+/** A constraint's rendered number: a stored number, a constant expression, or
+ *  a variable expression evaluated against the caller's scope. An expression
+ *  that cannot evaluate renders 0 rather than NaN; the solve owns the real
+ *  value and its dropped list. */
+function renderValue(constraint: PartConstraint, ctx: ConstraintRenderContext): number | undefined {
+  const raw = constraint.value
+  const value = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string'
+      ? evalExpr(raw, ctx.variables ?? {})
+      : undefined
+  if (value === undefined) return undefined
+  if (!Number.isFinite(value)) return 0
+  // A stored string is the displayed number; the solve and the renderer both
+  // read theta, so a supplement-quadrant label converts here. A stored number
+  // is already theta.
+  return typeof raw === 'string' && constraint.supplement === true ? 180 - value : value
+}
+
 function computeConstraintRenderCore(
   constraint: PartConstraint,
   sketch: Sketch,
@@ -294,6 +318,7 @@ function computeConstraintRenderCore(
   const normalize = (q: string | undefined): ResolvedRef => normalizeRef(q, knownIds)
   const resolved: ResolvedConstraint = {
     ...constraint,
+    value: renderValue(constraint, ctx),
     target:  normalize(constraint.target),
     a:       normalize(constraint.a),
     b:       normalize(constraint.b),

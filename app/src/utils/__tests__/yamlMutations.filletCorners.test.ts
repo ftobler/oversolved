@@ -150,11 +150,22 @@ describe('applyFilletCorners side dimensions', () => {
     ]
   }
 
+  it('refuses a trimmed side whose length is an expression', () => {
+    const { doc, ids } = dimensionedRect()
+    const length = feat(doc).constraints!.find(c => c.kind === 'length')!
+    length.value = 'width'
+    const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 3, cornersOf(ids))
+    expect(plan).toMatchObject({ code: 'invalid' })
+    if (!('reason' in plan)) return
+    expect(plan.reason).toContain('with an expression value')
+    expect(plan.reason).toContain('edit or delete the dimension first')
+  })
+
   it('replaces a trimmed side length with the overall size, and names both ids', () => {
     const { doc, ids } = dimensionedRect()
     const before = feat(doc)
     const lengths = before.constraints!.filter(c => c.kind === 'length')
-    expect(lengths.map(c => c.value).sort((a, b) => a! - b!)).toEqual([30, 40])
+    expect(lengths.map(c => c.value).sort((a, b) => (a as number) - (b as number))).toEqual([30, 40])
 
     const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 3, cornersOf(ids))
     expect('corners' in plan).toBe(true)
@@ -373,7 +384,7 @@ describe('applyFilletCorners coordinate-only corner', () => {
       angle!.pos as [number, number],
     )
     expect(geo.isSupplement).toBe(true)
-    expect(180 - angle!.value!).toBeCloseTo(45, 6)
+    expect(180 - (angle!.value as number)).toBeCloseTo(45, 6)
   })
 
   it('carries the construction flag only when both sides are construction', () => {

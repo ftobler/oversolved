@@ -13,6 +13,7 @@ import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { variableScopeAt } from '@/kernel/features/variable'
 import Part3D from '@/components/Geometry3D/Part3D'
 import PreviewEdgeOverlay from '@/components/Geometry3D/PreviewEdgeOverlay'
 import OriginMarker from '@/components/Viewport/OriginMarker'
@@ -891,10 +892,14 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           const frame = sketchFrame(solveResult, rememberedFrame, fullFeatureDef.plane)
           // Solved geometry when the solve has landed, else the authored
           // `initial` shape: the choice is pure and tested in partUtils. The
-          // frame's originLocal keeps the fallback's derived constraints on the
-          // same document origin during the pruned window.
+          // The frame's originLocal keeps the fallback's derived constraints on
+          // the same document origin during the pruned window, and the variable
+          // scope lets a pre-solve expression label show its value.
+          const scopeFeatures = featureDefs ?? []
+          const scopeIndex = scopeFeatures.findIndex(feature => feature.id === f.id)
+          const variables = scopeIndex >= 0 ? variableScopeAt(scopeFeatures, scopeIndex) : {}
           const { sketch, constraints } = sketchForRender(
-            solveResults?.[f.id], fullFeatureDef, frame?.originLocal,
+            solveResults?.[f.id], fullFeatureDef, variables, frame?.originLocal,
           )
           // Face-projection members are solve-time entities, not document rows;
           // the editor's kind/selection maps need them alongside the authored

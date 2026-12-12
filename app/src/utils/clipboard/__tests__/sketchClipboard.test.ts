@@ -173,6 +173,31 @@ describe('serializeClip and parseClip', () => {
     expect('reason' in out && out.reason).toContain('fixed cannot be pasted into a free copy')
   })
 
+  it('round-trips an expression length value verbatim', () => {
+    const clip = validClip()
+    clip.constraints = [{ id: 'len', kind: 'length', target: '$a', value: 'width/2' }]
+    expect(parseClip(serializeClip(clip))).toEqual(clip)
+  })
+
+  it('round-trips a supplement expression angle with its flag', () => {
+    const clip = validClip()
+    clip.entities = [{ id: 'a', kind: 'line' }, { id: 'b', kind: 'line' }]
+    clip.initial = { a: [0, 0, 5, 0], b: [0, 0, 5, 5] }
+    clip.constraints = [{ id: 'ang', kind: 'angle', a: '$a', b: '$b', value: 'width', supplement: true }]
+    const parsed = parseClip(serializeClip(clip))
+    expect(parsed).toEqual(clip)
+    if ('reason' in parsed) return
+    expect(parsed.constraints[0]).toMatchObject({ value: 'width', supplement: true })
+    expect(parsed.initial).toEqual(clip.initial)
+  })
+
+  it('refuses a supplement flag on a non-angle row', () => {
+    const clip = validClip()
+    clip.constraints = [{ id: 'len', kind: 'length', target: '$a', value: 5, supplement: true }]
+    const out = parseClip(JSON.stringify(clip))
+    expect('reason' in out && out.reason).toContain('supplement is only valid on an angle')
+  })
+
   it('validates the clip envelope a mutation carries', () => {
     expect(validateClip(validClip())).toEqual(validClip())
     expect(validateClip(null)).toEqual({ reason: NOT_OURS })

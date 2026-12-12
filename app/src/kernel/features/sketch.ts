@@ -56,6 +56,7 @@ import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
 import { resolve3dGeometry, projectTo2d, projectCenter, type PlaneFrame } from './projectionLowering'
 import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
+import { resolveSketchConstraintValues } from '../featureExpressions'
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
 import type { SolveBytes } from '@/wasm-kernel/codec'
@@ -1035,21 +1036,29 @@ export function solveSketch(
   _partStore: Record<string, PartSolid>,
   featuresById: Record<string, Dict> = {},
   faceBoundary?: FaceBoundaryLookup,
+  solveContext?: { variables?: Record<string, number>; laterVariables?: Record<string, number> },
 ): SketchResult {
   if (!solverBytes) {
     throw new Error('sketch: Rust solver not initialised (call initSketchSolver first)')
   }
 
   const featureId = (feature.id as string) ?? ''
+  // A dimension expression is resolved before the lowering, through the same
+  // scope the feature fields use. A failing dimension is dropped from the copy
+  // and named on the warning path; the rest of the sketch still solves.
+  const resolvedValues = resolveSketchConstraintValues(
+    feature, solveContext?.variables, solveContext?.laterVariables,
+  )
+  const valueFeature = resolvedValues.feature
 
   // ─── Lower projected entities before partDocToSketches ───
   const plane = resolveSketchPlane(
-    (feature.plane as string | undefined) ?? null,
+    (valueFeature.plane as string | undefined) ?? null,
     globalRepo,
     { sketchId: featureId, featuresById },
   )
   const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned } =
-    lowerProjectionConstraints(feature, plane, globalRepo, faceBoundary, featuresById)
+    lowerProjectionConstraints(valueFeature, plane, globalRepo, faceBoundary, featuresById)
   // A projection that never had a position is kept out of the solved geometry
   // below, and therefore out of the profile topology: baking its default
   // all-zero params would make that degenerate curve both a profile edge and
@@ -1242,7 +1251,7 @@ export function solveSketch(
     if ((out.constraintFlags[wire] & CONSTRAINT_FLAG.atExtreme) === 0) continue
     const authored = authoredById.get(cid)
     const message = extremeDimensionWarning(
-      extremeDimensionNoun(authored?.kind, authored?.value),
+      extremeDimensionNoun(authored?.kind, typeof authored?.value === 'number' ? authored.value : undefined),
       extremeDimensionArcName(authored, pf),
       freeNames,
     )
@@ -1259,6 +1268,7 @@ export function solveSketch(
   // and the cleanup command removes them, so this list is the single answer to
   // "which authored constraints does the solve not use".
   const droppedList: DroppedConstraint[] = [
+    ...resolvedValues.dropped,
     ...droppedConstraints,
     ...droppedConstraintRecords(out, input, layout, constraintIds, authoredById),
   ]
@@ -1448,10 +1458,17 @@ export function probeRedundantConstraintDetail(
   draftId: string,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
+  solveContext?: { variables?: Record<string, number>; laterVariables?: Record<string, number> },
 ): RedundancyProbeDetail | null {
   if (!solverBytes) return null
   try {
-    const { loweredFeature, pinnedIds } = pinProjectionTargets(feature, resolvedKinds, derivedMembers)
+    const resolvedValues = resolveSketchConstraintValues(
+      feature,
+      solveContext?.variables,
+      solveContext?.laterVariables,
+    )
+    const valueFeature = resolvedValues.feature
+    const { loweredFeature, pinnedIds } = pinProjectionTargets(valueFeature, resolvedKinds, derivedMembers)
     const extract = partDocToSketches([loweredFeature], [0, 0], pinnedIds)
     if (extract.skipped.length || !extract.sketches.length) return null
     const { input, constraintIds } = lowerSketch(extract.sketches[0].sketch, { skipStatusPass: true })
@@ -1488,8 +1505,9 @@ export function probeRedundantConstraint(
   draftId: string,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
+  solveContext?: { variables?: Record<string, number>; laterVariables?: Record<string, number> },
 ): boolean | null {
-  const detail = probeRedundantConstraintDetail(feature, draftId, resolvedKinds, derivedMembers)
+  const detail = probeRedundantConstraintDetail(feature, draftId, resolvedKinds, derivedMembers, solveContext)
   return detail === null || detail.conflict ? null : detail.redundant
 }
 
@@ -1658,9 +1676,19 @@ export function prepareDragContext(
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: ReadonlyArray<ProjectionMemberEntity>,
   group?: DragMember[],
+  solveContext?: { variables?: Record<string, number>; laterVariables?: Record<string, number> },
 ): DragContext | null {
   try {
-    const { loweredFeature, pinnedIds } = pinProjectionTargets(feature, resolvedKinds, derivedMembers)
+    // The hard solve and the drag must lower the same numbers: resolve the
+    // dimension expressions here through the same resolver, or a drag would
+    // fight the cold solve. A failing dimension is left out of both.
+    const resolvedValues = resolveSketchConstraintValues(
+      feature,
+      solveContext?.variables,
+      solveContext?.laterVariables,
+    )
+    const valueFeature = resolvedValues.feature
+    const { loweredFeature, pinnedIds } = pinProjectionTargets(valueFeature, resolvedKinds, derivedMembers)
 
     // originLocal expresses the document origin (0,0,0) in this sketch's local
     // 2D frame so a `@builtin_origin` coincident pins to the actual document
