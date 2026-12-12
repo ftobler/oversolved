@@ -464,6 +464,9 @@ features:
 
   it('shows Direction = Reverse and one undo restores Add and Normal', async () => {
     partDocStoreMock({ content: EXTRUDE_DOC })
+    // The page publishes its own history; start this case from empty so the
+    // counts below cannot inherit another real-hook case's leftovers.
+    usePartEditorStore.setState({ undoStack: [], redoStack: [] })
     render(
       <MemoryRouter initialEntries={['/documents/doc-1']}>
         <Routes>
@@ -482,6 +485,7 @@ features:
     expect(selectValue('Operation')).toBe('add')
     expect(selectValue('Direction')).toBe('normal')
     const before = usePartEditorStore.getState().undoStack.length
+    const redoBefore = usePartEditorStore.getState().redoStack.length
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Operation' }), { target: { value: 'cut' } })
     await waitFor(() => expect(selectValue('Direction')).toBe('reverse'))
@@ -490,7 +494,7 @@ features:
 
     act(() => { executeCommand('undo') })
     await waitFor(() => expect(usePartEditorStore.getState().undoStack.length).toBe(before))
-    expect(usePartEditorStore.getState().redoStack.length).toBe(1)
+    expect(usePartEditorStore.getState().redoStack.length).toBe(redoBefore + 1)
     const extrude = userFeatures().find(feature => feature.id === 'ex1')
     const def = extrude?.kind === 'extrude' ? extrude.extrude : undefined
     // The undo restores the fresh document: direction normal again, and the

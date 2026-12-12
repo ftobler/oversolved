@@ -193,13 +193,15 @@ fn a_symmetric_extrude_keeps_symmetric_across_an_operation_change() {
 }
 
 #[test]
-fn setting_any_other_extrude_field_never_flips_the_direction() {
+fn setting_any_other_extrude_field_never_runs_the_operation_flip() {
     let mut doc = json!({ "features": [
         { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "normal", "operation": "cut" } }
     ] });
+    // The direction write moves the value, so a flip keyed on the field alone
+    // would show up as a changed operation instead of a clean direction edit.
     run(
         &mut doc,
-        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "direction", "value": "normal" }),
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "direction", "value": "symmetric" }),
     );
     run(
         &mut doc,
@@ -207,7 +209,21 @@ fn setting_any_other_extrude_field_never_flips_the_direction() {
     );
     assert_eq!(
         doc["features"][0]["extrude"],
-        json!({ "distance": 12, "direction": "normal", "operation": "cut" })
+        json!({ "distance": 12, "direction": "symmetric", "operation": "cut" })
+    );
+}
+
+#[test]
+fn an_inline_extrude_cut_stores_its_direction_as_authored() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_extrude", "featureId": "e1", "sketchQuery": "@s1", "distance": 5,
+                "operation": "cut", "direction": "normal" }),
+    );
+    assert_eq!(
+        last(&doc)["extrude"],
+        json!({ "sketch": ["@s1"], "distance": 5, "direction": "normal", "operation": "cut" })
     );
 }
 

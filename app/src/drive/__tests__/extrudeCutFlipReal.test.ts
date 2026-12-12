@@ -1,10 +1,10 @@
 // @vitest-environment node
 //
 // Switching an extrude's operation to cut flips the stored direction from
-// normal to reverse, so a top-face sketch cuts into the body without the
-// "`direction: reverse` cuts into it" probe the missed-cut path used to name.
-// The script writes no direction at all: the setter's flip alone must aim the
-// cut. Real kernel, gated like the drive suites.
+// normal to reverse, so a top-face sketch cuts into the body instead of
+// tripping the missed-cut probe, which names "`direction: reverse` cuts into
+// it". The script writes no direction at all: the setter's flip alone must aim
+// the cut. Real kernel, gated like the drive suites.
 
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
