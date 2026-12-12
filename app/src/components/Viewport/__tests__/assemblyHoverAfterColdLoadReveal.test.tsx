@@ -34,7 +34,13 @@ vi.mock('@react-three/fiber', () => {
     Canvas: ({ children }: { children: unknown }) => children,
     // The size gl/renderer the driver mints its pipeline from; the readback is
     // never exercised because we spy on resolveAllSync.
-    useThree: () => ({ gl, size: { width: 64, height: 64 } }),
+    useThree: () => ({
+      gl,
+      size: { width: 64, height: 64 },
+      // The driver installs this as the pipeline's frame requester; the harness
+      // has no demand loop, so a no-op is right.
+      invalidate: () => {},
+    }),
     useFrame: () => {},
   }
 })

@@ -72,7 +72,6 @@ export const WARMUP_SOURCE_MODULES: readonly string[] = [
   'picking/EdgeIdLayer.ts',
   'picking/FaceIdLayer.ts',
   'picking/idCapMaterials.ts',
-  'picking/IdPipeline.ts',
   'picking/VertexIdLayer.ts',
 ]
 

@@ -470,6 +470,13 @@ export class IdPipeline {
    * Change feed for "a render finished with the buffer clean", fired after the
    * render count advances, including the retry frame that finally cleared a
    * failed layer. A pass that leaves a layer failed and unlatched does not fire.
+   *
+   * A layer that latches out DURING the pass still counts: the pipeline has
+   * deliberately amputated it and the buffer is clean for what remains, so the
+   * notification means "no retry is pending", not "every layer drew". The
+   * listener runs synchronously inside the frame, so it must not write one of
+   * the scene-feeding stores (see `sceneInvalidation.ts`); it is for a read of
+   * the just-rendered buffer.
    */
   subscribeRenderComplete(listener: () => void): () => void {
     this.renderCompleteListeners.add(listener)
@@ -494,12 +501,12 @@ export class IdPipeline {
     return [...this.latchedOutLayers]
   }
 
-  // Test/debug accessor for the most recent reason passed to markDirty().
+  // The most recent reason passed to markDirty; the dev readout shows it.
   getLastDirtyReason(): string | null {
     return this.lastDirtyReason
   }
 
-  // Test accessor: total number of times render() has executed.
+  // Total number of completed render() passes; the dev readout shows it.
   getRenderCount(): number {
     return this.renderCount
   }
@@ -632,11 +639,12 @@ export class IdPipeline {
       // A freshly failed layer leaves the buffer amputated: marking it clean
       // would make every later resolve answer from a partial image. Stay dirty
       // and ask for the retry frame ourselves: under the demand loop there is no
-      // next frame unless something requests one. The latch bounds this to
-      // LAYER_FAILURE_LATCH_THRESHOLD extra frames per failure episode. A layer
-      // that has been latched out is a deliberate amputation the pipeline has
-      // already accepted and reported, so it must not keep the buffer dirty
-      // forever and needs no retry.
+      // next frame unless something requests one. The requester is R3F's
+      // `invalidate`, which from inside a frame schedules two frames; the latch
+      // bounds that to one retry request per failure episode. A layer that has
+      // been latched out is a deliberate amputation the pipeline has already
+      // accepted and reported, so it must not keep the buffer dirty forever and
+      // needs no retry.
       const blocking = failedLayers.filter(name => !this.latchedOutLayers.has(name))
       if (blocking.length === 0) this.target.markClean()
       this.registry.bumpCycle()

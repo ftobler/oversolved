@@ -188,6 +188,8 @@ describe('IdPickingDriver frame loop', () => {
     // The in-frame mark is consumed by tryRender in the same frame; an
     // invalidate issued here would cost two more frames.
     expect(invalidate).not.toHaveBeenCalled()
+    expect(pipeline.getLastDirtyReason()).toBe('camera-projection')
+    expect(pipeline.getRenderCount()).toBe(2)
     expect(pipeline.isDirty()).toBe(false)
   })
 

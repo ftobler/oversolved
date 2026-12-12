@@ -180,16 +180,10 @@ describe('IdPipeline frame requests', () => {
       expect(request).toHaveBeenCalledTimes(1)
       expect(onLatched).not.toHaveBeenCalled()
 
-      // The re-admitted layer renders again, and its failure streak starts over:
-      // one throw is a transient, not an immediate re-latch.
-      const rendered: THREE.Scene[] = []
-      p.render(goodRenderer(rendered), CAMERA)
-      expect(rendered).toContain(p.faceLayer.scene)
-      expect(p.isDirty()).toBe(false)
-
-      // A render only runs from a dirty buffer in production, so dirty it the
-      // way the next requested frame would.
-      p.target.markDirty()
+      // The re-admitted layer is drawn again. Fail it straight away: a streak
+      // left over from before the registration would take this failure to the
+      // threshold and re-latch, so staying unlatched is exactly the reset. The
+      // throw also proves the render reached the layer.
       p.render(failingRenderer(p.faceLayer.scene), CAMERA)
       expect(p.getLatchedLayers()).toEqual([])
       expect(p.isDirty()).toBe(true)
