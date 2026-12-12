@@ -131,6 +131,16 @@ describe('TabsFieldWidget labelled value row', () => {
     expect(track.parentElement).toHaveClass('feature-field-row')
   })
 
+  it('names the group through the visible label with a stable id', () => {
+    // A generated id would differ between two mounts of the same panel, which
+    // the edit panel's markup pinning cannot tolerate; the keys make it stable.
+    render(<TabsField {...valueProps} onMutation={vi.fn()} />)
+    const group = screen.getByRole('group', { name: 'Operation' })
+    const label = screen.getByText('Operation')
+    expect(label.id).toBe('feature-field-label-f1-operation')
+    expect(group).toHaveAttribute('aria-labelledby', label.id)
+  })
+
   it('dispatches the same mutation on click', () => {
     const onMutation = vi.fn()
     render(<TabsField {...valueProps} onMutation={onMutation} />)
