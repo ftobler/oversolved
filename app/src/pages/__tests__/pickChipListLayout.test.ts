@@ -19,9 +19,9 @@ function ruleOf(css: string, selector: string): string {
   return match[1]
 }
 
-function declarationsOf(body: string): Map<string, string> {
+function declarationsOf(block: string): Map<string, string> {
   return new Map(
-    body.split(';')
+    block.split(';')
       .map((declaration) => declaration.trim())
       .filter((declaration) => declaration !== '')
       .map((declaration) => {
@@ -102,9 +102,9 @@ const HOST_SHEETS = [
 const ASSEMBLY_CSS = HOST_SHEETS[2][1]
 
 // Every rule of a sheet, read flat: these sheets have no at-rules, so a
-// selector/body pair is the whole structure.
+// selector/block pair is the whole structure.
 const rulesOf = (css: string) => [...stripComments(css).matchAll(/([^{}]+)\{([^}]*)\}/g)]
-  .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+  .map(([, selector, block]) => ({ selector: selector.trim(), block }))
 
 const RULES = rulesOf(CHIP_CSS)
 const ASSEMBLY_RULES = rulesOf(ASSEMBLY_CSS)
@@ -166,7 +166,7 @@ describe('pick chip shell', () => {
     expect(sizesShell('.feature-pick-chip-list.empty')).toBe(true)
     expect(sizesShell('.feature-pick-chip-item')).toBe(false)
     for (const rule of shellRules) {
-      expect(declarationsOf(rule.body).has('height'), `${rule.selector} declares height`).toBe(false)
+      expect(declarationsOf(rule.block).has('height'), `${rule.selector} declares height`).toBe(false)
     }
   })
 
@@ -177,7 +177,7 @@ describe('pick chip shell', () => {
       expect.arrayContaining(['.feature-pick-chip.empty', '.feature-pick-chip.picking']),
     )
     for (const rule of stateRules) {
-      const minHeight = declarationsOf(rule.body).get('min-height')
+      const minHeight = declarationsOf(rule.block).get('min-height')
       if (minHeight !== undefined) {
         expect(lengthPx(minHeight, CHIP_CSS), `${rule.selector} must not shrink the shell`)
           .toBeGreaterThanOrEqual(floor)
@@ -191,7 +191,7 @@ describe('pick chip shell', () => {
     const mateShellRules = ASSEMBLY_RULES.filter(rule => sizesMateShell(rule.selector))
     expect(mateShellRules.length).toBeGreaterThan(0)
     for (const rule of mateShellRules) {
-      expect(declarationsOf(rule.body).has('height'), `${rule.selector} declares height`).toBe(false)
+      expect(declarationsOf(rule.block).has('height'), `${rule.selector} declares height`).toBe(false)
     }
   })
 
@@ -247,7 +247,7 @@ describe('pick chip shell', () => {
   it('the mate sheet never sizes chip text', () => {
     // Comments are stripped so prose about font size is not read as a
     // declaration. Scanning from each class token to its block close also
-    // catches rules nested in an at-rule, which a flat selector/body pair misses.
+    // catches rules nested in an at-rule, which a flat selector/block pair misses.
     const css = stripComments(ASSEMBLY_CSS)
     const chipRule = /mate-ref-chip|mate-ref-arm/g
     let match: RegExpExecArray | null
