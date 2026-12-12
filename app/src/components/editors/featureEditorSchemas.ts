@@ -93,12 +93,15 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
       showWhen: (d) => (d.termination ?? 'blind') === 'blind' && d.direction !== 'symmetric' &&
         !angleIsSet(d.taper),
       validate: finite },
-    { type: 'select', key: 'operation', label: 'Operation', default: 'add',
+    // Three visible choices beat a dropdown here: Operation decides which side
+    // of the material an extrude lands on, so it reads as a value row of its
+    // own (the flip on a cut moves the Direction segment beside it).
+    { type: 'select', key: 'operation', label: 'Operation', default: 'add', presentation: 'segmented',
       options: [{ value: 'add', label: 'Add' }, { value: 'cut', label: 'Cut' }, { value: 'new', label: 'New' }] },
     { type: 'pick', key: 'merge_target', label: 'Merge Target',
       showWhen: showMergeTarget, transform: resolvePartPickRef, names: 'body', removeValue: undefined,
       emptyText: '(all parts)' },
-    { type: 'select', key: 'direction', label: 'Direction', default: 'normal',
+    { type: 'select', key: 'direction', label: 'Direction', default: 'normal', presentation: 'segmented',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Symmetric' }] },
   ],
 }
@@ -113,9 +116,11 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
       addMutationType: 'add_revolve_profile', addValueKey: 'sketchQuery',
       removeMutationType: 'remove_revolve_profile', validatePick: profilePickRefusal },
     { type: 'number', key: 'angle', label: 'Angle', default: 360, quantity: 'angle', validate: positive },
-    { type: 'select', key: 'direction', label: 'Direction', default: 'normal',
+    // Revolve's two value rows mirror extrude's, so the sibling panels do not
+    // disagree about how the same two choices are made.
+    { type: 'select', key: 'direction', label: 'Direction', default: 'normal', presentation: 'segmented',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Symmetric' }] },
-    { type: 'select', key: 'operation', label: 'Operation', default: 'add',
+    { type: 'select', key: 'operation', label: 'Operation', default: 'add', presentation: 'segmented',
       options: [{ value: 'add', label: 'Add' }, { value: 'cut', label: 'Cut' }, { value: 'new', label: 'New' }] },
     { type: 'pick', key: 'merge_target', label: 'Merge Target',
       showWhen: showMergeTarget, transform: resolvePartPickRef, names: 'body', removeValue: undefined,

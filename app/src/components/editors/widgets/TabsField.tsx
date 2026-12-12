@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
 
@@ -9,6 +9,12 @@ export function TabsField({
 }: TabsFieldProps) {
   const shown = field.valueFrom ? field.valueFrom(data) : (value ?? field.default ?? field.options[0].value)
   const options = field.options
+  // A mode switch (Boolean operation, Mirror/Pattern subject) decides which
+  // fields follow, so it stands alone as a tablist. A value row (extrude's
+  // Operation and Direction) names one property beside its label, which is a
+  // group of pressed buttons rather than a tab strip.
+  const valueRow = field.presentation === 'segmented'
+  const labelId = useId()
   const [focusIndex, setFocusIndex] = useState(() => {
     const idx = options.findIndex((o) => o.value === shown)
     return idx >= 0 ? idx : 0
@@ -36,12 +42,14 @@ export function TabsField({
     selectValue(options[next].value)
   }
 
-  return (
-    <>
+  const track = (
     <div
-      className="feature-field-tabs"
-      role="tablist"
-      aria-label={field.label}
+      className={`feature-field-tabs${valueRow ? ' feature-field-tabs--value' : ''}`}
+      role={valueRow ? 'group' : 'tablist'}
+      // The value row's visible label names its group; naming the group twice
+      // (label text plus aria-label) would make a screen reader say it twice.
+      aria-labelledby={valueRow ? labelId : undefined}
+      aria-label={valueRow ? undefined : field.label}
       onClick={(e) => e.stopPropagation()}
     >
       {options.map((o, i) => {
@@ -50,8 +58,9 @@ export function TabsField({
           <button
             key={o.value}
             type="button"
-            role="tab"
-            aria-selected={active}
+            role={valueRow ? undefined : 'tab'}
+            aria-selected={valueRow ? undefined : active}
+            aria-pressed={valueRow ? active : undefined}
             tabIndex={i === focusIndex ? 0 : -1}
             title={o.label}
             className={`feature-field-tab${active ? ' active' : ''}`}
@@ -80,9 +89,19 @@ export function TabsField({
         )
       })}
     </div>
+  )
+
+  return (
+    <>
+      {valueRow
+        ? (
+          <div className="feature-field-row">
+            <span className="feature-field-label" id={labelId}>{field.label}</span>
+            {track}
+          </div>
+        )
+        : track}
       {field.hint !== undefined && <span className="feature-field-hint">{field.hint}</span>}
     </>
   )
 }
-
-

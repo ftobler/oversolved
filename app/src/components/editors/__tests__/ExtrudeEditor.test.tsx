@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import Part from '@/pages/Part'
 import { executeCommand } from '@/hooks/commandRegistry'
@@ -105,17 +105,22 @@ const extrudeFeature: PartFeature = {
   extrude: { sketch: '$sk1', distance: 10, direction: 'normal' },
 }
 
-// 1: ExtrudeEditor renders distance input and direction select
+// 1: ExtrudeEditor renders its distance input, Termination dropdown and two
+// segmented value rows
 describe('ExtrudeEditor renders in Sidebar', () => {
-  it('shows distance input and direction select when extrude feature is being edited', () => {
+  it('shows the distance input and segmented Operation and Direction rows', () => {
     renderSidebar({
       features: [extrudeFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     })
     expect(screen.getByRole('textbox', { name: 'Distance, millimetres' })).toBeInTheDocument()
-    // Operation, Direction, Termination.
-    expect(screen.getAllByRole('combobox')).toHaveLength(3)
+    // Only Termination is still a dropdown; Operation and Direction are lit
+    // segmented rows with every option visible.
+    expect(screen.getAllByRole('combobox')).toHaveLength(1)
+    expect(screen.getByRole('combobox', { name: 'Termination' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Operation' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Direction' })).toBeInTheDocument()
   })
 
   it('does not render editor when editingFeatureId is null', () => {
@@ -126,6 +131,7 @@ describe('ExtrudeEditor renders in Sidebar', () => {
     })
     expect(screen.queryByRole('textbox', { name: 'Distance, millimetres' })).toBeNull()
     expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Operation' })).toBeNull()
   })
 })
 
@@ -184,16 +190,33 @@ describe('distance input', () => {
   })
 })
 
-// 3: direction select change dispatches set_extrude_direction
-describe('direction select', () => {
-  it('dispatches set_extrude_direction on change to symmetric', () => {
+// 3: Direction segmented row dispatches set_extrude_field
+describe('direction segmented row', () => {
+  it('marks Normal pressed and dispatches reverse when Reverse is clicked', () => {
     const onMutation = vi.fn()
     renderSidebar({
       features: [extrudeFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Direction' }), { target: { value: 'symmetric' } })
+    expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }))
+    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
+      type: 'set_extrude_field',
+      featureId: 'ex1',
+      field: 'direction',
+      value: 'reverse',
+    })
+  })
+
+  it('dispatches symmetric when Symmetric is clicked', () => {
+    const onMutation = vi.fn()
+    renderSidebar({
+      features: [extrudeFeature],
+      visibleFeatures: new Set(['ex1']),
+      editingFeatureId: 'ex1',
+    }, { onMutation })
+    fireEvent.click(screen.getByRole('button', { name: 'Symmetric' }))
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field',
       featureId: 'ex1',
@@ -202,33 +225,49 @@ describe('direction select', () => {
     })
   })
 
-  it('dispatches set_extrude_direction on change to reverse', () => {
+  it('dispatches nothing when the pressed option is clicked again', () => {
     const onMutation = vi.fn()
     renderSidebar({
       features: [extrudeFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Direction' }), { target: { value: 'reverse' } })
-    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
-      type: 'set_extrude_field',
-      featureId: 'ex1',
-      field: 'direction',
-      value: 'reverse',
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }))
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+
+  it('shows Symmetric pressed and hides Taper and Twist for a symmetric extrude', () => {
+    const symmetricFeature: PartFeature = {
+      id: 'ex1',
+      kind: 'extrude',
+      extrude: { sketch: '$sk1', distance: 10, direction: 'symmetric' },
+    }
+    renderSidebar({
+      features: [symmetricFeature],
+      visibleFeatures: new Set(['ex1']),
+      editingFeatureId: 'ex1',
     })
+    expect(screen.getByRole('button', { name: 'Symmetric' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('textbox', { name: 'Taper (deg)' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Twist, degrees' })).toBeNull()
   })
 })
 
-// 4: operation select change dispatches set_extrude_operation
-describe('operation select', () => {
-  it('dispatches set_extrude_operation on change to cut', () => {
+// 4: Operation segmented row dispatches set_extrude_field
+describe('operation segmented row', () => {
+  it('marks Add pressed and emits one cut mutation when Cut is clicked', () => {
     const onMutation = vi.fn()
     renderSidebar({
       features: [extrudeFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Operation' }), { target: { value: 'cut' } })
+    const group = screen.getByRole('group', { name: 'Operation' })
+    expect(within(group).getAllByRole('button')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Cut' }))
+    // One write, not one per segment: the flip beside it is the setter's.
+    expect(onMutation).toHaveBeenCalledTimes(1)
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field',
       featureId: 'ex1',
@@ -237,19 +276,31 @@ describe('operation select', () => {
     })
   })
 
-  it('dispatches set_extrude_operation on change to add', () => {
+  it('dispatches nothing when the pressed option is clicked again', () => {
+    const onMutation = vi.fn()
+    renderSidebar({
+      features: [extrudeFeature],
+      visibleFeatures: new Set(['ex1']),
+      editingFeatureId: 'ex1',
+    }, { onMutation })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+
+  it('shows the stored cut pressed and dispatches add when Add is clicked', () => {
     const onMutation = vi.fn()
     const cutFeature: PartFeature = {
       id: 'ex1',
       kind: 'extrude',
-      extrude: { sketch: '$sk1', distance: 10, direction: 'normal', operation: 'cut' },
+      extrude: { sketch: '$sk1', distance: 10, direction: 'reverse', operation: 'cut' },
     }
     renderSidebar({
       features: [cutFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Operation' }), { target: { value: 'add' } })
+    expect(screen.getByRole('button', { name: 'Cut' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field',
       featureId: 'ex1',
@@ -459,8 +510,12 @@ features:
   const userFeatures = () =>
     usePartEditorStore.getState().features.filter(feature => !BUILTIN_FEATURE_IDS.has(feature.id))
 
-  const selectValue = (name: string) =>
-    (screen.getByRole('combobox', { name }) as HTMLSelectElement).value
+  // The pressed segment is the stored value: the tracks re-read the document
+  // after every write, so the flip must move Direction's lit segment.
+  const pressedLabel = (label: string) =>
+    within(screen.getByRole('group', { name: label }))
+      .getByRole('button', { pressed: true })
+      .textContent
 
   it('shows Direction = Reverse and one undo restores Add and Normal', async () => {
     partDocStoreMock({ content: EXTRUDE_DOC })
@@ -479,17 +534,19 @@ features:
     fireEvent.click(screen.getByTitle('Feature mode'))
     await waitFor(() => expect(userFeatures()).toHaveLength(2))
     // Open the feature editor without starting an edit transaction: the
-    // select's mutation must be one top-level entry, not a staged edit.
+    // segment's mutation must be one top-level entry, not a staged edit.
     act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
-    await screen.findByRole('combobox', { name: 'Operation' })
-    expect(selectValue('Operation')).toBe('add')
-    expect(selectValue('Direction')).toBe('normal')
+    await screen.findByRole('group', { name: 'Operation' })
+    expect(pressedLabel('Operation')).toBe('Add')
+    expect(pressedLabel('Direction')).toBe('Normal')
     const before = usePartEditorStore.getState().undoStack.length
     const redoBefore = usePartEditorStore.getState().redoStack.length
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Operation' }), { target: { value: 'cut' } })
-    await waitFor(() => expect(selectValue('Direction')).toBe('reverse'))
-    expect(selectValue('Operation')).toBe('cut')
+    fireEvent.click(screen.getByRole('button', { name: 'Cut' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Cut')
+      expect(pressedLabel('Direction')).toBe('Reverse')
+    })
     expect(usePartEditorStore.getState().undoStack.length).toBe(before + 1)
 
     act(() => { executeCommand('undo') })
@@ -502,11 +559,11 @@ features:
     expect(def).toMatchObject({ direction: 'normal' })
     expect(def?.operation).toBeUndefined()
     // Undo's teardown closes the open editor; reopen it to read the restored
-    // document through the same selects the user sees.
+    // document through the same segments the user sees.
     act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
-    await screen.findByRole('combobox', { name: 'Operation' })
-    expect(selectValue('Operation')).toBe('add')
-    expect(selectValue('Direction')).toBe('normal')
+    await screen.findByRole('group', { name: 'Operation' })
+    expect(pressedLabel('Operation')).toBe('Add')
+    expect(pressedLabel('Direction')).toBe('Normal')
   })
 })
 
