@@ -13,6 +13,11 @@
 // different label suffix, so it is a distinct edit whose dirty tail still starts
 // at k; re-solving the same edited spec instead would be a fully-clean rebuild.
 //
+// The sketch sweep mirrors the sketch editor's rollback slice instead: enter
+// the slice, two keystrokes inside it, then OK on the full document. That is the
+// path a projection takes, and the row that shows a heavy document's downstream
+// rebuild cost.
+//
 // Log-only, like stepImportBenchReal.test.ts: a wall-clock threshold would flake
 // on a contended box. It runs nothing unless BUILD_BENCH is set (the gate is
 // read before loadOcc, so `just app` never compiles OCC for it):
@@ -25,6 +30,13 @@
 // BUILD_BENCH_DOCS=tmp/bench-build/heavy.yaml. A missing path is logged and
 // skipped. Import features have no bytes here, so a document that imports a STEP
 // reports that feature as an exception; the phases around it are still timed.
+//
+// BUILD_BENCH_ONLY skips the corpus and runs only the BUILD_BENCH_DOCS files.
+// BUILD_BENCH_SWEEP selects the sweep: `edit` is the per-feature editor sweep
+// (the default document sweep), `sketch` is the sketch-editor sweep below, and
+// `all` (the default) runs both. The sketch sweep is the one that reproduces the
+// projection path: a sketch's editor builds a rollback slice, and only OK
+// commits it to the full document.
 //
 // `apply tris` is the main-thread side the Worker cannot see: the triangles in
 // `bodies` plus `pick_bodies` of that reply, which is what Part3D rebuilds.
@@ -50,6 +62,18 @@ const oc = enabled ? await loadOcc() : null
 const solveBytes = enabled ? loadSolver() : null
 
 const REPO_ROOT = resolve(__dirname, '../../../..')
+
+// The corpus is the shipped case set; a user's own document is passed with
+// BUILD_BENCH_DOCS. ONLY turns the corpus off so one heavy file can be measured
+// without the rest of the corpus's cost.
+const ONLY = !!process.env.BUILD_BENCH_ONLY
+const SWEEP = process.env.BUILD_BENCH_SWEEP ?? 'all'
+const KNOWN_SWEEPS = ['all', 'edit', 'sketch'] as const
+if (enabled && !(KNOWN_SWEEPS as readonly string[]).includes(SWEEP)) {
+  throw new Error(`BUILD_BENCH_SWEEP=${SWEEP}: expected one of ${KNOWN_SWEEPS.join(', ')}`)
+}
+const SWEEP_EDIT = SWEEP === 'all' || SWEEP === 'edit'
+const SWEEP_SKETCH = SWEEP === 'all' || SWEEP === 'sketch'
 
 interface BenchDoc {
   name: string
@@ -89,7 +113,10 @@ function envDocs(): BenchDoc[] {
   return docs
 }
 
-const documents = enabled ? [...corpusDocs(), ...envDocs()] : []
+const documents = enabled ? [...(ONLY ? [] : corpusDocs()), ...envDocs()] : []
+if (enabled && ONLY && documents.length === 0) {
+  console.log('[build bench] BUILD_BENCH_ONLY is set but BUILD_BENCH_DOCS named no readable document')
+}
 
 let nextRequestId = 1
 
@@ -238,9 +265,17 @@ function productionPickBoundary(
  * prefix was restored (k > 0) and `build.feature` ran for exactly the dirty tail
  * (suppressed features checkpoint without solving).
  */
-function expectEditStartedAt(label: string, run: Run, k: number, expectedDirtyTail: number): void {
-  const restore = run.phases.get('build.restore.repo')?.calls ?? 0
-  expect(restore, `${label}: the clean prefix was not restored`).toBe(k > 0 ? 1 : 0)
+function expectEditStartedAt(
+  label: string,
+  run: Run,
+  k: number,
+  expectedDirtyTail: number,
+  checkRestore = true,
+): void {
+  if (checkRestore) {
+    const restore = run.phases.get('build.restore.repo')?.calls ?? 0
+    expect(restore, `${label}: the clean prefix was not restored`).toBe(k > 0 ? 1 : 0)
+  }
   const solved = run.phases.get('build.feature')?.calls ?? 0
   expect(solved, `${label}: build.feature was not the dirty tail`).toBe(expectedDirtyTail)
 }
@@ -263,42 +298,119 @@ async function sweepDocument(doc: BenchDoc): Promise<void> {
   report('cold', first)
   report('cold repeat', steady)
 
-  // Every edit starts from the base the previous pass left. The edit evicted the
-  // base's tail, so the un-edit after it restores the clean prefix and rebuilds
-  // only that tail from the base spec; a bypass build instead would release the
-  // whole state and rebuild every feature, not just the tail.
-  for (const k of indices) {
-    const fid = String(baseFeatures[k]?.id ?? k)
-    const edited = { ...doc.spec, features: labelAppendEdit(baseFeatures, k) }
-    const edit = await run(`${doc.name} edit ${k}`, edited, {})
-    expectEditStartedAt(`edit ${k}`, edit, k, dirtyTailLength(baseFeatures, k))
-    report(`edit ${k} (${fid})`, edit)
-    await run(`${doc.name} base after edit ${k}`, doc.spec, {})
+  if (SWEEP_EDIT) {
+    // Every edit starts from the base the previous pass left. The edit evicted the
+    // base's tail, so the un-edit after it restores the clean prefix and rebuilds
+    // only that tail from the base spec; a bypass build instead would release the
+    // whole state and rebuild every feature, not just the tail.
+    for (const k of indices) {
+      const fid = String(baseFeatures[k]?.id ?? k)
+      const edited = { ...doc.spec, features: labelAppendEdit(baseFeatures, k) }
+      const edit = await run(`${doc.name} edit ${k}`, edited, {})
+      expectEditStartedAt(`edit ${k}`, edit, k, dirtyTailLength(baseFeatures, k))
+      report(`edit ${k} (${fid})`, edit)
+      await run(`${doc.name} base after edit ${k}`, doc.spec, {})
+    }
+
+    for (const k of indices) {
+      const fid = String(baseFeatures[k]?.id ?? k)
+      const boundary = productionPickBoundary(baseFeatures, k)
+      const firstEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench one') }
+      const secondEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench two') }
+      const firstRun = await run(`${doc.name} editor ${k} first`, firstEdit,
+        boundary === null ? {} : { pickBoundary: boundary })
+      const secondRun = await run(`${doc.name} editor ${k} second`, secondEdit,
+        boundary === null ? {} : { pickBoundary: boundary })
+      expectEditStartedAt(`editor ${k} first`, firstRun, k, dirtyTailLength(baseFeatures, k))
+      expectEditStartedAt(`editor ${k} second`, secondRun, k, dirtyTailLength(baseFeatures, k))
+      if (boundary !== null && boundary > 0) {
+        // The first keystroke meshes the pick world; the second serves the mesh
+        // the first cached on the boundary checkpoint, when there is one to serve.
+        expect(firstRun.phases.get('build.pick')?.calls ?? 0, `editor ${k}: no pick pass`).toBe(1)
+        if (firstRun.pickPartCount > 0) {
+          expect(secondRun.phases.get('build.pick')?.calls ?? 0,
+            `editor ${k}: the second keystroke re-meshed the pick world`).toBe(0)
+        }
+      }
+      report(`editor ${k} (${fid}) first`, firstRun)
+      report(`editor ${k} (${fid}) second`, secondRun)
+      await run(`${doc.name} base after editor ${k}`, doc.spec, {})
+    }
   }
 
-  for (const k of indices) {
+  if (SWEEP_SKETCH) await sweepSketchEditor(doc, baseFeatures)
+}
+
+/**
+ * The sketch editor's own path (the one the projection report measured): for
+ * each sketch, enter its edit (a rollback slice with no pick world), make two
+ * distinct keystrokes there, then commit with the full document. The slice rows
+ * are the ones that reproduce "a projection is one solve of the slice": the
+ * enter restores the clean prefix and meshes once, and each keystroke solves
+ * exactly one feature, the sketch.
+ *
+ * The base-document row after each commit is the sweep's own undo: the commit
+ * leaves the edited sketch in the checkpoints, and the next sketch's slice would
+ * otherwise start dirty before that sketch. It is a bookkeeping row, not a user
+ * gesture.
+ */
+async function sweepSketchEditor(
+  doc: BenchDoc,
+  baseFeatures: Array<BenchFeature>,
+): Promise<void> {
+  const sketchIndices = baseFeatures
+    .map((feature, index) => ({ feature, index }))
+    .filter(({ feature }) => feature.kind === 'sketch' && feature.suppressed !== true)
+    .map(({ index }) => index)
+  if (sketchIndices.length === 0) {
+    console.log(`[${doc.name}] sketch sweep: no sketch features`)
+    return
+  }
+  console.log(`\n[${doc.name}] sketch sweep: ${sketchIndices.length} sketch edit(s)`)
+
+  for (const k of sketchIndices) {
     const fid = String(baseFeatures[k]?.id ?? k)
-    const boundary = productionPickBoundary(baseFeatures, k)
-    const firstEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench one') }
-    const secondEdit = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench two') }
-    const firstRun = await run(`${doc.name} editor ${k} first`, firstEdit,
-      boundary === null ? {} : { pickBoundary: boundary })
-    const secondRun = await run(`${doc.name} editor ${k} second`, secondEdit,
-      boundary === null ? {} : { pickBoundary: boundary })
-    expectEditStartedAt(`editor ${k} first`, firstRun, k, dirtyTailLength(baseFeatures, k))
-    expectEditStartedAt(`editor ${k} second`, secondRun, k, dirtyTailLength(baseFeatures, k))
-    if (boundary !== null && boundary > 0) {
-      // The first keystroke meshes the pick world; the second serves the mesh
-      // the first cached on the boundary checkpoint, when there is one to serve.
-      expect(firstRun.phases.get('build.pick')?.calls ?? 0, `editor ${k}: no pick pass`).toBe(1)
-      if (firstRun.pickPartCount > 0) {
-        expect(secondRun.phases.get('build.pick')?.calls ?? 0,
-          `editor ${k}: the second keystroke re-meshed the pick world`).toBe(0)
-      }
+    // Production's enter payload (useSolver.reSolve): the authored features up
+    // to and including the sketch, builtins dropped, the adjusted rollback and
+    // the preview flag. A sketch's editor has no pick world, so no boundary.
+    const slice = baseFeatures.slice(0, k + 1).filter((feature) => !BUILTIN_FEATURE_IDS.has(String(feature.id)))
+    const sliceLength = slice.length
+    const sliceSpec = {
+      ...doc.spec,
+      features: slice,
+      rollback_position: sliceLength,
+      is_preview: true,
     }
-    report(`editor ${k} (${fid}) first`, firstRun)
-    report(`editor ${k} (${fid}) second`, secondRun)
-    await run(`${doc.name} base after editor ${k}`, doc.spec, {})
+    const enter = await run(`${doc.name} sketch ${k} enter`, sliceSpec, { rollbackPosition: sliceLength })
+    // Entering is a restore plus a render: the slice's clean prefix is reused,
+    // so no feature is solved. The one dirty feature appears on a keystroke.
+    expect(enter.phases.get('build.feature')?.calls ?? 0,
+      `sketch ${k} enter: a feature was solved before any edit`).toBe(0)
+    expect(enter.phases.get('build.pick')?.calls ?? 0,
+      `sketch ${k} enter: a sketch editor has no pick world`).toBe(0)
+    report(`sketch ${k} (${fid}) enter`, enter)
+
+    const firstEdit = { ...sliceSpec, features: labelAppendEdit(slice, sliceLength - 1, 'bench one') }
+    const secondEdit = { ...sliceSpec, features: labelAppendEdit(slice, sliceLength - 1, 'bench two') }
+    const firstRun = await run(`${doc.name} sketch ${k} keystroke 1`, firstEdit, { rollbackPosition: sliceLength })
+    const secondRun = await run(`${doc.name} sketch ${k} keystroke 2`, secondEdit, { rollbackPosition: sliceLength })
+    // The edit only measures the sketch if the slice really started there: the
+    // clean prefix was restored and the dirty tail is exactly the one sketch.
+    expectEditStartedAt(`sketch ${k} keystroke 1`, firstRun, sliceLength - 1, 1)
+    expectEditStartedAt(`sketch ${k} keystroke 2`, secondRun, sliceLength - 1, 1)
+    report(`sketch ${k} (${fid}) keystroke 1`, firstRun)
+    report(`sketch ${k} (${fid}) keystroke 2`, secondRun)
+
+    // OK: commit the second keystroke and rebuild downstream (no rollback, no
+    // boundary). The edit sits at the sketch's authored index in the full doc.
+    const committed = { ...doc.spec, features: labelAppendEdit(baseFeatures, k, 'bench two') }
+    const ok = await run(`${doc.name} sketch ${k} ok`, committed, {})
+    // The commit reuses the keystroke's own checkpoint (same spec), so the solve
+    // starts one feature after the sketch and rebuilds the rest of the document.
+    expectEditStartedAt(`sketch ${k} ok`, ok, k + 1, dirtyTailLength(baseFeatures, k + 1))
+    report(`sketch ${k} (${fid}) ok`, ok)
+
+    await run(`${doc.name} base after sketch ${k}`, doc.spec, {})
   }
 }
 
