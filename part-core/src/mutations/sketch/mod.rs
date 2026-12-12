@@ -53,7 +53,9 @@ mod piece_tests;
 pub(crate) mod pieces;
 pub(crate) mod split;
 pub(crate) mod trim;
-use geometry::{entity_size_problem, param, scale_entity_params, write_param, Handles};
+use geometry::{
+    entity_param_count, entity_size_problem, param, scale_entity_params, write_param, Handles,
+};
 
 use crate::mutations::IdMint;
 
@@ -420,7 +422,7 @@ pub(crate) fn set_constraint_value(
 
 /// The dimensions whose value is a length. An angle carries no size, so it
 /// never scales and never counts as "the sketch is dimensioned".
-const FIRST_DIMENSION_KINDS: [&str; 7] = [
+const FIRST_DIMENSION_KINDS: [&str; 8] = [
     "length",
     "radius",
     "diameter",
@@ -428,12 +430,13 @@ const FIRST_DIMENSION_KINDS: [&str; 7] = [
     "point_distance_x",
     "point_distance_y",
     "line_distance",
+    "radius_difference",
 ];
 
 /// The feature kinds an otherwise unreferenced document may hold: reference
 /// geometry and variables, none of which has a size the sketch could borrow.
 fn is_reference_feature_kind(kind: &str) -> bool {
-    matches!(kind, "origin" | "plane" | "axis" | "point" | "variable")
+    matches!(kind, "origin" | "plane" | "variable")
 }
 
 /// A stored dimension value as a number, evaluating a constant expression the
@@ -539,15 +542,22 @@ fn scale_sketch_about(
         ) else {
             continue;
         };
-        let Some(params) = initial.get(id).and_then(Value::as_array) else {
-            continue;
-        };
-        let Some(numbers) = params
-            .iter()
-            .map(Value::as_f64)
-            .collect::<Option<Vec<f64>>>()
-        else {
-            return false;
+        // A missing block is seeded the way the lowering seeds it: zeros in the
+        // kind's fixed layout. A fit spline's block is its authored point list,
+        // so a missing one cannot be reconstructed and the write stays plain.
+        let numbers = match initial.get(id).and_then(Value::as_array) {
+            Some(params) => match params
+                .iter()
+                .map(Value::as_f64)
+                .collect::<Option<Vec<f64>>>()
+            {
+                Some(numbers) => numbers,
+                None => return false,
+            },
+            None => match entity_param_count(kind) {
+                Some(count) => vec![0.0; count],
+                None => return false,
+            },
         };
         let handles = Handles::from_str(row.get("handles").and_then(Value::as_str));
         let Some(scaled) =
@@ -555,11 +565,44 @@ fn scale_sketch_about(
         else {
             return false;
         };
+        // One non-finite coordinate is an all-or-nothing failure: writing a
+        // null into `initial` would corrupt the sketch rather than skip a scale.
+        if scaled.iter().any(|value| !value.is_finite()) {
+            return false;
+        }
         let stored = scaled
             .iter()
             .map(|value| crate::mutations::defs::num(round_stored(*value)))
             .collect();
         scaled_entities.push((id.to_string(), stored));
+    }
+    // The just-placed row's length fields are computed before any write so the
+    // whole scale is all-or-nothing: `pos` is anchor-relative (so it scales
+    // without the centre and keeps the label where it was drawn relative to the
+    // geometry), while `x`/`y` are sketch-local coordinates and move about it.
+    let target = constraint_row(feature, constraint_id);
+    let new_pos = target
+        .and_then(|row| row.get("pos").and_then(Value::as_array))
+        .filter(|pos| pos.len() == 2)
+        .and_then(|pos| {
+            let x = pos[0].as_f64()?;
+            let y = pos[1].as_f64()?;
+            Some([factor * x, factor * y])
+        });
+    let new_x = target
+        .and_then(|row| row.get("x").and_then(Value::as_f64))
+        .map(|value| centre[0] + factor * (value - centre[0]));
+    let new_y = target
+        .and_then(|row| row.get("y").and_then(Value::as_f64))
+        .map(|value| centre[1] + factor * (value - centre[1]));
+    let finite = new_pos
+        .iter()
+        .flatten()
+        .chain(new_x.iter())
+        .chain(new_y.iter())
+        .all(|value| value.is_finite());
+    if !finite {
+        return false;
     }
     let Some(feature) = find_sketch_mut(doc, feature_id) else {
         return false;
@@ -570,28 +613,21 @@ fn scale_sketch_about(
         }
     }
     if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
-        // `pos` is anchor-relative, so it scales without the centre and keeps
-        // the label where the user drew it relative to the geometry. `x`/`y`
-        // are sketch-local coordinates on the row and move about the centre.
-        if let Some(pos) = constraint.get("pos").and_then(Value::as_array) {
-            let stored: Option<Vec<Value>> = pos
-                .iter()
-                .map(|value| {
-                    value
-                        .as_f64()
-                        .map(|number| crate::mutations::defs::num(round_stored(factor * number)))
-                })
-                .collect();
-            if let Some(stored) = stored.filter(|stored| stored.len() == 2) {
-                constraint.insert("pos".to_string(), Value::Array(stored));
-            }
+        if let Some(pos) = new_pos {
+            constraint.insert(
+                "pos".to_string(),
+                Value::Array(
+                    pos.iter()
+                        .map(|value| crate::mutations::defs::num(round_stored(*value)))
+                        .collect(),
+                ),
+            );
         }
-        for (field, axis) in [("x", 0usize), ("y", 1usize)] {
-            if let Some(number) = constraint.get(field).and_then(Value::as_f64) {
-                let scaled = centre[axis] + factor * (number - centre[axis]);
+        for (field, value) in [("x", new_x), ("y", new_y)] {
+            if let Some(value) = value {
                 constraint.insert(
                     field.to_string(),
-                    crate::mutations::defs::num(round_stored(scaled)),
+                    crate::mutations::defs::num(round_stored(value)),
                 );
             }
         }
@@ -1459,62 +1495,126 @@ mod tests {
     }
 
     #[test]
+    fn a_first_radius_difference_scales_both_radii_and_its_value() {
+        let mut doc = doc_with(
+            json!([{ "id": "rd", "kind": "radius_difference", "value": 3, "a": "$c1", "b": "$c2" }]),
+            json!({ "c1": [0, 0, 5], "c2": [10, 0, 2] }),
+            json!([{ "id": "c1", "kind": "circle" }, { "id": "c2", "kind": "circle" }]),
+        );
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "rd",
+            &ConstraintValue::Number(6.0),
+            Some([0.0, 0.0]),
+        )
+        .unwrap();
+        assert_eq!(scaled, Some(2.0));
+        assert_close(&entity_params(&doc, "c1"), &[0.0, 0.0, 10.0]);
+        assert_close(&entity_params(&doc, "c2"), &[20.0, 0.0, 4.0]);
+        assert_eq!(constraint(&doc, "rd")["value"], 6);
+    }
+
+    #[test]
+    fn a_missing_initial_block_is_seeded_with_zeros_and_scaled() {
+        let mut doc = doc_with(
+            json!([{ "id": "c1", "kind": "length", "value": 10 }]),
+            json!({}),
+            json!([{ "id": "l1", "kind": "line" }]),
+        );
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(20.0),
+            Some([5.0, 5.0]),
+        )
+        .unwrap();
+        assert_eq!(scaled, Some(2.0));
+        // All four zeros move about the non-origin centre: 5 + 2 * (0 - 5).
+        assert_close(&entity_params(&doc, "l1"), &[-5.0, -5.0, -5.0, -5.0]);
+        assert_eq!(
+            doc["features"][0]["initial"]["l1"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+    }
+
+    #[test]
+    fn a_scaled_coordinate_that_overflows_leaves_the_write_plain() {
+        let mut doc = doc_with(
+            json!([{ "id": "c1", "kind": "length", "value": 1 }]),
+            json!({ "l1": [0, 0, 10, 0] }),
+            json!([{ "id": "l1", "kind": "line" }]),
+        );
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(1e308),
+            Some([0.0, 0.0]),
+        )
+        .unwrap();
+        assert_eq!(scaled, None);
+        assert_close(&entity_params(&doc, "l1"), &[0.0, 0.0, 10.0, 0.0]);
+        assert_eq!(constraint(&doc, "c1")["value"], 1e308);
+    }
+
+    #[test]
     fn scale_entity_params_covers_every_entity_kind_the_registry_knows() {
-        // The seven kinds of `app/src/registry/entityRegistry.ts` and the
-        // solver's `Kind`, with a block in each kind's documented layout.
-        type ScaleCase = (&'static str, usize, Option<Handles>, Vec<f64>, Vec<f64>);
-        let cases: [ScaleCase; 7] = [
-            (
-                "line",
-                4,
-                None,
-                vec![10.0, 20.0, 30.0, 40.0],
-                vec![20.0, 40.0, 60.0, 80.0],
-            ),
-            (
-                "circle",
-                3,
-                None,
-                vec![10.0, 20.0, 5.0],
-                vec![20.0, 40.0, 10.0],
-            ),
-            (
-                "arc",
-                5,
-                None,
-                vec![10.0, 20.0, 5.0, 30.0, 120.0],
-                vec![20.0, 40.0, 10.0, 30.0, 120.0],
-            ),
-            (
-                "ellipse",
-                5,
-                None,
-                vec![10.0, 20.0, 6.0, 3.0, 45.0],
-                vec![20.0, 40.0, 12.0, 6.0, 45.0],
-            ),
-            (
-                "spline",
-                8,
-                None,
-                vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
-                vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0],
-            ),
-            (
-                "fit_spline",
-                10,
-                Some(Handles::Both),
-                vec![0.0, 0.0, 10.0, 0.0, 20.0, 0.0, 1.0, 1.0, -1.0, -1.0],
-                vec![0.0, 0.0, 20.0, 0.0, 40.0, 0.0, 2.0, 2.0, -2.0, -2.0],
-            ),
-            ("point", 2, None, vec![7.0, 8.0], vec![14.0, 16.0]),
-        ];
-        for (kind, n_params, handles, params, expected) in cases {
+        // The shared `ENTITY_KINDS` is the registry mirror; a kind added there
+        // without a scale layout must fail here, not silently never scale.
+        for kind in geometry::ENTITY_KINDS {
+            let (n_params, handles, params, expected) = match kind {
+                "line" => (
+                    4,
+                    None,
+                    vec![10.0, 20.0, 30.0, 40.0],
+                    vec![20.0, 40.0, 60.0, 80.0],
+                ),
+                "circle" => (3, None, vec![10.0, 20.0, 5.0], vec![20.0, 40.0, 10.0]),
+                "arc" => (
+                    5,
+                    None,
+                    vec![10.0, 20.0, 5.0, 30.0, 120.0],
+                    vec![20.0, 40.0, 10.0, 30.0, 120.0],
+                ),
+                "ellipse" => (
+                    5,
+                    None,
+                    vec![10.0, 20.0, 6.0, 3.0, 45.0],
+                    vec![20.0, 40.0, 12.0, 6.0, 45.0],
+                ),
+                "spline" => (
+                    8,
+                    None,
+                    vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+                    vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0],
+                ),
+                "fit_spline" => (
+                    10,
+                    Some(Handles::Both),
+                    vec![0.0, 0.0, 10.0, 0.0, 20.0, 0.0, 1.0, 1.0, -1.0, -1.0],
+                    vec![0.0, 0.0, 20.0, 0.0, 40.0, 0.0, 2.0, 2.0, -2.0, -2.0],
+                ),
+                "point" => (2, None, vec![7.0, 8.0], vec![14.0, 16.0]),
+                other => panic!("{other} is in ENTITY_KINDS but has no scale case"),
+            };
             let Some(scaled) =
                 scale_entity_params(kind, n_params, handles, &params, [0.0, 0.0], 2.0)
             else {
                 panic!("{kind} has no scale layout");
             };
             assert_close(&scaled, &expected);
+            if kind != "fit_spline" {
+                assert_eq!(
+                    entity_param_count(kind),
+                    Some(n_params),
+                    "{kind}'s fixed block length must match its scale block"
+                );
+            }
         }
         assert!(scale_entity_params("unknown", 2, None, &[1.0, 2.0], [0.0, 0.0], 2.0).is_none());
     }
@@ -1606,6 +1706,13 @@ mod tests {
             .push(json!({ "id": "c10", "kind": "length", "target": { "entity": "left" }, "value": 20 }));
         assert_eq!(write(&mut doc, 300.0), None);
         assert_close(&entity_params(&doc, "bottom"), &[0.0, 0.0, 31.7, 0.0]);
+        // A driving radius_difference is a size too.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "rd", "kind": "radius_difference", "a": "$top", "b": "$left", "value": 3 }));
+        assert_eq!(write(&mut doc, 300.0), None);
         // A projection.
         let mut doc = rectangle_doc();
         doc["features"][0]["constraints"]

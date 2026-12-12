@@ -210,6 +210,10 @@ export function applySetConstraintValue(
   featureId: string,
   constraintId: string,
   value: number | string,
+  // A fresh placement's scale centre. The ported reducer owns the eligibility
+  // and the scale; this applier only carries the field across the parity
+  // surface so a scaling write cannot silently become a plain one.
+  rescaleAbout?: [number, number],
 ): void {
   // The value rules stay in the applier as the authoring diagnostic the Rust
   // reducer deliberately does not print: both no-op the same seed, and a test
@@ -235,7 +239,10 @@ export function applySetConstraintValue(
       }
     }
   }
-  applyPortedMutation(doc, { type: 'set_constraint_value', featureId, constraintId, value })
+  applyPortedMutation(doc, {
+    type: 'set_constraint_value', featureId, constraintId, value,
+    ...(rescaleAbout !== undefined && { rescale_about: rescaleAbout }),
+  })
 }
 
 export function applySetConstraintPos(

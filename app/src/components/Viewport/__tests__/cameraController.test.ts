@@ -80,6 +80,31 @@ describe('cameraController', () => {
     expect(cam.position.distanceTo(controls.target)).toBeCloseTo(distance * 2, 9)
   })
 
+  it('scaleViewAbout scales the clip range so a tight far plane still holds the scaled depth', () => {
+    const cam = makeOrtho()
+    cam.near = 10
+    cam.far = 200
+    cam.updateProjectionMatrix()
+    const controls = makeControls(cam)
+    const centre = new THREE.Vector3(10, 20, 30)
+    const depth = (point: THREE.Vector3): number => {
+      cam.updateMatrixWorld()
+      return -point.clone().applyMatrix4(cam.matrixWorldInverse).z
+    }
+    // A feature 100 deep sits inside the tight 10..200 range.
+    const viewDir = cam.getWorldDirection(new THREE.Vector3())
+    const probe = cam.position.clone().addScaledVector(viewDir, 100)
+    expect(depth(probe)).toBeCloseTo(100, 6)
+    // Its scaled twin is 400 deep; the old far plane would clip it away.
+    const scaledProbe = centre.clone().addScaledVector(probe.clone().sub(centre), 4)
+    scaleViewAbout(cam, controls, 4, centre)
+    expect(cam.near).toBeCloseTo(40, 6)
+    expect(cam.far).toBeCloseTo(800, 6)
+    expect(depth(scaledProbe)).toBeCloseTo(400, 6)
+    expect(depth(scaledProbe)).toBeGreaterThanOrEqual(cam.near)
+    expect(depth(scaledProbe)).toBeLessThanOrEqual(cam.far)
+  })
+
   it('scaleViewAbout is an intentional no-op for a factor that is not usable', () => {
     const cam = makeOrtho()
     const controls = makeControls(cam)

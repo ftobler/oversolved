@@ -320,6 +320,12 @@ export function scaleViewAbout(
   const zoom = readZoom(camera) / factor
   if (!Number.isFinite(zoom) || zoom <= 0) return
   traceCamera('scaleViewAbout', 'factor=', factor, 'centre=', centre.toArray())
+  // The clip range is a distance from the camera like every other length, so
+  // it scales with the document. Without this a large factor pushes the scaled
+  // sketch past the old far plane and the view goes empty.
+  const clipping = camera as THREE.Camera & { near?: number; far?: number }
+  if (typeof clipping.near === 'number') clipping.near *= factor
+  if (typeof clipping.far === 'number') clipping.far *= factor
   const scaled = (point: THREE.Vector3): THREE.Vector3 =>
     centre.clone().addScaledVector(point.clone().sub(centre), factor)
   if (controls) {
@@ -327,7 +333,8 @@ export function scaleViewAbout(
     controls.target.copy(scaled(controls.target))
     controls.distance = Math.max(camera.position.distanceTo(controls.target), 1e-6)
     // setZoom re-applies the pose from target, direction and distance, which
-    // the move above kept along the same line.
+    // the move above kept along the same line, and commits the projection (so
+    // near/far land too).
     controls.setZoom(zoom)
     return
   }

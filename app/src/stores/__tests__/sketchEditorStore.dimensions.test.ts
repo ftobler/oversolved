@@ -4,6 +4,7 @@ import type { Mutation } from '@/types/cad'
 import { installSketchStoreSetup } from './helpers/sketchEditorStoreTestSetup'
 import { useEditorState } from '@/hooks/useEditorState'
 import { dimensionEditorIcon } from '@/stores/dimensionEditor'
+import { followSketchScale } from '@/components/Viewport/followSketchScale'
 
 describe('sketchEditorStore', () => {
   installSketchStoreSetup()
@@ -945,8 +946,24 @@ describe('sketchEditorStore', () => {
     })
 
     it('finalizeDimensionPlacement: a scaled reply moves the camera once, a plain one never', () => {
-      const follow = vi.fn()
-      setSketchCallback('followSketchScale', follow)
+      const viewport = { scaleCameraAbout: vi.fn() }
+      // The Part page registers this port; route through the real page glue so
+      // the sketch frame and the world centre are exercised, not just the call.
+      setSketchCallback('followSketchScale', (featureId, factor, centre) => {
+        followSketchScale(
+          viewport,
+          {
+            version: 1,
+            kind: 'part',
+            features: [{ id: 'S1', kind: 'sketch', plane: '@builtin_plane_front' }],
+          } as never,
+          undefined,
+          undefined,
+          featureId,
+          factor,
+          centre,
+        )
+      })
       const scaled = vi.fn((mutation: Mutation) => mutation.type === 'set_constraint_value'
         ? { ok: true, createdIds: [], scaled: 9.4637 }
         : { ok: true, createdIds: [mutation.type === 'add_constraint' ? mutation.id! : 'c1'] })
@@ -961,11 +978,11 @@ describe('sketchEditorStore', () => {
       useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
       useSketchUiStore.getState().pendingDialog!.onConfirm('300')
 
-      expect(follow).toHaveBeenCalledTimes(1)
-      expect(follow).toHaveBeenCalledWith('S1', 9.4637, [2, 3])
+      expect(viewport.scaleCameraAbout).toHaveBeenCalledTimes(1)
+      expect(viewport.scaleCameraAbout).toHaveBeenCalledWith(9.4637, [2, 3, 0])
 
       // A plain reply (no factor) leaves the camera alone.
-      follow.mockClear()
+      viewport.scaleCameraAbout.mockClear()
       useSketchUiStore.setState({ pendingDialog: null })
       useEditorState.setState({
         dimensionPicks: [{ isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }],
@@ -977,7 +994,7 @@ describe('sketchEditorStore', () => {
           : { ok: true, createdIds: [] }
       )))
       useSketchUiStore.getState().pendingDialog!.onConfirm('400')
-      expect(follow).not.toHaveBeenCalled()
+      expect(viewport.scaleCameraAbout).not.toHaveBeenCalled()
       setSketchCallback('getSketch', null)
     })
 

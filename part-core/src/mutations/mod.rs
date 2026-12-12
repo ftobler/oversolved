@@ -1519,7 +1519,8 @@ pub enum PartMutation {
         constraint_id: String,
         value: ConstraintValue,
         /// The optional sketch-local centre a first length dimension scales an
-        /// otherwise unreferenced sketch about; every other write is plain.
+        /// otherwise unreferenced sketch about; every other write (including a
+        /// unit-suffixed constant) is plain.
         #[serde(
             default,
             rename = "rescale_about",

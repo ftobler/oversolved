@@ -147,6 +147,35 @@ pub(crate) fn coord_pairs(
     Some(pairs)
 }
 
+/// The entity kinds the document can hold, mirrored from the TypeScript
+/// registry's `ENTITY_PARAM_LAYOUT` and the solver's `Kind`. The scale reads it
+/// (and its coverage test enumerates it), so a kind added here without a scale
+/// layout fails that test instead of silently never scaling.
+pub(crate) const ENTITY_KINDS: [&str; 7] = [
+    "line",
+    "circle",
+    "arc",
+    "ellipse",
+    "spline",
+    "fit_spline",
+    "point",
+];
+
+/// The scalar block length of a fixed-size entity kind, for seeding a missing
+/// `initial` block with zeros the way the lowering does. None for a fit spline
+/// (its block is the authored point list) and an unknown kind.
+pub(crate) fn entity_param_count(kind: &str) -> Option<usize> {
+    Some(match kind {
+        "line" => 4,
+        "circle" => 3,
+        "arc" => 5,
+        "ellipse" => 5,
+        "spline" => 8,
+        "point" => 2,
+        _ => return None,
+    })
+}
+
 /// Scale one entity's stored params by `factor` about the sketch-local `centre`.
 /// Every coordinate pair moves; a circle or arc radius and an ellipse's two
 /// semi-axes grow by the factor, while arc angles and the ellipse rotation are
@@ -160,6 +189,9 @@ pub(crate) fn scale_entity_params(
     centre: [f64; 2],
     factor: f64,
 ) -> Option<Vec<f64>> {
+    if !ENTITY_KINDS.contains(&kind) {
+        return None;
+    }
     let pairs = coord_pairs(kind, n_params, handles)?;
     let mut scaled = params.to_vec();
     for (x, y) in pairs {

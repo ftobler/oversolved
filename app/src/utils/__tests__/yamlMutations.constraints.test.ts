@@ -752,6 +752,17 @@ describe('constraint dimension value stored precision', () => {
     expect(c!.value).toBe(0.123457)
   })
 
+  it('passes rescale_about through so the ported reducer scales the sketch', () => {
+    const doc = makeSampleDoc()
+    applySetConstraintValue(doc, 'Sketch1', 'c_len', 20, [0, 0])
+    // The same scaling write the editor sends: one width dimension, no other
+    // size in an otherwise empty document, so every entity doubles.
+    expect(initial0(doc).line1).toEqual([0, 0, 20, 0])
+    expect(initial0(doc).circ1).toEqual([10, 10, 6])
+    expect(initial0(doc).pt1).toEqual([2, 4])
+    expect(constraints0(doc).find(c => c.id === 'c_len')!.value).toBe(20)
+  })
+
   it('stores a set_constraint_value expression as typed', () => {
     const doc = makeSampleDoc()
     applySetConstraintValue(doc, 'Sketch1', 'c_len', 'width/2')

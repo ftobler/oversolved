@@ -404,7 +404,7 @@ export const mutationHandlers: MutationHandlers = {
     applyAddConstraint(next, m.featureId, m.kind, m.targets, m.value, m.pos, m.sign, m.id, m.driven, m.hold)
   },
   set_constraint_value: (next, m) =>
-    applySetConstraintValue(next, m.featureId, m.constraintId, m.value),
+    applySetConstraintValue(next, m.featureId, m.constraintId, m.value, m.rescale_about),
   set_constraint_driven: (next, m) =>
     applySetConstraintDriven(next, m.featureId, m.constraintId, m.driven, m.value),
   set_constraint_pos: (next, m) =>

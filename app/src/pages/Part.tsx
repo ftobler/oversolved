@@ -93,7 +93,8 @@ import { normalizeHexColor } from '@/utils/core/partColors'
 import { DEFAULT_LABEL_PREFIXES } from '@/utils/core/displayNames'
 import { partIdOfPick } from '@/utils/query/partIdOfPick'
 import { computeEffectiveVisibleParts } from '@/components/Viewport/partUtils'
-import { builtinPlaneTransform, projectSketchToWorld, planeTransformNormal } from '@/utils/geometry/partSnapProjection'
+import { followSketchScale } from '@/components/Viewport/followSketchScale'
+import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/partSnapProjection'
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
@@ -1246,20 +1247,18 @@ export default function Part() {
     setSketchCallback('cancelPlacement', cancelPlacement)
     // A first length dimension scaled the sketch: the reducer reports the
     // factor, and the camera follows about the same world point so the drawing
-    // stays where it was while the numbers change. The sketch frame is the one
-    // every other camera move reads; no frame or no viewport is a no-op.
+    // stays where it was while the numbers change. The helper resolves the
+    // sketch frame every other camera move reads; no frame or no viewport is a
+    // no-op.
     setSketchCallback('followSketchScale', (featureId, factor, centreLocal) => {
-      const feature = docRef.current?.features?.find((f) => f.id === featureId)
-      if (feature?.kind !== 'sketch') return
-      const frame = sketchFrame(
-        solveResults?.[featureId],
-        sketchFrames?.[featureId],
-        feature.plane,
-      )
-      if (!frame) return
-      viewportRef.current?.scaleCameraAbout(
+      followSketchScale(
+        viewportRef.current,
+        docRef.current,
+        solveResults,
+        sketchFrames,
+        featureId,
         factor,
-        projectSketchToWorld(centreLocal, frame.plane_transform),
+        centreLocal,
       )  // camera-only; intentional no-op when Viewport absent
     })
     setSketchCallback('onRebuild', handleRebuild)
