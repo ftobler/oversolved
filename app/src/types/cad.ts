@@ -71,6 +71,7 @@ export type {
   CircularPatternFeature,
   CurvePatternDef,
   CurvePatternFeature,
+  CurvatureKind,
   DeleteFaceFeature,
   DeleteFaceFeatureDef,
   DeletePartFeature,
@@ -153,6 +154,7 @@ export type {
   TransformFeatureDef,
   VariableFeature,
   VariableFeatureDef,
+  ViewBlock,
   WrapFeature,
   WrapFeatureDef,
 } from './generated/part'
@@ -1223,6 +1225,9 @@ export type Mutation =
   | { type: 'set_rollback'; position: number | null }
   // Reinterprets the stored numbers in the named unit; it does not convert them.
   | { type: 'set_length_unit'; unit: LengthUnit }
+  // One viewer option stored in the document's `view` block. The reducer owns
+  // the key and value vocabulary; `utils/viewOptions.ts` types the UI side.
+  | { type: 'set_view_option'; key: string; value: unknown }
   | { type: 'edit_session'; featureId: string; description?: string }
   // Undo-only label carrier: the preview apply's entry doc is what undo
   // restores, and this type only names the composite change the label shows.

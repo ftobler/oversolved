@@ -140,6 +140,7 @@ const ALL_MUTATION_TYPES = [
   'set_feature_suppression',
   'set_rollback',
   'set_length_unit',
+  'set_view_option',
   'edit_session',
   'preview_commit',
   'remove_dangling_content',

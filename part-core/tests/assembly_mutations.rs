@@ -479,3 +479,51 @@ fn the_assembly_origin_refuses_a_visibility_write() {
     .unwrap_err();
     assert_eq!(error, "The assembly origin is always shown");
 }
+
+#[test]
+fn an_assembly_view_option_is_written_and_its_default_removes_it() {
+    let mut document = empty();
+    apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "edges", "value": false }),
+    )
+    .unwrap();
+    assert_eq!(json(&document)["view"], json!({ "edges": false }));
+
+    apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "edges", "value": true }),
+    )
+    .unwrap();
+    assert!(json(&document).get("view").is_none());
+}
+
+#[test]
+fn the_assembly_view_reducer_normalises_and_refuses() {
+    let mut document = empty();
+    apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "zebra", "value": true }),
+    )
+    .unwrap();
+    apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "curvature", "value": true }),
+    )
+    .unwrap();
+    assert_eq!(json(&document)["view"], json!({ "curvature": true }));
+
+    let error = apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "orbit_around_cursor", "value": false }),
+    )
+    .unwrap_err();
+    assert_eq!(error, "unknown view option `orbit_around_cursor`");
+
+    let error = apply(
+        &mut document,
+        json!({ "type": "set_view_option", "key": "brightness", "value": "bright" }),
+    )
+    .unwrap_err();
+    assert_eq!(error, "brightness must be a finite number");
+}

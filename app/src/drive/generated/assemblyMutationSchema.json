@@ -549,6 +549,25 @@
         "type",
         "id"
       ]
+    },
+    {
+      "description": "Set one viewer option stored in the assembly document.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "set_view_option"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": true
+      },
+      "required": [
+        "type",
+        "key",
+        "value"
+      ]
     }
   ],
   "$defs": {

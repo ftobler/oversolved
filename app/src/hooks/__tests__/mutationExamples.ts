@@ -903,6 +903,12 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
     mutation: { type: 'set_length_unit', unit: 'mm' },
   },
 
+  // document: the view block is a top-level field, and its default is absence
+  set_view_option: {
+    makeDoc: () => ({ ...makeDoc(), view: { edges: false } }),
+    mutation: { type: 'set_view_option', key: 'edges', value: true },
+  },
+
   // cleanup: removes the projected entity and its superfluous constraint
   remove_dangling_content: {
     makeDoc: danglingDoc,

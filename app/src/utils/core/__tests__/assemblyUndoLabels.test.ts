@@ -23,6 +23,7 @@ const ALL_ASSEMBLY_UNDO_LABELS = [
   'Set part document',
   'Set position',
   'Set rotation',
+  'Set view option',
   'Toggle built-in visibility',
   'Toggle origin visibility',
   'Toggle plane visibility',

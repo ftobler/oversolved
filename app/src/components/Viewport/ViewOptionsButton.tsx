@@ -133,6 +133,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const setDocBench = useViewOptionsStore(s => s.setDocBench)
   const setShaderProbe = useViewOptionsStore(s => s.setShaderProbe)
   const setOrbitAroundCursor = useViewOptionsStore(s => s.setOrbitAroundCursor)
+  const commitViewOption = useViewOptionsStore(s => s.commitViewOption)
   const setSectionEnabled = useSectionStore(s => s.setEnabled)
 
   // A functional updater, not a closure over `open`: two clicks batched into one
@@ -310,6 +311,8 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
               value={brightnessToSlider(brightness)}
               aria-valuetext={brightness.toFixed(2)}
               onChange={e => setBrightness(sliderToBrightness(Number(e.target.value)))}
+              onPointerUp={() => commitViewOption('brightness')}
+              onBlur={() => commitViewOption('brightness')}
               onKeyDown={e => {
                 if (e.key === 'ArrowRight') {
                   e.preventDefault()
@@ -325,6 +328,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
                   setBrightness(brightness - 0.25)
                 }
               }}
+              onKeyUp={() => commitViewOption('brightness')}
               onDoubleClick={() => resetBrightness()}
               data-view-row
             />
@@ -352,6 +356,9 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
                 step={1}
                 value={zebraStripes}
                 onChange={e => setZebraStripes(Number(e.target.value))}
+                onPointerUp={() => commitViewOption('zebra_stripes')}
+                onBlur={() => commitViewOption('zebra_stripes')}
+                onKeyUp={() => commitViewOption('zebra_stripes')}
                 data-view-row
               />
             </div>

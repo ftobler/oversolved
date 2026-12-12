@@ -15,11 +15,13 @@ import {
   type AssemblyWireType,
 } from '../assemblyMutationCatalog'
 
-// The two Rust payloads with no wire spelling of their own: `add_parts` is the
-// split STEP import's batch twin (the drive expands add_step_part) and
+// The Rust payloads with no wire spelling of their own: `add_parts` is the
+// split STEP import's batch twin (the drive expands add_step_part),
 // `set_part_transform` is the bake-carrying whole-pose write (the drive spells
-// the authoring forms as set_part_position/set_part_rotation).
-const INTERNAL_ONLY = new Set(['add_parts', 'set_part_transform'])
+// the authoring forms as set_part_position/set_part_rotation), and
+// `set_view_option` is the editor's view-options row, which the MCP catalog
+// does not expose for assemblies.
+const INTERNAL_ONLY = new Set(['add_parts', 'set_part_transform', 'set_view_option'])
 const MACROS = new Set(['add_part_pattern', 'add_step_part'])
 
 interface Branch {

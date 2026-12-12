@@ -3179,6 +3179,7 @@ export const MUTATION_VALUE_RULES = {
   set_feature_suppression: 'none',
   set_rollback: 'none',
   set_length_unit: documentLengthUnit,
+  set_view_option: 'none',
   edit_session: 'none',
   preview_commit: 'none',
   remove_dangling_content: 'none',

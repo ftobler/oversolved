@@ -35,6 +35,10 @@
       "additionalProperties": {
         "$ref": "#/$defs/PartStyleEntry"
       }
+    },
+    "view": {
+      "description": "The viewport's viewer options, written only where they differ from the\ndefaults.",
+      "$ref": "#/$defs/ViewBlock"
     }
   },
   "additionalProperties": false,
@@ -2766,6 +2770,57 @@
         }
       },
       "additionalProperties": false
+    },
+    "ViewBlock": {
+      "description": "The stored block: every key is optional and absent means the default.",
+      "type": "object",
+      "properties": {
+        "shading": {
+          "type": "boolean"
+        },
+        "edges": {
+          "type": "boolean"
+        },
+        "brightness": {
+          "description": "The renderer's toneMappingExposure, 0.25 to 4 on a 0.05 grid.",
+          "type": "number"
+        },
+        "zebra": {
+          "type": "boolean"
+        },
+        "zebra_stripes": {
+          "description": "Whole stripe periods across the reflected view direction.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "curvature": {
+          "type": "boolean"
+        },
+        "curvature_kind": {
+          "$ref": "#/$defs/CurvatureKind"
+        },
+        "curvature_range": {
+          "description": "Absent (or null) means the scene's auto range with its outliers clamped.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "ambient_occlusion": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CurvatureKind": {
+      "description": "The two curvature measures the analysis material can paint. The default is\nmean, so gaussian is the only spelling a document stores.",
+      "type": "string",
+      "enum": [
+        "mean",
+        "gaussian"
+      ]
     }
   }
 }

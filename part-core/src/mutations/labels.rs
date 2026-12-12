@@ -446,6 +446,7 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
             Some(value) => format!("move rollback to {}", js(Some(value))),
         },
         "set_length_unit" => format!("set length unit to {}", text(payload, "unit")),
+        "set_view_option" => format!("set view {}", text(payload, "key")),
         "edit_session" => {
             if feature.is_empty() {
                 "edit feature".to_string()

@@ -535,6 +535,7 @@ export const mutationHandlers: MutationHandlers = {
   clear_pick_field: (next, m) => applyPortedMutation(next, m),
   set_feature_suppression: (next, m) => applyPortedMutation(next, m),
   set_length_unit: (next, m) => applyPortedMutation(next, m),
+  set_view_option: (next, m) => applyPortedMutation(next, m),
   remove_dangling_content: (next, m) =>
     applyRemoveDanglingContent(next, m.features),
   // doc.rollback is written by the rollback mirror in handleMutation, which is

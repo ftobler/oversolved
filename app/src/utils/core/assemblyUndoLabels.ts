@@ -24,6 +24,7 @@ export const ASSEMBLY_UNDO_LABELS = {
   reorderMate: 'Reorder mate',
   renameMate: 'Rename mate',
   movePart: 'Move part',
+  setViewOption: 'Set view option',
 } as const
 
 export type AssemblyUndoLabel =

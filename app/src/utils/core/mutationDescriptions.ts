@@ -284,6 +284,8 @@ export function describeMutation(m: Mutation): string {
       return m.position === null ? 'move rollback to end' : `move rollback to ${m.position}`
     case 'set_length_unit':
       return `set length unit to ${m.unit}`
+    case 'set_view_option':
+      return `set view ${m.key}`
     case 'edit_session':
       // One entry collapses a whole edit session, so it names the feature that
       // was edited rather than reading as an on/off toggle.

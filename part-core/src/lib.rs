@@ -31,6 +31,7 @@ pub use assembly::{
     MateOffsetVec, MateRef, PartInstance, Transform3D,
 };
 pub use doc::features::{PartFeature, ThreadSpec};
+pub use doc::view::{CurvatureKind, ViewBlock};
 pub use doc::{FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartStyleEntry, PlaneDef};
 pub use hash::{assembly_authored_hash, authored_hash};
 pub use kinds::LengthUnit;

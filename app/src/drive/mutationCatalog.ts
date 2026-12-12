@@ -2609,6 +2609,14 @@ export const MUTATION_CATALOG = {
     note: 'Reinterprets the stored numbers; it does not convert them. The STEP/STL export scales an inch document into millimetres. mm is the default and is stored as the absence of the field.',
     fields: { unit: str('"mm" or "inch".') },
   },
+  set_view_option: {
+    summary: 'Set one viewer option stored in the document.',
+    note: 'Only keys that differ from the defaults are stored; a value equal to its default removes the key, and an empty block removes the `view` field. The defaults are shading on, edges on, brightness 1, no analysis material. `orbit_around_cursor` is a browser preference and is refused here. The reducer clamps brightness and the stripe count, and normalises the cross-field rules: the two drawn layers cannot both be off, zebra and curvature are exclusive, and ambient occlusion needs a plain shaded body.',
+    fields: {
+      key: str('shading, edges, brightness, zebra, zebra_stripes, curvature, curvature_kind, curvature_range or ambient_occlusion.'),
+      value: anyValue('A boolean for a layer or analysis flag; a finite number for brightness or zebra_stripes; "mean" or "gaussian" for curvature_kind; two increasing numbers, or null for the auto range, for curvature_range.'),
+    },
+  },
   edit_session: {
     summary: 'Undo-only marker naming an edit session.',
     hidden: true,
@@ -2785,6 +2793,7 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   set_feature_suppression: 'document',
   set_rollback: 'document',
   set_length_unit: 'document',
+  set_view_option: 'document',
   edit_session: 'document',
   preview_commit: 'document',
   remove_dangling_content: 'document',

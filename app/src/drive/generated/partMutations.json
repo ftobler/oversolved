@@ -530,6 +530,29 @@
       }
     },
     {
+      "type": "set_view_option",
+      "description": "Set one viewer option stored in the document.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": true
+        },
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_view_option",
+        "key": "edges",
+        "value": false
+      }
+    },
+    {
       "type": "set_rollback",
       "description": "Park the feature-tree rollback bar; the position is advisory because the\nsession's mirror owns the document write.",
       "schema": {

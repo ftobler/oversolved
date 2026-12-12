@@ -24,6 +24,7 @@ mod labels;
 pub mod names;
 pub mod sketch;
 pub mod style;
+mod view;
 
 pub use assembly::{AddPartInput, AssemblyMutation, MatePatch};
 
@@ -544,6 +545,11 @@ pub enum PartMutation {
     },
     /// Set the unit the document's stored numbers are written in.
     SetLengthUnit { unit: LengthUnit },
+    /// Set one viewer option stored in the document.
+    SetViewOption {
+        key: String,
+        value: serde_json::Value,
+    },
     /// Park the feature-tree rollback bar; the position is advisory because the
     /// session's mirror owns the document write.
     SetRollback { position: NullableNumber },
@@ -1923,6 +1929,7 @@ impl PartMutation {
             | Self::ClearPickField { .. }
             | Self::SetFeatureSuppression { .. }
             | Self::SetLengthUnit { .. } => true,
+            Self::SetViewOption { .. } => true,
             Self::SetRollback { .. } | Self::RemoveDanglingContent { .. } => true,
             Self::EditSession { .. } | Self::PreviewCommit { .. } => false,
             Self::AddSketch { .. }
@@ -2627,6 +2634,7 @@ impl PartMutation {
                 admin::set_length_unit(doc, *unit);
                 Ok(())
             }
+            Self::SetViewOption { key, value } => view::set_view_option(doc, key, value),
             Self::ToggleConstruction { targets } => {
                 sketch::toggle_construction(doc, targets);
                 Ok(())

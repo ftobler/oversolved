@@ -49,6 +49,7 @@ export const PORTED_MUTATION_TYPES = {
   clear_pick_field: true,
   set_feature_suppression: true,
   set_length_unit: true,
+  set_view_option: true,
   // feature definitions
   add_extrude: true,
   set_extrude_field: true,
@@ -199,6 +200,7 @@ export const PORTED_IDEMPOTENT_TYPES = {
   clear_pick_field: true,
   set_feature_suppression: true,
   set_length_unit: true,
+  set_view_option: true,
   set_extrude_field: true,
   set_revolve_field: true,
   set_sweep_field: true,

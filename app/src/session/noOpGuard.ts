@@ -41,6 +41,10 @@ export function noOpSliceFor(m: Mutation, doc: PartDoc): unknown {
   } else if (m.type === 'set_length_unit') {
     // The unit is a top-level document field, not a feature or a style entry.
     slice.length_unit = doc.length_unit
+  } else if (m.type === 'set_view_option') {
+    // The view is a top-level document field too, and the whole block is the
+    // mutation's reach.
+    slice.view = doc.view
   } else if (m.type === 'remove_dangling_content') {
     // The cleanup names the features it might touch in its payload; slice those
     // whole, or the compare would be blind to the content it removes. Required

@@ -31,6 +31,7 @@ mod tests {
     use crate::doc::features::{FeatureBase, PartFeature};
     use crate::doc::plane::{PlaneDef, PlaneOrigin, PlaneRotationAxis};
     use crate::doc::sketch_data::{PartConstraint, PartEntityDef, ProjectionCast};
+    use crate::doc::view::{CurvatureKind, ViewBlock};
     use crate::doc::{PartDoc, PartStyleEntry};
     use crate::kinds::*;
     use crate::shared::{NumberOrExpr, Ref, RefOrList, SkipEntry};
@@ -158,12 +159,14 @@ mod tests {
             SheetMetalStartFeatureKind,
             SheetEdgeFlangeFeatureKind,
             SheetMetalEndFeatureKind,
+            CurvatureKind,
             PlaneOrigin,
             PlaneRotationAxis,
             PlaneDef,
             PartEntityDef,
             PartConstraint,
             ProjectionCast,
+            ViewBlock,
             PartStyleEntry,
             FeatureBase,
             ExtrudeFeatureDef,

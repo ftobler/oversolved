@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::doc::plane::PlaneDef;
+use crate::doc::view::ViewBlock;
 use crate::doc::PartStyleEntry;
 use crate::kinds::{AssemblyFeatureKind, AssemblyKind, MateKind};
 use crate::shared::NumberOrExpr;
@@ -192,4 +193,9 @@ pub struct AssemblyDoc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub part_style: Option<BTreeMap<String, PartStyleEntry>>,
+    /// The viewport's viewer options, the assembly's own canvas and the same
+    /// document rule as the part: only keys that differ from the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub view: Option<ViewBlock>,
 }

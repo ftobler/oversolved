@@ -31,6 +31,7 @@ import {
   type MateParamPatch,
 } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
+import { normalizeViewOption, viewBlockOf, viewOf } from '@/utils/viewOptions'
 
 function movedSet(moved: string[] | undefined): ReadonlySet<string> | undefined {
   return moved === undefined ? undefined : new Set(moved)
@@ -142,5 +143,14 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
       return moveMate(doc, mutation.movingId, mutation.beforeId)
     case 'rename_mate':
       return setMateLabel(doc, mutation.id, mutation.label)
+    case 'set_view_option': {
+      // The TS twin of the one viewer-option write, for the parity fixtures.
+      const view = normalizeViewOption(viewOf(doc), mutation.key, mutation.value)
+      const block = viewBlockOf(view)
+      const next = { ...doc }
+      if (Object.keys(block).length === 0) delete next.view
+      else next.view = block
+      return next
+    }
   }
 }

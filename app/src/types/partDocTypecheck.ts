@@ -95,6 +95,8 @@ type ReExportPairs = {
   SheetMetalEndFeature: [Cad.SheetMetalEndFeature, Generated.SheetMetalEndFeature]
   PartFeature: [Cad.PartFeature, Generated.PartFeature]
   PartStyleEntry: [Cad.PartStyleEntry, Generated.PartStyleEntry]
+  CurvatureKind: [Cad.CurvatureKind, Generated.CurvatureKind]
+  ViewBlock: [Cad.ViewBlock, Generated.ViewBlock]
   LengthUnit: [Cad.LengthUnit, Generated.LengthUnit]
   PartDoc: [Cad.PartDoc, Generated.PartDoc]
   Transform3D: [Cad.Transform3D, Generated.Transform3D]
@@ -118,19 +120,19 @@ type ReExportsMatch = Expect<Equal<PairResults[keyof ReExportPairs], true>>
 
 type PartDocKeys = Expect<Equal<
   keyof Generated.PartDoc,
-  'oversolved' | 'version' | 'kind' | 'rollback' | 'length_unit' | 'features' | 'part_style'
+  'oversolved' | 'version' | 'kind' | 'rollback' | 'length_unit' | 'features' | 'part_style' | 'view'
 >>
 type PartDocOptional = Expect<Equal<
   OptionalKeys<Generated.PartDoc>,
-  'oversolved' | 'version' | 'kind' | 'rollback' | 'length_unit' | 'features' | 'part_style'
+  'oversolved' | 'version' | 'kind' | 'rollback' | 'length_unit' | 'features' | 'part_style' | 'view'
 >>
 type AssemblyDocKeys = Expect<Equal<
   keyof Generated.AssemblyDoc,
-  'oversolved' | 'version' | 'kind' | 'features' | 'part_style'
+  'oversolved' | 'version' | 'kind' | 'features' | 'part_style' | 'view'
 >>
 type AssemblyDocOptional = Expect<Equal<
   OptionalKeys<Generated.AssemblyDoc>,
-  'oversolved' | 'version' | 'features' | 'part_style'
+  'oversolved' | 'version' | 'features' | 'part_style' | 'view'
 >>
 type FeatureBaseKeys = Expect<Equal<
   keyof Generated.FeatureBase,

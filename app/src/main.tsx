@@ -67,7 +67,8 @@ warmAnchorSolverWorker()
 void ensurePartLoadWasm()
 
 // Before the first render, so the viewport's first frame already uses the
-// stored viewer options rather than flashing today's defaults.
+// stored browser preference (orbit about the cursor) rather than flashing the
+// default. The document's own viewer options are published when it opens.
 syncViewOptionsFromPreferences()
 
 createRoot(document.getElementById('root')!).render(

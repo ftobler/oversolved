@@ -3,7 +3,7 @@
 // default must be exactly 1 so an upgrade does not change the image.
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { DEFAULT_VIEW_PREFERENCES } from '@/adapters/preferences'
+import { DEFAULT_DOCUMENT_VIEW } from '@/utils/viewOptions'
 import { applyExposure, useSceneExposure, type ExposureTarget } from '@/components/Viewport/SceneExposure'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 
@@ -14,7 +14,7 @@ describe('SceneExposure', () => {
   beforeEach(() => {
     gl.toneMappingExposure = 1
     invalidate.mockClear()
-    useViewOptionsStore.setState({ ...DEFAULT_VIEW_PREFERENCES })
+    useViewOptionsStore.setState({ ...DEFAULT_DOCUMENT_VIEW })
   })
 
   it('writes the brightness once the renderer is ready and asks for a frame', () => {

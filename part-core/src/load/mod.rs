@@ -80,6 +80,9 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
     if kind == DocKind::Part {
         rungs::normalize_part_value(&mut value);
     }
+    // The viewer options are normalised for both kinds: a hand-edited illegal
+    // view is repaired here, once, instead of every reader re-deriving it.
+    crate::doc::view::normalize_document(&mut value);
     let validated = match kind {
         DocKind::Part => validate::validate_part(&value),
         DocKind::Assembly => validate::validate_assembly(&value),
@@ -150,6 +153,55 @@ mod tests {
         assert_eq!(loaded.doc, json!({}));
         assert!(loaded.migrations.is_empty());
         assert!(loaded.logs.is_empty());
+    }
+
+    #[test]
+    fn a_part_view_block_loads_and_is_normalised() {
+        let loaded = load(
+            json!({
+                "version": 10, "kind": "part", "features": [],
+                "view": { "shading": false, "edges": false, "zebra": true, "brightness": 99 }
+            }),
+            DocKind::Part,
+        )
+        .expect("a hand-edited view is repaired, not refused");
+        assert_eq!(
+            loaded.doc["view"],
+            json!({ "shading": false, "brightness": 4.0 })
+        );
+    }
+
+    #[test]
+    fn a_part_without_a_view_block_is_left_byte_identical() {
+        let before = json!({ "version": 10, "kind": "part", "features": [] });
+        let loaded = load(before.clone(), DocKind::Part).expect("a document without a view loads");
+        assert_eq!(loaded.doc, before);
+        assert!(loaded.doc.get("view").is_none());
+    }
+
+    #[test]
+    fn an_assembly_view_block_loads_and_is_normalised() {
+        let loaded = load(
+            json!({
+                "version": 10, "kind": "assembly", "features": [],
+                "view": { "shading": false, "edges": false, "curvature": true }
+            }),
+            DocKind::Assembly,
+        )
+        .expect("a hand-edited assembly view is repaired, not refused");
+        assert_eq!(loaded.doc["view"], json!({ "shading": false }));
+        let doc = read_assembly(loaded.doc).expect("the gate's output is type-readable");
+        let view = doc.view.expect("the view survives the typed read");
+        assert_eq!(view.shading, Some(false));
+        assert_eq!(view.edges, None);
+    }
+
+    #[test]
+    fn an_assembly_without_a_view_block_is_left_byte_identical() {
+        let before = json!({ "version": 10, "kind": "assembly", "features": [] });
+        let loaded = load(before.clone(), DocKind::Assembly).expect("the assembly loads");
+        assert_eq!(loaded.doc, before);
+        assert!(loaded.doc.get("view").is_none());
     }
 
     #[test]

@@ -204,6 +204,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         "set_length_unit",
         r#"{"type":"set_length_unit","unit":"inch"}"#,
     ),
+    (
+        "set_view_option",
+        r#"{"type":"set_view_option","key":"edges","value":false}"#,
+    ),
     ("set_rollback", r#"{"type":"set_rollback","position":1}"#),
     (
         "remove_dangling_content",

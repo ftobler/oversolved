@@ -9,6 +9,7 @@
 
 import type { MateKind, MateOffset, MateRef, MateRefField, NumberOrExpr, Transform3D } from '@/types/cad'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
+import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 
 /** The part-instance input `add_part` and `add_parts` share. */
 export interface AddPartWire {
@@ -77,6 +78,8 @@ export type AssemblyMutationWire =
   | { type: 'reorder_part'; movingHandle: string; beforeHandle: string | null }
   | { type: 'reorder_mate'; movingId: string; beforeId: string | null }
   | { type: 'rename_mate'; id: string; label?: string }
+  // One viewer option stored in the assembly document's own `view` block.
+  | { type: 'set_view_option'; key: ViewOptionKey; value: ViewOptionValue }
 
 /**
  * The engine's spelling of a mate patch. `JSON.stringify` would drop an

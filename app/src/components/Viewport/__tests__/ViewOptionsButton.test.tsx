@@ -6,9 +6,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { backendBundle } from '@/adapters/backend'
 import { DEFAULT_VIEW_PREFERENCES } from '@/adapters/preferences'
+import { DEFAULT_DOCUMENT_VIEW } from '@/utils/viewOptions'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import type { ShowGroup, ShowGroupState } from '@/components/Viewport/viewOptionsShow'
-import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import { setViewOptionDispatcher, useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
 
@@ -30,8 +31,10 @@ const SHOW_STATES: Record<ShowGroup, ShowGroupState> = {
 }
 
 function reset(): void {
+  setViewOptionDispatcher(null)
   useViewOptionsStore.setState({
-    ...DEFAULT_VIEW_PREFERENCES,
+    ...DEFAULT_DOCUMENT_VIEW,
+    orbit_around_cursor: DEFAULT_VIEW_PREFERENCES.orbit_around_cursor,
     collisionDebug: false,
     shaderProbe: false,
     docBench: false,
@@ -201,18 +204,59 @@ describe('ViewOptionsButton viewer rows', () => {
     expect(useViewOptionsStore.getState().brightness).toBe(1)
   })
 
-  it('persists a row and never persists the collision debug flag', () => {
+  it('dispatches a row to the document and never writes a preference', () => {
     const save = vi.spyOn(backendBundle.preferences, 'save').mockResolvedValue(undefined)
+    const dispatch = vi.fn()
+    setViewOptionDispatcher(dispatch)
     render(<ViewOptionsButton />)
     open()
 
     fireEvent.click(row('Edges'))
-    expect(save).toHaveBeenCalled()
+    expect(dispatch).toHaveBeenCalledWith('edges', false)
+    expect(save).not.toHaveBeenCalled()
 
-    save.mockClear()
+    dispatch.mockClear()
     fireEvent.click(row('Collision render'))
     expect(useViewOptionsStore.getState().collisionDebug).toBe(true)
+    expect(dispatch).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('dispatches every document row, and commits a slider on release', () => {
+    const dispatch = vi.fn()
+    setViewOptionDispatcher(dispatch)
+    // The analysis rows and their controls are open in the real app because
+    // the document says so; the spy stands in for that projection here.
+    useViewOptionsStore.setState({ curvature: true, zebra: true })
+    render(<ViewOptionsButton />)
+    open()
+
+    fireEvent.click(row('Shading'))
+    expect(dispatch).toHaveBeenLastCalledWith('shading', false)
+    fireEvent.click(row('Edges'))
+    expect(dispatch).toHaveBeenLastCalledWith('edges', false)
+    fireEvent.click(row('Zebra'))
+    expect(dispatch).toHaveBeenLastCalledWith('zebra', false)
+    fireEvent.click(row('Curvature'))
+    expect(dispatch).toHaveBeenLastCalledWith('curvature', false)
+    fireEvent.click(screen.getByRole('button', { name: 'Gaussian' }))
+    expect(dispatch).toHaveBeenLastCalledWith('curvature_kind', 'gaussian')
+    fireEvent.change(screen.getByLabelText('Curvature range minimum'), { target: { value: '0.05' } })
+    expect(dispatch).toHaveBeenLastCalledWith('curvature_range', [0.05, expect.any(Number)])
+    fireEvent.click(row('Ambient occlusion'))
+    expect(dispatch).toHaveBeenLastCalledWith('ambient_occlusion', true)
+
+    const brightness = screen.getByRole('slider', { name: 'Brightness' })
+    fireEvent.change(brightness, { target: { value: '0.5' } })
+    // A drag previews; the release is the one entry.
+    expect(dispatch).not.toHaveBeenLastCalledWith('brightness', expect.anything())
+    fireEvent.pointerUp(brightness)
+    expect(dispatch).toHaveBeenLastCalledWith('brightness', expect.any(Number))
+
+    const stripes = screen.getByRole('slider', { name: 'Stripe width' })
+    fireEvent.change(stripes, { target: { value: '20' } })
+    fireEvent.pointerUp(stripes)
+    expect(dispatch).toHaveBeenLastCalledWith('zebra_stripes', 20)
   })
 
   it('toggles the shader probe debug row without persisting it', () => {

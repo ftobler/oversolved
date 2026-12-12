@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import type { ViewportHandle } from '@/components/Viewport'
 import type { PartDoc, PartFeature, Mutation, Sketch, LengthUnit } from '@/types/cad'
+import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 import { randomId } from '@/utils/yamlMutations'
 import { isWholePartSelectionId, stripSelectionWrapper } from '@/utils/query/selectionId'
 import { faceSelectionQuery } from '@/utils/query/faceSelection'
@@ -23,6 +24,7 @@ import { useSketchClipboard } from '@/hooks/useSketchClipboard'
 import { useEditorState, editorState } from '@/hooks/useEditorState'
 import { syncRollbackFromDoc } from '@/stores/editorState'
 import { usePartDoc } from '@/hooks/usePartDoc'
+import { useViewOptionsDocument } from '@/hooks/useViewOptionsDocument'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import TileMenu from '@/components/dialogs/TileMenu'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
@@ -1159,6 +1161,14 @@ export default function Part() {
   const handleSetLengthUnit = useCallback((unit: LengthUnit) => {
     handleMutation({ type: 'set_length_unit', unit })
   }, [handleMutation])
+
+  // The View options dropdown's rows are document edits: they go through the
+  // page's mutation path so they record one undo entry and save like any other
+  // change. The projection back into the store happens on the doc effect.
+  const handleSetViewOption = useCallback((key: ViewOptionKey, value: ViewOptionValue) => {
+    handleMutation({ type: 'set_view_option', key, value })
+  }, [handleMutation])
+  useViewOptionsDocument(doc, handleSetViewOption)
 
   const handleToggleSketchPlaneVisibility = useCallback(() => {
     handleMutation({ type: 'toggle_sketch_plane_visibility' })

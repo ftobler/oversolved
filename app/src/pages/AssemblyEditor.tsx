@@ -5,6 +5,9 @@ import { errorMessage } from '@/utils/core/errorMessage'
 import { useAssemblySolve } from '@/hooks/useAssemblySolve'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
+import { useViewOptionsDocument } from '@/hooks/useViewOptionsDocument'
+import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
+import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 import { assemblyHistory } from '@/stores/assemblyHistory'
 import { useAssemblyStore, setAssemblyCallbacks, DEFAULT_ASSEMBLY_EDITOR_DATA, type MateFieldTarget } from '@/stores/assemblyStore'
 import { useSolverStore } from '@/stores/solverStore'
@@ -146,6 +149,14 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     handleUndo,
     handleRedo,
   } = useAssemblyUndoRedo(docRef, setDoc, requestSolve)
+
+  // The view options are the assembly document's own `view` block: publish the
+  // projection and route each row through the one-shot mutation funnel so it is
+  // undoable and saved with the assembly.
+  const handleSetViewOption = useCallback((key: ViewOptionKey, value: ViewOptionValue) => {
+    mutateOneShot(ASSEMBLY_UNDO_LABELS.setViewOption, { type: 'set_view_option', key, value })
+  }, [mutateOneShot])
+  useViewOptionsDocument(doc, handleSetViewOption)
   // One store-owned tagged subject instead of two independent ids: the part
   // handle and the mate id are read off its two arms, so both can never be live.
   const subject = useAssemblyStore(s => s.subject)

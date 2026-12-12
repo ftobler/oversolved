@@ -205,6 +205,12 @@ export type SheetEdgeFlangeFeatureKind = "sheet_edge_flange";
 export type SheetMetalEndFeatureKind = "sheet_metal_end";
 
 /**
+ * The two curvature measures the analysis material can paint. The default is
+ * mean, so gaussian is the only spelling a document stores.
+ */
+export type CurvatureKind = "mean" | "gaussian";
+
+/**
  * A point or vertex reference, or world coordinates.
  */
 export type PlaneOrigin = Ref | [number, number, number];
@@ -302,6 +308,23 @@ dormant?: true, };
  * miss has a boundary to leave in the sketch as free geometry.
  */
 export type ProjectionCast = { kind: string, params: Array<number>, };
+
+/**
+ * The stored block: every key is optional and absent means the default.
+ */
+export type ViewBlock = { shading?: boolean, edges?: boolean,
+/**
+ * The renderer's toneMappingExposure, 0.25 to 4 on a 0.05 grid.
+ */
+brightness?: number, zebra?: boolean,
+/**
+ * Whole stripe periods across the reflected view direction.
+ */
+zebra_stripes?: number, curvature?: boolean, curvature_kind?: CurvatureKind,
+/**
+ * Absent (or null) means the scene's auto range with its outliers clamped.
+ */
+curvature_range?: [number, number], ambient_occlusion?: boolean, };
 
 /**
  * One body's appearance. Every field is optional because the entry is built up
@@ -759,7 +782,12 @@ rollback?: number,
 /**
  * Millimetres is the default and is written as the absence of the key.
  */
-length_unit?: LengthUnit, features?: Array<PartFeature>, part_style?: { [key in string]: PartStyleEntry }, };
+length_unit?: LengthUnit, features?: Array<PartFeature>, part_style?: { [key in string]: PartStyleEntry },
+/**
+ * The viewport's viewer options, written only where they differ from the
+ * defaults.
+ */
+view?: ViewBlock, };
 
 /**
  * A part instance's rigid placement in the assembly frame.
@@ -850,5 +878,10 @@ export type AssemblyFeature = { id: string, kind: AssemblyFeatureKind, instance?
  */
 visible?: boolean, };
 
-export type AssemblyDoc = { oversolved?: number, version?: number, kind: AssemblyKind, features?: Array<AssemblyFeature>, part_style?: { [key in string]: PartStyleEntry }, };
+export type AssemblyDoc = { oversolved?: number, version?: number, kind: AssemblyKind, features?: Array<AssemblyFeature>, part_style?: { [key in string]: PartStyleEntry },
+/**
+ * The viewport's viewer options, the assembly's own canvas and the same
+ * document rule as the part: only keys that differ from the defaults.
+ */
+view?: ViewBlock, };
 

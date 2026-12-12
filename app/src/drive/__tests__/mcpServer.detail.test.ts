@@ -398,8 +398,9 @@ describe('mutations type and detail filters', () => {
     ].flat()
     expect(rows.length).toBeGreaterThan(100)
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['summary', 'type'])
-    // A ratchet against notes or fields creeping back into the index.
-    expect(JSON.stringify(result.payload).length).toBeLessThan(16000)
+    // A ratchet against notes or fields creeping back into the index. Bumped
+    // by one row when set_view_option joined the document family.
+    expect(JSON.stringify(result.payload).length).toBeLessThan(16500)
   })
 
   it('detail index composes with a family', () => {

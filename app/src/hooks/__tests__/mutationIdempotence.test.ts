@@ -65,6 +65,7 @@ const GUARDED = [
   'set_constraint_driven',
   'set_rollback',
   'set_length_unit',
+  'set_view_option',
   'remove_dangling_content',
   'remove_extrude_profile',
   'remove_revolve_profile',

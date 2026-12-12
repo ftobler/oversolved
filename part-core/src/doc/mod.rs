@@ -3,6 +3,7 @@
 pub mod features;
 pub mod plane;
 pub mod sketch_data;
+pub mod view;
 
 use std::collections::BTreeMap;
 
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kinds::LengthUnit;
 use features::PartFeature;
+use view::ViewBlock;
 
 pub use features::{FeatureBase, PartFeature as Feature};
 pub use plane::PlaneDef;
@@ -80,4 +82,9 @@ pub struct PartDoc {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub part_style: Option<BTreeMap<String, PartStyleEntry>>,
+    /// The viewport's viewer options, written only where they differ from the
+    /// defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub view: Option<ViewBlock>,
 }

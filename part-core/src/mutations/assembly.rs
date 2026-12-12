@@ -323,6 +323,8 @@ pub enum AssemblyMutation {
         #[serde(default)]
         label: Option<String>,
     },
+    /// Set one viewer option stored in the assembly document.
+    SetViewOption { key: String, value: Value },
     /// Internal only: move the session's id stream to a recorded index. The
     /// engine's history clear rebuilds the session and uses this to keep ids
     /// from replaying over the retained document. It is not a wire payload and
@@ -375,6 +377,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
         "reorder_part" => &["type", "movingHandle", "beforeHandle"],
         "reorder_mate" => &["type", "movingId", "beforeId"],
         "rename_mate" => &["type", "id", "label"],
+        "set_view_option" => &["type", "key", "value"],
         _ => return None,
     })
 }
@@ -446,6 +449,7 @@ impl AssemblyMutation {
             Self::ReorderPart { .. } => "Reorder part",
             Self::ReorderMate { .. } => "Reorder mate",
             Self::RenameMate { .. } => "Rename mate",
+            Self::SetViewOption { .. } => "Set view option",
             Self::SeekIds { .. } => "Seek ids",
         }
         .to_string()
@@ -477,6 +481,7 @@ impl AssemblyMutation {
             | Self::ReorderPart { .. }
             | Self::ReorderMate { .. }
             | Self::RenameMate { .. }
+            | Self::SetViewOption { .. }
             | Self::SeekIds { .. } => true,
         }
     }
@@ -661,6 +666,9 @@ impl AssemblyMutation {
             Self::RenameMate { id, label } => {
                 set_mate_label(doc, id, label.as_deref());
                 Ok(())
+            }
+            Self::SetViewOption { key, value } => {
+                crate::doc::view::apply_option(&mut doc.view, key, value)
             }
             Self::SeekIds { index } => {
                 ids.seek(*index);
