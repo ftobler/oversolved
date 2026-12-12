@@ -752,6 +752,20 @@ describe('constraint dimension value stored precision', () => {
     expect(c!.value).toBe(0.123457)
   })
 
+  it('stores a set_constraint_value expression as typed', () => {
+    const doc = makeSampleDoc()
+    applySetConstraintValue(doc, 'Sketch1', 'c_len', 'width/2')
+    const c = constraints0(doc).find(c => c.id === 'c_len')
+    expect(c!.value).toBe('width/2')
+  })
+
+  it('stores an add_constraint expression as typed', () => {
+    const doc = makeSampleDoc()
+    applyAddConstraint(doc, 'Sketch1', 'length', ['entity:Sketch1:line1'], 'width/2')
+    const added = constraints0(doc).find(c => c.id.startsWith('c_length'))
+    expect(added!.value).toBe('width/2')
+  })
+
   it('ignores a non-finite set_constraint_value', () => {
     const doc = makeSampleDoc()
     applySetConstraintValue(doc, 'Sketch1', 'c_len', NaN)

@@ -2,7 +2,6 @@
 // label's double-click open the same dialog: the label, the expression input,
 // the kind's value rule, the displayed angle supplement and Flip side all come
 // from here, so the two entry points cannot drift apart.
-import { evalExpr } from '@/kernel/evalExpr'
 import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
 import type { Quantity } from '@/utils/fieldUnit'
 import { refusalText } from '@/utils/core/statusMark'
@@ -45,6 +44,10 @@ export interface DimensionEditorOptions {
   // The number the label shows (an angle's displayed supplement included), or
   // null when the placement had no solved geometry to measure.
   value: number | null
+  // The value the row stores when it is an expression, so re-opening shows the
+  // text as typed instead of the evaluated number. A placement leaves it out:
+  // its first box states the measurement it just inserted.
+  storedValue?: number | string
   // The constraint kind: it selects the value rule and the dialog icon.
   kind?: string
   label: string
@@ -93,6 +96,14 @@ export function dimensionEditorAvailable(): boolean {
   return getSketchCallback('openDialog') !== null
 }
 
+/** The number a plain numeric literal types, or the expression text as typed.
+ *  The same literal shape `evalExpr`'s fast path accepts, so `42` and `42.5`
+ *  store numbers and every other text keeps the words that explain it. */
+export function dimensionInputValue(input: string): number | string {
+  const trimmed = input.trim()
+  return /^-?\d+(\.\d+)?$/.test(trimmed) ? parseFloat(trimmed) : trimmed
+}
+
 export function openDimensionEditor(opts: DimensionEditorOptions): void {
   const { kind, placement } = opts
   const rule = opts.validatePositive === false
@@ -100,7 +111,11 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
     : kind !== undefined && isConstraintKindName(kind)
       ? dimensionValueRule(kind)
       : positive
-  const defaultValue = opts.value === null ? undefined : formatDimensionInput(opts.value)
+  const defaultValue = typeof opts.storedValue === 'string'
+    ? opts.storedValue
+    : opts.value === null
+      ? undefined
+      : formatDimensionInput(opts.value)
   // The switch can move between open and confirm. Keep its current role here so
   // a stale value left in the read-only box cannot be written onto a dimension
   // that now only measures.
@@ -121,10 +136,11 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
       // an edit of a rounded label would otherwise write the rounding back and
       // move a satisfied dimension.
       if (!isDriven && input !== defaultValue) {
-        const scope = expressionScope(opts.featureId)
-        const edited = evalExpr(input, scope?.context ?? {})
+        // Store the text as typed when it is an expression; a plain number
+        // literal still stores its number.
         getSketchCallback('onMutation')?.({
-          type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid, value: edited,
+          type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid,
+          value: dimensionInputValue(input),
         })
       }
       opts.afterConfirm?.()

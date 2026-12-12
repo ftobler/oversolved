@@ -206,6 +206,45 @@ features:
 `,
 }
 
+// A current document whose sketch dimension keeps the expression text as typed
+// next to a plain numeric dimension. The loader must accept both spellings and
+// leave them untouched; the solve owns the evaluation.
+export const CURRENT_V10_PART_EXPRESSION: HistoricalDocument = {
+  name: 'current v10 part with a dimension expression',
+  note: 'a string dimension value and a numeric one load unchanged',
+  text: `version: 10
+kind: part
+features:
+  - id: Origin
+    kind: origin
+  - id: w
+    kind: variable
+    label: width
+    variable:
+      expression: 40
+  - id: sk1
+    kind: sketch
+    plane: "@builtin_plane_front"
+    initial:
+      line1: [0, 0, 20, 0]
+      line2: [0, 5, 12, 5]
+    entities:
+      - id: line1
+        kind: line
+      - id: line2
+        kind: line
+    constraints:
+      - id: c_expr
+        kind: length
+        target: "$line1"
+        value: "width/2"
+      - id: c_num
+        kind: length
+        target: "$line2"
+        value: 12
+`,
+}
+
 export const CURRENT_ASSEMBLY: HistoricalDocument = {
   name: 'current assembly',
   note: 'current assembly shape',
@@ -328,6 +367,7 @@ export const ALL_HISTORICAL_PART_DOCS: HistoricalDocument[] = [  LEGACY_V0_PART,
   CURRENT_V3_PART,
   CURRENT_V9_PART,
   CURRENT_V10_PART,
+  CURRENT_V10_PART_EXPRESSION,
 ]
 
 export const ALL_HISTORICAL_ASSEMBLY_DOCS: HistoricalDocument[] = [

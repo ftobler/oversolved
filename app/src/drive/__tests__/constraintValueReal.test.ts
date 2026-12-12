@@ -46,7 +46,8 @@ function boreSteps(unit: 'inch' | 'mm', diameter: number, radius: number): Scrip
 function storedDiameter(doc: PartDoc): number | undefined {
   const sketch = doc.features?.find(feature => feature.id === 'sk1')
   if (sketch?.kind !== 'sketch') return undefined
-  return sketch.constraints?.find(constraint => constraint.kind === 'diameter')?.value
+  const value = sketch.constraints?.find(constraint => constraint.kind === 'diameter')?.value
+  return typeof value === 'number' ? value : undefined
 }
 
 // The acute angle between two solved line segments, in degrees. abs folds the

@@ -1,8 +1,41 @@
-import { describe, it, expect } from 'vitest'
-import { dimensionEditorIcon, formatDimensionInput } from '@/stores/dimensionEditor'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { dimensionEditorIcon, formatDimensionInput, openDimensionEditor } from '@/stores/dimensionEditor'
+import { setSketchCallback, clearSketchCallbacks } from '@/stores/sketchEditorCallbacks'
+import type { DialogState } from '@/stores/sketchEditorTypes'
+import type { PartDoc } from '@/types/cad'
 import { CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { TOOL_DEFS } from '@/components/Toolbar/tools/toolsConfig'
 import { iconUrl } from '@/components/Toolbar/tools/toolUtils'
+
+function expressionDoc(): PartDoc {
+  return {
+    version: 1,
+    kind: 'part',
+    features: [
+      { id: 'w', kind: 'variable', label: 'width', variable: { expression: 40 } },
+      {
+        id: 'sk1', kind: 'sketch',
+        constraints: [{ id: 'c1', kind: 'length', target: '$l1', value: 'width/2' }],
+      },
+    ],
+  } as unknown as PartDoc
+}
+
+function openEditor(): DialogState {
+  const captured: { current: DialogState | null } = { current: null }
+  setSketchCallback('openDialog', (state) => { captured.current = state })
+  setSketchCallback('getDoc', () => expressionDoc())
+  openDimensionEditor({
+    featureId: 'sk1', cid: 'c1', clientPos: [0, 0],
+    value: 20, kind: 'length', label: 'Length', quantity: 'length',
+  })
+  if (captured.current === null) throw new Error('the dialog did not open')
+  return captured.current
+}
+
+afterEach(() => {
+  clearSketchCallbacks()
+})
 
 describe('formatDimensionInput', () => {
   it('shows at most five decimals with trailing zeros trimmed', () => {
@@ -20,6 +53,51 @@ describe('formatDimensionInput', () => {
   it('keeps a negative sign', () => {
     expect(formatDimensionInput(-12345.12345)).toBe('-12345.12345')
     expect(formatDimensionInput(-2.5)).toBe('-2.5')
+  })
+})
+
+describe('dimension value expressions', () => {
+  it('confirms an expression as typed and a plain literal as its number', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = openEditor()
+    expect(dialog.validate!('width/2')).toBeNull()
+    dialog.onConfirm('width/2')
+    expect(handler).toHaveBeenLastCalledWith({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 'width/2',
+    })
+    dialog.onConfirm('12')
+    expect(handler).toHaveBeenLastCalledWith({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 12,
+    })
+  })
+
+  it('re-opens a stored expression as the box default and keeps an unchanged confirm inert', () => {
+    const handler = vi.fn()
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('onMutation', handler)
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => expressionDoc())
+    openDimensionEditor({
+      featureId: 'sk1', cid: 'c1', clientPos: [0, 0],
+      value: 20, storedValue: 'width/2', kind: 'length', label: 'Length', quantity: 'length',
+    })
+    if (captured.current === null) throw new Error('the dialog did not open')
+    // The default is the stored text, so confirming it cannot rewrite the
+    // rounded label number over the expression.
+    expect(captured.current.defaultValue).toBe('width/2')
+    captured.current.onConfirm('width/2')
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unknown variable in the box before confirm', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = openEditor()
+    const refusal = dialog.validate!('depth')
+    expect(refusal).toContain('unknown variable "depth"')
+    if (refusal === null) dialog.onConfirm('depth')
+    expect(handler).not.toHaveBeenCalled()
   })
 })
 

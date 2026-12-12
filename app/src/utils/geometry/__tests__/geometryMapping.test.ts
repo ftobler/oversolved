@@ -323,6 +323,22 @@ describe('deriveConstraints residual filter', () => {
   })
 })
 
+describe('deriveConstraints expression value', () => {
+  it('evaluates a string against the scope and never renders NaN', () => {
+    const feature: PartFeature = {
+      id: 'sk',
+      kind: 'sketch',
+      constraints: [{ id: 'd', kind: 'length', target: '$l1', value: 'width/2' }],
+    }
+    const sketch = { l1: { start: [0, 0], end: [10, 0] } } as unknown as Sketch
+    const scoped = deriveConstraints(feature, sketch, { variables: { width: 40 } })
+    expect((scoped['d'].render as DimLinearRender).value).toBe(20)
+    const unresolved = deriveConstraints(feature, sketch)
+    const value = (unresolved['d'].render as DimLinearRender).value
+    expect(Number.isNaN(value)).toBe(false)
+  })
+})
+
 describe('unflattenGeometry fit_spline', () => {
   it('reads the points then the optional handles', () => {
     const sketch = unflattenGeometry(

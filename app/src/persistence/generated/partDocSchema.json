@@ -278,7 +278,7 @@
           "type": "string"
         },
         "value": {
-          "type": "number"
+          "$ref": "#/$defs/NumberOrExpr"
         },
         "target": {
           "$ref": "#/$defs/ConstraintOperand"
@@ -367,6 +367,10 @@
           "description": "A reference dimension: it measures solved geometry without driving it.",
           "$ref": "#/$defs/TrueLiteral"
         },
+        "supplement": {
+          "description": "An angular dimension typed as an expression in the supplement quadrant:\nthe text is stored as typed and the solve reads `180 - value` as theta.",
+          "$ref": "#/$defs/TrueLiteral"
+        },
         "hold": {
           "description": "A redundant but deliberate geometric driver that rules out another\nbranch of the same constraint set.",
           "$ref": "#/$defs/TrueLiteral"
@@ -405,6 +409,17 @@
               "source"
             ]
           }
+        }
+      ]
+    },
+    "NumberOrExpr": {
+      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
         }
       ]
     },
@@ -529,17 +544,6 @@
         "on_face",
         "on_face_edge_angle",
         "origin_rotation"
-      ]
-    },
-    "NumberOrExpr": {
-      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id.",
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "string"
-        }
       ]
     },
     "PlaneOrigin": {

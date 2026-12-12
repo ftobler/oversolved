@@ -154,7 +154,7 @@ describe('applyFilletCorners side dimensions', () => {
     const { doc, ids } = dimensionedRect()
     const before = feat(doc)
     const lengths = before.constraints!.filter(c => c.kind === 'length')
-    expect(lengths.map(c => c.value).sort((a, b) => a! - b!)).toEqual([30, 40])
+    expect(lengths.map(c => c.value).sort((a, b) => (a as number) - (b as number))).toEqual([30, 40])
 
     const plan = planFilletCorners(sketchAt(doc) as SketchFeature, 3, cornersOf(ids))
     expect('corners' in plan).toBe(true)
@@ -373,7 +373,7 @@ describe('applyFilletCorners coordinate-only corner', () => {
       angle!.pos as [number, number],
     )
     expect(geo.isSupplement).toBe(true)
-    expect(180 - angle!.value!).toBeCloseTo(45, 6)
+    expect(180 - (angle!.value as number)).toBeCloseTo(45, 6)
   })
 
   it('carries the construction flag only when both sides are construction', () => {

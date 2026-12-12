@@ -230,6 +230,72 @@ exports[`golden documents load and migrate > loads current v9 part: stamped at t
 
 exports[`golden documents load and migrate > loads current v9 part: stamped at the ladder current version, nothing to migrate 2`] = `[]`;
 
+exports[`golden documents load and migrate > loads current v10 part with a dimension expression: a string dimension value and a numeric one load unchanged 1`] = `
+{
+  "features": [
+    {
+      "id": "Origin",
+      "kind": "origin",
+    },
+    {
+      "id": "w",
+      "kind": "variable",
+      "label": "width",
+      "variable": {
+        "expression": 40,
+      },
+    },
+    {
+      "constraints": [
+        {
+          "id": "c_expr",
+          "kind": "length",
+          "target": "$line1",
+          "value": "width/2",
+        },
+        {
+          "id": "c_num",
+          "kind": "length",
+          "target": "$line2",
+          "value": 12,
+        },
+      ],
+      "entities": [
+        {
+          "id": "line1",
+          "kind": "line",
+        },
+        {
+          "id": "line2",
+          "kind": "line",
+        },
+      ],
+      "id": "sk1",
+      "initial": {
+        "line1": [
+          0,
+          0,
+          20,
+          0,
+        ],
+        "line2": [
+          0,
+          5,
+          12,
+          5,
+        ],
+      },
+      "kind": "sketch",
+      "plane": "@builtin_plane_front",
+    },
+  ],
+  "kind": "part",
+  "version": 10,
+}
+`;
+
+exports[`golden documents load and migrate > loads current v10 part with a dimension expression: a string dimension value and a numeric one load unchanged 2`] = `[]`;
+
 exports[`golden documents load and migrate > loads current v10 part: stamped at the ladder current version, nothing to migrate 1`] = `
 {
   "features": [

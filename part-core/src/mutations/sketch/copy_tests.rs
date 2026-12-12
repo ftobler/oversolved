@@ -187,6 +187,45 @@ fn square_doc() -> Value {
 }
 
 #[test]
+fn a_copy_carries_an_expression_value_verbatim() {
+    let mut doc = sketch_doc(json!({
+        "id": "sk", "kind": "sketch",
+        "entities": [{ "id": "ax", "kind": "line", "construction": true }, { "id": "l1", "kind": "line" }],
+        "initial": { "ax": [0, -10, 0, 10], "l1": [2, 0, 5, 0] },
+        "constraints": [
+            { "id": "len", "kind": "length", "target": "$l1", "value": "width/2" },
+        ],
+    }));
+    let mut mint = counter();
+    mirror_entities(&mut doc, "sk", &ids(&["l1"]), "ax", &mut mint);
+    let mirrored = doc["features"][0]["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|row| row["kind"] == "length")
+        .expect("the mirrored length");
+    assert_eq!(mirrored["value"], "width/2");
+
+    let mut doc = square_doc();
+    doc["features"][0]["constraints"][2]["value"] = json!("width/2");
+    let sources = ids(&["b", "r"]);
+    let fields = PatternFields {
+        mode: "linear",
+        count: Some(2.0),
+        pitch: Some(20.0),
+        ..PatternFields::default()
+    };
+    pattern_entities(&mut doc, &pattern_step(&sources, fields), &mut counter());
+    let copied = doc["features"][0]["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|row| row["kind"] == "point_distance_y")
+        .expect("the patterned distance");
+    assert_eq!(copied["value"], "width/2");
+}
+
+#[test]
 fn a_linear_pattern_mints_instance_major_and_carries_inside_constraints() {
     let mut doc = square_doc();
     let sources = ids(&["b", "r"]);

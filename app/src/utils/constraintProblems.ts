@@ -541,7 +541,7 @@ export function duplicateConstraintOf(
   featureId: string,
   kind: string,
   targets: readonly string[],
-  value?: number,
+  value?: number | string,
   sign?: number,
 ): PartConstraint | null {
   if (constraints === undefined || constraints.length === 0 || targets.length === 0) return null
@@ -549,13 +549,15 @@ export function duplicateConstraintOf(
   const unordered = SYMMETRIC_CONSTRAINT_KINDS.has(kind) || kind === 'group'
   const wantedKey = unordered ? [...wanted].sort() : wanted
   const wantedSign = storedSign(sign)
+  const wantedValue = typeof value === 'number' ? round(value) : value
   for (const c of constraints) {
     if (c.kind !== kind) continue
     // A second dimension with another value is a different row (and a conflict),
     // not a duplicate; the same stored value on the same operands is the exact
-    // copy. The applier writes the rounded value, so compare that.
+    // copy. The applier writes the rounded value, so compare that; an
+    // expression compares as the text the row stores.
     if (value !== undefined || c.value !== undefined) {
-      if (c.value !== (value === undefined ? undefined : round(value))) continue
+      if (c.value !== wantedValue) continue
     }
     if (storedSign(c.sign) !== wantedSign) continue
     const held = storedOperands(c)
@@ -598,7 +600,7 @@ export function duplicateConstraintProblem(
   feature: SketchShape | undefined,
   kind: string,
   targets: readonly string[],
-  value?: number,
+  value?: number | string,
   sign?: number,
 ): string | null {
   if (feature === undefined) return null

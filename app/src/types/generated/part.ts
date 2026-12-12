@@ -235,7 +235,7 @@ handles?: Handles, };
  * One authored constraint. The operand fields are query strings, so they keep
  * the `$` spelling a sketch uses internally.
  */
-export type PartConstraint = { id: string, kind: string, value?: number, target?: string, a?: string, b?: string,
+export type PartConstraint = { id: string, kind: string, value?: NumberOrExpr, target?: string, a?: string, b?: string,
 /**
  * N-ary refs used by sugar constructions such as `ngon`.
  */
@@ -276,6 +276,11 @@ construction?: boolean,
  * A reference dimension: it measures solved geometry without driving it.
  */
 driven?: true,
+/**
+ * An angular dimension typed as an expression in the supplement quadrant:
+ * the text is stored as typed and the solve reads `180 - value` as theta.
+ */
+supplement?: true,
 /**
  * A redundant but deliberate geometric driver that rules out another
  * branch of the same constraint set.

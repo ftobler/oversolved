@@ -22,7 +22,7 @@ use crate::load::tables::{
     is_drivable_constraint_kind, is_holdable_constraint_kind, is_point_like_entity_kind,
     resolve_vertex_ref,
 };
-use crate::mutations::{features_of, round_stored, IdMint};
+use crate::mutations::{features_of, round_stored, ConstraintValue, IdMint};
 
 use super::angle::angle_stored_value;
 use super::constraint_problems::{
@@ -70,11 +70,12 @@ pub(crate) struct AddEnv<'a, 'm> {
 }
 
 /// One `add_constraint` payload, numbers as the TypeScript applier saw them
-/// (a non-finite value is kept: it changes which rules refuse).
+/// (a non-finite value is kept: it changes which rules refuse), or the
+/// expression text as typed.
 pub(crate) struct ConstraintAdd<'a> {
     pub kind: &'a str,
     pub targets: Vec<String>,
-    pub value: Option<f64>,
+    pub value: Option<ConstraintValue>,
     pub pos: Option<[f64; 2]>,
     pub sign: Option<f64>,
     pub id: Option<&'a str>,
@@ -470,7 +471,12 @@ pub(crate) fn add_constraint(
             "add_constraint: {kind} cannot be held; only valueless geometric constraints can hold a configuration"
         )));
     }
-    if let Some(zero) = point_distance_zero_message(kind, add.value) {
+    if let Some(zero) = add
+        .value
+        .as_ref()
+        .and_then(ConstraintValue::evaluated)
+        .and_then(|value| point_distance_zero_message(kind, Some(value)))
+    {
         warn(
             env.warnings,
             format!("applyAddConstraint: {zero}"),
@@ -512,7 +518,7 @@ pub(crate) fn add_constraint(
             &facts,
             kind,
             &targets,
-            add.value,
+            add.value.as_ref(),
             features,
             env.brep_operands,
         ) {
@@ -524,7 +530,7 @@ pub(crate) fn add_constraint(
             return Ok(Outcome::Refused);
         }
         if let Some(problem) =
-            duplicate_constraint_problem(&facts, kind, &targets, add.value, add.sign)
+            duplicate_constraint_problem(&facts, kind, &targets, add.value.as_ref(), add.sign)
         {
             warn(
                 env.warnings,
@@ -596,26 +602,38 @@ pub(crate) fn add_constraint(
             return Ok(Outcome::Refused);
         }
         // An angle carries the number its label shows; the document stores theta.
-        let mut stored_value = add.value;
+        // An expression is stored as typed, with `supplement` naming a label
+        // that reads `180 - value` so the solve can do the conversion.
+        let mut stored_value = add.value.clone();
         let mut stored_pos = add.pos;
+        let mut supplement = false;
         if let Some(value) = add
             .value
+            .as_ref()
+            .and_then(ConstraintValue::as_number)
             .filter(|value| kind == "angle" && value.is_finite())
         {
             if let Some(aligned) =
                 angle_stored_value(c.get("a"), c.get("b"), value, feature, add.pos, true)
             {
-                stored_value = Some(aligned.theta);
+                stored_value = Some(ConstraintValue::Number(aligned.theta));
                 if aligned.pos.is_some() {
                     stored_pos = aligned.pos;
                 }
             }
+        } else if add
+            .value
+            .as_ref()
+            .is_some_and(ConstraintValue::is_expression)
+            && kind == "angle"
+        {
+            supplement = super::angle::stored_supplement(&c, feature).unwrap_or(false);
         }
-        if let Some(value) = stored_value.filter(|value| value.is_finite()) {
-            c.insert(
-                "value".to_string(),
-                crate::mutations::defs::num(round_stored(value)),
-            );
+        if let Some(value) = stored_value.as_ref().and_then(ConstraintValue::stored_json) {
+            c.insert("value".to_string(), value);
+        }
+        if supplement {
+            c.insert("supplement".to_string(), Value::Bool(true));
         }
         if let Some(pos) = stored_pos.filter(|pos| pos[0].is_finite() && pos[1].is_finite()) {
             c.insert(
@@ -676,7 +694,7 @@ pub(crate) fn add_entity_dimension(
         _ => return Ok(()),
     };
     let mut add = ConstraintAdd::plain(dimension, reference);
-    add.value = Some(value);
+    add.value = Some(ConstraintValue::Number(value));
     add_constraint(doc, feature_id, add, env).map(|_| ())
 }
 

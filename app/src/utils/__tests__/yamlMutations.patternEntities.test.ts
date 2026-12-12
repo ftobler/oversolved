@@ -194,7 +194,7 @@ describe('pattern_entities document write', () => {
       if (render.kind !== 'dim_angle') throw new Error('the angle render did not resolve')
       const r = render as DimAngleRender
       const geo = computeAngleDimension(r.p1, r.p2, r.p3, r.p4, c.pos)
-      const value = c.value ?? 0
+      const value = typeof c.value === 'number' ? c.value : 0
       return { value: geo.isSupplement ? 180 - value : value, supplement: geo.isSupplement }
     }
     expect(displayed(source)).toEqual(displayed(copy))

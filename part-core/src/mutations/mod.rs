@@ -173,6 +173,101 @@ impl schemars::JsonSchema for AuthoredNumber {
     }
 }
 
+/// A sketch dimension's authored value: the number the user typed, or the
+/// expression text as typed. The loader's own evaluator judges a constant
+/// expression for the write-time size rules; a variable name stays unresolved
+/// here and the solve owns it. A non-finite number keeps the `AuthoredNumber`
+/// spelling so the add rules still tell a NaN radius from a NaN length.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConstraintValue {
+    Number(f64),
+    Expr(String),
+}
+
+impl ConstraintValue {
+    fn is_expression(&self) -> bool {
+        matches!(self, Self::Expr(_))
+    }
+
+    fn as_number(&self) -> Option<f64> {
+        match self {
+            Self::Number(value) => Some(*value),
+            Self::Expr(_) => None,
+        }
+    }
+
+    /// The stored JSON spelling: a finite number on the document grid, or the
+    /// trimmed expression text. None when the value can never be stored (a
+    /// non-finite number or an empty expression).
+    fn stored_json(&self) -> Option<Value> {
+        match self {
+            Self::Number(value) if value.is_finite() => {
+                Some(crate::mutations::defs::num(round_stored(*value)))
+            }
+            Self::Number(_) => None,
+            Self::Expr(text) => {
+                let trimmed = text.trim();
+                (!trimmed.is_empty()).then(|| Value::from(trimmed.to_string()))
+            }
+        }
+    }
+
+    /// What the load evaluator can make of the value. A number passes through,
+    /// including a non-finite one; a constant expression resolves, and a
+    /// variable name or an unsupported construct answers None for the solve.
+    fn evaluated(&self) -> Option<f64> {
+        match self {
+            Self::Number(value) => Some(*value),
+            Self::Expr(text) => {
+                let value = crate::load::eval::eval_expr(text);
+                value.is_finite().then_some(value)
+            }
+        }
+    }
+}
+
+impl Serialize for ConstraintValue {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Number(value) => AuthoredNumber(*value).serialize(serializer),
+            Self::Expr(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ConstraintValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::Number(number) => Ok(Self::Number(number.as_f64().unwrap_or(f64::NAN))),
+            Value::Null => Ok(Self::Number(f64::NAN)),
+            Value::String(text) => match text.as_str() {
+                "NaN" => Ok(Self::Number(f64::NAN)),
+                "Infinity" => Ok(Self::Number(f64::INFINITY)),
+                "-Infinity" => Ok(Self::Number(f64::NEG_INFINITY)),
+                _ => Ok(Self::Expr(text)),
+            },
+            _ => Err(serde::de::Error::custom(
+                "expected a number or an expression string",
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+impl schemars::JsonSchema for ConstraintValue {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ConstraintValue".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "part_core::mutations::ConstraintValue".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": ["number", "string"] })
+    }
+}
+
 /// An optional payload field whose explicit null is kept apart from its
 /// absence. The feature-definition reducers read the two differently, as the
 /// TypeScript appliers did: an absent key writes nothing, a null or empty one
@@ -1412,7 +1507,7 @@ pub enum PartMutation {
     SetConstraintValue {
         feature_id: String,
         constraint_id: String,
-        value: f64,
+        value: ConstraintValue,
     },
     /// Flip a dimension between a driver and a reference measurement.
     SetConstraintDriven {
@@ -1537,7 +1632,7 @@ pub enum PartMutation {
         kind: String,
         targets: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<AuthoredNumber>,
+        value: Option<ConstraintValue>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pos: Option<[f64; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2050,7 +2145,7 @@ impl PartMutation {
                 let add = sketch::add_constraint::ConstraintAdd {
                     kind,
                     targets: targets.clone(),
-                    value: value.map(|value| value.0),
+                    value: value.clone(),
                     pos: *pos,
                     sign: *sign,
                     id: id.as_deref(),
@@ -2522,7 +2617,7 @@ impl PartMutation {
                 feature_id,
                 constraint_id,
                 value,
-            } => sketch::set_constraint_value(doc, feature_id, constraint_id, *value),
+            } => sketch::set_constraint_value(doc, feature_id, constraint_id, value),
             Self::SetConstraintDriven {
                 feature_id,
                 constraint_id,

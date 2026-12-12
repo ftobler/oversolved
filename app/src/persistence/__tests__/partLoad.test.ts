@@ -9,6 +9,7 @@ import { migratePartDocument, openPartDocument } from '@/persistence/partLoad'
 import {
   ALL_HISTORICAL_ASSEMBLY_DOCS,
   ALL_HISTORICAL_PART_DOCS,
+  CURRENT_V10_PART_EXPRESSION,
   LEGACY_V0_PART,
 } from '@/persistence/__fixtures__/historicalDocs'
 import { docHashOf } from '@/drive/docHash'
@@ -47,6 +48,20 @@ describe('PartEngine.open', () => {
       }
     })
   }
+
+  it('keeps an expression dimension value as typed and a number unchanged', () => {
+    const opened = openText(CURRENT_V10_PART_EXPRESSION.text, 'part')
+    expect(opened.ok).toBe(true)
+    if (!opened.ok) return
+    try {
+      const doc = JSON.parse(opened.engine.doc_json())
+      const constraints = doc.features.find((f: { id: string }) => f.id === 'sk1').constraints
+      expect(constraints.find((c: { id: string }) => c.id === 'c_expr').value).toBe('width/2')
+      expect(constraints.find((c: { id: string }) => c.id === 'c_num').value).toBe(12)
+    } finally {
+      opened.engine.free()
+    }
+  })
 
   it('reports the rungs it ran', () => {
     const opened = openText(LEGACY_V0_PART.text, 'part')

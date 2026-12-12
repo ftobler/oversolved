@@ -160,9 +160,18 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
             ),
         );
     }
-    for key in ["value", "x", "y", "sign"] {
+    for key in ["x", "y", "sign"] {
         check_optional(constraint, key, field, check_finite)?;
     }
+    // A dimension value is a number or the expression text as typed. The
+    // solver resolves the text; the load gate accepts the string spelling.
+    check_optional(constraint, "value", field, |value, field| {
+        if value.is_string() {
+            Ok(())
+        } else {
+            check_finite(value, field)
+        }
+    })?;
     check_optional(constraint, "driven", field, |value, field| {
         if value != &Value::Bool(true) {
             return fail(

@@ -235,7 +235,7 @@ pub(crate) fn apply_piece_rewrite(
             });
         }
         let mut row = ConstraintAdd::plain(add.kind, targets);
-        row.value = add.value;
+        row.value = add.value.map(crate::mutations::ConstraintValue::Number);
         row.sign = add.sign;
         let outcome = add_constraint(doc, feature_id, row, env)?;
         // The plan only authors rows the pieces satisfy by construction.

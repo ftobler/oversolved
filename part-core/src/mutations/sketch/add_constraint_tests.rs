@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 use doc_core::ids::IdSource;
 
+use crate::mutations::ConstraintValue;
+
 use super::add_constraint::{
     add_constraint, add_entity_with_constraint, parse_target, AddEnv, ConstraintAdd,
     EntityWithConstraint, Outcome,
@@ -134,7 +136,7 @@ fn a_point_first_line_distance_swaps_to_line_first() {
         "line_distance",
         targets(&["vertex:sk:p1:xy", "entity:sk:l1"]),
     );
-    add.value = Some(2.0);
+    add.value = Some(ConstraintValue::Number(2.0));
     run(&mut doc, add);
     assert_eq!(rows(&doc)[0]["a"], "$l1");
     assert_eq!(rows(&doc)[0]["b"], "$p1xy");
@@ -144,17 +146,49 @@ fn a_point_first_line_distance_swaps_to_line_first() {
 fn a_non_finite_value_is_dropped_but_a_nan_radius_is_refused() {
     let mut doc = sample();
     let mut add = ConstraintAdd::plain("length", targets(&["entity:sk:l1"]));
-    add.value = Some(f64::NAN);
+    add.value = Some(ConstraintValue::Number(f64::NAN));
     assert_eq!(run(&mut doc, add).0, Outcome::Added);
     assert!(rows(&doc)[0].get("value").is_none());
     let mut add = ConstraintAdd::plain("radius", targets(&["entity:sk:c1"]));
-    add.value = Some(f64::NAN);
+    add.value = Some(ConstraintValue::Number(f64::NAN));
     let (outcome, warnings) = run(&mut doc, add);
     assert_eq!(outcome, Outcome::Refused);
     assert_eq!(
         warnings,
         vec!["applyAddConstraint: radius NaN is not greater than TOL_TOPOLOGY_MERGE (0.00001), so the curve encloses no area"]
     );
+}
+
+#[test]
+fn an_identical_expression_value_is_a_duplicate_and_a_different_one_is_not() {
+    let mut doc = sketch(
+        json!([{ "id": "l1", "kind": "line" }]),
+        json!({ "l1": [0, 0, 10, 0] }),
+        json!([{ "id": "c0", "kind": "length", "target": "$l1", "value": "width/2" }]),
+    );
+    let mut add = ConstraintAdd::plain("length", targets(&["$l1"]));
+    add.value = Some(ConstraintValue::Expr("width/2".into()));
+    assert_eq!(run(&mut doc, add).0, Outcome::Duplicate);
+
+    let mut add = ConstraintAdd::plain("length", targets(&["$l1"]));
+    add.value = Some(ConstraintValue::Expr("width/3".into()));
+    assert_eq!(run(&mut doc, add).0, Outcome::Added);
+    assert_eq!(rows(&doc).last().unwrap()["value"], "width/3");
+}
+
+#[test]
+fn an_expression_angle_in_the_supplement_quadrant_stores_the_text_and_flag() {
+    let mut doc = sketch(
+        json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]),
+        json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] }),
+        json!([]),
+    );
+    let mut add = ConstraintAdd::plain("angle", targets(&["$l1", "$l2"]));
+    add.value = Some(ConstraintValue::Expr("width/2".into()));
+    add.pos = Some([-2.0, 1.0]);
+    assert_eq!(run(&mut doc, add).0, Outcome::Added);
+    assert_eq!(rows(&doc)[0]["value"], "width/2");
+    assert_eq!(rows(&doc)[0]["supplement"], true);
 }
 
 #[test]
@@ -165,7 +199,7 @@ fn a_fresh_angle_label_typed_as_the_supplement_stores_theta_and_a_pos() {
         json!([]),
     );
     let mut add = ConstraintAdd::plain("angle", targets(&["entity:sk:l1", "entity:sk:l2"]));
-    add.value = Some(45.0);
+    add.value = Some(ConstraintValue::Number(45.0));
     run(&mut doc, add);
     assert_eq!(rows(&doc)[0]["value"], 135.0);
     assert!(rows(&doc)[0]["pos"].is_array());
@@ -291,7 +325,7 @@ fn a_driven_or_held_flag_the_kind_cannot_carry_is_an_error() {
     assert!(error.message.contains("parallel cannot be driven"));
     let mut add = ConstraintAdd::plain("length", targets(&["$l1"]));
     add.driven = true;
-    add.value = Some(10.0);
+    add.value = Some(ConstraintValue::Number(10.0));
     assert!(add_constraint(&mut doc, "sk", add, &mut env).is_ok());
 }
 

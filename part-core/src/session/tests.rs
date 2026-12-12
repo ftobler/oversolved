@@ -46,7 +46,7 @@ fn add_length(id: &str) -> PartMutation {
         feature_id: "sk1".to_string(),
         kind: "length".to_string(),
         targets: vec!["entity:sk1:l1".to_string()],
-        value: Some(crate::mutations::AuthoredNumber(10.0)),
+        value: Some(crate::mutations::ConstraintValue::Number(10.0)),
         pos: None,
         sign: None,
         id: Some(id.to_string()),
@@ -59,7 +59,7 @@ fn set_value(id: &str, value: f64) -> PartMutation {
     PartMutation::SetConstraintValue {
         feature_id: "sk1".to_string(),
         constraint_id: id.to_string(),
-        value,
+        value: crate::mutations::ConstraintValue::Number(value),
     }
 }
 

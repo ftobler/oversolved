@@ -18,6 +18,7 @@ import { duplicateConstraintOf } from '@/utils/constraintProblems'
 import { isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import type { ProjectionMemberEntity } from './projectionMembers'
 import { probeRedundantConstraintDetail } from './sketch'
+import { laterVariablesAt, variableScopeAt } from './variable'
 import { emitWire, local } from '@/kernel/query'
 import { overconstrainReason } from '@/utils/core/constraintRefusals'
 
@@ -38,7 +39,7 @@ export interface PendingConstraintAdd {
   featureId: string
   kind: string
   targets: string[]
-  value?: number
+  value?: number | string
   pos?: [number, number]
   sign?: number
   prelude?: readonly ProjectionPrelude[]
@@ -149,7 +150,13 @@ export function classifyPendingAdd(
   const drafted = draftPendingConstraintStatus(doc, pending)
   if (drafted === null || drafted.status === 'dropped') return 'dropped'
   if (drafted.status === 'duplicate') return 'redundant'
-  const detail = probeRedundantConstraintDetail(drafted.probeFeature, drafted.draft.id, resolvedKinds, derivedMembers)
+  const features = doc.features ?? []
+  const index = features.findIndex((f) => f.id === pending.featureId)
+  const variables = index >= 0 ? variableScopeAt(features, index) : {}
+  const laterVariables = index >= 0 ? laterVariablesAt(features, index, variables) : {}
+  const detail = probeRedundantConstraintDetail(
+    drafted.probeFeature, drafted.draft.id, resolvedKinds, derivedMembers, { variables, laterVariables },
+  )
   if (detail === null) return 'ok'
   // An unsatisfied draft cannot hold a branch: the solve could not settle on
   // one configuration at all. Refuse it before any mutation exists.

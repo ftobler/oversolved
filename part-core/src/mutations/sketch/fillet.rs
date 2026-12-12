@@ -814,13 +814,13 @@ pub(crate) fn fillet_corners(
         )?;
         // One radius dimension per arc keeps the radius the user asked for.
         let mut radius_row = ConstraintAdd::plain("radius", vec![entity(&arc_id)]);
-        radius_row.value = Some(g.radius);
+        radius_row.value = Some(crate::mutations::ConstraintValue::Number(g.radius));
         add_row(doc, feature_id, radius_row, env)?;
     }
 
     for planned in &plan.add_constraints {
         let mut row = ConstraintAdd::plain(planned.kind, planned.targets.clone());
-        row.value = planned.value;
+        row.value = planned.value.map(crate::mutations::ConstraintValue::Number);
         // A non-finite pos or sign is never stored, exactly as if absent.
         row.pos = planned
             .pos
