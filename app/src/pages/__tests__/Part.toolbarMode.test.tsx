@@ -65,10 +65,10 @@ function selector() {
   return document.querySelector('.mode-selector')!
 }
 
-function expectTab(mode: PartToolbarMode, mutation: boolean) {
+function expectTab(mode: PartToolbarMode, automatic: boolean) {
   const title = { sketch: 'Sketch mode', feature: 'Feature mode', sheet: 'Sheet metal mode' }[mode]
   expect(selector().getAttribute('data-mode')).toBe(mode)
-  expect(selector().getAttribute('data-mutation')).toBe(String(mutation))
+  expect(selector().getAttribute('data-auto')).toBe(String(automatic))
   expect(screen.getByTitle(title)).toHaveAttribute('aria-pressed', 'true')
 }
 
@@ -117,12 +117,12 @@ describe('Part toolbar mode', () => {
     })
   })
 
-  it('boots an empty part in Feature with the feature tools and a neutral thumb', async () => {
+  it('boots an empty part in Feature with the feature tools and a pink automatic thumb', async () => {
     partDocStoreMock()
     renderPart()
     await screen.findByTitle('Feature mode')
 
-    expectTab('feature', false)
+    expectTab('feature', true)
     expect(screen.getByTitle('Add Extrude (E)')).toBeInTheDocument()
     expect(screen.queryByTestId('sketch-toolbar')).toBeNull()
   })
@@ -132,7 +132,7 @@ describe('Part toolbar mode', () => {
     renderPart()
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
 
-    expectTab('feature', false)
+    expectTab('feature', true)
     expect(screen.queryByTestId('sketch-toolbar')).toBeNull()
 
     editSketch("sketch 'Sketch 1'")
@@ -142,7 +142,7 @@ describe('Part toolbar mode', () => {
 
     await closeEditingRow()
     await waitForEdit(null)
-    expectTab('feature', false)
+    expectTab('feature', true)
     expect(screen.queryByTestId('sketch-toolbar')).toBeNull()
   })
 
@@ -193,7 +193,7 @@ describe('Part toolbar mode', () => {
 
     await closeEditingRow()
     await waitForEdit(null)
-    expectTab('feature', false)
+    expectTab('feature', true)
   })
 
   it('boots a sheet part on Sheet and returns to Sheet after a sketch edit', async () => {
@@ -201,7 +201,7 @@ describe('Part toolbar mode', () => {
     renderPart()
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
 
-    expectTab('sheet', false)
+    expectTab('sheet', true)
     expect(screen.getByTitle('Convert to sheet metal')).toBeInTheDocument()
     expect(screen.queryByTitle('Add Extrude (E)')).toBeNull()
 
@@ -216,7 +216,22 @@ describe('Part toolbar mode', () => {
 
     await closeEditingRow()
     await waitForEdit(null)
+    expectTab('sheet', true)
+  })
+
+  it('turns the thumb neutral only while a manual tab is peeked at', async () => {
+    partDocStoreMock({ content: SKETCH_DOC })
+    renderPart()
+    await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
+
+    // At rest the app picks Feature, so the thumb is pink.
+    expectTab('feature', true)
+
+    fireEvent.click(screen.getByTitle('Sheet metal mode'))
     expectTab('sheet', false)
+
+    fireEvent.click(screen.getByTitle('Feature mode'))
+    expectTab('feature', true)
   })
 
   it('locks Edge flange and Toggle flat view on a plain part and enables them on a sheet part', async () => {
@@ -234,7 +249,7 @@ describe('Part toolbar mode', () => {
     partDocStoreMock({ content: SHEET_DOC })
     renderPart()
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
-    expectTab('sheet', false)
+    expectTab('sheet', true)
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
     expect(screen.getByTitle('Toggle flat view')).toBeEnabled()
   })

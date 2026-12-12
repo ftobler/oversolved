@@ -49,18 +49,18 @@ describe('docked tool band', () => {
     expect(rulePart(PART_CSS, '.mode-selector')).toMatch(/height:\s*var\(--h-md\);/)
   })
 
-  it('slides a neutral lit thumb under the mode switch, pink only for an open edit', () => {
+  it("slides a neutral lit thumb under the mode switch, pink for the app's pick", () => {
     const thumb = rulePart(PART_CSS, '.mode-thumb')
     expect(thumb).toMatch(/background:\s*linear-gradient\(var\(--control-top\), var\(--control-bottom\)\);/)
     expect(thumb).toMatch(/box-shadow:\s*var\(--shadow-lit\);/)
     expect(thumb).not.toMatch(/--mutation/)
     expect(thumb).toMatch(/transition:\s*transform/)
-    expect(rulePart(PART_CSS, ".mode-selector[data-mutation='true'] .mode-thumb"))
+    expect(rulePart(PART_CSS, ".mode-selector[data-auto='true'] .mode-thumb"))
       .toMatch(/background:\s*var\(--mutation\);/)
-    expect(rulePart(PART_CSS, ".mode-selector[data-mutation='true'] .mode-thumb"))
+    expect(rulePart(PART_CSS, ".mode-selector[data-auto='true'] .mode-thumb"))
       .toMatch(/box-shadow:\s*var\(--shadow-lit-color\);/)
     expect(rulePart(PART_CSS, '.mode-btn.active .icon')).toMatch(/color:\s*var\(--text\);/)
-    expect(rulePart(PART_CSS, ".mode-selector[data-mutation='true'] .mode-btn.active .icon"))
+    expect(rulePart(PART_CSS, ".mode-selector[data-auto='true'] .mode-btn.active .icon"))
       .toMatch(/color:\s*var\(--on-mutation\);/)
     expect(rulePart(PART_CSS, ".mode-selector[data-mode='feature'] .mode-thumb")).toMatch(/translateX\(var\(--h-md\)\)/)
     expect(rulePart(PART_CSS, ".mode-selector[data-mode='sheet'] .mode-thumb")).toMatch(/translateX\(calc\(var\(--h-md\) \* 2\)\)/)

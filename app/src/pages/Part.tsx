@@ -527,9 +527,10 @@ export default function Part() {
     clearPlaneSelection,
   })
 
-  // The shown tab and its pink thumb follow the open edit and the document's
-  // Convert; a manually chosen tab is a peek the hook drops on its own.
-  const { mode, isMutation, chooseMode } = usePartToolbarMode(editingFeatureId, features)
+  // The shown tab follows the open edit and the document's Convert; a manually
+  // chosen tab is a peek the hook drops on its own. The thumb is pink while the
+  // shown tab is the evaluated one, neutral only during a peek.
+  const { mode, isAutomatic, chooseMode } = usePartToolbarMode(editingFeatureId, features)
 
   // The authored sheet-metal identity gate. The Sheet tab's tools that need a
   // sheet-metal body are disabled with this verdict and their commands report
@@ -1917,7 +1918,7 @@ export default function Part() {
         <PartEditorPanel
           mode={mode}
           setMode={chooseMode}
-          isMutation={isMutation}
+          isAutomatic={isAutomatic}
           loading={loading}
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}

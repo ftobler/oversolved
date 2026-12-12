@@ -23,7 +23,7 @@ const SHEET_TOOLS = [
 
 function renderPanel(
   mode: PartToolbarMode,
-  { canAddSheetEnd = true, isMutation = false, sheetGate = true as ToolGate } = {},
+  { canAddSheetEnd = true, isAutomatic = false, sheetGate = true as ToolGate } = {},
 ) {
   const handleAddFeature = vi.fn()
   const onToggleFlatView = vi.fn()
@@ -32,7 +32,7 @@ function renderPanel(
     <PartEditorPanel
       mode={mode}
       setMode={setMode}
-      isMutation={isMutation}
+      isAutomatic={isAutomatic}
       loading={false}
       planeSelectionFeatureId={null}
       handleAddFeature={handleAddFeature}
@@ -62,20 +62,20 @@ describe('PartEditorPanel sheet metal tab', () => {
       .map(button => button.getAttribute('title'))
     expect(titles).toEqual(['Sketch mode', 'Feature mode', 'Sheet metal mode'])
     // The selector is one pressed-button group and reports whether the shown
-    // tab is the open edit, which is what colours the thumb.
+    // tab is the app's pick, which is what colours the thumb.
     const selector = document.querySelector('.mode-selector')!
     expect(selector.getAttribute('role')).toBe('group')
-    expect(selector.getAttribute('data-mutation')).toBe('false')
+    expect(selector.getAttribute('data-auto')).toBe('false')
     expect(screen.getByTitle('Feature mode')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTitle('Sketch mode')).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('marks the shown tab as the open edit for the thumb', () => {
-    const { unmount } = renderPanel('sketch', { isMutation: true })
-    expect(document.querySelector('.mode-selector')!.getAttribute('data-mutation')).toBe('true')
+  it('marks the shown tab as automatic for the thumb', () => {
+    const { unmount } = renderPanel('sketch', { isAutomatic: true })
+    expect(document.querySelector('.mode-selector')!.getAttribute('data-auto')).toBe('true')
     unmount()
     renderPanel('sheet')
-    expect(document.querySelector('.mode-selector')!.getAttribute('data-mutation')).toBe('false')
+    expect(document.querySelector('.mode-selector')!.getAttribute('data-auto')).toBe('false')
   })
 
   it('shows the sheet tools in order, flat view after the separator', () => {

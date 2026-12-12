@@ -867,12 +867,12 @@
 }
 
 /* The active segment's glyph is readable on the neutral thumb; a pink thumb
-   (an open edit) needs the text colour meant for the mutation fill. */
+   (the app's pick) needs the text colour meant for the mutation fill. */
 .mode-btn.active .icon {
   color: var(--text);
 }
 
-.mode-selector[data-mutation='true'] .mode-btn.active .icon {
+.mode-selector[data-auto='true'] .mode-btn.active .icon {
   color: var(--on-mutation);
 }
 
@@ -881,9 +881,9 @@
 }
 
 /* The active segment is one thumb that slides under the buttons (so the move
-   animates). The track is neutral: the pink mutation fill marks an open edit,
-   and a part at rest keeps the lit finish. The slots are sketch, feature and
-   sheet metal. */
+   animates). The track is neutral; the thumb is pink while the shown tab is
+   the app's pick, and a manual peek keeps the lit finish. The slots are sketch,
+   feature and sheet metal. */
 .mode-thumb {
   position: absolute;
   top: 0;
@@ -897,8 +897,8 @@
   pointer-events: none;
 }
 
-/* The pink fill means one thing: the shown tab is the open edit. */
-.mode-selector[data-mutation='true'] .mode-thumb {
+/* The pink fill means the app picked this tab; a manual peek is neutral. */
+.mode-selector[data-auto='true'] .mode-thumb {
   background: var(--mutation);
   box-shadow: var(--shadow-lit-color);
 }

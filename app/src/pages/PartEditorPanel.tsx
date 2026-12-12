@@ -51,9 +51,9 @@ interface PartEditorPanelProps {
   rightPanel?: ReactNode
   mode: PartToolbarMode
   setMode: (mode: PartToolbarMode) => void
-  // True only while the shown tab is the open edit (a sketch or a sheet
-  // feature): the thumb's pink fill. A sheet part at rest stays neutral.
-  isMutation: boolean
+  // True while the shown tab is the one the app evaluated: the thumb's pink
+  // fill. Only a manual peek stays neutral.
+  isAutomatic: boolean
   loading: boolean
   planeSelectionFeatureId: string | null
   handleAddFeature: (kind: string, extra?: Record<string, unknown>) => void
@@ -87,7 +87,7 @@ export default function PartEditorPanel({
   leftOverlay,
   rightOverlay,
   rightPanel,
-  mode, setMode, isMutation,
+  mode, setMode, isAutomatic,
   loading,
   planeSelectionFeatureId,
   handleAddFeature,
@@ -119,7 +119,7 @@ export default function PartEditorPanel({
       <div className="doc-editor">
         <div className="editor-toolbar">
           <PanelsToggle open={panelsOpen} onToggle={() => setPanelsOpen(v => !v)} />
-          <div className="mode-selector" data-mode={mode} data-mutation={String(isMutation)} role="group" aria-label="Editor mode">
+          <div className="mode-selector" data-mode={mode} data-auto={String(isAutomatic)} role="group" aria-label="Editor mode">
             <span className="mode-thumb" aria-hidden="true" />
             <button className={`mode-btn ${mode === 'sketch' ? 'active' : ''}`} aria-pressed={mode === 'sketch'} onClick={() => setMode('sketch')} title="Sketch mode">
               <Icon src={featureSketchIcon} label="Sketch" />
