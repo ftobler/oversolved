@@ -71,6 +71,18 @@ describe('F4: symmetric extrude distance', () => {
   })
 })
 
+describe('switching an extrude to cut', () => {
+  it('names the direction flip on the setter row only', () => {
+    const note = mutationInfoOf('set_extrude_field').note!
+    expect(note).toContain('flips `direction: normal` to `reverse`')
+    expect(note).toContain('flips `reverse` back to `normal`')
+    expect(note).toContain('set `direction` after `operation` to override')
+    // An inline add stores what it is given, so the add row must not promise a
+    // flip the reducer never applies there.
+    expect(mutationInfoOf('add_extrude').note).not.toContain('flips `direction: normal`')
+  })
+})
+
 describe('up-to termination on both extrude rows', () => {
   it('names termination and up_to, and how up_to names a plane or face', () => {
     for (const type of ['add_extrude', 'set_extrude_field'] as const) {

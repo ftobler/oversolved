@@ -1117,6 +1117,12 @@ const EXTRUDE_FIELDS_NOTE =
   ' ' + EXTRUDE_UP_TO_NOTE + ' ' + EXTRUDE_UP_TO_NEXT_NOTE + ' ' + EXTRUDE_UP_TO_OFFSET_NOTE +
   ' ' + EXTRUDE_UP_TO_START_NOTE + ' ' + EXTRUDE_THROUGH_ALL_NOTE
 
+// A face sketch's normal points out of the material, so a cut along it leaves
+// the body: the setter takes the opposite side with the operation change.
+const EXTRUDE_OPERATION_FLIP_NOTE =
+  'Setting `operation` from add/new to cut flips `direction: normal` to `reverse`, and from cut to add flips ' +
+  '`reverse` back to `normal`; set `direction` after `operation` to override.'
+
 // Construction lines divide the sketch's pickable pieces but must not divide the
 // solid: the profile fuses collinear pieces before the wire is built.
 const COLLINEAR_PROFILE_NOTE =
@@ -1818,7 +1824,7 @@ export const MUTATION_CATALOG = {
   },
   set_extrude_field: {
     summary: 'Set one extrude field (distance, direction, operation, ...).',
-    note: EXTRUDE_FIELDS_NOTE + ' ' + selectorSetterNote('set_extrude_field'),
+    note: EXTRUDE_FIELDS_NOTE + ' ' + EXTRUDE_OPERATION_FLIP_NOTE + ' ' + selectorSetterNote('set_extrude_field'),
     fields: { featureId: str(), field: fieldOf('extrude', 'set_extrude_field'), value: setterValue('extrude') },
   },
   add_extrude_profile: {

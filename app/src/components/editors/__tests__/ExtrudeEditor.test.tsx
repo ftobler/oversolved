@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import Part from '@/pages/Part'
+import { executeCommand } from '@/hooks/commandRegistry'
+import { BUILTIN_FEATURE_IDS } from '@/hooks/usePartDoc'
+import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import type { PartFeature, Mutation } from '@/types/cad'
@@ -9,6 +14,13 @@ import { PartEditorProvider } from '@/contexts/PartEditorContext'
 import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { useEditorState } from '@/hooks/useEditorState'
 import { EXTRUDE_SCHEMA } from '@/components/editors/featureEditorSchemas'
+
+vi.mock('@/kernel/worker/solverClient', () => ({
+  solveViaWorker: vi.fn().mockResolvedValue({ result: {}, bodies: {}, pick_bodies: {}, _build_state: null }),
+}))
+
+vi.mock('@/components/Viewport', async () =>
+  (await import('@/__tests__/test-utils')).viewportMockModule({ cancelPendingFit: vi.fn() }))
 
 function makeCallbacks(overrides: Partial<PartEditorCallbacks> = {}): PartEditorCallbacks {
   return {
@@ -420,6 +432,77 @@ describe('merge target PickChip', () => {
     expect(chip.classList.contains('picking')).toBe(true)
     fireEvent.click(chip)
     expect(chip.classList.contains('picking')).toBe(false)
+  })
+})
+
+describe('switching to cut through the real document hook', () => {
+  // The flip lives in the Rust setter, so the panel must show the stored
+  // reverse after one mutation, and one undo must put the operation and the
+  // direction back together. Two writes would leave a second entry to pop.
+  const EXTRUDE_DOC = `version: 1
+kind: part
+features:
+  - id: sk1
+    kind: sketch
+    plane: "@builtin_plane_top"
+    entities: []
+    initial: {}
+    constraints: []
+  - id: ex1
+    kind: extrude
+    extrude:
+      sketch: "@sk1"
+      distance: 5
+      direction: normal
+`
+
+  const userFeatures = () =>
+    usePartEditorStore.getState().features.filter(feature => !BUILTIN_FEATURE_IDS.has(feature.id))
+
+  const selectValue = (name: string) =>
+    (screen.getByRole('combobox', { name }) as HTMLSelectElement).value
+
+  it('shows Direction = Reverse and one undo restores Add and Normal', async () => {
+    partDocStoreMock({ content: EXTRUDE_DOC })
+    render(
+      <MemoryRouter initialEntries={['/documents/doc-1']}>
+        <Routes>
+          <Route path="/documents/:uuid" element={<Part />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: Wrapper },
+    )
+    await screen.findByTitle('Feature mode')
+    fireEvent.click(screen.getByTitle('Feature mode'))
+    await waitFor(() => expect(userFeatures()).toHaveLength(2))
+    // Open the feature editor without starting an edit transaction: the
+    // select's mutation must be one top-level entry, not a staged edit.
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('combobox', { name: 'Operation' })
+    expect(selectValue('Operation')).toBe('add')
+    expect(selectValue('Direction')).toBe('normal')
+    const before = usePartEditorStore.getState().undoStack.length
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Operation' }), { target: { value: 'cut' } })
+    await waitFor(() => expect(selectValue('Direction')).toBe('reverse'))
+    expect(selectValue('Operation')).toBe('cut')
+    expect(usePartEditorStore.getState().undoStack.length).toBe(before + 1)
+
+    act(() => { executeCommand('undo') })
+    await waitFor(() => expect(usePartEditorStore.getState().undoStack.length).toBe(before))
+    expect(usePartEditorStore.getState().redoStack.length).toBe(1)
+    const extrude = userFeatures().find(feature => feature.id === 'ex1')
+    const def = extrude?.kind === 'extrude' ? extrude.extrude : undefined
+    // The undo restores the fresh document: direction normal again, and the
+    // absent operation the add default comes from.
+    expect(def).toMatchObject({ direction: 'normal' })
+    expect(def?.operation).toBeUndefined()
+    // Undo's teardown closes the open editor; reopen it to read the restored
+    // document through the same selects the user sees.
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('combobox', { name: 'Operation' })
+    expect(selectValue('Operation')).toBe('add')
+    expect(selectValue('Direction')).toBe('normal')
   })
 })
 
