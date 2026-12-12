@@ -31,17 +31,25 @@ function declarationsOf(body: string): Map<string, string> {
   )
 }
 
-// The shell itself or one of its state classes (`.empty`, `.picking`), not the
-// item, the hint or the clear button, whose one-class names only start alike.
+// The shell itself (also under its second class, `.feature-pick-chip-list`),
+// one of its state classes (`.empty`, `.picking`), and nothing whose name only
+// starts alike (`-item`, `-empty-text`, `-clear`).
 const sizesShell = (selector: string): boolean =>
-  selector.split(',').some((part) => {
-    const compound = part.trim()
-    return compound === '.feature-pick-chip' || /^\.feature-pick-chip\.[\w-]+$/.test(compound)
-  })
+  selector.split(',').some((part) => /^\.feature-pick-chip(?:-list)?(?:\.[\w-]+)*$/.test(part.trim()))
 
-// The chip height is a sum of px terms over the chip's own variables, so a tiny
-// term reader compares two declarations without a layout engine. A declaration
-// it cannot read throws, which fails the test it was asked for.
+// MateEditor puts `feature-pick-chip` on the same element as `mate-ref-chip`,
+// so the mate sheet is held to the same no-height rule.
+const sizesMateShell = (selector: string): boolean =>
+  selector.split(',').some((part) => /^\.mate-ref-chip(?:\.[\w-]+)*$/.test(part.trim()))
+
+// A state class is the shell with one class more (`.empty`, `.picking`).
+const shellState = (selector: string): boolean =>
+  selector.split(',').some((part) => /^\.feature-pick-chip(?:-list)?(?:\.[\w-]+)+$/.test(part.trim()))
+
+// The chip height is a sum of px terms over the chip's own variables (or a
+// token that resolves to one), so a tiny term reader compares two declarations
+// without a layout engine. A declaration it cannot read throws, which fails
+// the test it was asked for.
 function lengthPx(expr: string, css: string): number {
   const varPx = (name: string): number => {
     const match = new RegExp(`${name}:\\s*(\\d+(?:\\.\\d+)?)px`).exec(ruleOf(css, '.feature-pick-chip'))
@@ -51,13 +59,18 @@ function lengthPx(expr: string, css: string): number {
   const values: Record<string, number> = {
     '--pick-chip-h': varPx('--pick-chip-h'),
     '--pick-chip-gap': varPx('--pick-chip-gap'),
+    '--h-sm': tokenPx('--h-sm'),
   }
   // Strip the calc() wrapper if there is one; a bare var() or px keeps its paren.
   const sum = expr.startsWith('calc(') && expr.endsWith(')') ? expr.slice('calc('.length, -1) : expr
   return sum.split('+').reduce((total, term) => {
     const product = term.split('*').reduce((factor, token) => {
       const variable = /^var\((--[\w-]+)\)$/.exec(token.trim())
-      if (variable !== null) return factor * (values[variable[1]] ?? NaN)
+      if (variable !== null) {
+        const px = values[variable[1]]
+        if (px === undefined) throw new Error(`cannot read the length ${token.trim()} in ${expr}`)
+        return factor * px
+      }
       const px = /^(\d+(?:\.\d+)?)px$/.exec(token.trim())
       if (px !== null) return factor * Number(px[1])
       // A bare number only scales the term beside it (2 * var(--x)).
@@ -69,9 +82,18 @@ function lengthPx(expr: string, css: string): number {
   }, 0)
 }
 
+// The shared token sheet defines --h-sm once, so a min-height written with it
+// is still a length this reader can compare against the chip's own floor.
+function tokenPx(name: string): number {
+  const match = new RegExp(`${name}:\\s*(\\d+(?:\\.\\d+)?)px`).exec(TOKENS_CSS)
+  if (match === null) throw new Error(`missing ${name}`)
+  return Number(match[1])
+}
+
 const ONE_CHIP = 'calc(var(--pick-chip-h) + 2 * var(--pick-chip-gap))'
 
 const CHIP_CSS = readFileSync(join(SRC, 'components/sketch/PickChip.css'), 'utf8')
+const TOKENS_CSS = readFileSync(join(SRC, 'components/shared/tokens.css'), 'utf8')
 const HOST_SHEETS = [
   ['Part.css', readFileSync(join(SRC, 'pages/Part.css'), 'utf8')],
   ['BugReportPanel.css', readFileSync(join(SRC, 'components/bugReport/BugReportPanel.css'), 'utf8')],
@@ -79,12 +101,13 @@ const HOST_SHEETS = [
 ] as const
 const ASSEMBLY_CSS = HOST_SHEETS[2][1]
 
-// Every rule of the one chip sheet, read flat: the sheet has no at-rules, so a
+// Every rule of a sheet, read flat: these sheets have no at-rules, so a
 // selector/body pair is the whole structure.
-const RULES = [...stripComments(CHIP_CSS).matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => ({
-  selector: selector.trim(),
-  body,
-}))
+const rulesOf = (css: string) => [...stripComments(css).matchAll(/([^{}]+)\{([^}]*)\}/g)]
+  .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+
+const RULES = rulesOf(CHIP_CSS)
+const ASSEMBLY_RULES = rulesOf(ASSEMBLY_CSS)
 
 describe('pick chip shell', () => {
   it('stacks chips in a non-wrapping column', () => {
@@ -127,14 +150,47 @@ describe('pick chip shell', () => {
       expect(lengthPx(minHeight, CHIP_CSS), '.empty must not shrink the shell')
         .toBeGreaterThanOrEqual(lengthPx(ONE_CHIP, CHIP_CSS))
     }
+    // `min-height: var(--h-sm)` states the same 28px floor, so the reader
+    // resolves the token instead of refusing a correct declaration.
+    expect(lengthPx('var(--h-sm)', CHIP_CSS)).toBeGreaterThanOrEqual(lengthPx(ONE_CHIP, CHIP_CSS))
   })
 
-  it('never sizes the shell or its state classes with height, only min-height and max-height', () => {
+  it('never sizes the shell, its list class or its state classes with height', () => {
     const shellRules = RULES.filter(rule => sizesShell(rule.selector))
     expect(shellRules.map(rule => rule.selector)).toEqual(
       expect.arrayContaining(['.feature-pick-chip', '.feature-pick-chip.empty', '.feature-pick-chip.picking']),
     )
+    // PickChip.tsx puts `feature-pick-chip-list` on the same element, so a
+    // height on that class is the same dead height and must be caught.
+    expect(sizesShell('.feature-pick-chip-list')).toBe(true)
+    expect(sizesShell('.feature-pick-chip-list.empty')).toBe(true)
+    expect(sizesShell('.feature-pick-chip-item')).toBe(false)
     for (const rule of shellRules) {
+      expect(declarationsOf(rule.body).has('height'), `${rule.selector} declares height`).toBe(false)
+    }
+  })
+
+  it('never lets a state class pull the shell below one chip', () => {
+    const floor = lengthPx(ONE_CHIP, CHIP_CSS)
+    const stateRules = RULES.filter(rule => shellState(rule.selector))
+    expect(stateRules.map(rule => rule.selector)).toEqual(
+      expect.arrayContaining(['.feature-pick-chip.empty', '.feature-pick-chip.picking']),
+    )
+    for (const rule of stateRules) {
+      const minHeight = declarationsOf(rule.body).get('min-height')
+      if (minHeight !== undefined) {
+        expect(lengthPx(minHeight, CHIP_CSS), `${rule.selector} must not shrink the shell`)
+          .toBeGreaterThanOrEqual(floor)
+      }
+    }
+  })
+
+  it('keeps the mate shell and its states off a height too', () => {
+    // MateEditor wears both classes on one element, so Assembly.css can shadow
+    // the shell's floor with a height the pick sheet never sees.
+    const mateShellRules = ASSEMBLY_RULES.filter(rule => sizesMateShell(rule.selector))
+    expect(mateShellRules.length).toBeGreaterThan(0)
+    for (const rule of mateShellRules) {
       expect(declarationsOf(rule.body).has('height'), `${rule.selector} declares height`).toBe(false)
     }
   })

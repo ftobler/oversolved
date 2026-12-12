@@ -5,9 +5,8 @@
    the bug report's selection sets, whose header mount appears on pages that
    load no part editor sheet.
 
-   Dense like the edit panel it sits in: a slot is one row tall with one chip,
-   24px chips in 2px padding make the h-sm 28px floor the shell never drops
-   below, and further chips stack 2px apart, the tree's row gap. */
+   Dense like the edit panel it sits in: a slot is one 28px row tall with one
+   chip, and further chips stack 2px apart, the tree's row gap. */
 .feature-pick-chip {
   --pick-chip-h: 24px;
   --pick-chip-gap: 2px;
