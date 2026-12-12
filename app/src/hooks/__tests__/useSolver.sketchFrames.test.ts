@@ -19,6 +19,7 @@ vi.mock('@/stores/solverStore', () => ({
 
 import { useSolver } from '@/hooks/useSolver'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
+import { editorState } from '@/stores/editorState'
 import type { PartDoc, PartResult, PlaneTransform, Mutation } from '@/types/cad'
 
 const FACE: PlaneTransform = {
@@ -64,7 +65,12 @@ async function solveWith(
 }
 
 describe('useSolver frame memory', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    editorState.getState().setRollbackPosition(null)
+    editorState.getState().setEditingFeatureId(null)
+    editorState.getState().setPickBoundary(null)
+  })
 
   it('records the frame an applied solve carries', async () => {
     const { result } = setupHook()
@@ -106,6 +112,31 @@ describe('useSolver frame memory', () => {
     })
     await solveWith(result, { ex1: { status: 'ok', body_id: 'body_ex1' } })
     expect(result.current.sketchFrames.sk1).toBeDefined()
+  })
+
+  it('keeps a frame across a rollback to 0 and forward again', async () => {
+    const { result } = setupHook()
+    await solveWith(result, {
+      sk1: { status: 'ok', geometry: {}, plane_transform: FACE, originLocal: [4, -2] },
+    })
+
+    // Roll the bar to 0: the solve window has nothing to solve, but sk1 is still
+    // in the document, so its frame must not be thrown away.
+    act(() => { editorState.getState().setRollbackPosition(0) })
+    await solveWith(result, {}, makeDoc())
+    expect(result.current.solveResults).toEqual({})
+    expect(result.current.sketchFrames.sk1).toEqual({
+      plane_transform: FACE,
+      originLocal: [4, -2],
+    })
+
+    // Roll forward: the frame is still there to place the sketch before its solve.
+    act(() => { editorState.getState().setRollbackPosition(null) })
+    await solveWith(result, { sk1: { status: 'exception' } }, makeDoc())
+    expect(result.current.sketchFrames.sk1).toEqual({
+      plane_transform: FACE,
+      originLocal: [4, -2],
+    })
   })
 
   it('clears the map on the empty-doc branch', async () => {

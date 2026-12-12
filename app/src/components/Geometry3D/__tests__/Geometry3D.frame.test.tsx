@@ -93,11 +93,12 @@ describe('Geometry3D frame resolution', () => {
     })
     const group = container.querySelector('group')
     expect(group).not.toBeNull()
-    expect(group!.getAttribute('position')).toBe('2,4,6')
+    expect(group!.getAttribute('position')!.split(',').map(v => Number(v.trim())))
+      .toEqual(FACE.origin)
+    const rotation = group!.getAttribute('rotation')!.split(',').map(v => Number(v.trim()))
     const expected = planeRotationFromTransform(FACE)
-    for (const angle of expected) {
-      expect(group!.getAttribute('rotation')).toContain(String(angle))
-    }
+    expect(rotation).toHaveLength(3)
+    rotation.forEach((angle, i) => expect(angle).toBeCloseTo(expected[i], 6))
   })
 
   it('renders nothing and mounts no draw plane when no frame is known', () => {

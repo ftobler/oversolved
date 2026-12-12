@@ -22,6 +22,26 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useDevSettingsStore } from '@/stores/devSettingsStore'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
+
+/**
+ * Drop frame-memory entries whose feature is no longer in the document. The
+ * frame belongs to the sketch/plane row, not to one solve, so it survives a roll
+ * to 0 or a solve that did not report it; only removing the feature removes it.
+ * Returns the same map when nothing was dropped, so the store sees no change.
+ */
+function framesStillInDoc(
+  frames: Record<string, RememberedSketchFrame>,
+  doc: PartDoc,
+): Record<string, RememberedSketchFrame> {
+  const liveIds = new Set((doc.features ?? []).map(f => f.id))
+  let next: Record<string, RememberedSketchFrame> | null = null
+  for (const id of Object.keys(frames)) {
+    if (liveIds.has(id)) continue
+    next ??= { ...frames }
+    delete next[id]
+  }
+  return next ?? frames
+}
 // Solve failures that are not document errors and must not reach the error
 // toast: the user cancelled, a Worker trap (the crash itself or its cooldown
 // backoff), or a newer solve flushed this one out of the Worker queue before it
@@ -347,11 +367,7 @@ export function useSolver(
     // prune in DocSession never sees this map, so deleting a line in a face
     // sketch cannot take its frame down for the solve's duration.
     setSketchFrames(prev => {
-      const liveIds = new Set((cloned.features ?? []).map(f => f.id))
-      const next: Record<string, RememberedSketchFrame> = {}
-      for (const [id, frame] of Object.entries(prev)) {
-        if (liveIds.has(id)) next[id] = frame
-      }
+      const next: Record<string, RememberedSketchFrame> = { ...framesStillInDoc(prev, cloned) }
       for (const [id, feature] of Object.entries(result)) {
         if (!feature.plane_transform) continue
         next[id] = {
@@ -551,12 +567,15 @@ export function useSolver(
         solvePayload._validate = true
       }
 
-      // Empty doc or preview-only (rollback at 0): nothing to solve. Clear the
-      // result/body state so the viewport empties.
+      // Empty solve window: rollback at 0, or a document with nothing solvable.
+      // Clear the result/body state so the viewport empties, but keep frame
+      // memory for every feature that is still in the document: rolling the bar
+      // back to 0 and forward again must not spring the sketch to Front before
+      // the re-solve lands.
       if (solveFeatures.length === 0) {
         if (isStale()) return
         setSolveResults({})
-        setSketchFrames({})
+        setSketchFrames(prev => framesStillInDoc(prev, d))
         setSheets({})
         const empty: WorldState = { status: 'full', parts: {}, generation: null }
         worldRef.current = empty

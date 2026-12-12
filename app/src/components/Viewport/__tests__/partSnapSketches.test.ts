@@ -78,4 +78,12 @@ describe('bodySnapSketches', () => {
     const helper = readFileSync(join(__dirname, '..', 'partUtils.ts'), 'utf8')
     expect(helper).toMatch(/partSnapSketches\(partItems, planeTransform\)/)
   })
+
+  it('the viewport hands Geometry3D the remembered sketch frame', () => {
+    // Without this hop the frame rule never reaches the group: Geometry3D would
+    // have no remembered frame and fall through to Front/no frame.
+    const viewport = readFileSync(join(__dirname, '..', 'index.tsx'), 'utf8')
+    expect(viewport).toMatch(/const rememberedFrame = sketchFrames\?\.\[f\.id\]/)
+    expect(viewport).toMatch(/rememberedFrame=\{rememberedFrame\}/)
+  })
 })

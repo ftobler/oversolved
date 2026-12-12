@@ -117,9 +117,11 @@ export function sketchForRender(
  *
  * Only drawn bodies contribute: `bodyItems` already applies the rollback bar and
  * the visibility row, so a hidden or not-yet-built body cannot offer a snap
- * target the user cannot see. When the plane or the body list is missing there
- * is nothing to project, and the plain other-sketch set is returned by identity
- * so the caller's memo sees no change.
+ * target the user cannot see. An absent plane query is the kernel's Front
+ * default, so it still projects; only a face or user-plane query with no solve
+ * result, no remembered frame and no builtin match has no frame. When there is
+ * no frame or no body list there is nothing to project, and the plain
+ * other-sketch set is returned by identity so the caller's memo sees no change.
  */
 export function snapSketchesFor(
   otherSketches: Record<string, Sketch>,
@@ -132,7 +134,8 @@ export function snapSketchesFor(
   if (!activeFeatureId) return otherSketches
   // The active sketch's own frame, through the same rule the render path uses:
   // this solve's transform, else the last one it had, else the builtin plane it
-  // names. A face sketch in its pruned window still projects against its face.
+  // names (an absent query is Front). A face sketch in its pruned window still
+  // projects against its face.
   const planeTransform = sketchFrame(
     activeResult,
     rememberedFrame,
