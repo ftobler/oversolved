@@ -66,6 +66,9 @@ import type { Vec3 } from '@/utils/vec3'
 import { solveTimeoutMessage } from '../featureProgress'
 import { applyOccLoadProgress, resetOccLoadProgress } from '../occ/loadProgress'
 import { markSolverStarted, markSolverReady } from './kernelReady'
+import {
+  clearRunningFeature, markRunningFeature, setSolveQueued,
+} from './solveProgress'
 
 /** Minimal Worker surface used here; lets tests inject a fake. */
 export interface SolverWorkerLike {
@@ -95,6 +98,8 @@ interface Pending {
   resolve: (res: OkResponse) => void
   reject: (e: unknown) => void
   timer: ReturnType<typeof setTimeout> | null
+  // A live-document solve: the only lane whose queue the indicator reports.
+  solve: boolean
 }
 
 // Watchdog ceiling for a single Worker request. Infinity disables the automated
@@ -137,6 +142,14 @@ let kernelReadyReceived = false
 let nextId = 1
 // Solve and export share the id counter, so an id lives in exactly one entry.
 const pending = new Map<number, Pending>()
+// Unsettled solve requests. More than one means a newer solve is queued behind
+// the running one (the Worker's solve lane keeps only the newest), which is the
+// one moment the indicator can say the user's edit is next.
+let pendingSolveCount = 0
+
+function publishSolveQueue(): void {
+  setSolveQueued(pendingSolveCount > 1)
+}
 
 // File ids whose bytes the live worker has already absorbed live in
 // workerFiles.ts, so callers that only need to know what still requires a
@@ -189,14 +202,24 @@ function onMessage(e: { data: SolverWorkerMessage }): void {
   }
   if (isFeatureProgress(res)) {
     lastFeatureId = res.featureId
+    // The mark names the feature the running build is in, which the indicator
+    // shows once it has lasted a second. A later reply clears it.
+    markRunningFeature(res.featureId)
     rearmWatchdogs()
     return
   }
   lastFeatureId = null
+  // Any reply ends the request that was running; its feature mark must not
+  // survive into the next job.
+  clearRunningFeature()
   const p = pending.get(res.id)
   if (!p) return  // stale or already-settled (e.g. after a crash drained pending)
   if (p.timer) clearTimeout(p.timer)
   pending.delete(res.id)
+  if (p.solve) {
+    pendingSolveCount = Math.max(0, pendingSolveCount - 1)
+    publishSolveQueue()
+  }
   if (!res.ok) {
     p.reject(new Error(res.error ?? 'worker returned an error response'))
     return
@@ -213,9 +236,12 @@ function dropWorker(err: Error): void {
     p.reject(err)
   }
   pending.clear()
+  pendingSolveCount = 0
   worker?.terminate()
   worker = null
   lastFeatureId = null
+  clearRunningFeature()
+  publishSolveQueue()
   // A respawned worker has no cached bytes, so the next request must resend
   // everything it needs.
   clearWorkerFileIds()
@@ -299,6 +325,7 @@ function sendRequest<T>(
   extract: (res: OkResponse) => T,
   bypassCrashBackoff = false,
   spawnIfMissing = true,
+  solveLane = false,
 ): Promise<T | null> {
   if (!spawnIfMissing && (worker === null || (workerCrashAt !== 0 && Date.now() - workerCrashAt < crashCooldownMs))) {
     return Promise.resolve(null)
@@ -340,7 +367,12 @@ function sendRequest<T>(
       },
       reject,
       timer,
+      solve: solveLane,
     })
+    if (solveLane) {
+      pendingSolveCount++
+      publishSolveQueue()
+    }
   })
 }
 
@@ -360,6 +392,9 @@ export function solveViaWorker(
       const payload = (res as SolveOkResponse).payload
       return payload === null ? null : { ...payload, _build_state: EMPTY_BUILD_STATE }
     },
+    false,
+    true,
+    true,  // solve lane: a second one queues behind the running solve
   )
 }
 
@@ -608,6 +643,9 @@ export function setSolverWorkerForTest(
   pending.clear()
   nextId = 1
   lastFeatureId = null
+  pendingSolveCount = 0
+  clearRunningFeature()
+  publishSolveQueue()
   // The production default, so a test that says nothing about the watchdog gets
   // production behaviour. The timeout suite opts in explicitly.
   solveTimeoutMs = Infinity

@@ -2,16 +2,25 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import { useSolverStore } from '@/stores/solverStore'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import {
   beginOccLoad,
   reportOccCompiling,
   reportOccDownload,
   resetOccLoadProgress,
 } from '@/kernel/occ/loadProgress'
+import {
+  clearRunningFeature, markRunningFeature, resetSolveProgressForTest, setSolveQueued,
+} from '@/kernel/worker/solveProgress'
+import { leakedIds } from '@/testing/warningText'
+
+const DELETE_FACE_ID = 'Bm4XmqaEPHSzmTrTvlaLNxXB'
 
 function resetStore() {
   useSolverStore.setState({ isSolving: false, onCancelSolve: null })
   resetOccLoadProgress()
+  resetSolveProgressForTest()
+  usePartEditorStore.setState({ features: [] })
 }
 
 describe('LoadingOverlay', () => {
@@ -113,6 +122,82 @@ describe('LoadingOverlay', () => {
       const hidden = render(<LoadingOverlay />)
       expect(hidden.container.querySelector('.loading-message')).toBeNull()
       expect(hidden.container.querySelector('.loading-overlay')!.classList.contains('visible')).toBe(false)
+    })
+  })
+
+  describe('running feature', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      usePartEditorStore.setState({
+        features: [
+          { id: 'earlier_delete', kind: 'delete_face', label: '', delete_face: { faces: [] } },
+          { id: DELETE_FACE_ID, kind: 'delete_face', label: 'delete_face 2', delete_face: { faces: [] } },
+        ],
+      })
+    })
+
+    afterEach(() => {
+      act(() => { clearRunningFeature() })
+      vi.useRealTimers()
+    })
+
+    it('says nothing during the first second of a feature', () => {
+      useSolverStore.getState().setIsSolving(true)
+      const { container } = render(<LoadingOverlay />)
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(999) })
+      expect(container.querySelector('.loading-message')).toBeNull()
+    })
+
+    it('names the feature by display name after a second, never by id', () => {
+      useSolverStore.getState().setIsSolving(true)
+      const { container } = render(<LoadingOverlay />)
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      const text = container.querySelector('.loading-message')!.textContent ?? ''
+      expect(text).toBe('Rebuilding delete face 2…')
+      expect(leakedIds(text, ['delete_face 2'])).toEqual([])
+    })
+
+    it('adds the queue clause while a newer solve waits behind it', () => {
+      useSolverStore.getState().setIsSolving(true)
+      const { container } = render(<LoadingOverlay />)
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      act(() => { setSolveQueued(true) })
+      expect(container.querySelector('.loading-message')!.textContent)
+        .toBe('Rebuilding delete face 2… your edit runs next')
+      act(() => { setSolveQueued(false) })
+      expect(container.querySelector('.loading-message')!.textContent).toBe('Rebuilding delete face 2…')
+    })
+
+    it('clears the name on any reply and restarts the wait on the next mark', () => {
+      useSolverStore.getState().setIsSolving(true)
+      const { container } = render(<LoadingOverlay />)
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(container.querySelector('.loading-message')).toBeTruthy()
+
+      act(() => { clearRunningFeature() })
+      expect(container.querySelector('.loading-message')).toBeNull()
+
+      // A second mark starts its own second: the earlier elapsed time does not
+      // carry over into the next feature.
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(999) })
+      expect(container.querySelector('.loading-message')).toBeNull()
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(container.querySelector('.loading-message')).toBeTruthy()
+    })
+
+    it('never names a feature while the kernel is still loading', () => {
+      useSolverStore.getState().setIsSolving(true)
+      beginOccLoad()
+      reportOccDownload(30, 120)
+      const { container } = render(<LoadingOverlay />)
+      act(() => { markRunningFeature(DELETE_FACE_ID, Date.now()) })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(container.querySelector('.loading-message')!.textContent).toBe('Loading geometry kernel 25%')
     })
   })
 
