@@ -19,6 +19,58 @@ function ruleOf(css: string, selector: string): string {
   return match[1]
 }
 
+function declarationsOf(body: string): Map<string, string> {
+  return new Map(
+    body.split(';')
+      .map((declaration) => declaration.trim())
+      .filter((declaration) => declaration !== '')
+      .map((declaration) => {
+        const colon = declaration.indexOf(':')
+        return [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()] as const
+      }),
+  )
+}
+
+// The shell itself or one of its state classes (`.empty`, `.picking`), not the
+// item, the hint or the clear button, whose one-class names only start alike.
+const sizesShell = (selector: string): boolean =>
+  selector.split(',').some((part) => {
+    const compound = part.trim()
+    return compound === '.feature-pick-chip' || /^\.feature-pick-chip\.[\w-]+$/.test(compound)
+  })
+
+// The chip height is a sum of px terms over the chip's own variables, so a tiny
+// term reader compares two declarations without a layout engine. A declaration
+// it cannot read throws, which fails the test it was asked for.
+function lengthPx(expr: string, css: string): number {
+  const varPx = (name: string): number => {
+    const match = new RegExp(`${name}:\\s*(\\d+(?:\\.\\d+)?)px`).exec(ruleOf(css, '.feature-pick-chip'))
+    if (match === null) throw new Error(`missing ${name}`)
+    return Number(match[1])
+  }
+  const values: Record<string, number> = {
+    '--pick-chip-h': varPx('--pick-chip-h'),
+    '--pick-chip-gap': varPx('--pick-chip-gap'),
+  }
+  // Strip the calc() wrapper if there is one; a bare var() or px keeps its paren.
+  const sum = expr.startsWith('calc(') && expr.endsWith(')') ? expr.slice('calc('.length, -1) : expr
+  return sum.split('+').reduce((total, term) => {
+    const product = term.split('*').reduce((factor, token) => {
+      const variable = /^var\((--[\w-]+)\)$/.exec(token.trim())
+      if (variable !== null) return factor * (values[variable[1]] ?? NaN)
+      const px = /^(\d+(?:\.\d+)?)px$/.exec(token.trim())
+      if (px !== null) return factor * Number(px[1])
+      // A bare number only scales the term beside it (2 * var(--x)).
+      const scale = /^\d+(?:\.\d+)?$/.exec(token.trim())
+      if (scale !== null) return factor * Number(scale[0])
+      throw new Error(`cannot read the length ${token.trim()} in ${expr}`)
+    }, 1)
+    return total + product
+  }, 0)
+}
+
+const ONE_CHIP = 'calc(var(--pick-chip-h) + 2 * var(--pick-chip-gap))'
+
 const CHIP_CSS = readFileSync(join(SRC, 'components/sketch/PickChip.css'), 'utf8')
 const HOST_SHEETS = [
   ['Part.css', readFileSync(join(SRC, 'pages/Part.css'), 'utf8')],
@@ -26,6 +78,13 @@ const HOST_SHEETS = [
   ['Assembly.css', readFileSync(join(SRC, 'pages/Assembly.css'), 'utf8')],
 ] as const
 const ASSEMBLY_CSS = HOST_SHEETS[2][1]
+
+// Every rule of the one chip sheet, read flat: the sheet has no at-rules, so a
+// selector/body pair is the whole structure.
+const RULES = [...stripComments(CHIP_CSS).matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => ({
+  selector: selector.trim(),
+  body,
+}))
 
 describe('pick chip shell', () => {
   it('stacks chips in a non-wrapping column', () => {
@@ -49,6 +108,35 @@ describe('pick chip shell', () => {
     expect(rule).toMatch(/--pick-chip-h:\s*24px/)
     expect(rule).toMatch(/--pick-chip-gap:\s*2px/)
     expect(rule).toMatch(/padding:\s*var\(--pick-chip-gap\)/)
+  })
+
+  it('is never shorter than one chip in its padding, so the first pick does not grow it', () => {
+    // A min-height, not a height: in a column flex host `flex: 1` sizes the main
+    // axis and ignores `height`, which is how the empty box used to collapse.
+    const rule = ruleOf(CHIP_CSS, '.feature-pick-chip')
+    expect(rule).toMatch(/min-height:\s*calc\(var\(--pick-chip-h\) \+ 2 \* var\(--pick-chip-gap\)\)/)
+    expect(lengthPx(rule.match(/min-height:\s*([^;]+)/)?.[1] ?? '', CHIP_CSS))
+      .toBe(lengthPx('var(--pick-chip-h)', CHIP_CSS) + 2 * lengthPx('var(--pick-chip-gap)', CHIP_CSS))
+  })
+
+  it('pads an empty slot without a dead height, never shorter than the shell', () => {
+    const declarations = declarationsOf(ruleOf(CHIP_CSS, '.feature-pick-chip.empty'))
+    expect(declarations.has('height'), '.empty must not size the main axis with height').toBe(false)
+    const minHeight = declarations.get('min-height')
+    if (minHeight !== undefined) {
+      expect(lengthPx(minHeight, CHIP_CSS), '.empty must not shrink the shell')
+        .toBeGreaterThanOrEqual(lengthPx(ONE_CHIP, CHIP_CSS))
+    }
+  })
+
+  it('never sizes the shell or its state classes with height, only min-height and max-height', () => {
+    const shellRules = RULES.filter(rule => sizesShell(rule.selector))
+    expect(shellRules.map(rule => rule.selector)).toEqual(
+      expect.arrayContaining(['.feature-pick-chip', '.feature-pick-chip.empty', '.feature-pick-chip.picking']),
+    )
+    for (const rule of shellRules) {
+      expect(declarationsOf(rule.body).has('height'), `${rule.selector} declares height`).toBe(false)
+    }
   })
 
   it('left-aligns chip text and sizes the shell at 12px', () => {

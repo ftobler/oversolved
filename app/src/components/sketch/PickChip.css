@@ -6,8 +6,8 @@
    load no part editor sheet.
 
    Dense like the edit panel it sits in: a slot is one row tall with one chip,
-   24px chips in 2px padding make the h-sm 28px, and further chips stack 2px
-   apart, the tree's row gap. */
+   24px chips in 2px padding make the h-sm 28px floor the shell never drops
+   below, and further chips stack 2px apart, the tree's row gap. */
 .feature-pick-chip {
   --pick-chip-h: 24px;
   --pick-chip-gap: 2px;
@@ -18,6 +18,13 @@
   align-items: stretch;
   gap: var(--pick-chip-gap);
   padding: var(--pick-chip-gap);
+  /* Never shorter than one chip in its padding, so an empty slot already
+     measures one row and the first pick does not grow the box. A min-height,
+     not a height: in a column flex host (the stacked pick field) `flex: 1`
+     sizes the main axis and ignores `height`. This is 28px today, the same as
+     h-sm, but it follows the chip's own variables because the claim is "fits
+     one pick", not "one dense row". */
+  min-height: calc(var(--pick-chip-h) + 2 * var(--pick-chip-gap));
   /* Five chips, then the list scrolls instead of growing the form. */
   max-height: calc(5 * var(--pick-chip-h) + 6 * var(--pick-chip-gap));
   overflow-y: auto;
@@ -40,9 +47,9 @@
 }
 
 /* An empty slot is a field-sized well whose hint says what to pick; the hint
-   starts where a field's value does. */
+   starts where a field's value does and the shell's min-height keeps the row
+   one chip tall. */
 .feature-pick-chip.empty {
-  height: var(--h-sm);
   padding: 0 var(--space-2);
   justify-content: center;
   overflow-y: hidden;
