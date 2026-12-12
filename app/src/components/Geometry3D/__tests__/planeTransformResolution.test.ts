@@ -1,32 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { builtinPlaneTransform, resolvePlaneTransform } from '@/utils/geometry/partSnapProjection'
+import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
 import { planeRotationFromTransform, planeRotation } from '@/components/Geometry3D/utils'
-import type { PlaneTransform } from '@/types/cad'
 
-// Exercises the real resolver Geometry3D/index.tsx calls, so its branches cannot
-// drift behind a local copy.
-describe('resolvePlaneTransform', () => {
-  it('prefers the solver transform when one is supplied', () => {
-    const solverTransform: PlaneTransform = {
-      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
-      origin: [10, 20, 30],
-    }
-    expect(resolvePlaneTransform(solverTransform, '@builtin_plane_front')).toBe(solverTransform)
-  })
-
-  it('falls back to the builtin transform for a named plane', () => {
-    expect(resolvePlaneTransform(undefined, '@builtin_plane_top'))
-      .toEqual(builtinPlaneTransform('@builtin_plane_top'))
-    expect(resolvePlaneTransform(undefined, '@builtin_plane_right'))
-      .toEqual(builtinPlaneTransform('@builtin_plane_right'))
-  })
-
-  it('is undefined when neither a transform nor a resolvable plane is given', () => {
-    expect(resolvePlaneTransform(undefined, undefined)).toBeUndefined()
-    expect(resolvePlaneTransform(undefined, 'some_random_plane')).toBeUndefined()
-  })
-})
-
+// The builtin frames and the Euler rotations the reference-plane display draws
+// must agree; they are two spellings of the same orientation. The sketch render
+// path itself no longer reads planeRotation (sketchFrame owns the frame rule and
+// a non-builtin query yields no frame at all), but the plane display still does.
 describe('builtin plane Euler consistency', () => {
   const planes = [
     '@builtin_plane_front',

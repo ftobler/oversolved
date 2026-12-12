@@ -6,6 +6,7 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
+import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
 import { failLoud } from '@/stores/stateInvariants'
@@ -21,6 +22,26 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useDevSettingsStore } from '@/stores/devSettingsStore'
 
 const SKETCH_KINDS = new Set(['sketch', 'plane'])
+
+/**
+ * Drop frame-memory entries whose feature is no longer in the document. The
+ * frame belongs to the sketch/plane row, not to one solve, so it survives a roll
+ * to 0 or a solve that did not report it; only removing the feature removes it.
+ * Returns the same map when nothing was dropped, so the store sees no change.
+ */
+function framesStillInDoc(
+  frames: Record<string, RememberedSketchFrame>,
+  doc: PartDoc,
+): Record<string, RememberedSketchFrame> {
+  const liveIds = new Set((doc.features ?? []).map(f => f.id))
+  let next: Record<string, RememberedSketchFrame> | null = null
+  for (const id of Object.keys(frames)) {
+    if (liveIds.has(id)) continue
+    next ??= { ...frames }
+    delete next[id]
+  }
+  return next ?? frames
+}
 // Solve failures that are not document errors and must not reach the error
 // toast: the user cancelled, a Worker trap (the crash itself or its cooldown
 // backoff), or a newer solve flushed this one out of the Worker queue before it
@@ -102,6 +123,11 @@ export function useSolver(
   writeBack?: SolveWriteBackPort,
 ) {
   const [solveResults, setSolveResults] = useState<Record<string, SketchData>>({})
+  // The last frame each sketch (and plane) resolved to, beside the result map
+  // rather than inside it. A prune removes a result's geometry; it must not take
+  // the frame along, or a face sketch springs back to Front for the solve's
+  // duration. Frame memory is reset only when its feature leaves the document.
+  const [sketchFrames, setSketchFrames] = useState<Record<string, RememberedSketchFrame>>({})
   // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
   // the status card; never part of a body result or the mesh-reuse stamp.
   const [sheets, setSheets] = useState<Record<string, SheetResult>>({})
@@ -335,6 +361,22 @@ export function useSolver(
         }
       }
     }
+    // Frame memory outlives this solve: a result that carries no transform (an
+    // exception, a suppressed sketch) leaves the previous frame in place, and an
+    // entry is dropped only when its feature is no longer in the document. The
+    // prune in DocSession never sees this map, so deleting a line in a face
+    // sketch cannot take its frame down for the solve's duration.
+    setSketchFrames(prev => {
+      const next: Record<string, RememberedSketchFrame> = { ...framesStillInDoc(prev, cloned) }
+      for (const [id, feature] of Object.entries(result)) {
+        if (!feature.plane_transform) continue
+        next[id] = {
+          plane_transform: feature.plane_transform,
+          ...(feature.originLocal && { originLocal: feature.originLocal }),
+        }
+      }
+      return next
+    })
     if (data.bodies) {
       reconcilePartStyle(cloned, data.bodies)
     }
@@ -525,11 +567,15 @@ export function useSolver(
         solvePayload._validate = true
       }
 
-      // Empty doc or preview-only (rollback at 0): nothing to solve. Clear the
-      // result/body state so the viewport empties.
+      // Empty solve window: rollback at 0, or a document with nothing solvable.
+      // Clear the result/body state so the viewport empties, but keep frame
+      // memory for every feature that is still in the document: rolling the bar
+      // back to 0 and forward again must not spring the sketch to Front before
+      // the re-solve lands.
       if (solveFeatures.length === 0) {
         if (isStale()) return
         setSolveResults({})
+        setSketchFrames(prev => framesStillInDoc(prev, d))
         setSheets({})
         const empty: WorldState = { status: 'full', parts: {}, generation: null }
         worldRef.current = empty
@@ -624,8 +670,13 @@ export function useSolver(
 
   // The applied-solve count belongs to one document. The part editor is keyed by
   // entry, but the legacy route can swap the doc under a live hook, and the
-  // viewport's fit hold must not inherit the previous document's marker.
-  useEffect(() => { setSolveApplied(0) }, [uuid])
+  // viewport's fit hold must not inherit the previous document's marker. Frame
+  // memory belongs to the document too: the same ids in a new document must not
+  // inherit the old one's frames.
+  useEffect(() => {
+    setSolveApplied(0)
+    setSketchFrames({})
+  }, [uuid])
 
   useEffect(() => {
     cancelledRef.current = false
@@ -667,6 +718,7 @@ export function useSolver(
   useEffect(() => {
     usePartEditorStore.getState().publishSolve({
       solveResults,
+      sketchFrames,
       parts: world.parts,
       pickParts: world.status === 'editing' ? { ...world.pickParts } : {},
       sheets,
@@ -674,10 +726,11 @@ export function useSolver(
       validation,
       solveApplied,
     })
-  }, [solveResults, world, sheets, featureTimings, validation, solveApplied])
+  }, [solveResults, sketchFrames, world, sheets, featureTimings, validation, solveApplied])
 
   return {
     solveResults,
+    sketchFrames,
     setSolveResults,
     bodies: parts,
     pickBodies: pickParts,

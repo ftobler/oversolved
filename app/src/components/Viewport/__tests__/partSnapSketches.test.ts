@@ -72,10 +72,18 @@ describe('bodySnapSketches', () => {
   it('the viewport builds the snap set from bodyItems, not the raw body map', () => {
     const viewport = readFileSync(join(__dirname, '..', 'index.tsx'), 'utf8')
     expect(viewport).toMatch(/snapSketchesFor\(/)
-    expect(viewport).toMatch(/partItems,\s*\n\s*\)/)
+    expect(viewport).toMatch(/partItems,\s*\n\s*activeFeatureId \? sketchFrames/)
     expect(viewport).not.toMatch(/bodySnapSketches\(\s*Object\.values\(/)
 
     const helper = readFileSync(join(__dirname, '..', 'partUtils.ts'), 'utf8')
     expect(helper).toMatch(/partSnapSketches\(partItems, planeTransform\)/)
+  })
+
+  it('the viewport hands Geometry3D the remembered sketch frame', () => {
+    // Without this hop the frame rule never reaches the group: Geometry3D would
+    // have no remembered frame and fall through to Front/no frame.
+    const viewport = readFileSync(join(__dirname, '..', 'index.tsx'), 'utf8')
+    expect(viewport).toMatch(/const rememberedFrame = sketchFrames\?\.\[f\.id\]/)
+    expect(viewport).toMatch(/rememberedFrame=\{rememberedFrame\}/)
   })
 })

@@ -84,6 +84,7 @@ import {
   snapSketchesFor,
   type PartRenderItem,
 } from '@/components/Viewport/partUtils'
+import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import type { SketchData } from '@/types/cad'
 
 // Stabilized props for the R3F Canvas. Inline objects would produce new
@@ -160,6 +161,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const visibleFeatures = usePartEditorStore(s => s.visibleFeatures)
   const visibleParts = usePartEditorStore(s => s.visibleParts)
   const solveResults = usePartEditorStore(s => s.solveResults) as Record<string, SketchData> | undefined
+  const sketchFrames = usePartEditorStore(s => s.sketchFrames)
   const parts = usePartEditorStore(s => s.parts)
   // The applied-solve marker: the retry key for a fit that is armed before the
   // solved geometry has been published (see the fit effect below).
@@ -668,8 +670,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       activeFeatureId ? solveResults?.[activeFeatureId] : undefined,
       features?.find(f => f.id === activeFeatureId),
       partItems,
+      activeFeatureId ? sketchFrames?.[activeFeatureId] : undefined,
     ),
-    [activeFeatureId, solveResults, features, partItems, otherSketches],
+    [activeFeatureId, solveResults, sketchFrames, features, partItems, otherSketches],
   )
 
   const planeSizes = useMemo(() => {
@@ -884,9 +887,15 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           const solveResult = solveResults?.[f.id]
           const authored = featureDefs?.find(fd => fd.id === f.id)
           const fullFeatureDef = authored?.kind === 'sketch' ? authored : f
+          const rememberedFrame = sketchFrames?.[f.id]
+          const frame = sketchFrame(solveResult, rememberedFrame, fullFeatureDef.plane)
           // Solved geometry when the solve has landed, else the authored
-          // `initial` shape: the choice is pure and tested in partUtils.
-          const { sketch, constraints } = sketchForRender(solveResults?.[f.id], fullFeatureDef)
+          // `initial` shape: the choice is pure and tested in partUtils. The
+          // frame's originLocal keeps the fallback's derived constraints on the
+          // same document origin during the pruned window.
+          const { sketch, constraints } = sketchForRender(
+            solveResults?.[f.id], fullFeatureDef, frame?.originLocal,
+          )
           // Face-projection members are solve-time entities, not document rows;
           // the editor's kind/selection maps need them alongside the authored
           // rows or a projected member reads as a ghost. A construction wire's
@@ -917,6 +926,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
               activeFeatureId={activeFeatureId}
               plane={fullFeatureDef.plane}
               planeTransform={solveResult?.plane_transform}
+              rememberedFrame={rememberedFrame}
               originLocal={solveResult?.originLocal}
               solveStatus={solveResult?.status}
               entityStatus={solveResult?.features}

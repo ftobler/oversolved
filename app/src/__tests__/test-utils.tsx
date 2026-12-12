@@ -216,6 +216,7 @@ export async function partDocMockModule(overrides: Record<string, unknown> = {})
         })
         usePartEditorStore.getState().publishSolve({
           solveResults: value.solveResults as never,
+          sketchFrames: {},
           parts: value.bodies as never,
           pickParts: value.pickBodies as never,
           sheets: {},

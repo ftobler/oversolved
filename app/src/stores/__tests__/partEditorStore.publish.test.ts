@@ -33,6 +33,7 @@ describe('partEditorStore publication contract', () => {
   it('publishSolve writes the solve facts and defaults clear them', () => {
     usePartEditorStore.getState().publishSolve({
       solveResults: { sk1: { solved: {} } },
+      sketchFrames: {},
       parts: {},
       pickParts: {},
       sheets: {},
@@ -50,6 +51,7 @@ describe('partEditorStore publication contract', () => {
   it('publishSolve carries the applied-solve marker the viewport holds its fit on', () => {
     const solve = {
       solveResults: {},
+      sketchFrames: {},
       parts: {},
       pickParts: {},
       sheets: {},
