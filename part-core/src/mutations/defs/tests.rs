@@ -78,6 +78,173 @@ fn leaving_through_all_reseeds_the_distance_and_settles_a_legacy_depth() {
 }
 
 #[test]
+fn switching_an_extrude_to_cut_takes_the_opposite_side_of_the_normals_material() {
+    for operation in [json!(null), json!("add"), json!("new")] {
+        let mut extrude = json!({ "distance": 10, "direction": "normal" });
+        if !operation.is_null() {
+            extrude["operation"] = operation.clone();
+        }
+        let mut doc =
+            json!({ "features": [{ "id": "e1", "kind": "extrude", "extrude": extrude }] });
+        run(
+            &mut doc,
+            json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": "cut" }),
+        );
+        // An absent direction reads as normal, so the flip must store reverse
+        // rather than leave the key out and let the default undo it.
+        assert_eq!(
+            doc["features"][0]["extrude"],
+            json!({ "distance": 10, "direction": "reverse", "operation": "cut" }),
+            "from {operation}"
+        );
+    }
+}
+
+#[test]
+fn switching_a_bare_extrude_to_cut_writes_an_explicit_reverse() {
+    // Both keys absent: operation reads as add and direction as normal, so the
+    // flip must write the reverse rather than leave the key out.
+    let mut doc = json!({ "features": [{ "id": "e1", "kind": "extrude", "extrude": {} }] });
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": "cut" }),
+    );
+    assert_eq!(
+        doc["features"][0]["extrude"],
+        json!({ "operation": "cut", "direction": "reverse" })
+    );
+}
+
+#[test]
+fn switching_a_cut_back_to_add_returns_the_normal_side() {
+    let mut doc = json!({ "features": [
+        { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "reverse", "operation": "cut" } }
+    ] });
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": "add" }),
+    );
+    // An explicit normal, not a deleted key: a document that carried a
+    // direction keeps one, and one undo restores both halves.
+    assert_eq!(
+        doc["features"][0]["extrude"],
+        json!({ "distance": 10, "direction": "normal", "operation": "add" })
+    );
+}
+
+#[test]
+fn switching_a_cut_back_to_add_by_clearing_the_operation_returns_the_normal_side() {
+    let mut doc = json!({ "features": [
+        { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "reverse", "operation": "cut" } }
+    ] });
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": null }),
+    );
+    // A cleared operation reads as add, so the clear takes the same flip.
+    assert_eq!(
+        doc["features"][0]["extrude"],
+        json!({ "distance": 10, "direction": "normal" })
+    );
+}
+
+#[test]
+fn changing_to_new_or_between_the_same_operation_leaves_the_direction_alone() {
+    let cases = [
+        ("add", "normal", "new", "normal"),
+        ("new", "reverse", "add", "reverse"),
+        ("new", "normal", "add", "normal"),
+        ("cut", "normal", "add", "normal"),
+        ("cut", "reverse", "new", "reverse"),
+        ("add", "reverse", "cut", "reverse"),
+        ("cut", "reverse", "cut", "reverse"),
+    ];
+    for (from, direction, to, expected) in cases {
+        let mut doc = json!({ "features": [
+            { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": direction, "operation": from } }
+        ] });
+        run(
+            &mut doc,
+            json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": to }),
+        );
+        assert_eq!(
+            doc["features"][0]["extrude"]["direction"], expected,
+            "from {from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn a_symmetric_extrude_keeps_symmetric_across_an_operation_change() {
+    let cases = [("add", "cut"), ("cut", "add")];
+    for (from, to) in cases {
+        let mut doc = json!({ "features": [
+            { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "symmetric", "operation": from } }
+        ] });
+        run(
+            &mut doc,
+            json!({ "type": "set_extrude_field", "featureId": "e1", "field": "operation", "value": to }),
+        );
+        assert_eq!(
+            doc["features"][0]["extrude"]["direction"], "symmetric",
+            "from {from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn setting_any_other_extrude_field_never_runs_the_operation_flip() {
+    let mut doc = json!({ "features": [
+        { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "normal", "operation": "cut" } }
+    ] });
+    // The direction write moves the value, so a flip keyed on the field alone
+    // would show up as a changed operation instead of a clean direction edit.
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "direction", "value": "symmetric" }),
+    );
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "distance", "value": 12 }),
+    );
+    assert_eq!(
+        doc["features"][0]["extrude"],
+        json!({ "distance": 12, "direction": "symmetric", "operation": "cut" })
+    );
+}
+
+#[test]
+fn an_inline_extrude_cut_stores_its_direction_as_authored() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_extrude", "featureId": "e1", "sketchQuery": "@s1", "distance": 5,
+                "operation": "cut", "direction": "normal" }),
+    );
+    assert_eq!(
+        last(&doc)["extrude"],
+        json!({ "sketch": ["@s1"], "distance": 5, "direction": "normal", "operation": "cut" })
+    );
+}
+
+#[test]
+fn a_revolve_operation_change_leaves_its_direction_alone() {
+    // A revolve's direction is a rotation sense, not a side of the material,
+    // so the extrude flip must not reach it.
+    let mut doc = json!({ "features": [
+        { "id": "r1", "kind": "revolve", "revolve": { "angle": 360, "direction": "normal" } }
+    ] });
+    run(
+        &mut doc,
+        json!({ "type": "set_revolve_field", "featureId": "r1", "field": "operation", "value": "cut" }),
+    );
+    assert_eq!(
+        doc["features"][0]["revolve"],
+        json!({ "angle": 360, "direction": "normal", "operation": "cut" })
+    );
+}
+
+#[test]
 fn a_null_setter_value_and_an_absent_one_both_clear() {
     for value in [Some(Value::Null), None] {
         let mut doc = json!({ "features": [{ "id": "f1", "kind": "fillet", "fillet": { "edges": [], "radius": 2 } }] });

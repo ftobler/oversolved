@@ -369,8 +369,40 @@ fn set_extrude_field(doc: &mut Value, payload: &Bag) {
     let Some(sub) = kind_sub_mut(doc, id, "extrude") else {
         return;
     };
+    let previous_operation = sub
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("add")
+        .to_string();
     set_feature_field(sub, field, value);
     let value_text = value.and_then(Value::as_str);
+    // Cut works into the material the face normal points away from, so a
+    // switch to cut takes the opposite side and a switch back to add returns
+    // it. New keeps whatever side the user chose, and symmetric has no side.
+    // The flip is part of this write, so one change stays one undo step.
+    if field == "operation" {
+        let next_operation = if value.is_none_or(is_clear) {
+            "add"
+        } else {
+            value_text.unwrap_or("")
+        };
+        let direction = sub
+            .get("direction")
+            .and_then(Value::as_str)
+            .unwrap_or("normal");
+        match (previous_operation.as_str(), next_operation, direction) {
+            ("add" | "new", "cut", "normal") => {
+                sub.insert(
+                    "direction".to_string(),
+                    Value::String("reverse".to_string()),
+                );
+            }
+            ("cut", "add", "reverse") => {
+                sub.insert("direction".to_string(), Value::String("normal".to_string()));
+            }
+            _ => {}
+        }
+    }
     // The distance is hidden under through_all, so a direct write must not
     // resurrect a value nobody can see; the kernel reads `depth` as its alias.
     if sub.get("termination").and_then(Value::as_str) == Some("through_all")
