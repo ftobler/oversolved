@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
 
@@ -14,6 +14,7 @@ export function TabsField({
   // Operation and Direction) names one property beside its label, which is a
   // group of pressed buttons rather than a tab strip.
   const valueRow = field.presentation === 'segmented'
+  const labelId = useId()
   const [focusIndex, setFocusIndex] = useState(() => {
     const idx = options.findIndex((o) => o.value === shown)
     return idx >= 0 ? idx : 0
@@ -45,7 +46,10 @@ export function TabsField({
     <div
       className={`feature-field-tabs${valueRow ? ' feature-field-tabs--value' : ''}`}
       role={valueRow ? 'group' : 'tablist'}
-      aria-label={field.label}
+      // The value row's visible label names its group; naming the group twice
+      // (label text plus aria-label) would make a screen reader say it twice.
+      aria-labelledby={valueRow ? labelId : undefined}
+      aria-label={valueRow ? undefined : field.label}
       onClick={(e) => e.stopPropagation()}
     >
       {options.map((o, i) => {
@@ -92,7 +96,7 @@ export function TabsField({
       {valueRow
         ? (
           <div className="feature-field-row">
-            <span className="feature-field-label">{field.label}</span>
+            <span className="feature-field-label" id={labelId}>{field.label}</span>
             {track}
           </div>
         )

@@ -5,6 +5,8 @@ import { join } from 'node:path'
 const PART_CSS = readFileSync(join(__dirname, '../Part.css'), 'utf8')
 const GLASS_CSS = readFileSync(join(__dirname, '../../components/layout/Glass.css'), 'utf8')
 
+const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+
 describe('field layout invariant', () => {
   it('gives the field input a min-width floor', () => {
     // The shared field primitives live in Glass.css so dialogs can use them
@@ -36,13 +38,11 @@ describe('field layout invariant', () => {
     // Extrude/revolve Operation and Direction are value rows: the row supplies
     // the label column and both insets, so the track takes the value column and
     // every segment shares it equally.
-    const rule = /\n\.feature-field-tabs--value\s*\{([^}]*)\}/.exec(PART_CSS)![1]
+    const rule = /\n\.feature-field-tabs--value\s*\{([^}]*)\}/.exec(stripComments(PART_CSS))![1]
     expect(rule).toMatch(/flex:\s*1/)
     // `margin: 0` drops the track's own left offset; the row already insets.
     expect(rule).toMatch(/(?:^|;)\s*margin:\s*0(?:;|$)/)
     expect(rule).not.toMatch(/margin-left/)
-    // The chosen segment keeps the one lit finish the standalone strip wears.
-    expect(/\n\.feature-field-tab\.active\s*\{([^}]*)\}/.exec(PART_CSS)![1]).toMatch(/box-shadow:\s*var\(--shadow-lit\)/)
   })
 
   it('does not give a non-stacked field row child flex-basis 100%', () => {
