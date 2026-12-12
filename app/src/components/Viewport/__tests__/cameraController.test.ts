@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
-import { snapToDirection, alignToFrame, alignToFace, fitToContent, shouldAutoFit, nearestSquareRoll, carriedUp } from '@/components/Viewport/cameraController'
+import { snapToDirection, alignToFrame, alignToFace, fitToContent, shouldAutoFit, nearestSquareRoll, carriedUp, scaleViewAbout } from '@/components/Viewport/cameraController'
 import { TurntableControls } from '@/components/Viewport/turntable'
 import type { PartResult } from '@/types/cad'
 
@@ -62,6 +62,35 @@ describe('cameraController', () => {
     const before = cam2.position.toArray()
     alignToFace(cam2, makeControls(cam2), [0, 0, 0], [1, 2, 3])
     expect(cam2.position.toArray()).toEqual(before)
+  })
+
+  it('scaleViewAbout scales target and stand-off with the document and divides the zoom', () => {
+    const cam = makeOrtho()
+    const controls = makeControls(cam)
+    const distance = controls.distance
+    const centre = new THREE.Vector3(10, 20, 30)
+    scaleViewAbout(cam, controls, 2, centre)
+
+    // P' = C + 2 (P - C), the same map the sketch's lengths took.
+    cam.position.toArray().forEach((value, index) => expect(value).toBeCloseTo([90, 100, 170][index], 9))
+    controls.target.toArray().forEach((value, index) => expect(value).toBeCloseTo([-10, -20, -30][index], 9))
+    expect(controls.distance).toBeCloseTo(distance * 2, 9)
+    // Zooming out by the same factor keeps every point on its screen pixel.
+    expect(cam.zoom).toBeCloseTo(3.5, 9)
+    expect(cam.position.distanceTo(controls.target)).toBeCloseTo(distance * 2, 9)
+  })
+
+  it('scaleViewAbout is an intentional no-op for a factor that is not usable', () => {
+    const cam = makeOrtho()
+    const controls = makeControls(cam)
+    const before = cam.position.toArray()
+    const zoom = cam.zoom
+    for (const factor of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      scaleViewAbout(cam, controls, factor, new THREE.Vector3(1, 2, 3))
+    }
+    expect(cam.position.toArray()).toEqual(before)
+    expect(cam.zoom).toBe(zoom)
+    expect(controls.target.toArray()).toEqual([0, 0, 0])
   })
 
   it('fitToContent returns false with no geometry and true once body vertices are present', () => {

@@ -206,12 +206,15 @@ describe('useDimInteraction click / double-click', () => {
 
     act(() => useSketchUiStore.getState().pendingDialog!.onConfirm('30'))
 
+    // A label edit is a plain value write: it never carries the placement's
+    // scale centre, so an existing dimension cannot resize the sketch.
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_constraint_value',
       featureId: 'S1',
       constraintId: 'c1',
       value: 30,
     })
+    expect(onMutation.mock.calls[0][0]).not.toHaveProperty('rescale_about')
   })
 
   it('resolves an open placement before a label edit takes the dialog', () => {

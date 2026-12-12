@@ -305,6 +305,39 @@ export function alignToFrame(camera: THREE.Camera, controls: Controls, frame: Pl
   pointCamera(camera, controls, normal, 100, new THREE.Vector3(ox, oy, oz), poleAzimuth)
 }
 
+// Scale the view by `factor` about `centre`, the world point the document was
+// scaled about. The stand-off and the target grow by the factor while the zoom
+// divides by it, so every world point keeps its screen position: the drawing
+// stays where it was and only the numbers (and the grid spacing) change.
+// Camera-only; a bad factor is a no-op.
+export function scaleViewAbout(
+  camera: THREE.Camera,
+  controls: Controls,
+  factor: number,
+  centre: THREE.Vector3,
+): void {
+  if (!Number.isFinite(factor) || factor <= 0) return
+  const zoom = readZoom(camera) / factor
+  if (!Number.isFinite(zoom) || zoom <= 0) return
+  traceCamera('scaleViewAbout', 'factor=', factor, 'centre=', centre.toArray())
+  const scaled = (point: THREE.Vector3): THREE.Vector3 =>
+    centre.clone().addScaledVector(point.clone().sub(centre), factor)
+  if (controls) {
+    camera.position.copy(scaled(camera.position))
+    controls.target.copy(scaled(controls.target))
+    controls.distance = Math.max(camera.position.distanceTo(controls.target), 1e-6)
+    // setZoom re-applies the pose from target, direction and distance, which
+    // the move above kept along the same line.
+    controls.setZoom(zoom)
+    return
+  }
+  camera.position.copy(scaled(camera.position))
+  if ('zoom' in camera) {
+    (camera as THREE.Camera & { zoom: number }).zoom = zoom
+  }
+  commitProjection(camera)
+}
+
 // Look straight at a face, centred on it.
 export function alignToFace(
   camera: THREE.Camera,

@@ -60,6 +60,7 @@ fn set_value(id: &str, value: f64) -> PartMutation {
         feature_id: "sk1".to_string(),
         constraint_id: id.to_string(),
         value: crate::mutations::ConstraintValue::Number(value),
+        rescale_about: None,
     }
 }
 

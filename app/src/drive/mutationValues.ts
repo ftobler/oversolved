@@ -751,6 +751,10 @@ function resizeCircle(raw: RawStep, ctx: ValueContext): ValueViolation | null {
 // The zero refusal needs the constraint's kind, which only the live document
 // names, so a shape-only caller cannot judge it here.
 function setConstraintValue(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  if (raw.rescale_about !== undefined) {
+    const problem = finitePointProblem(raw.rescale_about, 'rescale_about')
+    if (problem !== null) return invalid(problem)
+  }
   if (ctx.doc === null) return null
   if (typeof raw.featureId !== 'string' || typeof raw.constraintId !== 'string') return null
   const authored = authoredConstraintValue(raw.value, raw.featureId, ctx)

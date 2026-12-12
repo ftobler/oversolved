@@ -53,7 +53,7 @@ mod piece_tests;
 pub(crate) mod pieces;
 pub(crate) mod split;
 pub(crate) mod trim;
-use geometry::{entity_size_problem, param, write_param};
+use geometry::{entity_size_problem, param, scale_entity_params, write_param, Handles};
 
 use crate::mutations::IdMint;
 
@@ -353,21 +353,29 @@ fn constraint_row_mut<'a>(
 /// against the wedge its existing label sits in. A constant string the write
 /// rules refuse is a no-op, exactly as its number would be; a variable string
 /// is left to the solve.
+///
+/// `rescale_about` is the placement value box's one extra fact: the sketch-local
+/// centre a first length dimension may scale the whole sketch about before the
+/// value is written. The reducer answers the factor it applied (None for a
+/// plain write), so the editor's camera can follow without recomputing the
+/// eligibility. Absent (MCP, a label edit, every script) the write is exactly
+/// the old one.
 pub(crate) fn set_constraint_value(
     doc: &mut Value,
     feature_id: &str,
     constraint_id: &str,
     value: &ConstraintValue,
-) -> Result<(), Refusal> {
+    rescale_about: Option<[f64; 2]>,
+) -> Result<Option<f64>, Refusal> {
     let Some(feature) = find_sketch(doc, feature_id) else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(constraint) = constraint_row(feature, constraint_id) else {
-        return Ok(());
+        return Ok(None);
     };
     let kind = constraint.get("kind").and_then(Value::as_str).unwrap_or("");
     if constraint_value_problem(kind, value) {
-        return Ok(());
+        return Ok(None);
     }
     let supplement = if value.is_expression() && kind == "angle" {
         angle::stored_supplement(constraint, feature)
@@ -377,7 +385,7 @@ pub(crate) fn set_constraint_value(
     let stored_value = match value {
         ConstraintValue::Number(number) => {
             if !number.is_finite() {
-                return Ok(());
+                return Ok(None);
             }
             let theta = if kind == "angle" {
                 angle::stored_theta(constraint, *number, feature).unwrap_or(*number)
@@ -389,10 +397,15 @@ pub(crate) fn set_constraint_value(
         ConstraintValue::Expr(_) => value.clone(),
     };
     let Some(stored) = stored_value.stored_json() else {
-        return Ok(());
+        return Ok(None);
+    };
+    let scaled = match rescale_about {
+        Some(centre) => first_dimension_factor(doc, feature_id, constraint_id, kind, value)
+            .filter(|factor| scale_sketch_about(doc, feature_id, constraint_id, centre, *factor)),
+        None => None,
     };
     let Some(feature) = find_sketch_mut(doc, feature_id) else {
-        return Ok(());
+        return Ok(None);
     };
     if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
         constraint.insert("value".to_string(), stored);
@@ -402,7 +415,188 @@ pub(crate) fn set_constraint_value(
             constraint.shift_remove("supplement");
         }
     }
-    Ok(())
+    Ok(scaled)
+}
+
+/// The dimensions whose value is a length. An angle carries no size, so it
+/// never scales and never counts as "the sketch is dimensioned".
+const FIRST_DIMENSION_KINDS: [&str; 7] = [
+    "length",
+    "radius",
+    "diameter",
+    "point_distance",
+    "point_distance_x",
+    "point_distance_y",
+    "line_distance",
+];
+
+/// The feature kinds an otherwise unreferenced document may hold: reference
+/// geometry and variables, none of which has a size the sketch could borrow.
+fn is_reference_feature_kind(kind: &str) -> bool {
+    matches!(kind, "origin" | "plane" | "axis" | "point" | "variable")
+}
+
+/// A stored dimension value as a number, evaluating a constant expression the
+/// same way the write-time rules do. None for a missing value or a variable.
+fn stored_value_number(row: &Map<String, Value>) -> Option<f64> {
+    match row.get("value")? {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => {
+            let evaluated = crate::load::eval::eval_expr(text);
+            evaluated.is_finite().then_some(evaluated)
+        }
+        _ => None,
+    }
+}
+
+/// The factor a `rescale_about` write would apply, or None when the sketch does
+/// not qualify. All four conditions must hold: this is the sketch's only driving
+/// length dimension, the sketch holds no external size (a projection) and no
+/// deliberate freeze, every other document feature is reference geometry or a
+/// variable, and the factor is a usable non-1 number.
+fn first_dimension_factor(
+    doc: &Value,
+    feature_id: &str,
+    constraint_id: &str,
+    kind: &str,
+    value: &ConstraintValue,
+) -> Option<f64> {
+    if !FIRST_DIMENSION_KINDS.contains(&kind) {
+        return None;
+    }
+    let feature = find_sketch(doc, feature_id)?;
+    let constraints = constraints_of(feature)?;
+    let target = constraints
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|row| row.get("id").and_then(Value::as_str) == Some(constraint_id))?;
+    if target.get("driven").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    for row in constraints.iter().filter_map(Value::as_object) {
+        let row_kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+        if row_kind == "projection" || row_kind == "fixed" {
+            return None;
+        }
+        let is_target = row.get("id").and_then(Value::as_str) == Some(constraint_id);
+        let driving = row.get("driven").and_then(Value::as_bool) != Some(true);
+        if !is_target && driving && FIRST_DIMENSION_KINDS.contains(&row_kind) {
+            return None;
+        }
+    }
+    for feature in doc.get("features").and_then(Value::as_array)? {
+        let Some(id) = feature.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if id == feature_id {
+            continue;
+        }
+        let other_kind = feature.get("kind").and_then(Value::as_str).unwrap_or("");
+        if !is_reference_feature_kind(other_kind) {
+            return None;
+        }
+    }
+    let previous = stored_value_number(target)?;
+    let next = value.evaluated()?;
+    if previous <= 0.0 || next <= 0.0 {
+        return None;
+    }
+    let factor = next / previous;
+    (factor.is_finite() && factor > 0.0 && factor != 1.0).then_some(factor)
+}
+
+/// Scale every entity and the just-placed row's length fields by `factor` about
+/// the sketch-local `centre`. False leaves the sketch untouched: an entity kind
+/// without a layout is a caller-visible refusal to scale, never a partial one.
+fn scale_sketch_about(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    centre: [f64; 2],
+    factor: f64,
+) -> bool {
+    let Some(feature) = find_sketch(doc, feature_id) else {
+        return false;
+    };
+    let entities = feature
+        .get("entities")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let initial = feature
+        .get("initial")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut scaled_entities: Vec<(String, Vec<Value>)> = Vec::new();
+    for row in &entities {
+        let Some(row) = row.as_object() else {
+            continue;
+        };
+        let (Some(id), Some(kind)) = (
+            row.get("id").and_then(Value::as_str),
+            row.get("kind").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let Some(params) = initial.get(id).and_then(Value::as_array) else {
+            continue;
+        };
+        let Some(numbers) = params
+            .iter()
+            .map(Value::as_f64)
+            .collect::<Option<Vec<f64>>>()
+        else {
+            return false;
+        };
+        let handles = Handles::from_str(row.get("handles").and_then(Value::as_str));
+        let Some(scaled) =
+            scale_entity_params(kind, numbers.len(), handles, &numbers, centre, factor)
+        else {
+            return false;
+        };
+        let stored = scaled
+            .iter()
+            .map(|value| crate::mutations::defs::num(round_stored(*value)))
+            .collect();
+        scaled_entities.push((id.to_string(), stored));
+    }
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return false;
+    };
+    if let Some(initial) = feature.get_mut("initial").and_then(Value::as_object_mut) {
+        for (id, params) in scaled_entities {
+            initial.insert(id, Value::Array(params));
+        }
+    }
+    if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+        // `pos` is anchor-relative, so it scales without the centre and keeps
+        // the label where the user drew it relative to the geometry. `x`/`y`
+        // are sketch-local coordinates on the row and move about the centre.
+        if let Some(pos) = constraint.get("pos").and_then(Value::as_array) {
+            let stored: Option<Vec<Value>> = pos
+                .iter()
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .map(|number| crate::mutations::defs::num(round_stored(factor * number)))
+                })
+                .collect();
+            if let Some(stored) = stored.filter(|stored| stored.len() == 2) {
+                constraint.insert("pos".to_string(), Value::Array(stored));
+            }
+        }
+        for (field, axis) in [("x", 0usize), ("y", 1usize)] {
+            if let Some(number) = constraint.get(field).and_then(Value::as_f64) {
+                let scaled = centre[axis] + factor * (number - centre[axis]);
+                constraint.insert(
+                    field.to_string(),
+                    crate::mutations::defs::num(round_stored(scaled)),
+                );
+            }
+        }
+    }
+    true
 }
 
 /// `applySetConstraintDriven`: flip a dimension between a driver and a
@@ -980,6 +1174,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Number(0.000_000_4),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 5);
@@ -988,6 +1183,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Number(2.123_456_789),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 2.123_457);
@@ -1007,6 +1203,7 @@ mod tests {
             "Sketch1",
             "c_angle",
             &ConstraintValue::Number(30.0),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], 150.0);
@@ -1021,6 +1218,7 @@ mod tests {
             "Sketch1",
             "c_angle",
             &ConstraintValue::Number(45.0),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], 135.0);
@@ -1038,6 +1236,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Expr(" width/2 ".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], "width/2");
@@ -1046,6 +1245,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Number(42.50000001),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 42.5);
@@ -1054,6 +1254,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Expr("25.4*3".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], "25.4*3");
@@ -1062,6 +1263,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Expr("42".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 42);
@@ -1070,6 +1272,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Expr("+5".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 5);
@@ -1078,6 +1281,7 @@ mod tests {
             "Sketch1",
             "c1",
             &ConstraintValue::Expr("1e3".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c1")["value"], 1000);
@@ -1093,23 +1297,39 @@ mod tests {
             json!({ "l1": [0, 0, 10, 0] }),
             json!([{ "id": "l1", "kind": "line" }]),
         );
-        set_constraint_value(&mut doc, "Sketch1", "d", &ConstraintValue::Expr("0".into())).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "d",
+            &ConstraintValue::Expr("0".into()),
+            None,
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "d")["value"], 5);
         set_constraint_value(
             &mut doc,
             "Sketch1",
             "l",
             &ConstraintValue::Expr("-5".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "l")["value"], 10);
-        set_constraint_value(&mut doc, "Sketch1", "l", &ConstraintValue::Number(-5.0)).unwrap();
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "l",
+            &ConstraintValue::Number(-5.0),
+            None,
+        )
+        .unwrap();
         assert_eq!(constraint(&doc, "l")["value"], 10);
         set_constraint_value(
             &mut doc,
             "Sketch1",
             "l",
             &ConstraintValue::Expr("width".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "l")["value"], "width");
@@ -1129,6 +1349,7 @@ mod tests {
             "Sketch1",
             "c_angle",
             &ConstraintValue::Expr("width/2".into()),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], "width/2");
@@ -1144,10 +1365,395 @@ mod tests {
             "Sketch1",
             "c_angle",
             &ConstraintValue::Number(30.0),
+            None,
         )
         .unwrap();
         assert_eq!(constraint(&doc, "c_angle")["value"], 150.0);
         assert!(constraint(&doc, "c_angle").get("supplement").is_none());
+    }
+
+    // ─── the first dimension scales an unreferenced sketch ───
+
+    fn rectangle_doc() -> Value {
+        json!({
+            "features": [{
+                "id": "Sketch1",
+                "kind": "sketch",
+                "plane": "@builtin_plane_front",
+                "entities": [
+                    { "id": "bottom", "kind": "line" },
+                    { "id": "right", "kind": "line" },
+                    { "id": "top", "kind": "line" },
+                    { "id": "left", "kind": "line" },
+                ],
+                "initial": {
+                    "bottom": [0, 0, 31.7, 0],
+                    "right": [31.7, 0, 31.7, 20],
+                    "top": [31.7, 20, 0, 20],
+                    "left": [0, 20, 0, 0],
+                },
+                "constraints": [
+                    { "id": "c1", "kind": "coincident", "a": { "entity": "bottom", "point": "end" }, "b": { "entity": "right", "point": "start" } },
+                    { "id": "c2", "kind": "coincident", "a": { "entity": "right", "point": "end" }, "b": { "entity": "top", "point": "start" } },
+                    { "id": "c3", "kind": "coincident", "a": { "entity": "top", "point": "end" }, "b": { "entity": "left", "point": "start" } },
+                    { "id": "c4", "kind": "coincident", "a": { "entity": "left", "point": "end" }, "b": { "entity": "bottom", "point": "start" } },
+                    { "id": "c5", "kind": "horizontal", "target": { "entity": "bottom" } },
+                    { "id": "c6", "kind": "vertical", "target": { "entity": "right" } },
+                    { "id": "origin", "kind": "coincident", "a": { "entity": "bottom", "point": "start" }, "b": "@builtin_origin" },
+                    { "id": "c9", "kind": "length", "target": { "entity": "bottom" }, "value": 31.7 },
+                ],
+            }],
+        })
+    }
+
+    fn entity_params(doc: &Value, id: &str) -> Vec<f64> {
+        doc["features"][0]["initial"][id]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_f64().unwrap())
+            .collect()
+    }
+
+    fn assert_close(actual: &[f64], expected: &[f64]) {
+        assert_eq!(
+            actual.len(),
+            expected.len(),
+            "length mismatch: {actual:?} vs {expected:?}"
+        );
+        for (index, (a, b)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                (a - b).abs() <= 1e-5,
+                "param {index}: {a} is not {b} ({actual:?} vs {expected:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_length_dimension_scales_the_whole_rectangle_about_the_origin() {
+        let mut doc = rectangle_doc();
+        let factor = 300.0 / 31.7;
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c9",
+            &ConstraintValue::Number(300.0),
+            Some([0.0, 0.0]),
+        )
+        .unwrap();
+        assert!(scaled.is_some_and(|value| (value - factor).abs() < 1e-9));
+        assert_close(&entity_params(&doc, "bottom"), &[0.0, 0.0, 300.0, 0.0]);
+        assert_close(
+            &entity_params(&doc, "right"),
+            &[300.0, 0.0, 300.0, 20.0 * factor],
+        );
+        assert_close(
+            &entity_params(&doc, "top"),
+            &[300.0, 20.0 * factor, 0.0, 20.0 * factor],
+        );
+        assert_close(
+            &entity_params(&doc, "left"),
+            &[0.0, 20.0 * factor, 0.0, 0.0],
+        );
+        assert_eq!(constraint(&doc, "c9")["value"], 300);
+    }
+
+    #[test]
+    fn scale_entity_params_covers_every_entity_kind_the_registry_knows() {
+        // The seven kinds of `app/src/registry/entityRegistry.ts` and the
+        // solver's `Kind`, with a block in each kind's documented layout.
+        type ScaleCase = (&'static str, usize, Option<Handles>, Vec<f64>, Vec<f64>);
+        let cases: [ScaleCase; 7] = [
+            (
+                "line",
+                4,
+                None,
+                vec![10.0, 20.0, 30.0, 40.0],
+                vec![20.0, 40.0, 60.0, 80.0],
+            ),
+            (
+                "circle",
+                3,
+                None,
+                vec![10.0, 20.0, 5.0],
+                vec![20.0, 40.0, 10.0],
+            ),
+            (
+                "arc",
+                5,
+                None,
+                vec![10.0, 20.0, 5.0, 30.0, 120.0],
+                vec![20.0, 40.0, 10.0, 30.0, 120.0],
+            ),
+            (
+                "ellipse",
+                5,
+                None,
+                vec![10.0, 20.0, 6.0, 3.0, 45.0],
+                vec![20.0, 40.0, 12.0, 6.0, 45.0],
+            ),
+            (
+                "spline",
+                8,
+                None,
+                vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+                vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0],
+            ),
+            (
+                "fit_spline",
+                10,
+                Some(Handles::Both),
+                vec![0.0, 0.0, 10.0, 0.0, 20.0, 0.0, 1.0, 1.0, -1.0, -1.0],
+                vec![0.0, 0.0, 20.0, 0.0, 40.0, 0.0, 2.0, 2.0, -2.0, -2.0],
+            ),
+            ("point", 2, None, vec![7.0, 8.0], vec![14.0, 16.0]),
+        ];
+        for (kind, n_params, handles, params, expected) in cases {
+            let Some(scaled) =
+                scale_entity_params(kind, n_params, handles, &params, [0.0, 0.0], 2.0)
+            else {
+                panic!("{kind} has no scale layout");
+            };
+            assert_close(&scaled, &expected);
+        }
+        assert!(scale_entity_params("unknown", 2, None, &[1.0, 2.0], [0.0, 0.0], 2.0).is_none());
+    }
+
+    #[test]
+    fn the_placed_rows_label_pos_and_xy_scale_with_the_sketch() {
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"][7]["pos"] = json!([2.0, 3.0]);
+        doc["features"][0]["constraints"][7]["x"] = json!(5.0);
+        doc["features"][0]["constraints"][7]["y"] = json!(-2.0);
+        let factor = 300.0 / 31.7;
+        set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c9",
+            &ConstraintValue::Number(300.0),
+            Some([0.0, 0.0]),
+        )
+        .unwrap();
+        let row = constraint(&doc, "c9");
+        assert_close(
+            &[
+                row["pos"][0].as_f64().unwrap(),
+                row["pos"][1].as_f64().unwrap(),
+            ],
+            &[2.0 * factor, 3.0 * factor],
+        );
+        assert!((row["x"].as_f64().unwrap() - 5.0 * factor).abs() < 1e-5);
+        assert!((row["y"].as_f64().unwrap() + 2.0 * factor).abs() < 1e-5);
+        // An angle label on another row is not touched: only the just-placed
+        // row carries a fresh label.
+        assert_eq!(constraint(&doc, "c5").get("pos"), None);
+    }
+
+    #[test]
+    fn a_constant_expression_is_the_new_size_and_still_scales() {
+        let mut doc = rectangle_doc();
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c9",
+            &ConstraintValue::Expr("100*3".into()),
+            Some([0.0, 0.0]),
+        )
+        .unwrap();
+        assert!(scaled.is_some_and(|value| (value - 300.0 / 31.7).abs() < 1e-9));
+        // The text is stored as typed; only the evaluator's answer drove the
+        // factor.
+        assert_eq!(constraint(&doc, "c9")["value"], "100*3");
+        assert_close(&entity_params(&doc, "bottom"), &[0.0, 0.0, 300.0, 0.0]);
+    }
+
+    #[test]
+    fn a_non_origin_centre_scales_about_that_point() {
+        let mut doc = doc_with(
+            json!([{ "id": "c1", "kind": "length", "value": 10, "target": "$p1" }]),
+            json!({ "p1": [12.0, 7.0] }),
+            json!([{ "id": "p1", "kind": "point" }]),
+        );
+        let scaled = set_constraint_value(
+            &mut doc,
+            "Sketch1",
+            "c1",
+            &ConstraintValue::Number(20.0),
+            Some([5.0, 5.0]),
+        )
+        .unwrap();
+        assert_eq!(scaled, Some(2.0));
+        assert_close(&entity_params(&doc, "p1"), &[19.0, 9.0]);
+    }
+
+    #[test]
+    fn a_second_size_or_an_external_reference_makes_the_write_plain() {
+        let write = |doc: &mut Value, value: f64| {
+            set_constraint_value(
+                doc,
+                "Sketch1",
+                "c9",
+                &ConstraintValue::Number(value),
+                Some([0.0, 0.0]),
+            )
+            .unwrap()
+        };
+        // A second driving length dimension.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "c10", "kind": "length", "target": { "entity": "left" }, "value": 20 }));
+        assert_eq!(write(&mut doc, 300.0), None);
+        assert_close(&entity_params(&doc, "bottom"), &[0.0, 0.0, 31.7, 0.0]);
+        // A projection.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(
+                json!({ "id": "p", "kind": "projection", "target": "$bottom", "source": "$other" }),
+            );
+        assert_eq!(write(&mut doc, 300.0), None);
+        // A fixed constraint.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "f", "kind": "fixed", "target": "$bottom" }));
+        assert_eq!(write(&mut doc, 300.0), None);
+        // Another sketch.
+        let mut doc = rectangle_doc();
+        doc["features"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "sk2", "kind": "sketch", "plane": "@builtin_plane_front" }));
+        assert_eq!(write(&mut doc, 300.0), None);
+        // A body-producing feature.
+        let mut doc = rectangle_doc();
+        doc["features"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "ex1", "kind": "extrude" }));
+        assert_eq!(write(&mut doc, 300.0), None);
+        // An angle never scales, and never counts as a size either.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"][7]["kind"] = json!("angle");
+        doc["features"][0]["constraints"][7]["value"] = json!(30);
+        assert_eq!(write(&mut doc, 60.0), None);
+        // No rescale field.
+        let mut doc = rectangle_doc();
+        assert_eq!(
+            set_constraint_value(
+                &mut doc,
+                "Sketch1",
+                "c9",
+                &ConstraintValue::Number(300.0),
+                None
+            )
+            .unwrap(),
+            None
+        );
+        // A zero or missing previous value.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"][7]["value"] = json!(0);
+        assert_eq!(write(&mut doc, 300.0), None);
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"][7]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove("value");
+        assert_eq!(write(&mut doc, 300.0), None);
+        // A factor of exactly 1 is a plain write.
+        let mut doc = rectangle_doc();
+        assert_eq!(write(&mut doc, 31.7), None);
+        // A variable expression has no number to take a factor from.
+        let mut doc = rectangle_doc();
+        assert_eq!(
+            set_constraint_value(
+                &mut doc,
+                "Sketch1",
+                "c9",
+                &ConstraintValue::Expr("width".into()),
+                Some([0.0, 0.0]),
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(constraint(&doc, "c9")["value"], "width");
+    }
+
+    #[test]
+    fn an_angle_a_driven_length_a_plane_and_a_variable_still_scale() {
+        let write = |doc: &mut Value, value: f64| {
+            set_constraint_value(
+                doc,
+                "Sketch1",
+                "c9",
+                &ConstraintValue::Number(value),
+                Some([0.0, 0.0]),
+            )
+            .unwrap()
+        };
+        // An existing angle dimension is not a size.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "a", "kind": "angle", "a": "$bottom", "b": "$left", "value": 90 }));
+        assert!(write(&mut doc, 300.0).is_some());
+        // A driven length measures without driving, so it is not a size either.
+        let mut doc = rectangle_doc();
+        doc["features"][0]["constraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "d", "kind": "length", "target": { "entity": "left" }, "value": 20, "driven": true }));
+        assert!(write(&mut doc, 300.0).is_some());
+        // Reference geometry and a variable elsewhere are allowed.
+        let mut doc = rectangle_doc();
+        doc["features"]
+            .as_array_mut()
+            .unwrap()
+            .extend([
+                json!({ "id": "Origin", "kind": "origin" }),
+                json!({ "id": "pl1", "kind": "plane", "definition": { "mode": "offset", "parent": "@builtin_plane_front", "offset": 10 } }),
+                json!({ "id": "var1", "kind": "variable", "variable": { "expression": 40, "unit": "mm" } }),
+            ]);
+        assert!(write(&mut doc, 300.0).is_some());
+    }
+
+    #[test]
+    fn the_part_apply_report_carries_the_scale_only_when_it_scaled() {
+        use crate::mutations::{PartContext, PartMutation};
+
+        let mutation = PartMutation::SetConstraintValue {
+            feature_id: "Sketch1".into(),
+            constraint_id: "c9".into(),
+            value: ConstraintValue::Number(300.0),
+            rescale_about: Some([0.0, 0.0]),
+        };
+        let mut doc = rectangle_doc();
+        let mut mint = |_bytes: usize| "id".to_string();
+        let report = mutation
+            .apply_with_ids(&mut doc, &PartContext::default(), &mut mint)
+            .unwrap();
+        let factor = report["scaled"].as_f64().unwrap();
+        assert!((factor - 300.0 / 31.7).abs() < 1e-9);
+
+        let plain = PartMutation::SetConstraintValue {
+            feature_id: "Sketch1".into(),
+            constraint_id: "c9".into(),
+            value: ConstraintValue::Number(100.0),
+            rescale_about: None,
+        };
+        let mut doc = rectangle_doc();
+        let mut mint = |_bytes: usize| "id".to_string();
+        let report = plain
+            .apply_with_ids(&mut doc, &PartContext::default(), &mut mint)
+            .unwrap();
+        assert_eq!(report, Value::Null);
+        assert_close(&entity_params(&doc, "bottom"), &[0.0, 0.0, 31.7, 0.0]);
+        assert_eq!(constraint(&doc, "c9")["value"], 100);
     }
 
     #[test]

@@ -124,6 +124,7 @@ describe('sketchEditorStore', () => {
       useSketchUiStore.getState().pendingDialog!.onConfirm('20')
       expect(handler).toHaveBeenLastCalledWith({
         type: 'set_constraint_value', featureId: 'S1', constraintId: 'c_substituted', value: 20,
+        rescale_about: [0, 0],
       })
       setSketchCallback('getSketch', null)
     })
@@ -156,6 +157,7 @@ describe('sketchEditorStore', () => {
       // and the solve resolves it against the document's own variable scope.
       expect(handler).toHaveBeenCalledWith({
         type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id, value: '2*w',
+        rescale_about: [0, 0],
       })
       setSketchCallback('getDoc', null)
       setSketchCallback('getSketch', null)
@@ -623,6 +625,7 @@ describe('sketchEditorStore', () => {
       dialog!.onConfirm('42')
       expect(handler).toHaveBeenLastCalledWith({
         type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id, value: 42,
+        rescale_about: [0, 0],
       })
     })
 
@@ -648,6 +651,7 @@ describe('sketchEditorStore', () => {
       dialog.onConfirm('45')
       expect(handler).toHaveBeenLastCalledWith({
         type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id, value: 45,
+        rescale_about: [0, 0],
       })
     })
 
@@ -717,6 +721,7 @@ describe('sketchEditorStore', () => {
       useSketchUiStore.getState().pendingDialog!.onConfirm('40')
       expect(handler).toHaveBeenLastCalledWith({
         type: 'set_constraint_value', featureId: 'S1', constraintId: second.id, value: 40,
+        rescale_about: [0, 0],
       })
       setSketchCallback('getSketch', null)
     })
@@ -888,6 +893,91 @@ describe('sketchEditorStore', () => {
       handler.mockClear()
       dialog.onConfirm(dialog.defaultValue!)
       expect(handler).not.toHaveBeenCalled()
+      setSketchCallback('getSketch', null)
+    })
+
+    it('finalizeDimensionPlacement: a fresh value carries the sketch-local scale centre', () => {
+      const handler = vi.fn((mutation: Mutation) => mutation.type === 'add_constraint'
+        ? { ok: true, createdIds: [mutation.id!] }
+        : { ok: true, createdIds: [] })
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('getSketch', () => ({
+        L1: { start: [0, 0], end: [31.7, 0] },
+      } as never))
+      useEditorState.setState({
+        activeOriginLocal: [5, -2],
+        dimensionPicks: [{ isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }],
+      })
+      useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+      const insert = handler.mock.calls[0][0] as Extract<Mutation, { type: 'add_constraint' }>
+      handler.mockClear()
+
+      useSketchUiStore.getState().pendingDialog!.onConfirm('300')
+
+      // Only the fresh placement carries it: this is the "first dimension" rule.
+      expect(handler).toHaveBeenCalledWith({
+        type: 'set_constraint_value', featureId: 'S1', constraintId: insert.id,
+        value: 300, rescale_about: [5, -2],
+      })
+      setSketchCallback('getSketch', null)
+    })
+
+    it('finalizeDimensionPlacement: an unchanged confirm sends no value write, so no scale centre', () => {
+      const handler = vi.fn((mutation: Mutation) => mutation.type === 'add_constraint'
+        ? { ok: true, createdIds: [mutation.id!] }
+        : { ok: true, createdIds: [] })
+      setSketchCallback('onMutation', handler)
+      setSketchCallback('getSketch', () => ({
+        L1: { start: [0, 0], end: [31.7, 0] },
+      } as never))
+      useEditorState.setState({
+        activeOriginLocal: [5, -2],
+        dimensionPicks: [{ isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }],
+      })
+      useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+      handler.mockClear()
+
+      const dialog = useSketchUiStore.getState().pendingDialog!
+      dialog.onConfirm(dialog.defaultValue!)
+
+      expect(handler).not.toHaveBeenCalled()
+      setSketchCallback('getSketch', null)
+    })
+
+    it('finalizeDimensionPlacement: a scaled reply moves the camera once, a plain one never', () => {
+      const follow = vi.fn()
+      setSketchCallback('followSketchScale', follow)
+      const scaled = vi.fn((mutation: Mutation) => mutation.type === 'set_constraint_value'
+        ? { ok: true, createdIds: [], scaled: 9.4637 }
+        : { ok: true, createdIds: [mutation.type === 'add_constraint' ? mutation.id! : 'c1'] })
+      setSketchCallback('onMutation', scaled)
+      setSketchCallback('getSketch', () => ({
+        L1: { start: [0, 0], end: [31.7, 0] },
+      } as never))
+      useEditorState.setState({
+        activeOriginLocal: [2, 3],
+        dimensionPicks: [{ isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }],
+      })
+      useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+      useSketchUiStore.getState().pendingDialog!.onConfirm('300')
+
+      expect(follow).toHaveBeenCalledTimes(1)
+      expect(follow).toHaveBeenCalledWith('S1', 9.4637, [2, 3])
+
+      // A plain reply (no factor) leaves the camera alone.
+      follow.mockClear()
+      useSketchUiStore.setState({ pendingDialog: null })
+      useEditorState.setState({
+        dimensionPicks: [{ isVertex: false, target: 'entity:S1:L1', entityKind: 'line' }],
+      })
+      useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+      setSketchCallback('onMutation', vi.fn((mutation: Mutation) => (
+        mutation.type === 'add_constraint'
+          ? { ok: true, createdIds: [mutation.id!] }
+          : { ok: true, createdIds: [] }
+      )))
+      useSketchUiStore.getState().pendingDialog!.onConfirm('400')
+      expect(follow).not.toHaveBeenCalled()
       setSketchCallback('getSketch', null)
     })
 

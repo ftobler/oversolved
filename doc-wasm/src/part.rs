@@ -89,6 +89,10 @@ struct AppliedOut {
     created: Vec<String>,
     touched: Vec<String>,
     no_op: bool,
+    // The factor a reducer scaled the document by, when it did: the placement
+    // value box's camera follows it. Omitted from every other reply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scaled: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -137,12 +141,18 @@ struct MoveOut {
     in_session: bool,
 }
 
-fn applied_json(created: &[String], touched: &[String], no_op: bool) -> String {
+fn applied_json(
+    created: &[String],
+    touched: &[String],
+    no_op: bool,
+    scaled: Option<f64>,
+) -> String {
     serde_json::to_string(&AppliedOut {
         ok: true,
         created: created.to_vec(),
         touched: touched.to_vec(),
         no_op,
+        scaled,
     })
     .expect("an applied report serialises")
 }
@@ -427,6 +437,7 @@ impl PartEngine {
                     &applied.created,
                     &applied.touched,
                     session.version() == before,
+                    applied.scaled,
                 ),
                 Err(refusal) => refusal_json(&refusal),
             },
@@ -451,6 +462,7 @@ impl PartEngine {
                     &applied.created,
                     &applied.touched,
                     session.version() == before,
+                    applied.scaled,
                 ),
                 Err(refusal) => refusal_json(&refusal),
             },
@@ -478,6 +490,7 @@ impl PartEngine {
                     &applied.created,
                     &applied.touched,
                     session.version() == before,
+                    applied.scaled,
                 ),
                 Err(refusal) => refusal_json(&refusal),
             },

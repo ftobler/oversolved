@@ -101,7 +101,7 @@ impl Mutation<PartDocument> for PartMutation {
         // draw past an id the document already carries, exactly as
         // `randomId`'s scope does on the TypeScript side.
         let mut scope = content_ids(&before);
-        self.apply_with_ids(&mut doc.0, ctx, &mut |bytes| {
+        let report = self.apply_with_ids(&mut doc.0, ctx, &mut |bytes| {
             let mut id = ids.mint(bytes);
             let mut redraws = 0;
             while scope.contains(&id) && redraws < 64 {
@@ -111,7 +111,11 @@ impl Mutation<PartDocument> for PartMutation {
             scope.insert(id.clone());
             id
         })?;
-        Ok(Applied::created(created_ids_between(&before, &doc.0)))
+        let mut applied = Applied::created(created_ids_between(&before, &doc.0));
+        // The one report a reducer can hand the view beside its ids: the factor
+        // a first length dimension scaled the sketch by.
+        applied.scaled = report.get("scaled").and_then(Value::as_f64);
+        Ok(applied)
     }
 
     fn dead_step(

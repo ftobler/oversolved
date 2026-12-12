@@ -25,6 +25,21 @@ export function projectWorldToSketch(
   ]
 }
 
+/** The inverse of `projectWorldToSketch`: a sketch-local point lifted onto its
+ *  plane in world coordinates. */
+export function projectSketchToWorld(
+  local: readonly [number, number],
+  planeTransform: Pick<PlaneTransform, 'rotation' | 'origin'>,
+): [number, number, number] {
+  const r = planeTransform.rotation
+  const o = planeTransform.origin
+  return [
+    o[0] + local[0] * r[0] + local[1] * r[3],
+    o[1] + local[0] * r[1] + local[1] * r[4],
+    o[2] + local[0] * r[2] + local[1] * r[5],
+  ]
+}
+
 /** World-space normal of a plane transform. Its rotation stores the axes as rows
  *  [x_axis, y_axis, normal], so the last triplet is the normal. */
 export function planeTransformNormal(

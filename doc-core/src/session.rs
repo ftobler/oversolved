@@ -263,6 +263,12 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
             }
             applied.created.extend(part.created);
             applied.touched.extend(part.touched);
+            if part.scaled.is_some() {
+                // One scale per set: the gesture that scales is the first
+                // length dimension, never a chain. A later step would be a
+                // different decision the caller cannot follow as one camera move.
+                applied.scaled = part.scaled;
+            }
             all_idempotent &= mutation.idempotent();
         }
         // The kind's own write that belongs to the edit rather than one reducer

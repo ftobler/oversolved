@@ -62,6 +62,13 @@ export interface DimensionEditorOptions {
     onCommit: () => void
     onCancel: () => void
   }
+  // A fresh placement only: the sketch-local centre the reducer may scale an
+  // otherwise unreferenced sketch about, so the first typed length fits. A
+  // label edit leaves it out and is a plain value write.
+  rescaleAbout?: [number, number]
+  // Runs when the value write reports it scaled the sketch by `factor` about
+  // `centre`: the placement's camera follows the new size.
+  onScaled?: (factor: number, centre: [number, number]) => void
   // The reference-dimension toggle. A preset-and-locked switch says the probe
   // found the measurement already implied by the other constraints.
   driven?: boolean
@@ -106,6 +113,18 @@ export function dimensionInputValue(input: string): number | string {
     : trimmed
 }
 
+/** The scale factor a `set_constraint_value` reply reports, or null when the
+ *  write was plain. The sink returns the session Result for a live document and
+ *  nothing headless, so the shape is checked rather than assumed. */
+function scaledFactorOf(result: unknown): number | null {
+  if (typeof result !== 'object' || result === null) return null
+  const report = result as { ok?: unknown; scaled?: unknown }
+  if (report.ok !== true) return null
+  return typeof report.scaled === 'number' && Number.isFinite(report.scaled)
+    ? report.scaled
+    : null
+}
+
 export function openDimensionEditor(opts: DimensionEditorOptions): void {
   const { kind, placement } = opts
   const rule = opts.validatePositive === false
@@ -139,11 +158,17 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
       // move a satisfied dimension.
       if (!isDriven && input !== defaultValue) {
         // Store the text as typed when it is an expression; a plain number
-        // literal still stores its number.
-        getSketchCallback('onMutation')?.({
+        // literal still stores its number. Only a fresh placement carries the
+        // scale centre, so a later label edit can never resize the sketch.
+        const result = getSketchCallback('onMutation')?.({
           type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid,
           value: dimensionInputValue(input),
+          ...(opts.rescaleAbout !== undefined && { rescale_about: opts.rescaleAbout }),
         })
+        const factor = scaledFactorOf(result)
+        if (factor !== null && opts.rescaleAbout !== undefined) {
+          opts.onScaled?.(factor, opts.rescaleAbout)
+        }
       }
       opts.afterConfirm?.()
       placement?.onCommit()

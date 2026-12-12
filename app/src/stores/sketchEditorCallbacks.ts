@@ -58,6 +58,11 @@ export const sketchCallbacks: {
   beginPlacement: (() => void) | null
   commitPlacement: (() => void) | null
   cancelPlacement: (() => void) | null
+  // A first length dimension scaled a sketch by `factor` about the sketch-local
+  // `centre`: the viewport follows so the picture stays put while the numbers
+  // change. Registered by the page (it owns the viewport and the sketch frame);
+  // a headless store use has no camera and no port.
+  followSketchScale: ((featureId: string, factor: number, centre: [number, number]) => void) | null
   // The authoring gate for a new constraint: true when the add is redundant and
   // must be refused, 'conflict' when the draft is unsatisfied (also refused),
   // 'hold' when it is redundant but satisfied and is worth keeping (one
@@ -95,6 +100,7 @@ export const sketchCallbacks: {
   beginPlacement: null,
   commitPlacement: null,
   cancelPlacement: null,
+  followSketchScale: null,
   checkRedundantAdd: null,
   checkConstraintDriven: null,
   showMessage: null,
@@ -139,6 +145,7 @@ export function setSketchCallback(key: 'getProjectionMembers', cb: ((featureId: 
 export function setSketchCallback(key: 'resolveEdgeKind', cb: ((query: string) => string | null) | null): void
 export function setSketchCallback(key: 'isEditSessionOpen', cb: (() => boolean) | null): void
 export function setSketchCallback(key: 'beginPlacement' | 'commitPlacement' | 'cancelPlacement', cb: (() => void) | null): void
+export function setSketchCallback(key: 'followSketchScale', cb: ((featureId: string, factor: number, centre: [number, number]) => void) | null): void
 export function setSketchCallback(key: 'checkRedundantAdd', cb: ((pending: PendingConstraint) => boolean | null | 'hold' | 'conflict') | null): void
 export function setSketchCallback(key: 'checkConstraintDriven', cb: ((featureId: string, constraintId: string) => boolean) | null): void
 export function setSketchCallback(key: 'showMessage', cb: ((payload: SketchMessage) => void) | null): void
@@ -170,6 +177,7 @@ const SESSION_CALLBACK_KEYS = [
   'beginPlacement',
   'commitPlacement',
   'cancelPlacement',
+  'followSketchScale',
   'checkRedundantAdd',
   'checkConstraintDriven',
   'showMessage',

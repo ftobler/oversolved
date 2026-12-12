@@ -63,11 +63,13 @@ impl Idempotence {
 }
 
 /// What an applied mutation changed. `created` is the id list a command reply
-/// names; `touched` is the derive's dirty set.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// names; `touched` is the derive's dirty set; `scaled` is a reducer's view
+/// hint for a document-wide scale (the factor a caller's camera follows).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Applied {
     pub created: Vec<String>,
     pub touched: Vec<String>,
+    pub scaled: Option<f64>,
 }
 
 impl Applied {
@@ -79,6 +81,7 @@ impl Applied {
         Self {
             created: ids.into_iter().collect(),
             touched: Vec::new(),
+            scaled: None,
         }
     }
 }

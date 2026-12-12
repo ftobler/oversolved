@@ -170,6 +170,7 @@ impl Mutation<TestDoc> for TestMutation {
                 Ok(Applied {
                     created: vec![id.clone()],
                     touched: vec![id.clone()],
+                    scaled: None,
                 })
             }
             Self::Set { id, value } => {
@@ -180,6 +181,7 @@ impl Mutation<TestDoc> for TestMutation {
                 Ok(Applied {
                     created: Vec::new(),
                     touched: vec![id.clone()],
+                    scaled: None,
                 })
             }
             Self::Delete { id } => {
@@ -191,6 +193,7 @@ impl Mutation<TestDoc> for TestMutation {
                 Ok(Applied {
                     created: Vec::new(),
                     touched: vec![id.clone()],
+                    scaled: None,
                 })
             }
             Self::Rename { id, label } => {
@@ -201,6 +204,7 @@ impl Mutation<TestDoc> for TestMutation {
                 Ok(Applied {
                     created: Vec::new(),
                     touched: vec![id.clone()],
+                    scaled: None,
                 })
             }
             Self::Bump { by } => {

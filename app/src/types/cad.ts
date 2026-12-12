@@ -1004,7 +1004,7 @@ export type Mutation =
   | { type: 'move_sketch_group'; featureId: string; members: DragMember[]; delta: Point; solvedGeometry?: Record<string, number[]> }
   | { type: 'resize_circle'; featureId: string; entityId: string; radius: number; solvedGeometry?: Record<string, number[]> }
   | { type: 'add_constraint'; featureId: string; kind: string; targets: string[]; value?: number | string; pos?: Point; sign?: number; id?: string; driven?: true; hold?: true }
-  | { type: 'set_constraint_value'; featureId: string; constraintId: string; value: number | string }
+  | { type: 'set_constraint_value'; featureId: string; constraintId: string; value: number | string; rescale_about?: [number, number] }
   // Toggle a dimension between a driver and a reference measurement. The
   // optional value is the current measurement the toggle writes when it makes
   // the dimension driving again, so the sketch does not jump.

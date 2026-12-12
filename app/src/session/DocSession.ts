@@ -828,8 +828,9 @@ export class DocSession {
       if (pruned.restorable) restorable = { ...(restorable ?? {}), ...pruned.restorable }
     }
     const created = this.createdIdsFor(resolved, before, next)
+    const withScale = reply.scaled === undefined ? created : { ...created, scaled: reply.scaled }
     this.landApplied(before, next, resolved, nextSolveResults, restorable, unsettled, engineHashes, opts)
-    return created
+    return withScale
   }
 
   // The doc swap and the solve request, shared by every path that lands a

@@ -3773,6 +3773,15 @@
           },
           "value": {
             "$ref": "#/$defs/ConstraintValue"
+          },
+          "rescale_about": {
+            "description": "The optional sketch-local centre a first length dimension scales an\notherwise unreferenced sketch about; every other write is plain.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
           }
         },
         "additionalProperties": false,

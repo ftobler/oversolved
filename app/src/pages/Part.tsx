@@ -93,7 +93,7 @@ import { normalizeHexColor } from '@/utils/core/partColors'
 import { DEFAULT_LABEL_PREFIXES } from '@/utils/core/displayNames'
 import { partIdOfPick } from '@/utils/query/partIdOfPick'
 import { computeEffectiveVisibleParts } from '@/components/Viewport/partUtils'
-import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/partSnapProjection'
+import { builtinPlaneTransform, projectSketchToWorld, planeTransformNormal } from '@/utils/geometry/partSnapProjection'
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
@@ -1244,6 +1244,24 @@ export default function Part() {
     setSketchCallback('beginPlacement', beginPlacement)
     setSketchCallback('commitPlacement', commitPlacement)
     setSketchCallback('cancelPlacement', cancelPlacement)
+    // A first length dimension scaled the sketch: the reducer reports the
+    // factor, and the camera follows about the same world point so the drawing
+    // stays where it was while the numbers change. The sketch frame is the one
+    // every other camera move reads; no frame or no viewport is a no-op.
+    setSketchCallback('followSketchScale', (featureId, factor, centreLocal) => {
+      const feature = docRef.current?.features?.find((f) => f.id === featureId)
+      if (feature?.kind !== 'sketch') return
+      const frame = sketchFrame(
+        solveResults?.[featureId],
+        sketchFrames?.[featureId],
+        feature.plane,
+      )
+      if (!frame) return
+      viewportRef.current?.scaleCameraAbout(
+        factor,
+        projectSketchToWorld(centreLocal, frame.plane_transform),
+      )  // camera-only; intentional no-op when Viewport absent
+    })
     setSketchCallback('onRebuild', handleRebuild)
     setSketchCallback('onExitSketch', handleExitSketch)
     setSketchCallback('checkRedundantAdd', checkRedundantAdd)
@@ -1290,7 +1308,7 @@ export default function Part() {
     return () => {
       clearSketchCallbacks()
     }
-  }, [handleMutation, commitMutationGroup, beginPlacement, commitPlacement, cancelPlacement, handleRebuild, handleExitSketch, checkRedundantAdd, checkConstraintDriven, showMessage, solveResults, docRef, session])
+  }, [handleMutation, commitMutationGroup, beginPlacement, commitPlacement, cancelPlacement, handleRebuild, handleExitSketch, checkRedundantAdd, checkConstraintDriven, showMessage, solveResults, sketchFrames, docRef, session])
 
   // The sketch editor store is module-level and survives a Part unmount, so a
   // remounted Part (WorkspacePage keys it by entry) would otherwise inherit the
