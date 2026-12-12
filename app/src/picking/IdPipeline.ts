@@ -14,8 +14,9 @@ import {
   FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME, pickPriorityOf,
 } from './layerNames'
 import { DEFAULT_WINDOW_SIZE, pickRadiusPx } from './screenSpaceScale'
-import { getSectionClipPlane, getSectionClipPlaneList } from '@/viewport/sectionClipping'
+import { getSectionClipPlane } from '@/viewport/sectionClipping'
 import { SECTION_CAP_SIZE } from '@/viewport/sectionPlane'
+import { buildIdCapBackMaterial, buildIdCapFrontMaterial, buildIdCapFillMaterial } from './idCapMaterials'
 
 // Layer name constants now live in the pure ./layerNames module (no three.js)
 // so tool/selection policy can import them headlessly. Re-export here so the
@@ -28,6 +29,7 @@ export {
   FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
 }
 export { DEFAULT_WINDOW_SIZE }
+export { buildIdCapBackMaterial, buildIdCapFrontMaterial, buildIdCapFillMaterial }
 
 /**
  * Bounds on the device-pixel ratio the pick window is scaled by.
@@ -103,72 +105,8 @@ export interface IdPipelineOptions {
   pixelRatio?: number
 }
 
-// The ID cap's three stand-in materials. Factories rather than inline field
-// initialisers so the shader warm-up builds the same programs the pipeline
-// draws; the pipeline keeps one of each for its lifetime, as before.
-export function buildIdCapBackMaterial(): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    side: THREE.BackSide,
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.AlwaysStencilFunc,
-    stencilFail: THREE.IncrementWrapStencilOp,
-    stencilZFail: THREE.IncrementWrapStencilOp,
-    stencilZPass: THREE.IncrementWrapStencilOp,
-    clippingPlanes: getSectionClipPlaneList(),
-  })
-}
-
-export function buildIdCapFrontMaterial(): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    side: THREE.FrontSide,
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.AlwaysStencilFunc,
-    stencilFail: THREE.DecrementWrapStencilOp,
-    stencilZFail: THREE.DecrementWrapStencilOp,
-    stencilZPass: THREE.DecrementWrapStencilOp,
-    clippingPlanes: getSectionClipPlaneList(),
-  })
-}
-
-export function buildIdCapFillMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    vertexShader: `
-      void main() {
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    // Zero in every channel: the cap is an occluder, so its pixels decode to
-    // EMPTY_ID and read as "nothing under the cursor".
-    fragmentShader: `
-      void main() {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
-      }
-    `,
-    depthTest: true,
-    depthWrite: true,
-    // The quad's facing is not meaningful: the stencil count decides where it
-    // paints. DoubleSide matters because the kept side can present the quad's
-    // back face, and a FrontSide fill would be culled there.
-    side: THREE.DoubleSide,
-    stencilWrite: true,
-    stencilRef: 0,
-    stencilFunc: THREE.NotEqualStencilFunc,
-    stencilFail: THREE.ReplaceStencilOp,
-    stencilZFail: THREE.ReplaceStencilOp,
-    stencilZPass: THREE.ReplaceStencilOp,
-    // No color blending: the empty id has to overwrite the interior face id,
-    // not blend with it.
-    blending: THREE.NoBlending,
-  })
-}
+// The ID cap's three stand-in materials live in ./idCapMaterials and are
+// re-exported above so the shader warm-up keeps its existing import site.
 
 interface PendingAsyncQuery {
   cursorPx: { x: number; y: number }
@@ -187,6 +125,17 @@ interface PendingAsyncQuery {
  * change and on resize; callers can also `markDirty()` directly. The next
  * `renderIfDirty()` renders once, and `render()` marks the buffer clean unless a
  * layer failed.
+ *
+ * The viewport draws on demand, so this class owns the frame requests that keep
+ * a dirty buffer from waiting for an unrelated store write: `setRequestFrame`
+ * installs the Canvas's `invalidate`, every clean-to-dirty mark from outside a
+ * frame asks for one frame, and a render that leaves a failed layer in place
+ * asks for its own retry. The driver's in-frame camera mark passes `inFrame`
+ * because its `tryRender` consumes the mark in that frame. A layer that fails
+ * twice in a row is latched out (skipped), reported through `onLayerLatched` and
+ * re-admitted by any later registration on it. `subscribeRenderComplete` fires
+ * after a pass that leaves the buffer clean, the signal a sibling feature uses
+ * to know the pixels after a registration are current.
  */
 export class IdPipeline {
   readonly registry: IdRegistry
@@ -218,6 +167,20 @@ export class IdPipeline {
   // Layers that hit the failure threshold and are now skipped entirely. The
   // buffer is allowed to go clean without them.
   private latchedOutLayers = new Set<string>()
+  /**
+   * Asks the Canvas for one frame (R3F's `invalidate`). Installed by
+   * `IdPickingDriver`; null keeps the class headless, where the caller owns its
+   * own loop and a mark must never try to drive a Canvas.
+   */
+  private requestFrame: (() => void) | null = null
+  /**
+   * Called once on the clean-to-latched transition, with the layer name and the
+   * throwing error. The driver forwards it to the user-visible warn channel;
+   * the pipeline has no store access, so this is the whole seam.
+   */
+  onLayerLatched: ((name: string, error: unknown) => void) | null = null
+  // Listeners that learned a render finished with the buffer clean.
+  private readonly renderCompleteListeners = new Set<() => void>()
   // Cached layer name to priority map. Rebuilt lazily and only invalidated by
   // addLayer; resolveSync/resolveAllSync read it on every hover, so a fresh
   // Record per call was pure churn.
@@ -373,6 +336,10 @@ export class IdPipeline {
    */
   setSectionActive(active: boolean): void {
     if (this.sectionActive === active) return
+    // Mark first: the stencil swap below dirties the new target on its own, and
+    // a mark after it would look like a mark from clean-to-dirty that was
+    // already dirty, losing the frame the new cut needs.
+    this.markDirty('section')
     this.sectionActive = active
     this.target.setStencil(active)
     this.targetRevision++
@@ -380,7 +347,6 @@ export class IdPipeline {
     this.faceLayer.setClipping(active)
     this.edgeLayer.setClipping(active)
     this.vertexLayer.setClipping(active)
-    this.markDirty('section')
   }
 
   isSectionActive(): boolean {
@@ -408,6 +374,10 @@ export class IdPipeline {
   addLayer(layer: IdLayer): void {
     this.layers.push(layer)
     this.layers.sort((a, b) => a.priority - b.priority)
+    // A content change on any layer clears its latch and asks for a repaint;
+    // that is how a re-admitted layer gets a frame without waiting for an
+    // unrelated write.
+    layer.setContentChangedListener?.(() => this.onLayerContentChanged(layer.name))
     // The priority map is derived from this.layers. Also invalidate here if a
     // removeLayer is ever added.
     this.layerPriorityCache = null
@@ -460,9 +430,68 @@ export class IdPipeline {
     return scaledWindowSize(cssWindowSize ?? this.windowSize, this.pixelRatio)
   }
 
-  markDirty(reason?: string): void {
+  /**
+   * Mark the buffer dirty. A mark from outside a frame asks the Canvas for the
+   * frame that will render it, once per clean-to-dirty edge, so a burst of
+   * registrations (a solve re-registering a whole sketch) costs one frame.
+   *
+   * A mark issued from inside a frame passes `inFrame: true`: the driver's own
+   * `tryRender` consumes it in that same frame, and an invalidate from inside a
+   * frame costs two extra frames (see `sceneInvalidation.ts`). One rule: marks
+   * from outside a frame request one; the driver's in-frame mark does not.
+   */
+  markDirty(reason?: string, opts?: { inFrame?: boolean }): void {
+    const wasDirty = this.target.isDirty()
     this.target.markDirty()
     if (reason) this.lastDirtyReason = reason
+    if (!wasDirty && !opts?.inFrame) this.requestFrame?.()
+  }
+
+  /**
+   * Install the frame requester (R3F's `invalidate`) or clear it with null.
+   * The driver owns this for the lifetime of its Canvas and clears it on
+   * unmount and on a pipeline swap, so a disposed pipeline never drives one.
+   */
+  setRequestFrame(fn: (() => void) | null): void {
+    this.requestFrame = fn
+  }
+
+  /**
+   * Install the latch report callback, or clear it with null. The plain field is
+   * public for a test or a probe, but the driver goes through this method: the
+   * pipeline instance comes out of a hook, and mutating a hook value directly is
+   * refused by the lint rule (react-hooks/immutability).
+   */
+  setOnLayerLatched(handler: ((name: string, error: unknown) => void) | null): void {
+    this.onLayerLatched = handler
+  }
+
+  /**
+   * Change feed for "a render finished with the buffer clean", fired after the
+   * render count advances, including the retry frame that finally cleared a
+   * failed layer. A pass that leaves a layer failed and unlatched does not fire.
+   */
+  subscribeRenderComplete(listener: () => void): () => void {
+    this.renderCompleteListeners.add(listener)
+    return () => { this.renderCompleteListeners.delete(listener) }
+  }
+
+  // A layer's registration set changed. Clearing the latch is the recovery the
+  // old code lacked: a latched layer used to stay off until reload. A normal
+  // registration is dirtied by its own hook, as before; the recovery is the
+  // exception, because nothing else would ask for the frame that draws the
+  // re-admitted layer. A registration that is still broken re-latches after the
+  // threshold.
+  private onLayerContentChanged(name: string): void {
+    if (this.disposed) return
+    const wasLatched = this.latchedOutLayers.delete(name)
+    this.layerFailureStreak.delete(name)
+    if (wasLatched) this.markDirty('registration')
+  }
+
+  // Latched-out layer names, in latch order. Test/debug accessor (readout).
+  getLatchedLayers(): readonly string[] {
+    return [...this.latchedOutLayers]
   }
 
   // Test/debug accessor for the most recent reason passed to markDirty().
@@ -571,16 +600,18 @@ export class IdPipeline {
           // Dev-gated: this repeats per failing frame, so the ungated latch warn
           // below is the production signal that the layer's picking is gone.
           if (isDevBuild()) console.warn(`ID layer render failed: ${layer.name}`, err)
-          if (streak >= LAYER_FAILURE_LATCH_THRESHOLD) {
-            // One warn at the latch transition, not one per frame. Reported in
-            // every build: the pipeline has no useNotify, so this line is the
-            // only channel a lost layer's picking gets.
+          if (streak >= LAYER_FAILURE_LATCH_THRESHOLD && !this.latchedOutLayers.has(layer.name)) {
+            // One report at the latch transition, not one per frame. The console
+            // warn fires in every build; `onLayerLatched` is the user-visible
+            // channel the driver forwards to a toast. Both are per episode: a
+            // re-admitted layer that breaks again reports again.
             this.latchedOutLayers.add(layer.name)
             console.warn(
               `ID layer latched out after ${streak} consecutive render failures; `
-              + `picking on it is disabled until reload: ${layer.name}`,
+              + `picking on it is disabled until its content changes: ${layer.name}`,
               err,
             )
+            this.onLayerLatched?.(layer.name, err)
           }
         }
       }
@@ -600,14 +631,21 @@ export class IdPipeline {
     if (completed) {
       // A freshly failed layer leaves the buffer amputated: marking it clean
       // would make every later resolve answer from a partial image. Stay dirty
-      // so the next frame retries; the caller's rAF loop already paces that at
-      // one attempt per frame. A layer that has been latched out is a
-      // deliberate amputation the pipeline has already accepted and warned
-      // about, so it must not keep the buffer dirty forever.
+      // and ask for the retry frame ourselves: under the demand loop there is no
+      // next frame unless something requests one. The latch bounds this to
+      // LAYER_FAILURE_LATCH_THRESHOLD extra frames per failure episode. A layer
+      // that has been latched out is a deliberate amputation the pipeline has
+      // already accepted and reported, so it must not keep the buffer dirty
+      // forever and needs no retry.
       const blocking = failedLayers.filter(name => !this.latchedOutLayers.has(name))
       if (blocking.length === 0) this.target.markClean()
       this.registry.bumpCycle()
       this.renderCount++
+      if (blocking.length > 0) {
+        this.requestFrame?.()
+      } else {
+        for (const listener of this.renderCompleteListeners) listener()
+      }
     }
   }
 
@@ -897,7 +935,12 @@ export class IdPipeline {
     // races dispose answers null instead of calling readRenderTargetPixels on a
     // disposed WebGLRenderTarget (which silently re-creates its GPU buffers).
     this.target.markDirty()
-    for (const layer of this.layers) layer.dispose()
+    for (const layer of this.layers) {
+      // Drop the content hook before tearing the layer down: its dispose frees
+      // every part, which would otherwise queue a repaint on a dead pipeline.
+      layer.setContentChangedListener?.(null)
+      layer.dispose()
+    }
     this.capBackMaterial.dispose()
     this.capFrontMaterial.dispose()
     this.capFillMaterial.dispose()
@@ -905,5 +948,8 @@ export class IdPipeline {
     this.target.dispose()
     this.registry.clear()
     this.targetRevisionListeners.clear()
+    this.renderCompleteListeners.clear()
+    this.requestFrame = null
+    this.onLayerLatched = null
   }
 }

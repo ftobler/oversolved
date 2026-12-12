@@ -71,6 +71,7 @@ export const WARMUP_SOURCE_MODULES: readonly string[] = [
   'components/Viewport/aoPass.ts',
   'picking/EdgeIdLayer.ts',
   'picking/FaceIdLayer.ts',
+  'picking/idCapMaterials.ts',
   'picking/IdPipeline.ts',
   'picking/VertexIdLayer.ts',
 ]

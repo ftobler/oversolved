@@ -16,6 +16,9 @@ import { useEditorState } from '@/hooks/useEditorState'
 
 type FakePipeline = {
   isDirty: () => boolean
+  getLastDirtyReason: () => string | null
+  getRenderCount: () => number
+  getLatchedLayers: () => readonly string[]
   resolveAllSync: ReturnType<typeof vi.fn>
 }
 
@@ -43,6 +46,9 @@ function installCanvas(width = 200, height = 100, rectW = 100, rectH = 50) {
 function makePipeline(dirty: boolean, hits: unknown[] = []): FakePipeline {
   return {
     isDirty: () => dirty,
+    getLastDirtyReason: () => null,
+    getRenderCount: () => 0,
+    getLatchedLayers: () => [],
     resolveAllSync: vi.fn(() => hits),
   }
 }
@@ -149,5 +155,32 @@ describe('IdPickReadout', () => {
     move(10, 10)
     expect(live.pipeline!.resolveAllSync).not.toHaveBeenCalled()
     expect(queryByText(/device px/)).toBeNull()
+  })
+
+  it('reports the buffer state, the last dirty reason, the render count and latched layers', () => {
+    live.pipeline = makePipeline(false, [])
+    live.pipeline.getLastDirtyReason = () => 'registration'
+    live.pipeline.getRenderCount = () => 42
+    live.pipeline.getLatchedLayers = () => ['edge']
+    const { container } = render(<IdPickReadout glRef={{ current: gl as unknown as THREE.WebGLRenderer }} />)
+
+    move(10, 10)
+
+    // The next "hover stopped working" report can name which of the three
+    // stuck states the buffer is in: dirty, latched, or neither.
+    expect(container.textContent).toContain('dirty: false')
+    expect(container.textContent).toContain('last: registration')
+    expect(container.textContent).toContain('renders: 42')
+    expect(container.textContent).toContain('latched: edge')
+  })
+
+  it('says no layer is latched when the set is empty', () => {
+    live.pipeline = makePipeline(true, [])
+    const { container } = render(<IdPickReadout glRef={{ current: gl as unknown as THREE.WebGLRenderer }} />)
+
+    move(10, 10)
+
+    expect(container.textContent).toContain('dirty: true')
+    expect(container.textContent).toContain('latched: none')
   })
 })

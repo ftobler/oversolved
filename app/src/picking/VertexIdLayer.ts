@@ -257,6 +257,7 @@ export class VertexIdLayer extends IdLayerBase<THREE.Points | THREE.Mesh> {
 
   registerPart(reg: VertexPartRegistration): void {
     this.unregisterPart(reg.partKey)
+    this.notifyContentChanged()
     const { vertices, vertexQueries } = reg
     const count = vertices.length
     if (count === 0) return

@@ -110,6 +110,7 @@ export class FaceIdLayer extends IdLayerBase<THREE.Mesh> {
 
     // If already registered under this key, replace (geometry may have changed).
     this.unregisterPart(reg.partKey)
+    this.notifyContentChanged()
 
     const ids = this.primitiveIds(reg.partKey, reg.perPrimitivePickKeys)
     try {

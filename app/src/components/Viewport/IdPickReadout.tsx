@@ -5,6 +5,13 @@ import { effectiveAllowedLayers } from '@/registry/toolPickConfig'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { PART_EDITOR_CONSUMED_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 
+interface PipelineStatus {
+  dirty: boolean
+  reason: string | null
+  renders: number
+  latched: readonly string[]
+}
+
 /**
  * What the pick pass would answer under the cursor, in words.
  *
@@ -32,6 +39,10 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
   const [hits, setHits] = useState<ResolvedHit[]>([])
   const [note, setNote] = useState('move the cursor over the viewport')
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  // The pipeline state that explains a missing highlight: a dirty buffer nulls
+  // every resolve, a latched layer is skipped, and the render count says whether
+  // frames are arriving at all. Captured per move, beside the resolve it explains.
+  const [status, setStatus] = useState<PipelineStatus | null>(null)
   // rAF-coalesced like the hover dispatcher's: a resolve is a blocking
   // readback, and a high-rate pointer would otherwise stall the frame on every
   // move just to keep a debug panel current.
@@ -45,7 +56,13 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
     const run = (clientX: number, clientY: number) => {
       const gl = glRef.current
       const pipeline = getLivePipeline()
-      if (!gl || !pipeline || !canvas) { setNote('no live pipeline'); setHits([]); return }
+      if (!gl || !pipeline || !canvas) { setNote('no live pipeline'); setHits([]); setStatus(null); return }
+      setStatus({
+        dirty: pipeline.isDirty(),
+        reason: pipeline.getLastDirtyReason(),
+        renders: pipeline.getRenderCount(),
+        latched: pipeline.getLatchedLayers(),
+      })
       const rect = canvas.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) return
       const px = {
@@ -102,6 +119,13 @@ export default function IdPickReadout({ glRef }: { glRef: RefObject<THREE.WebGLR
         {cursor && <span style={DIM}> @ {cursor.x.toFixed(1)}, {cursor.y.toFixed(1)} device px</span>}
       </div>
       <div style={DIM}>{note}</div>
+      {status && (
+        <div style={DIM}>
+          {`dirty: ${status.dirty} | last: ${status.reason ?? 'none'} `
+            + `| renders: ${status.renders} `
+            + `| latched: ${status.latched.length > 0 ? status.latched.join(', ') : 'none'}`}
+        </div>
+      )}
       {hits.map((h, i) => (
         <div key={`${h.id}:${h.entityKey}`} style={i === 0 ? WINNER : ROW}>
           {i === 0 ? '> ' : '  '}#{h.id} {h.layer} d={h.distancePx.toFixed(2)}

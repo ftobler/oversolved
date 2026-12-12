@@ -6,6 +6,8 @@ import { useIdPipelineLifecycle } from './useIdPipelineLifecycle'
 import { cameraPoseChanged, createCameraPose, recordCameraPoseInto, type CameraPoseSnapshot } from './cameraPose'
 import { getPixelRatio } from './pickPixelRatio'
 import { isSectionClippingActive } from '@/viewport/sectionClipping'
+import { layerLatchedMessage } from './latchReport'
+import { useToastSafe } from '@/contexts/ToastContext'
 
 // Reused across getRenderSize calls (the per-frame resize poll). The drawing
 // buffer read writes into the vector, and the result pair is written in place:
@@ -36,7 +38,11 @@ interface IdPickingDriverProps {
  * Mounted inside the R3F Canvas. Owns the IdPipeline lifecycle:
  *   - allocate on mount with the current canvas size
  *   - resize when the canvas size changes
+ *   - install R3F's `invalidate` as the pipeline's frame requester, so a dirty
+ *     mark outside a frame asks the demand loop for the frame that renders it
  *   - mark the buffer dirty when the camera pose changes, then render it
+ *     (in-frame: this mark must not request another frame)
+ *   - forward a latched-out layer once to the transient warn channel
  *   - dispose on unmount
  *
  * Production geometry registers against the module-level live pipeline in
@@ -51,8 +57,10 @@ interface IdPickingDriverProps {
 export default function IdPickingDriver({ onReady }: IdPickingDriverProps) {
   const three = useThree()
   const gl = three.gl
+  const invalidate = three.invalidate
   const sizeWidth = three.size?.width ?? 1
   const sizeHeight = three.size?.height ?? 1
+  const toast = useToastSafe()
 
   // Camera-change state, keyed per pipeline. A fresh pipeline after a reveal
   // must start with a clean pose slate, otherwise the stale previous pipeline's
@@ -82,6 +90,26 @@ export default function IdPickingDriver({ onReady }: IdPickingDriverProps) {
   useEffect(() => {
     pipeline?.setSectionActive(isSectionClippingActive())
   }, [pipeline])
+
+  // The Canvas draws on demand, so the pipeline must be able to ask for a frame.
+  // Without this a registration that lands after a frame has run marks the
+  // buffer dirty with no frame behind it, and picks stay null until an unrelated
+  // store write. Cleared on unmount and on the reveal's pipeline swap so a dead
+  // pipeline can never invalidate the Canvas that replaced it.
+  useEffect(() => {
+    if (!pipeline) return
+    pipeline.setRequestFrame(invalidate)
+    return () => pipeline.setRequestFrame(null)
+  }, [pipeline, invalidate])
+
+  // A latched-out layer is picking the user has lost until its content changes;
+  // the pipeline deliberately has no store access, so this is the seam that
+  // turns its callback into the transient warn toast. A re-admission is silent.
+  useEffect(() => {
+    if (!pipeline) return
+    pipeline.setOnLayerLatched((name: string) => { toast.warn(layerLatchedMessage(name)) })
+    return () => { pipeline.setOnLayerLatched(null) }
+  }, [pipeline, toast])
 
   const onReadyRef = useRef(onReady)
   useEffect(() => { onReadyRef.current = onReady }, [onReady])
@@ -126,7 +154,7 @@ export default function IdPickingDriver({ onReady }: IdPickingDriverProps) {
     // comparison reads, so no typed array is minted per frame.
     recordCameraPoseInto(cs.lastCamPose, camera)
 
-    if (changed) pipeline.markDirty('camera-projection')
+    if (changed) pipeline.markDirty('camera-projection', { inFrame: true })
     tryRender(gl, camera)
   })  // default priority: do not take over the render loop
 

@@ -151,6 +151,7 @@ export class EdgeIdLayer extends IdLayerBase<THREE.LineSegments> {
     }
 
     this.unregisterPart(reg.partKey)
+    this.notifyContentChanged()
     // A re-register with zero segments still replaces (not silently keeps) the
     // old body's registration.
     if (numSegments === 0) return

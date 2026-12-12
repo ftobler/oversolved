@@ -34,6 +34,13 @@ export interface IdLayer {
    * match the CSS-pixel pick window, which is DPR-scaled at read time.
    */
   onBeforeRender?(width: number, height: number, pixelRatio: number): void
+  /**
+   * Pipeline hook for a content change (a registration or unregistration). The
+   * pipeline uses it to clear a failure latch and, when the layer was latched,
+   * to request the frame that draws it again. Optional so an ad-hoc layer can
+   * stay inert.
+   */
+  setContentChangedListener?(listener: (() => void) | null): void
   // Dispose all GPU resources owned by the layer.
   dispose(): void
 }
@@ -209,7 +216,17 @@ export abstract class IdLayerBase<M extends THREE.Object3D = THREE.Object3D> imp
   protected parts = new Map<string, IdLayerPartRecord<M>>()
   // Plural name of the primitive this layer draws, used in dev diagnostics.
   protected abstract readonly primitiveNounPlural: string
+  private contentChanged: (() => void) | null = null
   constructor(registry: IdRegistry) { this.registry = registry }
+
+  setContentChangedListener(listener: (() => void) | null): void {
+    this.contentChanged = listener
+  }
+
+  // Report that the set of registered primitives changed; see IdLayer.
+  protected notifyContentChanged(): void {
+    this.contentChanged?.()
+  }
 
   unregisterPart(partKey: string): void {
     const rec = this.parts.get(partKey)
@@ -218,6 +235,7 @@ export abstract class IdLayerBase<M extends THREE.Object3D = THREE.Object3D> imp
     rec.geometry.dispose()
     for (const id of rec.allocatedIds) this.registry.free(id)
     this.parts.delete(partKey)
+    this.notifyContentChanged()
   }
 
   // Test helper: number of registered bodies.
