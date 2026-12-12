@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
 
@@ -14,7 +14,9 @@ export function TabsField({
   // Operation and Direction) names one property beside its label, which is a
   // group of pressed buttons rather than a tab strip.
   const valueRow = field.presentation === 'segmented'
-  const labelId = useId()
+  // A generated id would change between mounts, and the edit panel's markup is
+  // pinned across two renders; the feature and field keys name the row stably.
+  const labelId = `feature-field-label-${fid}-${field.key}`
   const [focusIndex, setFocusIndex] = useState(() => {
     const idx = options.findIndex((o) => o.value === shown)
     return idx >= 0 ? idx : 0
