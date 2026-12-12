@@ -54,8 +54,12 @@
   min-width: 0;
 }
 
+/* An empty slot is one chip row tall (PickChip.css's shell min-height), so the
+   arm label centres in it like the part editor's empty hint instead of sitting
+   at the top of the well. */
 .mate-ref-chip.empty .mate-ref-arm {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
 }
 
