@@ -1280,6 +1280,15 @@
   border-radius: var(--radius-control-sm);
 }
 
+/* A value row's track (Operation, Direction): the row already carries the label
+   column, the left inset and the 1px rhythm, so the track drops its own margin
+   and fills the value column, letting the segments share it equally (the
+   design's .os-seg--fill). The selected segment keeps the same lit finish. */
+.feature-field-tabs--value {
+  flex: 1;
+  margin: 0;
+}
+
 .feature-field-tab {
   flex: 1 1 0;
   min-width: 0;

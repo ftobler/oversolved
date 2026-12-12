@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { TabsField } from './TabsField'
 import type { SelectFieldDef } from './fieldTypes'
 
@@ -7,6 +7,24 @@ const field: SelectFieldDef = {
   type: 'select', key: 'subject', label: 'Subject', default: 'body',
   presentation: 'tabs',
   options: [{ value: 'body', label: 'Body' }, { value: 'feature', label: 'Feature' }],
+}
+
+const valueField: SelectFieldDef = {
+  type: 'select', key: 'operation', label: 'Operation', default: 'add',
+  presentation: 'segmented',
+  options: [
+    { value: 'add', label: 'Add' },
+    { value: 'cut', label: 'Cut' },
+    { value: 'new', label: 'New' },
+  ],
+}
+
+const valueProps = {
+  field: valueField,
+  fid: 'f1',
+  value: 'add',
+  data: { operation: 'add' },
+  mutationType: 'set_extrude_field',
 }
 
 const baseProps = {
@@ -81,5 +99,62 @@ describe('TabsFieldWidget', () => {
     fireEvent.keyDown(tab, { key: 'ArrowRight' })
     expect(onClick).not.toHaveBeenCalled()
     expect(onKeyDown).not.toHaveBeenCalled()
+  })
+
+  it('stays a tablist with no label column', () => {
+    // The plain form is a mode switch: its track stands alone and is named by
+    // the tablist, so no label text is drawn beside it.
+    render(<TabsField {...baseProps} onMutation={vi.fn()} />)
+    expect(screen.getByRole('tablist', { name: 'Subject' })).toBeInTheDocument()
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(screen.queryByText('Subject')).toBeNull()
+  })
+})
+
+describe('TabsFieldWidget labelled value row', () => {
+  it('renders the label and a named group of pressed buttons', () => {
+    render(<TabsField {...valueProps} onMutation={vi.fn()} />)
+    expect(screen.getByText('Operation')).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: 'Operation' })
+    expect(within(group).getAllByRole('button')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Cut' })).toHaveAttribute('aria-pressed', 'false')
+    // A value choice is not a tab strip, so it carries no tab roles.
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.queryByRole('tab')).toBeNull()
+  })
+
+  it('wears the value track class inside a field row', () => {
+    render(<TabsField {...valueProps} onMutation={vi.fn()} />)
+    const track = screen.getByRole('group', { name: 'Operation' })
+    expect(track).toHaveClass('feature-field-tabs', 'feature-field-tabs--value')
+    expect(track.parentElement).toHaveClass('feature-field-row')
+  })
+
+  it('dispatches the same mutation on click', () => {
+    const onMutation = vi.fn()
+    render(<TabsField {...valueProps} onMutation={onMutation} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Cut' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_extrude_field', featureId: 'f1', field: 'operation', value: 'cut',
+    })
+  })
+
+  it('does not dispatch when clicking the pressed button', () => {
+    const onMutation = vi.fn()
+    render(<TabsField {...valueProps} onMutation={onMutation} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+
+  it('moves and selects with arrow keys', () => {
+    const onMutation = vi.fn()
+    render(<TabsField {...valueProps} onMutation={onMutation} />)
+    const add = screen.getByRole('button', { name: 'Add' })
+    add.focus()
+    fireEvent.keyDown(add, { key: 'ArrowRight' })
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_extrude_field', featureId: 'f1', field: 'operation', value: 'cut',
+    })
   })
 })

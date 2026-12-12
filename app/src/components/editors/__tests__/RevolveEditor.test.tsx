@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
-import type { PartFeature } from '@/types/cad'
+import type { PartFeature, Mutation } from '@/types/cad'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 
 import { PartEditorProvider } from '@/contexts/PartEditorContext'
@@ -83,6 +83,54 @@ const revolveFeature: PartFeature = {
   kind: 'revolve',
   revolve: { sketch: '$sk1', angle: 360 },
 }
+
+describe('RevolveEditor segmented value rows', () => {
+  it('renders Operation and Direction as groups, not dropdowns', () => {
+    renderSidebar([revolveFeature], 'rev1')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getByRole('group', { name: 'Operation' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Direction' })).toBeInTheDocument()
+  })
+
+  it('marks Add and Normal pressed by default', () => {
+    renderSidebar([revolveFeature], 'rev1')
+    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('dispatches set_revolve_field operation cut when Cut is clicked', () => {
+    const onMutation = vi.fn()
+    renderSidebar([revolveFeature], 'rev1', { onMutation })
+    fireEvent.click(screen.getByRole('button', { name: 'Cut' }))
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
+      type: 'set_revolve_field',
+      featureId: 'rev1',
+      field: 'operation',
+      value: 'cut',
+    })
+  })
+
+  it('dispatches set_revolve_field direction reverse when Reverse is clicked', () => {
+    const onMutation = vi.fn()
+    renderSidebar([revolveFeature], 'rev1', { onMutation })
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }))
+    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
+      type: 'set_revolve_field',
+      featureId: 'rev1',
+      field: 'direction',
+      value: 'reverse',
+    })
+  })
+
+  it('dispatches nothing when the pressed option is clicked again', () => {
+    const onMutation = vi.fn()
+    renderSidebar([revolveFeature], 'rev1', { onMutation })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }))
+    expect(onMutation).not.toHaveBeenCalled()
+  })
+})
 
 describe('merge target PickChip in RevolveEditor', () => {
   it('is shown for add operation (default)', () => {

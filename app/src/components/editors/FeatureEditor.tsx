@@ -115,7 +115,7 @@ export function FeatureEditor({
             const selectValue = sf.valueFromFeature
               ? sf.valueFromFeature(feature)
               : data[field.key] as string | undefined
-            if (sf.presentation === 'tabs') {
+            if (sf.presentation !== undefined) {
               return <TabsField
                 key={`${field.key}:${i}`}
                 field={sf}

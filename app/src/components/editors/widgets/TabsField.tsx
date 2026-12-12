@@ -9,6 +9,11 @@ export function TabsField({
 }: TabsFieldProps) {
   const shown = field.valueFrom ? field.valueFrom(data) : (value ?? field.default ?? field.options[0].value)
   const options = field.options
+  // A mode switch (Boolean operation, Mirror/Pattern subject) decides which
+  // fields follow, so it stands alone as a tablist. A value row (extrude's
+  // Operation and Direction) names one property beside its label, which is a
+  // group of pressed buttons rather than a tab strip.
+  const valueRow = field.presentation === 'segmented'
   const [focusIndex, setFocusIndex] = useState(() => {
     const idx = options.findIndex((o) => o.value === shown)
     return idx >= 0 ? idx : 0
@@ -36,11 +41,10 @@ export function TabsField({
     selectValue(options[next].value)
   }
 
-  return (
-    <>
+  const track = (
     <div
-      className="feature-field-tabs"
-      role="tablist"
+      className={`feature-field-tabs${valueRow ? ' feature-field-tabs--value' : ''}`}
+      role={valueRow ? 'group' : 'tablist'}
       aria-label={field.label}
       onClick={(e) => e.stopPropagation()}
     >
@@ -50,8 +54,9 @@ export function TabsField({
           <button
             key={o.value}
             type="button"
-            role="tab"
-            aria-selected={active}
+            role={valueRow ? undefined : 'tab'}
+            aria-selected={valueRow ? undefined : active}
+            aria-pressed={valueRow ? active : undefined}
             tabIndex={i === focusIndex ? 0 : -1}
             title={o.label}
             className={`feature-field-tab${active ? ' active' : ''}`}
@@ -80,9 +85,19 @@ export function TabsField({
         )
       })}
     </div>
+  )
+
+  return (
+    <>
+      {valueRow
+        ? (
+          <div className="feature-field-row">
+            <span className="feature-field-label">{field.label}</span>
+            {track}
+          </div>
+        )
+        : track}
       {field.hint !== undefined && <span className="feature-field-hint">{field.hint}</span>}
     </>
   )
 }
-
-

@@ -53,10 +53,12 @@ export interface SelectFieldDef extends BaseFieldDef {
   // The whole mutation a selection writes, for a field that is not a nested
   // `<prefix>_field` write at all.
   mutation?: (fid: string, option: string, data: SchemaData) => Mutation
-  // How the control is rendered: a dropdown by default, or a tab strip for a
-  // field whose choice decides what the feature does (Mirror/Pattern subject,
-  // Boolean operation). Data path is unchanged; only the widget differs.
-  presentation?: 'tabs'
+  // How the control is rendered: a dropdown by default. `tabs` is a tab strip
+  // for a field whose choice decides what the feature does (Mirror/Pattern
+  // subject, Boolean operation); `segmented` is the same strip as a labelled
+  // property row, for a value among 2-3 options (extrude/revolve Operation and
+  // Direction). Data path is unchanged; only the widget differs.
+  presentation?: 'tabs' | 'segmented'
   // The option the control shows, when it is not the stored value itself (a
   // field holding an object has no string to display). Falls back to the stored
   // value, then the default.
