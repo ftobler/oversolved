@@ -173,7 +173,9 @@ describe.skipIf(!oc)('boolean identities on primitive pairs (real OCC)', () => {
           // the same class (OCCT 8 reports a few pairs 7.4 finished), so it is
           // counted, capped and logged with the pair that produced it.
           const label = `seed ${seed} (${draw.a.kind} u/n ${draw.b.kind})`
-          const message = e instanceof Error ? e.message : String(e)
+          const message = e instanceof BooleanSoundnessError
+            ? e.detail
+            : e instanceof Error ? e.message : String(e)
           if (e instanceof BooleanSoundnessError || /did not complete/.test(message)) {
             refusals.push(`${label}: ${message}`)
             continue
@@ -266,10 +268,14 @@ describe.skipIf(!oc)('the boolean soundness gate on exact tangencies (real OCC)'
           refusal = e
         }
         expect(refusal).toBeInstanceOf(BooleanSoundnessError)
-        expect((refusal as Error).message).toMatch(/unsound result/)
+        // The row sentence is opaque; the measured reason and the family hint
+        // live on detail, for the kernel log and the tests.
+        expect((refusal as Error).message).toBe('the result is not a valid solid; the build was refused')
+        const detail = (refusal as BooleanSoundnessError).detail
+        expect(detail).toMatch(/unsound result/)
         // A lateral line contact covers no seam of the operands, so the refusal
         // must keep the tangency advice rather than the seam one.
-        expect((refusal as Error).message).toContain('exact tangency')
+        expect(detail).toContain('exact tangency')
         // The intersection of a zero-measure contact is an empty but sound
         // result, and passes the gate.
         const common = booleanWithDiff(oc, scope, shapeA, shapeB, 'common')

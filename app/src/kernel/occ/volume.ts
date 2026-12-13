@@ -27,7 +27,10 @@
  * and after a topology-only step, so the default rule's correlated error
  * cancels in the difference, while an adaptive read's independent refinements
  * can flip the verdict (fuzz seed 235). `booleanResultProblem` also reads it
- * first, as the cheap read, and only re-reads adaptively near a bound.
+ * first, as the cheap read, and only re-reads adaptively near a bound, unless
+ * an operand carries a non-analytic surface: there the default rule's error is
+ * unbounded (measured 14.6% on one half of the Ex010 body), so that set is read
+ * with the accurate rule instead.
  */
 
 import type { DisposeScope } from './disposeScope'
@@ -44,8 +47,9 @@ function volumePropsOf(oc: OccModule, scope: DisposeScope, shape: OccShape) {
 
 /** True when any face's surface is not plane/cylinder/cone/sphere/torus. Those
  *  are the faces the eps rule integrates badly; an all-analytic body keeps the
- *  fast eps read even when its trims are B-splines. */
-function hasNonAnalyticSurface(oc: OccModule, scope: DisposeScope, shape: OccShape): boolean {
+ *  fast eps read even when its trims are B-splines. Exported for the boolean
+ *  soundness gate, which reads such a body with the accurate rule. */
+export function hasNonAnalyticSurface(oc: OccModule, scope: DisposeScope, shape: OccShape): boolean {
   const S = oc.GeomAbs_SurfaceType
   const analytic = new Set([
     S.GeomAbs_Plane.value,
