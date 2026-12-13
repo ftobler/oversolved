@@ -1,6 +1,6 @@
 import type { ActiveTool } from '@/types/cad'
 import {
-  FACE_LAYER_NAME, EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
+  FACE_LAYER_NAME,
   SKETCH_SURFACE_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME,
   REFERENCE_EDGE_LAYER_NAME, PLANE_LAYER_NAME, PART_EDITOR_PICK_LAYER_NAMES,
 } from '@/picking/layerNames'
@@ -70,11 +70,13 @@ function allExcept(excluded: readonly string[]): ReadonlySet<string> {
 }
 
 // Drawing tools: no dimension labels (clicks must reach draw points), no feature
-// handles, no B-rep (a body face under the cursor is never selected mid-stroke;
-// body snap arrives via buildBodySnapSketch), no sketch surface.
+// handles, no body FACE (a face under the cursor is never a snap; body vertices
+// and edges are, through the snap sketch), no reference edges and no sketch
+// surface. The B-rep vertex and edge layers stay allowed: a draw click snaps to
+// them and the commit projects the body element.
 export const SKETCH_DRAW_EXCLUDED = [
   DIMENSION_LABEL_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME,
-  FACE_LAYER_NAME, EDGE_LAYER_NAME, REFERENCE_EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
+  FACE_LAYER_NAME, REFERENCE_EDGE_LAYER_NAME,
   SKETCH_SURFACE_LAYER_NAME,
 ] as const
 

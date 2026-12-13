@@ -155,7 +155,15 @@ export function snappablePathAt(
   geo: SketchGeometry,
 ): { entityRef: string; at: [number, number] } | null {
   const id = snap.hoveredSelectionId
-  if (!id || !id.startsWith('entity:')) return null
+  if (!id) return null
+  // A body edge names a `?` query, not a solved sketch entity: the press
+  // resolved its foot on the projected edge and published it, so the id is
+  // evidence and the position is already the snap.
+  if (id.startsWith('?')) {
+    if (snap.hoveredSnapKind !== 'path' || snap.hoveredVertexPosition === null) return null
+    return { entityRef: id, at: snap.hoveredVertexPosition }
+  }
+  if (!id.startsWith('entity:')) return null
   const parts = id.slice('entity:'.length).split(':')
   if (parts.length < 2) return null
   const featureId = parts[0]

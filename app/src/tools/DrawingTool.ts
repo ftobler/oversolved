@@ -30,6 +30,9 @@ export interface DrawingToolContext extends ToolContext {
   setDrawSnap: (refs: (string | null)[]) => void
   sketch?: Record<string, Entity>
   otherSketches?: Record<string, Record<string, Entity>>
+  // The sketch's recorded projections, so a body snap reuses one instead of
+  // planning a duplicate.
+  projectedSources?: readonly import('@/tools/operandProjection').RecordedProjection[] | null
   ngonSides?: number
 }
 
@@ -79,6 +82,7 @@ export function createDrawingTool(config: DrawingToolConfig): DrawingTool {
         () => randomId(12),
         context.sketch as Record<string, Entity> | undefined,
         context.otherSketches as Record<string, Record<string, Entity>> | undefined,
+        { recorded: context.projectedSources ?? undefined },
       )
 
       // One commit path for both a click-built and a stamped gesture: the

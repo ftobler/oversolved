@@ -68,6 +68,117 @@ export function constraintTargetSide(
 }
 
 /**
+ * One constraint operand as the B-rep applicability rule sees it. `kind` is the
+ * body operand's PROJECTED kind (the kind the edge will have in this sketch: a
+ * tilted circle is an ellipse), or a sketch entity's own kind / `point` for a
+ * vertex. `degenerate` is the end-on body line the projection would collapse to
+ * a point.
+ */
+export interface ConstraintBrepOperand {
+  source: 'sketch' | 'body'
+  kind: string
+  degenerate?: boolean
+}
+
+/** Kinds that occupy a curve slot rather than a point slot. */
+function isCurveOperandKind(kind: string): boolean {
+  return kind === 'line' || kind === 'circle' || kind === 'arc' || kind === 'ellipse'
+    || kind === 'spline' || kind === 'fit_spline'
+}
+
+const ALL_PART_SENTENCE = 'Both picks are body geometry; nothing in the sketch would move.'
+
+/**
+ * Why a body (B-rep) operand set cannot be used by `kind`, or null. A body
+ * operand is a projection, so the solve pins it: the rule refuses the kinds
+ * that would have nothing free to move (two body picks, a lone body edge for a
+ * single-operand kind) and the shapes the pick-time projected kind makes
+ * degenerate (a tilted circle that becomes an ellipse for equal, a line seen
+ * end-on for the directional kinds).
+ *
+ * This is one pure rule, read by the editor command before it plans a
+ * projection, by the authoring probe's caller, and by the drive's operand
+ * expansion, so the three cannot disagree about a pick. It judges shapes the
+ * solver would have no row for; the arity and per-kind shape rules stay in
+ * `addConstraintProblem`, which runs after it.
+ */
+export function brepOperandProblem(
+  kind: string,
+  operands: readonly ConstraintBrepOperand[],
+): string | null {
+  const projectedParts = operands.filter(operand => operand.source === 'body')
+  if (projectedParts.length === 0) return null
+  const free = operands.length - projectedParts.length
+  const label = CONSTRAINT_BY_KIND.get(kind)?.label ?? kind
+  const allPart = free === 0 ? ALL_PART_SENTENCE : null
+  const endOn = projectedParts.some(operand => operand.kind === 'line' && operand.degenerate)
+
+  switch (kind) {
+    case 'fixed':
+      return `${label} applies to sketch geometry; a body pick is already pinned in place`
+    case 'group':
+      return `${label} holds sketch entities; a body pick is a projection, not a member`
+    case 'projection':
+      // The projection command owns its source; the editor never pre-projects a
+      // body pick for it.
+      return null
+    case 'horizontal':
+    case 'vertical':
+      if (operands.length === 1) {
+        return `${label} on a body edge alone has nothing to move; the projection is pinned`
+      }
+      return allPart
+    case 'coincident':
+      if (operands.length === 2 && operands.every(operand => isCurveOperandKind(operand.kind))) {
+        return `${label} joins points; two curves have no point to share`
+      }
+      return allPart
+    case 'parallel':
+    case 'normal':
+      if (endOn) return `${label} needs a line; the body edge is seen end-on and projects to a point`
+      return allPart
+    case 'colinear':
+      if (endOn) return `${label} needs a line; the body edge is seen end-on and projects to a point`
+      return allPart
+    case 'equal_length':
+      if (projectedParts.some(operand => operand.kind === 'ellipse')) {
+        return `${label} cannot compare a body curve seen tilted; it projects to an ellipse, not a circle`
+      }
+      return allPart
+    case 'concentric':
+      if (projectedParts.some(operand => !['point', 'circle', 'arc', 'ellipse'].includes(operand.kind))) {
+        return `${label} needs a circle, arc or ellipse, or a point; the body edge is a line`
+      }
+      return allPart
+    case 'tangent': {
+      if (operands.length === 2) {
+        const problem = tangentKindProblem(operands.map(operand => operand.kind))
+        if (problem !== null) return problem
+      }
+      return allPart
+    }
+    case 'midpoint':
+      if (projectedParts.some(operand => operand.kind !== 'point' && operand.kind !== 'line')) {
+        return `${label} needs a line or a point; the body edge is a curve`
+      }
+      return allPart
+    case 'length':
+    case 'radius':
+    case 'diameter':
+      if (operands.length === 1) {
+        return `${label} would only measure a body edge; its projection is pinned in place`
+      }
+      return allPart
+    case 'angle':
+    case 'line_distance':
+      if (endOn) return `${label} needs a live line; the body edge is seen end-on and projects to a point`
+      return allPart
+    default:
+      return allPart
+  }
+}
+
+/**
  * True when `target` names another sketch's geometry by its feature-qualified
  * spelling (`entity:<otherSketch>:<eid>` / `vertex:<otherSketch>:<eid>:<key>`).
  * A stored `$eid` is local by definition, and the builtin origin is not a

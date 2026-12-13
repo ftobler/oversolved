@@ -3,9 +3,11 @@
 import type { PlaneTransform, EdgeData, Sketch } from '@/types/cad'
 import type { PartRenderItem } from '@/utils/partRender'
 import { stripRefSigil } from '@/utils/refSigil'
+import { projectedEdgeFacts } from '@/kernel/features/projectionLowering'
 
 /** Sentinel prefix for body-snap featureIds in synthetic otherSketches entries.
- *  computeDragMutation detects this to emit move_vertex (position only, no constraint). */
+ *  The snap target's `partSource` names the body element; the prefix only keys
+ *  the synthetic sketch set. */
 export const PART_SNAP_FEAT_PREFIX = '__body__'
 
 /** Project a 3D world point onto the sketch plane, returning 2D local coordinates.
@@ -66,42 +68,143 @@ export function builtinPlaneTransform(plane: string): PlaneTransform | null {
   return null
 }
 
-/** Build a synthetic 2D Sketch from body vertices and edges projected onto a sketch plane.
- *  Vertices become PointEntity entries. Line edges become LineSegment entries.
- *  Circle/arc/ellipse edges contribute only their center as a PointEntity.
- *  Splines contribute only their first and last point. */
+/** The body element a synthetic snap entry names, so the snap target carries
+ *  the query the constraint must project instead of parsing it out of a
+ *  synthetic id. `point` is a body vertex, `line` a line edge or a circular
+ *  path (the projected entity), `center` a conic edge's centre point. */
+export interface PartSnapSource {
+  query: string
+  role: 'point' | 'line' | 'center'
+  kind: string
+}
+
+/** The body facts one snap sketch is built from. Queries are index-aligned with
+ *  their geometry; a hidden display index is skipped so a vertex or edge the
+ *  viewport does not draw cannot answer the cursor. */
+export interface PartSnapInput {
+  vertices?: [number, number, number][]
+  vertexQueries?: readonly string[]
+  hiddenVertices?: readonly number[]
+  edges?: EdgeData[]
+  edgeQueries?: readonly string[]
+  hiddenEdges?: readonly number[]
+}
+
+function planeFrameOf(planeTransform: Pick<PlaneTransform, 'rotation' | 'origin'>) {
+  const r = planeTransform.rotation
+  return {
+    origin: planeTransform.origin,
+    x_axis: [r[0], r[1], r[2]],
+    y_axis: [r[3], r[4], r[5]],
+  }
+}
+
+/** The projected arc of a conic edge parallel to the sketch plane, or null. */
+function projectedArcPath(
+  edge: EdgeData & { center: [number, number, number]; radius: number; angle_start: number; angle_end: number; axis?: number[]; x_axis?: number[] },
+  planeTransform: Pick<PlaneTransform, 'rotation' | 'origin'>,
+): {
+  center: [number, number]; radius: number; start: [number, number]; end: [number, number]
+  angle_start: number; angle_end: number
+} | null {
+  const [cx, cy] = projectWorldToSketch(edge.center, planeTransform)
+  const axis = edge.axis
+  const xAxis = edge.x_axis
+  if (axis === undefined || xAxis === undefined) {
+    return {
+      center: [cx, cy], radius: edge.radius,
+      start: [cx + edge.radius, cy], end: [cx - edge.radius, cy],
+      angle_start: 0, angle_end: 360,
+    }
+  }
+  const yAxis = [
+    axis[1] * xAxis[2] - axis[2] * xAxis[1],
+    axis[2] * xAxis[0] - axis[0] * xAxis[2],
+    axis[0] * xAxis[1] - axis[1] * xAxis[0],
+  ]
+  const at = (angle: number): [number, number] => {
+    const c = Math.cos(angle)
+    const s = Math.sin(angle)
+    return projectWorldToSketch([
+      edge.center[0] + edge.radius * (c * xAxis[0] + s * yAxis[0]),
+      edge.center[1] + edge.radius * (c * xAxis[1] + s * yAxis[1]),
+      edge.center[2] + edge.radius * (c * xAxis[2] + s * yAxis[2]),
+    ], planeTransform)
+  }
+  const toDeg = (p: [number, number]) => Math.atan2(p[1] - cy, p[0] - cx) * (180 / Math.PI)
+  const sa = toDeg(at(edge.angle_start))
+  const ea = toDeg(at(edge.angle_end))
+  const start = at(edge.angle_start)
+  const end = at(edge.angle_end)
+  // The lowerer mirrors the sweep for an anti-parallel source axis; the snap
+  // arc reads the same winding so the foot is on the drawn edge.
+  const r = planeTransform.rotation
+  const dot = axis[0] * r[6] + axis[1] * r[7] + axis[2] * r[8]
+  return dot <= 0
+    ? { center: [cx, cy], radius: edge.radius, start: end, end: start, angle_start: ea, angle_end: sa }
+    : { center: [cx, cy], radius: edge.radius, start, end, angle_start: sa, angle_end: ea }
+}
+
+/**
+ * Build a synthetic 2D Sketch from body vertices and edges projected onto a
+ * sketch plane. Each entry carries the body query and its role in
+ * `partSource`, so a snap target keeps the identity the projection needs.
+ * Line edges become segments; a conic edge parallel to the plane also becomes a
+ * circle or arc path (a tilted one only contributes its centre, matching the
+ * lowerer's ellipse). Spline ends are dropped: an edge end is already a body
+ * vertex, so it was a duplicate candidate.
+ */
 export function buildPartSnapSketch(
-  vertices: [number, number, number][] | undefined,
-  edges: EdgeData[] | undefined,
+  input: PartSnapInput,
   planeTransform: Pick<PlaneTransform, 'rotation' | 'origin'>,
 ): Sketch {
   const sketch: Sketch = {}
-  let idx = 0
+  const plane = planeFrameOf(planeTransform)
+  const queryAt = (queries: readonly string[] | undefined, index: number): string | undefined =>
+    queries?.[index]
+  const hidden = (indices: readonly number[] | undefined, index: number): boolean =>
+    indices?.includes(index) === true
+  const source = (query: string | undefined, role: PartSnapSource['role'], kind: string): PartSnapSource | undefined =>
+    query === undefined ? undefined : { query, role, kind }
+  let vertexIndex = 0
+  let lineIndex = 0
+  let centreIndex = 0
+  let pathIndex = 0
 
-  if (vertices) {
-    for (const v of vertices) {
-      const [x, y] = projectWorldToSketch(v, planeTransform)
-      sketch[`bv${idx++}`] = { x, y } as Sketch[string]
-    }
+  for (let i = 0; i < (input.vertices?.length ?? 0); i++) {
+    if (hidden(input.hiddenVertices, i)) continue
+    const [x, y] = projectWorldToSketch(input.vertices![i], planeTransform)
+    const partSource = source(queryAt(input.vertexQueries, i), 'point', 'point')
+    sketch[`bv${vertexIndex++}`] = { x, y, ...(partSource && { partSource }) } as Sketch[string]
   }
 
-  if (edges) {
-    for (const edge of edges) {
-      if (edge.kind === 'line') {
-        const start = projectWorldToSketch(edge.start, planeTransform)
-        const end = projectWorldToSketch(edge.end, planeTransform)
-        sketch[`be${idx++}`] = { start, end } as Sketch[string]
-      } else if (edge.kind === 'circle' || edge.kind === 'arc' || edge.kind === 'ellipse') {
-        const [cx, cy] = projectWorldToSketch(edge.center, planeTransform)
-        sketch[`bec${idx++}`] = { x: cx, y: cy } as Sketch[string]
-      } else if (edge.kind === 'spline' && edge.points.length > 0) {
-        const [fx, fy] = projectWorldToSketch(edge.points[0], planeTransform)
-        sketch[`bsp${idx++}`] = { x: fx, y: fy } as Sketch[string]
-        if (edge.points.length > 1) {
-          const last = edge.points[edge.points.length - 1]
-          const [lx, ly] = projectWorldToSketch(last, planeTransform)
-          sketch[`bsp${idx++}`] = { x: lx, y: ly } as Sketch[string]
-        }
+  for (let i = 0; i < (input.edges?.length ?? 0); i++) {
+    if (hidden(input.hiddenEdges, i)) continue
+    const edge = input.edges![i]
+    const query = queryAt(input.edgeQueries, i)
+    if (edge.kind === 'line') {
+      const start = projectWorldToSketch(edge.start, planeTransform)
+      const end = projectWorldToSketch(edge.end, planeTransform)
+      const partSource = source(query, 'line', 'line')
+      sketch[`be${lineIndex++}`] = { start, end, ...(partSource && { partSource }) } as Sketch[string]
+      continue
+    }
+    if (edge.kind === 'circle' || edge.kind === 'arc' || edge.kind === 'ellipse') {
+      const [cx, cy] = projectWorldToSketch(edge.center, planeTransform)
+      const facts = projectedEdgeFacts(edge.kind, edge, plane)
+      const centreSource = source(query, 'center', facts.kind)
+      sketch[`bec${centreIndex++}`] = { x: cx, y: cy, ...(centreSource && { partSource: centreSource }) } as Sketch[string]
+      if (facts.kind !== 'circle' && facts.kind !== 'arc') continue
+      if (edge.kind === 'circle') {
+        const pathSource = source(query, 'line', 'circle')
+        sketch[`bcp${pathIndex++}`] = {
+          center: [cx, cy], radius: edge.radius, ...(pathSource && { partSource: pathSource }),
+        } as Sketch[string]
+      } else if (edge.kind === 'arc') {
+        const arc = projectedArcPath(edge, planeTransform)
+        if (arc === null) continue
+        const pathSource = source(query, 'line', 'arc')
+        sketch[`bcp${pathIndex++}`] = { ...arc, ...(pathSource && { partSource: pathSource }) } as Sketch[string]
       }
     }
   }
@@ -109,8 +212,13 @@ export function buildPartSnapSketch(
   return sketch
 }
 
-/** The slice of a render item body snapping needs: only what is drawn. */
-export type SnapPartItem = Pick<PartRenderItem, 'partId' | 'vertices' | 'edges' | 'visible'>
+/** The slice of a render item body snapping needs: only what is drawn, and the
+ *  query each element keeps. */
+export type SnapPartItem = Pick<
+  PartRenderItem,
+  'partId' | 'vertices' | 'vertexQueries' | 'hiddenVertices'
+  | 'edges' | 'edgeQueries' | 'hiddenEdges' | 'visible'
+>
 
 /**
  * Synthetic snap sketches for every body the normal render list draws, keyed by
@@ -130,7 +238,14 @@ export function partSnapSketches(
   const out: Record<string, Sketch> = {}
   for (const item of items) {
     if (!item.visible) continue
-    const snapSketch = buildPartSnapSketch(item.vertices, item.edges, planeTransform)
+    const snapSketch = buildPartSnapSketch({
+      vertices: item.vertices,
+      vertexQueries: item.vertexQueries,
+      hiddenVertices: item.hiddenVertices,
+      edges: item.edges,
+      edgeQueries: item.edgeQueries,
+      hiddenEdges: item.hiddenEdges,
+    }, planeTransform)
     if (Object.keys(snapSketch).length === 0) continue
     out[`${PART_SNAP_FEAT_PREFIX}${item.partId}`] = snapSketch
   }

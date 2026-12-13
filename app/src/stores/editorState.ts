@@ -31,7 +31,7 @@ import { computeDrawFinish } from '@/utils/geometry/drawFinish'
 import { randomId, canonicalLineDistanceTargets, isPointLikeEntityKind, pointDistanceZeroProblem, uniqueConstraintId } from '@/utils/yamlMutations/helpers'
 import { groupMembersFromSelection } from '@/utils/groupMembers'
 import { COLINEAR_SHAPE_REASON, colinearShapeProblem } from '@/utils/constraintOperands'
-import { isConstraintOperandRef } from '@/utils/constraintProblems'
+import { brepOperandProblem, isConstraintOperandRef, type ConstraintBrepOperand } from '@/utils/constraintProblems'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { dimensionPromptLabel } from '@/registry/constraintRegistry'
 import type { SketchEditorState } from './sketchEditorTypes'
@@ -715,6 +715,42 @@ export const editorState = createStore<EditorState>((set, get) => ({
     const operandProblem = constraintOperandProblem(kind, (groupTargets ?? picked).length)
     if (operandProblem !== null) return operandProblem
 
+    // A body operand is a projection, so the solve pins it. One pure rule
+    // refuses the body-only and degenerate sets before any projection is
+    // planned; the solve-side operand table below then judges the live kinds.
+    if (groupTargets === null) {
+      const operands: ConstraintBrepOperand[] = []
+      for (const t of picked) {
+        const brep = projectableOperand(t)
+        if (brep !== null) {
+          if (brep.isVertex) {
+            operands.push({ source: 'body', kind: 'point' })
+          } else {
+            const projected = sketchCallbacks.resolveProjectedEdge?.(t, activeFeatureId)
+            operands.push({
+              source: 'body',
+              kind: projected?.kind ?? 'line',
+              ...(projected?.degenerate === true && { degenerate: true }),
+            })
+          }
+          continue
+        }
+        if (t === '@builtin_origin' || t.startsWith('vertex:')) {
+          operands.push({ source: 'sketch', kind: 'point' })
+          continue
+        }
+        const sketchKind = entityKindMap[t]
+        if (sketchKind !== undefined) operands.push({ source: 'sketch', kind: sketchKind })
+      }
+      // Only judge a selection whose every operand kind is known: an entity the
+      // viewport has not published a kind for is the operator checks' business,
+      // and refusing on a transient empty map would block a real pick.
+      if (operands.length === picked.length) {
+        const brepProblem = brepOperandProblem(kind, operands)
+        if (brepProblem !== null) return brepProblem
+      }
+    }
+
     // A constraint can only name sketch operands. The origin and a B-rep
     // vertex/edge are projected into the active sketch and the constraint names
     // the projection: the sketch keeps a visible, deletable entity instead of a
@@ -728,6 +764,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
     const resolved = groupTargets ?? picked.map(t => {
       const brep = projectableOperand(t)
       if (brep === null) return t
+      const projected = brep.isVertex ? null : sketchCallbacks.resolveProjectedEdge?.(t, activeFeatureId) ?? null
       const plan = planProjectedOperand({
         query: t,
         featureId: activeFeatureId,
@@ -735,7 +772,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
         recorded,
         pending: planned,
         isVertexPick: brep.isVertex,
-        sourceKind: brep.isVertex ? null : sketchCallbacks.resolveEdgeKind?.(t) ?? null,
+        projectedKind: projected?.kind ?? null,
         newEntityId: () => randomId(12),
       })
       projections.push(...plan.mutations)
@@ -1026,7 +1063,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
   finishDraw: () => {
     const { activeTool, activeFeatureId, drawPoints, drawSnapRefs } = get()
     if (!activeTool || !activeFeatureId) return false
-    const result = computeDrawFinish(activeTool, drawPoints, drawSnapRefs, activeFeatureId, () => randomId(12))
+    const result = computeDrawFinish(
+      activeTool, drawPoints, drawSnapRefs, activeFeatureId, () => randomId(12),
+      { recorded: sketchCallbacks.getProjectedSources?.(activeFeatureId) ?? undefined },
+    )
     // The same commit path a click-built gesture takes: one undo batch, the
     // buffer reset, and the tool's own arming policy.
     return commitDrawGesture(result, {
@@ -1087,7 +1127,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       sketch,
       picks: dimensionPicks,
       isVertexPick,
-      sourceKind,
+      projectedKind: sourceKind,
       newEntityId: () => randomId(12),
     })
     if (mutations.length > 0) {

@@ -37,6 +37,7 @@ import { planAddText, type AddTextFields } from '@/utils/yamlMutations/sketchTex
 import { pointDistanceZeroProblem } from '@/utils/yamlMutations/helpers'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { addConstraintProblem, constraintOperandRefProblem, isLegacyQueryWrapper } from '@/utils/constraintProblems'
+import { classifyBrepOperand } from '@/tools/operandProjection'
 import { dimensionSizeProblem, entitySizeProblem } from '@/utils/entitySizeProblems'
 import { evalExpr, exprRefusal } from '@/kernel/evalExpr'
 import { cannotEvaluate } from '@/utils/core/valueRules'
@@ -540,12 +541,15 @@ const TARGET_FORMS: ReadonlyArray<{ prefix: string; parts: number | 'at-least'; 
 
 function targetProblem(value: unknown, index: number): string | null {
   if (typeof value !== 'string') return `target ${index} must be a reference string, got ${json(value)}`
-  const accepted = `${TARGET_FORMS.map(form => `"${form.label}"`).join(', ')}, "@<query>", or "$<entityId>"`
+  const accepted = `${TARGET_FORMS.map(form => `"${form.label}"`).join(', ')}, a body edge/vertex query, "@<query>", or "$<entityId>"`
   if (value.length === 0) return `target ${index} is empty; accepted forms: ${accepted}`
   if (/\s/.test(value)) {
     return `target ${index} ${json(value)} contains a space, which no reference spelling allows; accepted forms: ${accepted}`
   }
   if (value.startsWith('@') || value.startsWith('$')) return null
+  // A body edge or vertex query is an operand the drive expands into a
+  // projection before the constraint is stored; a face or plane query is not.
+  if (value.startsWith('?') && classifyBrepOperand(value) !== null) return null
   for (const form of TARGET_FORMS) {
     if (!value.startsWith(form.prefix)) continue
     const parts = value.slice(form.prefix.length).split(':')

@@ -12,15 +12,47 @@ import { isProperRect, centerRectCorners } from '@/utils/geometry/rectGeometry'
 import { sameSnapVertex } from '@/utils/snapRefs'
 import { finishFitSplineMutations, pointsCoincide } from '@/utils/geometry/drawFinish'
 import type { DrawClickResult } from '@/utils/geometry/drawFinish'
+import { projectPartSnapRefs, type DrawProjectionContext } from '@/utils/geometry/projectPartSnapRefs'
 import { failLoud } from '@/utils/core/failLoud'
 
 export type { DrawSnapState }
 export type { DrawClickResult }
+export type { DrawProjectionContext }
 export { resolveSnapPoint }
 
-/** Pure draw click handler. Accepts all snap/draw state as plain data; has no store reads.
- *  newEntityIdFn is injected so tests can provide a deterministic ID instead of randomId(). */
+/**
+ * Pure draw click handler. Accepts all snap/draw state as plain data; has no
+ * store reads. newEntityIdFn is injected so tests can provide a deterministic
+ * ID instead of randomId(). A body snap ref in the result is rewritten to the
+ * projection the sketch stores, ahead of the entity add, when `projection` is
+ * supplied.
+ */
 export function computeDrawClick(
+  tool: string,
+  drawPoints: readonly [number, number][],
+  rawPoint: readonly [number, number],
+  snap: DrawSnapState,
+  featureId: string,
+  newEntityIdFn: () => string,
+  sketch?: Record<string, Entity>,
+  otherSketches?: Record<string, Record<string, Entity>>,
+  projection?: DrawProjectionContext,
+): DrawClickResult {
+  const result = computeDrawClickInner(
+    tool, drawPoints, rawPoint, snap, featureId, newEntityIdFn, sketch, otherSketches,
+  )
+  if (projection === undefined || result.mutations.length === 0) return result
+  return {
+    ...result,
+    mutations: projectPartSnapRefs(result.mutations, featureId, {
+      recorded: projection.recorded,
+      pending: projection.pending,
+      newEntityId: projection.newEntityId ?? newEntityIdFn,
+    }),
+  }
+}
+
+function computeDrawClickInner(
   tool: string,
   drawPoints: readonly [number, number][],
   rawPoint: readonly [number, number],

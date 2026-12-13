@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest'
 import type { PartConstraint, PartDoc } from '@/types/cad'
 import {
   addConstraintProblem,
+  brepOperandProblem,
   constraintOperandRefProblem,
   duplicateConstraintOf,
   midpointShapeReason,
@@ -515,5 +516,99 @@ describe('duplicate constraint rows', () => {
     const withDiameter = withRows({ id: 'c_dia', kind: 'diameter', target: '$e1', value: 8 })
     expect(addConstraintProblem(sketchAt(withDiameter), 'diameter', ['$e1'], 8))
       .toBe('diameter does not apply to ellipse')
+  })
+})
+
+// A body operand is a projection the solve pins. The rule refuses the sets that
+// would leave nothing to move or that the projected kind makes degenerate; one
+// test per usable and refused cell of the plan's table.
+describe('brepOperandProblem', () => {
+  const projected = (kind: string, degenerate = false) => ({ source: 'body' as const, kind, degenerate })
+  const sketch = (kind: string) => ({ source: 'sketch' as const, kind })
+
+  it('refuses every operand being body geometry', () => {
+    expect(brepOperandProblem('parallel', [projected('line'), projected('line')]))
+      .toBe('Both picks are body geometry; nothing in the sketch would move.')
+    expect(brepOperandProblem('point_distance', [projected('point'), projected('point')]))
+      .toBe('Both picks are body geometry; nothing in the sketch would move.')
+  })
+
+  it('coincident: a point with a body vertex, a body edge or a sketch curve', () => {
+    expect(brepOperandProblem('coincident', [sketch('point'), projected('point')])).toBeNull()
+    expect(brepOperandProblem('coincident', [sketch('point'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('coincident', [projected('point'), sketch('arc')])).toBeNull()
+    expect(brepOperandProblem('coincident', [sketch('line'), projected('line')]))
+      .toMatch(/two curves have no point to share/)
+  })
+
+  it('horizontal/vertical: two points with a body vertex, but never one body line', () => {
+    expect(brepOperandProblem('horizontal', [projected('point'), sketch('point')])).toBeNull()
+    expect(brepOperandProblem('vertical', [sketch('point'), projected('point')])).toBeNull()
+    expect(brepOperandProblem('horizontal', [projected('line')])).toMatch(/nothing to move/)
+    expect(brepOperandProblem('vertical', [projected('line')])).toMatch(/nothing to move/)
+  })
+
+  it('parallel/normal: a sketch line with a body line, but not an end-on body line', () => {
+    expect(brepOperandProblem('parallel', [sketch('line'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('normal', [projected('line'), sketch('line')])).toBeNull()
+    expect(brepOperandProblem('parallel', [sketch('line'), projected('line', true)])).toMatch(/end-on/)
+    expect(brepOperandProblem('normal', [projected('line', true), sketch('line')])).toMatch(/end-on/)
+  })
+
+  it('colinear: a sketch line or point with a body line, but not an end-on line', () => {
+    expect(brepOperandProblem('colinear', [sketch('line'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('colinear', [sketch('point'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('colinear', [projected('line', true), sketch('line')])).toMatch(/end-on/)
+  })
+
+  it('equal_length: line with line, arc with circle, but not a body ellipse', () => {
+    expect(brepOperandProblem('equal_length', [sketch('line'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('equal_length', [sketch('arc'), projected('circle')])).toBeNull()
+    expect(brepOperandProblem('equal_length', [sketch('circle'), projected('ellipse')])).toMatch(/ellipse/)
+  })
+
+  it('concentric: a curve with a body curve or centre, but not a body line', () => {
+    expect(brepOperandProblem('concentric', [sketch('circle'), projected('arc')])).toBeNull()
+    expect(brepOperandProblem('concentric', [sketch('ellipse'), projected('ellipse')])).toBeNull()
+    expect(brepOperandProblem('concentric', [sketch('circle'), projected('point')])).toBeNull()
+    expect(brepOperandProblem('concentric', [sketch('circle'), projected('line')])).toMatch(/body edge is a line/)
+  })
+
+  it('tangent: the pair table judges the projected kinds', () => {
+    expect(brepOperandProblem('tangent', [sketch('line'), projected('circle')])).toBeNull()
+    expect(brepOperandProblem('tangent', [sketch('line'), projected('line')])).toMatch(/tangent does not apply/)
+  })
+
+  it('midpoint: a point with a body line, a body vertex with a sketch line, three points', () => {
+    expect(brepOperandProblem('midpoint', [sketch('point'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('midpoint', [projected('point'), sketch('line')])).toBeNull()
+    expect(brepOperandProblem('midpoint', [projected('point'), projected('point'), sketch('point')])).toBeNull()
+    expect(brepOperandProblem('midpoint', [sketch('point'), projected('circle')])).toMatch(/body edge is a curve/)
+  })
+
+  it('fixed, group and projection never take a body operand', () => {
+    expect(brepOperandProblem('fixed', [projected('point')])).toMatch(/already pinned/)
+    expect(brepOperandProblem('group', [projected('line')])).toMatch(/not a member/)
+    // The projection command owns its source; it never pre-projects one.
+    expect(brepOperandProblem('projection', [projected('line')])).toBeNull()
+  })
+
+  it('single dimensions cannot measure a lone body edge', () => {
+    expect(brepOperandProblem('length', [projected('line')])).toMatch(/pinned in place/)
+    expect(brepOperandProblem('radius', [projected('circle')])).toMatch(/pinned in place/)
+    expect(brepOperandProblem('diameter', [projected('arc')])).toMatch(/pinned in place/)
+  })
+
+  it('pair dimensions take one sketch and one body operand, not an end-on line', () => {
+    expect(brepOperandProblem('point_distance', [sketch('point'), projected('point')])).toBeNull()
+    expect(brepOperandProblem('angle', [sketch('line'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('line_distance', [sketch('point'), projected('line')])).toBeNull()
+    expect(brepOperandProblem('angle', [sketch('line'), projected('line', true)])).toMatch(/end-on/)
+    expect(brepOperandProblem('line_distance', [sketch('point'), projected('line', true)])).toMatch(/end-on/)
+  })
+
+  it('has nothing to say about a sketch-only pick', () => {
+    expect(brepOperandProblem('parallel', [sketch('line'), sketch('line')])).toBeNull()
+    expect(brepOperandProblem('fixed', [sketch('point')])).toBeNull()
   })
 })

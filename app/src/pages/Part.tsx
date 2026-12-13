@@ -8,7 +8,8 @@ import { isWholePartSelectionId, stripSelectionWrapper } from '@/utils/query/sel
 import { faceSelectionQuery } from '@/utils/query/faceSelection'
 import { parseQuery } from '@/utils/query'
 import { selectionSourceFeatureIds } from '@/utils/query/pickOrder'
-import { findEdgeKindForQuery } from '@/picking/partDispatchCallbacks'
+import { findProjectedEdgeFacts } from '@/picking/partDispatchCallbacks'
+import { frameFromPlaneTransform } from '@/kernel/types3d'
 import { classifyPendingAdd, redundantWithoutConstraint, decideUnDrive } from '@/kernel/features/constraintProbe'
 import { isDrivableConstraintKind } from '@/registry/constraintRegistry'
 import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
@@ -1301,9 +1302,19 @@ export default function Part() {
       }
       return out
     })
-    // The constraint command projects a picked body edge by its curve kind; the
-    // dimension tool reads the same fact from the hover instead.
-    setSketchCallback('resolveEdgeKind', (query: string) => findEdgeKindForQuery(query) ?? null)
+    // The constraint command projects a picked body edge by the kind it will
+    // have in this sketch (a tilted circle is an ellipse) and refuses an end-on
+    // line; the solve's own frame is what decides both.
+    setSketchCallback('resolveProjectedEdge', (query: string, featureId: string) => {
+      const feature = docRef.current?.features?.find(f => f.id === featureId)
+      const frame = sketchFrame(
+        solveResults?.[featureId],
+        sketchFrames?.[featureId],
+        feature?.kind === 'sketch' ? feature.plane : undefined,
+      )
+      if (!frame) return null
+      return findProjectedEdgeFacts(query, frameFromPlaneTransform(frame.plane_transform))
+    })
     // The feature arrow asks this before restoring a field on unmount: writing
     // into a session OK or Cancel already closed would be a second undo entry
     // or a dirty rewound document.

@@ -5,6 +5,7 @@
 // utils/__tests__/codeConventions.test.ts.
 import type { Mutation } from '@/types/cad'
 import { insertCoincidentPoint, SNAP_EPS } from '@/utils/geometry/drawAutoConstraints'
+import { projectPartSnapRefs, type DrawProjectionContext } from '@/utils/geometry/projectPartSnapRefs'
 import { sameSnapVertex } from '@/utils/snapRefs'
 
 /** The result shape `computeDrawClick` and `computeDrawFinish` share. Declared
@@ -101,6 +102,7 @@ export function computeDrawFinish(
   drawSnapRefs: readonly (string | null)[],
   featureId: string,
   newEntityIdFn: () => string,
+  projection?: DrawProjectionContext,
 ): DrawClickResult {
   const nothing: DrawClickResult = { mutations: [], nextDrawPoints: null, nextDrawSnap: null, gestureComplete: false }
   if (tool !== 'fit_spline') return nothing
@@ -110,5 +112,14 @@ export function computeDrawFinish(
   // on the pointer path (which appends the repeated seam point) and clears the
   // buffer, so a staged gesture can never end on its own start. A buffer that
   // happens to carry one is committed as authored.
-  return finishFitSplineMutations(featureId, points, refs, newEntityIdFn)
+  const result = finishFitSplineMutations(featureId, points, refs, newEntityIdFn)
+  if (projection === undefined || result.mutations.length === 0) return result
+  return {
+    ...result,
+    mutations: projectPartSnapRefs(result.mutations, featureId, {
+      recorded: projection.recorded,
+      pending: projection.pending,
+      newEntityId: projection.newEntityId ?? newEntityIdFn,
+    }),
+  }
 }

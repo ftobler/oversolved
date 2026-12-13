@@ -202,6 +202,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       mesh,
       edgeQueries,
       edgeKinds: edges.map(e => e.kind),
+      edgeData: edges,
       vertexQueries,
       updateFaceGeometryForIndex,
       clearFaceGeometry,

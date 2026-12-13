@@ -22,14 +22,15 @@ import { isEdgeRestriction, isVertexRestriction } from '@/kernel/occ/primitives'
 export const PROJECTABLE_CURVE_KINDS: ReadonlySet<string> = new Set(['circle', 'arc', 'ellipse', 'spline'])
 
 /**
- * The entity kind to declare for a projected body edge. The edge's curve kind
- * (when the body reported one) picks the base kind; an unknown kind is a line.
- * A tilted circle still declares 'circle' here -- the projection lowerer
- * promotes it to an ellipse once it sees the sketch plane orientation, and
- * `refreshProjectedPickKinds` picks that up on the next solve.
+ * The entity kind to declare for a projected body edge. The caller passes the
+ * kind the pick already resolved against the sketch frame (`resolveProjectedEdge`
+ * promotes a tilted circle to an ellipse, and a driver that cannot read the
+ * frame passes the 3D curve kind); anything outside the projectable curve kinds
+ * is a line. `refreshProjectedPickKinds` still adopts whatever the solve
+ * resolved afterwards.
  */
-export function projectedKindForEdge(sourceKind: string | null | undefined): string {
-  return sourceKind && PROJECTABLE_CURVE_KINDS.has(sourceKind) ? sourceKind : 'line'
+export function projectedKindForEdge(projectedKind: string | null | undefined): string {
+  return projectedKind && PROJECTABLE_CURVE_KINDS.has(projectedKind) ? projectedKind : 'line'
 }
 
 export interface ProjectionConstraintLike {
@@ -136,8 +137,9 @@ export interface ProjectedOperandPlanInput {
   pending?: readonly PlannedProjection[]
   // True when the query came from the B-rep vertex layer.
   isVertexPick: boolean
-  // Curve kind of the picked edge, when the body reported one.
-  sourceKind?: string | null
+  // The kind the picked edge will have in this sketch (a tilted circle is an
+  // ellipse), when the caller can resolve it.
+  projectedKind?: string | null
   newEntityId: () => string
 }
 
@@ -186,7 +188,7 @@ function findExistingProjection(
   recorded: readonly RecordedProjection[] | undefined,
   pending: readonly PlannedProjection[],
   isVertexPick: boolean,
-  sourceKind: string | null | undefined,
+  projectedKind: string | null | undefined,
 ): { entityId: string; kind: string } | null {
   const recordedHit = (recorded ?? []).find(p => p.source === query)
   if (recordedHit) {
@@ -196,7 +198,7 @@ function findExistingProjection(
     // only a document that cannot name it falls back to the pick-time kind.
     const kind = entity
       ? getEntityKind(entity)
-      : recordedHit.kind ?? (isVertexPick ? 'point' : projectedKindForEdge(sourceKind))
+      : recordedHit.kind ?? (isVertexPick ? 'point' : projectedKindForEdge(projectedKind))
     return { entityId: recordedHit.entityId, kind }
   }
 
@@ -210,7 +212,7 @@ function findExistingProjection(
     const entity = sketch?.[solvedId]
     return entity
       ? { entityId: solvedId, kind: getEntityKind(entity) }
-      : { entityId: solvedId, kind: isVertexPick ? 'point' : projectedKindForEdge(sourceKind) }
+      : { entityId: solvedId, kind: isVertexPick ? 'point' : projectedKindForEdge(projectedKind) }
   }
 
   const earlier = pending.find(p => p.source === query)
@@ -227,11 +229,11 @@ function findExistingProjection(
  * sketch vertices for a distance or coincident.
  */
 export function planProjectedOperand(input: ProjectedOperandPlanInput): ProjectedOperandPlan {
-  const { query, featureId, sketch, recorded, pending = [], isVertexPick, sourceKind, newEntityId } = input
+  const { query, featureId, sketch, recorded, pending = [], isVertexPick, projectedKind, newEntityId } = input
 
-  const existing = findExistingProjection(query, sketch, recorded, pending, isVertexPick, sourceKind)
+  const existing = findExistingProjection(query, sketch, recorded, pending, isVertexPick, projectedKind)
   const kind = existing?.kind
-    ?? (isVertexPick ? 'point' : projectedKindForEdge(sourceKind))
+    ?? (isVertexPick ? 'point' : projectedKindForEdge(projectedKind))
   const entityId = existing?.entityId ?? newEntityId()
 
   const mutations: PlannedProjectionMutation[] = existing

@@ -2,7 +2,9 @@ import type { Tool, ToolContext, ToolHandlers } from '@/registry/toolRegistry'
 import type { Point } from '@/types/cad'
 import type { DragState, DragPendingState } from '@/stores/sketchEditorStore'
 import type { DragMember } from '@/types/drag'
-import { shouldActivateDrag, computeDragMutation } from '@/utils/geometry/dragLogic'
+import { shouldActivateDrag, computeDragMutations } from '@/utils/geometry/dragLogic'
+import type { RecordedProjection } from '@/tools/operandProjection'
+import { randomId } from '@/utils/yamlMutations'
 import { groupDragMembers } from '@/utils/geometry/groupDragMembers'
 import { getLastDragSolve } from '@/utils/geometry/dragSolveRegistry'
 import type { SnapTarget } from '@/utils/geometry/snapDetection'
@@ -16,6 +18,9 @@ export interface DragToolContext extends ToolContext {
   setDragPending: (pending: DragToolContext['dragPending']) => void
   setDragSnap: (snap: SnapTarget | null) => void
   startClient: [number, number] | null
+  // The sketch's recorded projections, so a body snap reuses a projection this
+  // sketch already holds instead of stacking a duplicate.
+  projectedSources?: readonly RecordedProjection[] | null
 }
 
 /**
@@ -38,6 +43,8 @@ export interface DragContextSource {
 
 export interface DragContextHandlers {
   onMutation: ToolContext['onMutation']
+  onMutationBatch?: ToolContext['onMutationBatch']
+  projectedSources?: readonly RecordedProjection[] | null
   setDrag: DragToolContext['setDrag']
   setDragPending: DragToolContext['setDragPending']
   setDragSnap: DragToolContext['setDragSnap']
@@ -93,6 +100,8 @@ export function buildDragToolContext(
       : source.hoveredVertexPosition,
     hoveredSnapKind: source.hoveredSnapKind,
     onMutation: handlers.onMutation,
+    ...(handlers.onMutationBatch !== undefined && { onMutationBatch: handlers.onMutationBatch }),
+    ...(handlers.projectedSources !== undefined && { projectedSources: handlers.projectedSources }),
     drag: overrides.drag !== undefined ? overrides.drag : asToolDrag(source.drag),
     dragPending: overrides.dragPending !== undefined ? overrides.dragPending : asToolPending(source.dragPending),
     dragSnap: source.dragSnap,
@@ -205,17 +214,26 @@ export function createDragTool(): DragTool {
       // seeds from the on-screen state (no basin jump on release). Read here,
       // synchronously in the pointer-up handler -- the rAF loop's cleanup
       // clears the registry only after the store update re-renders.
-      const mutation = computeDragMutation(endClient, context.drag, context.dragSnap ?? null, getLastDragSolve())
+      const mutations = computeDragMutations(
+        endClient, context.drag, context.dragSnap ?? null, getLastDragSolve(),
+        {
+          recorded: context.projectedSources ?? undefined,
+          newEntityId: () => randomId(12),
+        },
+      )
       // A locked circle (fully constrained) or a radius drag with no solved
       // radius emits nothing: there is no mutation and no re-solve, so the
       // viewport must not freeze this preview waiting for a solve that will
       // never arrive. Report the outcome on the SAME write that clears the
       // drag: the held-preview tracker must see both together, because a render
       // in between would read the old verdict with the cleared drag.
-      if (mutation) {
-        context.onMutation?.(mutation)
+      if (mutations.length > 1 && context.onMutationBatch) {
+        context.onMutationBatch(mutations)
+      } else {
+        for (const mutation of mutations) context.onMutation?.(mutation)
       }
-      context.setDrag(null, mutation !== null && context.onMutation != null)
+      const committed = mutations.length > 0 && (context.onMutation != null || context.onMutationBatch != null)
+      context.setDrag(null, committed)
       context.setDragSnap(null)
     },
   }

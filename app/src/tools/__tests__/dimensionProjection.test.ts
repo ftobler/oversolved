@@ -16,7 +16,7 @@ const plan = (over: Partial<Parameters<typeof planBrepDimensionPick>[0]> = {}) =
     featureId: 'S1',
     sketch: null,
     isVertexPick: false,
-    sourceKind: 'line',
+    projectedKind: 'line',
     newEntityId: () => 'NEW',
     ...over,
   })
@@ -63,13 +63,13 @@ describe('planBrepDimensionPick', () => {
   })
 
   it('carries the edge curve kind into the projection and the pick', () => {
-    const { mutations, pick } = plan({ sourceKind: 'circle' })
+    const { mutations, pick } = plan({ projectedKind: 'circle' })
     expect(mutations[0]).toMatchObject({ kind: 'circle' })
     expect(pick.entityKind).toBe('circle')
   })
 
   it('projects a body vertex as a point and dimensions its xy vertex', () => {
-    const { mutations, pick } = plan({ query: VERTEX_Q, isVertexPick: true, sourceKind: null })
+    const { mutations, pick } = plan({ query: VERTEX_Q, isVertexPick: true, projectedKind: null })
     expect(mutations[0]).toMatchObject({ kind: 'point', source: VERTEX_Q })
     expect(pick).toEqual({ isVertex: true, target: 'vertex:S1:NEW:xy', entityKind: null, source: VERTEX_Q })
   })
@@ -88,7 +88,7 @@ describe('planBrepDimensionPick', () => {
     const sketch = {
       P1: { center: [0, 0], a: 2, b: 1, theta: 0, projected: true, source: EDGE_Q },
     } as unknown as Sketch
-    const { pick } = plan({ sketch, sourceKind: 'circle' })
+    const { pick } = plan({ sketch, projectedKind: 'circle' })
     expect(pick.entityKind).toBe('ellipse')
   })
 

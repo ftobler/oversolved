@@ -21,6 +21,10 @@ import { repoFromSnapshot } from '@/kernel/builder'
 import type { BuildState } from '@/kernel/types3d'
 import type { PlaneFrame } from '@/kernel/features/projectionLowering'
 import { projectSourceQuery } from '@/kernel/features/sketch'
+import { frameFromPlaneTransform } from '@/kernel/types3d'
+import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
+import { classifyBrepOperand } from '@/tools/operandProjection'
+import { expandBrepConstraintOperands } from '@/drive/constraintOperands'
 import { createDocSession, type DocSession } from '@/session/DocSession'
 import type { SolveOptions, SolveSchedulerState } from '@/session/SolveScheduler'
 import { cloneDocForUndo } from '@/utils/yamlMutations/undoSnapshot'
@@ -190,6 +194,16 @@ export interface HeadlessPart {
   featureMeasures(): Promise<FeatureMeasure[] | null>
   idle(): Promise<void>
   run(steps: readonly ScriptStep[]): Promise<ScriptRunOutcome>
+}
+
+/** An `add_constraint` naming a body edge or vertex needs the last solve's edge
+ *  geometry (its projected kind and end-on test) and the sketch frame, so it
+ *  settles before the step the same way a selector pick does. */
+function hasBrepConstraintTarget(mutation: unknown): boolean {
+  if (typeof mutation !== 'object' || mutation === null) return false
+  const step = mutation as { type?: unknown; targets?: unknown }
+  return step.type === 'add_constraint' && Array.isArray(step.targets)
+    && step.targets.some(target => typeof target === 'string' && classifyBrepOperand(target) !== null)
 }
 
 /** A face projection is the one add whose input lives in the last solved body. */
@@ -565,6 +579,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           // same solve. A delete of a face projection needs the settled face too,
           // so its freeze rows are the current members, not the previous solve's.
           const needsParts = usesSelectionAid(step.mutation) || isFaceProjectionStep(step.mutation)
+            || hasBrepConstraintTarget(step.mutation)
           const needsSettled = usesSettledSketchGeometry(step.mutation, docBox.current)
           if (needsParts || needsSettled) {
             if (solve.owed()) {
@@ -607,7 +622,31 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           // the layer rows the step reply reports.
           const importable = resolveDxfFile(validated.mutation, opts.files, docBox.current)
           if (!importable.ok) return { ok: false, code: importable.code, message: importable.message }
-          const projected = withProjectionFreeze(importable.mutation, docBox.current, responseBox.current?.result)
+          // A body operand of add_constraint expands into the projection the
+          // editor plans and the row over it, in one execution (one undo entry).
+          const operands = expandBrepConstraintOperands(
+            importable.mutation, docBox.current, parts ?? null,
+            featureId => {
+              const result = responseBox.current?.result?.[featureId] as
+                { plane_transform?: { rotation: number[]; origin: number[] } } | undefined
+              if (result?.plane_transform !== undefined) return frameFromPlaneTransform(result.plane_transform)
+              const feature = docBox.current?.features?.find(candidate => candidate.id === featureId)
+              const builtin = feature?.kind === 'sketch'
+                ? builtinPlaneTransform(feature.plane ?? '@builtin_plane_front')
+                : null
+              return builtin === null ? null : frameFromPlaneTransform(builtin)
+            },
+          )
+          if (!operands.ok) return errorResult('refused', operands.message)
+          if (operands.mutations.length > 1) {
+            try {
+              return session.executeGroup(operands.mutations)
+            } catch (e) {
+              if (!(e instanceof MutationRefusal)) throw e
+              return errorResult('refused', e.message)
+            }
+          }
+          const projected = withProjectionFreeze(operands.mutations[0], docBox.current, responseBox.current?.result)
           // A face freeze records the member rows from the settle the step
           // flushed above, so a journal replay writes the same bytes without a
           // live solve.

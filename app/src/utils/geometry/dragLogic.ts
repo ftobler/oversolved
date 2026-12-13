@@ -7,7 +7,8 @@ import type { SnapTarget, SnapCandidate, EntityCandidate } from '@/utils/geometr
 import type { CircleDragMode } from '@/kernel/features/circleDragMode'
 import { findSnapTarget, collectEntityCandidatesFlat } from '@/utils/geometry/snapDetection'
 import { isPureClick, CLICK_THRESHOLD_PX } from '@/utils/pointerAbstraction'
-import { PART_SNAP_FEAT_PREFIX } from '@/utils/geometry/partSnapProjection'
+import { planProjectedOperand, type PlannedProjection, type RecordedProjection } from '@/tools/operandProjection'
+import { brepOperandProblem } from '@/utils/constraintProblems'
 import { VERTEX_POINT_KEY_SUFFIXES } from '@/types/vertexKeys'
 
 // Drag snap radii in screen pixels. The vertex pull zone is deliberately larger
@@ -365,20 +366,20 @@ export function computeDragMutation(
     return { type: 'move_entity', featureId: drag.featureId, entityId: drag.entityId, delta, solvedGeometry }
   }
 
-  if (snapTarget?.kind === 'vertex') {
-    // Part snap targets encode the body featureId with BODY_SNAP_FEAT_PREFIX; no constraint is
-    // created because the projected 3D position is a positional reference only.
-    const isPartSnap = snapTarget.vertexId?.startsWith(`vertex:${PART_SNAP_FEAT_PREFIX}`)
-    if (isPartSnap) {
-      return {
-        type: 'move_vertex',
-        featureId: drag.featureId,
-        entityId: drag.entityId,
-        vertexKey: drag.vertexKey,
-        to: snapTarget.position,
-        solvedGeometry,
-      }
+  if (snapTarget?.partSource) {
+    // A body snap without the projection context is the position-only fallback.
+    // The prod commit goes through computeDragMutations, which plans it.
+    return {
+      type: 'move_vertex',
+      featureId: drag.featureId,
+      entityId: drag.entityId,
+      vertexKey: drag.vertexKey,
+      to: snapTarget.position,
+      solvedGeometry,
     }
+  }
+
+  if (snapTarget?.kind === 'vertex') {
     return {
       type: 'move_vertex_with_constraint',
       featureId: drag.featureId,
@@ -392,18 +393,6 @@ export function computeDragMutation(
   }
 
   if (snapTarget?.kind === 'entity') {
-    // Part edge snap: position only, no constraint.
-    const isPartEntitySnap = snapTarget.entityRef?.startsWith(`entity:${PART_SNAP_FEAT_PREFIX}`)
-    if (isPartEntitySnap) {
-      return {
-        type: 'move_vertex',
-        featureId: drag.featureId,
-        entityId: drag.entityId,
-        vertexKey: drag.vertexKey,
-        to: snapTarget.position,
-        solvedGeometry,
-      }
-    }
     return {
       type: 'move_vertex_with_constraint',
       featureId: drag.featureId,
@@ -424,4 +413,82 @@ export function computeDragMutation(
     to: drag.currentWorld,
     solvedGeometry,
   }
+}
+
+/** What a body snap release needs to plan the projection it binds to: the
+ *  sketch's recorded projections (reuse), the id source, and the pending plans
+ *  of an earlier release in the same gesture. */
+export interface DragSnapPlanContext {
+  recorded?: readonly RecordedProjection[]
+  pending?: PlannedProjection[]
+  newEntityId: () => string
+}
+
+/**
+ * The mutations a drag release commits. A snap onto body geometry is the one
+ * case that is more than one: the planned `add_projected_entity` then the move
+ * constrained to the projection, one undo entry. A snap the applicability rule
+ * refuses, or one the caller cannot plan, still moves the point (position only)
+ * and authors nothing; a drag never fails.
+ */
+export function computeDragMutations(
+  endClient: readonly [number, number],
+  drag: VertexOrEdgeDrag,
+  snapTarget: SnapTarget | null,
+  lastDragSolve?: { featureId: string; geometry?: Record<string, number[]>; mode?: CircleDragMode } | null,
+  plan?: DragSnapPlanContext,
+): Mutation[] {
+  const source = snapTarget?.partSource
+  if (!source || drag.type !== 'vertex' || drag.group || isPureClick(drag.startClient, endClient)) {
+    const single = computeDragMutation(endClient, drag, snapTarget, lastDragSolve)
+    return single === null ? [] : [single]
+  }
+  const solvedGeometry = lastDragSolve && lastDragSolve.featureId === drag.featureId
+    ? lastDragSolve.geometry
+    : undefined
+  const plain: Mutation = {
+    type: 'move_vertex',
+    featureId: drag.featureId,
+    entityId: drag.entityId,
+    vertexKey: drag.vertexKey,
+    to: snapTarget.position,
+    solvedGeometry,
+  }
+  const vertexRole = source.role === 'point'
+  // The snap states "same point" or "on that curve": coincident both ways. A
+  // body pick that cannot take it moves the point without a row instead.
+  if (plan === undefined
+    || brepOperandProblem('coincident', [
+      { source: 'body', kind: source.role === 'line' ? source.kind : 'point' },
+      { source: 'sketch', kind: 'point' },
+    ]) !== null) {
+    return [plain]
+  }
+  const projected = planProjectedOperand({
+    query: source.query,
+    featureId: drag.featureId,
+    sketch: null,
+    recorded: plan.recorded,
+    pending: plan.pending,
+    isVertexPick: vertexRole,
+    projectedKind: vertexRole ? null : source.kind,
+    newEntityId: plan.newEntityId,
+  })
+  plan.pending?.push(projected)
+  // A centre snap names the projected circle's centre vertex; a vertex or edge
+  // snap names the projected point's xy or the projected entity itself.
+  const target = source.role === 'center'
+    ? `${projected.target.replace(/^entity:/, 'vertex:')}:center`
+    : projected.target
+  const move: Mutation = {
+    type: 'move_vertex_with_constraint',
+    featureId: drag.featureId,
+    entityId: drag.entityId,
+    vertexKey: drag.vertexKey,
+    to: snapTarget.position,
+    constraintKind: 'coincident',
+    ...(source.role === 'line' ? { snapEntityRef: target } : { snapVertexId: target }),
+    solvedGeometry,
+  }
+  return [...projected.mutations, move]
 }
