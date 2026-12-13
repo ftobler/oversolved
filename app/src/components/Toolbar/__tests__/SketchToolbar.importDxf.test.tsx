@@ -28,7 +28,7 @@ function renderToolbar(canImportDxf: boolean) {
   const onImportDxf = vi.fn()
   render(
     <CommandRegistryProvider value={registry}>
-      <SketchToolbar onResetViewport={vi.fn()} onImportDxf={onImportDxf} canImportDxf={canImportDxf} />
+      <SketchToolbar onImportDxf={onImportDxf} canImportDxf={canImportDxf} />
     </CommandRegistryProvider>,
   )
   return { button: screen.getByTitle('Import DXF') as HTMLButtonElement, onImportDxf }

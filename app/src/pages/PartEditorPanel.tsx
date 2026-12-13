@@ -132,7 +132,7 @@ export default function PartEditorPanel({
             </button>
           </div>
           <div className="toolbar-group-gap" />
-          {mode === 'sketch' && <SketchToolbar onResetViewport={() => viewportRef.current?.autoZoomToFit(true)} onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
+          {mode === 'sketch' && <SketchToolbar onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
           {mode === 'feature' && (
             <>
               <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" onClick={handleAddSketch}><Icon src={featureSketchIcon} label="Sketch" /></button>

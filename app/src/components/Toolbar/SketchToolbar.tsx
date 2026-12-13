@@ -12,10 +12,8 @@ import ConstraintTools from '@/components/Toolbar/tools/ConstraintTools'
 import NgonTool from '@/components/Toolbar/tools/NgonTool'
 import { TOOL_DEFS } from '@/components/Toolbar/tools/toolsConfig'
 import { ToolItem } from '@/components/Toolbar/tools/ToolItem'
-import viewportResetIcon from '@/assets/icons/viewport-reset.svg'
 
 interface SketchToolbarProps {
-  onResetViewport: () => void
   // The page owns the file picker and the mutation; the toolbar only arms the
   // gesture, exactly like the header's Import STEP button.
   onImportDxf: () => void
@@ -29,7 +27,7 @@ const filletKey = CORE_KEYBINDINGS.find(b => b.command === 'fillet_corners')?.ke
 const patternKey = CORE_KEYBINDINGS.find(b => b.command === 'pattern_entities')?.key.toUpperCase()
 const constructionKey = CORE_KEYBINDINGS.find(b => b.command === 'toggle_construction')?.key.toUpperCase()
 
-export default function SketchToolbar({ onResetViewport, onImportDxf, canImportDxf }: SketchToolbarProps) {
+export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolbarProps) {
   const registry = useCommandRegistry()
   const gate = useSketchToolGate()
   const activeTool = useSketchEditorStore(s => s.activeTool)
@@ -103,13 +101,6 @@ export default function SketchToolbar({ onResetViewport, onImportDxf, canImportD
         onClick={() => registry.execute('set_tool_drag')}
         active={isDragActive || activeTool === 'drag' || activeTool === null}
         handle="toolbar:set_tool_drag"
-      />
-
-      <ToolbarButton
-        title="Reset Viewport"
-        icon={viewportResetIcon}
-        onClick={onResetViewport}
-        handle="toolbar:reset_viewport"
       />
 
       <div className="toolbar-group-gap" />

@@ -89,6 +89,16 @@ function tracePath(ctx: CanvasRenderingContext2D, pts: readonly Pv[]): void {
   ctx.closePath()
 }
 
+// One path from several closed loops, for the glyph's outer outline and its
+// holes: evenodd filling then leaves each hole open.
+function tracePolygons(ctx: CanvasRenderingContext2D, polys: readonly (readonly Pv[])[]): void {
+  ctx.beginPath()
+  for (const pts of polys) {
+    pts.forEach((p, j) => j ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy))
+    ctx.closePath()
+  }
+}
+
 const CUBE_FACES = [
   { verts: [4,5,6,7], label: 'Front',  normal: new THREE.Vector3( 0,  0,  1), fill: COLOR_FACE },
   { verts: [1,0,3,2], label: 'Back',   normal: new THREE.Vector3( 0,  0, -1), fill: COLOR_FACE },
@@ -611,30 +621,60 @@ function orbitHit(mx: number, my: number): Hit | null {
 // pixel to the other control and fail the union test instead of hiding behind
 // home winning. The drawn glyph, the pick disc and the neighbouring regions
 // are pinned together in CubeGizmo.utils.test.ts.
-export const HOME_CENTER = { x: 18, y: 18 }
-// A disc, like the orbit triangles: the drawn house is a 13x14px glyph, which
-// is a mean target on a phone.
+export const HOME_CENTER = { x: 13, y: 13 }
+// A disc, like the orbit triangles: the drawn house is about a 13x13px glyph,
+// which is a mean target on a phone.
 export const HOME_PICK_RADIUS = 10
-// House proportions: roof apex above the centre, walls below it, both kept
-// inside the pick disc so every painted pixel is clickable.
-const HOME_HALF_WIDTH = 6.5
-const HOME_ROOF = 7.5
-const HOME_WALL = 6.5
+// House proportions, relative to HOME_CENTER: the roof apex above the centre,
+// the eave line just above it and the walls below, all kept inside the pick
+// disc so every painted pixel is clickable. The eaves overhang the walls so the
+// flat silhouette reads as a house rather than a pentagon; the chimney breaks
+// the right slope and the door is a hole the evenodd fill leaves open.
+const HOME_APEX = 6.2
+const HOME_EAVE = 0.5
+const HOME_EAVE_HALF = 6.5
+const HOME_WALL_HALF = 5
+const HOME_WALL = 6.3
+const HOME_CHIMNEY_LEFT = 3
+const HOME_CHIMNEY_RIGHT = 4.5
+const HOME_CHIMNEY_TOP = 4.8
+const HOME_DOOR_HALF = 1.5
+const HOME_DOOR_TOP = 3.8
+const HOME_DOOR_BOTTOM = 6
 
-/** The house glyph in canvas px, for drawing and tests. */
-const HOME_GLYPH: readonly Pv[] = (() => {
+// The roof line runs from the apex to the eave tip; the chimney's feet sit on it.
+function homeRoofY(dx: number): number {
+  return -HOME_APEX + (HOME_APEX - HOME_EAVE) * (dx / HOME_EAVE_HALF)
+}
+
+/** The house glyph in canvas px, outer outline first, holes after. */
+const HOME_GLYPH_POLYS: readonly (readonly Pv[])[] = (() => {
   const { x, y } = HOME_CENTER
-  return [
-    { sx: x, sy: y - HOME_ROOF, z: 0 },
-    { sx: x + HOME_HALF_WIDTH, sy: y, z: 0 },
-    { sx: x + HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
-    { sx: x - HOME_HALF_WIDTH, sy: y + HOME_WALL, z: 0 },
-    { sx: x - HOME_HALF_WIDTH, sy: y, z: 0 },
+  const at = (dx: number, dy: number): Pv => ({ sx: x + dx, sy: y + dy, z: 0 })
+  const outline = [
+    at(0, -HOME_APEX),
+    at(HOME_CHIMNEY_LEFT, homeRoofY(HOME_CHIMNEY_LEFT)),
+    at(HOME_CHIMNEY_LEFT, -HOME_CHIMNEY_TOP),
+    at(HOME_CHIMNEY_RIGHT, -HOME_CHIMNEY_TOP),
+    at(HOME_CHIMNEY_RIGHT, homeRoofY(HOME_CHIMNEY_RIGHT)),
+    at(HOME_EAVE_HALF, -HOME_EAVE),
+    at(HOME_WALL_HALF, -HOME_EAVE),
+    at(HOME_WALL_HALF, HOME_WALL),
+    at(-HOME_WALL_HALF, HOME_WALL),
+    at(-HOME_WALL_HALF, -HOME_EAVE),
+    at(-HOME_EAVE_HALF, -HOME_EAVE),
   ]
+  const door = [
+    at(-HOME_DOOR_HALF, HOME_DOOR_BOTTOM),
+    at(HOME_DOOR_HALF, HOME_DOOR_BOTTOM),
+    at(HOME_DOOR_HALF, HOME_DOOR_TOP),
+    at(-HOME_DOOR_HALF, HOME_DOOR_TOP),
+  ]
+  return [outline, door]
 })()
 
-export function homeGlyphPolygon(): readonly Pv[] {
-  return HOME_GLYPH
+export function homeGlyphPolygons(): readonly (readonly Pv[])[] {
+  return HOME_GLYPH_POLYS
 }
 
 function homeHit(mx: number, my: number): Hit | null {
@@ -779,9 +819,11 @@ export function drawCubeGizmo(
 
   // Drawn with the other screen furniture, and filled bright on hover like the
   // arrows: the corner is clear of everything else, so nothing paints over it.
-  tracePath(ctx, homeGlyphPolygon())
+  // The door is a hole in the same path, so the evenodd fill keeps it open in
+  // both the rest and the hover colour.
+  tracePolygons(ctx, homeGlyphPolygons())
   ctx.fillStyle = hover?.type === 'home' ? COLOR_HOVER : COLOR_FACE
-  ctx.fill()
+  ctx.fill('evenodd')
 
   ctx.restore()
 
