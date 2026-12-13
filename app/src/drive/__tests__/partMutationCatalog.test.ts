@@ -7,7 +7,8 @@
 // other way round), a requiredness drift, a missing example, or a type that is
 // in the Rust enum but not in the ported set fails here by name.
 import { describe, it, expect } from 'vitest'
-import { MUTATION_CATALOG } from '@/drive/mutationCatalog'
+import { MUTATION_CATALOG, validateMutation } from '@/drive/mutationCatalog'
+import type { MutationInfo } from '@/drive/mutationCatalog'
 import { PART_MUTATION_BRANCHES, PART_MUTATION_ROWS } from '@/drive/partMutationCatalog'
 import { PORTED_MUTATION_TYPES, isPortedMutation } from '@/session/partMutationBridge'
 
@@ -52,4 +53,20 @@ describe('the part mutation catalog', () => {
       expect((row.example as { type?: string }).type, row.type).toBe(row.type)
     }
   })
+
+  // The example is what a reader copies, so a served example has to say what the
+  // boundary that serves it accepts. No `doc` is passed: the shape check alone
+  // runs, so no base document has to exist for this case. A hidden row is one
+  // the app writes and only the journal replay reapplies, so its example needs
+  // `allowInternal` instead of the strict script path; the row's own `hidden`
+  // flag is the reason, not a hand list that could fall behind it.
+  it.each(PART_MUTATION_ROWS.map(row => [row.type, row] as const))(
+    '%s: the served example passes the drive boundary',
+    (type, row) => {
+      const info: MutationInfo = MUTATION_CATALOG[type as keyof typeof MUTATION_CATALOG]
+      const result = validateMutation(row.example, { allowInternal: info.hidden === true })
+      const refusal = result.ok ? null : `${type}: ${result.error.message}`
+      expect(refusal).toBeNull()
+    },
+  )
 })

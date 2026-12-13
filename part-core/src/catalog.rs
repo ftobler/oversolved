@@ -26,7 +26,7 @@ const BASE_DOC: &str = r#"{
   "kind": "part",
   "length_unit": "mm",
   "features": [
-    {"id": "pl1", "kind": "plane", "label": "Offset plane", "definition": {"mode": "offset", "parent": "@builtin_plane_top", "offset": 10}},
+    {"id": "pl1", "kind": "plane", "label": "Offset plane", "definition": {"mode": "offset", "plane": "@builtin_plane_top", "offset": 10}},
     {"id": "sk1", "kind": "sketch", "label": "Plate", "plane": "@builtin_plane_front",
      "entities": [
        {"id": "bottom", "kind": "line"}, {"id": "right", "kind": "line"},
@@ -130,7 +130,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "set_part_transparency",
-        r#"{"type":"set_part_transparency","bodyId":"body_ex1","transparency":50}"#,
+        r#"{"type":"set_part_transparency","bodyId":"body_ex1","transparency":0.5}"#,
     ),
     (
         "set_part_metalness",
@@ -166,7 +166,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_plane",
-        r#"{"type":"add_plane","featureId":"pl2","label":"Second offset","definition":{"mode":"offset","parent":"@builtin_plane_top","offset":20}}"#,
+        r#"{"type":"add_plane","featureId":"pl2","label":"Second offset","definition":{"mode":"offset","plane":"@builtin_plane_top","offset":20}}"#,
     ),
     (
         "set_plane_definition_field",
@@ -295,7 +295,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_chamfer",
-        r#"{"type":"add_chamfer","featureId":"ch2","label":"Bevel","distance":2,"kind":"equal_distance"}"#,
+        r#"{"type":"add_chamfer","featureId":"ch2","label":"Bevel","distance":2,"kind":"distance"}"#,
     ),
     (
         "set_fillet_field",
@@ -419,7 +419,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "set_instance_pattern_field",
-        r#"{"type":"set_instance_pattern_field","featureId":"ip1","field":"orientation","value":"keep"}"#,
+        r#"{"type":"set_instance_pattern_field","featureId":"ip1","field":"orientation","value":"normal"}"#,
     ),
     (
         "add_instance_pattern_target",
@@ -455,7 +455,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_hole",
-        r#"{"type":"add_hole","featureId":"ho2","label":"Bore","sketch":"$sk2","diameter":8,"depth_mode":"blind","depth":12}"#,
+        r#"{"type":"add_hole","featureId":"ho2","label":"Bore","sketch":"@sk2","diameter":8,"depth_mode":"blind","depth":12}"#,
     ),
     (
         "set_hole_field",
@@ -463,7 +463,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_transform",
-        r#"{"type":"add_transform","featureId":"tr2","label":"Shift","bodies":["body_ex1"],"operation":"translate","translation":[10,0,0]}"#,
+        r#"{"type":"add_transform","featureId":"tr2","label":"Shift","bodies":["body_ex1"],"operation":"new","translation":[10,0,0]}"#,
     ),
     (
         "set_transform_field",
@@ -543,7 +543,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "set_sheet_metal_end_field",
-        r#"{"type":"set_sheet_metal_end_field","featureId":"sme1","field":"flat","value":true}"#,
+        r#"{"type":"set_sheet_metal_end_field","featureId":"sme1","field":"flat","value":"final"}"#,
     ),
     (
         "add_variable",
@@ -643,7 +643,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "paste_sketch_entities",
-        r#"{"type":"paste_sketch_entities","featureId":"sk3","clip":{"length_unit":"mm","entities":[{"id":"pe1","kind":"line"}],"initial":{"pe1":[0,0,5,0]},"constraints":[]},"offset":[0,2]}"#,
+        r#"{"type":"paste_sketch_entities","featureId":"sk3","clip":{"oversolved":1,"kind":"sketch-entities","length_unit":"mm","entities":[{"id":"pe1","kind":"line"}],"initial":{"pe1":[0,0,5,0]},"constraints":[]},"offset":[0,2]}"#,
     ),
     (
         "import_dxf",

@@ -1823,7 +1823,7 @@ mod tests {
             .unwrap()
             .extend([
                 json!({ "id": "Origin", "kind": "origin" }),
-                json!({ "id": "pl1", "kind": "plane", "definition": { "mode": "offset", "parent": "@builtin_plane_front", "offset": 10 } }),
+                json!({ "id": "pl1", "kind": "plane", "definition": { "mode": "offset", "plane": "@builtin_plane_front", "offset": 10 } }),
                 json!({ "id": "var1", "kind": "variable", "variable": { "expression": 40, "unit": "mm" } }),
             ]);
         assert!(write(&mut doc, 300.0).is_some());

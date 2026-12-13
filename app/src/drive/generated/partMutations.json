@@ -74,7 +74,7 @@
       "example": {
         "type": "set_part_transparency",
         "bodyId": "body_ex1",
-        "transparency": 50
+        "transparency": 0.5
       }
     },
     {
@@ -310,7 +310,7 @@
         "label": "Second offset",
         "definition": {
           "mode": "offset",
-          "parent": "@builtin_plane_top",
+          "plane": "@builtin_plane_top",
           "offset": 20
         }
       }
@@ -1293,7 +1293,7 @@
         "featureId": "ch2",
         "label": "Bevel",
         "distance": 2,
-        "kind": "equal_distance"
+        "kind": "distance"
       }
     },
     {
@@ -2394,7 +2394,7 @@
         "type": "set_instance_pattern_field",
         "featureId": "ip1",
         "field": "orientation",
-        "value": "keep"
+        "value": "normal"
       }
     },
     {
@@ -2772,7 +2772,7 @@
         "type": "add_hole",
         "featureId": "ho2",
         "label": "Bore",
-        "sketch": "$sk2",
+        "sketch": "@sk2",
         "diameter": 8,
         "depth_mode": "blind",
         "depth": 12
@@ -2875,7 +2875,7 @@
         "bodies": [
           "body_ex1"
         ],
-        "operation": "translate",
+        "operation": "new",
         "translation": [
           10,
           0,
@@ -3516,7 +3516,7 @@
         "type": "set_sheet_metal_end_field",
         "featureId": "sme1",
         "field": "flat",
-        "value": true
+        "value": "final"
       }
     },
     {
@@ -4624,6 +4624,8 @@
         "type": "paste_sketch_entities",
         "featureId": "sk3",
         "clip": {
+          "oversolved": 1,
+          "kind": "sketch-entities",
           "length_unit": "mm",
           "entities": [
             {
