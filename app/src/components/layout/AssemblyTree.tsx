@@ -406,7 +406,7 @@ export function AssemblyTree({
                     onClick={(e) => { e.stopPropagation(); toggleExpanded(child.key) }}
                     aria-label={`${expanded.has(child.key) ? 'Collapse' : 'Expand'} ${child.label}`}
                     aria-expanded={expanded.has(child.key)}
-                    title={expanded.has(child.key) ? 'Collapse' : 'Expand'}
+                    data-tip={expanded.has(child.key) ? 'Collapse' : 'Expand'}
                   >
                     <span className="material-icons">{expanded.has(child.key) ? 'expand_more' : 'chevron_right'}</span>
                   </button>
@@ -416,7 +416,7 @@ export function AssemblyTree({
                     type="button"
                     className="feature-visibility-btn"
                     onClick={(e) => { e.stopPropagation(); onSetLeafVisible?.(child.key, hidden) }}
-                    title={hidden ? 'Show' : 'Hide'}
+                    data-tip={hidden ? 'Show' : 'Hide'}
                     aria-label={hidden ? `Show ${child.label}` : `Hide ${child.label}`}
                   >
                     <Icon src={hidden ? iconEyeOffIcon : iconEyeIcon} label={hidden ? 'Hidden' : 'Visible'} />
@@ -450,7 +450,7 @@ export function AssemblyTree({
               timings={timingRows}
               onClick={onRebuild}
               isLoading={isRebuilding}
-              title="Rebuild assembly (rebuilds every part, clears cache)"
+              hint="click to rebuild every part, clears cache"
             />
           )}
         </div>
@@ -484,7 +484,7 @@ export function AssemblyTree({
                       type="button"
                       className="feature-visibility-btn"
                       onClick={(e) => { e.stopPropagation(); onToggleBuiltinVisible(b.id, !b.visible) }}
-                      title={b.visible ? 'Hide' : 'Show'}
+                      data-tip={b.visible ? 'Hide' : 'Show'}
                       aria-label={b.visible ? `Hide ${b.label}` : `Show ${b.label}`}
                     >
                       <Icon src={b.visible ? iconEyeIcon : iconEyeOffIcon} label={b.visible ? 'Visible' : 'Hidden'} />
@@ -579,7 +579,7 @@ export function AssemblyTree({
                       onClick={(e) => { e.stopPropagation(); toggleExpanded(node.key) }}
                       aria-label={`${expanded.has(node.key) ? 'Collapse' : 'Expand'} ${label}`}
                       aria-expanded={expanded.has(node.key)}
-                      title={expanded.has(node.key) ? 'Collapse' : 'Expand'}
+                      data-tip={expanded.has(node.key) ? 'Collapse' : 'Expand'}
                     >
                       <span className="material-icons">{expanded.has(node.key) ? 'expand_more' : 'chevron_right'}</span>
                     </button>
@@ -622,7 +622,7 @@ export function AssemblyTree({
                           type="button"
                           className="feature-visibility-btn"
                           onClick={(e) => { e.stopPropagation(); onToggleVisible(inst.handle, !visible) }}
-                          title={visible ? 'Hide' : 'Show'}
+                          data-tip={visible ? 'Hide' : 'Show'}
                           aria-label={visible ? 'Hide part' : 'Show part'}
                         >
                           <Icon src={visible ? iconEyeIcon : iconEyeOffIcon} label={visible ? 'Visible' : 'Hidden'} />

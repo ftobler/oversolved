@@ -25,12 +25,21 @@
   padding: 12px 16px;
   border-bottom: 1px solid #333;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   font-weight: 600;
   color: #f3f4f6;
   text-align: left;
   margin: 0;
+}
+
+/* The rebuild button's hover hint, on its own line under the title so the
+   title and the validation badge share the first one. */
+.rebuild-timing-popover .popover-hint {
+  flex: 1 0 100%;
+  font: var(--text-small);
+  color: #999;
 }
 
 .rebuild-timing-popover .popover-header strong {

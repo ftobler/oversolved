@@ -48,9 +48,12 @@ describe('AssemblyTree rebuild action', () => {
     const header = container.querySelector('.sidebar-top .sidebar-header') as HTMLElement
     expect(header).not.toBeNull()
     const button = within(header).getByRole('button', { name: /Rebuild geometry/i })
-    // The assembly tooltip says what the assembly rebuild does, which is more
-    // than the part editor's shared default.
-    expect(button.getAttribute('title')).toBe('Rebuild assembly (rebuilds every part, clears cache)')
+    // The assembly hint says what the assembly rebuild covers, and it rides in
+    // the timing popover header instead of a native title beside it.
+    expect(button).not.toHaveAttribute('title')
+    fireEvent.mouseEnter(button)
+    const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+    expect(popover.textContent).toContain('click to rebuild every part, clears cache')
     // The heading is still the header's text: the button contributes no label.
     expect(header.textContent).toBe('Parts')
   })

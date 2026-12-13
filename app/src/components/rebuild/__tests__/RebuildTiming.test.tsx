@@ -23,14 +23,19 @@ describe('RebuildTimingPopover', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('returns null when there are no rows', () => {
-    const { container } = render(
+  it('still shows its header and hint when there are no rows yet', () => {
+    render(
       <RebuildTimingPopover
         timings={[]}
+        hint="click to rebuild, clears cache"
         isVisible
       />
     )
-    expect(container.firstChild).toBeNull()
+    expect(screen.getByText('Rebuild Times')).toBeInTheDocument()
+    expect(screen.getByText('click to rebuild, clears cache')).toBeInTheDocument()
+    // No rows means no Total line either, so the header is not a stub above an
+    // empty body.
+    expect(screen.queryByText('Total:')).toBeNull()
   })
 
   it('renders one row per timing when visible', () => {
@@ -165,12 +170,14 @@ describe('RebuildButton with timing', () => {
     }, { timeout: 1000 })
   })
 
-  it('shows nothing on hover when no timings exist', async () => {
+  it('shows only the hint on hover when no timings exist', async () => {
     render(<RebuildButton {...baseProps} timings={[]} />)
     const button = screen.getByRole('button', { name: /Rebuild geometry/i })
 
     fireEvent.mouseEnter(button)
 
-    expect(screen.queryByText('Rebuild Times')).not.toBeInTheDocument()
+    expect(screen.getByText('Rebuild Times')).toBeInTheDocument()
+    expect(screen.getByText('click to rebuild, clears cache')).toBeInTheDocument()
+    expect(screen.queryByText('Total:')).toBeNull()
   })
 })

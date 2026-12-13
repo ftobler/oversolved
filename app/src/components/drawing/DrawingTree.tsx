@@ -215,7 +215,7 @@ export function DrawingTree({
                     type="button"
                     className="feature-visibility-btn"
                     onClick={event => { event.stopPropagation(); onToggleVisible(id, hidden) }}
-                    title={hidden ? 'Show' : 'Hide'}
+                    data-tip={hidden ? 'Show' : 'Hide'}
                     aria-label={hidden ? `Show ${label}` : `Hide ${label}`}
                   >
                     <Icon src={hidden ? iconEyeOffIcon : iconEyeIcon} />

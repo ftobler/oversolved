@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
+import { TooltipLayer } from '@/components/shared/TooltipLayer'
 
 const defaultProps = {
   timings: [],
@@ -158,6 +159,50 @@ describe('RebuildButton', () => {
       } finally {
         restore()
       }
+    })
+  })
+
+  // The hover hint lives in the timing popover header, not in a title: the two
+  // surfaces would otherwise stack on the same hover, and the native title box
+  // was the reported bug. A rebuild in flight disables the button, so the
+  // container is what has to answer the hover.
+  describe('hint surface', () => {
+    it('shows the hint in the timing popover and leaves no native title', () => {
+      const { container } = render(<><TooltipLayer /><RebuildButton {...defaultProps} /></>)
+      const button = screen.getByRole('button', { name: /Rebuild geometry/i })
+      expect(button).not.toHaveAttribute('title')
+      expect(button).toHaveAttribute('aria-label', 'Rebuild geometry')
+
+      fireEvent.mouseEnter(container.querySelector('.rebuild-button-container')!)
+
+      const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+      expect(popover).not.toBeNull()
+      expect(popover.textContent).toContain('Rebuild Times')
+      expect(popover.textContent).toContain('click to rebuild, clears cache')
+      // Exactly one hint surface: the layer draws nothing beside the popover.
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    })
+
+    it('still shows the hint while a rebuild has the button disabled', () => {
+      const { container } = render(
+        <>
+          <TooltipLayer />
+          <RebuildButton
+            {...defaultProps}
+            timings={[{ id: 'ex1', label: 'Extrude 1', ms: 12 }]}
+            isLoading
+          />
+        </>,
+      )
+      const button = screen.getByRole('button', { name: /Rebuild geometry/i })
+      expect(button).toBeDisabled()
+
+      // A disabled button gets no pointer events; its container does.
+      fireEvent.mouseEnter(container.querySelector('.rebuild-button-container')!)
+
+      const popover = document.body.querySelector('.rebuild-timing-popover') as HTMLElement
+      expect(popover.textContent).toContain('click to rebuild, clears cache')
+      expect(screen.queryByRole('tooltip')).toBeNull()
     })
   })
 
