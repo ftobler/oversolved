@@ -269,7 +269,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 32,
-        classes: &["euler", "stability", "structure"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 33,
@@ -300,10 +300,6 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["stability"],
     },
     KnownSeed {
-        seed: 43,
-        classes: &["coverage", "euler", "stability"],
-    },
-    KnownSeed {
         seed: 45,
         classes: &["stability"],
     },
@@ -321,7 +317,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 55,
-        classes: &["coverage", "euler", "order", "stability", "structure"],
+        classes: &["order", "stability"],
     },
     KnownSeed {
         seed: 58,
@@ -476,19 +472,11 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["stability"],
     },
     KnownSeed {
-        seed: 116,
-        classes: &["euler", "structure"],
-    },
-    KnownSeed {
         seed: 117,
         classes: &["stability"],
     },
     KnownSeed {
         seed: 119,
-        classes: &["stability"],
-    },
-    KnownSeed {
-        seed: 121,
         classes: &["stability"],
     },
     KnownSeed {
@@ -604,14 +592,6 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["stability"],
     },
     KnownSeed {
-        seed: 162,
-        classes: &["euler", "stability", "structure"],
-    },
-    KnownSeed {
-        seed: 163,
-        classes: &["euler", "stability", "structure"],
-    },
-    KnownSeed {
         seed: 164,
         classes: &["stability"],
     },
@@ -641,7 +621,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 176,
-        classes: &["euler", "stability", "structure"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 179,
@@ -721,7 +701,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 208,
-        classes: &["coverage", "euler", "stability"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 209,
@@ -813,7 +793,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 240,
-        classes: &["coverage", "euler", "stability", "structure"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 241,
@@ -909,7 +889,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 276,
-        classes: &["euler", "stability", "structure"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 277,
@@ -929,7 +909,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 285,
-        classes: &["coverage", "euler", "stability", "structure"],
+        classes: &["euler", "stability", "structure"],
     },
     KnownSeed {
         seed: 286,
@@ -945,7 +925,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 290,
-        classes: &["euler", "stability", "structure"],
+        classes: &["stability"],
     },
     KnownSeed {
         seed: 291,
@@ -957,15 +937,11 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 293,
-        classes: &["euler", "structure"],
+        classes: &["euler"],
     },
     KnownSeed {
         seed: 295,
         classes: &["stability"],
-    },
-    KnownSeed {
-        seed: 297,
-        classes: &["euler", "stability", "structure"],
     },
     KnownSeed {
         seed: 298,
