@@ -150,12 +150,23 @@ is itself the selector `role=button[name="Line"]`; `title` is tip text only),
 `console_log`, and for CSS debugging `inspect` (computed styles, box, and what
 covers it), `hover`, `type_text`, `press_key`, `scroll` and `set_viewport` (a
 `scale` above 1 renders readable pixels). `click_at`, `drag` and `move` press
-the page by coordinate, the only way onto a canvas. `choose_files` hands project
-files to a file input or to the picker a click opens, and `drop_files` drops
-them as a desktop file drag does (a mouse `drag` never becomes a file drop);
-both take only files inside the project. `reset` deletes the
-browser and relaunches one that has never seen this page. Use it to look at a
-UI change in the real app, not as a substitute for tests.
+the page by coordinate, the only way onto a canvas, and `scene` is how a canvas
+target is found first: it names a 3D target (or takes a page point or a model
+point), reports where to press and what a click there would resolve, and with
+`click=True` presses it and says whether the selection took it. `choose_files`
+hands project files to a file input or to the picker a click opens, and
+`drop_files` drops them as a desktop file drag does (a mouse `drag` never
+becomes a file drop); both take only files inside the project. `reset` deletes
+the browser and relaunches one that has never seen this page. Use it to look at
+a UI change in the real app, not as a substitute for tests.
+
+- Find and aim through the bridge, act only through real input. `scene` reads
+  `window.__oversolved` (a dev build, part editor pages only) with its read-only
+  methods (`inspect`, `idle`, `handles`, `pickAt`, `worldToScreen`); the
+  bridge's execute, script, mutation and repro paths are unreachable from the
+  webview, so a pick that misses, a hover that fights a click or a dead button
+  is still a bug an agent can find. The recipe is locate, check `picks`, click,
+  read `after`.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.

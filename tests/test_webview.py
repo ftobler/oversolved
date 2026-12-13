@@ -11,6 +11,7 @@ import base64
 import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from inspect import isawaitable
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,6 +34,86 @@ METRICS = {
     "full_height": 6000,
 }
 BOX = {"x": 10.0, "y": 20.0, "width": 30.0, "height": 40.0}
+# The part viewport's canvas as the probe publishes it: CSS pixels, with the
+# client origin of its top-left corner. Not at 0,0 on purpose, so a test that
+# forgets the conversion fails.
+CANVAS = {"x": 40.0, "y": 50.0, "width": 800.0, "height": 600.0}
+SETTLE = {"from": 7, "revision": 9, "republished": True, "pickBufferClean": True, "frames": 2}
+
+
+def bridge_inspect(
+    *,
+    selection: list[str] | None = None,
+    solve: dict[str, Any] | None = None,
+    settle: dict[str, Any] | None = SETTLE,
+) -> dict[str, Any]:
+    """An inspect() reply as the bridge shapes it, for the fake page."""
+    return {
+        "session": {
+            "docId": "doc-1",
+            "dirty": False,
+            "featureCount": 3,
+            "rollback": None,
+            "editingFeatureId": None,
+            "history": {"undo": ["add rect"], "redo": ["extrude"]},
+            "transactions": [],
+            "solve": {
+                "generation": 4, "pending": False, "running": False, "lastError": None,
+                **(solve or {}),
+            },
+            "validation": {"level": 2, "passed": True},
+            "bodies": {"count": 1, "ids": ["b1"]},
+        },
+        "editor": {
+            "normalSelection": list(selection or []),
+            "hoveredSelectionId": None,
+            "hoveredVertexId": None,
+            "activeTool": "select",
+            "activeFeatureId": None,
+            "editingFeatureId": None,
+            "rollbackPosition": None,
+            "drawPointCount": 0,
+            "dimensionPickCount": 0,
+            "activePickField": None,
+        },
+        "probe": {
+            "revision": 9,
+            "canvas": dict(CANVAS),
+            "camera": None,
+            "pickableCount": 3,
+            "handleCount": 3,
+            "settle": settle,
+        },
+    }
+
+
+class Replies(list[Any]):
+    """One bridge reply per call, the last one repeating.
+
+    A plain list is a reply (handles is a list of handles); this wrapper says the
+    list is a sequence of replies, which is how a click sees the state before and
+    the state after.
+    """
+
+
+def gl_handle(
+    handle: str, entity_key: str, aim: list[float] | None, layer: str = "face", kind: str = "point",
+) -> dict[str, Any]:
+    """One handles() entry as the probe shapes it: canvas-relative aim."""
+    return {
+        "kind": "gl",
+        "handle": handle,
+        "entityKey": entity_key,
+        "layer": layer,
+        "screenPoints": [],
+        **({"aim": aim} if aim is not None else {}),
+    }
+
+
+def dom_handle(handle: str, rect: list[float]) -> dict[str, Any]:
+    """A DOM control's handle: its client rect and the centre of it."""
+    x, y, width, height = rect
+    return {"kind": "dom", "handle": handle, "rect": rect, "aim": [x + width / 2, y + height / 2]}
 
 
 async def list_tools() -> list[Any]:
@@ -250,6 +331,18 @@ class FakePage:
         self.text = "visible text"
         # What locator.aria_snapshot answers, for controls.
         self.snapshot = '- button "Line"'
+        # The dev bridge: whether the part editor installed it, the reply per
+        # method (a Replies sequence is consumed one call at a time, so a click
+        # can see the state before and after), and every call the tools made.
+        self.bridge_present = True
+        self.bridge_results: dict[str, Any] = {
+            "inspect": lambda: bridge_inspect(),
+            "handles": lambda: [],
+            "pickAt": lambda: [],
+            "worldToScreen": lambda: [],
+            "idle": lambda: None,
+        }
+        self.bridge_calls: list[tuple[str, tuple[Any, ...]]] = []
         # What the in-page inspect script answered, and how many elements matched.
         self.matches = 1
         self.inspect_result: dict[str, Any] = {
@@ -297,7 +390,26 @@ class FakePage:
     async def fill(self, selector: str, text: str, timeout: int) -> None:
         self.calls.append(("fill", selector, text, timeout))
 
-    async def evaluate(self, expression: str) -> Any:
+    async def evaluate(self, expression: str, arg: Any = None) -> Any:
+        if expression == webview._BRIDGE_PRESENT_JS:
+            self.calls.append(("evaluate", expression))
+            return self.bridge_present
+        if expression == webview._BRIDGE_CALL_JS:
+            method, args = arg
+            self.calls.append(("bridge", method, tuple(args)))
+            self.bridge_calls.append((method, tuple(args)))
+            if method not in self.bridge_results:
+                raise AssertionError(f"the fake page has no bridge reply for {method}")
+            reply = self.bridge_results[method]
+            if isinstance(reply, Replies):
+                # One reply per call, the last one repeating: a click reads the
+                # state before and the state after.
+                reply = reply.pop(0) if len(reply) > 1 else reply[0]
+            result = reply() if callable(reply) else reply
+            if isawaitable(result):
+                # Playwright awaits a promise the page returns; the fake does too.
+                result = await result
+            return result
         self.calls.append(("evaluate", expression))
         return dict(self.metrics)
 
@@ -446,7 +558,7 @@ def test_tool_surface() -> None:
     assert names == {
         "back", "choose_files", "click", "click_at", "console_log", "controls", "current_url", "drag",
         "drop_files", "hover", "inspect", "move", "open_page", "page_text", "press_key",
-        "reload", "reset", "screenshot", "scroll", "set_viewport", "type_text",
+        "reload", "reset", "screenshot", "scene", "scroll", "set_viewport", "type_text",
     }
 
 
@@ -463,6 +575,7 @@ def test_tool_arguments() -> None:
     assert properties["choose_files"] == {"selector", "paths"}
     assert properties["drop_files"] == {"paths", "selector"}
     assert properties["controls"] == {"selector"}
+    assert properties["scene"] == {"target", "point", "world", "click", "button"}
 
 
 def test_argument_defaults() -> None:
@@ -577,6 +690,7 @@ def test_check_url_declines_anything_else(url: str) -> None:
     ("screenshot", {"selector": ""}),
     ("screenshot", {"clip": ""}),
     ("controls", {"selector": ""}),
+    ("scene", {"target": "  "}),
 ])
 def test_an_empty_argument_is_a_caller_mistake(
     monkeypatch: pytest.MonkeyPatch, name: str, args: dict[str, Any]
@@ -1181,12 +1295,301 @@ def test_a_long_snapshot_is_cut_with_the_scope_named(monkeypatch: pytest.MonkeyP
     assert reply.endswith(webview._CONTROLS_CUT_HINT)
 
 
+def test_the_bridge_allowlist_is_read_only() -> None:
+    assert webview._BRIDGE_METHODS == {"inspect", "idle", "handles", "pickAt", "worldToScreen"}
+
+
+class UntouchablePage:
+    """A page that fails if a refused bridge method is ever run on it."""
+
+    async def evaluate(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a refused bridge method reached the page")
+
+
+@pytest.mark.parametrize("method", ["execute", "script", "downloadRepro", "executeMutation", "evaluate"])
+def test_the_bridge_refuses_anything_but_reads(method: str) -> None:
+    page = cast(Any, UntouchablePage())
+    with pytest.raises(webview.ToolError, match="not a read-only bridge method"):
+        asyncio.run(webview._bridge(page, method))
+
+
+def test_scene_without_a_locator_reads_the_editor_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    reply = asyncio.run(webview.scene())
+    assert reply == {"state": {
+        "active_tool": "select",
+        "selection": [],
+        "hovered": None,
+        "editing_feature": None,
+        "rollback": None,
+        "solve": {"generation": 4, "pending": False, "running": False, "last_error": None},
+        "validation": {"level": 2, "passed": True},
+        "body_count": 1,
+        "undo": ["add rect"],
+        "redo": ["extrude"],
+    }}
+    # Only the state read: no handles, no pick, no gesture.
+    assert page.bridge_calls == [("inspect", ())]
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+
+
+def test_scene_aims_a_target_and_checks_what_a_click_would_hit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [gl_handle("f1/b1#face#0", "face@top", [100, 200])]
+    page.bridge_results["pickAt"] = [
+        {"id": 3, "entityKey": "face@top", "layer": "face", "distanceDevicePx": 1.2},
+    ]
+    reply = asyncio.run(webview.scene(target="face@top"))
+    assert reply["match_count"] == 1
+    # The handle's aim is canvas relative; the reply's is page space.
+    assert reply["matches"] == [{
+        "kind": "gl",
+        "handle": "f1/b1#face#0",
+        "layer": "face",
+        "entityKey": "face@top",
+        "aim": [140.0, 250.0],
+        "in_view": True,
+    }]
+    assert reply["aim"] == [140.0, 250.0]
+    assert reply["picks"] == [
+        {"id": 3, "entityKey": "face@top", "layer": "face", "distanceDevicePx": 1.2},
+    ]
+    # The canvas origin is added to what comes out and taken off before pickAt.
+    assert page.bridge_calls == [("inspect", ()), ("handles", ()), ("pickAt", (100.0, 200.0))]
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+
+
+def test_scene_click_presses_the_aim_and_reports_the_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [gl_handle("f1/b1#face#0", "face@top", [100, 200])]
+    page.bridge_results["pickAt"] = [{"id": 3, "entityKey": "face@top", "layer": "face"}]
+    page.bridge_results["inspect"] = Replies([bridge_inspect(), bridge_inspect(selection=["face@top"])])
+    reply = asyncio.run(webview.scene(target="face@top", click=True))
+    assert ("mouse.click", 140.0, 250.0, "left", 1) in page.calls
+    assert page.bridge_calls == [
+        ("inspect", ()),
+        ("handles", ()),
+        ("pickAt", (100.0, 200.0)),
+        ("idle", ()),
+        ("inspect", ()),
+    ]
+    assert reply["clicked"] == {"at": [140.0, 250.0], "button": "left"}
+    assert reply["after"]["selection"] == ["face@top"]
+    assert reply["target_selected"] is True
+    assert reply["settle"] == SETTLE
+
+
+def test_scene_click_without_the_selection_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [gl_handle("f1/b1#face#0", "face@top", [100, 200])]
+    page.bridge_results["inspect"] = Replies([bridge_inspect(), bridge_inspect(selection=["edge@other"])])
+    reply = asyncio.run(webview.scene(target="face@top", click=True))
+    assert reply["target_selected"] is False
+    assert reply["after"]["selection"] == ["edge@other"]
+
+
+def test_scene_click_refuses_several_matches_and_presses_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [
+        gl_handle("f1/b1#face#0", "face@a", [10, 20]),
+        gl_handle("f1/b1#face#1", "face@b", [30, 40]),
+    ]
+    with pytest.raises(webview.ToolError) as info:
+        asyncio.run(webview.scene(target="f1/b1#face", click=True))
+    message = str(info.value)
+    assert "exactly one handle" in message
+    assert "face@a" in message and "face@b" in message
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+    # No pick and no settle: the refusal comes before the gesture.
+    assert page.bridge_calls == [("inspect", ()), ("handles", ())]
+
+
+def test_scene_click_refuses_zero_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="no handle matches"):
+        asyncio.run(webview.scene(target="face@missing", click=True))
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"target": "face", "point": [1, 2]},
+    {"point": [1, 2], "world": [0, 0, 0]},
+    {"target": "face", "world": [0, 0, 0]},
+])
+def test_scene_takes_one_locator(monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]) -> None:
+    """Refused before a tab is asked for."""
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match="at most one"):
+        asyncio.run(webview.scene(**kwargs))
+
+
+def test_scene_click_needs_a_locator(monkeypatch: pytest.MonkeyPatch) -> None:
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match="click needs a locator"):
+        asyncio.run(webview.scene(click=True))
+
+
+@pytest.mark.parametrize(("name", "args", "message"), [
+    ("scene", {"point": [1, 2, 3]}, "point must be"),
+    ("scene", {"point": [float("nan"), 2]}, "finite"),
+    ("scene", {"world": [1, 2]}, "world must be"),
+    ("scene", {"point": [1, 2], "button": "side"}, "button must be"),
+])
+def test_scene_refuses_a_malformed_argument_before_a_tab(
+    monkeypatch: pytest.MonkeyPatch, name: str, args: dict[str, Any], message: str,
+) -> None:
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match=message):
+        asyncio.run(getattr(webview, name)(**args))
+
+
+def test_scene_takes_a_point_in_page_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["pickAt"] = []
+    reply = asyncio.run(webview.scene(point=[300.0, 400.0]))
+    assert reply["point"] == [300.0, 400.0]
+    assert reply["aim"] == [300.0, 400.0]
+    assert reply["in_view"] is True
+    assert reply["picks"] == []
+    assert page.bridge_calls == [("inspect", ()), ("pickAt", (260.0, 350.0))]
+
+
+def test_scene_projects_a_world_point_and_adds_the_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["worldToScreen"] = [[100.5, 200.0]]
+    reply = asyncio.run(webview.scene(world=[1, 2, 3]))
+    assert reply["world"] == [1, 2, 3]
+    assert reply["aim"] == [140.5, 250.0]
+    assert page.bridge_calls == [
+        ("inspect", ()),
+        # worldToScreen takes the points array, as the bridge method does.
+        ("worldToScreen", ([[1, 2, 3]],)),
+        ("pickAt", (100.5, 200.0)),
+    ]
+
+
+def test_scene_refuses_a_world_point_that_does_not_project_when_clicking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["worldToScreen"] = [None]
+    with pytest.raises(webview.ToolError, match="does not project"):
+        asyncio.run(webview.scene(world=[0, 0, 0], click=True))
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+    # Without click, a point behind the camera is data, not a failure.
+    reply = asyncio.run(webview.scene(world=[0, 0, 0]))
+    assert reply["aim"] is None
+    assert "picks" not in reply
+
+
+def test_scene_refuses_a_click_off_the_canvas(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    with pytest.raises(webview.ToolError, match="off screen"):
+        asyncio.run(webview.scene(point=[2000.0, 2000.0], click=True))
+    assert not any(call[0] == "mouse.click" for call in page.calls)
+
+
+def test_scene_names_the_reason_the_bridge_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_present = False
+    with pytest.raises(webview.ToolError) as info:
+        asyncio.run(webview.scene())
+    message = str(info.value)
+    assert "not installed" in message
+    assert "not a dev build" in message
+    assert "part editor page" in message
+    assert page.bridge_calls == []
+
+
+def test_scene_idle_timeout_names_what_was_pending(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [gl_handle("f1/b1#face#0", "face@top", [100, 200])]
+    page.bridge_results["idle"] = lambda: asyncio.sleep(1)
+    page.bridge_results["inspect"] = Replies([
+        bridge_inspect(),
+        bridge_inspect(
+            solve={"pending": True},
+            # A no-geometry edit settles with nothing republished; the timeout
+            # message still has to name the pending solve.
+            settle={"from": 7, "revision": 7, "republished": False, "pickBufferClean": True, "frames": 4},
+        ),
+    ])
+    monkeypatch.setattr(webview, "_IDLE_TIMEOUT_S", 0.05)
+    with pytest.raises(webview.ToolError) as info:
+        asyncio.run(webview.scene(target="face@top", click=True))
+    message = str(info.value)
+    assert "did not settle within" in message
+    assert "pending" in message
+    assert "republished=False" in message
+    assert "pick buffer clean=True" in message
+
+
+def test_scene_caps_the_match_list_and_says_how_to_narrow_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [
+        gl_handle(f"f1/b1#edge#{i}", f"edge@{i}", [float(i), float(i)], layer="edge", kind="polyline")
+        for i in range(webview._MAX_MATCHES + 5)
+    ]
+    reply = asyncio.run(webview.scene(target="f1/b1#edge"))
+    assert reply["match_count"] == webview._MAX_MATCHES + 5
+    assert len(reply["matches"]) == webview._MAX_MATCHES
+    assert "narrow it" in reply["note"]
+    # Several matches: no single aim, so no pick.
+    assert "aim" not in reply
+
+
+def test_scene_lists_a_dom_control_at_its_rect_centre(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [dom_handle("toolbar:set_tool_line", [10.0, 20.0, 30.0, 20.0])]
+    reply = asyncio.run(webview.scene(target="toolbar:"))
+    assert reply["matches"] == [{
+        "kind": "dom",
+        "handle": "toolbar:set_tool_line",
+        "aim": [25.0, 30.0],
+        "in_view": True,
+    }]
+    assert reply["aim"] == [25.0, 30.0]
+    # A DOM control is not a canvas point: nothing to resolve, and no error.
+    assert reply["picks"] is None
+    assert page.bridge_calls == [("inspect", ()), ("handles", ())]
+
+
+def test_scene_click_presses_a_dom_control(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [dom_handle("toolbar:set_tool_line", [10.0, 20.0, 30.0, 20.0])]
+    page.bridge_results["inspect"] = Replies([bridge_inspect(), bridge_inspect()])
+    reply = asyncio.run(webview.scene(target="toolbar:set_tool_line", click=True, button="right"))
+    assert ("mouse.click", 25.0, 30.0, "right", 1) in page.calls
+    assert reply["clicked"] == {"at": [25.0, 30.0], "button": "right"}
+    assert "after" in reply
+    # A DOM handle has no entityKey, so there is no selection to check.
+    assert "target_selected" not in reply
+
+
+def test_scene_reports_a_target_that_projects_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.bridge_results["handles"] = [gl_handle("f1/b1#face#0", "face@top", None)]
+    reply = asyncio.run(webview.scene(target="face@top"))
+    assert reply["matches"][0]["in_view"] is False
+    assert "aim" not in reply
+    with pytest.raises(webview.ToolError, match="projects nowhere"):
+        asyncio.run(webview.scene(target="face@top", click=True))
+
+
 class FakeConsoleMessage:
     def __init__(self, kind: str, text: str) -> None:
         self.type = kind
         self.text = text
-
-
 def test_console_log_records_every_kind(monkeypatch: pytest.MonkeyPatch) -> None:
     messages: list[tuple[str, str]] = []
     monkeypatch.setattr(webview, "_messages", messages)

@@ -24,7 +24,10 @@ role and an accessible name per control, which is how an icon-only toolbar is
 discovered and how a button becomes the selector `role=button[name="Line"]`.
 click_at, drag and move address the page by coordinate instead: the only way to
 press a spot on a canvas, since a canvas is one large element and the app draws
-its whole viewport into it.
+its whole viewport into it. scene is the canvas's controls: it names a 3D target
+(through the dev bridge the part editor installs), says where it aims and what a
+click there would resolve, and can press it. Find and aim through the bridge,
+act only through real input.
 
 choose_files and drop_files bring files from the project into the page. A
 raw mouse drag never becomes an HTML5 drop (Chromium makes no DataTransfer
@@ -38,7 +41,7 @@ page, so a session does not inherit the last one's documents or cookies.
 import asyncio
 import base64
 import mimetypes
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from math import isfinite
 from pathlib import Path
@@ -91,6 +94,27 @@ _CONSOLE_TYPES = ("debug", "log", "info", "warning", "error", "assert", "pageerr
 _FAILURES = ("error", "assert", "pageerror")
 # The fence of _check_url. Only the user widens it.
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The bridge methods the webview may call: read-only shaping of what the page
+# already shows. The bridge's mutation, script and repro paths reach past the UI
+# and would test nothing, so they are not on this list and there is no generic
+# evaluate behind it.
+_BRIDGE_METHODS = frozenset({"inspect", "idle", "handles", "pickAt", "worldToScreen"})
+# Runs in the page: the bridge the part editor installs in a dev build. Checked
+# before every call, so a tab that navigated between two calls answers with the
+# reason rather than a TypeError about undefined.
+_BRIDGE_PRESENT_JS = "() => typeof window.__oversolved !== 'undefined' && window.__oversolved !== null"
+_BRIDGE_CALL_JS = "([method, args]) => window.__oversolved[method](...args)"
+_BRIDGE_MISSING = (
+    "window.__oversolved is not installed: this is not a dev build (the bridge exists in "
+    "development and test builds only), or the tab is not on a part editor page (the assembly "
+    "and drawing editors install none, which is out of scope for this tool)"
+)
+# How long a click waits for the solve and the probe republish behind it.
+_IDLE_TIMEOUT_S = 30.0
+# scene lists this many matches: enough to choose from, not a whole model.
+_MAX_MATCHES = 40
+# The matches a refusal names before it counts the rest.
+_MAX_LISTED = 8
 # The files choose_files and drop_files may hand the page: this checkout only,
 # the same edge every agent tool keeps to. A relative path is read from here,
 # not from wherever the server process happened to start.
@@ -263,6 +287,28 @@ def _check_button(button: _MouseButton) -> _MouseButton:
     if button not in ("left", "middle", "right"):
         raise ToolError(f"button must be one of left, middle, right, got {button!r}")
     return button
+
+
+def _page_point(point: list[float] | None) -> tuple[float, float] | None:
+    """A [x, y] in CSS pixels of the page, the space click_at takes."""
+    if point is None:
+        return None
+    if len(point) != 2:
+        raise ToolError(f"point must be [x, y], got {len(point)} numbers")
+    x, y = point
+    _check_point(x, y)
+    return x, y
+
+
+def _world_point(world: list[float] | None) -> tuple[float, float, float] | None:
+    """A [x, y, z] in the document's model coordinates."""
+    if world is None:
+        return None
+    if len(world) != 3:
+        raise ToolError(f"world must be [x, y, z], got {len(world)} numbers")
+    if not all(isfinite(value) for value in world):
+        raise ToolError(f"world must be three finite numbers, got {world!r}")
+    return world[0], world[1], world[2]
 
 
 def _fit_clip(clip: _Clip, full_width: float, full_height: float) -> _Clip:
@@ -616,7 +662,9 @@ async def click_at(x: float, y: float, button: _MouseButton = "left", clicks: in
 
     click names an element and lands on the middle of its box; this lands where
     the caller points, which is the only way to reach a spot on a canvas that a
-    selector cannot name. clicks is the click count, so 2 is a double click.
+    selector cannot name. Finding that spot is scene's job: scene(target=...)
+    names a 3D target, checks what a click there would resolve, and returns the
+    page point to press. clicks is the click count, so 2 is a double click.
     """
     _check_point(x, y)
     _check_button(button)
@@ -645,7 +693,9 @@ async def drag(
     drag held under Control, and dollies on a right drag held under Shift; a
     left drag is a selection press, so rotation asks for button "right". steps
     splits the travel into that many mouse moves, and modifiers are held for
-    the whole gesture ("Control", "Shift", "Meta"). A travel that dies mid-way
+    the whole gesture ("Control", "Shift", "Meta"). scene(target=...) reports
+    where a 3D target sits before the drag names its endpoints: a drag from a
+    guessed coordinate is a camera turn nobody can read. A travel that dies mid-way
     still releases the button: a press the page never sees a release for is a
     gesture the app keeps alive, and every later press then arrives as a drag
     already under way, so the camera stops turning.
@@ -791,6 +841,313 @@ async def inspect(selector: str, properties: list[str] | None = None) -> dict[st
         result: dict[str, Any] = await loc.first.evaluate(_INSPECT_JS, list(names))
         result["matches"] = count
         return result
+
+
+async def _bridge(p: Page, method: str, *args: Any) -> Any:
+    """Call one read-only method of the page's dev bridge.
+
+    The allowlist is the whole surface: the bridge also carries execute, script,
+    a repro download and a mutation path, and none of them belong here. A pick
+    that misses, a hover that fights a click or a dead button is a finding, so
+    the webview only ever reads through the bridge and acts with real input.
+
+    The bridge is absent in a production build and on the assembly and drawing
+    pages, and the error says so instead of reporting an undefined property.
+    """
+    if method not in _BRIDGE_METHODS:
+        allowed = ", ".join(sorted(_BRIDGE_METHODS))
+        raise ToolError(
+            f"{method!r} is not a read-only bridge method; this tool may call {allowed}. "
+            "A change goes through the UI (click, click_at, drag, press_key), never the bridge."
+        )
+    # Checked per call, not once per tool: a call and its check must not be
+    # split by a navigation, and the check is one cheap evaluate.
+    if not await p.evaluate(_BRIDGE_PRESENT_JS):
+        raise ToolError(_BRIDGE_MISSING)
+    return await p.evaluate(_BRIDGE_CALL_JS, [method, list(args)])
+
+
+def _editor_state(inspection: dict[str, Any]) -> dict[str, Any]:
+    """The part editor facts an agent needs, trimmed out of inspect().
+
+    Undo and redo travel as their labels rather than as counts: the label is what
+    says whether the last action was the one meant, and the count is its length.
+    """
+    editor = inspection["editor"]
+    session = inspection["session"]
+    solve = session["solve"]
+    bodies = session["bodies"]
+    return {
+        "active_tool": editor["activeTool"],
+        "selection": list(editor["normalSelection"]),
+        "hovered": editor["hoveredSelectionId"],
+        "editing_feature": editor["editingFeatureId"],
+        "rollback": editor["rollbackPosition"],
+        "solve": {
+            "generation": solve["generation"],
+            "pending": solve["pending"],
+            "running": solve["running"],
+            "last_error": solve["lastError"],
+        },
+        "validation": session["validation"],
+        "body_count": bodies["count"] if bodies else None,
+        "undo": list(session["history"]["undo"]),
+        "redo": list(session["history"]["redo"]),
+    }
+
+
+def _to_page(aim: Sequence[float], canvas: dict[str, Any]) -> tuple[float, float]:
+    """A canvas-relative point in page CSS pixels, the space click_at takes."""
+    return canvas["x"] + aim[0], canvas["y"] + aim[1]
+
+
+def _to_canvas(aim: tuple[float, float], canvas: dict[str, Any]) -> tuple[float, float]:
+    """A page point in canvas-relative CSS pixels, the space pickAt takes."""
+    return aim[0] - canvas["x"], aim[1] - canvas["y"]
+
+
+def _page_aim(handle: dict[str, Any], canvas: dict[str, Any]) -> tuple[float, float] | None:
+    """Where to press a handle, in page CSS pixels.
+
+    A GL mark's aim is canvas relative, so the canvas's client origin is added
+    here and nowhere else. A DOM handle's rect is already page space.
+    """
+    aim = handle.get("aim")
+    if not aim:
+        return None
+    if handle.get("kind") == "gl":
+        return _to_page(aim, canvas)
+    return float(aim[0]), float(aim[1])
+
+
+def _in_view(handle: dict[str, Any], canvas: dict[str, Any]) -> bool:
+    """Whether the handle is on screen at all.
+
+    A GL mark is on screen when its canvas-relative aim lies on the canvas; a
+    DOM handle when its rect centre is inside the viewport the tool set.
+    """
+    aim = handle.get("aim")
+    if not aim:
+        return False
+    if handle.get("kind") == "gl":
+        return 0 <= aim[0] <= canvas["width"] and 0 <= aim[1] <= canvas["height"]
+    return 0 <= aim[0] <= _viewport["width"] and 0 <= aim[1] <= _viewport["height"]
+
+
+def _handle_match(handle: dict[str, Any], canvas: dict[str, Any]) -> dict[str, Any]:
+    """One match, compactly: what it is, its selection id, where to press it."""
+    aim = _page_aim(handle, canvas)
+    match: dict[str, Any] = {
+        "kind": handle.get("kind"),
+        "handle": handle.get("handle"),
+        "aim": [aim[0], aim[1]] if aim is not None else None,
+        "in_view": _in_view(handle, canvas),
+    }
+    if handle.get("layer") is not None:
+        match["layer"] = handle["layer"]
+    if handle.get("entityKey") is not None:
+        match["entityKey"] = handle["entityKey"]
+    return match
+
+
+def _match_listing(matches: list[dict[str, Any]]) -> str:
+    """The first matches of a refusal, then how many were left out."""
+    listed = [f"{m.get('layer') or m['kind']} {m.get('entityKey') or m['handle']}" for m in matches[:_MAX_LISTED]]
+    if len(matches) > len(listed):
+        listed.append(f"and {len(matches) - len(listed)} more")
+    return "; ".join(listed)
+
+
+async def _idle_pending(p: Page, timeout: float) -> str:
+    """What was still going when the click's settle timed out.
+
+    Read from the page: the session solve state says whether a solve is still
+    pending or running, and the probe's settle says whether the viewport caught
+    up. The read is best-effort, so a page busy enough to miss the timeout does
+    not turn this into a second timeout.
+    """
+    try:
+        inspection = await asyncio.wait_for(
+            _bridge(p, "inspect"), timeout=_ACTION_TIMEOUT_MS / 1000)
+    except (PlaywrightError, TimeoutError):
+        return f"the app did not settle within {timeout:g}s, and a state read afterwards did not answer either"
+    solve = inspection["session"]["solve"]
+    pending = [f"solve generation {solve['generation']}"]
+    if solve["pending"]:
+        pending.append("pending")
+    if solve["running"]:
+        pending.append("running")
+    if solve["lastError"] is not None:
+        pending.append(f"last error {solve['lastError']!r}")
+    settle = inspection["probe"]["settle"]
+    if settle is None:
+        pending.append("no probe settle has run")
+    else:
+        pending.append(
+            f"probe revision {settle['revision']} from {settle['from']}, "
+            f"republished={settle['republished']}, pick buffer clean={settle['pickBufferClean']}"
+        )
+    return f"the app did not settle within {timeout:g}s: {'; '.join(pending)}"
+
+
+@mcp.tool()
+async def scene(
+    target: str | None = None,
+    point: list[float] | None = None,
+    world: list[float] | None = None,
+    click: bool = False,
+    button: _MouseButton = "left",
+) -> dict[str, Any]:
+    """Find a 3D target, aim at it, check what a click would hit, and optionally click.
+
+    The recipe is: locate, check picks, click, read after. Pass one locator:
+    target is a handle prefix or an exact entityKey (scene() with no locator
+    lists the editor state instead); point is [x, y] page CSS pixels; world is
+    [x, y, z] model coordinates. All coordinates in and out are page CSS pixels,
+    the space click_at takes, so the aim a reply names can be handed straight to
+    click_at or drag.
+
+    target lists its matches (layer, kind, entityKey, where it aims, and whether
+    it is on screen); a reply is cut at a match limit with a note to narrow it.
+    DOM controls come along by their rect centre, which is how a toolbar or tree
+    row is pressed through the same tool.
+
+    Every canvas aim replies with picks, the ordered hits a click there would
+    resolve (the same resolver the click dispatch runs, so it is occlusion
+    aware). A missing pick pipeline is an error, not an empty list; a DOM
+    control's picks is null, since no id buffer is under it.
+
+    click=True presses that aim point with a real mouse event and waits for the
+    app to settle. It needs exactly one aim point: zero matches, several
+    matches, or none of the locators is refused. The reply then carries after
+    (the editor state again) and, when the target named an entityKey,
+    target_selected saying whether the selection holds it. A settle that runs out
+    is an error naming what was still pending.
+
+    A click that selects the wrong thing, or selects nothing, is the finding.
+    Double clicks, drags and modifiers stay with click_at and drag, fed the aim
+    this tool returned.
+    """
+    # Every argument is checked before a tab is asked for: a mistyped call must
+    # not start a browser.
+    target = _argument(target, "target")
+    xy = _page_point(point)
+    xyz = _world_point(world)
+    _check_button(button)
+    given = [name for name, value in (("target", target), ("point", xy), ("world", xyz)) if value is not None]
+    if len(given) > 1:
+        raise ToolError(f"give at most one of target, point, world, got {', '.join(given)}")
+    if click and not given:
+        raise ToolError("click needs a locator: give target, point or world, or leave click off to read the state")
+
+    async with _tool_errors():
+        p = await page()
+        inspection = await _bridge(p, "inspect")
+        canvas = inspection["probe"]["canvas"]
+        reply: dict[str, Any] = {"state": _editor_state(inspection)}
+        aim: tuple[float, float] | None = None
+        # A DOM control's aim is a page point, not a canvas point: there is no id
+        # buffer under it, so pickAt is not asked about it.
+        on_canvas = False
+        entity_key: str | None = None
+
+        if target is not None:
+            # One call, filtered two ways: an exact entityKey match wins over a
+            # prefix that merely starts it, so a caller who names one entity gets
+            # that entity even when a sibling shares the prefix.
+            handles = await _bridge(p, "handles")
+            matches = [h for h in handles if h.get("entityKey") == target]
+            if not matches:
+                matches = [h for h in handles if str(h.get("handle", "")).startswith(target)]
+            if not matches:
+                raise ToolError(
+                    f"no handle matches {target!r}; try a layer prefix (face, edge, vertex), a "
+                    "plane id like @builtin_plane_top, or a DOM control listed by controls"
+                )
+            summarized = [_handle_match(h, canvas) for h in matches]
+            reply["target"] = target
+            reply["match_count"] = len(matches)
+            reply["matches"] = summarized[:_MAX_MATCHES]
+            if len(matches) > _MAX_MATCHES:
+                reply["note"] = (
+                    f"{len(matches)} handles match {target!r} and the reply lists the first "
+                    f"{_MAX_MATCHES}; narrow it with a longer prefix or the exact entityKey"
+                )
+            if click and len(matches) != 1:
+                raise ToolError(
+                    f"click needs exactly one handle and {len(matches)} match {target!r}: "
+                    f"{_match_listing(summarized)}. Give the exact entityKey instead."
+                )
+            if len(matches) == 1:
+                aim = _page_aim(matches[0], canvas)
+                on_canvas = matches[0].get("kind") == "gl"
+                entity_key = matches[0].get("entityKey")
+                reply["in_view"] = _in_view(matches[0], canvas)
+                if aim is None and click:
+                    raise ToolError(
+                        f"{target!r} projects nowhere on screen (it is behind the camera or "
+                        "outside the canvas), so it cannot be aimed at"
+                    )
+        elif xy is not None:
+            aim = xy
+            on_canvas = True
+            reply["point"] = [xy[0], xy[1]]
+        elif xyz is not None:
+            screens = await _bridge(p, "worldToScreen", [list(xyz)])
+            screen = screens[0] if screens else None
+            reply["world"] = [xyz[0], xyz[1], xyz[2]]
+            if screen is None:
+                if click:
+                    raise ToolError(
+                        f"world {xyz!r} does not project onto the canvas (it is behind the camera), "
+                        "so it cannot be clicked"
+                    )
+                reply["aim"] = None
+            else:
+                aim = _to_page(screen, canvas)
+                on_canvas = True
+
+        if aim is not None:
+            reply["aim"] = [aim[0], aim[1]]
+            if on_canvas:
+                # The probe's aim is page space; pickAt speaks canvas space.
+                canvas_aim = _to_canvas(aim, canvas)
+                picks = await _bridge(p, "pickAt", canvas_aim[0], canvas_aim[1])
+                if picks is None:
+                    raise ToolError(
+                        "no live pick pipeline: the id buffer has not been mounted for this tab "
+                        "(open a part editor page and let it render once)"
+                    )
+                reply["in_view"] = (
+                    0 <= aim[0] <= canvas["x"] + canvas["width"]
+                    and 0 <= aim[1] <= canvas["y"] + canvas["height"]
+                )
+                reply["picks"] = picks
+            else:
+                reply["picks"] = None
+
+        if click:
+            if aim is None:
+                raise ToolError(
+                    f"{(target or 'the locator')!r} has no on-screen aim point, so it cannot be clicked")
+            if not reply["in_view"]:
+                raise ToolError(
+                    f"that aim point ({aim[0]:g},{aim[1]:g}) is off screen (the canvas spans "
+                    f"{canvas['x']:g},{canvas['y']:g} to {canvas['x'] + canvas['width']:g},"
+                    f"{canvas['y'] + canvas['height']:g}); frame the target first or move the camera"
+                )
+            await p.mouse.click(aim[0], aim[1], button=button)
+            reply["clicked"] = {"at": [aim[0], aim[1]], "button": button}
+            try:
+                await asyncio.wait_for(_bridge(p, "idle"), timeout=_IDLE_TIMEOUT_S)
+            except TimeoutError as exc:
+                raise ToolError(await _idle_pending(p, _IDLE_TIMEOUT_S)) from exc
+            after = await _bridge(p, "inspect")
+            reply["after"] = _editor_state(after)
+            reply["settle"] = after["probe"]["settle"]
+            if entity_key is not None:
+                reply["target_selected"] = entity_key in reply["after"]["selection"]
+        return reply
 
 
 @mcp.tool()
