@@ -45,6 +45,7 @@ import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
 import { getPreviewStore } from '@/persistence/previewStore'
 import { copyPreview, copyWorkspacePreviews } from '@/persistence/previewStore/capture'
 import { bumpWorkspaceStoreRevision } from './storeEvents'
+import { seedName } from './nameCache'
 import {
   appendWorkspaceOrder,
   moveWorkspaceOrder,
@@ -209,6 +210,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
         return b.updatedAt - a.updatedAt
       })
     }
+    // A library visit warms the crumb for every tile: whatever the user opens
+    // next already has its name here, so the crumb never waits on a meta read.
+    for (const summary of filtered) seedName(summary.workspace, summary.name)
     return filtered
   }
 
@@ -245,6 +249,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     // empty body so `open().ahead` is false until something edits it.
     await this.carrier(workspace).checkpoint()
     await appendWorkspaceOrder(workspace)
+    // The editor's trail is the next thing the user sees after Create; the name
+    // is in hand here, so seed it rather than let the crumb wait on a meta read.
+    seedName(workspace, name)
     bumpWorkspaceStoreRevision()
     return { workspace }
   }
@@ -313,6 +320,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       await carrier.write({ ...current, name })
     }
     await writeWorkspaceMeta({ ...meta, name, updatedAt: Date.now() })
+    // A rename is the one write that changes a name, so overwrite the crumb's
+    // copy here instead of leaving the old one until a read lands.
+    seedName(workspace, name)
     bumpWorkspaceStoreRevision()
   }
 
@@ -374,6 +384,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     }
     await copyWorkspacePreviews(workspace, nextWorkspace, documentPreviews)
     await appendWorkspaceOrder(nextWorkspace)
+    // The copy lands in the library and may be opened straight away; its
+    // suggested name is already decided, so seed it.
+    seedName(nextWorkspace, nextMeta.name)
     bumpWorkspaceStoreRevision()
     return { workspace: nextWorkspace }
   }
