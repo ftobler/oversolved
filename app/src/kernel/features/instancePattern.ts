@@ -44,6 +44,7 @@ import {
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { pickPhrase } from '@/utils/query/pickName'
 import {
   perpendicularTo, placeOnTargets, type InstanceOrientation, type Vec3,
 } from './instancePatternPlacement'
@@ -219,7 +220,9 @@ function pickedTargets(refs: readonly string[], ctx: PickTargetContext): Resolve
         // leaf's: a sketch row with no point is one dropped target among many.
       }
       if (expanded.length === 0) {
-        warnings.push(`instance_pattern: target '${ref}' did not resolve to a point; it was dropped`)
+        warnings.push(
+          `instance_pattern: ${pickPhrase('target', ref, { featuresById: ctx.featuresById })} is not a point; it was dropped`,
+        )
         continue
       }
       for (const target of expanded) {
@@ -229,7 +232,9 @@ function pickedTargets(refs: readonly string[], ctx: PickTargetContext): Resolve
     }
     const target = resolvePickTarget(ctx, ref, sense, indexFor)
     if (target === null) {
-      warnings.push(`instance_pattern: target '${ref}' did not resolve to a point; it was dropped`)
+      warnings.push(
+        `instance_pattern: ${pickPhrase('target', ref, { featuresById: ctx.featuresById })} is not a point; it was dropped`,
+      )
       continue
     }
     candidates.push({ target, name: ref })
@@ -237,7 +242,9 @@ function pickedTargets(refs: readonly string[], ctx: PickTargetContext): Resolve
   const targets: PickTarget[] = []
   for (const { target, name } of candidates) {
     if (targets.some((kept) => sameTarget(kept, target))) {
-      warnings.push(`instance_pattern: target '${name}' is the same point as an earlier target; it was dropped`)
+      warnings.push(
+        `instance_pattern: ${pickPhrase('target', name, { featuresById: ctx.featuresById })} is the same point as an earlier target; it was dropped`,
+      )
       continue
     }
     targets.push(target)
@@ -271,7 +278,11 @@ function resolvedReference(
   const ref = typeof sub.reference === 'string' ? sub.reference : ''
   if (ref !== '') {
     const picked = resolvePickTarget(ctx, ref, sense, indexFor)
-    if (picked === null) throw new Error(`instance_pattern: reference '${ref}' did not resolve to a point`)
+    if (picked === null) {
+      throw new Error(
+        `instance_pattern: ${pickPhrase('reference', ref, { featuresById: ctx.featuresById })} is not a point`,
+      )
+    }
     return { point: picked.point, normal: picked.normal, rule: 'the reference pick' }
   }
   if (sketchPoint !== null) {

@@ -134,7 +134,7 @@ describe('featureFailure', () => {
   })
 
   it('gives a non-sketch warning no summary, so its card shows the one sentence', () => {
-    const warning = "up_to target '?x' did not resolve; nothing was built"
+    const warning = 'the up to target pick no longer resolves; nothing was built'
     const result = featureFailure('ex1', { ex1: { status: 'ok', body_id: 'body_ex1', solver_warning: warning } }, {})
     expect(result.summary).toBeUndefined()
     expect(result.message).toBe(warning)

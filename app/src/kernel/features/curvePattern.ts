@@ -32,6 +32,7 @@ import {
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { pickPhrase } from '@/utils/query/pickName'
 
 const ORIENTATIONS: readonly CurveOrientation[] = ['tangent', 'normal_to', 'fixed']
 
@@ -46,6 +47,7 @@ export function resolveNormalRef(
   ref: string,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
+  featuresById: Record<string, Dict> = {},
 ): Vec3 {
   if (!ref) {
     throw new Error(
@@ -66,11 +68,13 @@ export function resolveNormalRef(
   const dir = resolveDirectionQueryStrict(ref, globalRepo, partStore)
   if (dir === null) {
     throw new Error(
-      `curve_pattern: normal_ref '${ref}' did not resolve to a plane, a planar face or a straight edge`,
+      `curve_pattern: ${pickPhrase('normal to', ref, { featuresById })} is not a plane, a planar face or a straight edge`,
     )
   }
   const len = Math.hypot(dir[0], dir[1], dir[2])
-  if (len < 1e-12) throw new Error(`curve_pattern: normal_ref '${ref}' has no direction`)
+  if (len < 1e-12) {
+    throw new Error(`curve_pattern: ${pickPhrase('normal to', ref, { featuresById })} has no direction`)
+  }
   return [dir[0] / len, dir[1] / len, dir[2] / len]
 }
 
@@ -117,7 +121,7 @@ export function buildCurvePatternCopies(
   const orientation: CurveOrientation = ORIENTATIONS.includes(sub.orientation as CurveOrientation)
     ? sub.orientation as CurveOrientation
     : 'tangent'
-  const normal = orientation === 'normal_to' ? resolveNormalRef(String(sub.normal_ref ?? ''), globalRepo, partStore) : null
+  const normal = orientation === 'normal_to' ? resolveNormalRef(String(sub.normal_ref ?? ''), globalRepo, partStore, featuresById) : null
 
   const spine = resolvePathSpine(oc, scope, pathRefs, globalRepo, featureId, featuresById, { closedCurve: true })
   const path = samplePath(spineSampler(oc, scope, spine.edges))

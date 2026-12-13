@@ -392,7 +392,7 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
       features: [chipsSketch('sk2', ['b', 'c']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', g1Query)],
     })
     expect(h.res(g1, 'sk7').status).toBe('exception')
-    expect(String(h.res(g1, 'sk7').exception)).toContain('did not resolve')
+    expect(String(h.res(g1, 'sk7').exception)).toContain('no longer resolves')
 
     // A legacy bare cap whose query carries another region's tokens (the RC2
     // damage on the per-group path) is not a verified hand-off either.
@@ -408,7 +408,7 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
       features: [chipsSketch('sk2', ['a', 'b']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', wrongQuery)],
     })
     expect(h.res(wrong, 'sk7').status).toBe('exception')
-    expect(String(h.res(wrong, 'sk7').exception)).toContain('did not resolve')
+    expect(String(h.res(wrong, 'sk7').exception)).toContain('no longer resolves')
   })
 
   it('a fresh cap query resolves through its own UUID, and its uuid differs from its stripped-ancestry answer', () => {

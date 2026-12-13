@@ -12,6 +12,7 @@ import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
 import type { PartFeature, SheetView, ThreadSpec } from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
+import { planePickRefusal } from '@/utils/query/planePickRefusal'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { positive, nonNegative, finite, between } from '@/utils/core/valueRules'
 import { arrayCountProblem, MAX_ARRAY_COUNT } from '@/persistence/docSchema'
@@ -609,21 +610,6 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
     { type: 'checkbox', key: 'merge', label: 'Merge', default: true,
       showWhen: (d) => d.subject !== 'feature' },
   ],
-}
-
-/** A plane pick: a builtin or datum plane id, or a flat-face query. The
- *  surface kind is the kernel classification carried in the query, so a curved
- *  face is refused here rather than sampled from triangles. */
-function planePickRefusal(id: string): string | null {
-  if (id.startsWith('?')) {
-    return id.endsWith(':flatface') ? null : 'pick a plane or a flat face, not an edge, vertex or curved face'
-  }
-  if (id.startsWith('@body_')) return 'pick a plane or a flat face, not a part'
-  // A bare @ id is a builtin plane, a datum plane or a feature ref; the kernel
-  // names the ones that are not planes, so the chip lets them through.
-  if (id.startsWith('@') && !id.includes('/')) return null
-  if (id.startsWith('@')) return 'pick a plane or a flat face, not a sketch entity'
-  return 'pick a plane or a flat face'
 }
 
 export const SPLIT_SCHEMA: FeatureEditorSchema = {

@@ -19,6 +19,8 @@ fn a_sketch_adds_with_its_optional_label_and_plane() {
     assert_eq!(feature_kind(feature), Some("sketch"));
     assert_eq!(feature_label(feature), Some("Base"));
     assert_eq!(feature["plane"], json!("@builtin_plane_top"));
+    // A new row has never had a frame, so it cannot carry a stale one.
+    assert!(feature.get("edit_frame").is_none());
 }
 
 #[test]
@@ -64,9 +66,31 @@ fn a_plane_repick_clears_the_stored_edit_frame() {
     assert_eq!(feature["initial"], json!({ "l1": [0, 0, 10, 0] }));
 }
 
+/// The drive, the MCP server and a YAML script reach the plane through the
+/// mutation reducer, not the admin function directly: the same clear must hold
+/// on that path.
 #[test]
-fn a_builtin_id_cannot_be_deleted_or_suppressed() {
-    let mut doc = doc(json!({
+fn a_reducer_plane_repick_clears_the_stored_edit_frame() {
+    let doc = json!({
+        "version": 10, "kind": "part",
+        "features": [{
+            "id": "s1", "kind": "sketch", "plane": "@builtin_plane_front",
+            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] }
+        }]
+    });
+    let applied = apply_json(
+        &doc.to_string(),
+        r#"{"type":"set_feature_plane","featureId":"s1","plane":"@builtin_plane_top"}"#,
+        "{}",
+    )
+    .expect("the plane repick applies");
+    let value: Value = serde_json::from_str(&applied).expect("valid JSON");
+    assert_eq!(value["features"][0]["plane"], json!("@builtin_plane_top"));
+    assert!(value["features"][0].get("edit_frame").is_none());
+}
+
+#[test]
+fn a_builtin_id_cannot_be_deleted_or_suppressed() {    let mut doc = doc(json!({
         "version": 10, "kind": "part",
         "features": [{ "id": "Top", "kind": "plane" }, { "id": "s1", "kind": "sketch" }]
     }));

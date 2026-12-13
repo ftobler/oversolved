@@ -539,8 +539,9 @@ describe.skipIf(!oc)('extrude up-to termination (real OCC)', () => {
       )
       expect(result.status).toBe('ok')
       expect(result.solver_warning).toBe(
-        "extrude: up_to target 'missing_q' did not resolve; nothing was built",
+        'extrude: the up to target pick no longer resolves; nothing was built',
       )
+      expect(result.solver_warning).not.toContain('missing_q')
       expect(result.solver_warning).not.toMatch(/blind/)
       expect(result.body_ids).toEqual([])
       expect(partStore.body_ex2).toBeUndefined()
@@ -596,8 +597,9 @@ describe.skipIf(!oc)('extrude up-to termination (real OCC)', () => {
       )
       expect(result.status).toBe('ok')
       expect(result.solver_warning).toBe(
-        "extrude: up_to target 'amb_q' matched several elements (query 'amb_q' matched 2 elements); nothing was built",
+        'extrude: the up to target pick matched several elements; nothing was built',
       )
+      expect(result.solver_warning).not.toContain('amb_q')
       expect(result.solver_warning).not.toMatch(/did not resolve/)
       expect(result.body_ids).toEqual([])
       expect(partStore.body_ex3).toBeUndefined()

@@ -275,7 +275,9 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     expect(result.status).toBe('ok')
     expect(result.target_count).toBe(4)
     // p1 is reached twice; the copy list is the sketch's own, deduped.
-    expect(String(result.solver_warning)).toContain("target 'entity:skPts:p1' is the same point as an earlier target")
+    expect(String(result.solver_warning)).toContain('is the same point as an earlier target')
+    expect(String(result.solver_warning)).not.toContain('entity:')
+    expect(String(result.solver_warning)).not.toContain('@')
   })
 
   it('expands a sketch row in place, so a sketch plus a vertex numbers N+1', () => {
@@ -341,7 +343,8 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     const result = h.res(r, 'ip1')
     expect(result.status).toBe('ok')
     expect(result.target_count).toBe(1)
-    expect(String(result.solver_warning)).toContain("target '@skL' did not resolve to a point")
+    expect(String(result.solver_warning)).toContain('is not a point')
+    expect(String(result.solver_warning)).not.toContain('@skL')
     // No reference pick: the source body's centroid (2, 2, 2.5) lands on the one
     // target at (20, 0, 0), so the copy is the 4 x 4 x 5 block centred there.
     expect(boxOf(r, 'ip1', 'body_ip1')).toEqual([18, -2, -2.5, 22, 2, 2.5])
@@ -365,7 +368,8 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     const result = h.res(r, 'ip1')
     expect(result.status).toBe('exception')
     expect(String(result.exception)).toContain('no target resolved')
-    expect(String(result.exception)).toContain("target '@skU' did not resolve to a point")
+    expect(String(result.exception)).toContain('is not a point')
+    expect(String(result.exception)).not.toContain('@skU')
   })
 
   it('fails on no target only when nothing is left', () => {
@@ -384,7 +388,8 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     const result = h.res(r, 'ip1')
     expect(result.status).toBe('exception')
     expect(String(result.exception)).toContain('no target resolved')
-    expect(String(result.exception)).toContain("target '@skL' did not resolve to a point")
+    expect(String(result.exception)).toContain('is not a point')
+    expect(String(result.exception)).not.toContain('@skL')
   })
 
   it('keeps a point reached twice once, with one warning naming it', () => {
@@ -394,7 +399,8 @@ describe.skipIf(!oc || !solveBytes)('instance pattern through the real kernel', 
     expect(result.target_count).toBe(4)
     expect(Object.keys(store(r, 'ip1')).sort()).toEqual(['body_ex1', 'body_ip1', 'body_ip1_1', 'body_ip1_2'])
     const warning = String(result.solver_warning)
-    expect(warning).toContain("target 'entity:skPts:p1' is the same point as an earlier target")
+    expect(warning).toContain('is the same point as an earlier target')
+    expect(warning).not.toContain('entity:')
     expect(warning.match(/same point as an earlier target/g)).toHaveLength(1)
   })
 

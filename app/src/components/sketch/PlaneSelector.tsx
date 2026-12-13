@@ -2,6 +2,7 @@ import type { PartFeature, SketchFeature, Mutation } from '@/types/cad'
 import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
 import { resolveBarePlaneId } from '@/kernel/solverConstants'
+import { planePickRefusal } from '@/utils/query/planePickRefusal'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 
 /**
@@ -36,6 +37,10 @@ export function PlaneSelector({
     onMutation({ type: 'set_feature_plane', featureId: fid, plane: selectionId })
   }, {
     features,
+    // A sketch plane is only a plane or a flat face. The rule also guards the
+    // mirror and split plane picks, so the three cannot accept different
+    // geometry; a refused pick keeps this field armed for a usable one.
+    validatePick: planePickRefusal,
     // Re-clicking the picked plane in the viewport toggles it out of the
     // selection; this is the only consumer that can turn that back into the
     // matching mutation.

@@ -40,6 +40,7 @@ import {
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { pickPhrase } from '@/utils/query/pickName'
 
 /** What resolving a direction's pick needs from the OCC side, beyond the repo.
  *  Optional so a pure caller of the copy builders keeps working: without it an
@@ -110,13 +111,14 @@ export function resolvePatternDirection(
   globalRepo: Repository,
   partStore: Record<string, unknown> | null,
   occ: LinearOccContext | null = null,
+  featuresById: Record<string, Dict> = {},
 ): number[] {
   let dir: number[]
   if (query) {
     const resolved = resolveDirectionQueryStrict(query, globalRepo, partStore, occ)
     if (!resolved) {
       throw new Error(
-        `pattern: ${field} query '${query}' did not resolve to an edge, sketch line, or face`,
+        `pattern: ${pickPhrase(field, query, { featuresById })} is not an edge, sketch line or face`,
       )
     }
     dir = resolved
@@ -156,6 +158,7 @@ export function resolveLinearStep(
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   occ: LinearOccContext | null = null,
+  featuresById: Record<string, Dict> = {},
 ): number[] {
   const keys = SIDES[side]
   const mode = directionModeOf(sub, keys)
@@ -164,7 +167,9 @@ export function resolveLinearStep(
 
   if (mode === 'direction_distance') {
     const pitch = patternNumber(sub, keys.pitch, 20)
-    const dir = resolvePatternDirection(query, sub[keys.stored], invert, keys.label, globalRepo, partStore, occ)
+    const dir = resolvePatternDirection(
+      query, sub[keys.stored], invert, keys.label, globalRepo, partStore, occ, featuresById,
+    )
     return dir.map((c) => c * pitch)
   }
 
@@ -233,7 +238,7 @@ export function resolveLinearStep(
     )
   }
   throw new Error(
-    `pattern: ${keys.label} query '${query}' did not resolve to an edge, sketch line, or face`,
+    `pattern: ${pickPhrase(keys.label, query, { featuresById })} is not an edge, sketch line or face`,
   )
 }
 
@@ -247,11 +252,12 @@ export function buildLinearCopies(
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   table: HandleTable | null = null,
+  featuresById: Record<string, Dict> = {},
 ): { copies: PatternCopy[]; warnings: string[]; extra?: Dict } {
   const count = patternCountOf(sub, 'count', 2)
   const centered = sub.centered === true
   const occ: LinearOccContext | null = table === null ? null : { oc, scope, table }
-  const step = resolveLinearStep(sub, 1, globalRepo, partStore, occ)
+  const step = resolveLinearStep(sub, 1, globalRepo, partStore, occ, featuresById)
   const extra: Dict = { resolved_pitch: Math.hypot(step[0], step[1], step[2]) }
 
   if (sub.second_direction === true) {
@@ -260,7 +266,7 @@ export function buildLinearCopies(
     const total = generatedCount(count, centered) * generatedCount(count2, centered2)
     const generated = toInstances(rectangularIndices(count, count2, centered, centered2))
     const { kept, warnings } = keptInstances(generated, sub, total, `count ${count} by count_2 ${count2}`)
-    const step2 = resolveLinearStep(sub, 2, globalRepo, partStore, occ)
+    const step2 = resolveLinearStep(sub, 2, globalRepo, partStore, occ, featuresById)
     extra.resolved_pitch_2 = Math.hypot(step2[0], step2[1], step2[2])
     const copies = kept.map((instance) => {
       const [i, j] = instance.index as readonly [number, number]
@@ -307,6 +313,6 @@ export function solveLinearPattern(
   const sub = (feature.linear_pattern as Dict) ?? {}
   return solvePatternInstances(
     oc, scope, table, feature, sub, globalRepo, partStore, featuresById, solveContext,
-    () => buildLinearCopies(oc, scope, sub, globalRepo, partStore, table),
+    () => buildLinearCopies(oc, scope, sub, globalRepo, partStore, table, featuresById),
   )
 }

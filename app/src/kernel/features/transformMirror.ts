@@ -25,6 +25,7 @@ import { readPartNames } from '../occ/partNames'
 import { precisionCeilingWarning } from '../precision'
 import { solveFeaturePattern } from './patternFeature'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
+import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 
 type Dict = Record<string, unknown>
@@ -69,6 +70,7 @@ export function solveTransform(
   feature: Dict,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
+  featuresById: Record<string, Dict> = {},
 ): TransformResult {
   const featureId = (feature.id as string) ?? ''
   // Params live in the kind sub-dict only; the solver adapter folds any legacy
@@ -86,8 +88,12 @@ export function solveTransform(
     // resolveBodyRefKeys reads the id off the REPO (`body_id` on a face record),
     // which can name a body a later feature has since deleted. Diagnose it here
     // rather than let `body.shape` throw a bare TypeError out of the solve.
-    if (part === undefined) throw new Error(`transform: part no longer exists: ${JSON.stringify(key)}`)
-    if (part.shape === null) throw new Error(`transform: part has no shape: ${JSON.stringify(key)}`)
+    if (part === undefined) {
+      throw new Error(`transform: ${pickPhrase('part', key, { featuresById })} no longer exists`)
+    }
+    if (part.shape === null) {
+      throw new Error(`transform: ${pickPhrase('part', key, { featuresById })} has no shape`)
+    }
     return { body: part, shape: part.shape }
   })
 
@@ -97,8 +103,16 @@ export function solveTransform(
   if (trFrom && trTo) {
     const p0Ref = globalRepo.query(trFrom, null, partStore) as Dict | null
     const p1Ref = globalRepo.query(trTo, null, partStore) as Dict | null
-    if (p0Ref === null) throw new Error(`transform: translation_from not found: ${JSON.stringify(trFrom)}`)
-    if (p1Ref === null) throw new Error(`transform: translation_to not found: ${JSON.stringify(trTo)}`)
+    if (p0Ref === null) {
+      throw new Error(
+        `transform: ${pickPhrase('translation from', trFrom, { featuresById })} no longer resolves`,
+      )
+    }
+    if (p1Ref === null) {
+      throw new Error(
+        `transform: ${pickPhrase('translation to', trTo, { featuresById })} no longer resolves`,
+      )
+    }
     const p0 = getPoint3d(p0Ref, globalRepo)
     const p1 = getPoint3d(p1Ref, globalRepo)
     translation = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
@@ -157,7 +171,11 @@ export function solveTransform(
   }
   if (axisQuery) {
     const edgeRef = globalRepo.query(axisQuery, null, partStore) as Dict | null
-    if (edgeRef === null) throw new Error(`transform: rotation_axis not found: ${JSON.stringify(axisQuery)}`)
+    if (edgeRef === null) {
+      throw new Error(
+        `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} no longer resolves`,
+      )
+    }
     // An explicit direction from cfg already counts as resolved; the query
     // exists to derive one, and a query that derives none is a bad pick.
     let axisResolved = rotationAxisDirection !== null
@@ -176,7 +194,9 @@ export function solveTransform(
     // letting the composition fall back to world Z and commit an arbitrary
     // rotation as a normal solve.
     if (!axisResolved && rotationAngle) {
-      throw new Error(`transform: rotation_axis query '${axisQuery}' did not resolve to a non-degenerate edge`)
+      throw new Error(
+        `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} is not a usable edge`,
+      )
     }
   }
 
@@ -189,7 +209,11 @@ export function solveTransform(
   const scaleCenterQuery = cfg.scale_center_from as string | undefined
   if (scaleCenterQuery) {
     const ptRef = globalRepo.query(scaleCenterQuery, null, partStore) as Dict | null
-    if (ptRef === null) throw new Error(`transform: scale_center_from not found: ${JSON.stringify(scaleCenterQuery)}`)
+    if (ptRef === null) {
+    throw new Error(
+      `transform: ${pickPhrase('scale center', scaleCenterQuery, { featuresById })} no longer resolves`,
+    )
+  }
     scaleCenter = getPoint3d(ptRef, globalRepo)
   }
 
@@ -359,7 +383,9 @@ export function solveMirror(
   const partQuery = (cfg.body as string) ?? ''
   const sourcePart = partQuery ? resolvePart(partQuery, partStore) : null
   if (sourcePart === null || sourcePart.shape === null) {
-    throw new Error(`mirror: part not found: ${JSON.stringify(partQuery)}`)
+    throw new Error(
+      `mirror: ${pickPhrase('part', partQuery, { featuresById })} no longer resolves`,
+    )
   }
 
   const planeQuery = (cfg.plane as string) ?? ''

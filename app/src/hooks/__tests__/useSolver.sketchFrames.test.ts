@@ -18,6 +18,7 @@ vi.mock('@/stores/solverStore', () => ({
 }))
 
 import { useSolver } from '@/hooks/useSolver'
+import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
 import { editorState } from '@/stores/editorState'
 import type { PartDoc, PartResult, PlaneTransform, Mutation } from '@/types/cad'
@@ -72,7 +73,7 @@ describe('useSolver frame memory', () => {
     editorState.getState().setPickBoundary(null)
   })
 
-  it('records the frame an applied solve carries', async () => {
+  it('records the frame an applied solve carries, with the plane it was solved for', async () => {
     const { result } = setupHook()
     await solveWith(result, {
       sk1: { status: 'ok', geometry: {}, plane_transform: FACE, originLocal: [4, -2] },
@@ -80,6 +81,7 @@ describe('useSolver frame memory', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: [4, -2],
+      plane: FACE_QUERY,
     })
   })
 
@@ -92,7 +94,26 @@ describe('useSolver frame memory', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: [4, -2],
+      plane: FACE_QUERY,
     })
+  })
+
+  it('draws nothing after a re-pick to a failing plane', async () => {
+    // The frame memory belongs to the old plane: re-picking to an edge and
+    // failing must leave the sketch unplaced, not on the old face.
+    const { result } = setupHook()
+    await solveWith(result, {
+      sk1: { status: 'ok', geometry: {}, plane_transform: FACE, originLocal: [4, -2] },
+    })
+    const edgeQuery = '?1;@sketch0abc:straightedge'
+    const repicked = {
+      ...makeDoc(),
+      features: [{ id: 'sk1', kind: 'sketch', plane: edgeQuery, initial: {} }, { id: 'ex1', kind: 'extrude' }],
+    } as PartDoc
+    await solveWith(result, { sk1: { status: 'exception', exception: 'the plane pick, Edge of sketch 1, is an edge' } }, repicked)
+    expect(result.current.sketchFrames.sk1.plane).toBe(FACE_QUERY)
+    expect(sketchFrame(result.current.solveResults.sk1, result.current.sketchFrames.sk1, edgeQuery))
+      .toBeUndefined()
   })
 
   it('drops the frame only when its feature leaves the document', async () => {
@@ -128,6 +149,7 @@ describe('useSolver frame memory', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: [4, -2],
+      plane: FACE_QUERY,
     })
 
     // Roll forward: the frame is still there to place the sketch before its solve.
@@ -136,6 +158,7 @@ describe('useSolver frame memory', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: [4, -2],
+      plane: FACE_QUERY,
     })
   })
 
@@ -171,6 +194,7 @@ describe('useSolver frame memory', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: [4, -2],
+      plane: FACE_QUERY,
     })
   })
 })

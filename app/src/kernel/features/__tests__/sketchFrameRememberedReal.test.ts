@@ -117,7 +117,7 @@ describe.skipIf(!oc || !solveBytes)('a face sketch keeps its frame when the face
 
     const resolved = sketchFrame(
       undefined,
-      { plane_transform: pt, originLocal: frame.originLocal as [number, number] | undefined },
+      { plane_transform: pt, originLocal: frame.originLocal as [number, number] | undefined, plane: face.query },
       face.query,
     )
     expect(resolved?.plane_transform).toEqual(pt)
@@ -171,7 +171,7 @@ describe.skipIf(!oc || !solveBytes)('a face sketch keeps its frame when the face
     expect(failed.status).toBe('exception')
     const resolved = sketchFrame(
       failed,
-      { plane_transform: movedFrame! },
+      { plane_transform: movedFrame!, plane: face.query },
       face.query,
       editTime,
     )
@@ -191,6 +191,7 @@ describe.skipIf(!oc || !solveBytes)('a face sketch keeps its frame when the face
       {
         plane_transform: frame.plane_transform as { rotation: number[]; origin: number[] },
         originLocal: frame.originLocal as [number, number] | undefined,
+        plane: face.query,
       },
       face.query,
     )

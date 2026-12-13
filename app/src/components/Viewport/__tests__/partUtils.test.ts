@@ -143,7 +143,8 @@ describe('snapSketchesFor', () => {
     // frame makes the body snap candidates exist in the face's local frame.
     expect(snapSketchesFor(other, 'S1', undefined, faceSketch, [item()])).toBe(other)
     const result = snapSketchesFor(
-      other, 'S1', undefined, faceSketch, [item()], { plane_transform: face },
+      other, 'S1', undefined, faceSketch, [item()],
+      { plane_transform: face, plane: '?1;@sketch0abc:flatface' },
     )
     expect(Object.keys(result)).toContain(`${PART_SNAP_FEAT_PREFIX}body_e1`)
     // Local x is world x, local y is world -z: the vertex (1,2,3) minus the

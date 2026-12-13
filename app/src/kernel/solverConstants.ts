@@ -197,3 +197,18 @@ export function isPointType(obj: Record<string, unknown>): boolean {
 export function resolveBarePlaneId(name: string): string | null {
   return BARE_ID_MAP[name] ?? null
 }
+
+/**
+ * One spelling for a sketch's plane ref: `Front`, `builtin_plane_front` and
+ * `@builtin_plane_front` are the same plane, as are `pl1` and `@pl1`. A face
+ * query compares as its exact stored string (only a solve can say whether two
+ * query spellings name one face). An absent plane is the Front default the
+ * kernel itself applies, so it compares equal to Front.
+ */
+export function normalizePlaneQuery(plane: string | undefined): string {
+  const stored = plane?.trim() ?? ''
+  if (stored === '') return 'builtin_plane_front'
+  if (stored.includes('?')) return stored
+  const bare = stored.startsWith('@') || stored.startsWith('$') ? stored.slice(1) : stored
+  return resolveBarePlaneId(bare) ?? bare
+}

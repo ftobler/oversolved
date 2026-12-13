@@ -231,7 +231,7 @@ describe('solveTransform rotation axis guard', () => {
         id: 't1',
         transform: { bodies: ['body_a'], rotation_angle: 45, rotation_axis: '@axis' },
       }, repo, { body_a: part() }),
-    ).toThrow(/rotation_axis/)
+    ).toThrow(/the rotation axis pick is not a usable edge/)
   })
 })
 
@@ -307,7 +307,7 @@ describe('solveMirror plane payloads and operation selection', () => {
       solveMirror(oc, scope, table, {
         id: 'm1', mirror: { body: 'body_a', plane: '@plane_q' },
       }, repo, { body_a: part('body_a', null) }),
-    ).toThrow(/part not found for ref 'body_a'|mirror: part not found/)
+    ).toThrow(/part not found for ref 'body_a'|mirror: the part pick no longer resolves/)
   })
 
   it('refuses a zero-length mirror normal', () => {

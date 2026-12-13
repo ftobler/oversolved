@@ -54,7 +54,9 @@ describe('resolveSketchPlane', () => {
   it('refuses an unresolved face query and names it', () => {
     const repo = new Repository()
     const query = makeAncestryQuery(['@nope'], 'flatface')
-    expect(() => resolveSketchPlane(query, repo)).toThrow(`face '${query}' did not resolve`)
+    expect(() => resolveSketchPlane(query, repo)).toThrow(
+      'the plane pick no longer resolves; the face it named is gone. Pick the plane again',
+    )
   })
 
   it('names a plane feature defined after the sketch and says how to fix it', () => {

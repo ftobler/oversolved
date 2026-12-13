@@ -144,7 +144,7 @@ describe('blocksExport', () => {
     // from the one the document asks for, so it still blocks the export.
     expect(blocksExport({
       id: 'ex1', kind: 'extrude', status: 'ok',
-      message: "extrude: up_to target '@pl1' did not resolve; nothing was built",
+      message: 'extrude: the up to target pick no longer resolves; nothing was built',
     })).toBe(true)
   })
 

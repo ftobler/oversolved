@@ -29,6 +29,7 @@ import {
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { pickPhrase } from '@/utils/query/pickName'
 
 /** A stored VEC3 field, or null when absent; a malformed value is a solve error. */
 function storedVec3(value: unknown, key: string): number[] | null {
@@ -52,12 +53,17 @@ export function resolvePatternAxis(
   directionValue: unknown,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
+  featuresById: Record<string, Dict> = {},
 ): [number[], number[]] {
   // The pick can be a straight edge, circular edge, sketch line, sketch
   // circle, cylindrical face, or planar face.
   if (axisQuery) {
     const axis = resolveAxisQueryStrict(axisQuery, globalRepo, partStore)
-    if (!axis) throw new Error(`pattern: axis query '${axisQuery}' did not resolve to a usable axis`)
+    if (!axis) {
+      throw new Error(
+        `pattern: ${pickPhrase('axis', axisQuery, { featuresById })} is not a usable axis`,
+      )
+    }
     return axis
   }
   const origin = storedVec3(originValue, 'axis_origin')
@@ -106,6 +112,7 @@ export function buildCircularCopies(
   sub: Dict,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
+  featuresById: Record<string, Dict> = {},
 ): { copies: PatternCopy[]; warnings: string[] } {
   const count = patternCountOf(sub, 'count', 4)
   const centered = sub.centered === true
@@ -125,6 +132,7 @@ export function buildCircularCopies(
     sub.axis_direction,
     globalRepo,
     partStore,
+    featuresById,
   )
   // Invert flips the axis direction, which reverses the sweep sense.
   const invert = (sub.invert_axis as boolean) ?? false
@@ -155,6 +163,6 @@ export function solveCircularPattern(
   const sub = (feature.circular_pattern as Dict) ?? {}
   return solvePatternInstances(
     oc, scope, table, feature, sub, globalRepo, partStore, featuresById, solveContext,
-    () => buildCircularCopies(oc, scope, sub, globalRepo, partStore),
+    () => buildCircularCopies(oc, scope, sub, globalRepo, partStore, featuresById),
   )
 }

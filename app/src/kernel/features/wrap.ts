@@ -17,6 +17,7 @@ import type { OccModule, OccShape, OccXYZ } from '../occ/occTypes'
 import type { HandleTable, OccHandle } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import { AmbiguousQueryError, type Repository } from '../query'
+import { pickPhrase } from '@/utils/query/pickName'
 import { collectExtrudeLoops, resolveFaceSlashFace } from './faceProfile'
 import { samePlane, type PlaneLike } from './shared/planes'
 import { surfaceEntityIds } from './shared/partRef'
@@ -378,10 +379,10 @@ export function solveWrap(
       targetFace = resolveTargetFace(oc, scope, table, targetRef, globalRepo, targetParts)
     } catch (e) {
       if (!(e instanceof AmbiguousQueryError)) throw e
-      warning = `wrap: target '${targetRef}' matched several elements (${e.message}); nothing was built`
+      warning = `wrap: ${pickPhrase('target', targetRef, { featuresById })} matched several elements; nothing was built`
     }
     if (targetFace === null && warning === undefined) {
-      warning = `wrap: target '${targetRef}' did not resolve; nothing was built`
+      warning = `wrap: ${pickPhrase('target', targetRef, { featuresById })} no longer resolves; nothing was built`
     }
   }
   if (recorded === undefined && targetFace === null) {
