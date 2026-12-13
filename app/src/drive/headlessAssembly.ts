@@ -239,7 +239,11 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   // the editor's and must never see a headless run's document.
   const history = new AssemblySession(undefined, opts.journal)
   const opened = history.open(opts.doc, { cap: 200 })
-  if (!opened.ok) throw new Error(`the assembly session cannot be opened: ${opened.message}`)
+  if (!opened.ok) {
+    // The gate's sentence names the rule; the field names where to look. The
+    // editor's banner already prints both, so the drive's reply does too.
+    throw new Error(`the assembly session cannot be opened: ${opened.field ?? 'document'}: ${opened.message}`)
+  }
   // The live document. The engine is the only copy; callers read it fresh.
   const docNow = (): AssemblyDoc => history.doc() ?? opts.doc
   // A STEP import binds a part mid-run, so the binding is this session's own
