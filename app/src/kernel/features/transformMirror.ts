@@ -11,8 +11,8 @@ import type { OccModule, OccShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import { getPoint3d, type Repository } from '../query'
-import type { PlaneLike } from './shared/planes'
 import { resolvePlaneRef } from './shared/planes'
+import { resolveAxisQueryStrict } from './shared/directionQuery'
 import { resolvePart, resolvePartRefList } from './shared/partResolution'
 import { makeMirrorTrsf, makeTranslationTrsf, makeRotationTrsf, makeScaleTrsf } from '../occ/transforms'
 import { booleanWithDiff, booleanWithHistory } from '../occ/booleans'
@@ -40,27 +40,11 @@ export interface TransformResult {
   exception?: string
 }
 
-/** Query-result -> [start, end] (mirrors `_get_edge_3d`). */
-function getEdge3d(ref: Dict, globalRepo: Repository): [number[], number[]] | null {
-  if ('external_params' in ref && ref.kind === 'line') {
-    const p = ref.external_params as number[]
-    const sketchId = ref.sketch_id as string | undefined
-    if (sketchId) {
-      const pt = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
-      if (pt) {
-        const lift = (a: number, b: number): number[] => [
-          pt.origin[0] + a * pt.x_axis[0] + b * pt.y_axis[0],
-          pt.origin[1] + a * pt.x_axis[1] + b * pt.y_axis[1],
-          pt.origin[2] + a * pt.x_axis[2] + b * pt.y_axis[2],
-        ]
-        return [lift(p[0], p[1]), lift(p[2], p[3])]
-      }
-    }
-    return [[p[0], p[1], 0.0], [p[2], p[3], 0.0]]
-  }
-  if ('start' in ref && 'end' in ref) return [ref.start as number[], ref.end as number[]]
-  throw new Error('edge reference has no line coordinates')
-}
+/** The words the rotation_axis field accepts, shared by the refusal. A cone,
+ *  sphere or freeform face resolves only through the planar-normal fallback,
+ *  which is not that face's axis, so the list names a cylinder face alone. */
+const ROTATION_AXIS_PICKS =
+  'a straight or circular edge, a cylinder face, a sketch line or circle, or a flat face (its normal)'
 
 /** Solve a transform feature (mirrors `_solve_transform`). */
 export function solveTransform(
@@ -170,32 +154,34 @@ export function solveTransform(
     )
   }
   if (axisQuery) {
-    const edgeRef = globalRepo.query(axisQuery, null, partStore) as Dict | null
-    if (edgeRef === null) {
+    const axisRef = globalRepo.query(axisQuery, null, partStore) as Dict | null
+    if (axisRef === null) {
       throw new Error(
         `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} no longer resolves`,
       )
     }
-    // An explicit direction from cfg already counts as resolved; the query
-    // exists to derive one, and a query that derives none is a bad pick.
+    // An explicit direction from cfg already counts as resolved: the pair is the
+    // author's axis spelling and the query only supplements it, so a pick that
+    // derives nothing beside one is accepted rather than refused.
     let axisResolved = rotationAxisDirection !== null
-    const edge = getEdge3d(edgeRef, globalRepo)
-    if (edge) {
-      const [p0, p1] = edge
-      const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
-      const length = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-      if (length > 1e-10) {
-        rotationAxisOrigin = [...p0]
-        rotationAxisDirection = [d[0] / length, d[1] / length, d[2] / length]
-        axisResolved = true
-      }
+    // The shared strict resolver reads every axis carrier: straight and circular
+    // edges, a cylinder face's frame, sketch lines and circles, and a flat
+    // face's normal. A pick it cannot read is refused by name below, never
+    // silently rotated about a world axis.
+    const axis = resolveAxisQueryStrict(axisQuery, globalRepo, partStore)
+    if (axis !== null) {
+      rotationAxisOrigin = [...axis[0]]
+      rotationAxisDirection = [...axis[1]]
+      axisResolved = true
     }
-    // A pick whose endpoints are (nearly) coincident must fail loud instead of
-    // letting the composition fall back to world Z and commit an arbitrary
-    // rotation as a normal solve.
+    // Without an explicit direction, a pick that resolves to nothing (a
+    // zero-length edge included) must fail loud instead of letting the
+    // composition fall back to world Z and commit an arbitrary rotation as a
+    // normal solve.
     if (!axisResolved && rotationAngle) {
       throw new Error(
-        `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} is not a usable edge`,
+        `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} is not an axis; ` +
+          `pick ${ROTATION_AXIS_PICKS}`,
       )
     }
   }

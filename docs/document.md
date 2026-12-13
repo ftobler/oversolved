@@ -717,7 +717,7 @@ thread off and on again keeps the depth.
     translation_from: "@pts/p1"
     translation_to: "@pts/p2"
     rotation_angle: 90.0
-    rotation_axis: "@sk1/axisLine"   # pick; or rotation_axis_origin + rotation_axis_direction
+    rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face or flat face (its normal); or rotation_axis_origin + rotation_axis_direction
     rotation_axis_origin: [0, 0, 0]
     rotation_axis_direction: [0, 0, 1]
     scale: 1.0                   # or scale_center + scale_center_from
