@@ -1,4 +1,5 @@
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
+import { schemaBagOf } from '@/components/editors/schemaBag'
 import type { PartFeature } from '@/types/cad'
 
 /**
@@ -73,8 +74,7 @@ function topLevelFirstPick(feature: PartFeature): { field: string; value: unknow
 function storedSchemaValue(feature: PartFeature, field: string): unknown {
   const schema = EDITOR_SCHEMAS[feature.kind]
   if (!schema) return undefined
-  const bag = feature as unknown as Record<string, Record<string, unknown> | undefined>
-  const raw = bag[schema.subKey] ?? schema.defaults
+  const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
   const data = schema.normalize ? schema.normalize(raw) : raw
   return data[field]
 }

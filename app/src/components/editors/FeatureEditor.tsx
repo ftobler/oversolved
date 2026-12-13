@@ -17,6 +17,7 @@ import { PickFieldWidget } from './widgets/PickField'
 import { RipsFieldWidget } from './widgets/RipsField'
 import { TextFieldWidget } from './widgets/TextField'
 import { UnitLabel } from './widgets/UnitLabel'
+import { schemaBagOf } from './schemaBag'
 
 // ─── types ───
 
@@ -58,7 +59,7 @@ export function FeatureEditor({
   variables, laterVariables,
 }: FeatureEditorProps) {
   const fid = feature.id
-  const raw = (feature as unknown as SchemaData)[schema.subKey] ?? schema.defaults
+  const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
   const data: SchemaData = schema.normalize ? schema.normalize(raw) : raw
   const mutationType = `${schema.mutationPrefix}_field`
 
