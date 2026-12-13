@@ -1413,7 +1413,9 @@ async def console_log(level: str = "error") -> list[str]:
     "pageerror", or "all". "error" also carries uncaught page errors and failed
     assertions, and is the default so a caller that only cares about failures
     sees them without naming a level. The log keeps the newest entries, and a
-    failure is not pushed out by later chatter.
+    failure is not pushed out by later chatter. A "[vite] hot updated" line
+    means the dev server swapped code under the page; a crash right after one
+    is retried after a page reload before it is reported as a bug.
     """
     if level != "all" and level not in _CONSOLE_TYPES:
         raise ToolError(f"level must be 'all' or one of {', '.join(_CONSOLE_TYPES)}")

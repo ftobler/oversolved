@@ -122,6 +122,10 @@ warning line, never a failed gate. Write it as a bare integer: the `.env` reader
 used for a direct `npx vitest` does not strip quotes. The file is gitignored
 (`*.env`) and is never committed.
 
+The same `.env` can set `OVERSOLVED_DEV_HMR=0`: `app/vite.config.ts` then
+serves with `server.hmr: false`, so a long agent run picks up code only on a
+deliberate reload instead of hot-swapping under an open editor.
+
 ## OCCT build repo
 OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
 release (`app/occ.pin.json`). Its one checkout is `external/oversolved-occt`
@@ -167,6 +171,9 @@ a UI change in the real app, not as a substitute for tests.
   webview, so a pick that misses, a hover that fights a click or a dead button
   is still a bug an agent can find. The recipe is locate, check `picks`, click,
   read `after`.
+- `[vite] hot updated` lines in `console_log` mean the dev server swapped code
+  under the page; a crash right after one is retried after a page `reload`
+  before it is reported as a bug.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.
@@ -237,6 +244,7 @@ When asked to implement a feature:
 - When done append a one-line shipped entry to `feature/overview.md` and remove the `*.md` file you implemented the feature from.
 - MCP practice output is permanent: never delete `bugreports/mcp-practice/<slug>/` run directories or `scratch/mcp-practice/scripts/`, even when a plan's findings came from them. The plan file is what gets deleted. A plan that says otherwise is stale; skip that step.
 - Use a worktree in `.worktrees/<topic>` with branch `feature/<topic>` except if the user indicates you directly to work in `dev` or any other branch.
+- The main tree is the dev server's live source: an implementer edits only inside its worktree, and a subagent's prompt names the worktree path and forbids writing outside it. Writing into the main tree hot-swaps the running app under the user's cursor.
 
 When the user asks to plan a feature but mentions of making it light or quick:
 - Do not do research.
@@ -298,6 +306,8 @@ which stalls unattended work. Each rule below comes from a logged rejection.
   at run time". Use absolute paths, `git -C <dir>`, `npm --prefix <dir>`,
   or a `cd /abs/path` alone as its own call (Claude Code keeps the cwd for
   the next call), then plain relative commands.
+- Never write into the main tree while `just dev` serves it: the main tree is
+  the live source, so edits go only to the worktree the prompt names.
 - No shell variables in paths or loops over paths (`W=...; ln -s $R/x $W/x`,
   `for d in ...; do cp $d ...`, `$f`). Spell every path out literally, one
   command per path if needed.
