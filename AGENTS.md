@@ -174,6 +174,8 @@ a UI change in the real app, not as a substitute for tests.
 - `[vite] hot updated` lines in `console_log` mean the dev server swapped code
   under the page; a crash right after one is retried after a page `reload`
   before it is reported as a bug.
+- Constraint tiles appear 500 ms after the pointer rests on their geometry and
+  are clicked by name or handle; a resting pointer keeps them up.
 
 - Agents never start the dev server. The user runs `just dev`; if it is not
   up, ask for it instead of launching it.

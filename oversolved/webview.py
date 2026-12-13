@@ -745,6 +745,9 @@ async def move(x: float, y: float) -> str:
 
     scroll's wheel goes wherever the mouse already is, so this is how a point
     is put under it before the wheel asks for the zoom.
+
+    Constraint tiles appear 500 ms after the pointer rests on their geometry
+    and are clicked by name or handle; a resting pointer keeps them up.
     """
     _check_point(x, y)
     async with _tool_errors():
