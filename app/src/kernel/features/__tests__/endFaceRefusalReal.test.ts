@@ -1,19 +1,14 @@
 // @vitest-environment node
 //
-// Naming the consumed END face in a fillet/chamfer refusal (plan
-// bug-fillet-end-cap-sliver, part A).
+// A blend refused at a small END face (plan bug-fillet-end-cap-sliver).
 //
-// A straight blend whose setback runs past a small end face -- a planar face
-// that touches the picked edge only at one vertex -- makes OCC refuse with a
-// bare build_failed. Nothing measured that face before, so the user got the
-// "try a smaller radius" hint, which is wrong twice over: the radius is what
-// they asked for, and in the reported enclosure only r <= 1.0627 of r9 builds
-// while r9 is exactly the rounding that removes the overhang.
+// The enclosure lip's r9 blend runs past a small triangle the picked edge ends
+// on. With the prism fallback off, OCC refuses, and the refusal says only that
+// it could not be built with the asked value: no consumed face, no measured
+// limit and no fix (user decision, 2026-12-13). Whether the fallback builds that
+// pick is pinned in endFacePrismReal.test.ts.
 //
-// Real kernel, gated like the other Real suites. The near-tangent fixture that
-// must NOT be claimed by this diagnosis also runs in
-// drive/__tests__/precisionAuditReal.test.ts, which pins the corner's own
-// message through the whole drive path.
+// Real kernel, gated like the other Real suites.
 
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
@@ -22,23 +17,22 @@ import { setSketchSolver, resetSketchSolver } from '../sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { DisposeScope } from '../../occ/disposeScope'
 import { makeEdgeIndexCache, resolveEdgesWithIndex } from '../filletChamfer'
-import { endFaceDiagnosis } from '../edgeFailureDiagnosis'
 import { makeFilletPrismFallback, setEndFacePrismEnabledForTest } from '../endFaceBlend'
 import { tangentChain } from '../tangentChain'
-import { partAt, enclosureBase, END_FACE_LEG } from './enclosureFixture'
+import { partAt, enclosureBase } from './enclosureFixture'
 import type { OccShape } from '../../occ/occTypes'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
 
-describe.skipIf(!oc || !solveBytes)('fillet end-face refusal naming (real OCC + Rust solver)', () => {
+describe.skipIf(!oc || !solveBytes)('fillet end-face refusal text (real OCC + Rust solver)', () => {
   const h = new SharedHarness(oc!)
   beforeAll(() => {
     if (solveBytes) { resetSketchSolver(); setSketchSolver(solveBytes) }
   })
   afterEach(() => setEndFacePrismEnabledForTest(true))
 
-  it('names the 1.0627 end face and never sends the user to a smaller radius', () => {
+  it('refuses the 1.0627 end-face pick with the plain text and no limit', () => {
     // The fallback is off here so the refusal path is the one under test; with
     // it on the same pick builds (the prism test pins that).
     setEndFacePrismEnabledForTest(false)
@@ -47,32 +41,31 @@ describe.skipIf(!oc || !solveBytes)('fillet end-face refusal naming (real OCC + 
     const res = h.res(h.run(spec), 'fi2')
     expect(res.status).toBe('exception')
     const message = String(res.exception ?? '')
-    // The leg is 9 - sqrt(63) == 1.0627; the message carries the measured width
-    // with the file's six-significant-digit convention.
-    expect(message).toContain(`consumes the ${Number(END_FACE_LEG.toPrecision(6))} end face`)
-    expect(message).toContain('fillet_corners')
-    expect(message).not.toContain('try a smaller radius')
-    expect(message).not.toContain('no reason from the kernel')
+    expect(message).toContain('fillet: body_ex1: could not be built with radius 2 on the picked edge(s)')
+    for (const claim of ['consumes', 'end face', 'use <', 'smaller', 'fillet_corners']) {
+      expect(message).not.toContain(claim)
+    }
 
-    // The measured limit is the reported threshold, not a guess: the finding
-    // measured r1.0 building and r1.1 refusing.
+    // Below the face's reach the same pick builds, which is what the removed
+    // limit used to promise; the refusal above makes no claim about it.
     spec.features[spec.features.length - 1] = { id: 'fi2', kind: 'fillet', fillet: { edges: lipEdges, radius: 1.0 } }
     expect(h.res(h.run(spec), 'fi2').status).toBe('ok')
   }, 180_000)
 
-  it('a chamfer distance past the same end face names it too', () => {
+  it('a chamfer distance past the same end face refuses with the plain text', () => {
     setEndFacePrismEnabledForTest(false)
     const { spec, lipEdges } = enclosureBase(h)
     spec.features.push({ id: 'ch1', kind: 'chamfer', chamfer: { edges: lipEdges, distance: 2, kind: 'distance', angle: 45 } })
     const res = h.res(h.run(spec), 'ch1')
     expect(res.status).toBe('exception')
     const message = String(res.exception ?? '')
-    expect(message).toContain(`distance 2 consumes the ${Number(END_FACE_LEG.toPrecision(6))} end face`)
-    expect(message).toContain('fillet_corners')
-    expect(message).not.toContain('try a smaller radius')
+    expect(message).toContain('chamfer: body_ex1: could not be built with distance 2 on the picked edge(s)')
+    for (const claim of ['consumes', 'end face', 'use <', 'smaller', 'fillet_corners']) {
+      expect(message).not.toContain(claim)
+    }
   }, 180_000)
 
-  it('does not fire when the end face is the plate top: a plain lip fillets at r2', () => {
+  it('a plain lip fillets at r2: the end face is not the plate top', () => {
     // No r12 on the plate, so the lip sits wholly on it and its edge ends on the
     // big plate top face. That face is not consumed at r2, and the build is a
     // plain success (the fallback is on and must not be involved).
@@ -83,12 +76,12 @@ describe.skipIf(!oc || !solveBytes)('fillet end-face refusal naming (real OCC + 
     expect(res.solver_note).toBeUndefined()
   }, 180_000)
 
-  it('a non-square cap is named without a made-up limit, and never gets the fallback', () => {
+  it('a tapered lip is never handed to the prism cut', () => {
     // A tapered lip: its side faces are B-spline surfaces on exact planes and its
-    // upright edges B-spline curves on exact lines, so both have to be measured
-    // rather than trusted by their analytic type. The bottom cap is not square to
-    // the picked edge, so no single end-face reach exists; the message says so
-    // instead of inventing a number, and the prism cut refuses the edge.
+    // upright edges B-spline curves on exact lines. The bottom cap is not square
+    // to the picked edge, so the prism is not the rolling-ball result and the
+    // fallback refuses the edge. The maker builds r2 regardless, which is why
+    // the old consumed-end-face wording was a claim about a build that worked.
     const { lipEdges, result } = enclosureBase(h, { taper: 10 })
     const part = partAt(result, 'ex2')
     const scope = new DisposeScope()
@@ -96,13 +89,6 @@ describe.skipIf(!oc || !solveBytes)('fillet end-face refusal naming (real OCC + 
     const indexFor = makeEdgeIndexCache(oc!, scope, h.table)
     const picked = resolveEdgesWithIndex(oc!, scope, h.table, part, indexFor(part), lipEdges)
     expect(picked).toHaveLength(4)
-
-    const text = endFaceDiagnosis(oc!, scope, shape, picked, { kind: 'fillet', radius: 2 })
-    expect(text).toContain('consumes the end face at')
-    expect(text).toContain('deg off square')
-    expect(text).toContain('fillet_corners')
-    // No fabricated "under 1.06 builds" number on a face that has no reach.
-    expect(text).not.toMatch(/consumes the [\d.]+ end face/)
 
     const fallback = makeFilletPrismFallback(2, 'fi2')
     for (const edge of picked) expect(fallback.qualifies(oc!, scope, shape, edge)).toBe(false)

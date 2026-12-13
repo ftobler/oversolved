@@ -1,13 +1,14 @@
 // @vitest-environment node
 //
-// Fillet, chamfer and shell failures that used to say only `build_failed`
-// (plan mcp-practice-fixups-3, item G). Each shape is re-created from the
-// practice reports' text:
-// - MCAD boxes F1: a radius of half the face width consumes the face;
-// - ppp0103 F1: a half-boss arc that runs tangentially into the plate's edges
-//   refuses at every size, and used to sink a good edge picked with it;
-// - cast_bearing_unit F2 / kcl enclosure F2: one refused edge in a batch is
-//   named instead of "build_failed";
+// Fillet, chamfer and shell failure messages. A refused blend says that it could
+// not be built and names what was asked, and makes no claim about why (user
+// decision, 2026-12-13): a cause guessed from a measurement was sometimes wrong,
+// and the same edge refusing below a promised limit is worse than no limit at
+// all. The shapes are re-created from the practice reports' text:
+// - MCAD boxes F1: a radius of half the face width;
+// - ppp0103 F1: a half-boss arc that runs tangentially into the plate's edges;
+// - cast_bearing_unit F2 / kcl enclosure F2: one refused edge in a batch;
+// - the user's box edge, which refused at radius 1 and again at 0.3;
 // - Case_Seam_Lip F4: an inward shell as thick as the fillets collapses them.
 // Real kernel, gated like the drive suites.
 
@@ -80,7 +81,7 @@ const PPP0103: ScriptStep[] = [
 ]
 
 describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Rust solver)', () => {
-  it('a radius of half the face width says it consumes the face', async () => {
+  it('a radius past what the face admits says it could not be built, with no limit', async () => {
     // 20 x 30 footprint extruded 40 along Y: the four Y edges bound the 20 mm faces.
     const doc = await build([
       m({ type: 'add_sketch', featureId: 'sk1', plane: '@builtin_plane_top' }),
@@ -90,13 +91,17 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
     const edges = await pick(doc, { kind: 'edge', where: { parallel: [0, 1, 0] } })
     expect(edges).toHaveLength(4)
     const full = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges, radius: 10 })
-    expect(full.problem?.message).toContain('radius 10 consumes the 20 face between the picked edges; use < 10')
+    const message = String(full.problem?.message ?? '')
+    expect(message).toContain('fillet: body_ex1: could not be built with radius 10 on the picked edge(s)')
+    for (const claim of ['consumes', 'use <', 'adjacent face', 'smaller']) {
+      expect(message).not.toContain(claim)
+    }
     const fits = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges, radius: 9.99 })
     expect(fits.problem).toBeUndefined()
     expect(await volume(fits.result.doc as PartDoc)).toBeCloseTo(20 * 30 * 40 - (4 - Math.PI) * 9.99 ** 2 * 40, 3)
   }, 120_000)
 
-  it('names the tangent chain instead of suggesting a smaller value, and builds a good edge as partial', async () => {
+  it('names the refused edge of a partial build, with no cause and no tangent note', async () => {
     const doc = await build(PPP0103)
     const arc = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'y', min: 47.4 } }, { type: 'arc' }] } })
     const circle = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'y', max: -56.4 } }, { type: 'circle' }] } })
@@ -106,11 +111,8 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
 
     const alone = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges: arc, radius: 0.5 })
     expect(alone.problem?.status).toBe('exception')
-    expect(alone.problem?.message).toContain('continues tangentially')
-    expect(alone.problem?.message).toContain('pick the whole tangent chain')
-    // Each neighbour once: the arc meets the plate's straight edge and the
-    // boss's cylinder seam at its two ends, not each of them per adjacent face.
-    expect(alone.problem?.message).toMatch(/continues tangentially into 2 unpicked edge\(s\)/)
+    expect(alone.problem?.message).toContain('could not be built with radius 0.5 on the picked edge(s)')
+    expect(alone.problem?.message).not.toMatch(/tangent|chain/)
 
     for (const mutation of [
       { type: 'add_fillet', featureId: 'fi1', edges: [...arc, ...circle], radius: 0.5 },
@@ -118,36 +120,41 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
     ]) {
       const both = await apply(doc, mutation)
       expect(both.problem?.status, mutation.type).toBe('partial')
-      expect(both.problem?.message, mutation.type).toMatch(/edges\[0\] \(curve at [^)]*\): the picked edge continues tangentially/)
+      expect(both.problem?.message, mutation.type).toMatch(/edges\[0\] \(curve at [^)]*\): could not be built/)
+      expect(both.problem?.message, mutation.type).not.toMatch(/tangent|chain/)
       expect(await volume(both.result.doc as PartDoc), mutation.type).toBeLessThan(before - 1e-3)
     }
   }, 120_000)
 
-  it('counts a picked chain partner as picked, not unpicked', async () => {
-    // F3: the arc's tangent partners are in the same batch, so a skipped-edge
-    // note must not call them unpicked. Before the fix this said "2 unpicked"
-    // even though both were picked.
-    const doc = await build(PPP0103)
-    const arc = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'y', min: 47.4 } }, { type: 'arc' }] } })
-    const circle = await pick(doc, { kind: 'edge', where: { and: [{ within: { axis: 'y', max: -56.4 } }, { type: 'circle' }] } })
-    const topLines = await pick(doc, {
-      kind: 'edge',
-      where: { and: [{ within: { axis: 'y', min: 47.4 } }, { parallel: [1, 0, 0] }, { type: 'line' }] },
-    })
-    expect(arc).toHaveLength(1)
-    expect(topLines.length).toBeGreaterThan(0)
+  it('the user case: one box edge refuses at radius 1 and at 0.3 with the same sentence shape', async () => {
+    // A circle with a chord 0.5 mrad off tangent: the two vertical corners are
+    // true near-tangencies, so no radius rounds them. The user saw the same
+    // refusal at 1 and at 0.3 under two different explanations; here the only
+    // difference is the value.
+    const radius = 10
+    const alpha = 0.0005
+    const c = radius * Math.sin(alpha)
+    const d = radius * Math.cos(alpha)
+    const alphaDeg = (alpha * 180) / Math.PI
+    const doc = await build([
+      m({ type: 'add_sketch', featureId: 'sk1', plane: '@builtin_plane_front' }),
+      m({ type: 'add_entity', featureId: 'sk1', kind: 'arc', params: [0, 0, radius, 90 + alphaDeg, 450 - alphaDeg], entityId: 'major' }),
+      m({ type: 'add_entity', featureId: 'sk1', kind: 'line', params: [c, d, -c, d], entityId: 'chord' }),
+      m({ type: 'add_extrude', featureId: 'ex1', sketchQuery: '$sk1', distance: 10, operation: 'new' }),
+    ])
+    const verticals = await pick(doc, { kind: 'edge', where: { parallel: [0, 0, 1] } })
+    expect(verticals.length).toBeGreaterThan(0)
 
-    const { problem } = await apply(doc, {
-      type: 'add_fillet', featureId: 'fi1', edges: [...arc, ...circle, ...topLines], radius: 0.5,
-    })
-    expect(problem?.status).toBe('partial')
-    const start = problem!.message.indexOf('edges[0]')
-    expect(start).toBeGreaterThanOrEqual(0)
-    const next = problem!.message.indexOf('; edges[', start + 1)
-    const arcEntry = problem!.message.slice(start, next === -1 ? undefined : next)
-    expect(arcEntry).toContain('refused by the kernel even alone')
-    expect(arcEntry).not.toContain('unpicked edge(s)')
-    expect(problem!.message).not.toContain('into 2 unpicked')
+    const refusal = async (value: number): Promise<string> => {
+      const { problem } = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges: [verticals[0]], radius: value })
+      expect(problem?.status).toBe('exception')
+      return String(problem?.message ?? '')
+    }
+    const big = await refusal(1)
+    const small = await refusal(0.3)
+    expect(big).toBe('fillet: body_ex1: could not be built with radius 1 on the picked edge(s)')
+    expect(small).toBe('fillet: body_ex1: could not be built with radius 0.3 on the picked edge(s)')
+    expect(big.replace('radius 1 ', 'radius 0.3 ')).toBe(small)
   }, 120_000)
 
   it('names the one edge of a batch that cannot fit, and builds the rest', async () => {
@@ -169,7 +176,7 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
     })
     const { problem } = await apply(doc, { type: 'add_fillet', featureId: 'fi1', edges: [...block, ...rim], radius: 3 })
     expect(problem?.status).toBe('partial')
-    expect(problem?.message).toContain(`edges[${block.length}] (line at [0, 2, 20]): radius 3 consumes the 2 adjacent face`)
+    expect(problem?.message).toContain(`edges[${block.length}] (line at [0, 2, 20]): could not be built`)
   }, 120_000)
 
   it('an inward shell as thick as the fillets names the fillet radius; outward builds', async () => {

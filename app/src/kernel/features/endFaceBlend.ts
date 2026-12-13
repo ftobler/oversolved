@@ -36,10 +36,11 @@ import {
 } from '../occ/cornerBlend'
 import type { EdgeFallback, NewNames } from '../occ/edgeModifier'
 import { filletFacePath, mintFaceUuid } from '../constructionName'
-import { faceWidthAcrossEdge } from './edgeFailureDiagnosis'
 import { transferBooleanNames } from './booleanLineage'
 import { tangentChain } from './tangentChain'
 import { swallowUnlessTrap } from '../errors'
+
+type Vec3 = [number, number, number]
 
 function fallback(blend: CornerBlendSpec, createdBy: string): EdgeFallback {
   return {
@@ -107,9 +108,9 @@ export function makeChamferPrismFallback(distance: number, createdBy: string): E
   return fallback({ kind: 'chamfer', distance }, createdBy)
 }
 
-// On in production. The diagnosis tests turn it off so the refusal path keeps
-// a user-visible message: with the fallback available the same pick builds, and
-// the wording that explains a consumed end face would never be produced.
+// On in production. The refusal tests turn it off so the refusal path keeps a
+// user-visible message: with the fallback available the same pick builds, so the
+// plain refusal would never be reached.
 let prismEnabled = true
 
 /** Test-only: whether the leaves offer the prism fallback. */
@@ -150,10 +151,9 @@ function squareCaps(
 /**
  * The blend has to fit the two faces it sits on. If the setback runs past a
  * face's width, the maker refused because the value is too big for that face
- * (the width diagnosis says so) and not because an end face is consumed; a tiny
- * box would otherwise be "rounded" into a sliver. This is the same measurement
- * the width diagnosis reports, so the two never disagree about which case a
- * refusal is.
+ * and not because an end face is consumed; a tiny box would otherwise be
+ * "rounded" into a sliver. Never a claim in a message: this only decides whether
+ * the prism is the rolling-ball result.
  */
 function blendFitsFaces(oc: OccModule, scope: DisposeScope, edge: OccShape, fit: CornerFit): boolean {
   return fit.faces.every((face, i) => {
@@ -161,6 +161,51 @@ function blendFitsFaces(oc: OccModule, scope: DisposeScope, edge: OccShape, fit:
     if (width === null) return false
     return fit.setbacks[i] < width - 1e-9 * Math.max(1, width)
   })
+}
+
+/** A straight edge's two end points, or null for a curved edge. */
+function lineEnds(oc: OccModule, scope: DisposeScope, edge: OccShape): [Vec3, Vec3] | null {
+  const curve = scope.track(new oc.BRepAdaptor_Curve_2(edge))
+  if (curve.GetType().value !== oc.GeomAbs_CurveType.GeomAbs_Line.value) return null
+  const vertices = canonicalVertices(oc, scope, edge)
+  if (vertices.length < 2) return null
+  const a = scope.track(oc.BRep_Tool.Pnt(vertices[0]))
+  const b = scope.track(oc.BRep_Tool.Pnt(vertices[vertices.length - 1]))
+  return [[a.X(), a.Y(), a.Z()], [b.X(), b.Y(), b.Z()]]
+}
+
+/** Distance from `p` to the line through `ends`. */
+function distanceToLine(p: Vec3, ends: [Vec3, Vec3]): number {
+  const [s, e] = ends
+  const d = [e[0] - s[0], e[1] - s[1], e[2] - s[2]]
+  const len = Math.hypot(d[0], d[1], d[2])
+  if (!(len > 1e-12)) return NaN
+  const r = [p[0] - s[0], p[1] - s[1], p[2] - s[2]]
+  const along = (r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) / len
+  return Math.sqrt(Math.max(0, r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - along * along))
+}
+
+/**
+ * The width of `face` measured ACROSS `edge`: the largest perpendicular
+ * distance from the edge's line to a vertex of the face. This is the strip the
+ * prism has to fit into. Null for a curved edge or a face with too few
+ * vertices; those have no single width.
+ */
+function faceWidthAcrossEdge(
+  oc: OccModule,
+  scope: DisposeScope,
+  edge: OccShape,
+  face: OccShape,
+): number | null {
+  const ends = lineEnds(oc, scope, edge)
+  if (ends === null) return null
+  let width = 0
+  for (const v of canonicalVertices(oc, scope, face)) {
+    const p = scope.track(oc.BRep_Tool.Pnt(v))
+    const perp = distanceToLine([p.X(), p.Y(), p.Z()], ends)
+    if (Number.isFinite(perp)) width = Math.max(width, perp)
+  }
+  return width > 1e-9 ? width : null
 }
 
 /** Move the pre-cut names onto the cut result, with the blend face named as the

@@ -5,9 +5,10 @@
 // the shown solve still publishes.
 //
 // The refusal here is a radius that cannot fit into its faces, not the consumed
-// end face that feature/bug-fillet-end-cap-sliver diagnoses (and now builds via
-// a prism cut). A 10 x 10 x 5 box filleted at r20 cannot consume faces 10 wide,
-// so the width path names the geometry and the feature stays a refusal.
+// end face that feature/bug-fillet-end-cap-sliver builds via a prism cut. A
+// 10 x 10 x 5 box filleted at r20 cannot consume faces 10 wide, so the feature
+// stays a refusal. Refusals carry the plain text only: no cause and no limit
+// (user decision, 2026-12-13).
 //
 // Part 2 uses two bodies: the kernel applies one group and refuses the other,
 // which is the partial case where the applied pick has already been consumed.
@@ -77,11 +78,10 @@ describe.skipIf(!oc || !solveBytes)('feature->picked-edges (real OCC + Rust solv
     spec.features.push({ id: 'fi1', kind: 'fillet', fillet: { edges: picks, radius: 20 } })
     const result = h.run(spec)
     const fillet = h.res(result, 'fi1')
-    // Still a refusal, and the width path's words: two picked borders on one
-    // face halve the width the blend may use, so r20 is past the limit.
+    // Still a refusal, with the plain text.
     expect(fillet.status).toBe('exception')
     const message = String(fillet.exception ?? '')
-    expect(message).toContain('consumes the 10 face between the picked edges')
+    expect(message).toContain('could not be built with radius 20 on the picked edge(s)')
     expect(message).not.toContain('end face')
 
     const shown = result.bodies as Record<string, PartResult>
@@ -98,8 +98,8 @@ describe.skipIf(!oc || !solveBytes)('feature->picked-edges (real OCC + Rust solv
   }, 180_000)
 
   it('a single pick refused for its adjacent face is named and still hinted', () => {
-    // One upright edge: its adjacent face is 10 wide and the radius may use the
-    // whole of it, so the message names the width directly.
+    // One upright edge: its adjacent face is 10 wide and r20 cannot fit, so the
+    // feature refuses with the plain text.
     const spec: { features: Dict[] } = { features: [
       rectSketch('sk1', 10),
       { id: 'ex1', kind: 'extrude', sketch: '$sk1', distance: 5, direction: 'normal', operation: 'new' },
@@ -110,7 +110,7 @@ describe.skipIf(!oc || !solveBytes)('feature->picked-edges (real OCC + Rust solv
     const result = h.run(spec)
     const fillet = h.res(result, 'fi1')
     expect(fillet.status).toBe('exception')
-    expect(String(fillet.exception ?? '')).toContain('consumes the 10 adjacent face')
+    expect(String(fillet.exception ?? '')).toContain('could not be built with radius 20 on the picked edge(s)')
 
     const shown = result.bodies as Record<string, PartResult>
     const hints = relatedHints(

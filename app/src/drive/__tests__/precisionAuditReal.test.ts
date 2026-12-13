@@ -2,7 +2,8 @@
 //
 // The precision audit's permanent probes (feature/precision-audit-near-coaxial):
 // the solver write-back reaching the document grid, the near-coaxial fuse band
-// the add/boolean warning names, and the fillet's near-tangent-corner message.
+// the add/boolean warning names, and the fillet's plain refusal at a
+// near-tangent corner.
 // Synthetic numbers only. Real OCC + Rust wasm, gated like the drive suites.
 
 import { describe, it, expect } from 'vitest'
@@ -122,7 +123,7 @@ describe.skipIf(!ready)('precision audit probes (real OCC + Rust solver)', () =>
     120_000,
   )
 
-  it('a near-tangent corner is named instead of the bare kernel refusal', async () => {
+  it('a near-tangent corner refuses with the plain text, not a named cause', async () => {
     // A circle with a chord 0.5 mrad off tangent: the extruded body's two
     // vertical corners are true near-tangencies (0.0286 degrees).
     const radius = 10
@@ -145,8 +146,8 @@ describe.skipIf(!ready)('precision audit probes (real OCC + Rust solver)', () =>
     const verticals = (await selectHeadless(doc, { kind: 'edge', where: { parallel: [0, 0, 1] } }))!.queries
     expect(verticals).toHaveLength(2)
 
-    // Below the 0.01 chord-wide face's half width, so the width diagnosis does
-    // not fire and the message has to come from the near-tangent corner.
+    // No radius rounds this joint: the refusal says only that it could not be
+    // built, and never names the tangency or offers a hint (user decision).
     const filleted = await runHeadless({
       doc,
       steps: [m({ type: 'add_fillet', featureId: 'fi1', edges: verticals.slice(0, 1), radius: 0.001 })],
@@ -154,8 +155,8 @@ describe.skipIf(!ready)('precision audit probes (real OCC + Rust solver)', () =>
     })
     const problem = filleted.features.find(row => row.id === 'fi1')
     expect(problem?.status).toBe('exception')
-    expect(problem?.message).toContain('near-tangent corner')
-    expect(problem?.message).toContain('0.0286 deg')
+    expect(problem?.message).toContain('could not be built with radius 0.001 on the picked edge(s)')
+    expect(problem?.message).not.toContain('near-tangent')
     expect(problem?.message).not.toContain('no reason from the kernel')
   }, 120_000)
 })

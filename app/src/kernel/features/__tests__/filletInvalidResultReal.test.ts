@@ -71,9 +71,11 @@ describe.skipIf(!oc || !solveBytes)('fillet invalid-result gate (real OCC + Rust
     const r = h.run({ features })
 
     // The corrupting pick fails loudly instead of reporting a healthy feature.
+    // The gate is what caught it, but its reason stays out of the user sentence:
+    // a refusal says it failed and what was asked (user decision 2026-12-13).
     expect(statusOf(r, BAD_FILLET)).toBe('exception')
     const message = (r.result as Record<string, { exception?: string }>)[BAD_FILLET].exception ?? ''
-    expect(message).toContain('invalid geometry')
+    expect(message).toBe(`fillet: ${PART}: could not be built with radius 0.2 on the picked edge(s)`)
 
     // ... and the body is left as the last good feature built it, not replaced
     // by the corrupt shell. Everything up to that point must still build.

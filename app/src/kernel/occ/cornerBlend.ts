@@ -2,7 +2,7 @@
 //
 // OCC's rolling-ball builder cannot consume a face it was not asked to blend:
 // ChFi3d has no switch for it, so a fillet whose
-// setback runs past a small end face refuses with a bare build_failed. Where
+// setback runs past a small end face is refused by the maker. Where
 // the picked edge is a straight line and both adjacent faces are planes, the
 // blend cross-section is constant along the edge, so it can be cut instead: the
 // corner region between the two face planes and the blend arc (fillet) or chord
@@ -384,7 +384,7 @@ export function consumedEndFace(
   // A two-distance spec cannot say which adjacent face gets which leg: the
   // reference face is chosen by the kernel's FORWARD-use rule, which this
   // measurement does not see. Test both faces with the larger leg, the reach
-  // that can actually consume the end face; the message names the same leg.
+  // that can actually consume the end face.
   const maxLeg = spec.kind === 'chamfer' && spec.distance2 !== undefined
     ? Math.max(spec.distance, spec.distance2)
     : null

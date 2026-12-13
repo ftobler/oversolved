@@ -28,15 +28,7 @@ import {
   type Vec3,
 } from '../occ/primitives'
 import { linearHandle, type FeatureHandle } from './featureHandles'
-import {
-  chamferSecondLeg,
-  chamferWidthDiagnosis,
-  edgeLabel,
-  endFaceDiagnosis,
-  filletWidthDiagnosis,
-  nearTangentCornerDiagnosis,
-  tangentChainDiagnosis,
-} from './edgeFailureDiagnosis'
+import { refusedBlend, refusedEdge } from './edgeRefusalMessage'
 import { endFacePrismEnabled, makeChamferPrismFallback, makeFilletPrismFallback } from './endFaceBlend'
 import { tangentChain } from './tangentChain'
 import {
@@ -46,7 +38,6 @@ import {
   type EdgeModifierResult,
   type OldNames,
 } from '../occ/edgeModifier'
-import type { CornerBlendSpec } from '../occ/cornerBlend'
 import { swallowUnlessTrap } from '../errors'
 
 type Dict = Record<string, unknown>
@@ -400,14 +391,14 @@ type ApplyFn = (
   oldNames: OldNames | null,
 ) => EdgeModifierResult
 
-// The kernel's bare verdicts, which name no geometry: a failure carrying one
-// gets the generic way out so the hint survives even when no diagnosis fits.
-const OPAQUE_REASONS = new Set(['build_failed', 'build_not_done', 'maker_failed', 'no_edges_applied'])
-
-function withHint(reason: string): string {
-  return OPAQUE_REASONS.has(reason)
-    ? `${reason} (no reason from the kernel; try a smaller radius/distance or fewer edges at once)`
-    : reason
+/** A short label for an edge in a message: its kind and midpoint, a fact. */
+function edgeLabel(oc: OccModule, scope: DisposeScope, edge: OccShape): string {
+  const curve = scope.track(new oc.BRepAdaptor_Curve_2(edge))
+  const kind = curve.GetType().value === oc.GeomAbs_CurveType.GeomAbs_Line.value ? 'line' : 'curve'
+  const p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+  const mid = [p.X(), p.Y(), p.Z()].map((c) => Number(c.toFixed(3)) + 0)
+  p.delete()
+  return `${kind} at [${mid.join(', ')}]`
 }
 
 /**
@@ -468,9 +459,8 @@ function applyEdgeFeature(
   partStore: Record<string, PartSolid>,
   featureKind: string,
   applyFn: ApplyFn,
+  asked: string,
   makeHandle?: (anchor: Vec3, direction: Vec3) => FeatureHandle | null,
-  failureDiagnosis?: (shape: OccShape, edges: OccShape[]) => string | null,
-  endFace?: (shape: OccShape, edges: OccShape[]) => string | null,
 ): EdgeFeatureResult {
   // The id lives on the feature, not its kind sub-dict, so the caller passes it
   // in: it is the createdBy tag for the generated blend-face UUIDs.
@@ -626,31 +616,16 @@ function applyEdgeFeature(
       : null
     const res = applyFn(oc, scope, oldShape, topoEdges, oldNames)
     if (!res.success) {
-      // The OCC modifier refused the operation (a radius past what the geometry
-      // admits, a maker/build failure). res.shape is then the UNCHANGED input:
-      // resplitting it would re-register the same geometry as a fresh handle,
-      // push modified_by and overwrite brep_diff with an empty diff while the
-      // feature reports ok. Report the kernel reason and leave the body alone.
-      // A caller-supplied diagnosis replaces the opaque build reason when it
-      // can name the geometry that refused (a chamfer too wide for its face).
-      // A tangent-chain note rides beside the kernel's reason rather than
-      // replacing it: some such picks build at a smaller value (a corner
-      // blend), others at none (ppp0103's half-boss arc), and only a build
-      // tells which.
-      const diagnosis = failureDiagnosis?.(oldShape, topoEdges) ?? endFace?.(oldShape, topoEdges) ?? null
-      // A near-tangent corner names a cause when no measured width or end face
-      // does; the unpicked-chain note follows only when neither explains it.
-      const corner = diagnosis === null ? nearTangentCornerDiagnosis(oc, scope, oldShape, topoEdges) : null
-      const chain = diagnosis === null && corner === null
-        ? tangentChainDiagnosis(oc, scope, oldShape, topoEdges)
-        : null
-      const note = corner ?? chain
-      // A note names a cause, so it replaces the generic "try smaller" hint
-      // instead of following it; only a bare refusal keeps the hint.
-      const reason = note === null
-        ? withHint(res.reason ?? 'unknown failure')
-        : (res.reason ?? 'unknown failure')
-      modifierFailures.push(`${bid}: ${diagnosis ?? (note === null ? reason : `${reason}; ${note}`)}`)
+      // The OCC modifier refused the operation. res.shape is then the UNCHANGED
+      // input: resplitting it would re-register the same geometry as a fresh
+      // handle, push modified_by and overwrite brep_diff with an empty diff while
+      // the feature reports ok. Report the refusal and leave the body alone.
+      // The message says what was asked, never why: a cause guessed from a
+      // measurement was sometimes wrong, and the same edge refused below a
+      // promised limit (user decision, 2026-12-13). Do not add a diagnosis,
+      // limit or fix back here; `edgeRefusalMessage.ts` holds the one wording,
+      // and its guard test fails on any claim.
+      modifierFailures.push(refusedBlend(bid, asked))
       failed.push(...qlist.filter((q) => resolvedQueries.has(q)))
       continue
     }
@@ -660,23 +635,13 @@ function applyEdgeFeature(
       // The indices are positions in the `edges` argument, which is topoEdges;
       // map each back to the query that named it via queryOf. Each refused
       // edge is named by its position in the feature's `edges` list and its
-      // geometry, with the cause when one can be measured: a 27-edge batch
-      // that said only "1 edge(s) could not be applied" took five bisecting
-      // runs to place (cast_bearing_unit F2).
+      // geometry: which edge refused is a fact, unlike why it did.
       for (const i of res.skippedEdgeIndices) {
         const edge = topoEdges[i]
         const q = queryOf.get(edge)
         if (q !== undefined) failed.push(q)
         if (edge === undefined) continue
-        // The batch's picks, not this one edge, are what the chain note must
-        // count: a partner the user picked is not "unpicked" because the
-        // kernel skipped this edge (practice F3).
-        const why = failureDiagnosis?.(oldShape, [edge])
-          ?? endFace?.(oldShape, [edge])
-          ?? nearTangentCornerDiagnosis(oc, scope, oldShape, [edge])
-          ?? tangentChainDiagnosis(oc, scope, oldShape, [edge], topoEdges)
-          ?? 'refused by the kernel even alone; try a smaller radius/distance'
-        refusedEdges.push(`edges[${q === undefined ? '?' : edges.indexOf(q)}] (${edgeLabel(oc, scope, edge)}): ${why}`)
+        refusedEdges.push(refusedEdge(q === undefined ? '?' : edges.indexOf(q), edgeLabel(oc, scope, edge)))
       }
     }
     // OCC continues a blend across a G1 joint, so a pick on a rounded loop
@@ -786,13 +751,12 @@ export function solveFillet(
   const prism = endFacePrismEnabled() ? makeFilletPrismFallback(radius, (feature.id as string) ?? '') : undefined
   return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'fillet', (o, s, shape, edges, nm) =>
     applyFilletWithLineage(o, s, shape, radius, edges, nm, prism),
+  `radius ${radius}`,
   // unit_scale=1 here is a 1:1 UX approximation: dragging along the
   // face-bisector normal is not the exact radius/bisector-travel relation
   // (r = d_bisector * sin(theta/2) for the included edge angle), but it is
   // close enough for a freehand tweak and re-anchors on every rebuild.
   (anchor, direction) => linearHandle('radius', anchor, direction, radius),
-  (shape, edges) => filletWidthDiagnosis(oc, scope, shape, edges, radius),
-  (shape, edges) => endFaceDiagnosis(oc, scope, shape, edges, { kind: 'fillet', radius }),
   )
 }
 
@@ -832,7 +796,6 @@ export function solveChamfer(
     throw new Error('chamfer: second distance must be positive')
   }
   const reverse = sub.reverse === true
-  const angleRad = angle * (Math.PI / 180)
   // The prism cut is only offered for a symmetric distance chamfer. The
   // reference face is no longer the obstacle (chamferReferenceFace is ours),
   // but makeChamferPrismFallback builds one symmetric setback and cornerFit's
@@ -842,23 +805,18 @@ export function solveChamfer(
   const fallback = endFacePrismEnabled() && chamferMode === 'distance'
     ? makeChamferPrismFallback(distance, (feature.id as string) ?? '')
     : undefined
-  const endFaceSpec: CornerBlendSpec = chamferMode === 'angle_distance'
-    ? { kind: 'chamfer', distance, angleRad }
-    : chamferMode === 'two_distance'
-      ? { kind: 'chamfer', distance, distance2 }
-      : { kind: 'chamfer', distance }
-  // The wider leg is what an adjacent face has to hold; for an angle-distance
-  // chamfer it is derived from the angle (a right corner's tan), and an angle
-  // at or past 90 degrees has no finite second leg to check.
-  const secondLeg = chamferMode === 'two_distance'
-    ? distance2
-    : chamferMode === 'angle_distance' ? chamferSecondLeg(distance, angleRad) : undefined
+  // What the build asks for, in the authored field names, so a refusal names
+  // the values without claiming which one the geometry could not take.
+  const asked = chamferMode === 'two_distance'
+    ? `distance ${distance} and distance2 ${distance2}`
+    : chamferMode === 'angle_distance'
+      ? `distance ${distance} at ${angle} deg`
+      : `distance ${distance}`
   return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'chamfer', (o, s, shape, edges, nm) =>
     applyChamferWithLineage(o, s, shape, { kind: chamferMode, distance, distance2, angleDeg: angle, reverse }, edges, nm, fallback),
+  asked,
   // See fillet above: unit_scale=1 is a 1:1 UX approximation along the
   // face-bisector normal, not the exact chamfer geometry relation.
   (anchor, direction) => linearHandle('distance', anchor, direction, distance),
-  (shape, edges) => chamferWidthDiagnosis(oc, scope, shape, edges, distance, secondLeg),
-  (shape, edges) => endFaceDiagnosis(oc, scope, shape, edges, endFaceSpec),
   )
 }
