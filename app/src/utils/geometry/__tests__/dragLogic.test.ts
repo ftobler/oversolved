@@ -469,10 +469,12 @@ describe('computeDragMutation released on another sketch', () => {
     expect(s2.constraints ?? []).toHaveLength(0)
   })
 
-  it('a body snap stays position only', () => {
+  it('a body snap without the projection planner stays position only', () => {
     const drag = makeDrag({ featureId: 'S2', entityId: 'L1', vertexKey: 'start', currentWorld: [2, 2] })
     const mutation = computeDragMutation([200, 200], drag, {
-      kind: 'vertex', position: [2, 2], constraintKind: 'coincident', vertexId: 'vertex:__body__b1:bv0:start',
+      kind: 'vertex', position: [2, 2], constraintKind: 'coincident',
+      vertexId: '?body:b1/vertex:7',
+      partSource: { query: '?body:b1/vertex:7', role: 'point', kind: 'point' },
     })
     expect(mutation?.type).toBe('move_vertex')
     if (mutation?.type === 'move_vertex') {

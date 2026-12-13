@@ -30,7 +30,7 @@ describe('useIdBufferPointerDispatch', () => {
 
     renderHook(() => useIdBufferPointerDispatch({
       glRef: glRef as { current: import('three').WebGLRenderer | null },
-      consumedLayers: new Set([EDGE_LAYER_NAME]),
+      consumedLayers: new Set([PLANE_LAYER_NAME]),
     }))
 
     await act(async () => {
@@ -42,10 +42,10 @@ describe('useIdBufferPointerDispatch', () => {
     expect(resolved).toEqual([10])
 
     await act(async () => {
-      // A sketch draw tool allows no B-rep layer, so the edge layer this
+      // The dimension tool drops the document planes, so the plane layer this
       // dispatcher consumes intersects to nothing.
       useEditorState.setState({
-    activeTool: 'line',
+    activeTool: 'dimension',
   })
       canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 50 }))
       await Promise.resolve()
@@ -102,14 +102,14 @@ describe('useIdBufferPointerDispatch', () => {
   })
     pipeline.resolveSync = vi.fn().mockImplementation(
       (_gl: unknown, _cursor: unknown, opts?: { allowedLayers?: ReadonlySet<string> }) => {
-        if (opts?.allowedLayers && !opts.allowedLayers.has(EDGE_LAYER_NAME)) return null
-        return { id: 1, layer: EDGE_LAYER_NAME, entityKey: 'e', pickKey: 'b#edge#0', distancePx: 0 }
+        if (opts?.allowedLayers && !opts.allowedLayers.has(PLANE_LAYER_NAME)) return null
+        return { id: 1, layer: PLANE_LAYER_NAME, entityKey: '@builtin_front', pickKey: '@builtin_front', distancePx: 0 }
       },
     ) as unknown as typeof pipeline.resolveSync
 
     renderHook(() => useIdBufferPointerDispatch({
       glRef: glRef as { current: import('three').WebGLRenderer | null },
-      consumedLayers: new Set([EDGE_LAYER_NAME, PLANE_LAYER_NAME]),
+      consumedLayers: new Set([PLANE_LAYER_NAME]),
     }))
 
     await act(async () => {
@@ -118,8 +118,8 @@ describe('useIdBufferPointerDispatch', () => {
     expect(wasLastClickConsumedByIdDispatch()).toBe(true)
 
     act(() => { useEditorState.setState({
-    activeTool: 'line',
-  }) })  // line forbids EDGE
+    activeTool: 'dimension',
+  }) })  // dimension forbids the document planes
 
     await act(async () => {
       canvas.dispatchEvent(new MouseEvent('click', { button: 0, clientX: 10, clientY: 10 }))
@@ -135,12 +135,12 @@ describe('useIdBufferPointerDispatch', () => {
   })
     pipeline.target.markClean()
     pipeline.resolveAsync = vi.fn().mockImplementation(async () => ({
-      id: 1, layer: EDGE_LAYER_NAME, entityKey: 'edgeQ', pickKey: 'b#edge#0', distancePx: 0,
+      id: 1, layer: PLANE_LAYER_NAME, entityKey: '@builtin_front', pickKey: '@builtin_front', distancePx: 0,
     })) as unknown as typeof pipeline.resolveAsync
 
     renderHook(() => useIdBufferPointerDispatch({
       glRef: glRef as { current: import('three').WebGLRenderer | null },
-      consumedLayers: new Set([EDGE_LAYER_NAME, PLANE_LAYER_NAME]),
+      consumedLayers: new Set([PLANE_LAYER_NAME]),
     }))
 
     await act(async () => {
@@ -148,11 +148,11 @@ describe('useIdBufferPointerDispatch', () => {
       await Promise.resolve()
     })
     await flushHoverFrame()
-    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('edgeQ')
+    expect(useSketchEditorStore.getState().hoveredSelectionId).toBe('@builtin_front')
 
     act(() => { useEditorState.setState({
-    activeTool: 'line',
-  }) })  // line forbids EDGE
+    activeTool: 'dimension',
+  }) })  // dimension forbids the document planes
 
     // No further pointer event.
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()

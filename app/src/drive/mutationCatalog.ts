@@ -718,6 +718,17 @@ const CONSTRAINT_KIND_NOTE =
 // The exact-duplicate refusal shared by every constraint insert. Stated in the
 // `add_constraint` note so a script author knows a repeated step is a no-op with
 // a reason rather than enough to append a second row.
+// A body operand is the editor's click path in script form: the drive plans
+// the projection and stores the row over it, so a caller does not have to spell
+// the add_projected_entity itself. The explicit pair stays valid.
+const CONSTRAINT_PART_OPERAND_NOTE =
+  '`targets` also takes a body edge or vertex (a `?` query, or `{selector}` naming one): the drive ' +
+  'authors its `add_projected_entity` and the constraint as one step, reusing a projection the sketch ' +
+  'already records, so a second constraint on the same body element stores only its row. A body pick ' +
+  'the edit command would refuse (two body picks; a lone body edge; a line seen end-on; a circle tilted ' +
+  'to an ellipse for equal) is refused with the same sentence. The explicit `add_projected_entity` ' +
+  'followed by the projected ref still works.'
+
 const CONSTRAINT_DUPLICATE_NOTE =
   'An exact duplicate of a stored row is refused before anything is written: same kind, same operands ' +
   '(either order for a symmetric kind), same value and sign. A dimension with a different value is a ' +
@@ -1368,12 +1379,12 @@ export const MUTATION_CATALOG = {
   add_constraint: {
     summary: 'Add a sketch constraint over entity refs.',
     note: VERTEX_REF_NOTE + ' ' + MIDPOINT_TARGET_NOTE + CONSTRAINT_PROJECTION_NOTE + ' ' + ANGLE_VALUE_NOTE
-      + ' ' + CONSTRAINT_DUPLICATE_NOTE + ' ' + TANGENT_PAIR_NOTE + ' ' + DRIVEN_CONSTRAINT_NOTE + ' '
-      + HELD_CONSTRAINT_NOTE,
+      + ' ' + CONSTRAINT_DUPLICATE_NOTE + ' ' + CONSTRAINT_PART_OPERAND_NOTE + ' ' + TANGENT_PAIR_NOTE + ' '
+      + DRIVEN_CONSTRAINT_NOTE + ' ' + HELD_CONSTRAINT_NOTE,
     fields: {
       featureId: str(),
       kind: str(CONSTRAINT_KIND_NOTE),
-      targets: arr('Entity or vertex refs the constraint names; see the row note for the spelling.'),
+      targets: arr('Entity, vertex or body edge/vertex refs the constraint names; a body pick also takes {selector} and is projected first; see the row note for the spelling.'),
       value: optScalar('A number, or an expression string such as `"width/2"` stored as typed and resolved by the solve.'),
       pos: optPoint(),
       sign: optNum(CONSTRAINT_SIGN_NOTE),

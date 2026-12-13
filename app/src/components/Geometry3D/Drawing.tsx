@@ -283,7 +283,7 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
           gl,
           effectiveAllowedLayers(PART_EDITOR_CONSUMED_LAYERS, effectiveTool),
         )
-        const pressSnap = resolveDrawPressSnap(hit, state.activeOriginLocal, { sketch, otherSketches })
+        const pressSnap = resolveDrawPressSnap(hit, state.activeOriginLocal, { sketch, otherSketches }, [x, y])
         // The preview and the snap indicator read the store. Publishing the
         // press resolution there keeps them on the same point the click commits,
         // instead of showing the hover the press superseded.
@@ -316,6 +316,9 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
           setActiveTool: (tool) => { useSketchEditorStore.getState().setActiveTool(tool) },
           sketch: sketch as Record<string, import('@/types/cad').Entity> | undefined,
           otherSketches: otherSketches as Record<string, Record<string, import('@/types/cad').Entity>> | undefined,
+          projectedSources: state.activeFeatureId === null
+            ? null
+            : getSketchCallback('getProjectedSources')?.(state.activeFeatureId) ?? null,
           ngonSides: useSketchUiStore.getState().ngonSides,
           // The mode stack is store-owned (activate/deactivate); the pointer-down
           // context never pushes or pops, so these are inert here.

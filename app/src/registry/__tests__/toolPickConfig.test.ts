@@ -26,16 +26,17 @@ describe('getToolAllowedLayers', () => {
     }
   })
 
-  it('permits sketch / plane / origin picks under drawing tools but excludes B-rep', () => {
+  it('permits sketch / plane / origin and body edge/vertex picks under drawing tools, never a body face', () => {
     const allowed = getToolAllowedLayers('line')!
     expect(allowed.has(PLANE_LAYER_NAME)).toBe(true)
     expect(allowed.has(SKETCH_ENTITY_LAYER_NAME)).toBe(true)
     expect(allowed.has(SKETCH_VERTEX_LAYER_NAME)).toBe(true)
     expect(allowed.has(ORIGIN_LAYER_NAME)).toBe(true)
-    // B-rep stays out so a body face under the cursor is never selected mid-stroke.
+    // A body vertex or edge is a draw snap the commit projects; a body face is
+    // never a snap, so a face under the cursor stays out mid-stroke.
     expect(allowed.has(FACE_LAYER_NAME)).toBe(false)
-    expect(allowed.has(EDGE_LAYER_NAME)).toBe(false)
-    expect(allowed.has(VERTEX_LAYER_NAME)).toBe(false)
+    expect(allowed.has(EDGE_LAYER_NAME)).toBe(true)
+    expect(allowed.has(VERTEX_LAYER_NAME)).toBe(true)
   })
 
   it('drops only the document planes under the dimension tool so a click over one places the dimension', () => {
@@ -85,7 +86,10 @@ describe('part-editor pick-layer partition', () => {
   // visible diff, not a silent behaviour change.
   it('pins the exact allowed membership per filtered tool', () => {
     expect([...getToolAllowedLayers('line')!].sort()).toEqual(
-      [PLANE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME].sort(),
+      [
+        PLANE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME,
+        EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
+      ].sort(),
     )
     expect([...getToolAllowedLayers('project')!].sort()).toEqual(
       [
@@ -110,10 +114,10 @@ describe('effectiveAllowedLayers', () => {
     // null filter -> consumed returned by identity
     expect(effectiveAllowedLayers(consumed, null)).toBe(consumed)
     expect(effectiveAllowedLayers(consumed, 'drag')).toBe(consumed)
-    // drawing tool -> B-rep filtered out
+    // drawing tool -> body faces filtered out, the plane and body edge survive
     expect([...effectiveAllowedLayers(consumed, 'line')]).toEqual([PLANE_LAYER_NAME])
-    // nothing survives
-    expect(effectiveAllowedLayers(new Set([FACE_LAYER_NAME, EDGE_LAYER_NAME]), 'line').size).toBe(0)
+    expect([...effectiveAllowedLayers(new Set([FACE_LAYER_NAME, EDGE_LAYER_NAME]), 'line')])
+      .toEqual([EDGE_LAYER_NAME])
     // project keeps B-rep
     expect(effectiveAllowedLayers(consumed, 'project').has(FACE_LAYER_NAME)).toBe(true)
   })

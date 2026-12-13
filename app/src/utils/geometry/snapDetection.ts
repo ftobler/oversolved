@@ -6,6 +6,7 @@ import { suggestConstraint, type DraggedElementType, type SnapKind } from '@/reg
 import { nearestPointOnEntity } from '@/utils/geometry/nearestPoint'
 import { dockHostsOf } from '@/utils/geometry/dockHosts'
 import { curvesThroughPoint } from '@/utils/geometry/curvesThroughPoint'
+import type { PartSnapSource } from '@/utils/geometry/partSnapProjection'
 
 // Coincidence tolerance for matching a topology intersection point against the
 // solved curves and existing points. The point and the curves come from the same
@@ -20,6 +21,9 @@ export interface SnapTarget {
   constraintKind: string
   vertexId?: string
   entityRef?: string
+  // A body snap keeps the element it came from; the commit projects that query
+  // instead of parsing a sentinel out of `vertexId`/`entityRef`.
+  partSource?: PartSnapSource
 }
 
 export interface SnapCandidate {
@@ -27,36 +31,46 @@ export interface SnapCandidate {
   position: [number, number]
   kind: SnapKind
   domain: 'active_sketch' | 'other_sketch' | 'projected' | 'body_3d'
+  partSource?: PartSnapSource
 }
 
 export interface EntityCandidate {
   id: string
   entity: Entity
   domain: 'active_sketch' | 'other_sketch' | 'body_3d'
+  partSource?: PartSnapSource
+}
+
+/** A synthetic body snap entry carries the element it came from; a plain sketch
+ *  entity does not, and yields undefined. */
+function partSourceOf(entity: Entity): PartSnapSource | undefined {
+  return (entity as { partSource?: PartSnapSource }).partSource
 }
 
 function collectFromSketch(sketch: Sketch, featureId: string, domain: SnapCandidate['domain']): SnapCandidate[] {
   const targets: SnapCandidate[] = []
   for (const [entityId, entity] of Object.entries(sketch)) {
+    const partSource = partSourceOf(entity)
+    const source = partSource === undefined ? {} : { partSource }
     if ('start' in entity && 'end' in entity) {
       const l = entity as LineSegment | Arc
-      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: l.start, kind: 'vertex', domain })
-      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: l.end,   kind: 'vertex', domain })
+      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: l.start, kind: 'vertex', domain, ...source })
+      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: l.end,   kind: 'vertex', domain, ...source })
       if ('radius' in l && 'angle_start' in l) {
-        targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: (l as Arc).center, kind: 'vertex', domain })
+        targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: (l as Arc).center, kind: 'vertex', domain, ...source })
       }
     } else if ('center' in entity && 'radius' in entity) {
       const c = entity as Circle
-      targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: c.center, kind: 'vertex', domain })
+      targets.push({ id: `vertex:${featureId}:${entityId}:center`, position: c.center, kind: 'vertex', domain, ...source })
     } else if ('p1' in entity) {
       const sp = entity as Spline
-      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: sp.p1, kind: 'vertex', domain })
-      targets.push({ id: `vertex:${featureId}:${entityId}:c1`,    position: sp.p2, kind: 'vertex', domain })
-      targets.push({ id: `vertex:${featureId}:${entityId}:c2`,    position: sp.p3, kind: 'vertex', domain })
-      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: sp.p4, kind: 'vertex', domain })
+      targets.push({ id: `vertex:${featureId}:${entityId}:start`, position: sp.p1, kind: 'vertex', domain, ...source })
+      targets.push({ id: `vertex:${featureId}:${entityId}:c1`,    position: sp.p2, kind: 'vertex', domain, ...source })
+      targets.push({ id: `vertex:${featureId}:${entityId}:c2`,    position: sp.p3, kind: 'vertex', domain, ...source })
+      targets.push({ id: `vertex:${featureId}:${entityId}:end`,   position: sp.p4, kind: 'vertex', domain, ...source })
     } else if ('x' in entity) {
       const p = entity as PointEntity
-      targets.push({ id: `vertex:${featureId}:${entityId}:xy`, position: [p.x, p.y], kind: 'vertex', domain })
+      targets.push({ id: `vertex:${featureId}:${entityId}:xy`, position: [p.x, p.y], kind: 'vertex', domain, ...source })
     }
   }
   return targets
@@ -67,11 +81,15 @@ function collectEntityCandidatesFromSketch(
   featureId: string,
   domain: EntityCandidate['domain'],
 ): EntityCandidate[] {
-  return Object.entries(sketch).map(([entityId, entity]) => ({
-    id: `entity:${featureId}:${entityId}`,
-    entity,
-    domain,
-  }))
+  return Object.entries(sketch).map(([entityId, entity]) => {
+    const partSource = partSourceOf(entity)
+    return {
+      id: `entity:${featureId}:${entityId}`,
+      entity,
+      domain,
+      ...(partSource === undefined ? {} : { partSource }),
+    }
+  })
 }
 
 export function sketchToVertexCandidates(
@@ -280,7 +298,10 @@ export function findSnapTarget(
     }
   }
   if (bestVertex) {
-    return { kind: 'vertex', position: bestVertex.position, constraintKind: bestVertex.constraintKind, vertexId: bestVertex.id }
+    return {
+      kind: 'vertex', position: bestVertex.position, constraintKind: bestVertex.constraintKind,
+      vertexId: bestVertex.id, ...(bestVertex.partSource === undefined ? {} : { partSource: bestVertex.partSource }),
+    }
   }
 
   const pathConstraintKind = suggestConstraint(draggedType, 'path')
@@ -298,6 +319,7 @@ export function findSnapTarget(
         position: result.position as [number, number],
         constraintKind: pathConstraintKind,
         entityRef: ec.id,
+        ...(ec.partSource === undefined ? {} : { partSource: ec.partSource }),
       }
     }
   }

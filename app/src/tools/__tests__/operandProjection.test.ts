@@ -16,7 +16,7 @@ const plan = (over: Partial<Parameters<typeof planProjectedOperand>[0]> = {}) =>
     featureId: 'S1',
     sketch: null,
     isVertexPick: true,
-    sourceKind: null,
+    projectedKind: null,
     newEntityId: () => 'NEW',
     ...over,
   })
@@ -66,7 +66,7 @@ describe('planProjectedOperand', () => {
     // A headless reuse has no solved entity to read: the document entity kind
     // must win over the pick-time hint, or a circle degrades to a line.
     const { mutations, target, kind } = plan({
-      query: EDGE_Q, isVertexPick: false, sourceKind: null,
+      query: EDGE_Q, isVertexPick: false, projectedKind: null,
       sketch: {},
       recorded: [{ source: EDGE_Q, entityId: 'E1', kind: 'circle' }],
     })
@@ -77,7 +77,7 @@ describe('planProjectedOperand', () => {
 
   it('declares a B-rep edge projection with the edge curve kind', () => {
     const { mutations, target, kind, isVertex } = plan({
-      query: EDGE_Q, isVertexPick: false, sourceKind: 'circle',
+      query: EDGE_Q, isVertexPick: false, projectedKind: 'circle',
     })
     expect(mutations).toEqual([
       { type: 'add_projected_entity', featureId: 'S1', kind: 'circle', source: EDGE_Q, entityId: 'NEW' },
@@ -89,10 +89,36 @@ describe('planProjectedOperand', () => {
 
   it('projects a B-rep vertex as a point and targets its xy vertex', () => {
     const { mutations, target, isVertex } = plan({
-      query: VERTEX_Q, isVertexPick: true, sourceKind: null,
+      query: VERTEX_Q, isVertexPick: true, projectedKind: null,
     })
     expect(mutations[0]).toMatchObject({ kind: 'point', source: VERTEX_Q })
     expect(target).toBe('vertex:S1:NEW:xy')
     expect(isVertex).toBe(true)
+  })
+
+  it('declares a tilted circle as the ellipse the solve will resolve', () => {
+    const { mutations, kind } = plan({
+      query: EDGE_Q, isVertexPick: false, projectedKind: 'ellipse',
+    })
+    expect(mutations[0]).toMatchObject({ kind: 'ellipse', source: EDGE_Q })
+    expect(kind).toBe('ellipse')
+  })
+
+  it('two operands on one body edge reuse one projection', () => {
+    const first = plan({ query: EDGE_Q, isVertexPick: false, projectedKind: 'line' })
+    const second = plan({ query: EDGE_Q, isVertexPick: false, projectedKind: 'line', pending: [first] })
+    expect(first.mutations).toHaveLength(1)
+    expect(second.mutations).toEqual([])
+    expect(second.target).toBe(first.target)
+  })
+
+  it('two different edges of one act get two projections', () => {
+    const first = plan({ query: EDGE_Q, isVertexPick: false, projectedKind: 'line' })
+    const second = plan({
+      query: '?body:b1/edge:4', isVertexPick: false, projectedKind: 'line', pending: [first],
+      newEntityId: () => 'NEW2',
+    })
+    expect(second.mutations).toHaveLength(1)
+    expect(second.target).not.toBe(first.target)
   })
 })

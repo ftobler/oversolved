@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { computeDragMutation, collectCoincidentVertexIds } from '@/utils/geometry/dragLogic'
-import { PART_SNAP_FEAT_PREFIX } from '@/utils/geometry/partSnapProjection'
+import { computeDragMutation, computeDragMutations, collectCoincidentVertexIds } from '@/utils/geometry/dragLogic'
+import type { SnapTarget } from '@/utils/geometry/snapDetection'
 
-// Branches the main dragLogic suite leaves uncovered: body-snap targets (which
-// are position-only, no constraint), and parseLocalVertexRef's reject paths
+// Branches the main dragLogic suite leaves uncovered: body-snap releases (which
+// plan the projection and bind to it), and parseLocalVertexRef's reject paths
 // (a `$` ref with no recognized vertex key, or an empty entity id).
 
 const FEATURE = 'S1'
+const EDGE_Q = '?body:b1/edge:3'
+const VERTEX_Q = '?body:b1/vertex:7'
 
 const makeDrag = (overrides: Partial<import('@/stores/sketchEditorStore').VertexOrEdgeDrag> = {}) => ({
   type: 'vertex' as const,
@@ -20,37 +22,73 @@ const makeDrag = (overrides: Partial<import('@/stores/sketchEditorStore').Vertex
   ...overrides,
 })
 
-describe('computeDragMutation body-snap targets are position-only', () => {
-  it('a body-vertex snap produces a plain move_vertex (no constraint)', () => {
-    const drag = makeDrag({ startClient: [100, 100], currentWorld: [5, 5] })
-    const snapTarget = {
-      kind: 'vertex' as const,
-      position: [5, 5] as [number, number],
+describe('computeDragMutations: a body snap projects and constrains', () => {
+  const newEntityId = () => 'NEW'
+  const plan = { newEntityId }
+
+  function partSnap(overrides: Partial<SnapTarget> = {}): SnapTarget {
+    return {
+      kind: 'vertex',
+      position: [5, 5],
       constraintKind: 'coincident',
-      vertexId: `vertex:${PART_SNAP_FEAT_PREFIX}xyz:v0`,
+      vertexId: VERTEX_Q,
+      partSource: { query: VERTEX_Q, role: 'point', kind: 'point' },
+      ...overrides,
     }
-    const result = computeDragMutation([200, 200], drag, snapTarget)
-    expect(result?.type).toBe('move_vertex')
-    if (result?.type === 'move_vertex') {
-      expect(result.to).toEqual([5, 5])
-      // a real constraint mutation would be move_vertex_with_constraint
-      expect('constraintKind' in result).toBe(false)
-    }
+  }
+
+  it('a body vertex release commits the projection then the constrained move', () => {
+    const drag = makeDrag({ startClient: [100, 100], currentWorld: [5, 5] })
+    const mutations = computeDragMutations([200, 200], drag, partSnap(), null, plan)
+    expect(mutations.map(m => m.type)).toEqual(['add_projected_entity', 'move_vertex_with_constraint'])
+    expect(mutations[0]).toMatchObject({ featureId: FEATURE, kind: 'point', source: VERTEX_Q, entityId: 'NEW' })
+    expect(mutations[1]).toMatchObject({
+      to: [5, 5], constraintKind: 'coincident', snapVertexId: `vertex:${FEATURE}:NEW:xy`,
+    })
   })
 
-  it('a body-edge snap produces a plain move_vertex (no constraint)', () => {
+  it('a body line release authors the point-on-curve form', () => {
     const drag = makeDrag({ startClient: [100, 100], currentWorld: [3, 0] })
-    const snapTarget = {
-      kind: 'entity' as const,
-      position: [3, 0] as [number, number],
-      constraintKind: 'coincident',
-      entityRef: `entity:${PART_SNAP_FEAT_PREFIX}xyz:e1`,
-    }
-    const result = computeDragMutation([200, 200], drag, snapTarget)
-    expect(result?.type).toBe('move_vertex')
-    if (result?.type === 'move_vertex') {
-      expect(result.to).toEqual([3, 0])
-    }
+    const snap = partSnap({
+      kind: 'entity',
+      position: [3, 0],
+      vertexId: undefined,
+      entityRef: EDGE_Q,
+      partSource: { query: EDGE_Q, role: 'line', kind: 'line' },
+    })
+    const mutations = computeDragMutations([200, 200], drag, snap, null, plan)
+    expect(mutations.map(m => m.type)).toEqual(['add_projected_entity', 'move_vertex_with_constraint'])
+    expect(mutations[1]).toMatchObject({
+      constraintKind: 'coincident', snapEntityRef: `entity:${FEATURE}:NEW`,
+    })
+  })
+
+  it('a conic centre release names the projected centre vertex', () => {
+    const drag = makeDrag({ startClient: [100, 100], currentWorld: [3, 3] })
+    const snap = partSnap({
+      position: [3, 3],
+      partSource: { query: EDGE_Q, role: 'center', kind: 'circle' },
+    })
+    const mutations = computeDragMutations([200, 200], drag, snap, null, plan)
+    expect(mutations[0]).toMatchObject({ kind: 'circle', source: EDGE_Q })
+    expect(mutations[1]).toMatchObject({ snapVertexId: `vertex:${FEATURE}:NEW:center` })
+  })
+
+  it('a second release onto the same body vertex reuses the recorded projection', () => {
+    const drag = makeDrag({ startClient: [100, 100], currentWorld: [5, 5] })
+    const mutations = computeDragMutations([200, 200], drag, partSnap(), null, {
+      newEntityId,
+      recorded: [{ source: VERTEX_Q, entityId: 'P1', kind: 'point' }],
+    })
+    expect(mutations.map(m => m.type)).toEqual(['move_vertex_with_constraint'])
+    expect(mutations[0]).toMatchObject({ snapVertexId: `vertex:${FEATURE}:P1:xy` })
+  })
+
+  it('a body snap with no planner context still moves the point', () => {
+    const drag = makeDrag({ startClient: [100, 100], currentWorld: [5, 5] })
+    const mutations = computeDragMutations([200, 200], drag, partSnap())
+    expect(mutations).toHaveLength(1)
+    expect(mutations[0]).toMatchObject({ type: 'move_vertex', to: [5, 5] })
   })
 
   it('a real sketch vertex snap still creates a constraint (contrast)', () => {
@@ -61,8 +99,7 @@ describe('computeDragMutation body-snap targets are position-only', () => {
       constraintKind: 'coincident',
       vertexId: 'vertex:S1:L2:start',
     }
-    const result = computeDragMutation([200, 200], drag, snapTarget)
-    expect(result?.type).toBe('move_vertex_with_constraint')
+    expect(computeDragMutation([200, 200], drag, snapTarget)?.type).toBe('move_vertex_with_constraint')
   })
 })
 

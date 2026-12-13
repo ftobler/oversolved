@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { resolveDrawPressSnap } from '@/utils/geometry/drawPressSnap'
 import type { Entity } from '@/types/cad'
 import {
-  EDGE_LAYER_NAME, ORIGIN_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME,
+  EDGE_LAYER_NAME, FACE_LAYER_NAME, ORIGIN_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME,
+  SKETCH_VERTEX_LAYER_NAME, VERTEX_LAYER_NAME,
 } from '@/picking/layerNames'
 
 // The press snap is built from the id-buffer hit at the press pixel, never from
@@ -110,6 +111,58 @@ describe('resolveDrawPressSnap', () => {
       hoveredSnapKind: null,
       hoveredSelectionId: null,
       hoveredPickKey: null,
+    })
+  })
+
+  type PartSnapEntry = Entity & { partSource?: { query: string; role: string; kind: string } }
+  const PART: Record<string, PartSnapEntry> = {
+    bv0: { x: 1, y: 2, partSource: { query: '?vp', role: 'point', kind: 'point' } },
+    be0: {
+      start: [0, 0], end: [10, 0],
+      partSource: { query: '?ep', role: 'line', kind: 'line' },
+    },
+  }
+  const PART_GEO = { otherSketches: { __body__b1: PART as Record<string, Entity> } }
+
+  it('a body vertex hit publishes the projected position and the query', () => {
+    expect(resolveDrawPressSnap(
+      { layer: VERTEX_LAYER_NAME, entityKey: '?vp' },
+      [0, 0],
+      PART_GEO,
+    )).toEqual({
+      hoveredVertexId: '?vp',
+      hoveredVertexPosition: [1, 2],
+      hoveredSnapKind: 'vertex',
+      hoveredSelectionId: '?vp',
+      hoveredPickKey: null,
+    })
+  })
+
+  it('a body edge hit resolves the foot of the press on the projected edge', () => {
+    expect(resolveDrawPressSnap(
+      { layer: EDGE_LAYER_NAME, entityKey: '?ep' },
+      [0, 0],
+      PART_GEO,
+      [4, 3],
+    )).toEqual({
+      hoveredVertexId: null,
+      hoveredVertexPosition: [4, 0],
+      hoveredSnapKind: 'path',
+      hoveredSelectionId: '?ep',
+      hoveredPickKey: null,
+    })
+  })
+
+  it('a face hit stays no snap even beside a body snap set', () => {
+    expect(resolveDrawPressSnap(
+      { layer: FACE_LAYER_NAME, entityKey: '?face' },
+      [0, 0],
+      PART_GEO,
+      [4, 3],
+    )).toMatchObject({
+      hoveredVertexId: null,
+      hoveredVertexPosition: null,
+      hoveredSnapKind: null,
     })
   })
 

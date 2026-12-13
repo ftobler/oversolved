@@ -11,8 +11,9 @@
  * boundary edge.
  */
 
-import type { Mesh3D } from '@/types/cad'
+import type { EdgeData, Mesh3D } from '@/types/cad'
 import { boundaryFromFaceEdges, type FaceBoundary } from '@/kernel/features/projectionMembers'
+import { projectedEdgeFacts, type PlaneFrame, type ProjectedEdgeFacts } from '@/kernel/features/projectionLowering'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { FACE_LAYER_NAME } from '@/picking/layerNames'
 import { parsePickKeyIndex } from '@/picking/pickKey'
@@ -24,6 +25,9 @@ export interface PartDispatchCallbacks {
   edgeQueries: readonly string[] | undefined
   // Curve kind ('line' | 'circle' | 'arc' | 'spline') parallel to edgeQueries.
   edgeKinds?: readonly string[]
+  // Edge geometry parallel to edgeQueries, for the pick-time projected kind
+  // (a tilted circle is an ellipse in this sketch) and the end-on line test.
+  edgeData?: readonly EdgeData[]
   vertexQueries: readonly string[] | undefined
   /** Takes the B-rep face index the lookup below resolved, so the body does not
    *  scan its own query list again on every pointer move. */
@@ -148,6 +152,25 @@ export function findEdgeKindForQuery(q: string): string | undefined {
   const entry = edgeOwners.get(q)?.[0]
   if (!entry) return undefined
   return entry.cb.edgeKinds?.[entry.edgeIndex!.get(q)!]
+}
+
+/**
+ * Resolve a body edge query to the kind it will have in the sketch on `plane`,
+ * and whether it is seen end-on. Null when the query is not a registered body
+ * edge or the body did not publish its edge data. This is the pick-time port
+ * the constraint command reads, so a tilted circle is judged an ellipse before
+ * its projection is authored.
+ */
+export function findProjectedEdgeFacts(
+  query: string,
+  plane: PlaneFrame,
+): ProjectedEdgeFacts | null {
+  const entry = edgeOwners.get(query)?.[0]
+  if (!entry) return null
+  const index = entry.edgeIndex!.get(query)!
+  const kind = entry.cb.edgeKinds?.[index]
+  if (kind === undefined) return null
+  return projectedEdgeFacts(kind, entry.cb.edgeData?.[index], plane)
 }
 
 /** A resolved face hit: the owning body, its dispatch callbacks and the B-rep

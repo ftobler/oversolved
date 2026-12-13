@@ -231,7 +231,16 @@ export function DragPlane({ featureId, sketch, sketchGroupRef, otherSketches, co
     const state = useSketchEditorStore.getState()
     const context = buildDragToolContext(
       state,
-      { onMutation, setDrag, setDragPending, setDragSnap },
+      {
+        onMutation,
+        onMutationBatch: getSketchCallback('onMutationBatch'),
+        projectedSources: state.activeFeatureId === null
+          ? null
+          : getSketchCallback('getProjectedSources')?.(state.activeFeatureId) ?? null,
+        setDrag,
+        setDragPending,
+        setDragSnap,
+      },
     )
     dragTool.handlers.onPointerUp?.(e, currentDrag.currentWorld, null, context)
     // DragTool clears drag/dragPending/dragSnap; clear the start client here so

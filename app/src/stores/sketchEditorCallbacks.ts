@@ -39,11 +39,11 @@ export const sketchCallbacks: {
   // how the projection planner reuses a `projection` whose solve has not
   // landed yet.
   getProjectedSources: ((featureId: string) => readonly RecordedProjection[] | null) | null
-  // Curve kind of a B-rep edge query. The dimension tool reads it from the
-  // hover; the constraint command has no hover, so the page supplies it from
-  // the body dispatch tables. Absent in a headless store use, where an edge
-  // projects with the line default.
-  resolveEdgeKind: ((query: string) => string | null) | null
+  // The kind a B-rep edge query will have in the active sketch, plus whether it
+  // is seen end-on. Read from the body dispatch tables and the sketch frame;
+  // the dimension tool reads the hover's own kind instead. Absent in a headless
+  // store use, where an edge projects with the line default.
+  resolveProjectedEdge: ((query: string, featureId: string) => { kind: string; degenerate: boolean } | null) | null
   // Whether an edit transaction is open. A feature arrow's unmount restore
   // must not write into a session that OK, Cancel or a command already closed:
   // it would land as a second undo entry or dirty a rewound document. Absent in
@@ -95,7 +95,7 @@ export const sketchCallbacks: {
   getDoc: null,
   getProjectedSources: null,
   getProjectionMembers: null,
-  resolveEdgeKind: null,
+  resolveProjectedEdge: null,
   isEditSessionOpen: null,
   beginPlacement: null,
   commitPlacement: null,
@@ -142,7 +142,7 @@ export function setSketchCallback(key: 'getSketch', cb: ((featureId: string) => 
 export function setSketchCallback(key: 'getDoc', cb: (() => PartDoc | null) | null): void
 export function setSketchCallback(key: 'getProjectedSources', cb: ((featureId: string) => readonly RecordedProjection[] | null) | null): void
 export function setSketchCallback(key: 'getProjectionMembers', cb: ((featureId: string) => Record<string, ProjectionMemberReportData> | null) | null): void
-export function setSketchCallback(key: 'resolveEdgeKind', cb: ((query: string) => string | null) | null): void
+export function setSketchCallback(key: 'resolveProjectedEdge', cb: ((query: string, featureId: string) => { kind: string; degenerate: boolean } | null) | null): void
 export function setSketchCallback(key: 'isEditSessionOpen', cb: (() => boolean) | null): void
 export function setSketchCallback(key: 'beginPlacement' | 'commitPlacement' | 'cancelPlacement', cb: (() => void) | null): void
 export function setSketchCallback(key: 'followSketchScale', cb: ((featureId: string, factor: number, centre: [number, number]) => void) | null): void
@@ -172,7 +172,7 @@ const SESSION_CALLBACK_KEYS = [
   'getDoc',
   'getProjectedSources',
   'getProjectionMembers',
-  'resolveEdgeKind',
+  'resolveProjectedEdge',
   'isEditSessionOpen',
   'beginPlacement',
   'commitPlacement',

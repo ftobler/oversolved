@@ -553,7 +553,7 @@ describe('sketchEditorStore', () => {
       const partEdge = emitWire(ancestry(['@b1'], 'edge'))
       setSketchCallback('onMutation', handler)
       setSketchCallback('onMutationBatch', batch)
-      setSketchCallback('resolveEdgeKind', () => 'circle')
+      setSketchCallback('resolveProjectedEdge', () => ({ kind: 'circle', degenerate: false }))
       useSketchEditorStore.getState().setActiveFeatureId('S1')
       useSketchEditorStore.getState().setEntityKindMap({ 'entity:S1:C1': 'circle' })
       useSketchEditorStore.getState().toggleNormalSelection('entity:S1:C1')
@@ -596,7 +596,7 @@ describe('sketchEditorStore', () => {
       const partEdge = emitWire(ancestry(['@b1'], 'edge'))
       setSketchCallback('onMutation', handler)
       setSketchCallback('onMutationBatch', batch)
-      setSketchCallback('resolveEdgeKind', () => 'line')
+      setSketchCallback('resolveProjectedEdge', () => ({ kind: 'line', degenerate: false }))
       useSketchEditorStore.getState().setActiveFeatureId('S1')
       useSketchEditorStore.getState().setEntityKindMap({ 'entity:S1:C1': 'circle' })
       useSketchEditorStore.getState().toggleNormalSelection('entity:S1:C1')
@@ -604,7 +604,10 @@ describe('sketchEditorStore', () => {
 
       const reason = useSketchEditorStore.getState().applyConstraint('concentric')
 
-      expect(reason).toMatch(/cannot be applied/i)
+      // The B-rep applicability rule judges the projected kind before the
+      // entity-kind table, so a body line is refused with the reason it cannot
+      // be a centre, not a generic kind mismatch.
+      expect(reason).toMatch(/needs a circle, arc or ellipse/)
       expect(reason).toMatch(/line/)
       expect(batch).not.toHaveBeenCalled()
       expect(handler).not.toHaveBeenCalled()
@@ -1464,4 +1467,204 @@ describe('sketchEditorStore', () => {
     })
   })
 
+  describe('body operands: applicability and the projection batch', () => {
+    const EDGE = emitWire(ancestry(['@b1'], 'edge'))
+    const EDGE2 = emitWire(ancestry(['@b2'], 'edge'))
+    const PART_VERTEX = emitWire(ancestry(['@b1'], 'vertex'))
+
+    interface Run {
+      reason: string | null
+      group: import('@/types/cad').Mutation[] | undefined
+    }
+
+    function run(
+      kind: string,
+      picks: readonly string[],
+      facts: Record<string, { kind: string; degenerate: boolean }> = {},
+    ): Run {
+      const batch = vi.fn()
+      setSketchCallback('onMutation', () => {})
+      setSketchCallback('onMutationBatch', batch)
+      setSketchCallback('checkRedundantAdd', () => false)
+      setSketchCallback('resolveProjectedEdge', (query: string) =>
+        facts[query] ?? { kind: 'line', degenerate: false })
+      useSketchEditorStore.getState().setActiveFeatureId('S1')
+      useSketchEditorStore.getState().setEntityKindMap({
+        'entity:S1:L1': 'line',
+        'entity:S1:L2': 'line',
+        'entity:S1:C1': 'circle',
+        'entity:S1:A1': 'arc',
+      })
+      useSketchEditorStore.getState().clearNormalSelection()
+      for (const pick of picks) useSketchEditorStore.getState().toggleNormalSelection(pick)
+      const reason = useSketchEditorStore.getState().applyConstraint(kind)
+      return { reason, group: batch.mock.calls[0]?.[0] }
+    }
+
+    const projectionKind = (group: import('@/types/cad').Mutation[] | undefined) =>
+      group?.[0]?.type === 'add_projected_entity' ? group[0].kind : undefined
+    const projectionId = (group: import('@/types/cad').Mutation[] | undefined) =>
+      group?.[0]?.type === 'add_projected_entity' ? group[0].entityId : undefined
+
+    it('coincident: a sketch point and a body vertex', () => {
+      const { reason, group } = run('coincident', ['vertex:S1:L1:start', PART_VERTEX])
+      expect(reason).toBeNull()
+      expect(group?.map(m => m.type)).toEqual(['add_projected_entity', 'add_constraint'])
+      expect(projectionKind(group)).toBe('point')
+      expect(group?.[1]).toMatchObject({
+        targets: ['vertex:S1:L1:start', `vertex:S1:${projectionId(group)}:xy`],
+      })
+    })
+
+    it('coincident: a sketch point and a body line edge (point on the curve)', () => {
+      const { reason, group } = run('coincident', ['vertex:S1:L1:start', EDGE])
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('line')
+      expect(group?.[1]).toMatchObject({
+        targets: ['vertex:S1:L1:start', `entity:S1:${projectionId(group)}`],
+      })
+    })
+
+    it('coincident: a body vertex and a sketch curve', () => {
+      const { reason, group } = run('coincident', [PART_VERTEX, 'entity:S1:A1'])
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('point')
+      // Picked body vertex first, so the stored pair keeps that order.
+      expect(group?.[1]).toMatchObject({
+        targets: [`vertex:S1:${projectionId(group)}:xy`, 'entity:S1:A1'],
+      })
+    })
+
+    it('horizontal: two points, one of them a body vertex', () => {
+      const { reason, group } = run('horizontal', ['vertex:S1:L1:start', PART_VERTEX])
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('point')
+      expect(group?.[1]).toMatchObject({
+        kind: 'horizontal',
+        targets: ['vertex:S1:L1:start', `vertex:S1:${projectionId(group)}:xy`],
+      })
+    })
+
+    it('parallel and normal: a sketch line and a body line edge', () => {
+      for (const kind of ['parallel', 'normal']) {
+        const { reason, group } = run(kind, ['entity:S1:L1', EDGE])
+        expect(reason).toBeNull()
+        expect(projectionKind(group)).toBe('line')
+        expect(group?.[1]).toMatchObject({ kind, targets: ['entity:S1:L1', `entity:S1:${projectionId(group)}`] })
+      }
+    })
+
+    it('colinear: a sketch point and a body line', () => {
+      const { reason, group } = run('colinear', ['vertex:S1:L1:start', EDGE])
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('line')
+    })
+
+    it('equal_length: a sketch line with a body line, and an arc with a body circle', () => {
+      const line = run('equal_length', ['entity:S1:L1', EDGE])
+      expect(line.reason).toBeNull()
+      expect(projectionKind(line.group)).toBe('line')
+      const arc = run('equal_length', ['entity:S1:A1', EDGE2], { [EDGE2]: { kind: 'circle', degenerate: false } })
+      expect(arc.reason).toBeNull()
+      expect(projectionKind(arc.group)).toBe('circle')
+    })
+
+    it('concentric: a sketch circle with a body circle, and with a body vertex as centre', () => {
+      const curve = run('concentric', ['entity:S1:C1', EDGE], { [EDGE]: { kind: 'circle', degenerate: false } })
+      expect(curve.reason).toBeNull()
+      expect(projectionKind(curve.group)).toBe('circle')
+      const centre = run('concentric', ['entity:S1:C1', PART_VERTEX])
+      expect(centre.reason).toBeNull()
+      expect(projectionKind(centre.group)).toBe('point')
+    })
+
+    it('tangent: a sketch line and a body circle edge', () => {
+      const { reason, group } = run('tangent', ['entity:S1:L1', EDGE], { [EDGE]: { kind: 'circle', degenerate: false } })
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('circle')
+    })
+
+    it('midpoint: a sketch point with a body line, a body vertex with a sketch line, three points', () => {
+      expect(run('midpoint', ['vertex:S1:L1:start', EDGE]).reason).toBeNull()
+      expect(run('midpoint', [PART_VERTEX, 'entity:S1:L1']).reason).toBeNull()
+      const three = run('midpoint', ['vertex:S1:L1:start', 'vertex:S1:L1:end', PART_VERTEX])
+      expect(three.reason).toBeNull()
+      expect(projectionKind(three.group)).toBe('point')
+    })
+
+    it('point_distance: a sketch point and a body vertex', () => {
+      const { reason, group } = run('point_distance', ['vertex:S1:L1:start', PART_VERTEX])
+      expect(reason).toBeNull()
+      expect(projectionKind(group)).toBe('point')
+    })
+
+    it('line_distance stores the line first when the sketch point was picked first', () => {
+      const { reason, group } = run('line_distance', ['vertex:S1:L1:start', EDGE])
+      expect(reason).toBeNull()
+      expect(group?.[1]).toMatchObject({
+        targets: [`entity:S1:${projectionId(group)}`, 'vertex:S1:L1:start'],
+      })
+    })
+
+    it('refuses every body-only pick and emits no orphan projection', () => {
+      const { reason, group } = run('parallel', [EDGE, EDGE2])
+      expect(reason).toBe('Both picks are body geometry; nothing in the sketch would move.')
+      expect(group).toBeUndefined()
+    })
+
+    it('refuses a lone body edge for the single-operand kinds', () => {
+      const horizontal = run('horizontal', [EDGE])
+      expect(horizontal.reason).toMatch(/nothing to move/)
+      expect(horizontal.group).toBeUndefined()
+      const length = run('length', [EDGE])
+      expect(length.reason).toMatch(/pinned in place/)
+      expect(length.group).toBeUndefined()
+    })
+
+    it('refuses an end-on body line for the directional kinds', () => {
+      const facts = { [EDGE]: { kind: 'line', degenerate: true } }
+      const parallel = run('parallel', ['entity:S1:L1', EDGE], facts)
+      expect(parallel.reason).toMatch(/end-on/)
+      expect(parallel.group).toBeUndefined()
+      const colinear = run('colinear', ['entity:S1:L1', EDGE], facts)
+      expect(colinear.reason).toMatch(/end-on/)
+      expect(colinear.group).toBeUndefined()
+    })
+
+    it('refuses a body ellipse for equal and two curves for coincident', () => {
+      const ellipse = run('equal_length', ['entity:S1:C1', EDGE], { [EDGE]: { kind: 'ellipse', degenerate: false } })
+      expect(ellipse.reason).toMatch(/ellipse/)
+      expect(ellipse.group).toBeUndefined()
+      const coincident = run('coincident', ['entity:S1:L1', EDGE])
+      expect(coincident.reason).toMatch(/two curves/)
+      expect(coincident.group).toBeUndefined()
+    })
+
+    it('refuses fixed on a body pick and authors no group from one', () => {
+      const fixed = run('fixed', [PART_VERTEX])
+      expect(fixed.reason).toMatch(/already pinned/)
+      expect(fixed.group).toBeUndefined()
+      // The Group command reads its own membership before any projection is
+      // planned; a body pick is not a member, so it authors nothing.
+      const group = run('group', [EDGE])
+      expect(group.reason).toBeNull()
+      expect(group.group).toBeUndefined()
+    })
+
+    it('reuses a recorded projection on a second constraint instead of stacking one', () => {
+      setSketchCallback('onMutation', () => {})
+      const batch = vi.fn()
+      setSketchCallback('onMutationBatch', batch)
+      setSketchCallback('checkRedundantAdd', () => false)
+      setSketchCallback('getProjectedSources', () => ([
+        { source: EDGE, entityId: 'PE', kind: 'line' },
+      ]))
+      useSketchEditorStore.getState().setActiveFeatureId('S1')
+      useSketchEditorStore.getState().setEntityKindMap({ 'entity:S1:L1': 'line' })
+      useSketchEditorStore.getState().toggleNormalSelection('entity:S1:L1')
+      useSketchEditorStore.getState().toggleNormalSelection(EDGE)
+      expect(useSketchEditorStore.getState().applyConstraint('parallel')).toBeNull()
+      expect(batch).not.toHaveBeenCalled()
+    })
+  })
 })

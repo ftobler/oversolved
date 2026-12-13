@@ -16,6 +16,7 @@
 
 import { CONIC_TRUTH_STEPS, lowerProjectedCurve } from '@/utils/geometry/projectedCurveFit'
 import type { Pt } from '@/utils/geometry/fitSpline'
+import type { EdgeData } from '@/types/cad'
 import { dot as dot3, cross as cross3 } from '@/utils/vec3'
 import { worldToSketch2d, sketchToWorld2d } from './shared/planes'
 import type { PlaneLike } from './shared/planes'
@@ -130,11 +131,46 @@ export function circleToEllipseParams(
   return conicToEllipseParams(center, u, radius, v, radius, plane)
 }
 
-/** True when a 3D plane normal is (anti)parallel to the sketch plane normal. */
-function isParallelToPlane(axis: number[], plane: PlaneFrame): boolean {
+/** True when a 3D plane normal is (anti)parallel to the sketch plane normal.
+ *  The pick-time projected-kind port reads this same test, so a circle the
+ *  lowerer will promote to an ellipse is declared an ellipse before the
+ *  projection is authored. */
+export function axisParallelToSketchPlane(axis: number[], plane: PlaneFrame): boolean {
   const pn = normalize3(cross3(plane.x_axis, plane.y_axis))
   const an = normalize3(axis)
   return Math.abs(dot3(an, pn)) >= 0.9999
+}
+
+/**
+ * The kind a picked body edge will have in this sketch, and whether it is
+ * degenerate there. This is the pick-time half of the same decision
+ * `projectTo2d` makes: a circle or arc whose plane is not parallel to the
+ * sketch plane is an ellipse, and a line whose projected endpoints collapse to
+ * the merge tolerance is a point. The constraint command reads it before it
+ * authors a projection, so an operand it judges is one the solve can represent;
+ * the lowerer still owns the exact params.
+ */
+export interface ProjectedEdgeFacts {
+  kind: string
+  degenerate: boolean
+}
+
+export function projectedEdgeFacts(
+  edgeKind: string,
+  edge: EdgeData | undefined,
+  plane: PlaneFrame,
+): ProjectedEdgeFacts {
+  if (edgeKind === 'circle' || edgeKind === 'arc') {
+    const axis = (edge as { axis?: number[] } | undefined)?.axis
+    const kind = axis && !axisParallelToSketchPlane(axis, plane) ? 'ellipse' : edgeKind
+    return { kind, degenerate: false }
+  }
+  if (edgeKind === 'line' && edge?.kind === 'line') {
+    const s2d = worldToSketch2d(edge.start, plane)
+    const e2d = worldToSketch2d(edge.end, plane)
+    return { kind: 'line', degenerate: len2d([e2d[0] - s2d[0], e2d[1] - s2d[1]]) <= TOL_TOPOLOGY_MERGE }
+  }
+  return { kind: edgeKind, degenerate: false }
 }
 
 /** An in-plane unit direction for an angle in degrees. */
@@ -457,7 +493,7 @@ export function projectTo2d(
     // Tilted circle -> ellipse. Without an axis (sketch-local source) keep it a
     // circle, which is correct for a coplanar projection. Seen edge-on the
     // ellipse is zero-width, so it lowers to its silhouette line.
-    if (axis && x_axis && !isParallelToPlane(axis, plane)) {
+    if (axis && x_axis && !axisParallelToSketchPlane(axis, plane)) {
       const params = circleToEllipseParams(center, radius, axis, x_axis, plane)
       return isEdgeOn(params) ? conicSilhouetteLine(params) : { kind: 'ellipse', params }
     }
@@ -538,7 +574,7 @@ export function projectTo2d(
       ]
     }
 
-    if (!isParallelToPlane(axis, plane)) {
+    if (!axisParallelToSketchPlane(axis, plane)) {
       // A tilted source arc projects to an ELLIPTICAL arc. Seen edge-on that
       // ellipse has zero width, so the arc lowers to the segment it covers: an
       // arc sweeping across the edge-on extremum folds back over that segment.

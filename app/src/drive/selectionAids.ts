@@ -149,6 +149,9 @@ const PROJECTION_SOURCE_PICK: PickRule = {
 const FACE_LIST: PickRule = { kinds: ['face'], oneOnly: null }
 const EDGE_LIST: PickRule = { kinds: ['edge'], oneOnly: null }
 const ANY_LIST: PickRule = { kinds: null, oneOnly: null }
+// A constraint's targets hold sketch refs (already strings) and body edges or
+// vertices, which the drive expands into a projection plus the row.
+const PART_PICK_LIST: PickRule = { kinds: ['edge', 'vertex'], oneOnly: null }
 
 const pick = (path: string | readonly string[], mode: SelectionAidMode, rule: PickRule): SelectionAid =>
   ({ path: typeof path === 'string' ? [path] : path, mode, rule })
@@ -168,6 +171,7 @@ const PLANE_EDGE_FIELDS = ['edge', 'line'] as const
  */
 export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> = {
   add_sketch: [pick('plane', 'single', PLANE_PICK)],
+  add_constraint: [pick('targets', 'list', PART_PICK_LIST)],
   set_feature_plane: [pick('plane', 'single', PLANE_PICK)],
   add_projected_entity: [
     { ...pick('source', 'single', PROJECTION_SOURCE_PICK), inferKind: true },

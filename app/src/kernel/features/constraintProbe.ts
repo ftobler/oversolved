@@ -105,6 +105,21 @@ export function draftPendingConstraint(
   return drafted?.status === 'drafted' ? drafted : null
 }
 
+/**
+ * True when a planned projection has no position the draft probe can know. The
+ * draft copy applies the prelude but never lowers it (that needs the body
+ * repository and the sketch frame), so the projection sits at its default
+ * zero-length block; a solver probe would judge the pending add against that
+ * degenerate curve and call a genuine point-on-curve "already implied" (Phase 0
+ * of the brep-operand-constraints plan). The document origin is the one source
+ * whose default block IS its projection, so it stays probeable.
+ */
+function hasUnresolvedPrelude(pending: PendingConstraintAdd): boolean {
+  return (pending.prelude ?? []).some(
+    m => m.type === 'add_projected_entity' && m.source !== '@builtin_origin',
+  )
+}
+
 /** What the authoring gate should do with a pending add. `redundant_satisfied`
  *  is the one add worth keeping: a valueless geometric row that the rank walk
  *  calls redundant but that is satisfied in the current geometry, so it can
@@ -147,6 +162,11 @@ export function classifyPendingAdd(
   ) !== null) {
     return 'redundant'
   }
+  // An unresolved planned projection cannot be judged by the solver: it has no
+  // position in the draft. The pick-time applicability rule has already refused
+  // an unusable body operand, and a fresh projection cannot duplicate a stored
+  // row, so the add is authored.
+  if (hasUnresolvedPrelude(pending)) return 'ok'
   const drafted = draftPendingConstraintStatus(doc, pending)
   if (drafted === null || drafted.status === 'dropped') return 'dropped'
   if (drafted.status === 'duplicate') return 'redundant'
