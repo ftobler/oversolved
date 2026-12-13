@@ -5,7 +5,7 @@ import { editorState, clampRollback } from '@/stores/editorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
-import { applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
+import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
 import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
 
 import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
@@ -164,7 +164,7 @@ export function useSolver(
   const requestIdRef = useRef(0)
   const cancelledRef = useRef(false)
 
-  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0): PartDoc => {
+  const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0, requestEditingId: string | null = null): PartDoc => {
     const result = data.result as Record<string, {
       geometry?: Record<string, number[]>
       entity_moved?: string[]
@@ -361,6 +361,13 @@ export function useSolver(
         }
       }
     }
+    // The stored edit-time frame. An open edit of a sketch (at request time)
+    // records every resolving solve; outside an edit the field is only seeded
+    // when absent, so a later upstream move never rewrites what the user last
+    // saw while editing.
+    for (const [id, feature] of Object.entries(result)) {
+      applyEditFrame(cloned, id, feature.plane_transform, requestEditingId)
+    }
     // Frame memory outlives this solve: a result that carries no transform (an
     // exception, a suppressed sketch) leaves the previous frame in place, and an
     // entry is dropped only when its feature is no longer in the document. The
@@ -439,10 +446,10 @@ export function useSolver(
     return cloned
   }, [docRef, setDoc, onSolveApplied, writeBack])
 
-  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number, baseVersion = 0): PartDoc | null => {
+  const applyBuildResponse = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, expectedRequestId?: number, baseVersion = 0, requestEditingId: string | null = null): PartDoc | null => {
     // Stale-guard: if a newer reSolve has been issued, discard this response.
     if (expectedRequestId !== undefined && expectedRequestId !== requestIdRef.current) return null
-    const cloned = applySolveResult(d, data, solveTimeMs, baseVersion)
+    const cloned = applySolveResult(d, data, solveTimeMs, baseVersion, requestEditingId)
     // Single set, the world transitions atomically.
     // Every solve requested with an in-range pick_boundary carries pick_bodies,
     // {} when the checkpoint is unavailable or the boundary is 0 (the empty doc
@@ -646,7 +653,7 @@ export function useSolver(
       // pick_boundary was requested, pick_bodies (the "before" state). The TS
       // kernel tessellates the pick checkpoint's bodies, so pick_bodies carry
       // real mesh/edge geometry to pick against while editing.
-      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId, baseVersion)
+      applyBuildResponse(d, local as BuildResponse, solveTimeMs, currentRequestId, baseVersion, editingFeatureId)
       markSolveApplyMeasure(applyStart)
       markFirstSolve(opts)
       if (!cancelledRef.current) setSolving(false)

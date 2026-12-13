@@ -1614,6 +1614,7 @@ export default function Part() {
       solveResults?.[activeSketchFeatureId],
       sketchFrames?.[activeSketchFeatureId],
       activeSketch.plane,
+      activeSketch.edit_frame,
     )
     if (!frame) return
 

@@ -176,6 +176,35 @@ describeReal('part-core parity', () => {
     expect(authoredHashOf(authored)).toBe(authoredHashOf(baked))
   })
 
+  it('ignores the stored edit frame in both hash forms, in both languages', () => {
+    const base: PartDoc = {
+      version: 10,
+      kind: 'part',
+      features: [{
+        id: 'sk1',
+        kind: 'sketch',
+        plane: '?8;@u|e_abc:flatface',
+        initial: { l1: [0, 0, 10, 0] },
+      }],
+    }
+    const framed: PartDoc = {
+      ...base,
+      features: [{
+        ...base.features![0],
+        edit_frame: {
+          rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+          origin: [1, 2, 3],
+        },
+      }],
+    } as PartDoc
+    expect(loadPartDoc(base).ok).toBe(true)
+    expect(loadPartDoc(framed).ok).toBe(true)
+    checkPartDocParity(wasm, 'authored sketch', base)
+    checkPartDocParity(wasm, 'framed sketch', framed)
+    expect(docHashOf(framed)).not.toBe(docHashOf(base))
+    expect(authoredHashOf(framed)).toBe(authoredHashOf(base))
+  })
+
   it('round-trips the empty and current documents', () => {
     const part: PartDoc = { version: 1, kind: 'part', features: [] }
     checkPartDocParity(wasm, 'empty part', part)

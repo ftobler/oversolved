@@ -68,6 +68,39 @@ describe('applySolveToDoc', () => {
   })
 })
 
+describe('applySolveToDoc edit frame', () => {
+  const FRAME = { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], origin: [3, 0, 10] }
+  const OTHER = { rotation: [0, 1, 0, -1, 0, 0, 0, 0, 1], origin: [5, 5, 20] }
+
+  const sketchDoc = (editFrame?: unknown): PartDoc => ({
+    version: 1,
+    kind: 'part',
+    features: [{
+      id: 'sk1',
+      kind: 'sketch',
+      plane: '?1;@sketch0abc:flatface',
+      ...(editFrame === undefined ? {} : { edit_frame: editFrame }),
+    }],
+  } as unknown as PartDoc)
+
+  const frameOf = (written: PartDoc) =>
+    (written.features![0] as { edit_frame?: unknown }).edit_frame
+
+  it('seeds an absent frame from a resolving headless solve', () => {
+    const { doc: written } = applySolveToDoc(sketchDoc(), {
+      result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
+    })
+    expect(frameOf(written)).toEqual(FRAME)
+  })
+
+  it('leaves an existing frame alone: the headless host has no edit sessions', () => {
+    const { doc: written } = applySolveToDoc(sketchDoc(OTHER), {
+      result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
+    })
+    expect(frameOf(written)).toEqual(OTHER)
+  })
+})
+
 describe('applySolveToDoc report', () => {
   const sketchDoc = (initial?: Record<string, number[]>): PartDoc => ({
     version: 1,

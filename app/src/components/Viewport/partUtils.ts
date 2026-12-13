@@ -144,6 +144,7 @@ export function snapSketchesFor(
     activeResult,
     rememberedFrame,
     activeFeature?.kind === 'sketch' ? activeFeature.plane : undefined,
+    activeFeature?.kind === 'sketch' ? activeFeature.edit_frame : undefined,
   )?.plane_transform
   if (!planeTransform || partItems.length === 0) return otherSketches
 

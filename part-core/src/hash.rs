@@ -2,9 +2,9 @@
 //!
 //! `drive/docHash.ts` `authoredHashOf` is the TypeScript mirror of this
 //! projection, pinned equal to it by the parity fixtures on the same document
-//! set. The projection removes `initial` and `part_style` wholesale, `members`,
-//! `cast` and `dormant` from a constraint, and the resolved `kind` of an entity
-//! a projection holds.
+//! set. The projection removes `initial`, `edit_frame` and `part_style`
+//! wholesale, `members`, `cast` and `dormant` from a constraint, and the
+//! resolved `kind` of an entity a projection holds.
 //! It walks the serialised document rather than the typed one so the removal is
 //! the same key deletion the TypeScript code performs.
 
@@ -53,6 +53,9 @@ fn strip_derived(value: &mut Value) {
             continue;
         }
         feature.shift_remove("initial");
+        // The edit-time frame is derived too: it is where the sketch resolved
+        // when its edit ended, never what the author wrote.
+        feature.shift_remove("edit_frame");
         let mut held: HashSet<String> = HashSet::new();
         if let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
             for constraint in constraints {

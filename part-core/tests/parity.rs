@@ -99,6 +99,36 @@ fn the_authored_hash_ignores_the_solver_write_back() {
 }
 
 #[test]
+fn the_authored_hash_ignores_the_stored_edit_frame() {
+    let without = json!({
+        "version": 10,
+        "kind": "part",
+        "features": [
+            {
+                "id": "sk1",
+                "kind": "sketch",
+                "plane": "?8;@u|e_abc:flatface",
+                "initial": { "l1": [0, 0, 10, 0] }
+            }
+        ]
+    });
+    let mut with = without.clone();
+    with["features"][0]["edit_frame"] = json!({
+        "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+        "origin": [1, 2, 3]
+    });
+    part_core::load::load(with.clone(), part_core::load::DocKind::Part)
+        .expect("the edit-frame fixture loads");
+    let before = part(without);
+    let after = part(with);
+    assert_eq!(authored_hash(&before), authored_hash(&after));
+    assert_ne!(
+        doc_core::hash::doc_hash_of(&before),
+        doc_core::hash::doc_hash_of(&after)
+    );
+}
+
+#[test]
 fn the_authored_hash_moves_when_the_author_edits() {
     let before = part(sketch_with_projection());
     let renamed = part(json!({

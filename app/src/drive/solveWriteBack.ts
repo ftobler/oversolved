@@ -10,8 +10,8 @@
 // reconciles additively. The difference and its user-side cost are recorded on
 // the backlog's `part_style` decision.
 
-import type { PartDoc, PartResult } from '@/types/cad'
-import { applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
+import type { PartDoc, PartResult, PlaneTransform } from '@/types/cad'
+import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry, type ProjectionMemberEdit } from '@/utils/yamlMutations/solveResult'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 
@@ -61,7 +61,11 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
       resolved_kinds?: Record<string, string>
       projection_members?: Record<string, ProjectionMemberEdit>
       projection_dormant?: string[]
+      plane_transform?: PlaneTransform
     } | null
+    // The headless host has no edit sessions, so seeding an absent field is its
+    // only edit-frame write: a document authored elsewhere still gets a guide.
+    applyEditFrame(cloned, id, row?.plane_transform, null)
     const geometry = row?.geometry
     if (geometry && shouldBakeSketchGeometry(row)) {
       // The solver names what it moved; an absent report means every entity

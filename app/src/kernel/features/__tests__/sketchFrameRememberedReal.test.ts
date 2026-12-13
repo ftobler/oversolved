@@ -56,11 +56,11 @@ function rectSketch(): Dict {
   }
 }
 
-function extrude(suppressed = false): Dict {
+function extrude(suppressed = false, distance = 5): Dict {
   return {
     id: 'ex1',
     kind: 'extrude',
-    extrude: { sketch: ['$sk1'], distance: 5, operation: 'new' },
+    extrude: { sketch: ['$sk1'], distance, operation: 'new' },
     ...(suppressed ? { suppressed: true } : {}),
   }
 }
@@ -122,6 +122,60 @@ describe.skipIf(!oc || !solveBytes)('a face sketch keeps its frame when the face
     )
     expect(resolved?.plane_transform).toEqual(pt)
     expect(resolved?.plane_transform.origin).not.toEqual([0, 0, 0])
+  })
+
+  it('a broken pick leaves the exception and the stored edit frame is the only guide', () => {
+    const { face, frame } = buildWithFaceSketch()
+    const stored = frame.plane_transform as { rotation: number[]; origin: number[] }
+    const sk2: Dict = {
+      id: 'sk2',
+      kind: 'sketch',
+      plane: face.query,
+      entities: [],
+      constraints: [],
+      edit_frame: stored,
+    }
+    // The kernel never reads the stored frame: the failed build is identical
+    // with and without it.
+    const withFrame = h.run({ features: [rectSketch(), extrude(true), sk2] })
+    const withoutFrame = h.run({ features: [rectSketch(), extrude(true), { ...sk2, edit_frame: undefined }] })
+    const failed = (withFrame.result as Record<string, Dict>).sk2 ?? {}
+    const control = (withoutFrame.result as Record<string, Dict>).sk2 ?? {}
+    expect(failed.status).toBe('exception')
+    expect(failed.plane_transform).toBeUndefined()
+    expect(control.status).toBe('exception')
+    expect(control.exception).toBe(failed.exception)
+
+    // A reloaded document has no session memory, so the stored frame places it.
+    const resolved = sketchFrame(failed, undefined, face.query, stored)
+    expect(resolved?.plane_transform).toEqual(stored)
+    expect(resolved?.plane_transform.origin).not.toEqual([0, 0, 0])
+  })
+
+  it('a moved face does not replace the edit-time frame on a failed pick', () => {
+    const { face, frame } = buildWithFaceSketch()
+    const editTime = frame.plane_transform as { rotation: number[]; origin: number[] }
+    const sk2: Dict = { id: 'sk2', kind: 'sketch', plane: face.query, entities: [], constraints: [] }
+
+    // The face moved with the sketch closed: the solve's frame follows it.
+    const moved = h.run({ features: [rectSketch(), extrude(false, 8), sk2] })
+    const movedFrame = (moved.result as Record<string, Dict>).sk2?.plane_transform as
+      { rotation: number[]; origin: number[] } | undefined
+    expect(movedFrame).toBeDefined()
+    expect(Math.abs(movedFrame!.origin[2] - face.z)).toBeGreaterThan(1)
+
+    // Now it breaks. The session's remembered frame is the moved one; the guide
+    // must prefer the edit-time frame the user last saw.
+    const broken = h.run({ features: [rectSketch(), extrude(true), sk2] })
+    const failed = (broken.result as Record<string, Dict>).sk2 ?? {}
+    expect(failed.status).toBe('exception')
+    const resolved = sketchFrame(
+      failed,
+      { plane_transform: movedFrame! },
+      face.query,
+      editTime,
+    )
+    expect(resolved?.plane_transform).toEqual(editTime)
   })
 
   it('a rollback past the box drops the result, and the frame is still known', () => {

@@ -145,7 +145,7 @@ type FeatureBaseOptional = Expect<Equal<
 type SketchFeatureKeys = Expect<Equal<
   keyof Generated.SketchFeature,
   | 'id' | 'label' | 'visible' | 'suppressed' | 'kind' | 'plane' | 'entities'
-  | 'initial' | 'constraints' | 'auto_hidden' | 'drag_anchor'
+  | 'initial' | 'edit_frame' | 'constraints' | 'auto_hidden' | 'drag_anchor'
 >>
 type ExtrudeFeatureDefKeys = Expect<Equal<
   keyof Generated.ExtrudeFeatureDef,

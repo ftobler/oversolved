@@ -1,4 +1,4 @@
-import type { PartDoc, SketchFeature } from '@/types/cad'
+import type { PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
 import { round } from './helpers'
 
 // The write-back has to keep the authored geometry recognisable to every
@@ -231,6 +231,51 @@ export function applyGeometryToFeature(
   }
   if (!installed) return editsInstalled
   featureDef.initial = next
+  return true
+}
+
+type StoredEditFrame = NonNullable<SketchFeature['edit_frame']>
+
+function sameFrame(stored: PlaneTransform | undefined, frame: PlaneTransform): boolean {
+  if (stored === undefined) return false
+  return stored.rotation.length === frame.rotation.length
+    && stored.rotation.every((value, index) => value === frame.rotation[index])
+    && stored.origin.length === frame.origin.length
+    && stored.origin.every((value, index) => value === frame.origin[index])
+}
+
+/**
+ * Store the frame a sketch resolved to as its edit-time position, for the
+ * viewport to place a sketch whose plane later stops resolving. Display-only:
+ * the kernel never reads it and the authored hash drops it.
+ *
+ * `editingFeatureId` is the sketch open in the editor at the time the solve was
+ * *requested*, not when it lands, so a solve that arrives after the exit cannot
+ * move the stored frame. An open edit of this sketch always refreshes it; a
+ * close, undo, or any later solve only seeds a sketch that has none, so a
+ * document authored before this field exists gets a guide on its first solve
+ * without an edit ever moving a frame behind the user's back.
+ *
+ * Returns whether it wrote, so an exact-equal frame keeps the old object (and
+ * the save identity guard sees no change).
+ */
+export function applyEditFrame(
+  doc: PartDoc,
+  featureId: string,
+  frame: PlaneTransform | undefined,
+  editingFeatureId: string | null,
+): boolean {
+  if (frame === undefined) return false
+  const feature = (doc.features ?? []).find(candidate => candidate.id === featureId)
+  if (feature?.kind !== 'sketch') return false
+  if (editingFeatureId !== featureId && feature.edit_frame !== undefined) return false
+  if (sameFrame(feature.edit_frame, frame)) return false
+  // Fresh arrays: the solver's result is still rendered from, and the stored
+  // frame is the document's own copy. The wire frame always carries 9 and 3.
+  feature.edit_frame = {
+    rotation: [...frame.rotation] as StoredEditFrame['rotation'],
+    origin: [...frame.origin] as StoredEditFrame['origin'],
+  }
   return true
 }
 

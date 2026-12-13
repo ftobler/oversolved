@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::doc::plane::PlaneDef;
 use crate::doc::sketch_data::{PartConstraint, PartEntityDef};
+use crate::doc::PlaneTransform;
 use crate::kinds::SheetView;
 use crate::kinds::{
     BooleanFeatureKind, ChamferFeatureKind, CircularPatternFeatureKind, CurvePatternFeatureKind,
@@ -74,6 +75,12 @@ pub struct SketchFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub initial: Option<std::collections::BTreeMap<String, Vec<f64>>>,
+    /// The frame this sketch resolved to when its edit last ended. Derived (the
+    /// write-back owns it, like `initial`) and display-only: it places a sketch
+    /// whose plane no longer resolves, it never feeds the build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub edit_frame: Option<PlaneTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub constraints: Option<Vec<PartConstraint>>,

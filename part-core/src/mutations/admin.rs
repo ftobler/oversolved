@@ -193,6 +193,9 @@ pub(crate) fn set_feature_plane(doc: &mut Value, feature_id_value: &str, plane: 
     // whether this was a bind.
     if let Some(map) = feature.as_object_mut() {
         map.insert("plane".to_string(), Value::String(plane.to_string()));
+        // The frame belonged to the old pick. The next resolving solve, either
+        // this edit's or the seed, records the new plane's frame.
+        map.shift_remove("edit_frame");
     }
     if !was_bound && !plane.is_empty() {
         hide_planes_if_first_bound_sketch(doc, feature_id_value);
