@@ -333,6 +333,33 @@ describe.skipIf(!oc || !solveBytes)('solvePattern through the builder (real OCC 
     expect(volumeAt(r, 'pt1', 'body_ex_plate')).toBeCloseTo(3000 - 3 * 20, 6)
   })
 
+  it('condenses repeated copy misses into one segment', () => {
+    // Plate x 0..10, the source slot 2 x 2 at (1, 1), six instances at pitch 3:
+    // copies 1 and 2 land (x 4..6 and 7..9), copy 3 only touches x = 10, and
+    // copies 4 and 5 fall off the plate. The three misses share one reason, so
+    // the report names the range once instead of three near-identical
+    // sentences.
+    const r = h.run({
+      features: [
+        rectSketch('sk_plate', 10, 20),
+        extrude('ex_plate', '$sk_plate', 5),
+        rectSketch('sk_slot', 2, 2, 1, 1),
+        extrude('ex_slot', '$sk_slot', 10, 'cut'),
+        pattern('pt1', 'ex_slot', linear({ count: 6, pitch: 3 })),
+      ],
+    })
+    const res = h.res(r, 'pt1')
+    expect(res.status).toBe('partial')
+    const message = String(res.exception)
+    expect(message).toContain('2/5 copies applied')
+    expect(message).toContain('copies 3-5 failed')
+    // The reason appears once, whatever wording the boolean refusal carries:
+    // this pins the summarising, not the refusal sentence.
+    expect(message.split('cut does not intersect any target part')).toHaveLength(2)
+    // 10 x 20 x 5 plate minus the source slot and the two that landed.
+    expect(volumeAt(r, 'pt1', 'body_ex_plate')).toBeCloseTo(1000 - 3 * 20, 6)
+  })
+
   it('reports a copy that only touches the body as a miss, not a hit', () => {
     // The copy's 4 x 4 slot starts exactly on the plate's right face (x = 40):
     // it shares a patch with the target but removes nothing. The batch history

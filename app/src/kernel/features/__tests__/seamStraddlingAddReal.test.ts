@@ -223,7 +223,7 @@ describe.skipIf(!oc || !solveBytes)('a seam-straddling add (accepted limitation)
     expect(uuids.length).toBe(faceCountAt(r, featureId, partId))
   }
 
-  it('keeps the source add sound and exact, then refuses the first copy', { timeout: 120_000 }, () => {
+  it('keeps the source add sound and exact, then refuses every copy', { timeout: 120_000 }, () => {
     const r = h.run(patternDoc(0, 6))
     // The add itself is not the problem: it is sound, named, and exactly the
     // material of the funnel plus the rib (Gauss-Kronrod against the Common).
@@ -252,11 +252,13 @@ describe.skipIf(!oc || !solveBytes)('a seam-straddling add (accepted limitation)
       scope.dispose()
     }
 
-    // The copy cannot fuse into that body. This is the limitation: the body
-    // above is exact and valid, and the kernel cannot use it any further.
+    // Every copy cannot fuse into that body. This is the limitation: the body
+    // above is exact and valid, and the kernel cannot use it any further. All
+    // five copies refuse for the same reason, so the report names the range
+    // once instead of the same sentence five times.
     const pat = h.res(r, 'cp1')
     expect(pat.status).toBe('exception')
-    expect(pat.exception).toContain("copy 1")
+    expect(pat.exception).toContain('copies 1-5 failed')
     expect(pat.exception).toContain('unsound result')
   })
 
