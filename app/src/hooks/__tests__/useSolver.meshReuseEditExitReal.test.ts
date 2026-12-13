@@ -85,12 +85,16 @@ describe.skipIf(!oc || !solveBytes)('useSolver mesh reuse across an edit exit (r
     // forwarded to the production headless solve, which keeps the last state.
     solveViaWorkerMock.mockImplementation(async (
       payload: Record<string, unknown>,
-      opts?: { pickBoundary?: number | null; rollbackPosition?: number | null; bypassCache?: boolean; validate?: boolean },
+      opts?: {
+        pickBoundary?: number | null; rollbackPosition?: number | null
+        bypassCache?: boolean; validate?: boolean; verifyMeshReuse?: boolean
+      },
     ) => solveLocally(payload, {
       pickBoundary: opts?.pickBoundary ?? null,
       rollbackPosition: opts?.rollbackPosition ?? null,
       bypassCache: opts?.bypassCache,
       validate: opts?.validate,
+      verifyMeshReuse: opts?.verifyMeshReuse,
     }))
   })
 

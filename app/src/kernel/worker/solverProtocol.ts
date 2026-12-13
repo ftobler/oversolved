@@ -34,6 +34,10 @@ export interface SolveRequestOptions {
   rollbackPosition?: number | null
   validate?: boolean
   bypassCache?: boolean
+  /** Debug parity oracle (`BuildOptions.verifyMeshReuse`): re-tessellate every
+   *  reused body and fail the solve on a difference. The dev build asks for it
+   *  on every solve, so a stale reuse surfaces at the moment it is served. */
+  verifyMeshReuse?: boolean
 }
 
 export interface SolveRequest {
