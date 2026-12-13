@@ -22,6 +22,9 @@ import { buildZipBytes } from '@/workspace/zipCarrier'
 import { deserializeTree } from '@/workspace/serializer'
 import { importBag, readDirectoryBag, readZipBag } from '@/workspace/import'
 import { importPickedFile } from '@/workspace/importFile'
+import { bagFromFiles, planDrop, type DropContents } from '@/workspace/dropImport'
+import { useFileDrop } from '@/hooks/useFileDrop'
+import DropOverlay from '@/components/shared/DropOverlay'
 import { isStepFileName, type StepImportMode } from '@/workspace/stepImportMode'
 import StepImportDialog from '@/components/dialogs/StepImportDialog'
 import { canPickDirectory, canPickWorkspaceZip, pickLibraryDirectory, pickWorkspaceZip } from '@/adapters/fileSystemAccess'
@@ -114,6 +117,16 @@ export default function Workspaces() {
       setBusy(prev => { const next = new Set(prev); next.delete(key); return next })
     }
   }
+
+  // The window-level drop receiver. Its callbacks are only run from an event,
+  // which is always after this render, so `handleDrop` below is defined by then.
+  const fileDrop = useFileDrop({
+    onDrop: contents => { void handleDrop(contents) },
+    onBlocked: () => toast.warn('Finish the open dialog before dropping files.'),
+    // An import in flight already owns the page's import surface; a second one
+    // started by a drop would race it.
+    enabled: !isBusy('import'),
+  })
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300)
@@ -306,6 +319,41 @@ export default function Workspaces() {
       })
     } catch (err) {
       toast.reject(errorMessage(err, 'Failed to open archive'))
+    }
+  }
+
+  // A dropped folder is never read: the drop hands out FileSystemEntry, not the
+  // handle the folder picker walks, so the walk stays behind `Import folder`.
+  const warnDroppedFolders = (directories: string[]) => {
+    const named = directories.slice(0, 3).join(', ')
+    const rest = directories.length > 3 ? ` and ${directories.length - 3} more` : ''
+    toast.warn(`Folders cannot be dropped: ${named}${rest}. Use Import folder instead.`)
+  }
+
+  // One drop is one import, through the same paths the toolbar's gestures take.
+  // A multi-file drop is the folder gesture's bag: one new workspace, named by
+  // the classifier from its first document.
+  const handleDrop = async (contents: DropContents) => {
+    if (contents.directories.length > 0) warnDroppedFolders(contents.directories)
+    if (contents.files.length === 0) return
+    const plan = planDrop(contents.files)
+    if (plan === null) return
+    if (plan.kind === 'step') {
+      setStepImportFile(plan.file)
+      return
+    }
+    if (plan.kind === 'file') {
+      await importChosenFile(plan.file, 'part')
+      return
+    }
+    try {
+      await withBusy('import', async () => {
+        const result = await importBag(await bagFromFiles(plan.files))
+        setImportedCount(result.documents + result.files)
+        await refresh(false, debouncedSearch)
+      })
+    } catch (err) {
+      toast.reject(errorMessage(err, 'Failed to import the dropped files'))
     }
   }
 
@@ -797,6 +845,8 @@ export default function Workspaces() {
           anchorRef={importButtonRef}
         />
       )}
+
+      <DropOverlay visible={fileDrop.active} label="Drop files to import" />
     </div>
   )
 }

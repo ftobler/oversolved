@@ -18,6 +18,10 @@ import { deserializeTree } from '@/workspace/serializer'
 import { EntryReferencedError, type EntryReferrer } from '@/workspace/errors'
 import { createWorkspaceSession } from '@/workspace/session'
 import { importPickedFile } from '@/workspace/importFile'
+import { importBag } from '@/workspace/import'
+import { bagFromFiles, planDrop, type DropContents } from '@/workspace/dropImport'
+import { useFileDrop } from '@/hooks/useFileDrop'
+import DropOverlay from '@/components/shared/DropOverlay'
 import { isStepFileName, type StepImportMode } from '@/workspace/stepImportMode'
 import StepImportDialog from '@/components/dialogs/StepImportDialog'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
@@ -344,6 +348,36 @@ export default function WorkspaceView() {
     if (isStepFileName(chosen.name)) setStepImportFile(chosen)
     else void handleUpload(chosen)
   }
+
+  // One drop is one import into THIS workspace, the same paths Upload and the
+  // mode dialog take. A multi-file drop is joined as one bag, so a STEP inside
+  // it lands through the classifier's part-plus-file adoption with no mode
+  // dialog, the same as a folder import. Folders are not read at all: this page
+  // has no directory walk, so only the files in the drop are imported.
+  const handleDrop = (contents: DropContents) => {
+    if (contents.directories.length > 0) toast.warn('Drop files, not folders.')
+    if (contents.files.length === 0) return
+    const plan = planDrop(contents.files)
+    if (plan === null) return
+    if (plan.kind === 'step') {
+      setStepImportFile(plan.file)
+      return
+    }
+    if (plan.kind === 'file') {
+      handleUploadPicked(plan.file)
+      return
+    }
+    void runBusy('upload', 'Failed to import the dropped files', async () => {
+      if (!workspaceId) return
+      await importBag(await bagFromFiles(plan.files), { into: workspaceId })
+    })
+  }
+
+  const fileDrop = useFileDrop({
+    onDrop: handleDrop,
+    onBlocked: () => toast.warn('Finish the open dialog before dropping files.'),
+    enabled: !busy.has('upload'),
+  })
 
   // Where a document's referenced STEP bytes come from. The bound session is
   // the authority when it is this workspace's; otherwise a session is built on
@@ -878,6 +912,8 @@ export default function WorkspaceView() {
         </ul>
       </Dialog>
     </div>
+
+    <DropOverlay visible={fileDrop.active} label="Drop files to add to this workspace" />
     </>
   )
 }
