@@ -1598,6 +1598,14 @@ describe('sketchEditorStore', () => {
       expect(projectionKind(group)).toBe('point')
     })
 
+    it('line_distance stores the line first when the sketch point was picked first', () => {
+      const { reason, group } = run('line_distance', ['vertex:S1:L1:start', EDGE])
+      expect(reason).toBeNull()
+      expect(group?.[1]).toMatchObject({
+        targets: [`entity:S1:${projectionId(group)}`, 'vertex:S1:L1:start'],
+      })
+    })
+
     it('refuses every body-only pick and emits no orphan projection', () => {
       const { reason, group } = run('parallel', [EDGE, EDGE2])
       expect(reason).toBe('Both picks are body geometry; nothing in the sketch would move.')
