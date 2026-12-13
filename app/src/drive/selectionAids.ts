@@ -202,7 +202,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_circular_pattern: [pick('axis', 'single', EDGE_OR_FACE_PICK)],
   add_curve_pattern: [pick('normal_ref', 'single', EDGE_OR_FACE_PICK)],
   add_transform: [
-    pick('rotation_axis', 'single', EDGE_PICK),
+    pick('rotation_axis', 'single', EDGE_OR_FACE_PICK),
     pick('translation_from', 'single', VERTEX_PICK),
     pick('translation_to', 'single', VERTEX_PICK),
     pick('scale_center_from', 'single', VERTEX_PICK),
@@ -235,7 +235,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   set_circular_pattern_field: [setter('axis', 'single', EDGE_OR_FACE_PICK)],
   set_curve_pattern_field: [setter('normal_ref', 'single', EDGE_OR_FACE_PICK)],
   set_transform_field: [
-    setter('rotation_axis', 'single', EDGE_PICK),
+    setter('rotation_axis', 'single', EDGE_OR_FACE_PICK),
     setter('translation_from', 'single', VERTEX_PICK),
     setter('translation_to', 'single', VERTEX_PICK),
     setter('scale_center_from', 'single', VERTEX_PICK),

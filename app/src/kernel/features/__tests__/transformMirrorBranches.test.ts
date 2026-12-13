@@ -128,31 +128,69 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [10, 0, 0], dir: [1, 0, 0], angle: Math.PI / 2 })
   })
 
-  it('falls back to z=0 endpoints when a sketch-space axis line has no registered plane', () => {
+  it('rotates about a cylinder face pick: surface frame origin plus axis', () => {
+    // The user's case: a curved B-rep face as the axis. The circle/cylinder
+    // resolvers carry the analytic axis origin, so the pick needs no edge.
     const repo = new Repository()
-    repo.register('axis', { kind: 'line', external_params: [1, 2, 3, 4] })
+    repo.register('axis', {
+      type: 'cylinderface', axis: [0, 0, 1], surface_frame: { origin: [5, 5, 0] },
+    })
     solveTransform(oc, scope, table, {
       id: 't1',
       transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
     }, repo, { body_a: part() })
-    const rotate = trsfOps.find((o) => o.tag === 'rotate')!
-    expect(rotate.origin).toEqual([1, 2, 0])
-    const dir = rotate.dir as number[]
-    expect(dir[0]).toBeCloseTo(Math.SQRT1_2)
-    expect(dir[1]).toBeCloseTo(Math.SQRT1_2)
-    expect(dir[2]).toBe(0)
-    expect(rotate.angle).toBeCloseTo(Math.PI / 2)
+    // The raw axis sense is used (no axisSense pass), pinned here on purpose.
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [5, 5, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
   })
 
-  it('refuses a rotation_axis pick that carries no line coordinates', () => {
+  it('rotates about a circular edge pick: its centre plus axis', () => {
     const repo = new Repository()
-    repo.register('axis', { type: 'vertex', origin: [0, 0, 0] })
+    repo.register('axis', { center: [2, 3, 4], axis: [0, 1, 0] })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [2, 3, 4], dir: [0, 1, 0], angle: Math.PI / 2 })
+  })
+
+  it('rotates about a straight edge pick: its start and normalized direction', () => {
+    const repo = new Repository()
+    repo.register('axis', { start: [1, 2, 3], end: [4, 6, 3] })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [1, 2, 3], dir: [0.6, 0.8, 0], angle: Math.PI / 2 })
+  })
+
+  it('refuses a sketch-space axis line with no registered plane instead of lifting it to z=0', () => {
+    // The old fallback rotated about a world-XY line the user never picked. The
+    // strict resolver has no plane to lift through, so the pick is refused.
+    const repo = new Repository()
+    repo.register('axis', { kind: 'line', external_params: [1, 2, 3, 4] })
     expect(() =>
       solveTransform(oc, scope, table, {
         id: 't1',
         transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
       }, repo, { body_a: part() }),
-    ).toThrow(/edge reference has no line coordinates/)
+    ).toThrow(/transform: rotation_axis .* is not an axis/)
+  })
+
+  it('refuses a rotation_axis pick that is not an axis, naming what the field takes', () => {
+    const repo = new Repository()
+    repo.register('axis', { type: 'vertex', origin: [0, 0, 0] })
+    let message = ''
+    try {
+      solveTransform(oc, scope, table, {
+        id: 't1',
+        transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+      }, repo, { body_a: part() })
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(message).toMatch(/transform: rotation_axis .* is not an axis/)
+    expect(message).toContain('a cylinder or cone face')
+    expect(message).not.toContain('edge reference has no line coordinates')
   })
 
   it('resolves scale_center_from to the queried point', () => {
@@ -231,7 +269,7 @@ describe('solveTransform rotation axis guard', () => {
         id: 't1',
         transform: { bodies: ['body_a'], rotation_angle: 45, rotation_axis: '@axis' },
       }, repo, { body_a: part() }),
-    ).toThrow(/the rotation axis pick is not a usable edge/)
+    ).toThrow(/transform: rotation_axis .* is not an axis/)
   })
 })
 
