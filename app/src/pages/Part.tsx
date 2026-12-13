@@ -1641,10 +1641,15 @@ export default function Part() {
 
   useEffect(() => {
     if (planeSelectionFeatureId) {
-      pendingSketchOnFaceId.current = planeSelectionFeatureId
-      // Enter edit mode as soon as the sketch appears in the feature list so
-      // the PlaneSelector pick-chip is visible and active immediately.
+      // A plane pick armed while its sketch is already the open editor is an
+      // in-editor field edit (the PlaneSelector chip, or the auto-arm an empty
+      // sketch opens with), not a new sketch waiting for its first plane:
+      // remembering it as pending would let abandoning the pick (a drawing tool,
+      // Escape) close the session the user is working in.
       if (editingFeatureId !== planeSelectionFeatureId) {
+        pendingSketchOnFaceId.current = planeSelectionFeatureId
+        // Enter edit mode as soon as the sketch appears in the feature list so
+        // the PlaneSelector pick-chip is visible and active immediately.
         const feature = features.find(f => f.id === planeSelectionFeatureId)
         if (feature?.kind === 'sketch') {
           // A plane pick for a fresh sketch can fire while another feature's

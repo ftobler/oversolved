@@ -23,6 +23,7 @@ features:
   - id: sk1
     kind: sketch
     label: Sketch 1
+    plane: '@builtin_plane_front'
   - id: ex1
     kind: extrude
     label: Extrude 1
@@ -70,7 +71,8 @@ describe('selection across a re-solve (clearSelectedPicks contract)', () => {
     await waitFor(() => { expect(solveMock.mock.calls.length).toBeGreaterThanOrEqual(1) })
 
     // A viewport click minted this claim via the dispatcher. No pick field is
-    // armed (idle select), so nothing can consume the selection out of the way.
+    // armed (idle select) and the sketch has its plane, so entering its editor
+    // arms nothing and nothing can consume the selection out of the way.
     act(() => {
       useSketchEditorStore.getState().toggleNormalSelection('?02;ab:face', 'ex1/b0#face#0')
     })
