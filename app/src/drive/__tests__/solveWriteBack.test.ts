@@ -137,4 +137,54 @@ describe('applySolveToDoc report', () => {
     })
     expect(written.geometryMoved).toBe(false)
   })
+
+  it('installs a resolving face cast on an overconstrained solve but keeps initial', () => {
+    const faceDoc = {
+      version: 1,
+      kind: 'part',
+      features: [{
+        id: 'sk8',
+        kind: 'sketch',
+        entities: [{ id: 'l1', kind: 'line' }],
+        initial: { l1: [0, 0, 1, 0] },
+        constraints: [
+          { id: 'proj_face', kind: 'projection', source: '?face', members: { 'u|e_a': 'proj_face.eaaaaaaa' } },
+          { id: 'proj_held', kind: 'projection', target: '$l1', source: '?edge' },
+        ],
+      }],
+    } as unknown as PartDoc
+    const response = {
+      result: {
+        sk8: {
+          status: 'overconstrained',
+          geometry: { l1: [0, 0, 9, 0] },
+          projection_members: {
+            proj_face: {
+              members: { 'u|e_a': 'proj_face.eaaaaaaa' },
+              entities: [{ id: 'proj_face.eaaaaaaa', kind: 'line', params: [0, 0, 4, 0] }],
+              orphans: [],
+            },
+          },
+          projection_dormant: [],
+        },
+      },
+    }
+    const first = applySolveToDoc(faceDoc, response)
+    const sketch = first.doc.features![0] as {
+      initial?: Record<string, number[]>
+      constraints?: { id: string; cast?: unknown; dormant?: boolean }[]
+    }
+    // F3: the cast is source geometry, so the failed solve still installs it.
+    expect(sketch.constraints?.find(c => c.id === 'proj_face')?.cast).toEqual({
+      'u|e_a': { kind: 'line', params: [0, 0, 4, 0] },
+    })
+    // The compromise is not baked, and the installed edit is a real doc move.
+    expect(sketch.initial).toEqual({ l1: [0, 0, 1, 0] })
+    expect(first.geometryMoved).toBe(true)
+    expect(first.movedFeatureIds).toEqual(['sk8'])
+
+    // The cast is settled from the document grid: a second pass installs nothing.
+    const second = applySolveToDoc(first.doc, response)
+    expect(second.geometryMoved).toBe(false)
+  })
 })

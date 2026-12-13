@@ -26,7 +26,7 @@ pub(crate) mod delete;
 mod delete_tests;
 pub(crate) mod fit_spline;
 pub(crate) mod freeze;
-mod geometry;
+pub(crate) mod geometry;
 pub(crate) mod ids;
 pub(crate) mod import;
 mod inferred_points;

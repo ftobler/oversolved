@@ -115,7 +115,8 @@ function treeDoc(): PartDoc {
 }
 
 // A projected (source-carrying) entity plus a constraint on it and one on the
-// plain line: the two things the dangling cleanup removes, and the one it keeps.
+// plain line: the cleanup removes the projection and the constraint that names
+// its held entity, and keeps the row on the plain line.
 function danglingDoc(): PartDoc {
   return {
     version: 1,
@@ -381,9 +382,10 @@ describe('idempotent no-op guard', () => {
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
     expect(reSolve).toHaveBeenCalledTimes(1)
     const feature = docRef.current!.features![0] as { entities: { id: string }[]; constraints: { id: string }[] }
-    // The entity stays; the projection constraint is removed.
+    // The entity stays; the projection constraint is removed, and so is the
+    // constraint that named its now-unheld target.
     expect(feature.entities.map(e => e.id)).toEqual(['l1', 'proj1'])
-    expect(feature.constraints.map(c => c.id)).toEqual(['c_super', 'c_on_proj'])
+    expect(feature.constraints.map(c => c.id)).toEqual(['c_super'])
   })
 
   // A reorder's slice is the feature ID order alone (it never touches content),

@@ -25,9 +25,10 @@ export interface SolveResponseLike {
 }
 
 /** What one write-back left behind. `movedFeatureIds` names the sketches whose
- *  geometry was installed (a fresh map rounded to the document grid); they are
- *  the sketches a settle pass must solve again, and the ones a non-settling cap
- *  names in the reply's note. */
+ *  solved geometry or projection facts were installed (a fresh map rounded to
+ *  the document grid, a face cast, a kind); they are the sketches a settle pass
+ *  must solve again, and the ones a non-settling cap names in the reply's
+ *  note. */
 export interface SolveWriteBack {
   doc: PartDoc
   geometryMoved: boolean
@@ -67,15 +68,19 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
     // only edit-frame write: a document authored elsewhere still gets a guide.
     applyEditFrame(cloned, id, row?.plane_transform, null)
     const geometry = row?.geometry
-    if (geometry && shouldBakeSketchGeometry(row)) {
+    if (geometry) {
       // The solver names what it moved; an absent report means every entity
       // takes the exact no-op test instead of the reference keep.
       const moved = Array.isArray(row.entity_moved) ? new Set(row.entity_moved) : undefined
+      // The overconstrained gate keeps `initial` at the last satisfied solve,
+      // but a resolving face's cast and the other source-derived projection
+      // facts still install (F3), so a sketch that once failed does not end up
+      // dormant with nothing cast.
       if (applyGeometryToFeature(cloned, id, geometry, moved, {
         resolvedKinds: row.resolved_kinds,
         projectionMembers: row.projection_members,
         dormant: row.projection_dormant ?? [],
-      })) {
+      }, shouldBakeSketchGeometry(row))) {
         movedFeatureIds.push(id)
       }
     }
