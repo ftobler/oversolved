@@ -172,7 +172,8 @@ describe.skipIf(!oc || !solveBytes)('revolve axis from query (real OCC + Rust so
     expect(String(h.res(r, 'rev1').exception)).toMatch(/axis is required/)
   })
 
-  it('revolve axis resolves from a sketch line entity query', () => {    // The entity-pick path: picking a sketch line in the viewport stores
+  it('revolve axis resolves from a sketch line entity query', () => {
+    // The entity-pick path: picking a sketch line in the viewport stores
     // `@<sketchId>/<entityId>` (resolveAxisQuery's entity: branch). Branch B
     // of resolveRevolveAxis reads the slash-registered external_params and
     // lifts them to world coords via the sketch's _pt_<id> plane frame. If
