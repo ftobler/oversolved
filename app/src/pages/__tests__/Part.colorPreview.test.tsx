@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { type ReactNode } from 'react'
@@ -70,7 +70,6 @@ describe('Part Color Preview', () => {
   useSketchUiStore.setState({
   })
   })
-
   function renderPart() {
     return render(
       <MemoryRouter initialEntries={['/documents/doc-1']}>
@@ -88,6 +87,19 @@ describe('Part Color Preview', () => {
     fireEvent.click(screen.getByTestId('context-btn-body-1'))
 
     expect(screen.getByTestId('context-menu')).toBeInTheDocument()
+  })
+
+  it('derives the painted part colours from part_style without a solve', async () => {
+    // The colour a body paints with is a document read, never a solve result:
+    // a report that says "the colour did not apply" must be able to tell this
+    // path from the mesh (bugreports/
+    // 20261213_1722_revolve_fails_while_succeeding.md). The viewport half of
+    // the pin lives in components/Viewport/__tests__/Viewport.test.tsx.
+    renderPart()
+    await waitFor(() => {
+      expect(useEditorState.getState().partColors).toEqual({ 'body-1': '#FF0000' })
+    })
+    expect(mockRequestSolve).not.toHaveBeenCalled()
   })
 
   it('starts preview mode when color popover opens', async () => {
