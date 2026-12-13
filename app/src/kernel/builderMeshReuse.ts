@@ -167,11 +167,15 @@ export function finalCheckpointOf(state: BuildState | null | undefined): Feature
 }
 
 // On a fully-clean rebuild (nothing dirty) the final bodies are the previous
-// build's at the last checkpoint, so that checkpoint's whole stored mesh is
-// reused. After a rollback it may be a pick world an earlier solve cached there:
-// that covers the same store through the same tessellator, so it serves alike.
-// null (fall through to the per-body path) unless every live body maps to a
-// non-empty mesh.
+// build's at the last checkpoint, so that checkpoint's whole stored mesh can be
+// reused. Presence is not a proof: `bodies_snapshot` also carries the pick world
+// an earlier solve cached on a boundary checkpoint, and a checkpoint that is not
+// a final render has no `mesh_stable_since` at all. The whole snapshot is
+// therefore taken only when (a) the checkpoint itself carries this build's
+// provenance marker, and (b) every live body is named there, i.e. the mesh the
+// provenance was written for is the one served. Anything else falls through to
+// the per-body path, which asks the previous final checkpoint per body and
+// re-tessellates what it cannot prove.
 function reuseFinalMeshOnCleanRebuild(
   prevState: BuildState | null | undefined,
   featureCount: number,
@@ -183,11 +187,18 @@ function reuseFinalMeshOnCleanRebuild(
   if (firstDirty !== featureCount) return null
   const prevCp = prevState.checkpoints[lastFid]
   if (!prevCp) return null
+  const prevSince = prevCp.mesh_stable_since
+  // A pick world cached on a boundary checkpoint (or a partial build's kept
+  // checkpoint) has no marker: it renders the same store, but it proves nothing
+  // about this build's final render, so it never serves as one.
+  if (!prevSince) return null
   const snap = prevCp.bodies_snapshot as MeshSet
   if (!snap || !Object.keys(snap).length) return null
   const out: MeshSet = {}
   for (const [bid, body] of Object.entries(partStore)) {
     if (body.shape == null) continue
+    // No provenance for this body: the snapshot was not rendered for it.
+    if (prevSince[bid] === undefined) return null
     const mesh = snap[bid]
     if (!nonEmpty(mesh)) return null  // incomplete snapshot; re-tessellate
     out[bid] = mesh
@@ -239,8 +250,10 @@ export function renderFinalParts(input: {
 
   const whole = reuseFinalMeshOnCleanRebuild(prevState, featureFids.length, firstDirty, partStore, lastFid)
   if (whole && lastFid != null) {
-    // No tail ran, so every body is as it stood at the last checkpoint; keep the
-    // carried provenance where there is one, it reaches further back.
+    // No tail ran, so every body is as it stood at the last checkpoint, and the
+    // checkpoint's own marker proved that mesh is the one it was written for:
+    // the carried provenance reaches further back than this build, and it is
+    // still the provenance of this exact mesh.
     const carried = prevState?.checkpoints[lastFid]?.mesh_stable_since ?? {}
     const stableSince: Record<string, string> = {}
     for (const bid of Object.keys(whole)) stableSince[bid] = carried[bid] ?? lastFid

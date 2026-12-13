@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { Feature, PartResult } from '@/types/cad'
@@ -379,6 +379,35 @@ describe('Viewport delete_body ghost preview', () => {
   })
     const { container } = render(<Viewport />)
     expect(ghostAttr(container, 'data-doomed')).toEqual({ body_ex1: 'true', body_ex2: 'true' })
+  })
+})
+
+describe('Viewport part colour', () => {
+  it('repaints a part from part_style without a solve', () => {
+    // The colour is document state read at paint time, not a render input: the
+    // viewport must show a part_style change on the mesh it already holds. A
+    // pin here keeps a stale-mesh report (bugreports/
+    // 20261213_1722_revolve_fails_while_succeeding.md) pointing at the mesh
+    // instead of the colour path.
+    const parts = makePart()
+    usePartEditorStore.setState({ features: [sketch, extrude], parts })
+    useEditorState.setState({
+      partColors: { body_ex1: '#6AB59B' },
+      partStyle: { body_ex1: { color: '#6AB59B' } },
+    })
+    const { container } = render(<Viewport />)
+    const painted = () => container.querySelector('[data-testid="body-3d"]')?.getAttribute('data-color')
+    expect(painted()).toBe('#6AB59B')
+
+    act(() => {
+      useEditorState.setState({
+        partColors: { body_ex1: '#FF0000' },
+        partStyle: { body_ex1: { color: '#FF0000' } },
+      })
+    })
+    // Same body set, same mesh object, no solve in between.
+    expect(usePartEditorStore.getState().parts).toBe(parts)
+    expect(painted()).toBe('#FF0000')
   })
 })
 

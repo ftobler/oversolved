@@ -323,4 +323,27 @@ describe('pick world cache', () => {
       .map(([fid]) => fid)
     expect(withMesh).toEqual(['fN'])
   })
+
+  it('a rollback to a checkpoint that holds only the pick world re-meshes it', () => {
+    // A pick world is cached on its boundary checkpoint without render
+    // provenance. Rolling the bar back there makes that checkpoint the build's
+    // last one, and its cached mesh must not be served as the final render: a
+    // pick world proves nothing about the final body set.
+    const r = rig()
+    const r1 = r.run(pickDoc(1), { pickBoundary: 2 })
+    expect(r1._build_state.checkpoints.fB.bodies_snapshot).toBe(r1.pick_bodies)
+    expect(r1._build_state.checkpoints.fB.mesh_stable_since).toBeUndefined()
+
+    r.tessellated.length = 0
+    const r2 = r.run(pickDoc(1), { prevState: r1._build_state, rollbackPosition: 2 })
+    // Neither body's provenance reaches back into the rollback's clean prefix
+    // (fN re-created A's shape, fM B's), so the rollback re-meshes both instead
+    // of serving the cached pick snapshot.
+    expect(r.tessellated).toEqual([['A', 'B']])
+    const cached = r1._build_state.checkpoints.fB.bodies_snapshot
+    expect(r2.bodies.A).not.toBe(cached.A)
+    expect(r2.bodies.B).not.toBe(cached.B)
+    // The rollback's checkpoint now owns a real final render.
+    expect(r2._build_state.checkpoints.fB.mesh_stable_since).toBeDefined()
+  })
 })
