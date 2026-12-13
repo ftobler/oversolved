@@ -7,6 +7,7 @@ import {
   entityDisplayName,
   entityKindPhrase,
   featureDisplayName,
+  featureRowName,
   positionWord,
   sketchDisplayName,
 } from '../displayNames'
@@ -137,5 +138,42 @@ describe('featureDisplayName', () => {
   it('names a sketch from its id and the ordered rows', () => {
     expect(sketchDisplayName('sk2', features)).toBe('sketch 2')
     expect(sketchDisplayName('sk9', features)).toBe('the sketch')
+  })
+})
+
+describe('featureRowName', () => {
+  const rows = [
+    { id: 'Origin', kind: 'origin' },
+    { id: 'Top', kind: 'plane' },
+    { id: 'sk1', kind: 'sketch', label: 'Base profile' },
+    { id: 'ex1', kind: 'extrude' },
+    { id: 'ex2', kind: 'extrude' },
+    { id: 'sw1', kind: 'sweep', label: 'Sweep' },
+    { id: 'v1', kind: 'variable', label: 'width' },
+    { id: 'v2', kind: 'variable' },
+  ]
+
+  it('names a built-in row by its label or its own id', () => {
+    expect(featureRowName(rows[0], rows)).toBe('Origin')
+    expect(featureRowName(rows[1], rows)).toBe('Top')
+    expect(featureRowName({ id: 'Front', kind: 'plane', label: 'Front plane' }, rows)).toBe('Front plane')
+    expect(featureRowName({ id: 'Right', kind: 'plane', label: '' }, rows)).toBe('Right')
+  })
+
+  it('gives two unlabelled features of one kind distinct ordinals', () => {
+    expect(featureRowName(rows[3], rows)).toBe('extrude 1')
+    expect(featureRowName(rows[4], rows)).toBe('extrude 2')
+  })
+
+  it('names a variable by its own label, not the quoted feature rule', () => {
+    expect(featureRowName(rows[6], rows)).toBe('width')
+    // An unlabelled variable still takes the kind ordinal.
+    expect(featureRowName(rows[7], rows)).toBe('variable 2')
+  })
+
+  it('follows featureDisplayName for every other row', () => {
+    expect(featureRowName(rows[2], rows)).toBe("sketch 'Base profile'")
+    // A label that only repeats the kind word reads as the ordinal, as in the tree.
+    expect(featureRowName(rows[5], rows)).toBe('sweep 1')
   })
 })

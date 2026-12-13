@@ -10,6 +10,7 @@
 
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
+import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 
 /** The minimum a naming helper reads off one row. `unknown` so a raw document
  *  record and a typed feature both pass. A type alias (not an interface) so it
@@ -218,6 +219,32 @@ export function featureDisplayName(
     if (candidate.id === id) return `${word} ${ordinal}`
   }
   return `the ${word}`
+}
+
+/**
+ * One feature row's name exactly as the feature tree writes it, the rule the
+ * rebuild timing popover also reads so the two surfaces cannot name a row
+ * differently. A built-in row is its own label or the id (`Origin`, `Top`);
+ * a variable is its own label (`width`, never `variable 'width'`) and falls
+ * back to the kind ordinal; every other row is `featureDisplayName`
+ * (`extrude 2`, `sketch 'Base profile'`).
+ */
+export function featureRowName(
+  feature: NamingRow | undefined,
+  features: readonly NamingRow[] = [],
+): string {
+  const id = typeof feature?.id === 'string' ? feature.id : ''
+  // A built-in row reads its stored label or its id (`Origin`, `Top`), never
+  // the quoted-feature rule: these are fixed names the tree has always shown.
+  if (BUILTIN_FEATURE_IDS.has(id)) {
+    const label = typeof feature?.label === 'string' ? feature.label : ''
+    return label !== '' ? label : id
+  }
+  if (feature?.kind === 'variable') {
+    const label = typeof feature.label === 'string' ? feature.label.trim() : ''
+    return label !== '' ? label : featureDisplayName(feature, features)
+  }
+  return featureDisplayName(feature, features)
 }
 
 /**
