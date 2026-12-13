@@ -217,7 +217,7 @@ describe('buildLinearCopies (one direction)', () => {
 
   it('throws when the direction query does not resolve, naming the pick not the query', () => {
     expect(() => buildLinear(makeFake(), scope, { count: 2, pitch: 5, direction_query: 'dangling' }, repo))
-      .toThrow(/is not an edge, sketch line or face/)
+      .toThrow(/is not an edge, sketch line, face or plane/)
   })
 
   it('emits no copy for count 1, and refuses count 0 and negatives', () => {
