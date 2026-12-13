@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import type { PartFeature, Mutation } from '@/types/cad'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 
 import { PartEditorProvider } from '@/contexts/PartEditorContext'
 import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
@@ -129,6 +130,39 @@ describe('RevolveEditor segmented value rows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }))
     expect(onMutation).not.toHaveBeenCalled()
+  })
+})
+
+describe('revolve Axis chip plane intake', () => {
+  // Phase 0 of plane-as-axis: the chip takes the selection key a tree or
+  // viewport plane click produces, unchanged, and the field holds it verbatim.
+  it('stores an armed plane selection as the axis field value', () => {
+    const onMutation = vi.fn()
+    renderSidebar([revolveFeature], 'rev1', { onMutation })
+    fireEvent.click(screen.getByText('(pick edge or face, required)'))
+    act(() => { useSketchEditorStore.getState().toggleNormalSelection('@builtin_plane_top') })
+    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
+      type: 'set_revolve_field', featureId: 'rev1', field: 'axis', value: '@builtin_plane_top',
+    })
+  })
+
+  it('labels a held builtin plane by name, never by its ref', () => {
+    renderSidebar([{ ...revolveFeature, revolve: { sketch: '$sk1', angle: 360, axis: '@builtin_plane_top' } }], 'rev1')
+    expect(screen.getByText('Top')).toBeInTheDocument()
+    expect(screen.queryByText('@builtin_plane_top')).toBeNull()
+  })
+
+  it('labels a held datum plane by its own label', () => {
+    const datum: PartFeature = {
+      id: 'pl1', kind: 'plane', label: 'Tilted',
+      definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 10 },
+    } as unknown as PartFeature
+    renderSidebar(
+      [datum, { ...revolveFeature, revolve: { sketch: '$sk1', angle: 360, axis: '@pl1' } }],
+      'rev1',
+    )
+    expect(screen.getByText('Tilted')).toBeInTheDocument()
+    expect(screen.queryByText('@pl1')).toBeNull()
   })
 })
 
