@@ -9,8 +9,9 @@ import { loadDotenv, maxForks } from './scripts/forkBudget.mjs'
 // slower than wall-clock under load. A self-hosted arm64 runner is the worst
 // case: a single OCC solve there costs several times what it does on a hosted
 // x86 runner, and every fork competes for the same few cores, so an individual
-// test has to be allowed minutes rather than seconds. Bump timeouts in CI only;
-// local keeps the snappy vitest defaults for fast feedback.
+// test has to be allowed minutes rather than seconds. CI bumps them here; a
+// direct local run keeps the snappy vitest defaults for fast feedback, except
+// the full `just vitest` gate, whose recipe passes its own timeouts.
 const ci = !!process.env.CI
 
 // The fork pool uses the machine budget when set, else half the host's CPUs,

@@ -156,11 +156,17 @@ typecheck:
     mkdir -p ../tmp
     npx tsc -b 2>&1 | tee ../tmp/tsc.log
 
+# The gate runs the whole suite at the full fork budget, where a heavy
+# real-kernel test can outlast vitest's local default timeout and fail a
+# correct run. So the gate passes generous timeouts of its own: a hang still
+# fails, load alone does not. A direct `npx vitest` keeps the snappy defaults,
+# and CI sets its own in vitest.config.ts.
+
 # Run the app unit tests (vitest, real kernel where provisioned).
 [working-directory: "app"]
 vitest:
     mkdir -p ../tmp
-    npx vitest run 2>&1 | tee ../tmp/vitest.log
+    npx vitest run --testTimeout=60000 --hookTimeout=120000 2>&1 | tee ../tmp/vitest.log
 
 # ─── fuzz ───
 
