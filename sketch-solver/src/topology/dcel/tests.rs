@@ -195,7 +195,11 @@ fn frame_of_four_rects_publishes_the_void() {
         .map(|s| crate::topology::oracle::loop_area_centroid(&s.boundary).0)
         .sum();
     assert!((area - 32.0).abs() < 1e-9, "the frame area is 32: {area}");
-    assert!(t.hole_regions.is_empty());
+    assert_eq!(
+        t.void_regions.len(),
+        1,
+        "the fenced-off centre is the one void"
+    );
     // Pin the four loops by the rectangle each face covers, not by entity id
     // order: shared collinear sides are emitted once, so an id may appear on
     // either neighbour's side.
@@ -685,7 +689,8 @@ fn incomplete_entity_does_not_take_down_its_neighbours() {
 
 #[test]
 fn concentric_circles_make_two_areas_outer_has_hole() {
-    // The 4af0712 behavior: hole region becomes its own selectable area.
+    // The 4af0712 behavior: the bore is its own selectable area, not only a
+    // hole wire in the ring.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 2.0)),
         ("inner".into(), circle([0.0, 0.0], 1.0)),
@@ -731,6 +736,11 @@ fn three_mutually_tangent_circles_make_three_areas() {
     ];
     let t = detect_topology(&geom, &[]);
     assert_eq!(t.surfaces.len(), 3, "the three disks; the gap is a void");
+    assert_eq!(
+        t.void_regions.len(),
+        1,
+        "the curvilinear triangle is the one void"
+    );
     let area: f64 = t
         .surfaces
         .iter()
@@ -1241,62 +1251,342 @@ fn a_node_at_the_start_still_slices_its_lobe() {
     );
 }
 
+/// Summed Green's-quadrature area of every surface. Exact for an arc loop,
+/// unlike the coarse polygon sample: a half-annulus sampled at one interior
+/// point per arc under-reports by a third.
+fn total_area(t: &crate::topology::dcel::TopologyOut) -> f64 {
+    t.surfaces
+        .iter()
+        .map(|s| crate::topology::oracle::loop_area_centroid(&s.boundary).0)
+        .sum()
+}
+
+/// The entity ids of one surface, deduplicated and sorted.
+fn surface_ids(s: &crate::topology::dcel::SurfaceOut) -> Vec<String> {
+    let mut ids = s.face_entity_ids.clone();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 #[test]
-fn a_sliced_washer_keeps_the_c_shapes_and_drops_the_bore_halves() {
-    // The even/odd rule end to end: a washer sliced across by a line used to
-    // emit four bounded regions (two ring halves and two bore halves), because
-    // each face's own loop is contained in no other loop. The rule is stated
-    // on the closed carriers, so the outer and inner circles are still two
-    // shells whatever the line did to their loops: the ring halves are the
-    // fillable areas and the bore halves are holes.
+fn a_washer_sliced_by_a_diameter_line_makes_four_areas() {
+    // The overturn: a line across a washer yields four areas, two ring pieces
+    // AND two bore pieces. The bore is never a hole region: every traced face
+    // the line splits is an area. The four areas tile the whole outer disk.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 2.0)),
         ("inner".into(), circle([0.0, 0.0], 1.0)),
         ("slice".into(), line([-3.0, 0.0], [3.0, 0.0])),
     ];
     let t = detect_topology(&geom, &[]);
-    assert_eq!(t.surfaces.len(), 2, "the two ring halves are the areas");
-    assert_eq!(t.hole_regions.len(), 2, "the bore halves are holes");
+    assert_eq!(t.surfaces.len(), 4, "two ring pieces and two bore pieces");
     for s in &t.surfaces {
-        assert!(s.holes.is_empty(), "the ring halves carry no holes");
+        assert!(
+            s.holes.is_empty(),
+            "no piece carries a hole: {:?}",
+            surface_ids(s)
+        );
     }
-    // The two C-shapes together are the annulus: pi * (4 - 1). Exact Green's
-    // quadrature, not the coarse polygon area: a half-annulus sampled at one
-    // interior point per arc under-reports by a third.
-    let area: f64 = t
+    let disc = std::f64::consts::PI * 4.0;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the four areas tile the outer disk {disc}: {area}"
+    );
+    // Both ring pieces carry a slice side and an arc of each circle, the bore
+    // pieces an arc of the inner circle and the slice side alone.
+    let mut rings = 0;
+    let mut bores = 0;
+    for s in &t.surfaces {
+        let ids = surface_ids(s);
+        if ids.iter().any(|id| id == "outer") {
+            assert_eq!(ids, vec!["inner", "outer", "slice"]);
+            rings += 1;
+        } else {
+            assert_eq!(ids, vec!["inner", "slice"]);
+            bores += 1;
+        }
+    }
+    assert_eq!((rings, bores), (2, 2), "two ring pieces, two bore pieces");
+}
+
+#[test]
+fn a_thin_ring_sliced_by_a_diameter_line_keeps_every_piece_independent() {
+    // The ring is thinner than the bore (r11/r10, the corpus case). The band's
+    // centroid is pulled inward, to about 2R/pi, so it lands INSIDE the half
+    // disc it borders; a containment read that probes a loop by its centroid
+    // then nested the ring half in the bore half, and the extrude subtracted
+    // the ring from its own bore (the annulus instead of the disc). The two
+    // halves share the slice line's vertices, so the nesting pass never wires
+    // one into the other.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 11.0)),
+        ("inner".into(), circle([0.0, 0.0], 10.0)),
+        ("slice".into(), line([-12.0, 0.0], [12.0, 0.0])),
+    ];
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 4);
+    for s in &t.surfaces {
+        assert!(
+            s.holes.is_empty(),
+            "a sliced piece carries no hole: {:?}",
+            surface_ids(s)
+        );
+    }
+    let disc = std::f64::consts::PI * 121.0;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the four pieces tile the outer disk {disc}: {area}"
+    );
+    let violations = crate::topology::oracle::check_input(&geom)
+        .iter()
+        .map(|v| v.render())
+        .collect::<Vec<_>>();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+#[test]
+fn a_washer_sliced_by_an_off_centre_line_makes_four_areas() {
+    // The screenshot's shape: the line misses the centre, so its chord splits
+    // the bore into two unequal pieces. Both are areas and both have a real
+    // area; together they are exactly the bore disk.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 2.0)),
+        ("inner".into(), circle([0.0, 0.0], 1.0)),
+        ("slice".into(), line([-3.0, 0.4], [3.0, 0.4])),
+    ];
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 4, "two ring pieces and two bore pieces");
+    let bores: Vec<f64> = t
         .surfaces
         .iter()
+        .filter(|s| !surface_ids(s).iter().any(|id| id == "outer"))
         .map(|s| crate::topology::oracle::loop_area_centroid(&s.boundary).0)
-        .sum();
-    let annulus = std::f64::consts::PI * 3.0;
+        .collect();
+    assert_eq!(bores.len(), 2, "both bore pieces are areas");
+    for a in &bores {
+        assert!(*a > 0.0, "a bore piece with no area: {bores:?}");
+    }
+    let bore = std::f64::consts::PI;
+    let sum: f64 = bores.iter().sum();
     assert!(
-        (area - annulus).abs() < 1e-3,
-        "the C-shapes' area {area} is not the annulus {annulus}"
+        (sum - bore).abs() < 1e-3,
+        "the two bore pieces sum to the bore {bore}: {sum}"
     );
-    // Both C-shapes carry a slice line side and an arc of each circle.
+    let disc = std::f64::consts::PI * 4.0;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the four areas tile the outer disk {disc}: {area}"
+    );
+}
+
+#[test]
+fn eight_concentric_circles_cut_by_one_line_make_sixteen_areas() {
+    // The eight-ring screenshot: one line crossing every ring splits all eight
+    // bands in two. Every second band used to stay black; now all sixteen
+    // pieces are areas tiling the outer disk.
+    let mut geom: Vec<(String, InputEntity)> = (1..=8)
+        .map(|k| (format!("c{k}"), circle([0.0, 0.0], k as f64)))
+        .collect();
+    geom.push(("slice".into(), line([-9.0, 0.0], [9.0, 0.0])));
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 16, "eight bands, two pieces each");
+    let disc = std::f64::consts::PI * 64.0;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the sixteen areas tile the outer disk {disc}: {area}"
+    );
+    // Group the pieces by the pair of circles that bounds them: every band
+    // (and the innermost disc) must come back twice.
+    let mut bands: std::collections::BTreeMap<Vec<String>, usize> = Default::default();
     for s in &t.surfaces {
-        let ids = &s.face_entity_ids;
-        for want in ["outer", "inner", "slice"] {
-            assert!(
-                ids.iter().any(|id| id == want),
-                "a C-shape is bounded by {want}: {ids:?}"
-            );
-        }
+        let ids: Vec<String> = surface_ids(s)
+            .into_iter()
+            .filter(|id| id != "slice")
+            .collect();
+        assert!(!ids.is_empty(), "every piece is bounded by a circle");
+        *bands.entry(ids).or_default() += 1;
+    }
+    assert_eq!(bands.len(), 8, "eight bands: {bands:?}");
+    for (band, count) in &bands {
+        assert_eq!(*count, 2, "band {band:?} is split in two: {bands:?}");
     }
 }
 
 #[test]
+fn a_line_crossing_only_the_outer_circle_keeps_the_bore_an_island() {
+    // The unsliced-bore case must not move: a line that misses the bore leaves
+    // the ring carrying the bore as a hole wire, and the bore is still its own
+    // uncut island area.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 2.0)),
+        ("inner".into(), circle([0.0, 0.0], 1.0)),
+        ("slice".into(), line([-3.0, 1.5], [3.0, 1.5])),
+    ];
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 3, "the cap, the ring and the bore island");
+    let island = t
+        .surfaces
+        .iter()
+        .find(|s| surface_ids(s) == vec!["inner"])
+        .expect("the uncut bore is its own island");
+    assert!(island.holes.is_empty(), "the island carries no hole");
+    let ring = t
+        .surfaces
+        .iter()
+        .find(|s| !s.holes.is_empty())
+        .expect("the ring carries the uncut bore as its hole");
+    assert_eq!(ring.holes.len(), 1, "one bore loop");
+    let disc = std::f64::consts::PI * 4.0;
+    // The ring's boundary reaches around the bore, so the loop areas overlap:
+    // net of the hole they tile the outer disk exactly once.
+    let area = ring_net_areas(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the pieces tile the outer disk {disc}: {area}"
+    );
+    let violations = crate::topology::oracle::check_input(&geom)
+        .iter()
+        .map(|v| v.render())
+        .collect::<Vec<_>>();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+#[test]
+fn a_sliced_washer_keeps_the_c_shapes_and_the_bore_halves() {
+    // The overturn end to end: the two ring C-shapes are areas AND the two bore
+    // halves are areas. A ring piece is bounded by a slice side and an arc of
+    // each circle; a bore piece by a slice side and an arc of the inner circle.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 2.0)),
+        ("inner".into(), circle([0.0, 0.0], 1.0)),
+        ("slice".into(), line([-3.0, 0.0], [3.0, 0.0])),
+    ];
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 4, "the C-shapes and the bore halves");
+    for s in &t.surfaces {
+        assert!(s.holes.is_empty(), "a sliced piece carries no hole");
+        assert!(
+            s.face_entity_ids.iter().any(|id| id == "slice"),
+            "every piece has a slice side: {:?}",
+            s.face_entity_ids
+        );
+    }
+    let area = total_area(&t);
+    let disc = std::f64::consts::PI * 4.0;
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the pieces' area {area} is not the outer disk {disc}"
+    );
+}
+
+#[test]
 fn an_unsliced_washer_keeps_its_island() {
-    // The rule's exemption: a shell the arrangement never cut keeps the sketch
-    // model's standalone loop, so an unsliced washer is still two areas (the
-    // ring with the bore as its hole, plus the bore as its own island).
+    // An uncut shell keeps the sketch model's standalone loop, so an unsliced
+    // washer is two areas: the ring with the bore as its hole, plus the bore as
+    // its own island. The overturn leaves this alone.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 2.0)),
         ("inner".into(), circle([0.0, 0.0], 1.0)),
     ];
     let t = detect_topology(&geom, &[]);
     assert_eq!(t.surfaces.len(), 2);
-    assert_eq!(t.hole_regions.len(), 0, "nothing is cut, nothing is a hole");
+    let ring = t
+        .surfaces
+        .iter()
+        .find(|s| !s.holes.is_empty())
+        .expect("the ring carries the bore as a hole");
+    assert_eq!(ring.holes.len(), 1);
+    let island = t
+        .surfaces
+        .iter()
+        .find(|s| s.holes.is_empty())
+        .expect("the bore is its own island");
+    assert_eq!(surface_ids(island), vec!["inner"]);
+    let disc = std::f64::consts::PI * 4.0;
+    let area: f64 = ring_net_areas(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "ring minus hole plus island is the disk {disc}: {area}"
+    );
+}
+
+/// The surfaces' filled area, holes subtracted.
+fn ring_net_areas(t: &crate::topology::dcel::TopologyOut) -> f64 {
+    t.surfaces
+        .iter()
+        .map(|s| {
+            let outer = crate::topology::oracle::loop_area_centroid(&s.boundary).0;
+            let holes: f64 = s
+                .holes
+                .iter()
+                .map(|h| crate::topology::oracle::loop_area_centroid(h).0.abs())
+                .sum();
+            outer - holes
+        })
+        .sum()
+}
+
+#[test]
+fn a_nested_island_in_a_sliced_bore_is_an_area() {
+    // A boss inside the bore of a washer, all three circles crossed by one line:
+    // every piece is an area, none dropped and none nested, and they tile the
+    // outer disk.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 3.0)),
+        ("inner".into(), circle([0.0, 0.0], 2.0)),
+        ("boss".into(), circle([0.0, 0.0], 0.5)),
+        ("slice".into(), line([-4.0, 0.0], [4.0, 0.0])),
+    ];
+    let t = detect_topology(&geom, &[]);
+    assert_eq!(t.surfaces.len(), 6, "three bands, two pieces each");
+    for s in &t.surfaces {
+        assert!(
+            s.holes.is_empty(),
+            "nothing nests once the line splits every band: {:?}",
+            surface_ids(s)
+        );
+    }
+    let disc = std::f64::consts::PI * 9.0;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the six areas tile the outer disk {disc}: {area}"
+    );
+    let violations = crate::topology::oracle::check_input(&geom)
+        .iter()
+        .map(|v| v.render())
+        .collect::<Vec<_>>();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+#[test]
+fn a_sliced_washer_does_not_depend_on_the_entity_order() {
+    // The hole owner used to be chosen by carrier area, so the surface set
+    // depended on which shell happened to be smallest. With every traced piece
+    // an area there is no owner to choose: the same four faces must come back
+    // under any permutation, and two runs must agree bit for bit.
+    let geom = vec![
+        ("outer".into(), circle([0.0, 0.0], 2.0)),
+        ("inner".into(), circle([0.0, 0.0], 1.0)),
+        ("slice".into(), line([-3.0, 0.0], [3.0, 0.0])),
+    ];
+    let out = detect_topology(&geom, &[]);
+    let violations = crate::topology::oracle::check_determinism_against(&geom, &out)
+        .iter()
+        .map(|v| v.render())
+        .collect::<Vec<_>>();
+    assert!(violations.is_empty(), "{violations:?}");
+    let perm: Vec<usize> = vec![2, 0, 1];
+    let violations = crate::topology::oracle::check_order_independence(&geom, &perm)
+        .iter()
+        .map(|v| v.render())
+        .collect::<Vec<_>>();
+    assert!(violations.is_empty(), "{violations:?}");
 }
 
 #[test]
@@ -1321,7 +1611,7 @@ fn a_nearly_closed_spline_is_a_shell_like_a_closed_one() {
             "gap {gap:e}: the teardrop is one standalone area"
         );
         assert!(
-            t.surfaces[0].holes.is_empty() && t.hole_regions.is_empty(),
+            t.surfaces[0].holes.is_empty(),
             "gap {gap:e}: nothing nests in a lone teardrop"
         );
         assert!(
@@ -1338,10 +1628,11 @@ fn a_nearly_closed_spline_is_a_shell_like_a_closed_one() {
 
 #[test]
 fn a_lone_island_still_subtracts_the_bore_it_covers() {
-    // The island's hole subtraction must run when it is the only surface left:
-    // an uncut outer circle carrying a slit inner circle keeps the whole disk
-    // as one standalone face, and the bore pieces the slit traced are holes
-    // the disk must subtract (the early return used to skip exactly this).
+    // The covering face's hole wiring must run when it is the only standalone
+    // surface left: an uncut outer circle keeps the whole disk as one
+    // standalone face, and the slit inner circle it surrounds is a traced area
+    // its boundary carries as a hole. The two areas together are the outer
+    // disk exactly once.
     let geom = vec![
         ("outer".into(), circle([5.0, 3.0], 6.5)),
         ("inner".into(), circle([5.0, 3.0], 5.0)),
@@ -1349,11 +1640,20 @@ fn a_lone_island_still_subtracts_the_bore_it_covers() {
         ("slit_b".into(), line([-1.0, -1.5], [3.0, -1.5])),
     ];
     let t = detect_topology(&geom, &[]);
+    // The slits stop INSIDE the bore, so each has one crossing and the bore
+    // stays one traced face.
+    assert_eq!(t.surfaces.len(), 2, "the disk and the bore island");
+    let cover = t
+        .surfaces
+        .iter()
+        .find(|s| !s.holes.is_empty())
+        .expect("the covering face carries the bore as its hole");
+    assert_eq!(cover.holes.len(), 1, "the bore's own loop");
+    let outer = std::f64::consts::PI * 6.5 * 6.5;
+    let area = ring_net_areas(&t);
     assert!(
-        t.surfaces.iter().any(|s| !s.holes.is_empty()),
-        "the covering face subtracts the bore: {} surfaces, {} hole regions",
-        t.surfaces.len(),
-        t.hole_regions.len()
+        (area - outer).abs() < 1e-3,
+        "the surfaces tile the outer disk {outer}: {area}"
     );
     let violations = crate::topology::oracle::check_input(&geom)
         .iter()
@@ -1365,10 +1665,9 @@ fn a_lone_island_still_subtracts_the_bore_it_covers() {
 #[test]
 fn a_traced_face_subtracts_the_bore_it_owns() {
     // An outer circle cut only in its ring and an inner circle cut only in its
-    // bore. The ring face is not a standalone island, but its boundary encloses
-    // the bore: the bore halves are its inner boundary, so they must be
-    // subtracted. The island-only rule skipped them and the oracle read the
-    // bore's cells as filled.
+    // bore. The ring face's boundary encloses the bore, so the two bore pieces
+    // are its inner boundary AND the two are their own areas: nothing is
+    // dropped and nothing is counted twice.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 2.0)),
         ("inner".into(), circle([0.0, 0.0], 1.0)),
@@ -1376,14 +1675,23 @@ fn a_traced_face_subtracts_the_bore_it_owns() {
         ("bore_cut".into(), line([-1.5, 0.5], [1.5, 0.5])),
     ];
     let t = detect_topology(&geom, &[]);
-    assert_eq!(t.surfaces.len(), 2, "the cap and the lower ring");
-    assert_eq!(t.hole_regions.len(), 2, "the two bore halves are holes");
+    assert_eq!(
+        t.surfaces.len(),
+        4,
+        "the cap, the lower ring, and the two bore pieces"
+    );
     let ring = t
         .surfaces
         .iter()
         .find(|s| !s.holes.is_empty())
-        .expect("the ring face subtracts the two bore halves");
-    assert_eq!(ring.holes.len(), 2, "both bore halves");
+        .expect("the ring face carries the two bore pieces");
+    assert_eq!(ring.holes.len(), 2, "both bore pieces");
+    let disc = std::f64::consts::PI * 4.0;
+    let area = ring_net_areas(&t);
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the four areas tile the outer disk {disc}: {area}"
+    );
     let violations = crate::topology::oracle::check_input(&geom)
         .iter()
         .map(|v| v.render())
@@ -1395,11 +1703,9 @@ fn a_traced_face_subtracts_the_bore_it_owns() {
 fn a_hole_circle_crossed_by_a_shell_keeps_its_pieces_as_material() {
     // The frontend's peanut-with-hole sketch: two crossing circles, their chord
     // line and a hole circle centred on one lobe, cut in two by the other
-    // circle. The hole is not a clean bore: the right circle splits it into
-    // pieces that belong to different faces, so it takes no nesting level. The
-    // peanut's four faces plus the hole's two pieces are the areas; the pieces
-    // used to be hole regions (the old rule dropped them and the extrude's
-    // add-fuse had to avoid wiring them into the crescent).
+    // circle. The crossed hole circle's pieces are areas like any other traced
+    // face, so the peanut's four faces plus the hole's two pieces are the
+    // areas, none dropped and none nested.
     let geom = vec![
         ("cL".into(), circle([-6.614378452301025, 7.5], 10.0)),
         ("cR".into(), circle([6.614378452301025, 7.5], 10.0)),
@@ -1415,7 +1721,6 @@ fn a_hole_circle_crossed_by_a_shell_keeps_its_pieces_as_material() {
         6,
         "the four peanut faces plus the hole's two pieces"
     );
-    assert_eq!(t.hole_regions.len(), 0, "the crossed hole takes no level");
     for s in &t.surfaces {
         assert!(
             s.holes.is_empty(),
@@ -1432,21 +1737,25 @@ fn a_hole_circle_crossed_by_a_shell_keeps_its_pieces_as_material() {
 }
 
 #[test]
-fn a_washer_sliced_by_a_diameter_line_keeps_its_two_rings() {
-    // Two concentric circles cut by a diameter line: the ring halves are the
-    // areas and the bore halves the holes. The bore halves' boundary points are
-    // REBUILT (an arc endpoint from its angle, a crossing from the line/circle
-    // solve), so they land a few ulp of the largest coordinate off the inner
-    // carrier; an allowance derived from the carrier's radius alone was too
-    // tight for the crossing's magnitude and read every face as material.
+fn a_washer_sliced_by_a_diameter_line_keeps_its_four_areas() {
+    // Two concentric circles cut by a diameter line: all four pieces are areas.
+    // The pieces' boundary points are REBUILT (an arc endpoint from its angle, a
+    // crossing from the line/circle solve), so they can land a few ulp of the
+    // largest coordinate off a carrier; the material probe must still read
+    // every piece as material rather than void.
     let geom = vec![
         ("line".into(), line([-0.105, 0.01], [0.105, 0.01])),
         ("outer".into(), circle([-0.005, 0.01], 0.025)),
         ("inner".into(), circle([-0.005, 0.01], 0.01)),
     ];
     let t = detect_topology(&geom, &[]);
-    assert_eq!(t.surfaces.len(), 2, "the two ring halves are the areas");
-    assert_eq!(t.hole_regions.len(), 2, "the bore halves are holes");
+    assert_eq!(t.surfaces.len(), 4, "two ring pieces and two bore pieces");
+    let disc = std::f64::consts::PI * 0.025 * 0.025;
+    let area = total_area(&t);
+    assert!(
+        (area - disc).abs() < 1e-6,
+        "the four areas tile the outer disk {disc}: {area}"
+    );
     let violations = crate::topology::oracle::check_input(&geom)
         .iter()
         .map(|v| v.render())
@@ -1501,10 +1810,8 @@ fn quarter_arc_split_by_a_bezier_makes_two_faces() {
 fn a_hole_circle_crossed_by_another_circle_keeps_its_pieces_as_areas() {
     // Bug report 20261020_0019_sketch_area: a r=15 hole circle concentric with
     // the r=25 outer circle, and a second r=25 circle 30 away that crosses both.
-    // The hole is not a clean bore: the offset circle splits it in two, and
-    // each piece is its own bounded region. The even/odd rule used to read the
-    // pieces as an even-level hole and drop them, leaving only the three faces
-    // outside the r=15 disk.
+    // The offset circle splits the hole disk in two, and each piece is its own
+    // bounded region: the areas are every traced face, never a hole region.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 25.0)),
         ("hole".into(), circle([0.0, 0.0], 15.0)),
@@ -1512,7 +1819,6 @@ fn a_hole_circle_crossed_by_another_circle_keeps_its_pieces_as_areas() {
     ];
     let t = detect_topology(&geom, &[]);
     assert_eq!(t.surfaces.len(), 5, "all five bounded regions are areas");
-    assert_eq!(t.hole_regions.len(), 0, "nothing is a clean bore here");
     let hole_pieces = t
         .surfaces
         .iter()
@@ -1565,7 +1871,6 @@ fn two_overlapping_circles_partition_their_union() {
     ];
     let t = detect_topology(&geom, &[]);
     assert_eq!(t.surfaces.len(), 3, "two crescents plus the lens");
-    assert_eq!(t.hole_regions.len(), 0, "nothing is a bore here");
     for s in &t.surfaces {
         assert!(
             s.holes.is_empty(),
@@ -1596,7 +1901,6 @@ fn two_crossing_rectangles_partition_the_plus() {
     geom.extend(rect_lines("v", -0.585, -2.05, 0.585, 2.05));
     let t = detect_topology(&geom, &[]);
     assert_eq!(t.surfaces.len(), 5, "four arms plus the centre");
-    assert_eq!(t.hole_regions.len(), 0);
     for s in &t.surfaces {
         assert!(s.holes.is_empty(), "nothing nests: {:?}", s.face_entity_ids);
         assert_eq!(s.boundary.len(), 4, "every region is a quad");
@@ -1631,11 +1935,6 @@ fn a_circle_with_crossing_rects_keeps_the_five_touching_holes() {
         t.surfaces.len(),
         6,
         "the circle area plus the five plus regions"
-    );
-    assert_eq!(
-        t.hole_regions.len(),
-        0,
-        "the plus regions are material areas"
     );
     let circle = t
         .surfaces

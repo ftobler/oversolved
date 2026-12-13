@@ -1,16 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::curve_split::{bezier_point, ellipse_point_at};
-use super::super::profile_loops::{
-    loop_pts, point_in_polygon, point_polygon_dist, polygon_sagitta, subdivide_loops, BoundaryEdge,
-    EdgeGeom, Vec2,
-};
+use super::super::profile_loops::{subdivide_loops, BoundaryEdge, EdgeGeom, Vec2};
 use super::super::{
     TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI,
 };
 use super::build::{bend, depart, HalfEdge};
 use super::chains::FaceMeta;
-use super::holes::HoleShell;
 use super::{dedup, EdgeOut, Split, SurfaceOut, TopoEntity, Verts};
 use crate::radians;
 
@@ -531,135 +527,45 @@ pub(super) fn build_standalone_fit_splines(
     })
 }
 
-/// Samples per arc when the nesting pass reads a face's loop against a hole
-/// region's boundary. Finer than the face-classification sampling because a
-/// chord that cuts the corner here would decide coverage.
-const HOLE_COVER_SAMPLES: usize = 64;
-/// Samples per arc of a hole region's own boundary in the same test.
-const FACE_CHAIN_SAMPLES: usize = 16;
+/// The vertices a loop is welded at. Empty for a standalone full circle or
+/// ellipse, which bounds its region without minting a vertex.
+fn loop_vertices(loop_edges: &[BoundaryEdge]) -> HashSet<&str> {
+    loop_edges
+        .iter()
+        .flat_map(|be| [be.start_vertex.as_deref(), be.end_vertex.as_deref()])
+        .flatten()
+        .collect()
+}
 
-/// Subtract the hole regions from the faces that own them, then fold nested
-/// loops into the sketch-area model via `subdivide_loops`: every surviving loop
-/// stays its own area, carrying the loops immediately nested inside it as
-/// holes.
+/// Fold nested loops into the sketch-area model via `subdivide_loops`: every
+/// loop stays its own area, carrying the loops immediately nested inside it as
+/// holes. A traced face is an area whatever the arrangement did to it, so the
+/// only wiring left is the enclosure one: an unsliced washer's ring carries its
+/// bore's loop as a hole wire, and the bore is its own area beside it.
 ///
-/// Ownership is the region's boundary lying inside the face's own loop (or on
-/// it where the two share a side), NOT the face's interior merely reaching into
-/// the region: a traced face's loop is a component of the same subdivision, so
-/// a region the loop crosses or only touches is another face's, and subtracting
-/// there cut regions the face never surrounded (the frontend's extrude of a
-/// hole-bearing body face lost its hole that way). A standalone island owns the
-/// shells nested inside its uncut loop under the same test.
-///
-/// The subtraction runs for EVERY face count, one included: on a sliced washer
-/// no material face owns the bore (the ring halves never surround it), so it
-/// is a no-op there, but on the arrangement where an UNsliced outer loop stayed
-/// its own island face while a shell inside it was sliced, that island is the
-/// single surface and its boundary encloses the bore; without the subtraction
-/// its area would silently include a region the rule calls a hole.
-pub(super) fn nest_surfaces(
-    surfaces: Vec<SurfaceOut>,
-    hole_shells: &[HoleShell],
-) -> Vec<SurfaceOut> {
+/// A loop that shares a vertex with the face's own is NOT a hole: the pieces of
+/// one arrangement meet at the vertices the trace welded, and the tracer
+/// already separated their regions. Two sibling pieces of a sliced washer share
+/// the ends of the slice line, so wiring the containment relation in would
+/// subtract one from the other (the extrude then built the annulus, not the
+/// disc). Only a loop the face surrounds without touching it is a wire.
+pub(super) fn nest_surfaces(surfaces: Vec<SurfaceOut>) -> Vec<SurfaceOut> {
     let loops: Vec<Vec<BoundaryEdge>> = surfaces.iter().map(|s| s.boundary.clone()).collect();
     let sub = subdivide_loops(&loops);
     let mut out: Vec<SurfaceOut> = Vec::with_capacity(surfaces.len());
     for (oi, hole_idxs) in sub {
         let mut s = surfaces[oi].clone();
+        let own = loop_vertices(&loops[oi]);
+        let hole_idxs: Vec<usize> = hole_idxs
+            .into_iter()
+            .filter(|&i| loop_vertices(&loops[i]).is_disjoint(&own))
+            .collect();
         if !hole_idxs.is_empty() {
             s.holes = hole_idxs.into_iter().map(|i| loops[i].clone()).collect();
-        }
-        // The face's own loop, finely sampled: a face owns a hole region when
-        // the region lies inside it.
-        let own: Vec<Vec2> = loop_pts(&s.boundary, HOLE_COVER_SAMPLES);
-        // The face polygon is inscribed, so a point ON the true loop can sit up
-        // to its sagitta outside the polygon; that is the width of "on it"
-        // here. A merely ADJACENT region (one that shares an arc with the
-        // face) has boundary points strictly outside the loop as well, and
-        // `covers_region` keeps it from being subtracted from a face that
-        // never surrounded it.
-        let on_tol = polygon_sagitta(&own, HOLE_COVER_SAMPLES);
-        for shell in hole_shells {
-            for region in &shell.regions {
-                // The region is one traced piece of the shell's interior; the
-                // piece whose region this face owns is the wire to subtract
-                // (the shell's whole loop would cross a face that covers only
-                // part of it).
-                if s.holes.iter().any(|h| same_loop(h, &region.boundary)) {
-                    continue;
-                }
-                if covers_region(&own, &region.boundary, on_tol) {
-                    s.holes.push(region.boundary.clone());
-                }
-            }
         }
         out.push(s);
     }
     out
-}
-
-/// True when the face loop `own` surrounds the region bounded by `region`:
-/// every sample of the region's boundary lies inside the loop or on it, and at
-/// least one lies strictly inside. A region the loop only crosses or touches
-/// keeps some boundary point strictly outside and is not owned: the face's
-/// area would otherwise swallow a region it does not surround. A boundary
-/// lying entirely on the loop is the loop itself, not a hole.
-///
-/// A sample ON the loop says nothing: the loop is an inscribed polygon, so a
-/// point on the true curve (a side the region SHARES with the face, like a
-/// washer's ring and its bore) can read as either side, and a concave side puts
-/// the polygon on the wrong one. The `on_tol` skip is what keeps such a shared
-/// side from deciding the subtraction.
-fn covers_region(own: &[Vec2], region: &[BoundaryEdge], on_tol: f64) -> bool {
-    let mut strictly_inside = false;
-    for p in region_samples(region, FACE_CHAIN_SAMPLES) {
-        if point_polygon_dist(p, own) <= on_tol {
-            continue;
-        }
-        if !point_in_polygon(p, own) {
-            return false;
-        }
-        strictly_inside = true;
-    }
-    strictly_inside
-}
-
-/// Samples along a region's boundary, straight sides included. `loop_pts`
-/// gives an edge's start plus its curve interior but nothing for a line; the
-/// cover test needs points along every side, or a region whose only
-/// outside-the-loop evidence sits mid-line would read as covered.
-fn region_samples(region: &[BoundaryEdge], per_arc: usize) -> Vec<Vec2> {
-    const LINE_SAMPLES: usize = 4;
-    let mut pts = Vec::new();
-    for be in region {
-        if let EdgeGeom::Line { start, end } = be.geom {
-            for k in 0..LINE_SAMPLES {
-                let t = (k as f64 + 0.5) / LINE_SAMPLES as f64;
-                pts.push([
-                    start[0] + t * (end[0] - start[0]),
-                    start[1] + t * (end[1] - start[1]),
-                ]);
-            }
-        } else {
-            pts.extend(loop_pts(std::slice::from_ref(be), per_arc));
-        }
-    }
-    pts
-}
-
-/// Two loops are the same face boundary: the same sides in the same order,
-/// compared by entity id, vertex pair AND geometry. The geometry matters: two
-/// complementary arcs of one circle share their endpoints (and their entity),
-/// so id and vertices alone conflate them and a second hole region between the
-/// same vertices would be skipped as a duplicate of the first.
-fn same_loop(a: &[BoundaryEdge], b: &[BoundaryEdge]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b.iter()).all(|(x, y)| {
-            x.id == y.id
-                && x.start_vertex == y.start_vertex
-                && x.end_vertex == y.end_vertex
-                && x.geom == y.geom
-        })
 }
 
 pub(super) fn build_edge_queries(hes: &[HalfEdge], he_eid: &[String]) -> Vec<EdgeOut> {
@@ -766,72 +672,6 @@ mod tests {
         let later_right = (0.45 * ANGLE_TIE, -2.0, 7);
         assert_eq!(index_order(&[earlier_left, later_right]), vec![3, 7]);
         assert_eq!(index_order(&[later_right, earlier_left]), vec![3, 7]);
-    }
-
-    /// A closed line loop from polygon points.
-    fn poly_loop(pts: &[Vec2]) -> Vec<BoundaryEdge> {
-        let n = pts.len();
-        (0..n)
-            .map(|i| BoundaryEdge {
-                geom: EdgeGeom::Line {
-                    start: pts[i],
-                    end: pts[(i + 1) % n],
-                },
-                id: Some("l".into()),
-                start_vertex: Some(format!("_v{i}")),
-                end_vertex: Some(format!("_v{}", (i + 1) % n)),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn complementary_arcs_are_not_the_same_loop() {
-        // The two halves of one circle share their entity id and their
-        // endpoints; only the geometry tells them apart. A hole region bounded
-        // by the other half would otherwise be skipped as a duplicate of the
-        // first, and the face it belongs to would keep the region's cells.
-        let halves = circle_arcs(0.0, 0.0, 1.0, "c");
-        assert!(
-            !same_loop(&halves[..1], &halves[1..]),
-            "the two halves of a circle are different loops"
-        );
-        assert!(same_loop(&halves, &halves), "a loop is itself");
-        assert!(
-            same_loop(&halves[..1], &halves[..1]),
-            "the same side alone is the same loop"
-        );
-    }
-
-    #[test]
-    fn a_shared_side_does_not_decide_the_subtraction() {
-        // The face is a C (the polygon from the profile-loop tests): a region
-        // inside its top bar sharing the bar's right and top sides must be
-        // subtracted, and a region in its mouth sharing the mouth's sides must
-        // not. The shared sides sit ON the face loop, where the inscribed
-        // polygon reads a vertical side's points as OUTSIDE; skipping them is
-        // what lets the region's own sides decide.
-        let c = poly_loop(&[
-            [0.0, 0.0],
-            [0.0, 10.0],
-            [10.0, 10.0],
-            [10.0, 8.0],
-            [2.0, 8.0],
-            [2.0, 2.0],
-            [10.0, 2.0],
-            [10.0, 0.0],
-        ]);
-        let own = loop_pts(&c, HOLE_COVER_SAMPLES);
-        let on_tol = polygon_sagitta(&own, HOLE_COVER_SAMPLES);
-        let band = poly_loop(&[[8.0, 8.0], [10.0, 8.0], [10.0, 10.0], [8.0, 10.0]]);
-        assert!(
-            covers_region(&own, &band, on_tol),
-            "a region inside the bar sharing two of its sides is covered"
-        );
-        let mouth = poly_loop(&[[2.0, 2.0], [10.0, 2.0], [10.0, 8.0], [2.0, 8.0]]);
-        assert!(
-            !covers_region(&own, &mouth, on_tol),
-            "the C's mouth is outside the C, shared sides or not"
-        );
     }
 
     #[test]

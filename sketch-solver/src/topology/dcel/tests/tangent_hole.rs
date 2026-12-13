@@ -69,7 +69,6 @@ fn a_circle_touching_two_sides_leaves_the_disc_out_of_its_neighbours() {
     // so a profile that fills the neighbours and not the disc is the drawing.
     let t = detect_topology(&square_with_circle([2.0, 2.0]), &[]);
     assert_eq!(t.surfaces.len(), 3);
-    assert!(t.hole_regions.is_empty());
     let discs: Vec<&SurfaceOut> = t.surfaces.iter().filter(|s| is_disc(s)).collect();
     assert_eq!(discs.len(), 1, "one area bounded by the circle alone");
     assert!((loop_area(&discs[0].boundary) - 4.0 * std::f64::consts::PI).abs() < 1e-3);

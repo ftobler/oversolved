@@ -78,6 +78,50 @@ describe.skipIf(!oc || !topologyAvailable)('sliced-curve profile extrude (real O
     scope.dispose()
   })
 
+  it('occ-extrude-sliced-washer: the bore halves extrude and all four pieces make the full disc', () => {
+    // Bug report feature/bug-sliced-rings-bore-area.md: a line across a washer
+    // used to leave only the two ring halves as areas, the bore's pieces being
+    // read as holes. Every traced piece is an area, so the bore halves extrude
+    // as half discs and all four together are the outer disc.
+    const scope = new DisposeScope()
+    // The corpus case's radii: a thin ring, which is also the shape that used to
+    // nest the ring piece inside the bore piece.
+    const R = 11
+    const r = 10
+    const h = 3
+    const topo = detectTopology(
+      {
+        outer: { kind: 'circle', center: [0, 0], radius: R },
+        inner: { kind: 'circle', center: [0, 0], radius: r },
+        slice: { kind: 'line', start: [-R - 1, 0], end: [R + 1, 0] },
+      },
+      'sk',
+    )
+    expect(topo.surfaces).toHaveLength(4)
+    const surfaces = topo.surfaces as Geom[]
+    // The decorator strips `face_entity_ids` and folds them into the query, so
+    // the ring pieces are the ones whose query names the outer circle.
+    const bore = surfaces.filter((s) => !((s.query as string) ?? '').includes('/outer'))
+    expect(bore).toHaveLength(2)
+    let boreVol = 0
+    for (const s of bore) {
+      const { solid } = extrudeProfileWithLineage(oc!, scope, loopsOf(s), XY, [0, 0, 1], h, 'sk')
+      boreVol += volumeOf(oc!, scope, solid)
+    }
+    // Two half discs of radius r, height h: pi * r^2 * h.
+    const boreDisc = Math.PI * r * r * h
+    expect(boreVol).toBeGreaterThan(boreDisc * 0.999)
+    expect(boreVol).toBeLessThan(boreDisc * 1.001)
+
+    // Every loop of every area in one profile: the union is the outer disc.
+    const all = extrudeProfileWithLineage(oc!, scope, surfaces.flatMap(loopsOf), XY, [0, 0, 1], h, 'sk')
+    const full = volumeOf(oc!, scope, all.solid)
+    const disc = Math.PI * R * R * h
+    expect(full).toBeGreaterThan(disc * 0.999)
+    expect(full).toBeLessThan(disc * 1.001)
+    scope.dispose()
+  })
+
   it('occ-extrude-spline-sliced-ellipse: a spline-slashed ellipse half is a valid solid', () => {
     const scope = new DisposeScope()
     const topo = detectTopology(

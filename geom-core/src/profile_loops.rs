@@ -563,15 +563,17 @@ fn loop_containment<E: ProfiledEdge>(
         .iter()
         .map(|l| loop_signed_area(l, arc_samples).abs())
         .collect();
-    let cents: Vec<Vec2> = loops.iter().map(|l| loop_centroid(l)).collect();
-    // The centroid is the historical probe and stays the primary one; a
-    // concave loop whose centroid sits outside it is backed by a probe that is
-    // verified interior, or a hole inside it would be dropped.
+    // The probe that decides enclosure is a point VERIFIED inside the loop. The
+    // centroid alone is not one: a concave loop's centroid can sit outside it
+    // (a washer's sliced ring half has its centroid in the bore), and reading
+    // that point against a neighbouring loop then nests the piece in a region
+    // it never touches. `interior_probe` already prefers the centroid whenever
+    // the centroid is genuinely interior, so the historical answer for a convex
+    // loop is unchanged.
     let probes: Vec<Option<Vec2>> = loops
         .iter()
         .map(|l| interior_probe(l, arc_samples))
         .collect();
-
     let mut depth = vec![0usize; n];
     let mut container: Vec<Option<usize>> = vec![None; n];
     for i in 0..n {
@@ -580,8 +582,7 @@ fn loop_containment<E: ProfiledEdge>(
             if i == j {
                 continue;
             }
-            let held = point_in_loop(cents[i], &loops[j], arc_samples)
-                || probes[i].is_some_and(|p| point_in_loop(p, &loops[j], arc_samples));
+            let held = probes[i].is_some_and(|p| point_in_loop(p, &loops[j], arc_samples));
             if areas[j] > areas[i] && held {
                 depth[i] += 1;
                 if areas[j] < best_area {
@@ -855,6 +856,78 @@ mod tests {
             start_vertex: None,
             end_vertex: None,
         }
+    }
+
+    /// A half-annulus slice: the outer half arc, the chord in, the inner half
+    /// arc back, the chord out. `arc_samples` decides how much of each arc the
+    /// containment actually reads.
+    fn ring_half(outer: f64, inner: f64) -> Vec<BoundaryEdge> {
+        vec![
+            arc_edge([0.0, 0.0], outer, 0.0, 180.0, true),
+            BoundaryEdge {
+                geom: EdgeGeom::Line {
+                    start: [-outer, 0.0],
+                    end: [-inner, 0.0],
+                },
+                id: None,
+                start_vertex: None,
+                end_vertex: None,
+            },
+            arc_edge([0.0, 0.0], inner, 180.0, 0.0, false),
+            BoundaryEdge {
+                geom: EdgeGeom::Line {
+                    start: [inner, 0.0],
+                    end: [outer, 0.0],
+                },
+                id: None,
+                start_vertex: None,
+                end_vertex: None,
+            },
+        ]
+    }
+
+    /// The half disc a ring half borders: one half arc and the diameter chord.
+    fn disc_half(radius: f64) -> Vec<BoundaryEdge> {
+        vec![
+            arc_edge([0.0, 0.0], radius, 0.0, 180.0, true),
+            BoundaryEdge {
+                geom: EdgeGeom::Line {
+                    start: [-radius, 0.0],
+                    end: [radius, 0.0],
+                },
+                id: None,
+                start_vertex: None,
+                end_vertex: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn a_thin_ring_half_is_not_nested_in_the_bore_half_it_borders() {
+        // The washer's ring half has its centroid in the bore (the band's
+        // centroid is pulled inward, to about 2R/pi), so a centroid probe reads
+        // it as contained in the larger bore half it merely touches. The
+        // verified interior probe lands in the band and keeps the two pieces
+        // independent.
+        let loops = vec![ring_half(11.0, 10.0), disc_half(10.0)];
+        for samples in [1usize, 64] {
+            let (depth, container) = loop_containment(&loops, samples);
+            assert_eq!(depth, vec![0, 0], "samples {samples}");
+            assert_eq!(container, vec![None, None], "samples {samples}");
+        }
+        // The unsliced washer still nests: the bore's whole loop is inside the
+        // ring's.
+        let ring = vec![
+            arc_edge([0.0, 0.0], 11.0, 0.0, 180.0, true),
+            arc_edge([0.0, 0.0], 11.0, 180.0, 360.0, true),
+        ];
+        let bore = vec![
+            arc_edge([0.0, 0.0], 10.0, 0.0, 180.0, true),
+            arc_edge([0.0, 0.0], 10.0, 180.0, 360.0, true),
+        ];
+        let (depth, container) = loop_containment(&[ring, bore], 64);
+        assert_eq!(depth, vec![0, 1]);
+        assert_eq!(container, vec![None, Some(0)]);
     }
 
     #[test]

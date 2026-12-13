@@ -2,14 +2,12 @@
 //! former `app/src/kernel/topology.ts` (`detectTopology`, deleted once
 //! this port reached parity). Pairwise intersections
 //! -> entity splitting -> planar half-edge DCEL -> face-cycle traversal -> CCW
-//! bounded surfaces, plus standalone closed loops and hole nesting. Which of
-//! those bounded faces are fillable is the even/odd rule over the closed
-//! carriers (`holes`): the interiors of nested shells alternate material and
-//! hole, so a washer sliced across yields its two ring halves rather than four
-//! regions, and the bore's halves are published as `hole_regions` instead of
-//! surfaces (an untouched shell keeps the standalone model, where its bore is
-//! its own selectable area). A face no chain holds is a void (`void_regions`),
-//! and an exterior-facing face is always material.
+//! bounded surfaces, plus standalone closed loops and hole nesting. Every traced
+//! face is an area: a line across a washer yields four areas, two ring pieces
+//! and two bore pieces, because the arrangement decided them (`holes`). The only
+//! face the pass withholds is a void, a region no closed carrier or drawn loop
+//! holds (the centre of a frame of four rectangles, the gap between three
+//! tangent circles); an exterior-facing face is always material.
 //!
 //! This port stops at GEOMETRY. It emits a structural `TopologyOut` tagging each
 //! edge/surface with its source entity id(s) and a deterministic index; it does
@@ -50,7 +48,7 @@ use build::{
 };
 use chains::{authored_chains, split_chains, FaceMeta};
 use contacts::End;
-use holes::split_hole_faces;
+use holes::split_void_faces;
 use intersect::classify;
 use trace::{
     build_edge_queries, build_standalone_ellipses, build_standalone_fit_splines,
@@ -344,17 +342,11 @@ pub struct TopologyOut {
     pub vertices: Vec<(String, Vec2)>,
     pub edges: Vec<EdgeOut>,
     pub surfaces: Vec<SurfaceOut>,
-    /// The traced DCEL faces the even/odd rule reads as holes (their region is
-    /// the interior of a shell nested in another shell, see `holes`). They are
-    /// part of the planar subdivision but are not fillable, so they are not
-    /// surfaces; they are published for the oracle, which counts them in the
-    /// Euler identity and checks their cells stay empty.
-    pub hole_regions: Vec<SurfaceOut>,
     /// The traced faces the material rule reads as void: regions fenced off by
     /// material on every side and inside no drawn loop (the centre of a frame
     /// of four rectangles, the gap between three tangent circles). They are
-    /// part of the planar subdivision for the same reason as `hole_regions`,
-    /// but never fillable. Deliberately not serialized: the TS side sees only
+    /// part of the planar subdivision but are not fillable, so they are not
+    /// surfaces. Deliberately not serialized: the TS side sees only
     /// `surfaces`, so a void is simply absent from the profile.
     // The only reader is the test oracle, which the production build does not
     // compile, so the dead-code lint has to be relaxed there.
@@ -680,9 +672,10 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         &fit_lobes,
     );
 
-    // The even/odd rule classifies every face, traced or standalone: an
-    // UNcut shell whose interior is inside a cut shell's bore is a hole too
-    // (the standalone island survives only where no cut shell surrounds it).
+    // The traced faces first, then one face per uncut closed curve: a shell the
+    // arrangement never cut bounds its own standalone area (the unsliced
+    // washer's bore), and the nesting pass wires the enclosure holes after the
+    // material probe has spoken.
     let (mut faces, mut metas) = trace_face_cycles_detailed(&hes, &he_eid, &verts);
     faces.extend(build_standalone_surfaces(&cls.circles, &splits));
     faces.extend(build_standalone_ellipses(&cls.ellipses, &splits));
@@ -711,21 +704,16 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
     let mut drawn = authored_chains(&cls.lines, &arcs, &verts);
     drawn.extend(split_chains(&hes, &he_eid, &line_arc_ids));
 
-    let (mut surfaces, hole_shells, void_regions) = split_hole_faces(
+    let (mut surfaces, void_regions) = split_void_faces(
         faces,
         &metas,
-        &he_eid,
         &cls.circles,
         &cls.ellipses,
         &cls.splines,
         &splits,
         &drawn,
     );
-    let hole_regions: Vec<SurfaceOut> = hole_shells
-        .iter()
-        .flat_map(|s| s.regions.iter().cloned())
-        .collect();
-    surfaces = nest_surfaces(surfaces, &hole_shells);
+    surfaces = nest_surfaces(surfaces);
 
     let edges = build_edge_queries(&hes, &he_eid);
 
@@ -743,7 +731,6 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         vertices,
         edges,
         surfaces,
-        hole_regions,
         void_regions,
         unmet_contacts: contact_plan.unmet,
     }
