@@ -4,6 +4,7 @@
 // collapses to one path.
 
 import type { PartSolid } from '../../types3d'
+import { normalToFrame } from '../../types3d'
 import type { Repository } from '../../query'
 import { resolveBarePlaneId } from '../../solverConstants'
 import { dot, sub, type Vec3 } from '@/utils/vec3'
@@ -46,6 +47,13 @@ const PLANE_REF_SPELLINGS =
 // record check and resolvePlaneRef's branch from drifting apart.
 function isFrameRecord(record: PlaneRecord): boolean {
   return 'x_axis' in record && 'normal' in record && 'origin' in record && !('type' in record)
+}
+
+/** A record that IS a plane (a bare frame, or a tagged `plane` entry), as
+ *  opposed to a flat B-rep face. The axis reading below and a refusal that
+ *  names the pick kind both ask this one question. */
+function isPlaneRecord(record: PlaneRecord): boolean {
+  return isFrameRecord(record) || record.type === 'plane'
 }
 
 /**
@@ -98,6 +106,55 @@ function lookupPlaneRecord(
   if (/^[@$?]/.test(query)) return null
   const element = globalRepo.elements.get(query) as PlaneRecord | undefined
   return element ?? null
+}
+
+/** A plane pick read as an axis: where the line starts and which way it points,
+ *  plus the plane's zero direction for a consumer whose start angle is read in
+ *  the plane frame (helix). */
+export interface PlaneAxis {
+  origin: Vec3
+  direction: Vec3
+  xAxis: Vec3
+}
+
+/**
+ * Read a plane pick as an axis: the line through the plane's origin along its
+ * unit normal.
+ *
+ * One rule for every plane record, so the three builtin planes stand in for the
+ * model axes (Front = Z, Top = Y, Right = X) and a user datum plane gives its
+ * own normal through its own origin. Every spelling the plane vocabulary allows
+ * resolves here through [[lookupPlaneRecord]]: `@builtin_plane_top`, a bare
+ * Front/Top/Right, `@<planeId>`, a bare plane id, and a bare frame record.
+ *
+ * This is not a throwing resolver: a caller turns null into its own refusal, so
+ * a plane-shaped pick that reaches an axis field never takes the flat-face
+ * fallback with it. A flat B-rep face is not a plane here (`type: 'flatface'`),
+ * and a zero normal is null.
+ */
+export function planeAsAxis(
+  globalRepo: Repository,
+  query: string,
+  partStore: Record<string, PartSolid> | null,
+): PlaneAxis | null {
+  const record = lookupPlaneRecord(globalRepo, query, partStore)
+  if (record === null || !isPlaneRecord(record)) return null
+  const origin = record.origin
+  const normal = record.normal
+  if (!Array.isArray(origin) || !Array.isArray(normal)) return null
+  const length = Math.hypot(normal[0], normal[1], normal[2])
+  if (!(length > 1e-10)) return null
+  const direction: Vec3 = [normal[0] / length, normal[1] / length, normal[2] / length]
+  // A tagged plane record always carries x_axis; a bare frame from a bundle may
+  // not, and a start angle still needs a zero direction, so derive one.
+  const xAxis = Array.isArray(record.x_axis)
+    ? [record.x_axis[0], record.x_axis[1], record.x_axis[2]] as Vec3
+    : normalToFrame(direction).x_axis
+  return {
+    origin: [origin[0], origin[1], origin[2]],
+    direction,
+    xAxis,
+  }
 }
 
 /**
