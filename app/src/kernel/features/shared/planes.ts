@@ -49,9 +49,10 @@ function isFrameRecord(record: PlaneRecord): boolean {
 }
 
 /** A record that IS a plane (a bare frame, or a tagged `plane` entry), as
- *  opposed to a flat B-rep face. The axis reading asks this one question, so a
- *  tagged plane and a bare frame cannot drift apart. */
-function isPlaneRecord(record: PlaneRecord): boolean {
+ *  opposed to a flat B-rep face. The axis reading and a refusal that names the
+ *  pick kind both ask this one question, so a tagged plane and a bare frame
+ *  cannot drift apart. */
+export function isPlaneRecord(record: PlaneRecord): boolean {
   return isFrameRecord(record) || record.type === 'plane'
 }
 
@@ -88,10 +89,23 @@ export function resolvePlaneRecord(
   return planeData
 }
 
-function lookupPlaneRecord(
+/**
+ * The repository record a plane-pick ref names, or null.
+ *
+ * The one spelling path for a plane-flavoured ref: a bare builtin name is
+ * translated first, so `Top` resolves where the repo holds `builtin_plane_top`;
+ * a bare document plane id then reads from the elements, as the sketch rows do,
+ * so a user plane id cannot be shadowed by the builtin capitalisation rule. A
+ * caller that also reads the ref as an edge, a face or a curve uses this same
+ * record instead of querying again, so one ref costs one lookup.
+ *
+ * This does not classify the record: [[resolvePlaneRecord]] refuses a non-plane
+ * one and [[axisOfPlaneRecord]] returns null for it.
+ */
+export function lookupPlaneRecord(
   globalRepo: Repository,
   query: string,
-  partStore: Record<string, PartSolid> | null,
+  partStore: Record<string, unknown> | null,
 ): PlaneRecord | null {
   // A bare builtin name is a UI spelling, not a repo key: the repo holds
   // `builtin_plane_top`, so translate before asking it anything.
@@ -117,27 +131,15 @@ export interface PlaneAxis {
 }
 
 /**
- * Read a plane pick as an axis: the line through the plane's origin along its
- * unit normal.
+ * Read one repository record as an axis: the line through the plane's origin
+ * along its unit normal, or null when the record is not a plane (a flat face,
+ * an edge, a sketch curve) or its normal is zero.
  *
- * One rule for every plane record, so the three builtin planes stand in for the
- * model axes (Front = Z, Top = Y, Right = X) and a user datum plane gives its
- * own normal through its own origin. Every spelling the plane vocabulary allows
- * resolves here through [[lookupPlaneRecord]]: `@builtin_plane_top`, a bare
- * Front/Top/Right, `@<planeId>`, a bare plane id, and a bare frame record.
- *
- * This is not a throwing resolver: a caller turns null into its own refusal, so
- * a plane-shaped pick that reaches an axis field never takes the flat-face
- * fallback with it. A flat B-rep face is not a plane here (`type: 'flatface'`),
- * and a zero normal is null.
+ * The record-level half of [[planeAsAxis]], for a caller that already holds the
+ * record for its other branches.
  */
-export function planeAsAxis(
-  globalRepo: Repository,
-  query: string,
-  partStore: Record<string, PartSolid> | null,
-): PlaneAxis | null {
-  const record = lookupPlaneRecord(globalRepo, query, partStore)
-  if (record === null || !isPlaneRecord(record)) return null
+export function axisOfPlaneRecord(record: PlaneRecord | null | undefined): PlaneAxis | null {
+  if (record === null || record === undefined || !isPlaneRecord(record)) return null
   const origin = record.origin
   const normal = record.normal
   if (!Array.isArray(origin) || origin.length < 3 || !Array.isArray(normal) || normal.length < 3) {
@@ -156,6 +158,31 @@ export function planeAsAxis(
     direction,
     xAxis,
   }
+}
+
+/**
+ * Read a plane pick as an axis: the line through the plane's origin along its
+ * unit normal.
+ *
+ * One rule for every plane record, so the three builtin planes stand in for the
+ * model axes (Front = Z, Top = Y, Right = X) and a user datum plane gives its
+ * own normal through its own origin. Every spelling the plane vocabulary allows
+ * resolves here through [[lookupPlaneRecord]]: `@builtin_plane_top`, a bare
+ * Front/Top/Right, `@<planeId>`, a bare plane id, and a bare frame record.
+ *
+ * It returns null instead of throwing a refusal of its own, so a caller names
+ * the bad pick in its own words and a plane-shaped pick never takes a consumer's
+ * flat-face fallback with it. It does not swallow repository errors: an
+ * ambiguous `?` ancestry ref still surfaces as `AmbiguousQueryError` from the
+ * lookup. A flat B-rep face is not a plane here (`type: 'flatface'`), and a zero
+ * normal is null.
+ */
+export function planeAsAxis(
+  globalRepo: Repository,
+  query: string,
+  partStore: Record<string, unknown> | null,
+): PlaneAxis | null {
+  return axisOfPlaneRecord(lookupPlaneRecord(globalRepo, query, partStore))
 }
 
 /**

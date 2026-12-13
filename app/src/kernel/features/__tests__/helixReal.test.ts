@@ -328,6 +328,11 @@ describe.skipIf(!oc)('helix leaf (real OCC)', () => {
         id: 'hx1', kind: 'helix',
         helix: { ...def, radius_mode: 'entered', radius: 5, height_from_reference: true },
       }, repo, {})).toThrow(/height_from_reference needs a cylinder face reference/)
+      repo.register('ff', { type: 'flatface', origin: [0, 0, 0], normal: [0, 0, 1] })
+      expect(() => solveHelix(oc!, scope, table, {
+        id: 'hx1', kind: 'helix',
+        helix: { ...def, reference: '@ff', radius_mode: 'entered', radius: 5 },
+      }, repo, {})).toThrow(/a flat face cannot carry a helix; pick a cylinder face, a circle or a plane/)
     } finally {
       table.disposeAll()
       scope.dispose()

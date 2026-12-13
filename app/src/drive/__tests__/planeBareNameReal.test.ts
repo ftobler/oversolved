@@ -140,7 +140,7 @@ describe.skipIf(!ready)('a bare builtin plane name in the drive (real OCC)', () 
     })
     expect(run.ok).toBe(false)
     expect(run.outcome.steps[1].error?.message).toContain(
-      'for a world axis pick a plane: Right (X), Top (Y), Front (Z)',
+      'on an axis field a plane stands in: Right is X, Top is Y, Front is Z',
     )
   }, 240_000)
 })

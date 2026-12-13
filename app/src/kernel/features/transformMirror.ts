@@ -11,7 +11,7 @@ import type { OccModule, OccShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import { getPoint3d, type Repository } from '../query'
-import { resolvePlaneRef } from './shared/planes'
+import { lookupPlaneRecord, resolvePlaneRef } from './shared/planes'
 import { resolveAxisQueryStrict } from './shared/directionQuery'
 import { resolvePart, resolvePartRefList } from './shared/partResolution'
 import { makeMirrorTrsf, makeTranslationTrsf, makeRotationTrsf, makeScaleTrsf } from '../occ/transforms'
@@ -156,7 +156,10 @@ export function solveTransform(
     )
   }
   if (axisQuery) {
-    const axisRef = globalRepo.query(axisQuery, null, partStore) as Dict | null
+    // The guard reads the record through the plane spelling path, so a bare
+    // Front/Top/Right (a plane this field accepts, where the repo only holds
+    // builtin_plane_*) is a resolved pick rather than "no longer resolves".
+    const axisRef = lookupPlaneRecord(globalRepo, axisQuery, partStore)
     if (axisRef === null) {
       throw new Error(
         `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} no longer resolves`,

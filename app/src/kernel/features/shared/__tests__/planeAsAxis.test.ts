@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { initGlobalRepo } from '@/kernel/query'
 import { BUILTIN_PLANES } from '../../../solverConstants'
-import { planeAsAxis } from '../planes'
+import { axisOfPlaneRecord, planeAsAxis } from '../planes'
 
 type Dict = Record<string, unknown>
 
@@ -82,6 +82,14 @@ describe('planeAsAxis: datum planes', () => {
 })
 
 describe('planeAsAxis: records that are not planes', () => {
+  it('reads a record directly, without a repository lookup', () => {
+    expect(axisOfPlaneRecord({
+      origin: [0, 0, 2], x_axis: [1, 0, 0], y_axis: [0, -1, 0], normal: [0, 0, -2],
+    })?.direction).toEqual([0, 0, -1])
+    expect(axisOfPlaneRecord({ type: 'flatface', origin: [0, 0, 0], normal: [0, 0, 1] })).toBeNull()
+    expect(axisOfPlaneRecord(null)).toBeNull()
+  })
+
   it('rejects a flat B-rep face, which keeps its own consumer behaviour', () => {
     const repo = repoWith({ f1: { type: 'flatface', origin: [1, 2, 3], normal: [0, 0, 1] } })
     expect(planeAsAxis(repo, '@f1', null)).toBeNull()

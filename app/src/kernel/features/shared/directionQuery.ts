@@ -5,8 +5,7 @@
 // is reached only from the strict direction resolver.
 
 import type { Repository } from '../../query'
-import type { PartSolid } from '../../types3d'
-import { planeAsAxis, sketchToWorld2d, type PlaneLike } from './planes'
+import { axisOfPlaneRecord, lookupPlaneRecord, sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisCarrierKind, type AxisSenseContext } from './axisSense'
 
 type Dict = Record<string, unknown>
@@ -82,19 +81,18 @@ export function resolveCircularReference(
 ): CircularReference | null {
   if (!query) return null
 
-  // A plane record is an axis: the line through its origin along its unit
-  // normal. Read first so the bare Front/Top/Right spelling resolves too (the
-  // repo only holds the builtin_plane_* keys, and planeAsAxis is the one
-  // spelling path that translates them), and so a plane never falls through to
-  // the direction resolvers' flat-face normal fallback. It carries no radius
-  // and no extent, because a plane has neither. A flat B-rep face is not a
-  // plane here, so that fallback still serves it.
-  const plane = planeAsAxis(globalRepo, query, partStore as Record<string, PartSolid> | null)
+  // One lookup for the whole resolver: the plane branch reads the record as an
+  // axis, and the edge/face/curve branches below read the same record instead of
+  // querying the ref again. The lookup translates the bare Front/Top/Right
+  // spelling (the repo only holds the builtin_plane_* keys) and falls back to a
+  // bare plane id, which `globalRepo.query` alone does not.
+  const record = lookupPlaneRecord(globalRepo, query, partStore)
+  const plane = axisOfPlaneRecord(record)
   if (plane !== null) {
     return { kind: 'plane_axis', axis: plane.direction, origin: plane.origin, xAxis: plane.xAxis }
   }
 
-  const data = globalRepo.query(query, null, partStore) as Dict | null
+  const data = record as Dict | null
   if (!data) return null
 
   // Circular / arc / ellipse edge: truthy center/axis. Checked BEFORE the

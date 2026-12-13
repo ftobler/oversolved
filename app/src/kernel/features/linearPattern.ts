@@ -28,7 +28,7 @@ import { makeTranslationTrsf } from '../occ/transforms'
 import {
   resolveAxisCarrierRef, resolveCircularReference, resolveDirectionQueryStrict,
 } from './shared/directionQuery'
-import { planeAsAxis } from './shared/planes'
+import { isPlaneRecord, lookupPlaneRecord, type PlaneRecord } from './shared/planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './shared/axisSense'
 import type { LinearDirectionMode } from '@/types/cad'
 import { isLinearDirectionMode } from '@/utils/core/linearPatternModes'
@@ -125,7 +125,7 @@ export function resolvePatternDirection(
     dir = resolved
   } else {
     if (stored === undefined || stored === null) {
-      throw new Error(`pattern: ${field} is required; pick an edge or face, or store a direction vector`)
+      throw new Error(`pattern: ${field} is required; pick an edge, face or plane, or store a direction vector`)
     }
     if (!Array.isArray(stored) || stored.length !== 3 || !stored.every((c) => typeof c === 'number' && Number.isFinite(c))) {
       throw new Error(`pattern: ${field} must be three finite numbers, got ${JSON.stringify(stored)}`)
@@ -139,12 +139,11 @@ export function resolvePatternDirection(
 
 /** Why a directive-length pick cannot give a length, or null when it can. */
 function lengthPickRefusal(query: string, globalRepo: Repository, partStore: Dict | null): string | null {
-  // A plane is an axis, not a length: its normal has no extent. Asked through
-  // planeAsAxis so a bare Front/Top/Right is named as a plane too.
-  if (planeAsAxis(globalRepo, query, partStore as Record<string, PartSolid> | null) !== null) {
-    return 'a plane has none'
-  }
-  const data = globalRepo.query(query, null, partStore) as Dict | null
+  // One lookup names both the shape and the reason. A plane is asked as a
+  // RECORD, not through planeAsAxis: a plane whose normal is zero still has to
+  // read as a plane here instead of falling through to the flat-face noun.
+  const data = lookupPlaneRecord(globalRepo, query, partStore) as (PlaneRecord & Dict) | null
+  if (data !== null && isPlaneRecord(data)) return 'a plane has none'
   const start = data?.start as number[] | undefined
   const end = data?.end as number[] | undefined
   if (Array.isArray(start) && Array.isArray(end)) {
@@ -236,8 +235,9 @@ export function resolveLinearStep(
     )
   }
   // A pick the circular reference skipped may still be a face or an edge too
-  // short to carry a direction: say which, instead of "did not resolve".
-  const data = globalRepo.query(query, null, partStore) as Dict | null
+  // short to carry a direction: say which, instead of "did not resolve". The
+  // plane spelling path names a bare plane id here too.
+  const data = lookupPlaneRecord(globalRepo, query, partStore) as Dict | null
   if (data !== null && ('normal' in data || Array.isArray(data.start))) {
     throw new Error(
       `pattern: directive length needs a pick with a length (a straight edge, cylinder or cone); ${lengthPickRefusal(query, globalRepo, partStore)}`,

@@ -129,16 +129,16 @@ function refuseUnsupportedReference(refStr: string, globalRepo: Repository, part
   if (entry === null) return
   const type = entry.type as string | undefined
   if (type === 'flatface') {
-    throw new Error('helix: a flat face cannot carry a helix; pick a cylinder face or a circle')
+    throw new Error('helix: a flat face cannot carry a helix; pick a cylinder face, a circle or a plane')
   }
   if (type === 'coneface') {
-    throw new Error('helix: a cone face cannot carry a helix; pick a cylinder face or a circle')
+    throw new Error('helix: a cone face cannot carry a helix; pick a cylinder face, a circle or a plane')
   }
   if (type === 'sphereface' || type === 'torusface') {
-    throw new Error(`helix: a ${type} cannot carry a helix; pick a cylinder face or a circle`)
+    throw new Error(`helix: a ${type} cannot carry a helix; pick a cylinder face, a circle or a plane`)
   }
   if (entry.kind === 'ellipse') {
-    throw new Error('helix: an ellipse edge cannot carry a helix; pick a circle or a line')
+    throw new Error('helix: an ellipse edge cannot carry a helix; pick a circle, a line or a plane')
   }
 }
 

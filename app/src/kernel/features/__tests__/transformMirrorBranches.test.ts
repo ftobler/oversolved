@@ -182,6 +182,25 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [0, 0, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
   })
 
+  it('takes the bare Top plane name, which no repository key holds', () => {
+    // The field's guard reads the pick through the plane spelling path too, so a
+    // bare name is a resolved plane rather than "no longer resolves".
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: 'Top' },
+    }, initGlobalRepo(), { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [0, 0, 0], dir: [0, 1, 0], angle: Math.PI / 2 })
+  })
+
+  it('still refuses a rotation_axis pick that names nothing', () => {
+    expect(() =>
+      solveTransform(oc, scope, table, {
+        id: 't1',
+        transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@missing' },
+      }, initGlobalRepo(), { body_a: part() }),
+    ).toThrow(/the rotation axis pick.*no longer resolves/)
+  })
+
   it('rotates about a datum plane at the plane origin, along its own normal', () => {
     const repo = initGlobalRepo()
     repo.register('pl1', {

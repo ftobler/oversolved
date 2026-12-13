@@ -70,7 +70,7 @@ export function resolvePatternAxis(
   const direction = storedVec3(directionValue, 'axis_direction')
   if (origin === null && direction === null) {
     throw new Error(
-      'pattern: axis is required; pick an edge, sketch entity, or face as `axis`, ' +
+      'pattern: axis is required; pick an edge, sketch entity, face or plane as `axis`, ' +
         'or store the pair `axis_origin` + `axis_direction`',
     )
   }

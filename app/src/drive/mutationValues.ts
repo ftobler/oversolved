@@ -235,8 +235,11 @@ function refValueProblem(ref: string, label: string): string | null {
     return `${label} is a feature-level reference and never starts with "$"; use "@<featureId>/<elementId>" (for example "@sk1/<lineId>"), got ${json(ref)}`
   }
   if (/^[xyz]$/i.test(ref)) {
+    // The hint is field-neutral: this shape rule also serves target, fixed_face
+    // and plane refs, so it names the plane as a spelling an AXIS field accepts
+    // rather than promising every field takes one.
     return `${label} must be a query such as "@sk1/<lineId>", not the axis name ${json(ref)}; ` +
-      'for a world axis pick a plane: Right (X), Top (Y), Front (Z)'
+      'on an axis field a plane stands in: Right is X, Top is Y, Front is Z'
   }
   return null
 }

@@ -155,6 +155,74 @@ describe.skipIf(!oc || !solveBytes)('transform rotation_axis from a cylinder fac
     }
   }, 240_000)
 
+  it('rotates a body at (10, 0) to (0, 10) about the Front plane', () => {
+    // Front is world Z through the origin, so a 90 degree turn sends the box
+    // centred at (10, 0) to one centred at (0, 10). A measured move, not just a
+    // composed transform: the body's bound is the copy's own.
+    const features = [
+      rectSketch('sk1', 5, -5, 10, 10),
+      extrude('ex1', '@sk1', 5),
+    ]
+    const r = h.run({
+      version: 9,
+      kind: 'part',
+      features: [
+        ...features,
+        {
+          id: 'tr1', kind: 'transform',
+          transform: {
+            bodies: ['@body_ex1'], operation: 'new', rotation_angle: 90,
+            rotation_axis: '@builtin_plane_front',
+          },
+        },
+      ],
+    })
+    expect(h.res(r, 'tr1').status, String(h.res(r, 'tr1').exception)).toBe('ok')
+
+    const scene = new DisposeScope()
+    try {
+      const parts = store(r)
+      expectBoxClose(boxOf(scene, parts.body_ex1), [5, -5, 0, 15, 5, 5])
+      expectBoxClose(boxOf(scene, parts.body_tr1), [-5, 5, 0, 5, 15, 5])
+      expect(volumeOfPart(scene, parts.body_tr1)).toBeCloseTo(10 * 10 * 5, 4)
+    } finally {
+      scene.dispose()
+    }
+  }, 240_000)
+
+  it('rotates about a datum plane at its own origin, not the world origin', () => {
+    // The plane is the Front frame moved to (10, 0, 0), so its axis is the Z line
+    // through x = 10, y = 0. A box centred at (20, 0) goes to (10, 10); about the
+    // world Z axis it would go to (0, 20), the bound below distinguishes them.
+    const features = [
+      rectSketch('sk1', 15, -5, 10, 10),
+      extrude('ex1', '@sk1', 5),
+      { id: 'pl1', kind: 'plane', definition: { mode: 'origin_rotation', origin: [10, 0, 0] } },
+    ]
+    const r = h.run({
+      version: 9,
+      kind: 'part',
+      features: [
+        ...features,
+        {
+          id: 'tr1', kind: 'transform',
+          transform: { bodies: ['@body_ex1'], operation: 'new', rotation_angle: 90, rotation_axis: '@pl1' },
+        },
+      ],
+    })
+    expect(h.res(r, 'tr1').status, String(h.res(r, 'tr1').exception)).toBe('ok')
+
+    const scene = new DisposeScope()
+    try {
+      const parts = store(r)
+      expectBoxClose(boxOf(scene, parts.body_ex1), [15, -5, 0, 25, 5, 5])
+      expectBoxClose(boxOf(scene, parts.body_tr1), [5, 5, 0, 15, 15, 5])
+      expect(volumeOfPart(scene, parts.body_tr1)).toBeCloseTo(10 * 10 * 5, 4)
+    } finally {
+      scene.dispose()
+    }
+  }, 240_000)
+
   it('takes the axis of a partially wrapped cylinder face, not its centroid', () => {
     // A full r=20 cylinder cut along its axis leaves a half-cylinder wall whose
     // area centroid sits 2r/pi = 12.73 mm off the axis. A 180 degree turn about

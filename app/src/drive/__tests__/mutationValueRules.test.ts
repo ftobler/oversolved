@@ -483,7 +483,7 @@ describe('findings 3 and 4: setter values and REF fields', () => {
       type: 'set_transform_field', featureId: 'tr1', field: 'rotation_axis', value: 'y',
     })
     expect(error.message).toContain('@sk1/<lineId>')
-    expect(error.message).toContain('for a world axis pick a plane: Right (X), Top (Y), Front (Z)')
+    expect(error.message).toContain('on an axis field a plane stands in: Right is X, Top is Y, Front is Z')
   })
 
   it('refuses a feature-level $ ref and accepts the @ spelling', () => {

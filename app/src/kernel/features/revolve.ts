@@ -12,7 +12,7 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { booleanWithHistory } from '../occ/booleans'
 import { collectExtrudeLoops } from './faceProfile'
-import { samePlane, sketchToWorld2d, worldToSketch2d, planeAsAxis, type PlaneLike } from './shared/planes'
+import { samePlane, sketchToWorld2d, worldToSketch2d, axisOfPlaneRecord, lookupPlaneRecord, type PlaneLike } from './shared/planes'
 import { dot, sub as sub3 } from '@/utils/vec3'
 import { surfaceEntityIds } from './shared/partRef'
 import { openJointHint, profileAreaReport } from './shared/profileLoops'
@@ -103,12 +103,13 @@ export function resolveRevolveAxis(
     )
   }
 
-  const axisData = globalRepo.query(axisQuery, null, partStore) as Dict | null
-  // The plane branch reads every spelling, so a bare Front/Top/Right resolves
-  // where the repo only holds builtin_plane_front. A non-plane record gives
-  // null and the edge/face branches below read it as before.
-  const planeAxis = planeAsAxis(globalRepo, axisQuery, partStore)
-  if (axisData === null && planeAxis === null) {
+  // One lookup for the plane and the edge/face branches. The plane reader also
+  // translates a bare Front/Top/Right, where `globalRepo.query` alone finds
+  // nothing; a non-plane record gives null there and the branches below read it
+  // as before.
+  const axisData = lookupPlaneRecord(globalRepo, axisQuery, partStore) as Dict | null
+  const planeAxis = axisOfPlaneRecord(axisData)
+  if (axisData === null) {
     throw new Error(`revolve: axis query did not resolve: ${JSON.stringify(axisQuery)}`)
   }
 

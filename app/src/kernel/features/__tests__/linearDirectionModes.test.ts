@@ -134,6 +134,21 @@ describe('resolveLinearStep: plane picks', () => {
       )
     }
   })
+
+  it('calls a zero-normal plane a plane, not a planar face', () => {
+    const repo = new Repository()
+    repo.register('pl1', {
+      type: 'plane', origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 0],
+    })
+    expect(() => resolveLinearStep(
+      { direction_mode: 'directive_length', direction_query: '@pl1' }, 1, repo, store,
+    )).toThrow(/a plane has none/)
+  })
+
+  it('names a plane in the missing-direction refusal', () => {
+    expect(() => resolveLinearStep({}, 1, initGlobalRepo(), store))
+      .toThrow(/pick an edge, face or plane, or store a direction vector/)
+  })
 })
 
 describe('resolveLinearStep: manual', () => {
