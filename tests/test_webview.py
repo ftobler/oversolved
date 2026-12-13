@@ -1590,6 +1590,8 @@ class FakeConsoleMessage:
     def __init__(self, kind: str, text: str) -> None:
         self.type = kind
         self.text = text
+
+
 def test_console_log_records_every_kind(monkeypatch: pytest.MonkeyPatch) -> None:
     messages: list[tuple[str, str]] = []
     monkeypatch.setattr(webview, "_messages", messages)
