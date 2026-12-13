@@ -8,11 +8,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { refusedBlend, refusedEdge, shown } from '../edgeRefusalMessage'
-
-// Any cause, limit, fix or kernel code in a refusal is a regression: the
-// sentence says what failed and what was asked, nothing else.
-const FORBIDDEN =
-  /use <|consumes|try a smaller|tangent|near-tangent|end face|because|build_failed|build_not_done|maker_failed|no_edges_applied|invalid geometry/
+import { FORBIDDEN } from './refusalVocabulary'
 
 describe('the refusal wording', () => {
   const inputs: [string, string][] = [

@@ -10,6 +10,8 @@
 // - cast_bearing_unit F2 / kcl enclosure F2: one refused edge in a batch;
 // - the user's edge, which refused at radius 1 and again at 0.3 (a near-tangent
 //   circle-plus-chord body stands in for their box, so no radius rounds it);
+// - slide_latch F2: the slider bar's two end groups, 16 edges as one pick,
+//   refuse at radius 1 and the same group builds at 0.5;
 // - Case_Seam_Lip F4: an inward shell as thick as the fillets collapses them.
 // Real kernel, gated like the drive suites.
 
@@ -19,11 +21,13 @@ import { nonSketchProblems } from './buildProblems'
 import type { ScriptStep } from '../scriptRunner'
 import type { Selector } from '@/kernel/select'
 import type { PartDoc } from '@/types/cad'
+import type { FeatureProblem } from '../featureOutcome'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setOccLoader } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
+import { FORBIDDEN } from '@/kernel/features/__tests__/refusalVocabulary'
 
 const oc = occInstalled()
 const solveBytes = loadSolver()
@@ -60,6 +64,17 @@ async function volume(doc: PartDoc): Promise<number> {
   return (await measureHeadless(doc))!.measures.volume
 }
 
+// The refusal rule at the drive boundary, not just over the message builder:
+// every fillet or chamfer problem a run reports must pass the same vocabulary,
+// so a raw kernel reason leaking through a path the pure test does not cover
+// fails here by name.
+function expectNoCauseInBlends(features: readonly FeatureProblem[]): void {
+  for (const feature of features) {
+    if (feature.kind !== 'fillet' && feature.kind !== 'chamfer') continue
+    expect(feature.message, feature.id).not.toMatch(FORBIDDEN)
+  }
+}
+
 // The ppp0103 C-profile plate (16 thick) with an R8 half-boss at each end; the
 // top boss's end arc continues tangentially into the plate's straight edges.
 const PPP0103: ScriptStep[] = [
@@ -79,6 +94,33 @@ const PPP0103: ScriptStep[] = [
   m({ type: 'add_sketch', featureId: 'sk3', plane: '@pl2' }),
   m({ type: 'add_entity', featureId: 'sk3', kind: 'circle', params: [0, -8, 8] }),
   m({ type: 'add_extrude', featureId: 'ex3', sketchQuery: '$sk3', distance: 23, direction: 'reverse' }),
+]
+
+// The slider bar of the slide_latch practice run (F2): a 25.5 x 9.5 section on
+// the right plane, extruded 46 forward and 20 back. The four long edges then
+// get fiBar at 0.75, and each end face is left with 4 straight edges and 4
+// arcs, the 16-edge group the run picked as fiEnds. The run's radius 1 refused
+// that group with a bare build_not_done and it bisected by hand to 0.5.
+const SLIDER_BAR: ScriptStep[] = [
+  m({ type: 'add_sketch', featureId: 'skBar', plane: '@builtin_plane_right' }),
+  m({ type: 'add_entity', featureId: 'skBar', kind: 'line', entityId: 'br1', params: [-12.75, 2.25, 12.75, 2.25] }),
+  m({ type: 'add_entity', featureId: 'skBar', kind: 'line', entityId: 'br2', params: [12.75, 2.25, 12.75, 11.75] }),
+  m({ type: 'add_entity', featureId: 'skBar', kind: 'line', entityId: 'br3', params: [12.75, 11.75, -12.75, 11.75] }),
+  m({ type: 'add_entity', featureId: 'skBar', kind: 'line', entityId: 'br4', params: [-12.75, 11.75, -12.75, 2.25] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'coincident', targets: ['vertex:skBar:br1:end', 'vertex:skBar:br2:start'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'coincident', targets: ['vertex:skBar:br2:end', 'vertex:skBar:br3:start'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'coincident', targets: ['vertex:skBar:br3:end', 'vertex:skBar:br4:start'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'coincident', targets: ['vertex:skBar:br4:end', 'vertex:skBar:br1:start'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'equal_length', targets: ['entity:skBar:br1', 'entity:skBar:br3'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'equal_length', targets: ['entity:skBar:br2', 'entity:skBar:br4'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'horizontal', targets: ['entity:skBar:br1'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'vertical', targets: ['entity:skBar:br2'] }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'length', targets: ['entity:skBar:br1'], value: 25.5 }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'length', targets: ['entity:skBar:br2'], value: 9.5 }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'point_distance_x', targets: ['@builtin_origin', 'vertex:skBar:br1:start'], value: 12.75, sign: -1 }),
+  m({ type: 'add_constraint', featureId: 'skBar', kind: 'point_distance_y', targets: ['@builtin_origin', 'vertex:skBar:br1:start'], value: 2.25, sign: 1 }),
+  m({ type: 'add_extrude', featureId: 'exBar', sketchQuery: '$skBar', distance: 46, direction: 'normal', operation: 'new' }),
+  m({ type: 'add_extrude', featureId: 'exBar2', sketchQuery: '$skBar', distance: 20, direction: 'reverse', operation: 'add' }),
 ]
 
 describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Rust solver)', () => {
@@ -156,6 +198,42 @@ describe.skipIf(!ready)('edge modifier and shell failure messages (real OCC + Ru
     expect(big).toBe('fillet: body_ex1: could not be built with radius 1 on the picked edge(s)')
     expect(small).toBe('fillet: body_ex1: could not be built with radius 0.3 on the picked edge(s)')
     expect(big.replace('radius 1 ', 'radius 0.3 ')).toBe(small)
+  }, 120_000)
+
+  it('the slide_latch slider bar: a whole end group refuses at radius 1 and builds at 0.5', async () => {
+    const solidRun = await runHeadless({ doc: emptyDriveDoc(), steps: SLIDER_BAR })
+    // The run's section is fully constrained, so the fixture keeps its own
+    // constraints rather than a free stand-in.
+    expect(solidRun.features).toEqual([])
+    const solid = solidRun.doc as PartDoc
+    const long = await pick(solid, { kind: 'edge', where: { parallel: [1, 0, 0] } })
+    expect(long).toHaveLength(4)
+    const rounded = await apply(solid, { type: 'add_fillet', featureId: 'fiBar', edges: long, radius: 0.75 })
+    expect(rounded.problem).toBeUndefined()
+    const doc = rounded.result.doc as PartDoc
+
+    // Each end face's boundary is 4 lines and the 4 arcs the long-edge rounds
+    // left on it. Both ends go in as one pick, the 16 queries the run used.
+    const ends: string[] = []
+    for (const side of ['min', 'max'] as const) {
+      const picked = await selectHeadless(doc, { kind: 'edge', where: { extreme: { axis: [1, 0, 0], side } } })
+      const items = picked!.items
+      expect(items.filter(item => item.geometry.kind === 'line')).toHaveLength(4)
+      expect(items.filter(item => item.geometry.kind === 'arc')).toHaveLength(4)
+      ends.push(...items.map(item => item.query))
+    }
+    expect(ends).toHaveLength(16)
+
+    const before = await volume(doc)
+    const full = await apply(doc, { type: 'add_fillet', featureId: 'fiEnds', edges: ends, radius: 1 })
+    expect(full.problem?.status).toBe('exception')
+    expect(full.problem?.message).toContain('could not be built with radius 1 on the picked edge(s)')
+    expectNoCauseInBlends(full.result.features)
+
+    const fits = await apply(doc, { type: 'add_fillet', featureId: 'fiEnds', edges: ends, radius: 0.5 })
+    expect(fits.problem).toBeUndefined()
+    expectNoCauseInBlends(fits.result.features)
+    expect(await volume(fits.result.doc as PartDoc)).toBeLessThan(before - 1e-3)
   }, 120_000)
 
   it('names the one edge of a batch that cannot fit, and builds the rest', async () => {
