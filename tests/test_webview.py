@@ -9,6 +9,9 @@ Looking at the running app is what a probe script in tmp/ is for, not a gate.
 import asyncio
 import base64
 import socket
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, cast
 
 import playwright.async_api
@@ -17,6 +20,7 @@ import pytest
 from mcp import Client
 from playwright.async_api import ConsoleMessage
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from oversolved import webview
 
@@ -171,9 +175,22 @@ class FakeLocator:
     async def count(self) -> int:
         return self._page.matches
 
-    async def evaluate(self, expression: str, arg: Any = None) -> Any:
+    async def evaluate(self, expression: str, arg: Any = None, timeout: int | None = None) -> Any:
+        if expression == webview._IS_FILE_INPUT_JS:
+            return self._page.file_input
+        if expression == webview._DROP_JS:
+            self._page.calls.append(("drop", self._selector, arg, timeout))
+            return self._page.drop_outcome
         self._page.calls.append(("locator_evaluate", self._selector, arg))
         return dict(self._page.inspect_result)
+
+    async def set_input_files(self, files: Any, timeout: int) -> None:
+        self._page.calls.append(("set_input_files", self._selector, files, timeout))
+
+    async def click(self, timeout: int) -> None:
+        self._page.calls.append(("locator.click", self._selector, timeout))
+        if self._page.chooser_opens:
+            self._page.chooser_pending = True
 
     async def press(self, key: str, timeout: int) -> None:
         self._page.calls.append(("locator.press", self._selector, key, timeout))
@@ -191,6 +208,23 @@ class FakeLocator:
     async def bounding_box(self) -> dict[str, float] | None:
         self._page.calls.append(("bounding_box", self._selector))
         return self.box
+
+
+class FakeChooser:
+    def __init__(self, page: "FakePage") -> None:
+        self._page = page
+
+    async def set_files(self, files: Any, timeout: int) -> None:
+        self._page.calls.append(("chooser.set_files", files, timeout))
+
+
+class FakeChooserEvent:
+    def __init__(self, page: "FakePage") -> None:
+        self._page = page
+
+    @property
+    async def value(self) -> FakeChooser:
+        return FakeChooser(self._page)
 
 
 class FakePage:
@@ -234,6 +268,12 @@ class FakePage:
         # A compositor that answers slowly, for the capture timeout.
         self.send_delay = 0.0
         self.mouse = FakeMouse(self)
+        # Whether the selector names a file input, whether clicking it opens a
+        # picker, and what the page made of a drop.
+        self.file_input = False
+        self.chooser_opens = True
+        self.chooser_pending = False
+        self.drop_outcome = "taken"
         self._settle_error = settle_error
         self._has_history = has_history
         self._history_url = history_url
@@ -282,6 +322,14 @@ class FakePage:
 
     def locator(self, selector: str) -> FakeLocator:
         return FakeLocator(self, selector)
+
+    @asynccontextmanager
+    async def expect_file_chooser(self, timeout: int) -> AsyncIterator["FakeChooserEvent"]:
+        """Playwright's shape: the event is awaited when the block exits."""
+        event = FakeChooserEvent(self)
+        yield event
+        if not self.chooser_pending:
+            raise PlaywrightTimeoutError(f'Timeout {timeout}ms exceeded while waiting for event "filechooser"')
 
     async def set_viewport_size(self, size: Any) -> None:
         self.calls.append(("set_viewport_size", size))
@@ -390,9 +438,9 @@ def refusing_page(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_tool_surface() -> None:
     names = {tool.name for tool in asyncio.run(list_tools())}
     assert names == {
-        "back", "click", "click_at", "console_log", "current_url", "drag", "hover",
-        "inspect", "move", "open_page", "page_text", "press_key", "reload", "reset",
-        "screenshot", "scroll", "set_viewport", "type_text",
+        "back", "choose_files", "click", "click_at", "console_log", "current_url", "drag",
+        "drop_files", "hover", "inspect", "move", "open_page", "page_text", "press_key",
+        "reload", "reset", "screenshot", "scroll", "set_viewport", "type_text",
     }
 
 
@@ -406,6 +454,8 @@ def test_tool_arguments() -> None:
     assert properties["click_at"] == {"x", "y", "button", "clicks"}
     assert properties["drag"] == {"x1", "y1", "x2", "y2", "button", "steps", "modifiers"}
     assert properties["move"] == {"x", "y"}
+    assert properties["choose_files"] == {"selector", "paths"}
+    assert properties["drop_files"] == {"paths", "selector"}
 
 
 def test_argument_defaults() -> None:
@@ -615,6 +665,122 @@ def test_click_at_refuses_a_point_the_page_cannot_receive(monkeypatch: pytest.Mo
     refusing_page(monkeypatch)
     with pytest.raises(webview.ToolError, match="finite"):
         asyncio.run(webview.click_at(float("nan"), 20))
+
+
+@pytest.fixture
+def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A stand-in project root holding one document, with a file just outside it."""
+    root = tmp_path / "project"
+    (root / "bugreports").mkdir(parents=True)
+    (root / "bugreports" / "kiste.yaml").write_text("kind: part\n")
+    (tmp_path / "secret.txt").write_text("outside")
+    monkeypatch.setattr(webview, "_PROJECT_ROOT", root)
+    return root
+
+
+def test_choose_files_sets_files_on_a_file_input(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.file_input = True
+    reply = asyncio.run(webview.choose_files("input[type=file]", ["bugreports/kiste.yaml"]))
+    assert reply == "set kiste.yaml on the file input"
+    expected = [project / "bugreports" / "kiste.yaml"]
+    assert ("set_input_files", "input[type=file]", expected, webview._ACTION_TIMEOUT_MS) in page.calls
+    assert not any(call[0] == "locator.click" for call in page.calls)
+
+
+def test_choose_files_answers_the_picker_a_click_opens(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    page = install_page(monkeypatch, FakePage())
+    absolute = str(project / "bugreports" / "kiste.yaml")
+    reply = asyncio.run(webview.choose_files("text=Import file", [absolute]))
+    assert reply == "chose kiste.yaml in the picker 'text=Import file' opened"
+    assert ("locator.click", "text=Import file", webview._ACTION_TIMEOUT_MS) in page.calls
+    assert ("chooser.set_files", [Path(absolute)], webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_choose_files_says_when_a_click_opened_no_picker(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.chooser_opens = False
+    with pytest.raises(webview.ToolError, match="opened no file picker"):
+        asyncio.run(webview.choose_files("button.save", ["bugreports/kiste.yaml"]))
+
+
+def test_choose_files_needs_a_matching_element(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.matches = 0
+    with pytest.raises(webview.ToolError, match="No element matches"):
+        asyncio.run(webview.choose_files("#missing", ["bugreports/kiste.yaml"]))
+
+
+@pytest.mark.parametrize(
+    ("paths", "message"),
+    [
+        ([], "at least one file"),
+        ([""], "path must not be empty"),
+        (["../secret.txt"], "outside the project"),
+        (["bugreports"], "not a file"),
+        (["bugreports/missing.yaml"], "not a file"),
+    ],
+)
+def test_file_tools_refuse_paths_before_a_tab_is_asked_for(
+    monkeypatch: pytest.MonkeyPatch, project: Path, paths: list[str], message: str
+) -> None:
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match=message):
+        asyncio.run(webview.choose_files("input", paths))
+    with pytest.raises(webview.ToolError, match=message):
+        asyncio.run(webview.drop_files(paths))
+
+
+def test_file_tools_refuse_an_absolute_path_outside_the_project(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    refusing_page(monkeypatch)
+    with pytest.raises(webview.ToolError, match="outside the project"):
+        asyncio.run(webview.drop_files([str(project.parent / "secret.txt")]))
+
+
+def test_file_tools_refuse_a_symlink_leading_out_of_the_project(
+    monkeypatch: pytest.MonkeyPatch, project: Path
+) -> None:
+    refusing_page(monkeypatch)
+    (project / "link.txt").symlink_to(project.parent / "secret.txt")
+    with pytest.raises(webview.ToolError, match="outside the project"):
+        asyncio.run(webview.choose_files("input", ["link.txt"]))
+
+
+def test_drop_files_carries_name_type_and_bytes(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    page = install_page(monkeypatch, FakePage())
+    reply = asyncio.run(webview.drop_files(["bugreports/kiste.yaml"]))
+    assert reply == "dropped kiste.yaml on 'body', and the page took it"
+    [drop] = [call for call in page.calls if call[0] == "drop"]
+    _, selector, payload, timeout = drop
+    assert selector == "body"
+    assert timeout == webview._ACTION_TIMEOUT_MS
+    assert [entry["name"] for entry in payload] == ["kiste.yaml"]
+    assert base64.b64decode(payload[0]["data"]) == b"kind: part\n"
+    assert "yaml" in payload[0]["type"]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reply"),
+    [
+        ("refused", "no dragover listener accepted kiste.yaml over 'body', so the drag left without a drop"),
+        ("ignored", "dropped kiste.yaml on 'body', but no drop listener took it"),
+    ],
+)
+def test_drop_files_says_when_nothing_received_the_drop(
+    monkeypatch: pytest.MonkeyPatch, project: Path, outcome: str, reply: str
+) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.drop_outcome = outcome
+    assert asyncio.run(webview.drop_files(["bugreports/kiste.yaml"])) == reply
+
+
+def test_drop_files_refuses_a_payload_over_the_cap(monkeypatch: pytest.MonkeyPatch, project: Path) -> None:
+    refusing_page(monkeypatch)
+    monkeypatch.setattr(webview, "_MAX_DROP_BYTES", 4)
+    with pytest.raises(webview.ToolError, match="choose_files"):
+        asyncio.run(webview.drop_files(["bugreports/kiste.yaml"]))
 
 
 def test_drag_is_a_press_a_travel_and_a_release(monkeypatch: pytest.MonkeyPatch) -> None:

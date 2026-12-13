@@ -148,7 +148,10 @@ optional selector to wait for), `reload`, `back`, `current_url`, `page_text`,
 `console_log`, and for CSS debugging `inspect` (computed styles, box, and what
 covers it), `hover`, `type_text`, `press_key`, `scroll` and `set_viewport` (a
 `scale` above 1 renders readable pixels). `click_at`, `drag` and `move` press
-the page by coordinate, the only way onto a canvas, and `reset` deletes the
+the page by coordinate, the only way onto a canvas. `choose_files` hands project
+files to a file input or to the picker a click opens, and `drop_files` drops
+them as a desktop file drag does (a mouse `drag` never becomes a file drop);
+both take only files inside the project. `reset` deletes the
 browser and relaunches one that has never seen this page. Use it to look at a
 UI change in the real app, not as a substitute for tests.
 

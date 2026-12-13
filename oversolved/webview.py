@@ -23,15 +23,22 @@ lands on the middle of its element. click_at, drag and move address the page
 by coordinate instead: the only way to press a spot on a canvas, since a
 canvas is one large element and the app draws its whole viewport into it.
 
+choose_files and drop_files bring files from the project into the page. A
+raw mouse drag never becomes an HTML5 drop (Chromium makes no DataTransfer
+out of it) and a native file picker has nobody to answer it, so both import
+paths were out of reach before.
+
 reset deletes the whole browser and relaunches one that has never seen this
 page, so a session does not inherit the last one's documents or cookies.
 """
 
 import asyncio
 import base64
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from math import isfinite
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
@@ -39,6 +46,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from playwright.async_api import Browser, CDPSession, ConsoleMessage, Page, Playwright, ViewportSize, async_playwright
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 mcp = MCPServer("webview", version="0.1.0")
 _pw: Playwright | None = None
@@ -77,6 +85,13 @@ _CONSOLE_TYPES = ("debug", "log", "info", "warning", "error", "assert", "pageerr
 _FAILURES = ("error", "assert", "pageerror")
 # The fence of _check_url. Only the user widens it.
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The files choose_files and drop_files may hand the page: this checkout only,
+# the same edge every agent tool keeps to. A relative path is read from here,
+# not from wherever the server process happened to start.
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# A drop carries its bytes as base64 inside one CDP message, which is not the
+# place for a large archive; choose_files hands the path over instead.
+_MAX_DROP_BYTES = 32 * 1024 * 1024
 
 
 class _Clip(TypedDict):
@@ -144,6 +159,41 @@ _METRICS_JS = """
   full_height: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight,
     document.documentElement.offsetHeight, document.body.offsetHeight),
 })
+"""
+
+# Whether choose_files can set its files directly or has to click for a picker.
+_IS_FILE_INPUT_JS = "el => el instanceof HTMLInputElement && el.type === 'file'"
+
+# Runs in the page: the drag events a real file drop fires, carrying a
+# DataTransfer whose types include "Files". A browser only fires the drop when
+# a dragover handler cancelled its default; otherwise the drag leaves, and the
+# script does the same, so a page without a receiver answers as it would to a
+# real drop.
+_DROP_JS = """
+(el, files) => {
+  const transfer = new DataTransfer();
+  for (const f of files) {
+    const raw = atob(f.data);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    transfer.items.add(new File([bytes], f.name, {type: f.type}));
+  }
+  const r = el.getBoundingClientRect();
+  const fire = (type) => {
+    const event = new DragEvent(type, {
+      bubbles: true, cancelable: true, composed: true, dataTransfer: transfer,
+      clientX: r.x + r.width / 2, clientY: r.y + r.height / 2,
+    });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  fire("dragenter");
+  if (!fire("dragover")) {
+    fire("dragleave");
+    return "refused";
+  }
+  return fire("drop") ? "taken" : "ignored";
+}
 """
 
 
@@ -306,6 +356,46 @@ def _named(value: str, name: str) -> str:
 def _argument(value: str | None, name: str) -> str | None:
     """An optional argument: left out is absent, an empty string is a mistake."""
     return None if value is None else _named(value, name)
+
+
+def _project_files(paths: list[str]) -> list[Path]:
+    """The files a call names, each one a regular file inside the project.
+
+    A relative path is read from the project root. The fence is checked on the
+    resolved path, so a symlink or a ".." that leads out of the checkout is
+    refused like an absolute path outside it.
+    """
+    if not paths:
+        raise ToolError("paths must name at least one file")
+    files: list[Path] = []
+    for raw in paths:
+        raw = _named(raw, "path")
+        resolved = (_PROJECT_ROOT / raw).resolve()  # an absolute raw replaces the root
+        if not resolved.is_relative_to(_PROJECT_ROOT):
+            raise ToolError(f"{raw!r} lies outside the project ({_PROJECT_ROOT}); only its files can be handed over")
+        if not resolved.is_file():
+            raise ToolError(f"{raw!r} is not a file in the project")
+        files.append(resolved)
+    return files
+
+
+def _drop_payload(files: list[Path]) -> list[dict[str, str]]:
+    """The files as the drop script builds them: name, type and base64 bytes."""
+    contents = [file.read_bytes() for file in files]
+    total = sum(len(content) for content in contents)
+    if total > _MAX_DROP_BYTES:
+        raise ToolError(
+            f"those files are {total} bytes, over the {_MAX_DROP_BYTES} a drop carries; "
+            "choose_files hands a large file over by path"
+        )
+    return [
+        {
+            "name": file.name,
+            "type": mimetypes.guess_type(file.name)[0] or "",
+            "data": base64.b64encode(content).decode("ascii"),
+        }
+        for file, content in zip(files, contents, strict=True)
+    ]
 
 
 def _record_page_error(error: BaseException) -> None:
@@ -601,6 +691,71 @@ async def move(x: float, y: float) -> str:
         p = await page()
         await p.mouse.move(x, y)
     return f"mouse at {x:g},{y:g}"
+
+
+@mcp.tool()
+async def choose_files(selector: str, paths: list[str]) -> str:
+    """Hand project files to a file input, or to the file picker a click opens.
+
+    When selector names an <input type=file> (hidden ones too) the files are set
+    on it directly. Anything else is clicked, and the picker that click opens is
+    answered with the files, which is how a menu item that calls input.click()
+    is exercised as the user meets it. Either way the input fires its change
+    event. paths are relative to the project root, or absolute inside it.
+    """
+    selector = _named(selector, "selector")
+    files = _project_files(paths)
+    names = ", ".join(file.name for file in files)
+    async with _tool_errors():
+        p = await page()
+        loc = p.locator(selector)
+        if await loc.count() == 0:
+            raise ToolError(f"No element matches {selector!r}")
+        target = loc.first
+        if await target.evaluate(_IS_FILE_INPUT_JS):
+            await target.set_input_files(files, timeout=_ACTION_TIMEOUT_MS)
+            return f"set {names} on the file input"
+        clicked = False
+        try:
+            async with p.expect_file_chooser(timeout=_ACTION_TIMEOUT_MS) as chooser:
+                await target.click(timeout=_ACTION_TIMEOUT_MS)
+                clicked = True
+        except PlaywrightTimeoutError as exc:
+            # A click that opened nothing is the finding, not the timeout.
+            if clicked:
+                raise ToolError(f"clicking {selector!r} opened no file picker") from exc
+            raise
+        await (await chooser.value).set_files(files, timeout=_ACTION_TIMEOUT_MS)
+        return f"chose {names} in the picker {selector!r} opened"
+
+
+@mcp.tool()
+async def drop_files(paths: list[str], selector: str = "body") -> str:
+    """Drop project files on an element, as a file dragged in from the desktop.
+
+    The element (default the body) receives dragenter, dragover and drop at its
+    centre, carrying a DataTransfer whose types include "Files", and the events
+    bubble to the window. As in a real drop, the drop only fires when a dragover
+    listener cancelled its default; otherwise the drag leaves again. The reply
+    says which happened, since a drop nothing received looks the same on a
+    screenshot as one still loading. paths are relative to the project root, or
+    absolute inside it.
+    """
+    selector = _named(selector, "selector")
+    files = _project_files(paths)
+    payload = _drop_payload(files)
+    names = ", ".join(file.name for file in files)
+    async with _tool_errors():
+        p = await page()
+        loc = p.locator(selector)
+        if await loc.count() == 0:
+            raise ToolError(f"No element matches {selector!r}")
+        outcome = await loc.first.evaluate(_DROP_JS, payload, timeout=_ACTION_TIMEOUT_MS)
+    if outcome == "refused":
+        return f"no dragover listener accepted {names} over {selector!r}, so the drag left without a drop"
+    if outcome == "ignored":
+        return f"dropped {names} on {selector!r}, but no drop listener took it"
+    return f"dropped {names} on {selector!r}, and the page took it"
 
 
 @mcp.tool()
