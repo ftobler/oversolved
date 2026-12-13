@@ -105,8 +105,9 @@ export function vertexPositionAt(ref: string, geo: SketchGeometry = {}): [number
 
 /** Two pick reaches, in screen pixels. The ID buffer accepts a mark up to one
  *  reach away; the second covers a sketch plane seen at an angle, where a
- *  world-space distance foreshortens on screen. */
-const VERTEX_SNAP_REACH_PX = 2 * (pickRadiusPx() + 1)
+ *  world-space distance foreshortens on screen. Exported so the invariant that
+ *  it exceeds `pickRadiusPx()` is pinned by a test. */
+export const VERTEX_SNAP_REACH_PX = 2 * (pickRadiusPx() + 1)
 
 /** The position of the hovered vertex: the entity's own coordinate when this
  *  document can resolve the ref, else whatever the hover published (the origin

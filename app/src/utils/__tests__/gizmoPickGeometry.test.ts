@@ -177,7 +177,7 @@ describe('buildGizmoPickGeometry', () => {
   })
 
   // The grab regions used to be 3-4x the drawn line, which bought no reach the
-  // resolver's 17 px window was not already giving and made two handles fight
+  // resolver's pick window was not already giving and made two handles fight
   // over the same pixels. These pin the rule, not the numbers: a pick line is
   // about as wide as the line the user is aiming at.
   it('picks the arrow shaft at the width it is drawn, not a multiple of it', () => {

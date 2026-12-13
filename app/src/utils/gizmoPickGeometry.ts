@@ -11,13 +11,14 @@
 //
 // The shapes here are the PICK shapes. They are deliberately THIN: the ID
 // resolver already scans a window around the cursor and returns the nearest
-// entity within its inscribed disc -- 8 CSS px in every direction, at any
-// device pixel ratio (IdResolver.ts, IdPipeline's DEFAULT_WINDOW_SIZE) -- so
-// grab tolerance is provided once, in pixel space, for every layer. Fattening the geometry on
-// top of that buys no reach and costs precision, because fat volumes from two
-// different handles overlap and the winner is then decided by which triangle
-// happened to rasterize last rather than by where the user aimed. The visual
-// constants live here too so the two can never drift apart.
+// entity within its inscribed disc -- the pick reach in every direction (5 CSS
+// px by default, `pickRadiusPx` in picking/screenSpaceScale.ts), at any device
+// pixel ratio -- so grab tolerance is provided once, in pixel space, for every
+// layer. Fattening the geometry on top of that buys no reach and costs
+// precision, because fat volumes from two different handles overlap and the
+// winner is then decided by which triangle happened to rasterize last rather
+// than by where the user aimed. The visual constants live here too so the two
+// can never drift apart.
 
 import { rotateVector, type Quat, type Vec3 } from '@/utils/transform3d'
 

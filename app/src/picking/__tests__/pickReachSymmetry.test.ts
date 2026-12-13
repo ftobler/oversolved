@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
 import { IdPipeline, SKETCH_VERTEX_LAYER_NAME } from '../IdPipeline'
+import { pickRadiusPx } from '../screenSpaceScale'
 import { idToRGB } from '../idEncoding'
 
 /**
@@ -80,8 +81,8 @@ describe('pick reach symmetry', () => {
         const { p, renderer } = pipelineWithDot(dot)
         const markCentre = { x: Math.floor(dot.x) + 0.5, y: Math.floor(dot.y) + 0.5 }
         for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          expect(reach(p, renderer, markCentre, sx, sy)).toBeGreaterThan(8 - 2 * STEP)
-          expect(reach(p, renderer, markCentre, sx, sy)).toBeLessThanOrEqual(8)
+          expect(reach(p, renderer, markCentre, sx, sy)).toBeGreaterThan(pickRadiusPx() - 2 * STEP)
+          expect(reach(p, renderer, markCentre, sx, sy)).toBeLessThanOrEqual(pickRadiusPx())
         }
         p.dispose()
       }
@@ -132,7 +133,7 @@ describe('pick reach symmetry', () => {
     const dot = { x: 64.5, y: 64.5 }  // dead centre of its pixel
     const { p, renderer } = pipelineWithDot(dot)
     for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      expect(reach(p, renderer, dot, sx, sy)).toBeCloseTo(8, 1)
+      expect(reach(p, renderer, dot, sx, sy)).toBeCloseTo(pickRadiusPx(), 1)
     }
     p.dispose()
   })

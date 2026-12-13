@@ -8,8 +8,8 @@ import { applySectionClipping } from '@/viewport/sectionClipping'
  * Concrete ID layer for B-rep edges.
  *
  * Each segment of every registered edge is drawn as a 1-pixel line via
- * LineSegments. The ID buffer's windowed resolver (default 17px) provides
- * the snap radius, so fattened ribbons are unnecessary -- a thin line
+ * LineSegments. The ID buffer's windowed resolver (a 5 px reach by default)
+ * provides the snap radius, so fattened ribbons are unnecessary -- a thin line
  * at the exact geometry edge is plenty wide for picking.
  *
  * Depth policy: the layer's zPolicy is 'depth-test-against-prev' (no

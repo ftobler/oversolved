@@ -146,8 +146,8 @@ document planes from its filter.
 | 80 | `featureHandle` | feature editing arrows |
 | 90 | `gizmoHandle` | assembly triad grab regions |
 
-The pick window is `DEFAULT_WINDOW_SIZE` = 17 CSS px, scaled by the
-device-pixel ratio at read time; the reach is the inscribed radius, 8 px in
+The pick window is `DEFAULT_WINDOW_SIZE` = 11 CSS px, scaled by the
+device-pixel ratio at read time; the reach is the inscribed radius, 5 px in
 every direction (`pickRadiusPx`). Hit geometry constants:
 `DRAG_SNAP_VERTEX_RADIUS_PX` 20 and `DRAG_SNAP_ENTITY_RADIUS_PX` 8
 (`utils/geometry/dragLogic.ts`) are the drag snap zones, not the ID reach;
@@ -335,7 +335,7 @@ Body snap projection (`utils/geometry/bodySnapProjection.ts`): projects 3D body 
 | `POINT_VIS_PIXELS` | 4 |
 | `DRAG_SNAP_VERTEX_RADIUS_PX` | 20 |
 | `DRAG_SNAP_ENTITY_RADIUS_PX` | 8 |
-| `DEFAULT_WINDOW_SIZE` (ID pick window, CSS px; reach 8) | 17 |
+| `DEFAULT_WINDOW_SIZE` (ID pick window, CSS px; reach 5) | 11 |
 | `VERTEX_PICK_CUBE_PIXELS` | 3 |
 | `CLICK_THRESHOLD_PX` | 4 |
 | `ALIGNMENT_TOLERANCE_DEG` | 10 |

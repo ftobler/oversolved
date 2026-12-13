@@ -4,8 +4,8 @@ import { IdImage } from './pickCanvasHarness'
 
 /**
  * WHICH pixels the resolve scans, asserted against the closed-form region it is
- * supposed to be: the disc of radius 8 CSS px around the cursor's true
- * position, measured to each pixel's CENTRE.
+ * supposed to be: the disc of radius `pickRadiusPx()` (5 CSS px by default)
+ * around the cursor's true position, measured to each pixel's CENTRE.
  *
  * Every earlier test of this either hands the resolver a pre-cut window (so the
  * cut itself is assumed) or samples a handful of directions. Neither can see a
@@ -19,7 +19,7 @@ import { IdImage } from './pickCanvasHarness'
  */
 
 const SIZE = 128
-const RADIUS_CSS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 8
+const RADIUS_CSS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 5
 
 function pipelineFor(image: IdImage, pixelRatio = 1) {
   const p = new IdPipeline({ width: image.width, height: image.height, pixelRatio })
@@ -44,7 +44,7 @@ describe('pick scan region: the disc is around the cursor, not beside it', () =>
     { x: 63.5, y: 65.5 },
   ]
 
-  it('catches exactly the pixels whose centres are within 8 px of the cursor', () => {
+  it('catches exactly the pixels whose centres are within the pick radius of the cursor', () => {
     // The whole claim, swept: 25x25 mark placements per cursor, each asserted
     // against the predicate rather than against a direction sample.
     for (const cursor of CURSORS) {
@@ -70,7 +70,7 @@ describe('pick scan region: the disc is around the cursor, not beside it', () =>
     // is centred correctly but measures from the wrong origin still picks the
     // wrong one of two neighbours. Asserted for marks on all four sides.
     const cursor = { x: 40.25, y: 71.75 }
-    for (const [dx, dy] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [3, -4], [-3, 4]] as const) {
+    for (const [dx, dy] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [3, -3], [-3, 3]] as const) {
       const mx = Math.floor(cursor.x) + dx
       const my = Math.floor(cursor.y) + dy
       const image = new IdImage(SIZE, SIZE)
@@ -95,7 +95,7 @@ describe('pick scan region: the disc is around the cursor, not beside it', () =>
     const above = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'above')
     const below = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'below')
     image.mark(64, 62, above)   // 2 px up the screen
-    image.mark(64, 70, below)   // 5 px down the screen
+    image.mark(64, 69, below)   // 5 px down the screen, on the rim
     expect(p.resolveSync(image.renderer(), cursor)!.entityKey).toBe('above')
     // ...and moving the cursor down past the midpoint hands over to the other.
     expect(p.resolveSync(image.renderer(), { x: 64.5, y: 67.0 })!.entityKey).toBe('below')
@@ -127,7 +127,7 @@ describe('pick scan region: the disc is around the cursor, not beside it', () =>
     for (let deg = 0; deg < 360; deg += 5) {
       const rad = (deg * Math.PI) / 180
       let reach = 0
-      for (let k = 0; k <= 12; k += 0.05) {
+      for (let k = 0; k <= RADIUS_CSS + 2; k += 0.05) {
         const hit = p.resolveSync(renderer, {
           x: markCentre.x + Math.cos(rad) * k,
           y: markCentre.y + Math.sin(rad) * k,
@@ -181,12 +181,13 @@ describe('pick scan region: the disc is around the cursor, not beside it', () =>
   })
 })
 
-describe('pick scan region: the reach is 8 CSS px at every device pixel ratio', () => {
+describe('pick scan region: the reach is a constant CSS distance at every device pixel ratio', () => {
   // The catch region has to be a constant on-screen distance. Expressed in the
-  // device pixels the buffer is actually read in, that is 8 * ratio -- rounded,
-  // because the window edge has to stay odd for the cursor to own a centre pixel.
+  // device pixels the buffer is actually read in, that is RADIUS_CSS * ratio --
+  // rounded, because the window edge has to stay odd for the cursor to own a
+  // centre pixel.
   for (const ratio of [1, 1.5, 2, 3]) {
-    it(`holds the disc at radius round(8 * ${ratio}) device px`, () => {
+    it(`holds the disc at radius round(${RADIUS_CSS} * ${ratio}) device px`, () => {
       const radius = Math.round(RADIUS_CSS * ratio)
       const misses: string[] = []
       for (let my = 64 - radius - 2; my <= 64 + radius + 2; my++) {
@@ -207,7 +208,7 @@ describe('pick scan region: the reach is 8 CSS px at every device pixel ratio', 
 
   it('never reaches less far in device pixels than the unscaled window did', () => {
     // The floor: a browser zoomed below 100% reports a ratio under 1, and
-    // honouring it would read fewer device pixels than the flat 17 this window
+    // honouring it would read fewer device pixels than the flat CSS window this
     // was before it scaled at all.
     for (const ratio of [0.5, 0.75, 0.9, 1]) {
       const p = new IdPipeline({ width: SIZE, height: SIZE, pixelRatio: ratio })

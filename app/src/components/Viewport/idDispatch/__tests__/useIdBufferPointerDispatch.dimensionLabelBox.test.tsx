@@ -10,11 +10,11 @@ import { newIdBufferDispatchFixture, disposeIdBufferDispatchFixture } from './id
 /**
  * A dimension label's click target is the rendered text, not a point. Before
  * the DOM box, only the ring at the label's centre was pickable inside the
- * default 8 px pick reach, so the outer glyphs of any label wider than ~16 px
- * fell through to the geometry behind them (or to a viewport miss that cleared
- * the selection), and hover never reached the text. These tests put the pointer
- * 75 px from the label centre, well beyond any pick window, and expect the
- * label's own handlers to run.
+ * default pick reach, so the outer glyphs of any label wider than about twice
+ * the reach fell through to the geometry behind them (or to a viewport miss
+ * that cleared the selection), and hover never reached the text. These tests
+ * put the pointer 75 px from the label centre, well beyond any pick window, and
+ * expect the label's own handlers to run.
  */
 
 function labelElement(left = 100, top = 50, width = 80, height = 17): HTMLElement {
@@ -53,7 +53,8 @@ describe('useIdBufferPointerDispatch dimension label DOM box', () => {
       onOver: () => {}, onOut: () => {}, onClick,
       onDoubleClick: () => {}, onPointerDown: () => {},
     })
-    // The geometry under that pixel, which an 8 px ring would have resolved.
+    // The geometry under that pixel, which the old ring-only pick would have
+    // resolved.
     pipeline.resolveSync = vi.fn().mockReturnValue({
       id: 1, layer: FACE_LAYER_NAME, entityKey: '@b/face/0', distancePx: 0,
     })
