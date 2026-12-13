@@ -39,9 +39,13 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
   const construction = 'construction' in e && e.construction
   const state = highlightState(selected, hovered, hinted)
   const selectedColor = useMarkColor(usePartSelectionColor())
+  // The constraint-hover pink is the tile fill's mutation token, resolved
+  // through the same inverse as the selection mark so the tile and this line
+  // read as one screen colour rather than one tone-mapped and one not.
+  const constraintHoverColor = useMarkColor(COLOR_CONSTRAINT_HOVER)
   const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
-    : constraintHovered ? COLOR_CONSTRAINT_HOVER
+    : constraintHovered ? constraintHoverColor
     : state === 'hinted' ? COLOR_HINT
     : baseColor
   const lw = hovered ? lineWidth + 1 : lineWidth

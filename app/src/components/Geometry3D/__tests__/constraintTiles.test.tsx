@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, fireEvent } from '@testing-library/react'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { COLOR_CONSTRAINT_AT_EXTREME, COLOR_ERROR, COLOR_ERROR_DEEP } from '@/components/Geometry3D/constants'
+import { TILE_SHOW_DELAY_MS } from '@/components/Geometry3D/tileReveal'
 import type { Sketch, Constraints } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({
@@ -48,14 +49,32 @@ import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import type { PartConstraint } from '@/types/cad'
 
 beforeEach(() => {
+  // Tiles now appear only on hover. Every test that is not about the clock
+  // rests the pointer on the one entity the mocked findEntitiesAtPoint reports
+  // and lets the 500 ms show delay elapse; the clock itself is covered by
+  // Constraints.reveal.test.tsx and tileReveal.test.ts.
+  vi.useFakeTimers()
   useEditorState.setState({
     drag: null,
     hoveredConstraintEntityIds: new Set(),
+    hoveredSelectionId: 'entity:feat1:entity1',
+    hoveredVertexId: null,
+    hoveredVertexPosition: null,
   })
   useSketchUiStore.setState({
     showConstraintTiles: true,
   })
 })
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+// Runs the reveal clock to the first show for the joints the default hover
+// reveals.
+function revealTiles(): void {
+  act(() => { vi.advanceTimersByTime(TILE_SHOW_DELAY_MS) })
+}
 
 const mockSketch: Sketch = {
   line1: { start: [0, 0], end: [10, 0] } as Sketch[string],
@@ -71,7 +90,7 @@ function renderOverlays(
   geometryStale = false,
   authoredConstraints: PartConstraint[] = [],
 ) {
-  return render(
+  const view = render(
     <ConstraintOverlays
       constraints={constraints}
       sketch={mockSketch}
@@ -82,6 +101,8 @@ function renderOverlays(
       authoredConstraints={authoredConstraints}
     />
   )
+  revealTiles()
+  return view
 }
 
 describe('ConstraintTile user-select', () => {
@@ -183,6 +204,27 @@ describe('ConstraintTile see-through background', () => {
     const { container } = renderOverlays()
     fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     expect(tileStyle(container).background).not.toBe('transparent')
+  })
+
+  it('paints the mutation token on hover, with its on-mutation glyph', () => {
+    // The hover fill is the same --mutation pink the hovered constraint paints
+    // its geometry, so the tile and the line it points at read as one colour.
+    useEditorState.setState({ normalSelection: new Set() })
+    const { container } = renderOverlays()
+    const tile = container.querySelector('.icon')!.parentElement!
+    fireEvent.mouseEnter(tile)
+    expect(tile.style.background).toBe('var(--mutation)')
+    expect(tile.querySelector('.icon')!.getAttribute('style')).toContain('var(--on-mutation)')
+  })
+
+  it('shows the selection fill, not the hover fill, when a hovered tile is selected', () => {
+    useEditorState.setState({ normalSelection: new Set() })
+    const { container } = renderOverlays()
+    const tile = container.querySelector('.icon')!.parentElement!
+    fireEvent.mouseEnter(tile)
+    fireEvent.click(tile)
+    expect(tile.style.background).not.toBe('var(--mutation)')
+    expect(tile.style.background).not.toBe('transparent')
   })
 
   it('an at-extreme tile wins over the redundant look and carries the sentence', () => {
@@ -408,6 +450,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
+    revealTiles()
     const imgs = container.querySelectorAll('.icon')
     expect(imgs).toHaveLength(1)
     // The anchor is the first member (l1), and the tile names the set size.
@@ -427,6 +470,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
+    revealTiles()
     fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set(['l1', 'l2']))
   })
@@ -444,6 +488,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
+    revealTiles()
     expect(container.querySelector('.icon')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
     fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     // The held endpoint is a vertex marker, not its whole line.
@@ -467,6 +512,7 @@ describe('ConstraintTile group', () => {
         featureId="feat1"
       />,
     )
+    revealTiles()
     expect(container.querySelector('.icon')!.parentElement!.title).toBe('Group (1 entity, 1 point)')
   })
 })
@@ -499,7 +545,7 @@ describe('tiles sharing a position share one anchor', () => {
   }
 
   function renderAt(constraints: Constraints) {
-    return render(
+    const view = render(
       <ConstraintOverlays
         constraints={constraints}
         sketch={cornerSketch}
@@ -507,6 +553,8 @@ describe('tiles sharing a position share one anchor', () => {
         featureId="feat1"
       />,
     )
+    revealTiles()
+    return view
   }
 
   it('pours two coincidents at one vertex into one anchor, outlining only the redundant one', () => {

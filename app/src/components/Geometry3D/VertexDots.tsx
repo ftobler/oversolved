@@ -50,9 +50,10 @@ export function VertexDot({ x, y, px, baseColor, featureId, entityId, vertexKey,
 
   const state = highlightState(selected, hovered)
   const selectedColor = useMarkColor(usePartSelectionColor())
+  const constraintHoverColor = useMarkColor(COLOR_CONSTRAINT_HOVER)
   const color = state === 'selected' ? selectedColor
     : state === 'hovered' ? COLOR_HOVER
-    : constraintHovered ? COLOR_CONSTRAINT_HOVER : baseColor
+    : constraintHovered ? constraintHoverColor : baseColor
   const layer = entityRenderLayer({ isEditing, selected, hovered })
 
   // After the hooks (rules-of-hooks): a coincident partner is not drawn -- the

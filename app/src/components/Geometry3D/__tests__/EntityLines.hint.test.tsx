@@ -9,6 +9,7 @@ import {
   COLOR_CONSTRAINT_HOVER,
   COLOR_HINT,
   COLOR_SELECTED,
+  COLOR_SELECTED_SKETCH,
   RENDER_ORDER_EDITING,
 } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
@@ -99,6 +100,18 @@ describe('EntityLines relation hint', () => {
       hoveredConstraintEntityIds: new Set(['l1']),
     })
     await renderLines()
-    expect(lastLineProps().color).toBe(COLOR_CONSTRAINT_HOVER)
+    expect(lastLineProps().color).toEqual(markColor(COLOR_CONSTRAINT_HOVER))
+  })
+
+  it('a selected line under a hovered constraint stays the selection colour', async () => {
+    useEditorState.setState({
+      normalSelection: new Set(['entity:sk1:l1']),
+      hoveredConstraintEntityIds: new Set(['l1']),
+      editingFeatureId: 'sk1',
+      activeSketchFeatureId: 'sk1',
+    })
+    await renderLines()
+    expect(lastLineProps().color).toEqual(markColor(COLOR_SELECTED_SKETCH))
+    expect(lastLineProps().color).not.toEqual(markColor(COLOR_CONSTRAINT_HOVER))
   })
 })

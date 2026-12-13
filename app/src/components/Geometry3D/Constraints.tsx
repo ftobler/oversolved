@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
 import { Icon } from '@/components/shared/Icon'
 import type { Sketch, Constraints, Entity, PlaneTransform, PartConstraint, DroppedSketchConstraint } from '@/types/cad'
@@ -13,8 +13,11 @@ import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRe
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { useLongPress } from '@/hooks/useLongPress'
+import { domHandleProps } from '@/picking'
+import { useTileReveal } from '@/components/Geometry3D/useTileReveal'
+import { jointHasSource, jointSourceIds, selectedConstraintKeys, selectionSources, type TileRevealJoint } from '@/components/Geometry3D/tileReveal'
 
-function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, atExtreme, onContextMenu }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; atExtreme?: boolean; onContextMenu?: (pos: [number, number]) => void }) {
+function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, culprit, atExtreme, onContextMenu, onTileEnter, onTileLeave }: { url: string; title: string; id: string; featureId: string; highlightIds: string[]; superfluous?: boolean; culprit?: boolean; atExtreme?: boolean; onContextMenu?: (pos: [number, number]) => void; onTileEnter?: () => void; onTileLeave?: () => void }) {
   const [hovered, setHovered] = useState(false)
   const wasHoveredRef = useRef(false)
   const cId = `constraint:${featureId}:${id}`
@@ -32,18 +35,28 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   const tileHold = useLongPress()
 
   // Clear hover state on unmount so deleting a hovered constraint tile does not
-  // leave the geometry stuck in the constraint-highlight color.
+  // leave the geometry stuck in the constraint-highlight color, and tell the
+  // reveal clock the tile is gone (a joint that unmounts under the pointer must
+  // not stay tile-held). The callback rides a ref: it is inline in the parent,
+  // so depending on it would run this cleanup on every render.
+  const onTileLeaveRef = useRef(onTileLeave)
+  useEffect(() => { onTileLeaveRef.current = onTileLeave })
   useEffect(() => {
     return () => {
-      if (wasHoveredRef.current) setHoveredConstraintEntities(new Set())
+      if (wasHoveredRef.current) {
+        setHoveredConstraintEntities(new Set())
+        onTileLeaveRef.current?.()
+      }
     }
   }, [setHoveredConstraintEntities])
 
   // Idle tiles are see-through so the geometry under them stays visible and
-  // pickable by eye; only the transient hover / selected states get a fill.
+  // pickable by eye; only the transient hover / selected states get a fill. The
+  // hover fill IS the mutation token, the same pink the hovered constraint
+  // paints its geometry, so the tile and the line it points at read as one.
   const state = highlightState(selected, hovered)
   const bgColor = state === 'selected' ? selectedColor
-    : state === 'hovered' ? '#4e4e4e'
+    : state === 'hovered' ? 'var(--mutation)'
     : 'transparent'
   // A culprit tile is drawn in the deeper error red: the whole sketch already
   // paints red on an unsatisfied solve, and the blamed constraints must stand
@@ -54,7 +67,7 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   // the sketch can turn, which the user must be able to pick out.
   // The glyph is an <Icon> mask, so each state is a plain colour: the error
   // red, the at-extreme blue its outline wears, the warning amber.
-  const fgColor = (hovered || selected) ? 'var(--text)'
+  const fgColor = (hovered || selected) ? 'var(--on-mutation)'
     : culprit ? 'var(--error)'
     : atExtreme ? COLOR_CONSTRAINT_AT_EXTREME
     : superfluous ? 'var(--warn)'
@@ -66,9 +79,15 @@ function ConstraintTile({ url, title, id, featureId, highlightIds, superfluous, 
   return (
     <div
       key={id}
+      // An agent finds a revealed tile the way it finds a toolbar button: by
+      // role and accessible name, or by its stable handle. The name never rests
+      // on the title, which the tip layer strips while its tip is open.
+      role="button"
+      aria-label={title}
+      {...domHandleProps(cId)}
       title={title}
-      onMouseEnter={() => { wasHoveredRef.current = true; setHovered(true); setHoveredConstraintEntities(new Set(highlightIds)) }}
-      onMouseLeave={() => { wasHoveredRef.current = false; setHovered(false); setHoveredConstraintEntities(new Set()) }}
+      onMouseEnter={() => { wasHoveredRef.current = true; setHovered(true); setHoveredConstraintEntities(new Set(highlightIds)); onTileEnter?.() }}
+      onMouseLeave={() => { wasHoveredRef.current = false; setHovered(false); setHoveredConstraintEntities(new Set()); onTileLeave?.() }}
       onClick={(e) => {
         e.stopPropagation()
         if (tileHold.suppressClick()) return  // the hold opened the menu
@@ -232,7 +251,7 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
     const eid = (r.entity as string | undefined) || 'default'
     const entity = sketch[eid] as Entity | undefined
 
-    if (showConstraintTiles && r.kind.startsWith('symbol_')) {
+    if (r.kind.startsWith('symbol_')) {
       const url = getIconUrl(r.kind)
       if (!url) continue
       let at: [number, number]
@@ -313,15 +332,55 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
     }
   }
 
+  // A joint answers to the union of its tiles' highlight ids and the entities at
+  // its anchor. The reveal hook turns the canvas hover into per-joint clocks.
+  const joints: TileRevealJoint[] = []
+  for (const [atKey, { at, icons }] of atGroups) {
+    const source = jointSourceIds(
+      icons.flatMap(icon => icon.highlightIds),
+      findEntitiesAtPoint(sketch, at),
+      id => sketch[id] !== undefined,
+    )
+    joints.push({ key: atKey, entityIds: source.entityIds, vertexIds: source.vertexIds, at })
+  }
+
+  // What a selection holds on screen without a hover: the joint of a selected
+  // constraint (a clicked tile selects itself before its context menu opens, so
+  // the menu's joint rides this too), and the joints of selected sketch
+  // entities. The latter is the touch path: a tap has no hover, and the
+  // geometry stays selected while its tiles are read.
+  const normalSelection = useSketchEditorStore(s => s.normalSelection)
+  const selectedConstraints = useMemo(() => selectedConstraintKeys(featureId, normalSelection), [featureId, normalSelection])
+  const selectedGeometry = useMemo(() => selectionSources(featureId, normalSelection), [featureId, normalSelection])
+  const jointByKey = new Map(joints.map(joint => [joint.key, joint]))
+  // The toggle off hides ordinary tiles even while selected, so a held set only
+  // exists while the ordinary tiles are allowed at all.
+  const keptJoints = new Set<string>()
+  if (!geometryStale && showConstraintTiles) {
+    for (const [atKey, { icons }] of atGroups) {
+      if (icons.some(icon => selectedConstraints.has(icon.key))
+        || jointHasSource(jointByKey.get(atKey)!, selectedGeometry)) keptJoints.add(atKey)
+    }
+  }
+  const { visible, tileEnter, tileLeave } = useTileReveal(featureId, joints, keptJoints, !geometryStale)
+
   // A joint's tiles form an explicit grid, three per row and further rows
   // below, so a busy vertex shows every constraint instead of stacking them.
+  // A hidden joint is not mounted: an invisible tile would keep catching clicks
+  // over the geometry it belongs to.
   for (const [atKey, { at, icons }] of atGroups) {
+    const exempt = icons.some(icon => icon.culprit || icon.atExtreme || icon.superfluous)
+    if (!exempt) {
+      // The toggle off still hides every ordinary tile, hovered or selected;
+      // exempt tiles are findings and stay.
+      if (!showConstraintTiles || !visible.has(atKey)) continue
+    }
     const cols = Math.min(icons.length, ICON_COLS)
     symbolElements.push(
       <OverlayHtml key={`icons-${atKey}`} position={[at[0], at[1], LABEL_Z_OFFSET]} style={{ pointerEvents: 'none' }}>
         <div style={{ marginLeft: 20, marginTop: -8, display: 'grid', gridTemplateColumns: `repeat(${cols}, ${ICON_SIZE}px)`, width: cols * ICON_SIZE + (cols - 1) * 2, gap: 2 }}>
           {icons.map(({ url, title, key, highlightIds, superfluous, culprit, atExtreme }) => (
-            <ConstraintTile key={key} url={url} title={title} id={key} featureId={featureId} highlightIds={highlightIds} superfluous={superfluous} culprit={culprit} atExtreme={atExtreme} onContextMenu={onSelectionContextMenu ? pos => onSelectionContextMenu(`constraint:${featureId}:${key}`, pos) : undefined} />
+            <ConstraintTile key={key} url={url} title={title} id={key} featureId={featureId} highlightIds={highlightIds} superfluous={superfluous} culprit={culprit} atExtreme={atExtreme} onTileEnter={() => tileEnter(atKey)} onTileLeave={() => tileLeave(atKey)} onContextMenu={onSelectionContextMenu ? pos => onSelectionContextMenu(`constraint:${featureId}:${key}`, pos) : undefined} />
           ))}
         </div>
       </OverlayHtml>

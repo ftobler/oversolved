@@ -4,6 +4,7 @@ import { useSketchUiStore, useSketchEditorStore } from '@/stores/sketchEditorSto
 import { useEditorState } from '@/hooks/useEditorState'
 import type { Sketch, Constraints } from '@/types/cad'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
+import { TILE_SHOW_DELAY_MS } from '@/components/Geometry3D/tileReveal'
 
 installPointerEventStub('touch')
 
@@ -59,10 +60,21 @@ const constraints: Constraints = {
   proj_face: { render: { kind: 'symbol_coincident', at: [5, 0] }, residual: 0 } as Constraints[string],
 }
 
+// Tiles are revealed by a hover now; every test here rests the pointer on the
+// entity the mocked findEntitiesAtPoint names and runs the 500 ms clock.
+function revealTiles(): void {
+  act(() => { vi.advanceTimersByTime(TILE_SHOW_DELAY_MS) })
+}
+
 describe('ConstraintTile right-click', () => {
   beforeEach(() => {
-    useEditorState.setState({ normalSelection: new Set() })
+    vi.useFakeTimers()
+    useEditorState.setState({ normalSelection: new Set(), hoveredSelectionId: 'entity:sketch2:entity1' })
     useSketchUiStore.setState({ showConstraintTiles: true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('claims the event, selects the tile and hands the page its constraint id', () => {
@@ -76,6 +88,7 @@ describe('ConstraintTile right-click', () => {
         onSelectionContextMenu={onSelectionContextMenu}
       />,
     )
+    revealTiles()
 
     const tile = container.querySelector('.icon')!.parentElement!
     const event = createEvent.contextMenu(tile, { clientX: 42, clientY: 24 })
@@ -89,7 +102,7 @@ describe('ConstraintTile right-click', () => {
 
 describe('ConstraintTile touch hold', () => {
   beforeEach(() => {
-    useEditorState.setState({ normalSelection: new Set() })
+    useEditorState.setState({ normalSelection: new Set(), hoveredSelectionId: 'entity:sketch2:entity1' })
     useSketchUiStore.setState({ showConstraintTiles: true })
     vi.useFakeTimers()
   })
@@ -109,6 +122,7 @@ describe('ConstraintTile touch hold', () => {
         onSelectionContextMenu={onSelectionContextMenu}
       />,
     )
+    revealTiles()
 
     const tile = container.querySelector('.icon')!.parentElement!
     fireEvent.pointerDown(tile, {
@@ -133,6 +147,7 @@ describe('ConstraintTile touch hold', () => {
         onSelectionContextMenu={vi.fn()}
       />,
     )
+    revealTiles()
 
     const tile = container.querySelector('.icon')!.parentElement!
     fireEvent.pointerDown(tile, {

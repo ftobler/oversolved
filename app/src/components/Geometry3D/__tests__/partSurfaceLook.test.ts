@@ -7,9 +7,11 @@ import {
   partRemovedColorIsDistinct,
   hintColorsAreDistinct,
   failedHintColorsAreDistinct,
+  constraintHoverColorIsDistinct,
   REMOVED_COLOR_MIN_DISTANCE,
   HINT_COLOR_MIN_DISTANCE,
   FAILED_HINT_COLOR_MIN_DISTANCE,
+  CONSTRAINT_HOVER_COLOR_MIN_DISTANCE,
   COLOR_PART_DEFAULT,
   COLOR_PART_SELECTED,
   COLOR_PART_REMOVED,
@@ -100,6 +102,16 @@ describe('relation hint colours', () => {
       .toBeGreaterThanOrEqual(FAILED_HINT_COLOR_MIN_DISTANCE)
     expect(line.distance, `failed line too close to ${line.nearest}`)
       .toBeGreaterThanOrEqual(FAILED_HINT_COLOR_MIN_DISTANCE)
+  })
+
+  it('the constraint-hover pink is distinct from the states it shares a sketch with', () => {
+    // A hovered constraint paints its geometry in the mutation pink, in the same
+    // scene as the sketch's selection violet, the hint cyan, hover white and the
+    // error reds. The nearest claimant is the error red at about 82 RGB units;
+    // the pinned floor keeps a re-hue from drifting it into that family.
+    const { nearest, distance } = constraintHoverColorIsDistinct()
+    expect(distance, `constraint hover too close to ${nearest}`)
+      .toBeGreaterThanOrEqual(CONSTRAINT_HOVER_COLOR_MIN_DISTANCE)
   })
 })
 
