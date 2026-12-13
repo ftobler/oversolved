@@ -1,6 +1,7 @@
 import type { PartFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { partInstanceLabel } from '@/utils/assemblyTreeModel'
+import { featureRowName } from '@/utils/core/displayNames'
 
 /** One line of the rebuild timing popover: a stable key, the label the user
  *  sees, and the phase's duration. */
@@ -12,8 +13,9 @@ export interface TimingRow {
 
 /**
  * The part editor's rows: one per feature the last solve timed, in feature
- * order, labelled as the popover has always labelled them. A feature missing
- * from the timing table (a feature that never ran) contributes no row.
+ * order, named exactly as the feature tree names them (`extrude 2`,
+ * `sketch 'Base profile'`, `width`). A feature missing from the timing table
+ * (a feature that never ran) contributes no row.
  */
 export function featureTimingRows(
   featureTimings: Record<string, number>,
@@ -21,7 +23,7 @@ export function featureTimingRows(
 ): TimingRow[] {
   return features
     .filter(f => f.id in featureTimings)
-    .map(f => ({ id: f.id, label: f.label ?? f.kind, ms: featureTimings[f.id] }))
+    .map(f => ({ id: f.id, label: featureRowName(f, features), ms: featureTimings[f.id] }))
 }
 
 /**
