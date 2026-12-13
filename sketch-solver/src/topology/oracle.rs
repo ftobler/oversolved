@@ -12,9 +12,10 @@
 //!    `scale/200`), mark a cell "on curve" when its rectangle comes within
 //!    `3 * TOL_TOPOLOGY_MERGE` of a curve, and flood fill the rest from the
 //!    border. A cell the fill does not reach must lie inside exactly one built
-//!    face (outer loop minus holes), unless the even/odd hole rule reads its
-//!    region as a hole, where it must lie in none; a reached cell must lie
-//!    inside none. This judges the result without trusting the builder at all.
+//!    face (outer loop minus holes): every traced face is an area, so a cell
+//!    inside any drawn or carrier loop is expected to be filled. A reached cell
+//!    must lie inside none. This judges the result without trusting the builder
+//!    at all.
 //! 2. Structure: every loop closes and is non-self-intersecting, every face
 //!    side lands on a registered vertex of its own geometry, every face side
 //!    names a real non-construction input entity, every hole loop is the
@@ -299,7 +300,7 @@ pub(crate) fn check_topology_with_contacts(
     let voids = region_polys(&out.void_regions, chord_tol);
 
     if !curves.is_empty() {
-        let shells = holes::chains_of(&curves, chord_tol, &out.edges);
+        let shells = holes::chains_of(&curves, chord_tol);
         let authored = holes::authored_chains(&curves, chord_tol);
         let split = holes::split_chains(&out.edges, chord_tol);
         violations.extend(coverage_violations(
@@ -308,21 +309,6 @@ pub(crate) fn check_topology_with_contacts(
     }
 
     let verts: BTreeMap<String, Vec2> = out.vertices.iter().map(|(k, v)| (k.clone(), *v)).collect();
-    for (hi, hole) in out.hole_regions.iter().enumerate() {
-        // A hole region is a traced face the even/odd rule refused to fill; it
-        // must be as well-formed as any surface (closure, live ids, geometry
-        // reaching its vertices), or the subdivision it stands for is broken.
-        check_loop(
-            &format!("hole region {hi}"),
-            &hole.boundary,
-            &verts,
-            &input_ids,
-            &construction_ids,
-            chord_tol,
-            &declared,
-            &mut violations,
-        );
-    }
     for (vi, void) in out.void_regions.iter().enumerate() {
         // A void is a traced face the material rule refused to fill; it is
         // still a face of the subdivision and must be as well formed.

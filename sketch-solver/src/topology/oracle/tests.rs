@@ -801,23 +801,30 @@ fn a_self_crossing_spline_keeps_the_oracle_clean() {
 }
 
 #[test]
-fn a_line_across_a_washer_keeps_two_c_shapes() {
-    // The even/odd rule end to end: slicing a washer across must leave the two
-    // ring halves as the fillable areas and read the bore's halves as holes.
-    // Before the rule, connected geometry made each half its own loop and the
-    // DCEL emitted four fillable regions (this input used to carry a
-    // known-limitation tag).
+fn a_line_across_a_washer_keeps_all_four_pieces_as_areas() {
+    // The overturn end to end: slicing a washer across leaves four areas, the
+    // two ring pieces AND the two bore pieces, tiling the outer disk. Every
+    // traced face is a fillable area; nothing is a hole region.
     let geom = vec![
         ("outer".into(), circle([0.0, 0.0], 2.0)),
         ("inner".into(), circle([0.0, 0.0], 1.0)),
         ("slice".into(), line([-3.0, 0.0], [3.0, 0.0])),
     ];
     let out = detect_topology(&geom, &[]);
-    assert_eq!(out.surfaces.len(), 2, "the two ring halves");
-    assert_eq!(out.hole_regions.len(), 2, "the two bore halves");
+    assert_eq!(out.surfaces.len(), 4, "two ring pieces and two bore pieces");
     for s in &out.surfaces {
         assert!(s.holes.is_empty(), "a ring half carries no hole of its own");
     }
+    let area: f64 = out
+        .surfaces
+        .iter()
+        .map(|s| loop_area_centroid(&s.boundary).0)
+        .sum();
+    let disc = std::f64::consts::PI * 4.0;
+    assert!(
+        (area - disc).abs() < 1e-3,
+        "the four pieces tile the disk {disc}: {area}"
+    );
     let violations = texts(&check_topology(&geom, &out));
     assert!(violations.is_empty(), "{violations:?}");
 }

@@ -12,7 +12,7 @@ use super::geometry::{
     bbox_of, loop_polygon, point_in_polygon, sample_curve, seg_rect_dist, seg_seg_intersect,
     Sampled,
 };
-use super::holes::{holds_any, holds_closed, hole_expected, Chain, ClosedChain};
+use super::holes::{holds_any, holds_closed, Carrier, ClosedChain};
 use super::{Curve, Violation};
 
 /// Cells along the bbox diagonal: the plan's `scale/200`.
@@ -241,7 +241,7 @@ pub(crate) fn coverage_violations(
     faces: &[FacePoly],
     voids: &[FacePoly],
     chord_tol: f64,
-    shells: &[Chain],
+    shells: &[Carrier],
     authored: &[ClosedChain],
     split: &[ClosedChain],
     declared: &[(Vec2, Vec2)],
@@ -366,13 +366,6 @@ pub(crate) fn coverage_violations(
     let mut unreached_example: Option<(Vec2, usize)> = None;
     let mut reached_inside = 0usize;
     let mut reached_example: Option<Vec2> = None;
-    // Cells whose region the oracle's own even/odd rule reads as a hole but
-    // which the builder filled anyway: the one way a hole region can be wrong
-    // in the filling direction. (The other direction, a material region left
-    // unfilled, lands in the lost-area count, because the oracle expects a
-    // face there.)
-    let mut hole_filled = 0usize;
-    let mut hole_example: Option<Vec2> = None;
     for j in 0..grid.ny {
         for i in 0..grid.nx {
             let k = j * grid.nx + i;
@@ -402,12 +395,7 @@ pub(crate) fn coverage_violations(
                 }
                 continue;
             }
-            if hole_expected(p, shells) {
-                if inside > 0 {
-                    hole_filled += 1;
-                    hole_example.get_or_insert(p);
-                }
-            } else if inside == 0 {
+            if inside == 0 {
                 // A cell inside an authored loop (or a shell) and in no face
                 // is a lost area, even if the builder published a void there:
                 // a real loop must be material. A published void excuses a
@@ -446,16 +434,6 @@ pub(crate) fn coverage_violations(
         ));
     } else if unreached_missing > 0 || unreached_multi > 0 {
         unreachable!("counts only accumulate with an example");
-    }
-    if let Some(p) = hole_example {
-        out.push(Violation::new(
-            "coverage",
-            format!(
-                "coverage (hole region filled): {hole_filled} cells read as holes sit inside a \
-                 face, first at ({:.6}, {:.6})",
-                p[0], p[1]
-            ),
-        ));
     }
     if let Some(p) = reached_example {
         out.push(Violation::new(

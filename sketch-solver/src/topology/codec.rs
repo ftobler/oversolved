@@ -408,7 +408,6 @@ fn reject_non_finite_output(out: &TopologyOut) -> Result<(), TopologyCodecError>
     let bad_boundary = out
         .surfaces
         .iter()
-        .chain(out.hole_regions.iter())
         .flat_map(|s| s.boundary.iter().chain(s.holes.iter().flatten()))
         .find(|be| !geom_is_finite(&be.geom));
     if let Some(be) = bad_boundary {
@@ -581,21 +580,6 @@ pub fn encode_output(out: &TopologyOut) -> Result<Vec<u8>, TopologyCodecError> {
         })
         .collect();
 
-    // The even/odd hole faces, in the same shape. The TS decorator reads only
-    // `surfaces`, so these travel straight through it into the profile dump;
-    // the oracle is their consumer.
-    let hole_regions: Vec<Value> = out
-        .hole_regions
-        .iter()
-        .map(|s| {
-            let mut m = Map::new();
-            let boundary: Vec<Value> = s.boundary.iter().map(boundary_edge_value).collect();
-            m.insert("boundary".into(), Value::Array(boundary));
-            m.insert("face_entity_ids".into(), json!(s.face_entity_ids));
-            Value::Object(m)
-        })
-        .collect();
-
     // Declared contacts the geometry did not meet. The TS decorator carries
     // them beside the surfaces so the feature error can name the authored
     // constraint id instead of only the nearest open ends.
@@ -617,7 +601,6 @@ pub fn encode_output(out: &TopologyOut) -> Result<Vec<u8>, TopologyCodecError> {
         "vertices": Value::Object(verts),
         "edges": edges,
         "surfaces": surfaces,
-        "hole_regions": hole_regions,
         "unmet_contacts": unmet_contacts,
     });
     serde_json::to_vec(&root).map_err(TopologyCodecError::Json)
