@@ -2404,7 +2404,7 @@
       "type": "object",
       "properties": {
         "reference": {
-          "description": "A cylinder face, circular edge, straight edge or sketch curve.",
+          "description": "A cylinder face, circular edge, straight edge, sketch curve or plane (its\nnormal through its origin, with the radius entered).",
           "$ref": "#/$defs/Ref"
         },
         "radius_mode": {

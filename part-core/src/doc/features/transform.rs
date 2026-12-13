@@ -119,7 +119,8 @@ pub struct VariableFeatureDef {
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct HelixFeatureDef {
-    /// A cylinder face, circular edge, straight edge or sketch curve.
+    /// A cylinder face, circular edge, straight edge, sketch curve or plane (its
+    /// normal through its origin, with the radius entered).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub reference: Option<Ref>,

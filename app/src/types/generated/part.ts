@@ -568,7 +568,8 @@ unit?: string, };
 
 export type HelixFeatureDef = {
 /**
- * A cylinder face, circular edge, straight edge or sketch curve.
+ * A cylinder face, circular edge, straight edge, sketch curve or plane (its
+ * normal through its origin, with the radius entered).
  */
 reference?: Ref, radius_mode?: HelixRadiusMode, radius?: NumberOrExpr, mode?: HelixMode, pitch?: NumberOrExpr, turns?: NumberOrExpr, height?: NumberOrExpr, helix_angle?: NumberOrExpr, height_from_reference?: boolean, offset?: NumberOrExpr, start_angle?: NumberOrExpr, hand?: HelixHand, direction?: HelixDirection, };
 
