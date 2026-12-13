@@ -233,15 +233,13 @@ describe('featureProblems', () => {
     })
   })
 
-  it('carries a boolean seam refusal through the problem list unchanged', () => {
-    // The kernel's seam case must reach the caller verbatim: the reported bug's
-    // text said "exact tangency" and sent the diagnosis at the radii, while the
-    // defect was the face rebuild across a revolve's seam.
-    const message =
-      'boolean fuse: the kernel returned an unsound result (the result is not a valid solid ' +
-      `(BRepCheck_Analyzer)). ${BOOLEAN_SEAM_HINT}`
-    expect(message).toContain('periodic seam')
-    expect(message).not.toContain('exact tangency')
+  it('carries an unsound-result refusal through the problem list unchanged', () => {
+    // A result the kernel cannot vouch for is refused with the plain sentence:
+    // no measured reason and no advice reach the row, and the seam/tangency
+    // family stays on the error's detail for the log and the tests.
+    const message = 'boolean: part 1: the result is not a valid solid; the build was refused'
+    expect(message).not.toContain(BOOLEAN_SEAM_HINT)
+    expect(message).not.toMatch(/\d{2,}/)
     expect(featureProblems(problemDoc(), {
       ...outcomes,
       ex1: { status: 'exception', exception: message },

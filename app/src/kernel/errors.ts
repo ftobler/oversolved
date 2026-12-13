@@ -20,6 +20,25 @@ export function extractErrorMessage(e: unknown): string {
 export const KERNEL_FAULT_PREFIX = 'kernel fault'
 
 /**
+ * A fuse or cut whose result the kernel cannot vouch for, named by the body it
+ * would have changed. `detail` is the measured reason (BooleanSoundnessError's
+ * detail) for the kernel log and the tests; the message is the sentence a
+ * person reads. The builder prefixes the feature kind and the body's display
+ * name, so the body id never reaches the user.
+ */
+export class UnsoundResultRefusal extends Error {
+  readonly partId: string
+  readonly detail: string
+
+  constructor(partId: string, detail: string) {
+    super('the result is not a valid solid; the build was refused')
+    this.name = 'UnsoundResultRefusal'
+    this.partId = partId
+    this.detail = detail
+  }
+}
+
+/**
  * Selector-ready elements a feature refusal can name. The kernel's own refusal
  * carries canonical element indices, so the throwing leaf maps them to the
  * construction UUID query strings a caller can paste into a later feature. The
