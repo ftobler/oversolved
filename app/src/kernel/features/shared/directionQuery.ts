@@ -5,6 +5,7 @@
 // is reached only from the strict direction resolver.
 
 import type { Repository } from '../../query'
+import type { PartSolid } from '../../types3d'
 import { axisOfPlaneRecord, lookupPlaneRecord, sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisCarrierKind, type AxisSenseContext } from './axisSense'
 
@@ -86,7 +87,7 @@ export function resolveCircularReference(
   // querying the ref again. The lookup translates the bare Front/Top/Right
   // spelling (the repo only holds the builtin_plane_* keys) and falls back to a
   // bare plane id, which `globalRepo.query` alone does not.
-  const record = lookupPlaneRecord(globalRepo, query, partStore)
+  const record = lookupPlaneRecord(globalRepo, query, partStore as Record<string, PartSolid> | null)
   const plane = axisOfPlaneRecord(record)
   if (plane !== null) {
     return { kind: 'plane_axis', axis: plane.direction, origin: plane.origin, xAxis: plane.xAxis }

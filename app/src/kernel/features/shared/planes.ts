@@ -105,7 +105,7 @@ export function resolvePlaneRecord(
 export function lookupPlaneRecord(
   globalRepo: Repository,
   query: string,
-  partStore: Record<string, unknown> | null,
+  partStore: Record<string, PartSolid> | null,
 ): PlaneRecord | null {
   // A bare builtin name is a UI spelling, not a repo key: the repo holds
   // `builtin_plane_top`, so translate before asking it anything.
@@ -180,7 +180,7 @@ export function axisOfPlaneRecord(record: PlaneRecord | null | undefined): Plane
 export function planeAsAxis(
   globalRepo: Repository,
   query: string,
-  partStore: Record<string, unknown> | null,
+  partStore: Record<string, PartSolid> | null,
 ): PlaneAxis | null {
   return axisOfPlaneRecord(lookupPlaneRecord(globalRepo, query, partStore))
 }

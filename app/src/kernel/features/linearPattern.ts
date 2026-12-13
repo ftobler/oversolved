@@ -142,7 +142,7 @@ function lengthPickRefusal(query: string, globalRepo: Repository, partStore: Dic
   // One lookup names both the shape and the reason. A plane is asked as a
   // RECORD, not through planeAsAxis: a plane whose normal is zero still has to
   // read as a plane here instead of falling through to the flat-face noun.
-  const data = lookupPlaneRecord(globalRepo, query, partStore) as (PlaneRecord & Dict) | null
+  const data = lookupPlaneRecord(globalRepo, query, partStore as Record<string, PartSolid> | null) as (PlaneRecord & Dict) | null
   if (data !== null && isPlaneRecord(data)) return 'a plane has none'
   const start = data?.start as number[] | undefined
   const end = data?.end as number[] | undefined
@@ -237,7 +237,7 @@ export function resolveLinearStep(
   // A pick the circular reference skipped may still be a face or an edge too
   // short to carry a direction: say which, instead of "did not resolve". The
   // plane spelling path names a bare plane id here too.
-  const data = lookupPlaneRecord(globalRepo, query, partStore) as Dict | null
+  const data = lookupPlaneRecord(globalRepo, query, partStore as Record<string, PartSolid> | null) as Dict | null
   if (data !== null && ('normal' in data || Array.isArray(data.start))) {
     throw new Error(
       `pattern: directive length needs a pick with a length (a straight edge, cylinder or cone); ${lengthPickRefusal(query, globalRepo, partStore)}`,
