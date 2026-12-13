@@ -136,7 +136,7 @@ features:
     const row = screen.getByText("sketch 'Sketch 1'").closest('.feature-item') as HTMLElement
     // A suppressed row trades its eye for unsuppress; the stored flag the eye
     // used to show is left alone, so the sketch comes back as the user set it.
-    expect(within(row).queryByTitle('Hide')).toBeNull()
+    expect(within(row).queryByRole('button', { name: 'Hide' })).toBeNull()
     fireEvent.click(within(row).getByTitle('Unsuppress'))
 
     await waitFor(() => {

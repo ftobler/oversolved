@@ -88,10 +88,10 @@ describe('plane-on-face and the nested edit session guard', () => {
     // the starting state but, if per-action, leave two distinct entries. ex1
     // consumes sk0, so the fixture spends its auto-hide to start it shown.
     const sk0Item = () => screen.getByText("sketch 'Sketch 0'").closest('.feature-item') as HTMLElement
-    fireEvent.click(within(sk0Item()).getByTitle('Hide'))
-    await waitFor(() => expect(within(sk0Item()).queryByTitle('Show')).not.toBeNull())
-    fireEvent.click(within(sk0Item()).getByTitle('Show'))
-    await waitFor(() => expect(within(sk0Item()).queryByTitle('Hide')).not.toBeNull())
+    fireEvent.click(within(sk0Item()).getByRole('button', { name: 'Hide' }))
+    await waitFor(() => expect(within(sk0Item()).queryByRole('button', { name: 'Show' })).not.toBeNull())
+    fireEvent.click(within(sk0Item()).getByRole('button', { name: 'Show' }))
+    await waitFor(() => expect(within(sk0Item()).queryByRole('button', { name: 'Hide' })).not.toBeNull())
 
     // Undo inside the open sketch stays in it and pops only the SECOND toggle,
     // landing sk0 back on hidden. A suppressed (aggregate) session would have
@@ -100,7 +100,7 @@ describe('plane-on-face and the nested edit session guard', () => {
     await act(async () => { executeCommand('undo') })
 
     await waitFor(() => {
-      expect(within(sk0Item()).queryByTitle('Show')).not.toBeNull()
+      expect(within(sk0Item()).queryByRole('button', { name: 'Show' })).not.toBeNull()
     })
     expect(usePartEditorStore.getState().features.some(f => f.id === editingId)).toBe(true)
   })

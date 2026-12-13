@@ -15,13 +15,18 @@ interface RebuildButtonProps {
   isLoading?: boolean
   disabled?: boolean
   validation?: RebuildValidation | null
-  // What the hover tooltip says. The accessible name stays "Rebuild geometry"
-  // for both editors; the assembly only widens the tooltip to say what its
-  // rebuild covers.
-  title?: string
+  // What the hover hint says, drawn as the timing popover's subline. The
+  // accessible name stays "Rebuild geometry" for both editors; the assembly
+  // only widens the hint to say what its rebuild covers.
+  hint?: string
 }
 
-export function RebuildButton({ timings, onClick, isLoading, disabled, validation, title = 'Rebuild geometry (clears cache)' }: RebuildButtonProps) {
+// The hint lives in the timing popover, not in a `title`: the same hover opens
+// that popover, and a tooltip beside it would be a second hint surface on top
+// of the first. The button keeps only its accessible name.
+const DEFAULT_HINT = 'click to rebuild, clears cache'
+
+export function RebuildButton({ timings, onClick, isLoading, disabled, validation, hint = DEFAULT_HINT }: RebuildButtonProps) {
   const [isButtonHovered, setIsButtonHovered] = useState(false)
   const [isPopoverHovered, setIsPopoverHovered] = useState(false)
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -47,13 +52,21 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
     }, 500)
   }, [cancelHide])
 
+  const show = useCallback(() => {
+    cancelHide()
+    setIsButtonHovered(true)
+  }, [cancelHide])
+
   // A hover-then-navigate-away can unmount within the pending hide window;
   // without this the timeout still fires and calls setState on an unmounted
   // component.
   useEffect(() => cancelHide, [cancelHide])
 
+  // The container takes the hover as well as the button: a disabled button
+  // (mid-rebuild) receives no pointer events, so this is the only element that
+  // can still show the hint while the spinner runs.
   return (
-    <div className="rebuild-button-container">
+    <div className="rebuild-button-container" onMouseEnter={show} onMouseLeave={scheduleHide}>
       {totalMs > 0 && (
         <span className="rebuild-time-label">{formatMs(totalMs)}</span>
       )}
@@ -62,12 +75,8 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
         className="rebuild-button"
         onClick={onClick}
         disabled={disabled || isLoading}
-        title={title}
         aria-label="Rebuild geometry"
-        onMouseEnter={() => {
-          cancelHide()
-          setIsButtonHovered(true)
-        }}
+        onMouseEnter={show}
         onMouseLeave={scheduleHide}
       >
         {isLoading ? (
@@ -79,6 +88,7 @@ export function RebuildButton({ timings, onClick, isLoading, disabled, validatio
 
       <RebuildTimingPopover
         timings={timings}
+        hint={hint}
         isVisible={isVisible}
         validation={validation}
         anchorRef={buttonRef}

@@ -73,9 +73,10 @@ export function PartsList() {
                   <button
                     className="part-visibility-btn"
                     onClick={(e) => { e.stopPropagation(); onMutation({ type: 'set_body_visibility', bodyId, visible: isHidden }) }}
-                    title={isHidden ? 'Show' : 'Hide'}
+                    data-tip={isHidden ? 'Show' : 'Hide'}
+                    aria-label={isHidden ? 'Show part' : 'Hide part'}
                   >
-                    <Icon src={isHidden ? iconEyeOffIcon : iconEyeIcon} label={isHidden ? 'Hidden' : 'Visible'} />
+                    <Icon src={isHidden ? iconEyeOffIcon : iconEyeIcon} />
                   </button>
                   <button
                     className="part-context-btn"

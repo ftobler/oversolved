@@ -102,9 +102,12 @@ export function FeatureItemActions({
         <button
           className="feature-visibility-btn"
           onClick={(e) => { e.stopPropagation(); onToggleVisibility(featureId) }}
-          title={isVisible ? 'Hide' : 'Show'}
+          // The word flips under the pointer, so it rides on data-tip rather
+          // than a title the layer would have to stash and write back.
+          data-tip={isVisible ? 'Hide' : 'Show'}
+          aria-label={isVisible ? 'Hide' : 'Show'}
         >
-          <Icon src={isVisible ? iconEyeIcon : iconEyeOffIcon} label={isVisible ? 'Visible' : 'Hidden'} />
+          <Icon src={isVisible ? iconEyeIcon : iconEyeOffIcon} />
         </button>
       )}
       {/* Reserve the visibility slot on an editable kind the visibility table

@@ -14,7 +14,7 @@ export function gate(available: boolean, reason: string): ToolGate {
 
 /** The disabled flag and tooltip for a toolbar button. An enabled tool keeps
  *  its action title; a locked one appends the reason, so the button says why it
- *  is greyed out when the browser shows its tooltip. */
+ *  is greyed out when the layer shows its tip. */
 export function toolButtonState(title: string, verdict: ToolGate): { title: string; disabled: boolean } {
   return verdict === true
     ? { title, disabled: false }
