@@ -9,6 +9,7 @@ import { okResult, type Result } from '@/session/result'
 import type { Mutation, PartDoc } from '@/types/cad'
 import {
   publishProbeCamera, publishProbeCanvas, replaceProbeSource, resetSceneProbeStore,
+  setProbePickResolver,
 } from '@/picking'
 import type { ProbeCamera } from '@/picking'
 
@@ -77,6 +78,9 @@ function deps(overrides: Partial<DriveSurfaceDeps> = {}): DriveSurfaceDeps {
     inspectSession: () => sessionInspection(),
     editorState: () => editorState(),
     idle: () => Promise.resolve(),
+    // The probe settle after a solve waits for rendered frames; these tests are
+    // about the bridge's answers, not the wait.
+    nextFrame: () => Promise.resolve(),
     ...overrides,
   }
 }
@@ -234,7 +238,7 @@ describe('drive surface', () => {
     expect(inspection.editor.normalSelection).toEqual(['entity:F1:e1'])
     expect(inspection.editor.drawPointCount).toBe(2)
     expect(inspection.editor.activePickField).toEqual({ featureId: 'F1', field: 'plane' })
-    expect(inspection.probe.canvas).toEqual({ width: 800, height: 600 })
+    expect(inspection.probe.canvas).toEqual({ x: 0, y: 0, width: 800, height: 600 })
     expect(inspection.probe.pickableCount).toBe(1)
     // Node has no document, so the handle scan contributes nothing; the one
     // GL pickable above is the whole handle set here.
@@ -260,7 +264,58 @@ describe('drive surface', () => {
     expect(surface.hitTest(10, 10)).toEqual([])
     const handles = surface.handles('vertex:')
     expect(handles).toHaveLength(1)
-    expect(handles[0]).toMatchObject({ kind: 'gl', handle: 'vertex:F1:e1:start' })
+    expect(handles[0]).toMatchObject({ kind: 'gl', handle: 'vertex:F1:e1:start', aim: [400, 300] })
+  })
+
+  it('reports the canvas client origin beside its size', () => {
+    publishProbeCanvas(800, 600, 32, 64)
+    const inspection = createDriveSurface(deps()).inspect()
+    expect(inspection.probe.canvas).toEqual({ x: 32, y: 64, width: 800, height: 600 })
+  })
+
+  it('answers pickAt from the registered resolver and null without one', () => {
+    const surface = createDriveSurface(deps())
+    expect(surface.pickAt(400, 300)).toBeNull()
+
+    const resolveAll = vi.fn(() => ([
+      { id: 3, layer: 'face', entityKey: 'face@top', pickKey: 'f1/b1#face#1', distancePx: 1 },
+    ]))
+    setProbePickResolver({
+      measure: () => ({ cssWidth: 800, cssHeight: 600, bufferWidth: 1600, bufferHeight: 1200 }),
+      resolveAll,
+    })
+    expect(surface.pickAt(400, 300)).toEqual([
+      { id: 3, pickKey: 'f1/b1#face#1', entityKey: 'face@top', layer: 'face', distanceDevicePx: 1 },
+    ])
+    // The bridge hands the resolver DEVICE pixels; the caller works in CSS.
+    expect(resolveAll).toHaveBeenCalledWith({ x: 800, y: 600 })
+  })
+
+  it('waits out the probe republish after a solve and reports the settle', async () => {
+    let frames = 0
+    const surface = createDriveSurface(deps({
+      idle: () => Promise.resolve(),
+      nextFrame: () => {
+        frames++
+        // The viewport's registration effect lands on the second frame.
+        if (frames === 2) {
+          replaceProbeSource('face:f1/b1', [{
+            pickKey: 'f1/b1#face#0',
+            entityKey: 'face@top',
+            layer: 'face',
+            kind: 'point',
+            points: [[0, 0, 0]],
+          }])
+        }
+        return Promise.resolve()
+      },
+    }))
+    await surface.idle()
+    const settle = surface.inspect().probe.settle
+    expect(settle).toMatchObject({ republished: true, frames: 2 })
+    // No pipeline in this host: "no pick pass" rather than "clean".
+    expect(settle?.pickBufferClean).toBeNull()
+    expect(settle?.revision).toBe(surface.inspect().probe.revision)
   })
 
   it('exposes the journal and writes a repro through the download seam', () => {

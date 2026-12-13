@@ -16,7 +16,7 @@ function probeWith(camera: THREE.OrthographicCamera): SceneProbe {
   return {
     revision: 1,
     camera: probeCameraFrom(camera),
-    canvas: { width: 800, height: 600 },
+    canvas: { x: 0, y: 0, width: 800, height: 600 },
     sketchPlane: null,
     pickables: [],
   }

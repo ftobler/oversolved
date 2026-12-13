@@ -243,32 +243,50 @@ plain, JSON-safe snapshot of the scene, readable without a devtools connection:
   sketchPlane, pickables }`. Camera pose and canvas size are published on
   change, never per frame; pickables are published from the same builder data
   the ID layers register (sketch entity segments, sketch vertices, sketch
-  surfaces, origin, dimension labels, feature handles). B-rep face/edge
-  outlines and gizmo handles are phase 2.
+  surfaces, origin, dimension labels, feature handles, one aim point per B-rep
+  face, one polyline per B-rep edge, one point per B-rep vertex, construction
+  plane outlines). Gizmo handles are phase 2. The B-rep and plane publishers are
+  gated on `isDevBuild()`, so a production build pays nothing for them.
+- A B-rep mark's `entityKey` is the resolver's own `entityKey` for that pick
+  (the ancestor query, which is what the editor stores in `normalSelection`),
+  and its `pickKey` is the layer's per-primitive key (`bodyKey#layer#index`), so
+  a mark and a real resolve hit name the same primitive. A face's aim point is
+  the centroid of its LARGEST triangle: a whole-face centroid can fall in a hole
+  or off a curved face, and a triangle's centroid is always on the drawn surface.
+- `canvas` is `{ x, y, width, height }` in CSS pixels, `x`/`y` being the client
+  origin of the canvas's top-left corner. Probe marks and `hitTest` are canvas
+  relative, so a page-space caller adds the origin instead of deriving it.
 - `hitTest(probe, x, y, opts?)` / `probeHitTest(x, y, opts?)` return ordered
   candidates with the same priority/distance ranking as a real resolve, using
   the shared pick radius. The probe measures exact screen geometry while the
   resolver measures rasterized pixel centres, so within about a pixel of the
   reach boundary the two can disagree; the browser agreement test pins the
   actual tolerance per pick class.
+- `probePickAt(x, y)` answers "what would a click here select" by running the
+  real `resolveAllSync` at that canvas-relative CSS point (converted to device
+  pixels with `pickPixelRatio`), with the active tool's allowed layers. It is
+  occlusion aware and covers every registered layer, which `hitTest` is not and
+  does not. The resolver is registered by `SceneProbeDriver`, and null means no
+  pick pipeline is live.
 - `worldToScreen(probe, points)` and `sketchToScreen(probe, points)` project
   through the probe camera (orthographic viewport); `sketchToScreen` uses the
   published active sketch plane.
 - `getSceneHandles(prefix?)` lists GL handles (probe pickables) and DOM
   handles (elements carrying `data-oversolved-handle`, e.g.
-  `toolbar:set_tool_line`, `tree:feature:<id>`).
-- The dev bridge exposes the probe: `window.__oversolved.hitTest`,
+  `toolbar:set_tool_line`, `tree:feature:<id>`). Each carries `aim`, the
+  canvas-relative point to press: a point mark's point, a polyline's arc-length
+  midpoint, a polygon's area centroid, a DOM rect's centre.
+- The dev bridge exposes the probe: `window.__oversolved.hitTest`, `pickAt`,
   `handles`, `worldToScreen` and the `probe` section of `inspect()` read these
   same functions (see `docs/drive.md`).
 - The browser agreement test (probe `hitTest` vs real `resolveAllSync` per
   pick class) is still open, carried with the deferred browser tier (see
   `docs/drive.md`). Coordinates must be converted:
   probe `screenPoints` and `hitTest` are CSS pixels while `resolveAllSync`
-  takes device pixels (`IdPipeline.readWindow` applies the DPR). The per-class
-  expectation must also encode the phase-1 gap: the probe is not
-  occlusion-aware and publishes no B-rep, plane or gizmo marks, so a class it
-  does not publish returns nothing where `resolveAllSync` can still answer,
-  and a sketch surface hidden behind a body can disagree with the real pick.
+  takes device pixels (`IdPipeline.readWindow` applies the DPR). `pickAt` does
+  that conversion itself. The probe is still not occlusion aware: `hitTest`
+  ranks the marks it publishes, so a sketch surface hidden behind a body can
+  disagree with the real pick where `pickAt` cannot.
 
 ## Rendering Pipeline
 

@@ -31,7 +31,7 @@ function probeOf(pickables: SceneProbePickable[]): SceneProbe {
   return {
     revision: 1,
     camera: null,
-    canvas: { width: 800, height: 600 },
+    canvas: { x: 0, y: 0, width: 800, height: 600 },
     sketchPlane: null,
     pickables,
   }
@@ -191,7 +191,7 @@ describe('scene probe build', () => {
     const built = buildSceneProbe({
       revision: 7,
       camera,
-      canvas: { width: 800, height: 600 },
+      canvas: { x: 0, y: 0, width: 800, height: 600 },
       sketchPlane: null,
       pickables: [{
         pickKey: 'p', entityKey: 'e', layer: 'sketchVertex', kind: 'point',
@@ -207,7 +207,7 @@ describe('scene probe build', () => {
     const built = buildSceneProbe({
       revision: 1,
       camera: null,
-      canvas: { width: 800, height: 600 },
+      canvas: { x: 0, y: 0, width: 800, height: 600 },
       sketchPlane: null,
       pickables: [{
         pickKey: 'p', entityKey: 'e', layer: 'sketchVertex', kind: 'point', points: [[0, 0, 0]],

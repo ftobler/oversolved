@@ -56,9 +56,10 @@ never a thrown exception crossing the bridge.
 | `execute(id, params?)` | command id, raw params | the registry `Result` (`ok` + `createdIds`, or `code`/`message`) |
 | `script(steps)` | step array (below) | `{ ok, steps: [{ index, kind, id, ok, createdIds, constraints?, createdCount?, layers?, groupId?, otherLayers?, replacedConstraints?, captured?, poseKept?, part?, note?, error? }] }` |
 | `inspect()` | none | session, editor and probe facts (below) |
-| `idle()` | none | resolves when no solve is pending or running |
-| `hitTest(x, y, opts?)` | CSS pixels, optional window size and layer list | ordered `ProbeHit[]` |
-| `handles(prefix?)` | optional handle-id prefix | `ProbeHandle[]` (GL pickables plus DOM handles) |
+| `idle()` | none | resolves when no solve is pending or running AND the probe and ID target caught up with it (see below) |
+| `hitTest(x, y, opts?)` | CSS pixels, optional window size and layer list | ordered `ProbeHit[]` (ranks published marks) |
+| `pickAt(x, y)` | canvas-relative CSS pixels | the real resolver's ordered hits (`{ id, pickKey?, entityKey, layer, distanceDevicePx }`), or null with no live pick pipeline |
+| `handles(prefix?)` | optional handle-id prefix | `ProbeHandle[]` (GL pickables plus DOM handles), each with `aim` |
 | `worldToScreen(points)` | world points | `[x, y] \| null` per point, CSS pixels |
 | `screenshot()` | none | PNG data URL from `captureScreenshotForSaving`, or null |
 | `journal()` | none | the recorded journal entries |
@@ -67,8 +68,17 @@ never a thrown exception crossing the bridge.
 
 A command body that throws is caught at the bridge and returned as
 `{ ok: false, code: 'bridge-error', message }`; the same guard covers mutation
-steps. `idle()` is the doc-session idle, which resolves when the scheduler has
-no pending or running solve.
+steps. `idle()` is the doc-session idle plus a bounded probe settle: the session
+idle resolves when the scheduler has no pending or running solve, and the solve
+write-back has landed in the store, but the viewport still has to re-render,
+republish the probe and redraw the ID target. `idle()` therefore then waits for
+up to four rendered frames (stopping as soon as the probe `revision` moved AND
+the ID target is clean) and reports the wait as `inspect().probe.settle`. What
+it does NOT cover: nothing guarantees a solve republished anything (a paint-only
+edit does not), and a target that was still dirty when the bound expired stays
+dirty. So a caller that needs a trustworthy pick reads `settle` (`republished`,
+`pickBufferClean`) rather than assuming, and may re-call `pickAt`/`inspect()`
+after a further frame.
 
 ## `inspect()`
 
@@ -102,10 +112,11 @@ One readout, three sections:
   },
   "probe": {
     "revision": 12,
-    "canvas": { "width": 800, "height": 600 },
+    "canvas": { "x": 0, "y": 48, "width": 800, "height": 600 },
     "camera": { "position": [], "orientation": [], "zoom": 1, "projectionMatrix": [] },
     "pickableCount": 4,
-    "handleCount": 4
+    "handleCount": 4,
+    "settle": { "from": 10, "revision": 12, "republished": true, "pickBufferClean": true, "frames": 2 }
   }
 }
 ```
@@ -115,7 +126,12 @@ One readout, three sections:
 - `editor` is the live `stores/editorState.ts` subset.
 - `probe` comes from `getSceneProbe()` (revision, camera, canvas, pickables)
   and `getSceneHandles()` (handle count) in `app/src/picking/`; the
-  handles themselves stay behind `handles(prefix?)`.
+  handles themselves stay behind `handles(prefix?)`. `canvas` is CSS pixels
+  with the canvas's client origin, which is what turns a probe point into a
+  page point. `settle` is the last `idle()`'s report and is null before one:
+  `republished` says the solve's mesh reached the probe, `pickBufferClean`
+  says the ID target was redrawn (null: no live pipeline), and `frames` is what
+  the bounded wait cost.
 
 ## Script format
 

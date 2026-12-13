@@ -6,8 +6,9 @@ import type { Sketch } from '@/types/cad'
 import { buildSketchSegments, buildSketchVertices } from '../sketchIdBuilders'
 import {
   polylinePickables, pointPickables, pointPickable, polylinePickable, polygonPickables,
+  facePickables,
 } from '../probeMarks'
-import { ORIGIN_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '../layerNames'
+import { FACE_LAYER_NAME, ORIGIN_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '../layerNames'
 
 /**
  * Mark extraction must run off the same builder output the ID layers consume,
@@ -101,3 +102,91 @@ describe('probeMarks: sketch builders to pickables', () => {
     }])
   })
 })
+
+/** Point-in-triangle in the XY plane, the plane these fixtures lie in. */
+function inTriangleXY(
+  p: readonly [number, number, number],
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  c: readonly [number, number, number],
+): boolean {
+  const sign = (
+    p1: readonly [number, number, number],
+    p2: readonly [number, number, number],
+    p3: readonly [number, number, number],
+  ) => (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
+  const d1 = sign(p, a, b)
+  const d2 = sign(p, b, c)
+  const d3 = sign(p, c, a)
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0
+  return !(hasNeg && hasPos)
+}
+
+describe('probeMarks: face aim points', () => {
+  const pickKeyFor = (index: number) => `b1/f1#face#${index}`
+
+  it('aims each face at the centroid of its largest triangle', () => {
+    // Face 0's two triangles: 40 and 20 in double area, so the first wins.
+    const positions = new Float32Array([
+      0, 0, 0, 10, 0, 0, 10, 10, 0,
+      0, 0, 0, 10, 10, 0, 0, 10, 0,
+      0, 0, 5, 4, 0, 5, 4, 4, 5,
+      0, 0, 5, 4, 4, 5, 0, 4, 5,
+    ])
+    const pickables = facePickables(
+      FACE_LAYER_NAME, positions, new Uint32Array([0, 0, 1, 1]),
+      ['face@bottom', 'face@top'], { pickKeyFor })
+    expect(pickables.map(p => p.pickKey)).toEqual(['b1/f1#face#0', 'b1/f1#face#1'])
+    expect(pickables.map(p => p.entityKey)).toEqual(['face@bottom', 'face@top'])
+    expect(pickables[0].points).toHaveLength(1)
+    expect(pickables[0].points[0][0]).toBeCloseTo(6.6667, 4)
+    expect(pickables[0].points[0][1]).toBeCloseTo(3.3333, 4)
+    expect(pickables[0].points[0][2]).toBe(0)
+    expect(pickables[1].points[0][2]).toBe(5)
+  })
+
+  it('aims a face with a hole at its material, not at the hole', () => {
+    // The ring between a 20x20 and a 4x4 square, tessellated as four trapezoids.
+    const ringVertices: [number, number, number][] = [
+      [-10, -10, 0], [10, -10, 0], [10, 10, 0], [-10, 10, 0],
+      [-2, -2, 0], [2, -2, 0], [2, 2, 0], [-2, 2, 0],
+    ]
+    const ringTriangles: [number, number, number][] = [
+      [0, 1, 5], [0, 5, 4],
+      [1, 2, 6], [1, 6, 5],
+      [2, 3, 7], [2, 7, 6],
+      [3, 0, 4], [3, 4, 7],
+    ]
+    const positions = new Float32Array(ringTriangles.flatMap(tri => tri.flatMap(i => ringVertices[i])))
+    const [mark] = facePickables(
+      FACE_LAYER_NAME, positions, new Uint32Array(8).fill(0), ['face@ring'])
+    const aim = mark.points[0]
+
+    // The whole-face vertex mean IS the hole's centre: the naive aim a
+    // face centroid would give, and the reason for the largest-triangle rule.
+    const mean: [number, number] = [
+      ringVertices.reduce((s, v) => s + v[0], 0) / ringVertices.length,
+      ringVertices.reduce((s, v) => s + v[1], 0) / ringVertices.length,
+    ]
+    expect(mean).toEqual([0, 0])
+    // The published aim is inside one of the face's own triangles.
+    expect(ringTriangles.some(([a, b, c]) =>
+      inTriangleXY(aim, ringVertices[a], ringVertices[b], ringVertices[c]))).toBe(true)
+    // And outside the hole.
+    expect(Math.max(Math.abs(aim[0]), Math.abs(aim[1]))).toBeGreaterThan(2)
+  })
+
+  it('skips a face with no query and a triangle with a non-finite position', () => {
+    const positions = new Float32Array([
+      0, 0, 0, 10, 0, 0, 10, 10, 0,
+      0, 0, 5, Number.NaN, 0, 5, 4, 4, 5,
+    ])
+    // Face 1 has no query (the layer would not draw it) and its only triangle
+    // has a NaN, so neither is a mark.
+    const pickables = facePickables(
+      FACE_LAYER_NAME, positions, new Uint32Array([0, 1]), ['face@a'])
+    expect(pickables.map(p => p.entityKey)).toEqual(['face@a'])
+  })
+})
+

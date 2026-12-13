@@ -11,9 +11,11 @@ import type { Result } from '@/session/result'
 import { dxfImportReply, parseDxfProfile, type DxfImportReply } from '@/utils/dxfImport'
 import { lengthUnitOf } from '@/utils/lengthUnit'
 import {
-  getSceneHandles, getSceneProbe, probeHitTest, worldToScreen,
-  type ProbeCamera, type ProbeHandle, type ProbeHit,
+  getLivePipeline, getSceneHandles, getSceneProbe, getSceneProbeRevision, probeHitTest,
+  probePickAt, worldToScreen,
+  type ProbeCamera, type ProbeHandle, type ProbeHit, type ProbePickHit,
 } from '@/picking'
+import { settleProbe, type ProbeSettleFacts } from './probeSettle'
 import { runScript, type ScriptFailure, type ScriptRunOutcome, type ScriptStep } from './scriptRunner'
 import { validateMutation } from './mutationCatalog'
 import { instanceSketchAliasNote, patternAliasNote } from './patternAlias'
@@ -87,12 +89,18 @@ export interface DriveSessionFacts {
 
 export interface DriveProbeFacts {
   revision: number
-  canvas: { width: number; height: number }
+  // CSS pixels: the canvas size plus the client origin of its top-left corner.
+  // Probe coordinates are canvas relative, so a page-space click adds x/y.
+  canvas: { x: number; y: number; width: number; height: number }
   camera: ProbeCamera | null
   pickableCount: number
   // The full handle set: GL pickables plus DOM controls carrying
   // data-oversolved-handle. The handles themselves stay behind handles().
   handleCount: number
+  // The last idle()'s settle wait, or null before the first one. This is what
+  // says whether the solve's mesh reached the probe and whether the ID target
+  // was redrawn, i.e. whether a pick right now can be trusted.
+  settle: ProbeSettleFacts | null
 }
 
 export interface DriveInspection {
@@ -140,6 +148,9 @@ export interface DriveSurfaceDeps {
   inspectSession: () => DriveSessionInspectionLike
   editorState: () => DriveEditorStateLike
   idle: () => Promise<void>
+  // One rendered frame, for the probe settle that follows a solve. The page
+  // passes requestAnimationFrame; a test passes a resolved promise.
+  nextFrame?: () => Promise<void>
   // The mutation path a script's mutation steps take. Absent means mutation
   // steps fail as bridge errors rather than throwing.
   executeMutation?: (mutation: Mutation) => Result | null
@@ -161,6 +172,9 @@ export interface DriveSurface {
   inspect(): DriveInspection
   idle(): Promise<void>
   hitTest(x: number, y: number, opts?: DriveHitOptions): ProbeHit[]
+  // The real resolver at a canvas-relative CSS point: every hit a click there
+  // would resolve, in order. Null when no pick pipeline is live.
+  pickAt(x: number, y: number): ProbePickHit[] | null
   handles(prefix?: string): ProbeHandle[]
   worldToScreen(points: ReadonlyArray<readonly [number, number, number]>): ([number, number] | null)[]
   screenshot(): Promise<string | null>
@@ -241,6 +255,18 @@ function defaultDownload(filename: string, text: string): void {
   URL.revokeObjectURL(url)
 }
 
+/**
+ * One rendered frame in the page, a macrotask in a host without
+ * requestAnimationFrame (a test, or a worker). The settle wait needs a frame
+ * rather than a microtask because the ID target is drawn in the frame loop.
+ */
+function defaultNextFrame(): Promise<void> {
+  return new Promise<void>(resolve => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+    else setTimeout(resolve, 0)
+  })
+}
+
 /** The layer rows an inline import step replies with, computed from the same
  *  parse the boundary ran. The browser bridge reports them exactly as the
  *  headless runner does, so an import step's reply does not depend on which
@@ -262,6 +288,23 @@ function importLayerReply(
 }
 
 export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
+  // The last idle()'s settle wait, reported through inspect().probe.settle so a
+  // caller polling the bridge can see whether the pick data was current.
+  let lastSettle: ProbeSettleFacts | null = null
+
+  const nextFrame = deps.nextFrame ?? defaultNextFrame
+  const settleAfterSolve = async (): Promise<void> => {
+    // Read before awaiting the solve: a solve whose republish lands while idle()
+    // is still pending must still count as "the probe moved".
+    const from = getSceneProbeRevision()
+    await deps.idle()
+    lastSettle = await settleProbe({
+      revision: getSceneProbeRevision,
+      isPickBufferDirty: () => getLivePipeline()?.isDirty() ?? null,
+      nextFrame,
+    }, from)
+  }
+
   const execute = (id: string, params?: unknown): DriveExecuteResult => {
     try {
       return deps.registry.execute(id, params)
@@ -335,7 +378,7 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
     script: (steps) => runScript(
       steps,
       step => ('command' in step ? execute(step.command, step.params) : executeMutation(step.mutation)),
-      () => deps.idle(),
+      () => settleAfterSolve(),
     ),
     inspect: () => {
       const probe = getSceneProbe()
@@ -344,20 +387,27 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
         editor: pickEditorFacts(deps.editorState()),
         probe: {
           revision: probe.revision,
-          canvas: { width: probe.canvas.width, height: probe.canvas.height },
+          canvas: {
+            x: probe.canvas.x,
+            y: probe.canvas.y,
+            width: probe.canvas.width,
+            height: probe.canvas.height,
+          },
           camera: probe.camera,
           pickableCount: probe.pickables.length,
           handleCount: getSceneHandles().length,
+          settle: lastSettle,
         },
       }
     },
-    idle: () => deps.idle(),
+    idle: () => settleAfterSolve(),
     hitTest: (x, y, opts) => probeHitTest(x, y, opts
       ? {
           ...(opts.windowSize !== undefined && { windowSize: opts.windowSize }),
           ...(opts.allowedLayers !== undefined && { allowedLayers: new Set(opts.allowedLayers) }),
         }
       : undefined),
+    pickAt: (x, y) => probePickAt(x, y),
     handles: prefix => getSceneHandles(prefix),
     worldToScreen: points => worldToScreen(getSceneProbe(), points),
     screenshot: () => deps.screenshot?.() ?? Promise.resolve(null),

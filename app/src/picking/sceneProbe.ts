@@ -54,11 +54,25 @@ export interface SceneProbePickable {
   screenPoints: [number, number][]
 }
 
+/**
+ * The canvas the marks project onto, in CSS pixels: its size, plus where its
+ * top-left corner sits in the page's client coordinates. The origin is what
+ * turns a probe point (canvas relative) into the page point a synthetic mouse
+ * event takes, so an external caller adds it in one place instead of guessing
+ * from a screenshot.
+ */
+export interface ProbeCanvas {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 /** The probe snapshot the dev bridge reads. JSON-safe, no functions. */
 export interface SceneProbe {
   revision: number
   camera: ProbeCamera | null
-  canvas: { width: number; height: number }
+  canvas: ProbeCanvas
   sketchPlane: ProbePlane | null
   pickables: SceneProbePickable[]
 }
@@ -216,7 +230,7 @@ export function sketchToScreen(
 export interface ProbeBuildInput {
   revision: number
   camera: ProbeCamera | null
-  canvas: { width: number; height: number }
+  canvas: ProbeCanvas
   sketchPlane: ProbePlane | null
   pickables: ReadonlyArray<ProbePickableSource>
 }
@@ -226,7 +240,12 @@ export function buildSceneProbe(input: ProbeBuildInput): SceneProbe {
   return {
     revision: input.revision,
     camera: input.camera,
-    canvas: { width: input.canvas.width, height: input.canvas.height },
+    canvas: {
+      x: input.canvas.x,
+      y: input.canvas.y,
+      width: input.canvas.width,
+      height: input.canvas.height,
+    },
     sketchPlane: input.sketchPlane,
     pickables: input.pickables.map(src => ({
       pickKey: src.pickKey,
@@ -237,6 +256,65 @@ export function buildSceneProbe(input: ProbeBuildInput): SceneProbe {
         .filter((p): p is [number, number] => p !== null),
     })),
   }
+}
+
+/**
+ * The screen point an outside caller should press to hit a pickable: a point
+ * mark's own point, a polyline's arc-length midpoint, a polygon's area centroid.
+ *
+ * A publisher that cannot place a single "aim here" point in world space (a
+ * face, whose whole-mesh centroid can fall in a hole) publishes the point it
+ * wants pressed as a separate `point` mark, so this only has to read a shape.
+ * Null when nothing projected (behind a perspective camera).
+ */
+export function probeAimPoint(
+  kind: ProbeMarkKind,
+  screenPoints: ReadonlyArray<readonly [number, number]>,
+): [number, number] | null {
+  const pts = screenPoints
+  if (pts.length === 0) return null
+  if (kind === 'point') return [pts[0][0], pts[0][1]]
+  if (kind === 'polygon') {
+    // Area centroid (the shoelace formula), so a ring with unequal vertex
+    // spacing still aims at its visual middle. A degenerate ring has no area to
+    // weight by, so fall back to the vertex mean.
+    let twiceArea = 0
+    let cx = 0
+    let cy = 0
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const cross = pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]
+      twiceArea += cross
+      cx += (pts[j][0] + pts[i][0]) * cross
+      cy += (pts[j][1] + pts[i][1]) * cross
+    }
+    if (Math.abs(twiceArea) > PROJECTION_EPSILON) {
+      return [cx / (3 * twiceArea), cy / (3 * twiceArea)]
+    }
+    let sx = 0
+    let sy = 0
+    for (const [x, y] of pts) { sx += x; sy += y }
+    return [sx / pts.length, sy / pts.length]
+  }
+  // Polyline: walk the segments to half the total length.
+  let total = 0
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  }
+  if (!(total > 0)) return [pts[0][0], pts[0][1]]
+  const half = total / 2
+  let walked = 0
+  for (let i = 1; i < pts.length; i++) {
+    const ax = pts[i - 1][0], ay = pts[i - 1][1]
+    const bx = pts[i][0], by = pts[i][1]
+    const length = Math.hypot(bx - ax, by - ay)
+    if (walked + length >= half) {
+      const t = length > 0 ? (half - walked) / length : 0
+      return [ax + t * (bx - ax), ay + t * (by - ay)]
+    }
+    walked += length
+  }
+  const last = pts[pts.length - 1]
+  return [last[0], last[1]]
 }
 
 /** Distance from (px, py) to the segment a-b, in the same units as the input. */

@@ -46,7 +46,7 @@ describe('scene probe store publishing', () => {
     expect(probe).toEqual({
       revision: 0,
       camera: null,
-      canvas: { width: 0, height: 0 },
+      canvas: { x: 0, y: 0, width: 0, height: 0 },
       sketchPlane: null,
       pickables: [],
     })
@@ -66,11 +66,27 @@ describe('scene probe store publishing', () => {
   it('bumps the revision once for a changed canvas and not for an equal one', () => {
     publishProbeCanvas(800, 600)
     expect(getSceneProbeRevision()).toBe(1)
-    expect(getSceneProbe().canvas).toEqual({ width: 800, height: 600 })
+    expect(getSceneProbe().canvas).toEqual({ x: 0, y: 0, width: 800, height: 600 })
     publishProbeCanvas(800, 600)
     expect(getSceneProbeRevision()).toBe(1)
     publishProbeCanvas(1024, 768)
     expect(getSceneProbeRevision()).toBe(2)
+  })
+
+  it('publishes the canvas client origin and treats an origin-only move as a change', () => {
+    publishProbeCanvas(800, 600, 12, 40)
+    expect(getSceneProbe().canvas).toEqual({ x: 12, y: 40, width: 800, height: 600 })
+    const revision = getSceneProbeRevision()
+    // The layout settling on the same numbers is not a change.
+    publishProbeCanvas(800, 600, 12, 40)
+    expect(getSceneProbeRevision()).toBe(revision)
+    // A panel opening moves the canvas without resizing it.
+    publishProbeCanvas(800, 600, 244, 40)
+    expect(getSceneProbeRevision()).toBe(revision + 1)
+    expect(getSceneProbe().canvas.x).toBe(244)
+    // A non-finite measurement can never be published.
+    publishProbeCanvas(800, 600, Number.NaN, 0)
+    expect(getSceneProbe().canvas).toEqual({ x: 244, y: 40, width: 800, height: 600 })
   })
 
   it('bumps the revision once for a changed sketch plane and not for an equal one', () => {

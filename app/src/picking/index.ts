@@ -37,9 +37,9 @@ export {
 export type { IdLayer, LayerZPolicy } from './IdLayer'
 export {
   hitTest, buildSceneProbe, worldToScreen, sketchToScreen, sketchPointToWorld,
-  nearestMarkDistance, pointToSegmentDistance, pointInPolygon,
+  nearestMarkDistance, pointToSegmentDistance, pointInPolygon, probeAimPoint,
   probeCameraFrom, probeCamerasEqual,
-  type ProbeCamera, type ProbePlane, type ProbeMarkKind,
+  type ProbeCamera, type ProbePlane, type ProbeMarkKind, type ProbeCanvas,
   type ProbePickableSource, type SceneProbePickable, type SceneProbe,
   type ProbeHit, type ProbeHitOptions, type ProbeBuildInput,
 } from './sceneProbe'
@@ -47,13 +47,18 @@ export {
   publishProbeCamera, publishProbeCanvas, publishProbeSketchPlane,
   replaceProbeSource, clearProbeSource, probeSourceKeys,
   getSceneProbe, probeHitTest, getSceneProbeRevision, getSceneHandles,
-  resetSceneProbeStore,
-  type ProbeHandle,
+  setProbePickResolver, probePickAt, resetSceneProbeStore,
+  type ProbeHandle, type ProbePickResolver,
 } from './sceneProbeStore'
+export {
+  cssPointToDevicePoint, pickAtCssPoint,
+  type PickCanvasSize, type ProbePickHit, type ProbeResolveAll,
+} from './probePickAt'
 export {
   DOM_HANDLE_ATTRIBUTE, domHandleProps, scanDomHandles, type DomHandleInfo,
 } from './domHandles'
 export {
-  pointPickable, polylinePickable, pointPickables, polylinePickables, polygonPickables,
-  type ProbeSurfaceOutline,
+  pointPickable, polylinePickable, polygonPickable,
+  pointPickables, polylinePickables, polygonPickables, facePickables,
+  type ProbeSurfaceOutline, type MarkPickKeys,
 } from './probeMarks'

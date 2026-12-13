@@ -102,8 +102,10 @@ describe('getSceneHandles', () => {
       entityKey: 'fhandle:F1:depth',
       layer: FEATURE_HANDLE_LAYER_NAME,
       screenPoints: [[400, 300], [400, 290]],
+      // The polyline's arc-length midpoint: where an outside caller presses.
+      aim: [400, 295],
     })
-    expect(all[1]).toEqual({ kind: 'dom', handle: 'toolbar:undo', rect: [1, 1, 2, 2] })
+    expect(all[1]).toEqual({ kind: 'dom', handle: 'toolbar:undo', rect: [1, 1, 2, 2], aim: [2, 2] })
 
     expect(getSceneHandles('tree:').map(h => h.handle)).toEqual(['tree:feature:sk1'])
     expect(getSceneHandles('nope:')).toEqual([])
