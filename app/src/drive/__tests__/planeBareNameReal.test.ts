@@ -40,7 +40,7 @@ function close(actual: number[] | undefined, expected: number[]): void {
   actual!.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 5))
 }
 
-describe.skipIf(!ready)('a bare builtin plane name in add_plane (real OCC)', () => {
+describe.skipIf(!ready)('a bare builtin plane name in the drive (real OCC)', () => {
   it('carries a sketch and an extrude on an offset from bare Right, matching the builtin ref', async () => {
     const run = await runHeadless({
       doc: emptyDoc(),

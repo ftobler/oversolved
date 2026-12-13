@@ -3,8 +3,7 @@
 // compute identical geometry. In TS both satisfy [[PlaneLike]], so the branch
 // collapses to one path.
 
-import type { PartSolid } from '../../types3d'
-import { normalToFrame } from '../../types3d'
+import { normalToFrame, type PartSolid } from '../../types3d'
 import type { Repository } from '../../query'
 import { resolveBarePlaneId } from '../../solverConstants'
 import { dot, sub, type Vec3 } from '@/utils/vec3'
@@ -50,8 +49,8 @@ function isFrameRecord(record: PlaneRecord): boolean {
 }
 
 /** A record that IS a plane (a bare frame, or a tagged `plane` entry), as
- *  opposed to a flat B-rep face. The axis reading below and a refusal that
- *  names the pick kind both ask this one question. */
+ *  opposed to a flat B-rep face. The axis reading asks this one question, so a
+ *  tagged plane and a bare frame cannot drift apart. */
 function isPlaneRecord(record: PlaneRecord): boolean {
   return isFrameRecord(record) || record.type === 'plane'
 }
@@ -141,13 +140,15 @@ export function planeAsAxis(
   if (record === null || !isPlaneRecord(record)) return null
   const origin = record.origin
   const normal = record.normal
-  if (!Array.isArray(origin) || !Array.isArray(normal)) return null
+  if (!Array.isArray(origin) || origin.length < 3 || !Array.isArray(normal) || normal.length < 3) {
+    return null
+  }
   const length = Math.hypot(normal[0], normal[1], normal[2])
   if (!(length > 1e-10)) return null
   const direction: Vec3 = [normal[0] / length, normal[1] / length, normal[2] / length]
   // A tagged plane record always carries x_axis; a bare frame from a bundle may
   // not, and a start angle still needs a zero direction, so derive one.
-  const xAxis = Array.isArray(record.x_axis)
+  const xAxis = Array.isArray(record.x_axis) && record.x_axis.length >= 3
     ? [record.x_axis[0], record.x_axis[1], record.x_axis[2]] as Vec3
     : normalToFrame(direction).x_axis
   return {
