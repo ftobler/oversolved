@@ -6,6 +6,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { emitAbsoluteSelectionQuery } from '@/utils/query/selectionId'
 import { ExpressionInput } from './widgets/ExpressionInput'
 import { StatusMessage } from '@/components/shared/StatusMessage'
+import { SelectMenu } from '@/components/shared/SelectMenu'
 
 interface PlaneEditorProps {
   feature: PartFeature
@@ -83,20 +84,20 @@ export function PlaneEditor({
     <div className="plane-editor">
       <div className="feature-field-row">
         <span className="feature-field-label">Type</span>
-        <select
-          className="feature-field-select"
+        <SelectMenu
+          label="Type"
           value={mode}
-          onChange={(e) => { e.stopPropagation(); onMutation({ type: 'set_plane_definition_field', featureId: fid, field: 'mode', value: e.target.value }) }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <option value="offset">Offset from plane</option>
-          <option value="plane_point">Plane through point</option>
-          <option value="three_point">Three-point plane</option>
-          <option value="line_angle">Rotate on line</option>
-          <option value="edge_point">Line and point</option>
-          <option value="on_face">On face</option>
-          <option value="origin_rotation">Origin and rotation</option>
-        </select>
+          options={[
+            { value: 'offset', label: 'Offset from plane' },
+            { value: 'plane_point', label: 'Plane through point' },
+            { value: 'three_point', label: 'Three-point plane' },
+            { value: 'line_angle', label: 'Rotate on line' },
+            { value: 'edge_point', label: 'Line and point' },
+            { value: 'on_face', label: 'On face' },
+            { value: 'origin_rotation', label: 'Origin and rotation' },
+          ]}
+          onChange={(value) => onMutation({ type: 'set_plane_definition_field', featureId: fid, field: 'mode', value })}
+        />
       </div>
       {mode === 'offset' && (
         <>
@@ -166,17 +167,17 @@ export function PlaneEditor({
               document does not hold, so picking any letter is a real change. */}
           <div className="feature-field-row">
             <span className="feature-field-label">Axis</span>
-            <select
-              className="feature-field-select"
+            <SelectMenu
+              label="Axis"
               value={['x', 'y', 'z'].includes(String(def.rotation_axis ?? '')) ? String(def.rotation_axis) : ''}
-              onChange={(e) => { e.stopPropagation(); onMutation({ type: 'set_plane_definition_field', featureId: fid, field: 'rotation_axis', value: e.target.value }) }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <option value="" disabled>{Array.isArray(def.rotation_axis) ? 'vector' : 'axis'}</option>
-              <option value="x">X</option>
-              <option value="y">Y</option>
-              <option value="z">Z</option>
-            </select>
+              options={[
+                { value: '', label: Array.isArray(def.rotation_axis) ? 'vector' : 'axis', disabled: true },
+                { value: 'x', label: 'X' },
+                { value: 'y', label: 'Y' },
+                { value: 'z', label: 'Z' },
+              ]}
+              onChange={(value) => onMutation({ type: 'set_plane_definition_field', featureId: fid, field: 'rotation_axis', value })}
+            />
           </div>
           {numField('rotation_angle', 'Angle', 'angle', 0)}
         </>

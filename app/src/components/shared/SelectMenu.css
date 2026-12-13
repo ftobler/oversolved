@@ -1,0 +1,148 @@
+/* The Lit Select (design/ui-style-lit/components/Select): a well trigger with
+   the value left and a chevron right, opening the Menu sheet
+   (design/ui-style-lit/components/Menu): a frosted 12px surface of 7px rows.
+   The list is portalled to the body and positioned inline by SelectMenu.tsx,
+   because the edit panels clip their children. */
+
+.select-menu {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.select-menu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--h-sm);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: var(--well);
+  color: var(--text);
+  font: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-menu-trigger:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.select-menu-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An empty or default value ("All parts") reads as a placeholder, not as a
+   value the document holds. */
+.select-menu-value.is-empty {
+  color: var(--text-3);
+}
+
+.select-menu-chevron {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--text-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.select-menu-trigger:disabled .select-menu-chevron {
+  color: var(--text-disabled);
+}
+
+.select-menu-list {
+  position: fixed;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  /* The placement clamps the left edge; this keeps a long option's natural
+     width from running the menu off the right edge of the window. */
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border-radius: var(--radius-menu);
+  background: var(--surface-frost);
+  /* The unprefixed property must come last; the build minifier keeps only the
+     later of the pair (see .glass-panel in Glass.css). */
+  -webkit-backdrop-filter: blur(var(--frost-blur));
+  backdrop-filter: blur(var(--frost-blur));
+  box-shadow: var(--shadow-float);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+/* The check column keeps every label on the same line whether or not its row
+   is the current value. */
+.select-menu-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--h-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control-sm);
+  color: var(--text);
+  font: var(--text-body);
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* Hover and the keyboard highlight share one fill (the list has no focus ring
+   of its own; RECONCILE.md, "Focus ring"). */
+.select-menu-option.is-active {
+  background: var(--raised);
+}
+
+/* The current value keeps the selection fill over the hover one, so the row
+   the document holds is still readable while the highlight passes over it. */
+.select-menu-option.is-selected {
+  background: var(--select-bg);
+}
+
+.select-menu-option.is-disabled {
+  color: var(--text-disabled);
+}
+
+/* A disabled row takes no highlight; the current value keeps its selection
+   fill even when that value is a disabled placeholder. */
+.select-menu-option.is-disabled.is-active:not(.is-selected) {
+  background: transparent;
+}
+
+.select-menu-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-menu-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--text);
+}
+
+.select-menu-option.is-disabled .select-menu-check {
+  color: var(--text-disabled);
+}
+
+.select-menu-check svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

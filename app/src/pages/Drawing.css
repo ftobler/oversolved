@@ -102,7 +102,6 @@
 
 .drawing-field input[type='text'],
 .drawing-field input[type='number'],
-.drawing-field select,
 .drawing-field textarea {
   width: 100%;
   box-sizing: border-box;

@@ -201,11 +201,18 @@ describe('PlaneEditor origin_rotation', () => {
   it('offers the mode and its axis select, and dispatches the axis letter', () => {
     const onMutation = vi.fn()
     renderEditor(onMutation, { mode: 'origin_rotation', origin: '@builtin_origin', rotation_axis: 'x', rotation_angle: 30 })
-    const selects = [...document.querySelectorAll<HTMLSelectElement>('.plane-editor select.feature-field-select')]
-    expect(selects).toHaveLength(2)  // mode + axis
-    expect([...selects[0].options].map(o => o.value)).toContain('origin_rotation')
-    expect(selects[1].value).toBe('x')
-    fireEvent.change(selects[1], { target: { value: 'y' } })
+    const mode = screen.getByRole('combobox', { name: 'Type' })
+    const axis = screen.getByRole('combobox', { name: 'Axis' })
+    expect(mode).toHaveTextContent('Origin and rotation')
+    // The list opens with the current mode marked, so the field is not a blind
+    // label over a hidden value.
+    fireEvent.click(mode)
+    expect(screen.getByRole('option', { name: 'Origin and rotation' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(mode, { key: 'Escape' })
+
+    expect(axis).toHaveTextContent('X')
+    fireEvent.click(axis)
+    fireEvent.click(screen.getByRole('option', { name: 'Y' }))
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_plane_definition_field', featureId: 'pl1', field: 'rotation_axis', value: 'y',
     })
@@ -216,9 +223,11 @@ describe('PlaneEditor origin_rotation', () => {
     // and the plane failed with "rotation_angle needs rotation_axis".
     const onMutation = vi.fn()
     renderEditor(onMutation, { mode: 'origin_rotation', origin: '@builtin_origin', rotation_angle: 30 })
-    const axis = [...document.querySelectorAll<HTMLSelectElement>('.plane-editor select.feature-field-select')][1]
-    expect(axis.value).toBe('')
-    fireEvent.change(axis, { target: { value: 'z' } })
+    const axis = screen.getByRole('combobox', { name: 'Axis' })
+    expect(axis).toHaveTextContent('axis')
+    expect(axis.querySelector('.select-menu-value')).toHaveClass('is-empty')
+    fireEvent.click(axis)
+    fireEvent.click(screen.getByRole('option', { name: 'Z' }))
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_plane_definition_field', featureId: 'pl1', field: 'rotation_axis', value: 'z',
     })

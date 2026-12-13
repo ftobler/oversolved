@@ -371,6 +371,30 @@ describe('drawing editor page', () => {
     expect((within(reopened).getByLabelText('Title') as HTMLInputElement).value).toBe('')
   })
 
+  it('changes the sheet orientation through the menu and rewinds it on cancel', async () => {
+    const { container } = renderEditor()
+    fireEvent.doubleClick(await screen.findByText('Sheet 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const orientation = within(panel).getByRole('combobox', { name: 'Orientation' })
+    expect(orientation).toHaveTextContent('Landscape')
+    fireEvent.click(orientation)
+    fireEvent.click(screen.getByRole('option', { name: 'Portrait' }))
+    expect(orientation).toHaveTextContent('Portrait')
+    fireEvent.click(within(panel).getByTitle('Cancel'))
+
+    fireEvent.doubleClick(screen.getByText('Sheet 1'))
+    const reopened = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(reopened).getByRole('combobox', { name: 'Orientation' })).toHaveTextContent('Landscape')
+  })
+
   it('rebinds a missing source from the Part field', async () => {
     backend.content = drawingYaml(true, 'gone')
     installSession('part-2')

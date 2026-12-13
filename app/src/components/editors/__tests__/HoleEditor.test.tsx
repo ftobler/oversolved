@@ -60,8 +60,10 @@ describe('HoleEditor (via FeatureEditor)', () => {
     const feature = makeFeature()
     const onMutation = vi.fn()
     render(<FeatureEditor feature={feature} onMutation={onMutation} schema={HOLE_SCHEMA} />)
-    const select = screen.getByDisplayValue('Blind')
-    fireEvent.change(select, { target: { value: 'through_all' } })
+    const select = screen.getByRole('combobox', { name: 'Depth mode' })
+    expect(select).toHaveTextContent('Blind')
+    fireEvent.click(select)
+    fireEvent.click(screen.getByRole('option', { name: 'Through All' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'depth_mode', value: 'through_all' })
   })
 
@@ -85,8 +87,8 @@ describe('HoleEditor (via FeatureEditor)', () => {
     const feature = makeFeature()
     const onMutation = vi.fn()
     render(<FeatureEditor feature={feature} onMutation={onMutation} schema={HOLE_SCHEMA} />)
-    const select = screen.getByDisplayValue('Normal')
-    fireEvent.change(select, { target: { value: 'reverse' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Direction' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Reverse' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'direction', value: 'reverse' })
   })
 
@@ -94,8 +96,8 @@ describe('HoleEditor (via FeatureEditor)', () => {
     const feature = makeFeature()
     const onMutation = vi.fn()
     render(<FeatureEditor feature={feature} onMutation={onMutation} schema={HOLE_SCHEMA} />)
-    const select = screen.getByDisplayValue('Simple')
-    fireEvent.change(select, { target: { value: 'counterbore' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Style' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Counterbore' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'style', value: 'counterbore' })
   })
 
@@ -129,7 +131,8 @@ describe('HoleEditor (via FeatureEditor)', () => {
     const onMutation = vi.fn()
     render(<FeatureEditor feature={makeFeature()} onMutation={onMutation} schema={HOLE_SCHEMA} />)
     expect(screen.queryByDisplayValue('118')).toBeNull()
-    fireEvent.change(screen.getByDisplayValue('Flat'), { target: { value: 'drill_point' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Bottom' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Drill point' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'tip', value: 'drill_point' })
   })
 
@@ -145,7 +148,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
   it('a through hole hides the bottom fields', () => {
     const feature = makeFeature({ depth_mode: 'through_all', tip: 'drill_point' })
     render(<FeatureEditor feature={feature} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)
-    expect(screen.queryByDisplayValue('Drill point')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Bottom' })).toBeNull()
     expect(screen.queryByDisplayValue('118')).toBeNull()
   })
 

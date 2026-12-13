@@ -14,6 +14,7 @@ import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
+import { SelectMenu } from '@/components/shared/SelectMenu'
 import { Switch } from '@/components/shared/Switch'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
@@ -150,12 +151,16 @@ export function DrawingEditPanel({
     const customSize = typeof sheet.size === 'string' ? null : sheet.size.custom
     return header(section('Sheet', (
       <>
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>Size</span>
-          <select
+          <SelectMenu
+            label="Size"
             value={typeof sheet.size === 'string' ? sheet.size : 'custom'}
-            onChange={event => {
-              const value = event.target.value
+            options={[
+              ...SHEET_SIZES.map(size => ({ value: size, label: size })),
+              { value: 'custom', label: 'Custom' },
+            ]}
+            onChange={(value) => {
               if (value === 'custom') {
                 execute({
                   type: 'set_sheet_field',
@@ -167,11 +172,8 @@ export function DrawingEditPanel({
                 execute({ type: 'set_sheet_field', target, field: 'size', value: value as SheetSize })
               }
             }}
-          >
-            {SHEET_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
-            <option value="custom">Custom</option>
-          </select>
-        </label>
+          />
+        </div>
         {customSize && (
           <div className="drawing-scale-row">
             <NumberField
@@ -186,16 +188,18 @@ export function DrawingEditPanel({
             />
           </div>
         )}
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>Orientation</span>
-          <select
+          <SelectMenu
+            label="Orientation"
             value={sheet.orientation}
-            onChange={event => execute({ type: 'set_sheet_field', target, field: 'orientation', value: event.target.value })}
-          >
-            <option value="landscape">Landscape</option>
-            <option value="portrait">Portrait</option>
-          </select>
-        </label>
+            options={[
+              { value: 'landscape', label: 'Landscape' },
+              { value: 'portrait', label: 'Portrait' },
+            ]}
+            onChange={(value) => execute({ type: 'set_sheet_field', target, field: 'orientation', value })}
+          />
+        </div>
         <ScaleFields
           label="Scale"
           value={sheet.scale}
@@ -232,22 +236,24 @@ export function DrawingEditPanel({
             {nameOf(view.source.doc_id) ?? 'Missing part'}
           </button>
         </div>
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>Orientation</span>
-          <select
+          <SelectMenu
+            label="Orientation"
             value={named ?? 'custom'}
-            onChange={event => {
-              if (event.target.value === 'custom') {
+            options={[
+              ...NAMED_VIEWS.map(namedView => ({ value: namedView, label: namedView[0].toUpperCase() + namedView.slice(1) })),
+              { value: 'custom', label: 'Custom' },
+            ]}
+            onChange={(value) => {
+              if (value === 'custom') {
                 execute({ type: 'set_view_field', target, field: 'orientation', value: custom })
               } else {
-                execute({ type: 'set_view_field', target, field: 'orientation', value: { named: event.target.value as NamedView } })
+                execute({ type: 'set_view_field', target, field: 'orientation', value: { named: value as NamedView } })
               }
             }}
-          >
-            {NAMED_VIEWS.map(namedView => <option key={namedView} value={namedView}>{namedView}</option>)}
-            <option value="custom">Custom</option>
-          </select>
-        </label>
+          />
+        </div>
         {named === null && (
           <div className="drawing-custom-frame">
             {(['dir', 'up'] as const).map(axis => (
@@ -286,38 +292,44 @@ export function DrawingEditPanel({
             onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
           />
         </label>
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>Tangent edges</span>
-          <select
+          <SelectMenu
+            label="Tangent edges"
             value={view.tangent_edges ?? 'thin'}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: event.target.value as TangentEdges })}
-          >
-            <option value="hidden">Hidden</option>
-            <option value="thin">Thin</option>
-            <option value="visible">Visible</option>
-          </select>
-        </label>
-        <label className="drawing-field">
+            options={[
+              { value: 'hidden', label: 'Hidden' },
+              { value: 'thin', label: 'Thin' },
+              { value: 'visible', label: 'Visible' },
+            ]}
+            onChange={(value) => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
+          />
+        </div>
+        <div className="drawing-field">
           <span>Algorithm</span>
-          <select
+          <SelectMenu
+            label="Algorithm"
             value={view.algo ?? 'exact'}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'algo', value: event.target.value as HlrAlgo })}
-          >
-            <option value="exact">Exact</option>
-            <option value="poly">Polygonal</option>
-          </select>
-        </label>
-        <label className="drawing-field">
+            options={[
+              { value: 'exact', label: 'Exact' },
+              { value: 'poly', label: 'Polygonal' },
+            ]}
+            onChange={(value) => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
+          />
+        </div>
+        <div className="drawing-field">
           <span>Centre marks</span>
-          <select
+          <SelectMenu
+            label="Centre marks"
             value={view.centre_marks ?? 'marks_and_lines'}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'centre_marks', value: event.target.value as CentreMarks })}
-          >
-            <option value="marks_and_lines">Marks and centre lines</option>
-            <option value="marks">Marks only</option>
-            <option value="none">None</option>
-          </select>
-        </label>
+            options={[
+              { value: 'marks_and_lines', label: 'Marks and centre lines' },
+              { value: 'marks', label: 'Marks only' },
+              { value: 'none', label: 'None' },
+            ]}
+            onChange={(value) => execute({ type: 'set_view_field', target, field: 'centre_marks', value: value as CentreMarks })}
+          />
+        </div>
         {parts.length === 0 && <p className="drawing-field-note">No part or assembly is available in this workspace.</p>}
       </>
     )))
@@ -339,34 +351,38 @@ export function DrawingEditPanel({
             onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
           />
         </label>
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>Tangent edges</span>
-          <select
+          <SelectMenu
+            label="Tangent edges"
             value={view.tangent_edges ?? 'thin'}
-            onChange={event => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: event.target.value as TangentEdges })}
-          >
-            <option value="hidden">Hidden</option>
-            <option value="thin">Thin</option>
-            <option value="visible">Visible</option>
-          </select>
-        </label>
-        <label className="drawing-field">
+            options={[
+              { value: 'hidden', label: 'Hidden' },
+              { value: 'thin', label: 'Thin' },
+              { value: 'visible', label: 'Visible' },
+            ]}
+            onChange={(value) => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
+          />
+        </div>
+        <div className="drawing-field">
           <span>Centre marks</span>
-          <select
+          <SelectMenu
+            label="Centre marks"
             value={view.centre_marks ?? 'inherit'}
-            onChange={event => execute({
+            options={[
+              { value: 'inherit', label: 'Inherit the base view' },
+              { value: 'marks_and_lines', label: 'Marks and centre lines' },
+              { value: 'marks', label: 'Marks only' },
+              { value: 'none', label: 'None' },
+            ]}
+            onChange={(value) => execute({
               type: 'set_view_field',
               target,
               field: 'centre_marks',
-              value: event.target.value === 'inherit' ? null : event.target.value as CentreMarks,
+              value: value === 'inherit' ? null : value as CentreMarks,
             })}
-          >
-            <option value="inherit">Inherit the base view</option>
-            <option value="marks_and_lines">Marks and centre lines</option>
-            <option value="marks">Marks only</option>
-            <option value="none">None</option>
-          </select>
-        </label>
+          />
+        </div>
       </>
     )))
   }
@@ -384,17 +400,18 @@ export function DrawingEditPanel({
           <span>Line</span>
           <span className="drawing-readonly">{orientation}</span>
         </div>
-        <label className="drawing-field">
+        <div className="drawing-field">
           <span>From</span>
-          <select
+          <SelectMenu
+            label="From"
             value={view.from}
-            onChange={event => execute({ type: 'set_section_field', target, field: 'from', value: { from: event.target.value as Side } })}
-          >
-            {(['left', 'right', 'above', 'below'] as const).map(side => (
-              <option key={side} value={side}>{side}</option>
-            ))}
-          </select>
-        </label>
+            options={(['left', 'right', 'above', 'below'] as const).map(side => ({
+              value: side,
+              label: side[0].toUpperCase() + side.slice(1),
+            }))}
+            onChange={(value) => execute({ type: 'set_section_field', target, field: 'from', value: { from: value as Side } })}
+          />
+        </div>
         <TextField
           label="Letter"
           value={view.letter ?? ''}
@@ -571,23 +588,25 @@ function ScaleFields({ label, value, allowSheet, onChange }: {
     <div className="drawing-field">
       <span>{label}</span>
       <div className="drawing-scale-row">
-        <select
+        <SelectMenu
+          label={label}
           value={RATIOS.some(([n, d]) => `${n}:${d}` === text) ? text : text === 'sheet' ? 'sheet' : 'custom'}
-          onChange={event => {
-            if (event.target.value === 'sheet') onChange(null)
-            else if (event.target.value === 'custom') {
+          options={[
+            ...(allowSheet ? [{ value: 'sheet', label: 'Sheet scale' }] : []),
+            ...RATIOS.map(([n, d]) => ({ value: `${n}:${d}`, label: `${n}:${d}` })),
+            { value: 'custom', label: 'Custom' },
+          ]}
+          onChange={(next) => {
+            if (next === 'sheet') onChange(null)
+            else if (next === 'custom') {
               const ratio = parseRatio(custom)
               if (ratio) onChange(ratio)
             } else {
-              const ratio = parseRatio(event.target.value)
+              const ratio = parseRatio(next)
               if (ratio) onChange(ratio)
             }
           }}
-        >
-          {allowSheet && <option value="sheet">Sheet scale</option>}
-          {RATIOS.map(([n, d]) => <option key={`${n}:${d}`} value={`${n}:${d}`}>{n}:{d}</option>)}
-          <option value="custom">Custom</option>
-        </select>
+        />
         {!RATIOS.some(([n, d]) => `${n}:${d}` === text) && text !== 'sheet' && (
           <input
             type="text"

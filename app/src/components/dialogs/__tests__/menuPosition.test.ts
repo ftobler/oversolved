@@ -101,6 +101,20 @@ describe('placeAnchoredPopover', () => {
     expect(placed.top + placed.maxHeight).toBe(short.height - MENU_MARGIN)
   })
 
+  it('lines its left edge up with the anchor when asked to', () => {
+    // A select's menu opens flush under its trigger, not hanging off the
+    // trigger's right edge the way a view popover does.
+    const placed = placeAnchoredPopover(anchor, size, viewport, { align: 'left' })
+    expect(placed.left).toBe(anchor.left)
+    expect(placed.top).toBe(anchor.bottom + POPOVER_GAP)
+  })
+
+  it('keeps a left-aligned menu inside the right margin', () => {
+    const rightEdge = { top: 100, left: 900, right: 998, bottom: 130 }
+    expect(placeAnchoredPopover(rightEdge, size, viewport, { align: 'left' }).left)
+      .toBe(viewport.width - MENU_MARGIN - size.width)
+  })
+
   it('honours caller-supplied gap and margin', () => {
     const placed = placeAnchoredPopover(anchor, size, viewport, { gap: 0, margin: 0 })
     expect(placed.left).toBe(anchor.right - size.width)

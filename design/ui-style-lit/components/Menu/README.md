@@ -2,7 +2,7 @@
 
 A popover list: a `surface` with `h-sm` items at `radius-control-sm`.
 
-In the app: no list menu yet. The one the app had (`.right-click-menu`) carried commands and became the TileMenu on 2026-12-08.
+In the app: `components/shared/SelectMenu.tsx` is this sheet, the list a Select opens. The one the app had before (`.right-click-menu`) carried commands and became the TileMenu on 2026-12-08.
 
 **Not for context menus (user, 2026-12-05).** Right-click and ⋮ menus are TileMenu. Menu is the list a Select opens, checkable popovers (the View popover), and lists whose items have no icon. The "context menu" wording below is the study's original framing; read it as "popover list".
 

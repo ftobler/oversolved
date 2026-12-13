@@ -61,22 +61,23 @@ export function clampMenuPosition(
 /**
  * Where a popover anchored to a control is drawn, and how tall it may grow.
  *
- * Horizontally its right edge lines up with the anchor's, offset by `gap` and
- * clamped inside the window margins. Vertically it hangs below the anchor when
- * the whole box fits there, otherwise on the side with more room. `maxHeight`
- * is that side's room, so a long list scrolls instead of leaving the window.
+ * Horizontally its right edge lines up with the anchor's (or, with
+ * `align: 'left'`, its left edge does), offset by `gap` and clamped inside the
+ * window margins. Vertically it hangs below the anchor when the whole box fits
+ * there, otherwise on the side with more room. `maxHeight` is that side's room,
+ * so a long list scrolls instead of leaving the window.
  */
 export function placeAnchoredPopover(
   anchor: AnchorRect,
   size: MenuSize,
   viewport: ViewportSize,
-  opts: { gap?: number; margin?: number } = {},
+  opts: { gap?: number; margin?: number; align?: 'left' | 'right' } = {},
 ): PopoverPlacement {
   const gap = opts.gap ?? POPOVER_GAP
   const margin = opts.margin ?? MENU_MARGIN
 
-  const rightAligned = anchor.right + gap - size.width
-  const left = Math.max(margin, Math.min(rightAligned, viewport.width - margin - size.width))
+  const wanted = opts.align === 'left' ? anchor.left : anchor.right + gap - size.width
+  const left = Math.max(margin, Math.min(wanted, viewport.width - margin - size.width))
 
   const belowRoom = viewport.height - margin - (anchor.bottom + gap)
   const aboveRoom = anchor.top - gap - margin

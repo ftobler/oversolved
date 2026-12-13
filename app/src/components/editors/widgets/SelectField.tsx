@@ -1,36 +1,32 @@
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
+import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 
 export function SelectFieldWidget({
   field, value, data, fid, onMutation, mutationType,
 }: SelectFieldWidgetProps) {
   const shown = field.valueFrom ? field.valueFrom(data) : (value ?? field.default ?? field.options[0].value)
+  const options: SelectMenuOption[] = field.options
   return (
     <div className="feature-field-row">
       <span className="feature-field-label">{field.label}</span>
-      <select
-        className="feature-field-select"
-        aria-label={field.label}
+      <SelectMenu
+        label={field.label}
         value={shown}
+        options={options}
         disabled={field.disabled === true}
-        title={field.hint}
-        onChange={(e) => {
-          e.stopPropagation()
+        hint={field.hint}
+        onChange={(next) => {
           if (field.mutation) {
-            onMutation(field.mutation(fid, e.target.value, data))
+            onMutation(field.mutation(fid, next, data))
             return
           }
           const write = field.getMutation
-            ? field.getMutation(e.target.value, data)
-            : { field: field.key, value: e.target.value }
+            ? field.getMutation(next, data)
+            : { field: field.key, value: next }
           onMutation({ type: mutationType, featureId: fid, field: write.field, value: write.value } as Mutation)
         }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {field.options.map(o => (
-          <option key={o.value} value={o.value}>{o.label}</option>
-        ))}
-      </select>
+      />
     </div>
   )
 }

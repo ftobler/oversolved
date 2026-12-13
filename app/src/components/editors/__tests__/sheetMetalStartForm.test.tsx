@@ -40,9 +40,11 @@ describe('the Convert form', () => {
   it('renders the fixed face, thickness, K-factor, radius and view fields', () => {
     render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
     expect(screen.getByText('Fixed face')).toBeInTheDocument()
-    for (const label of ['Thickness', 'K-factor', 'Default bend radius', 'View']) {
+    for (const label of ['Thickness', 'K-factor', 'Default bend radius']) {
       expect(screen.getByLabelText(new RegExp(`^${label}`)), label).toBeInTheDocument()
     }
+    // The view toggle names itself through the shared select's aria-label.
+    expect(screen.getByRole('combobox', { name: 'View' })).toBeInTheDocument()
   })
 
   it('shows the deduced thickness and radius the last solve reported', () => {
@@ -61,10 +63,11 @@ describe('the Convert form', () => {
   it('writes the view toggle through set_sheet_view, not the nested field writer', () => {
     const onMutation = vi.fn()
     render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
-    const view = screen.getByLabelText(/^View/)
+    const view = screen.getByRole('combobox', { name: 'View' })
     expect(view).toBeEnabled()
-    expect(view).toHaveValue('folded')
-    fireEvent.change(view, { target: { value: 'flat' } })
+    expect(view).toHaveTextContent('Folded')
+    fireEvent.click(view)
+    fireEvent.click(screen.getByRole('option', { name: 'Flat' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_sheet_view', featureId: 'sm1', view: 'flat' })
   })
 
@@ -76,7 +79,7 @@ describe('the Convert form', () => {
         schema={SHEET_METAL_START_SCHEMA}
       />,
     )
-    expect(screen.getByLabelText(/^View/)).toHaveValue('flat')
+    expect(screen.getByRole('combobox', { name: 'View' })).toHaveTextContent('Flat')
   })
 
   it('offers the rip targets, gap and relief', () => {
@@ -124,7 +127,8 @@ describe('the Convert form', () => {
   it('writes the gap and relief inside the rips bag', () => {
     const onMutation = vi.fn()
     render(<FeatureEditor feature={FEATURE} onMutation={onMutation} schema={SHEET_METAL_START_SCHEMA} />)
-    fireEvent.change(screen.getByLabelText(/^Corner relief/), { target: { value: 'square' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Corner relief' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Square' }))
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_sheet_metal_start_field',
       featureId: 'sm1',

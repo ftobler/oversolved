@@ -319,7 +319,8 @@ describe('termination select', () => {
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Termination' }), { target: { value: 'up_to' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Up to' }))
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field', featureId: 'ex1', field: 'termination', value: 'up_to',
     })
@@ -371,7 +372,8 @@ describe('termination select', () => {
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Termination' }), { target: { value: 'up_to_next' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Up to next' }))
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field', featureId: 'ex1', field: 'termination', value: 'up_to_next',
     })

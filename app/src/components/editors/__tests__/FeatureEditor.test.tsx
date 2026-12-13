@@ -150,13 +150,17 @@ describe('FeatureEditor select field', () => {
 
   it('renders select with options', () => {
     render(<FeatureEditor feature={makeFeature('test', 'test', { mode: 'a' })} onMutation={vi.fn()} schema={schema} />)
-    expect(screen.getByDisplayValue('A')).toBeInTheDocument()
+    const trigger = screen.getByRole('combobox', { name: 'Mode' })
+    expect(trigger).toHaveTextContent('A')
+    fireEvent.click(trigger)
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['A', 'B'])
   })
 
   it('dispatches onMutation on change', () => {
     const onMutation = vi.fn()
     render(<FeatureEditor feature={makeFeature('test', 'test', { mode: 'a' })} onMutation={onMutation} schema={schema} />)
-    fireEvent.change(screen.getByDisplayValue('A'), { target: { value: 'b' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Mode' }))
+    fireEvent.click(screen.getByRole('option', { name: 'B' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_test_field', featureId: 'f1', field: 'mode', value: 'b' })
   })
 })

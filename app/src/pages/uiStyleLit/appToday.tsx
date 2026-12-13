@@ -11,8 +11,9 @@ import '@/components/dialogs/TileMenu.css'
 import '@/components/layout/AppHeader.css'
 import '@/pages/Part.css'
 import '@/components/sketch/PickChip.css'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { Icon } from '@/components/shared/Icon'
+import { SelectMenu } from '@/components/shared/SelectMenu'
 import { RowIcon } from '@/components/layout/RowIcon'
 import PartColorPopover from '@/pages/PartColorPopover'
 import type { StatusLevel } from '@/utils/core/statusMark'
@@ -87,16 +88,32 @@ export function Field() {
   )
 }
 
+// The app's Termination field, live: the study compares the real component,
+// not a copy of its markup.
+const TERMINATION_OPTIONS = [
+  { value: 'blind', label: 'Blind' },
+  { value: 'through', label: 'Through all' },
+]
+
+function TerminationField() {
+  const [value, setValue] = useState('blind')
+  return (
+    <div className="feature-field-row">
+      <span className="feature-field-label">Termination</span>
+      <SelectMenu
+        label="Termination"
+        value={value}
+        options={TERMINATION_OPTIONS}
+        onChange={setValue}
+      />
+    </div>
+  )
+}
+
 export function Select() {
   return (
     <div className="glass-panel dl-panel">
-      <div className="feature-field-row">
-        <span className="feature-field-label">Termination</span>
-        <select className="feature-field-select" defaultValue="blind">
-          <option value="blind">Blind</option>
-          <option value="through">Through all</option>
-        </select>
-      </div>
+      <TerminationField />
     </div>
   )
 }
@@ -232,13 +249,7 @@ export function EditPanel() {
           <button type="button" className="feature-cancel-btn"><Icon src={cancelIcon} /></button>
         </div>
         <div className="feature-edit-panel-body">
-          <div className="feature-field-row">
-            <span className="feature-field-label">Termination</span>
-            <select className="feature-field-select" defaultValue="blind">
-              <option value="blind">Blind</option>
-              <option value="through">Through all</option>
-            </select>
-          </div>
+          <TerminationField />
           <div className="feature-field-row">
             <span className="feature-field-label">Distance</span>
             <span className="field-unit-box field-unit-box--grow field-unit-box--with-unit">
