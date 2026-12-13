@@ -478,12 +478,12 @@ describe('findings 3 and 4: setter values and REF fields', () => {
     expect(error.message).toContain('"copy"')
   })
 
-  it('refuses an axis name where a query ref is required', () => {
+  it('refuses an axis name where a query ref is required and names the plane that means it', () => {
     const error = refusal({
       type: 'set_transform_field', featureId: 'tr1', field: 'rotation_axis', value: 'y',
     })
     expect(error.message).toContain('@sk1/<lineId>')
-    expect(error.message).toContain('direction vector')
+    expect(error.message).toContain('for a world axis pick a plane: Right (X), Top (Y), Front (Z)')
   })
 
   it('refuses a feature-level $ ref and accepts the @ spelling', () => {

@@ -127,9 +127,10 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
       showWhen: showMergeTarget, transform: resolvePartPickRef, names: 'body', removeValue: undefined,
       emptyText: '(all parts)' },
     // An axis pick is required: a revolve has no default axis, so an unpicked
-    // one is a solve error rather than a silent sweep about world Z.
+    // one is a solve error rather than a silent sweep about world Z. A plane is
+    // an axis too: its normal through its origin.
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
-      emptyText: '(pick edge or face, required)' },
+      emptyText: '(pick edge, face or plane, required)' },
   ],
 }
 
@@ -799,7 +800,7 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'direction_query', label: 'Direction', transform: resolveAxisQuery,
       showWhen: (d) => d.direction_mode !== 'manual',
       validatePick: linearDirectionPick('direction_mode'),
-      emptyText: '(pick edge or face, required)' },
+      emptyText: '(pick edge, face or plane, required)' },
     { type: 'checkbox', key: 'invert', label: 'Invert', default: false },
     // Count is the total on direction 1 and includes the source's own slot: 2
     // makes one copy. Count 1 keeps only the original and is a quiet no-op, so
@@ -831,7 +832,7 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'direction_2_query', label: 'Direction 2', transform: resolveAxisQuery,
       showWhen: (d) => d.second_direction === true && d.direction_2_mode !== 'manual',
       validatePick: linearDirectionPick('direction_2_mode'),
-      emptyText: '(pick edge or face, required)' },
+      emptyText: '(pick edge, face or plane, required)' },
     { type: 'checkbox', key: 'invert_2', label: 'Invert 2', default: false,
       showWhen: (d) => d.second_direction === true },
     { type: 'number', key: 'count_2', label: 'Count 2', default: 2, quantity: 'count',
@@ -859,9 +860,10 @@ export const CIRCULAR_PATTERN_SCHEMA: FeatureEditorSchema = {
   normalize: normalizePatternSource,
   fields: [
     ...PATTERN_SOURCE_FIELDS,
-    // An axis pick is required; `invert_axis` reverses the sweep.
+    // An axis pick is required; `invert_axis` reverses the sweep. A plane is an
+    // axis too: its normal through its origin.
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
-      emptyText: '(pick edge or face, required)' },
+      emptyText: '(pick edge, face or plane, required)' },
     { type: 'checkbox', key: 'invert_axis', label: 'Invert axis', default: false },
     { type: 'number', key: 'count', label: 'Count', default: 4, parse: 'int',
       max: MAX_ARRAY_COUNT, validateWith: (v) => arrayCountProblem('count', v), quantity: 'count' },
@@ -1051,14 +1053,15 @@ export const VARIABLE_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-// A helix rides a cylinder face, a circular edge or a sketch circle/line. The
-// type restriction rides in the selection id (`...:cylinderface`, `:arc`, ...),
-// so a flat/cone face and an ellipse are refused at pick time by omission; the
-// solver repeats the check because a hand-written doc skips this gate.
+// A helix rides a cylinder face, a circular edge, a sketch circle/line or a
+// plane (its normal through its origin, with the radius entered). The type
+// restriction rides in the selection id (`...:cylinderface`, `:arc`, ...), so a
+// flat/cone face and an ellipse are refused at pick time by omission; the solver
+// repeats the check because a hand-written doc skips this gate.
 function helixPickRefusal(id: string): string | null {
   // Refuse the face/edge kinds a helix cannot sit on by name. The type
   // restriction rides in the ancestry query (`...:coneface`).
-  const refusal = 'a helix sits on a cylinder face, a circular edge or a circle'
+  const refusal = 'a helix sits on a cylinder face, a circular edge, a circle, a line or a plane'
   for (const bad of ['flatface', 'coneface', 'sphereface', 'torusface', 'ellipse']) {
     if (id.includes(':' + bad)) return refusal
   }
@@ -1088,7 +1091,7 @@ export const HELIX_SCHEMA: FeatureEditorSchema = {
   },
   fields: [
     { type: 'pick', key: 'reference', label: 'Reference',
-      validatePick: helixPickRefusal, emptyText: '(pick a cylinder face, edge or circle)' },
+      validatePick: helixPickRefusal, emptyText: '(pick a cylinder face, edge, circle or plane)' },
     { type: 'select', key: 'radius_mode', label: 'Radius', default: 'derived',
       options: [{ value: 'derived', label: 'From reference' }, { value: 'entered', label: 'Enter' }] },
     { type: 'number', key: 'radius', label: 'Radius', default: 5,

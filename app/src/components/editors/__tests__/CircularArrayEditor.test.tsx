@@ -133,7 +133,7 @@ describe('circular pattern axis pick (via FeatureEditor)', () => {
     renderEditor(makeFeature(), vi.fn())
     const chip = axisChip()
     expect(chip.classList.contains('empty')).toBe(true)
-    expect(chip.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge or face, required)')
+    expect(chip.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge, face or plane, required)')
   })
 
   it('picking an edge stores its inner query as the axis', () => {

@@ -413,7 +413,7 @@ clears an authored `twist` in the same edit, exactly as it clears a `taper`.
   revolve:
     sketch: "@sk1"
     angle: 360.0
-    axis: "@sk1/axisLine"       # required pick: line edge, sketch line, or circular edge
+    axis: "@sk1/axisLine"       # required pick: line edge, sketch line, circular edge, or a plane (its normal through its origin)
     operation: new
     merge_target: "@body_ex1"   # optional
 ```
@@ -717,7 +717,7 @@ thread off and on again keeps the depth.
     translation_from: "@pts/p1"
     translation_to: "@pts/p2"
     rotation_angle: 90.0
-    rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face or flat face (its normal); or rotation_axis_origin + rotation_axis_direction
+    rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face, flat face (its normal) or a plane (its normal through its origin); or rotation_axis_origin + rotation_axis_direction
     rotation_axis_origin: [0, 0, 0]
     rotation_axis_direction: [0, 0, 1]
     scale: 1.0                   # or scale_center + scale_center_from
@@ -1107,16 +1107,17 @@ tree shows it beside the solved value.
 ### helix
 
 A reference curve (not a body). A helix laid on a cylinder: pick a cylindrical
-face, a circular/straight edge or a sketch circle/line as the reference. The
-radius comes from the reference (`derived`) or is typed (`entered`). `mode`
-names the two given quantities; the rest are derived with circumference
-`C = 2*pi*r`.
+face, a circular/straight edge, a sketch circle/line or a plane (its normal
+through its origin, so `@builtin_plane_front` is world Z). The radius comes from
+the reference (`derived`) or is typed (`entered`); a plane has no radius, so it
+needs `entered`. `mode` names the two given quantities; the rest are derived
+with circumference `C = 2*pi*r`.
 
 ```yaml
 - id: hx1
   kind: helix
   helix:
-    reference: ?...@u|f_...:cylinderface   # cylinder face | circular/straight edge | sketch circle/line
+    reference: ?...@u|f_...:cylinderface   # cylinder face | circular/straight edge | sketch circle/line | plane
     radius_mode: derived   # derived | entered
     radius: 5              # read only when entered; > 0
     mode: pitch_turns      # see the mode table

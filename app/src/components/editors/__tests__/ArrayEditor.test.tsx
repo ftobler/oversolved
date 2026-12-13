@@ -165,7 +165,7 @@ describe('body pattern direction pick (via FeatureEditor)', () => {
     renderEditor(makeFeature(), vi.fn())
     const chip = dirChip()
     expect(chip.classList.contains('empty')).toBe(true)
-    expect(chip.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge or face, required)')
+    expect(chip.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge, face or plane, required)')
   })
 
   it('picking an edge stores its inner query as direction_query', () => {
@@ -207,7 +207,7 @@ describe('body pattern direction pick (via FeatureEditor)', () => {
     renderEditor(makeFeature({ second_direction: true, count_2: 2, pitch_2: 20 }), onMutation)
     // Field order: [0] Part, [1] Direction, [2] Direction 2.
     const dir2 = chips()[2]
-    expect(dir2.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge or face, required)')
+    expect(dir2.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge, face or plane, required)')
     fireEvent.click(dir2)
     pick('edge:ex1:?7;@ex1:edge')
     expect(onMutation).toHaveBeenCalledWith({

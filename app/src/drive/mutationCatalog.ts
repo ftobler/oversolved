@@ -474,6 +474,13 @@ const SPLIT_NOTE =
   'With `both` the above half keeps the original part id and every further piece becomes its `_1`, `_2`, ... ' +
   'sibling in geometric order, so @<featureId> still names all of it.'
 
+// A plane is an axis in every axis-taking field: the line through the plane's
+// origin along its normal. Stated once so no field promises a different pick.
+const PLANE_AS_AXIS_NOTE =
+  'A plane is an axis too: its normal through its origin, so `@builtin_plane_front` is Z, ' +
+  '`@builtin_plane_top` is Y and `@builtin_plane_right` is X (a bare Front/Top/Right name ' +
+  'works), and a datum plane gives its own normal through its own origin.'
+
 // The transform has two rotation spellings, one world axis or an Euler triple;
 // the solver composes exactly one for the whole feature and refuses a mix,
 // because a document that says both cannot mean one placement.
@@ -486,7 +493,7 @@ const TRANSFORM_NOTE =
   '(VEC3, non-zero). The Euler triple is numbers-only: unlike `rotation_angle` its components take no expressions. ' +
   'Its pivot is `rotation_axis_origin` when present, otherwise the world origin. ' +
   'A resolved `rotation_axis` derives both from that pick and overrides the pair; `rotation_axis_direction` alone rotates ' +
-  'about the world origin, and `rotation_axis_origin` alone uses +Z. ' +
+  'about the world origin, and `rotation_axis_origin` alone uses +Z. ' + PLANE_AS_AXIS_NOTE + ' ' +
   '`rotation_euler` cannot be combined with `rotation_axis`, `rotation_angle` or `rotation_axis_direction`; clear the ' +
   'other spelling with a null value (`set_transform_field` with `value: null`) before setting the Euler triple. ' +
   '`translation_from`/`translation_to` and `scale_center_from` are point refs. ' +
@@ -500,7 +507,8 @@ const REVOLVE_AXIS_NOTE =
   '@<sketchId>/<entityId> (a line, or a circle/arc whose center sits on the axis), or an edge query from `select`. ' +
   'A $<sketchId> ref does not resolve in `axis`. The axis may touch the profile boundary but must not cut through ' +
   'its interior. Interior means one area\'s: a line drawn along the axis splits a closed curve into two areas that ' +
-  'each touch it, so a full circle or ellipse plus its diameter line revolves into a sphere or spheroid.'
+  'each touch it, so a full circle or ellipse plus its diameter line revolves into a sphere or spheroid. ' +
+  PLANE_AS_AXIS_NOTE
 
 // Plane refs are exact on purpose: a case-insensitive bare-name match could
 // shadow a user plane whose id differs only by case. The boundary refuses an
@@ -563,6 +571,7 @@ const PATTERN_SOURCE_NOTE =
 
 const LINEAR_PATTERN_NOTE =
   PATTERN_SOURCE_NOTE + ' Direction 1 reads `pitch` and `direction` (or `direction_query`) and `invert` reverses it. ' +
+  PLANE_AS_AXIS_NOTE + ' ' +
   'Each direction has a mode, `direction_mode` / `direction_2_mode`: `direction_distance` (the default: `pitch` is ' +
   'the spacing along the pick or stored vector), `directive_length` (the pick\'s own length is the spacing, so a ' +
   '15 mm edge puts neighbours 15 mm apart; the pick must be a straight edge, sketch line, cylinder or cone) or ' +
@@ -1171,7 +1180,7 @@ const BOOLEAN_ARRAY_TOOL_NOTE =
 const CIRCULAR_AXIS_NOTE =
   'The rotation axis is `axis` (an edge, sketch entity or face ref), or the stored pair `axis_origin` (VEC3 point) ' +
   'and `axis_direction` (VEC3, non-zero). A resolved `axis` overrides the pair; `axis_direction` alone rotates about ' +
-  'the world origin, and `axis_origin` alone uses +Z.'
+  'the world origin, and `axis_origin` alone uses +Z. ' + PLANE_AS_AXIS_NOTE
 
 // The selector is the `select` tool's grammar, and its shape is not repeated in
 // the tool schema's field notes, so a client that puts a predicate where the
@@ -2100,7 +2109,7 @@ export const MUTATION_CATALOG = {
       pitch: optScalar(),
       direction_mode: optStr('direction_distance | directive_length | manual; defaults to direction_distance, which reads pitch.'),
       direction: optPoint('A 3-vector. In manual mode it is the whole step vector, and its components accept expressions.'),
-      direction_query: optQueryOrSelector('A straight edge, sketch line or face; overrides direction. ' + SINGLE_PICK_SELECTOR_NOTE),
+      direction_query: optQueryOrSelector('A straight edge, sketch line, face or plane; overrides direction. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
       invert: optBool(),
       second_direction: optBool('Add the second direction: direction 1 is the column, direction 2 the row.'),
       count_2: optScalar(),
@@ -2108,7 +2117,7 @@ export const MUTATION_CATALOG = {
       pitch_2: optScalar(),
       direction_2_mode: optStr('Direction 2\'s mode, same values as direction_mode.'),
       direction_2: optPoint('Direction 2\'s 3-vector; a manual step vector here too.'),
-      direction_2_query: optQueryOrSelector('Direction 2\'s pick, same kinds as `direction_query`. ' + SINGLE_PICK_SELECTOR_NOTE),
+      direction_2_query: optQueryOrSelector('Direction 2\'s pick, same kinds as `direction_query`. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
       invert_2: optBool(),
     },
   },
@@ -2141,7 +2150,7 @@ export const MUTATION_CATALOG = {
       ),
       angle: optScalar(),
       equal_spacing: optBool('Defaults to true: angle is the full sweep. Off, it is the increment between neighbours.'),
-      axis: optQueryOrSelector('An edge, sketch entity or face ref; overrides the stored origin/direction pair. ' + SINGLE_PICK_SELECTOR_NOTE),
+      axis: optQueryOrSelector('An edge, sketch entity, face or plane ref; overrides the stored origin/direction pair. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
       axis_origin: optPoint(),
       axis_direction: optPoint(),
       invert_axis: optBool(),
@@ -2332,7 +2341,7 @@ export const MUTATION_CATALOG = {
       ),
       rotation_axis_origin: optPoint(),
       rotation_axis_direction: optPoint(),
-      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or a `select` query naming a body edge or face (a straight or circular edge, a cylinder face, or a flat face, whose normal is the axis); overrides the origin/direction pair. ' + SINGLE_PICK_SELECTOR_NOTE),
+      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or a `select` query naming a body edge or face (a straight or circular edge, a cylinder face, a flat face, or a plane; its normal is the axis); overrides the origin/direction pair. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
       scale: optScalar('A uniform scale, number or expression.'),
       scale_center: optPoint(),
       scale_center_from: optQueryOrSelector('A point ref for the scale centre. ' + SINGLE_PICK_SELECTOR_NOTE),
@@ -2555,8 +2564,9 @@ export const MUTATION_CATALOG = {
     fields: {
       ...featureAddFields(),
       reference: optQueryOrSelector(
-        'A picked reference the helix rides on: a cylindrical face, a circular or straight edge, or a ' +
-        'sketch circle or line (see docs/document.md, helix). ' + SINGLE_PICK_SELECTOR_NOTE,
+        'A picked reference the helix rides on: a cylindrical face, a circular or straight edge, a ' +
+        'sketch circle or line, or a plane (see docs/document.md, helix). ' + PLANE_AS_AXIS_NOTE +
+        ' A plane has no radius, so set `radius_mode: entered`. ' + SINGLE_PICK_SELECTOR_NOTE,
       ),
       radius_mode: optStr('derived (the reference radius) or entered (read `radius`); defaults to derived.'),
       mode: optStr('pitch_turns | pitch_height | turns_height | angle_turns | angle_height; defaults to pitch_turns.'),

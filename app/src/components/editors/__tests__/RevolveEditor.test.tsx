@@ -139,7 +139,7 @@ describe('revolve Axis chip plane intake', () => {
   it('stores an armed plane selection as the axis field value', () => {
     const onMutation = vi.fn()
     renderSidebar([revolveFeature], 'rev1', { onMutation })
-    fireEvent.click(screen.getByText('(pick edge or face, required)'))
+    fireEvent.click(screen.getByText('(pick edge, face or plane, required)'))
     act(() => { useSketchEditorStore.getState().toggleNormalSelection('@builtin_plane_top') })
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_revolve_field', featureId: 'rev1', field: 'axis', value: '@builtin_plane_top',

@@ -864,3 +864,30 @@ describe('visibility is reference geometry only', () => {
     expect(result.doc!.features!.find(feature => feature.id === 'ex1')).not.toHaveProperty('visible')
   })
 })
+
+// A plane pick is an axis in every field that takes one, so the same sentence
+// has to appear wherever a client reads a field's accepted picks. One shared
+// constant makes that true; this test keeps a later edit from dropping it off a
+// single field.
+describe('a plane is an axis in every axis-taking field', () => {
+  const CASES = [
+    ['add_revolve', 'axis'],
+    ['add_circular_pattern', 'axis'],
+    ['add_linear_pattern', 'direction_query'],
+    ['add_transform', 'rotation_axis'],
+    ['add_helix', 'reference'],
+  ] as const
+
+  it('states the plane reading on the pick field of each axis-taking row', () => {
+    for (const [type, field] of CASES) {
+      const note = mutationInfoOf(type).fields[field].note ?? ''
+      expect(note, `${type}.${field}`).toContain('A plane is an axis too')
+      expect(note, `${type}.${field}`).toContain('`@builtin_plane_top` is Y')
+      expect(note, `${type}.${field}`).toContain('a datum plane gives its own normal through its own origin')
+    }
+  })
+
+  it('says a plane has no radius on the helix reference', () => {
+    expect(mutationInfoOf('add_helix').fields.reference.note).toContain('`radius_mode: entered`')
+  })
+})

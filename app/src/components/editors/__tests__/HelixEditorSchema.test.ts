@@ -71,7 +71,7 @@ describe('HELIX_SCHEMA field visibility', () => {
 
 describe('HELIX_SCHEMA reference pick', () => {
   const validate = (field('reference') as PickFieldDef).validatePick!
-  const refusal = 'a helix sits on a cylinder face, a circular edge or a circle'
+  const refusal = 'a helix sits on a cylinder face, a circular edge, a circle, a line or a plane'
   it('accepts a cylinder face and circular/straight edges and sketch entities', () => {
     expect(validate('?...:cylinderface')).toBeNull()
     expect(validate('?...:straightedge')).toBeNull()
@@ -79,6 +79,11 @@ describe('HELIX_SCHEMA reference pick', () => {
     expect(validate('?...:arc')).toBeNull()
     expect(validate('entity:sk1:l1')).toBeNull()
     expect(validate('@ex1/face/0')).toBeNull()
+  })
+  it('accepts a builtin or datum plane pick', () => {
+    // A plane is an axis: its normal through its origin, with the radius entered.
+    expect(validate('@builtin_plane_front')).toBeNull()
+    expect(validate('@pl1')).toBeNull()
   })
   it('refuses a flat face, a cone face and an ellipse with the reason', () => {
     expect(validate('?...:flatface')).toBe(refusal)
