@@ -79,11 +79,20 @@ describe('applySolveResult -- fields the feature tree reads', () => {
   it('keeps an underconstrained sketch warning and its DOF', async () => {
     // This row is what featureFailure reads to paint the yellow tree mark: if
     // the seam drops it the app shows nothing while the MCP reply shows yellow.
+    // The degenerate list rides the same row: the card's brief count line reads
+    // it, so only this test can catch a drop.
     const result = setupHook()
     const warning = 'Underconstrained: 4 degrees of freedom. Free: l1, l2, l3, l4.'
-    await solveWith(result, { sk1: { status: 'underconstrained', geometry: {}, solver_warning: warning, dof: 4 } })
+    const degenerate = [{ id: 'e1', reason: 'line start and end are 0 apart' }]
+    await solveWith(result, {
+      sk1: {
+        status: 'underconstrained', geometry: {}, solver_warning: warning, dof: 4,
+        degenerate_entities: degenerate,
+      },
+    })
     expect(result.current.solveResults['sk1'].solver_warning).toBe(warning)
     expect(result.current.solveResults['sk1'].dof).toBe(4)
+    expect(result.current.solveResults['sk1'].degenerate_entities).toEqual(degenerate)
   })
 
   it('keeps an at-extreme warning and the constraint mark', async () => {

@@ -11,8 +11,12 @@ import type { StatusMark } from '@/utils/core/statusMark'
  * pick chip, the bug report's selection row), and clicking the mark must not be
  * read as clicking the control it sits under. The item line moved into its own
  * floating card with the rest of the editor; the field refusals still render
- * under their control, so one component keeps the guard for both. */
-export function StatusMessage({ mark }: { mark: Pick<StatusMark, 'level' | 'message'> }) {
+ * under their control, so one component keeps the guard for both.
+ *
+ * The brief `summary` is what the card shows when a mark has one (a sketch
+ * solve joins every warning sentence into `message`); the full `message` stays
+ * on the name's hover and in every machine-facing reply. */
+export function StatusMessage({ mark }: { mark: Pick<StatusMark, 'level' | 'message' | 'summary'> }) {
   if (mark.level === null) return null
   return (
     <div
@@ -20,7 +24,7 @@ export function StatusMessage({ mark }: { mark: Pick<StatusMark, 'level' | 'mess
       role="status"
       onClick={(e) => e.stopPropagation()}
     >
-      {mark.message}
+      {mark.summary ?? mark.message}
     </div>
   )
 }

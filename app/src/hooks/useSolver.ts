@@ -200,6 +200,7 @@ export function useSolver(
       dropped_constraints?: import('@/types/cad').DroppedSketchConstraint[]
       dof?: number
       free_entities?: string[]
+      degenerate_entities?: { id: string; reason: string }[]
     }>
 
     const cloned: PartDoc = structuredClone(d)
@@ -301,6 +302,10 @@ export function useSolver(
           // The free ids beside the readable warning: a debug surface reads them
           // here, the drive reply from the raw solve result.
           ...(feature.free_entities?.length && { free_entities: feature.free_entities }),
+          // The structured degenerate list: the status card counts it for its
+          // brief line, so dropping it here leaves the card showing the full
+          // degenerate prose while only the machine surfaces stay short.
+          ...(feature.degenerate_entities?.length && { degenerate_entities: feature.degenerate_entities }),
         }
       } else if (feature.plane) {
         const planeRaw = feature.plane as { x_axis: number[]; y_axis: number[]; normal: number[]; origin: number[] }
