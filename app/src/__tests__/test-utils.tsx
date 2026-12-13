@@ -99,9 +99,9 @@ export function viewportMockModule(handle: Record<string, unknown> = {}) {
         alignCameraToFace: vi.fn(),
         ...handle,
       }))
-      // The real viewport hosts the bottom-right HUD (view options button and
-      // cube) and the separate bottom-left readout slot; render both so a page
-      // test can assert what was handed into them.
+      // The real viewport hosts the bottom-right HUD (the cube with the view
+      // options slot in its corner row) and the separate bottom-left readout
+      // slot; render both so a page test can assert what was handed into them.
       return (
         <div>
           <div data-testid="viewport-hud">

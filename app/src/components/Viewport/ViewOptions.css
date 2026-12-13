@@ -1,7 +1,7 @@
-/* The view options button and its card. The button sits in the viewport's HUD
-   stack above the cube (ViewportHud.css owns the column); it opts back into
-   pointer events like the cube, because the stack around it is click-through.
-   The card opens UP and to the LEFT so it never covers the cube below it. */
+/* The view options card and its trigger. The trigger is the shared corner
+   button (GizmoCorner.css): a 24px borderless glyph, the same as Home, in the
+   gizmo frame's top-right row. The card opens UP and to the LEFT so it never
+   covers the cube below it. */
 
 .view-options {
   position: relative;
@@ -10,38 +10,11 @@
   pointer-events: auto;
 }
 
-.view-options-btn {
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 1px solid var(--glass-border);
-  border-radius: 6px;
-  background: rgba(17, 17, 17, 0.72);
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.view-options-btn:hover,
-.view-options-btn.open {
-  background: var(--glass-hover-bg);
-}
-
-.view-options-btn .icon {
-  width: 16px;
-  height: 16px;
-  /* The HUD reads light-on-dark. */
-  color: var(--text);
-}
-
 .view-options-popover {
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
   width: 232px;
-  max-height: min(70vh, 520px);
   overflow-y: auto;
   padding: 6px;
   display: flex;
@@ -51,6 +24,11 @@
   font-size: 12px;
   color: #dddddd;
   pointer-events: auto;
+  /* The card opens upward from a trigger at the top of the cube, so its cap is
+     the room measured above that trigger when it opens (ViewOptionsButton sets
+     --view-options-room). Without a measurement the 70vh cap stands; the phone
+     block below replaces the whole card with a bottom sheet and its own cap. */
+  max-height: min(70vh, 520px, var(--view-options-room, 100vh));
 }
 
 .view-options-heading {

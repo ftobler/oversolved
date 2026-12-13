@@ -9,10 +9,6 @@ import * as THREE from 'three'
 import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 
-const h = vi.hoisted(() => ({
-  onHome: null as (() => void) | null,
-}))
-
 // One camera and one scene for the module's life, published the way the Canvas
 // and SceneController publish them.
 const testCamera = new THREE.OrthographicCamera(-400, 400, 300, -300, -1000, 1000)
@@ -53,10 +49,7 @@ vi.mock('@/components/Viewport/SceneController', () => ({
   },
 }))
 vi.mock('@/components/misc/CubeGizmo', () => ({
-  CubeGizmoCanvas: (props: { onHome?: () => void }) => {
-    h.onHome = props.onHome ?? null
-    return <button data-testid="gizmo-home" onClick={() => props.onHome?.()}>Home</button>
-  },
+  CubeGizmoCanvas: () => null,
 }))
 vi.mock('@/picking/IdPickingDriver', () => ({ default: () => null }))
 vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTENSITY: 1 }))
@@ -109,7 +102,6 @@ function moveCameraAway() {
 }
 
 beforeEach(() => {
-  h.onHome = null
   testScene.clear()
   testCamera.position.set(0, 0, 1000)
   testCamera.quaternion.identity()
@@ -131,7 +123,7 @@ describe('AssemblyViewport Home control', () => {
 
     moveCameraAway()
     const direction = testCamera.quaternion.clone()
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     expect(testCamera.zoom).toBeGreaterThan(1)
     expect(testCamera.zoom).not.toBe(fittedZoom)
@@ -155,7 +147,7 @@ describe('AssemblyViewport Home control', () => {
     testCamera.zoom = 500
     testCamera.updateProjectionMatrix()
     testCamera.updateMatrixWorld()
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     // The other direction: a press always fits, whether the parts overflow the
     // view or swim in empty space around them.
@@ -168,7 +160,7 @@ describe('AssemblyViewport Home control', () => {
     render(<AssemblyViewport ref={ref} />)
     moveCameraAway()
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     // A plane quad is the only content: the fit falls back to it, so an empty
     // assembly still has a Home to go to.
@@ -193,7 +185,7 @@ describe('AssemblyViewport Home control', () => {
     expect(testCamera.zoom).not.toBe(1)
 
     moveCameraAway()
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     const homeZoom = testCamera.zoom
     expect(homeZoom).toBeGreaterThan(1)
 

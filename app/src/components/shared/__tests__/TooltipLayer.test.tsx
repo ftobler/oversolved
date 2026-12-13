@@ -2,6 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { TooltipLayer } from '../TooltipLayer'
 import { parseTip } from '../tooltipText'
+import { GizmoCornerButton } from '@/components/misc/GizmoCorner'
+import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
+import homeIcon from '@/assets/icons/gizmo-home.svg'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -43,5 +46,36 @@ describe('TooltipLayer', () => {
     fireEvent.pointerOver(screen.getByRole('button'))
     act(() => { vi.advanceTimersByTime(500) })
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  // The gizmo's corner buttons name themselves through data-tip (an existing
+  // TIP_TARGET member), so the layer serves them without a class list and
+  // without a native title that would draw a second, unstyled tip.
+  it('draws the Home corner button its styled tip and keeps no native title', () => {
+    vi.useFakeTimers()
+    render(<><TooltipLayer /><GizmoCornerButton label="Home" icon={homeIcon} onClick={() => {}} /></>)
+    const button = screen.getByRole('button', { name: 'Home' })
+    expect(button.hasAttribute('title')).toBe(false)
+
+    fireEvent.pointerOver(button)
+    act(() => { vi.advanceTimersByTime(300) })
+
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('Home')
+    expect(button.hasAttribute('title')).toBe(false)
+  })
+
+  it('draws the View options corner button its styled tip and keeps no native title', () => {
+    vi.useFakeTimers()
+    render(<><TooltipLayer /><ViewOptionsButton /></>)
+    const button = screen.getByRole('button', { name: 'View options' })
+    expect(button.hasAttribute('title')).toBe(false)
+
+    fireEvent.pointerOver(button)
+    act(() => { vi.advanceTimersByTime(300) })
+
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('View options')
+    expect(button.hasAttribute('title')).toBe(false)
   })
 })

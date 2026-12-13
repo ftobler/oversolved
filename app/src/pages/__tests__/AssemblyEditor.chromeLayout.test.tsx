@@ -1,7 +1,8 @@
 // The assembly editor's chrome after the measurement readout moved out of the
-// bottom-right HUD: the view options button and the cube keep that column, and
-// the readout gets its own bottom-left slot, the same layout as the part
-// editor's (Part.chromeLayout.test.tsx).
+// bottom-right HUD: the view options button and the cube share that column (the
+// button in the cube frame's corner row), and the readout gets its own
+// bottom-left slot, the same layout as the part editor's
+// (Part.chromeLayout.test.tsx).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react'
 import { screen, waitFor } from '@testing-library/react'
@@ -92,12 +93,9 @@ describe('Assembly editor chrome', () => {
     expect(screen.getByTestId('viewport-hud').contains(readout)).toBe(false)
   })
 
-  it('hands the view options button to the HUD column on the right', async () => {
+  it('hands the view options button to the viewport HUD', async () => {
     await renderLoaded()
     const slot = screen.getByTestId('viewport-hud-view-options')
     expect(slot.querySelector('button[aria-label="View options"]')).not.toBeNull()
-    // The option slot is the HUD column's first child: the readout is not in
-    // this column, so nothing may be stacked above the view options button.
-    expect(screen.getByTestId('viewport-hud').firstElementChild).toBe(slot)
   })
 })

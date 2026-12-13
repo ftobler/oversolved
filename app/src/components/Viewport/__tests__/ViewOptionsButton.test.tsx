@@ -1,7 +1,7 @@
 // The dropdown itself: what it opens, what closes it, and that its rows reach
-// the store or the page's document commands. The placement (above the cube) and
-// the bottom-sheet breakpoint are CSS, pinned in narrowChrome.test.ts, and the
-// HUD slot is pinned through the page mock in Part.chromeLayout.
+// the store or the page's document commands. The trigger is the shared corner
+// button beside the cube (GizmoCorner.css), and the bottom-sheet breakpoint is
+// CSS, pinned in narrowChrome.test.ts.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { backendBundle } from '@/adapters/backend'
@@ -146,6 +146,23 @@ describe('ViewOptionsButton open and close', () => {
     expect(document.activeElement).toBe(row('Edges'))
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
     expect(document.activeElement).toBe(row('Shading'))
+  })
+
+  it('caps the card to the room above the corner button', () => {
+    // The trigger sits at the top of the cube now, not above it, so a short
+    // window must not let the upward card reach past the window edge.
+    render(<ViewOptionsButton />)
+    const eye = screen.getByRole('button', { name: 'View options' })
+    vi.spyOn(eye, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 200, right: 24, bottom: 224, width: 24, height: 24, x: 0, y: 200, toJSON: () => ({}),
+    } as DOMRect)
+
+    open()
+
+    // 200px above the trigger, less the 6px gap and the 8px window edge. The
+    // measurement arrives as the CSS custom property so the phone's bottom
+    // sheet keeps its own cap.
+    expect(screen.getByRole('menu').style.getPropertyValue('--view-options-room')).toBe('186px')
   })
 })
 

@@ -1,17 +1,17 @@
 :root {
   --tiling-sine: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='15' height='9' viewBox='0 0 10 6'><path d='M-1 2 L0 3 Q2.5 0 5 3 T10 3 L11 4' stroke='gray' fill='transparent' stroke-width='1'/></svg>");
   /* Edge distance of the floating navigator panels, and the space the right
-     panel leaves free at the bottom for the HUD stack (view options button and
-     cube gizmo). Clearance arithmetic: GIZMO_SIZE 140
-     (components/misc/CubeGizmo.utils.ts; the roll arrow strip hangs below it
-     and takes no layout) + the 30px view options button (ViewOptions.css) +
-     the 20px sink floor under the cube (the padding in ViewportHud.css; the
-     measurement readout used to occupy it) + the 4px stack gap +
-     the 12px inset = 206; 228
-     leaves margin, so a gizmo
-     resize can be checked against this one number. */
+     panel leaves free at the bottom for the HUD stack (the orientation cube
+     with Home and View options in its corner row). Clearance arithmetic:
+     GIZMO_SIZE 140 (components/misc/CubeGizmo.utils.ts; the roll arrow strip
+     hangs below it and takes no layout) + the 20px sink floor under the cube
+     (the padding in ViewportHud.css; the measurement readout used to occupy
+     it) + the 12px inset = 172; 194 leaves margin, so a gizmo resize can be
+     checked against this one number. The View options button no longer stacks
+     above the cube: it sits in the cube frame's corner row, so its height is
+     no longer part of the column. */
   --floating-inset: 12px;
-  --hud-clearance: 228px;
+  --hud-clearance: 194px;
   /* The left cards stop this far above the viewport's bottom inset, clearing
      the measurement readout slot at the bottom-left: one 16px row
      (ViewportHud.css) plus a 12px gap. Without it a tall Features/Parts card
@@ -121,10 +121,10 @@
 }
 
 /* The edit card sizes to its content, but never grows into the bottom-right
-   HUD stack (view options button + cube gizmo): the reserved clearance plus
-   the top inset bound the column, and the card centers in what is left, so a
-   short editor sits on the middle of the right side. The card's own body
-   scrolls when the editor is taller than that. */
+   HUD stack (the cube gizmo with Home and View options in its corner row): the
+   reserved clearance plus the top inset bound the column, and the card centers
+   in what is left, so a short editor sits on the middle of the right side. The
+   card's own body scrolls when the editor is taller than that. */
 .floating-right {
   right: var(--floating-inset);
   height: calc(100% - var(--hud-clearance) - var(--floating-inset));

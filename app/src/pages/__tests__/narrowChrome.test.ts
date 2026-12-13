@@ -512,26 +512,25 @@ describe('phone-width chrome', () => {
     expect(effective(css, 'flex-wrap', row, TOP_LEVEL)).toBeNull()
   })
 
-  it('reserves bottom clearance for the view options and cube stack', () => {
-    // The right panel must clear the stack the viewport puts in the corner:
-    // the view options button, the orientation cube, the cube's sink floor and
-    // the stack's gap. Every number below is read from the sheet that owns it,
-    // so a widget resize that outgrows the clearance fails here instead of
-    // letting the panel overlap the cube. The one literal is the intent:
-    // 206px of stack plus margin. The measurement readout used to be the
-    // bottom item of this stack; it moved to the bottom-left slot, and the
-    // floor it left under the cube stayed as padding, so the stack is the same
-    // height it was.
+  it('reserves bottom clearance for the cube and its corner buttons', () => {
+    // The right panel must clear the viewport's corner stack: the cube, the
+    // sink floor under it and the inset. Home and View options ride in the
+    // frame's absolute corner row, so they add no height to the column; the
+    // frame is pinned as their containing block so a button cannot quietly
+    // start stacking above the cube again. Every number below is read from the
+    // sheet that owns it, so a widget resize that outgrows the clearance fails
+    // here instead of letting the panel overlap the cube. The one literal is
+    // the intent: 172px of stack plus margin.
     const css = readFileSync(join(SRC, 'pages/Part.css'), 'utf8')
     const clearance = Number(/--hud-clearance:\s*(\d+)px/.exec(css)![1])
     const inset = Number(/--floating-inset:\s*(\d+)px/.exec(css)![1])
-    const button = Number(pinned('components/Viewport/ViewOptions.css', 'height', chain('view-options', 'view-options-btn'), TOP_LEVEL)!.replace('px', ''))
     const floor = Number(pinned('components/Viewport/ViewportHud.css', 'padding-bottom', chain('viewport-hud'), TOP_LEVEL)!.replace('px', ''))
-    const gap = Number(pinned('components/Viewport/ViewportHud.css', 'gap', chain('viewport-hud'), TOP_LEVEL)!.replace('px', ''))
 
-    const stack = GIZMO_SIZE + button + floor + gap + inset
-    expect(clearance).toBe(228)
+    const stack = GIZMO_SIZE + floor + inset
+    expect(clearance).toBe(194)
     expect(clearance).toBeGreaterThanOrEqual(stack)
+    expect(pinned('components/Viewport/ViewportHud.css', 'position', chain('gizmo-frame'), TOP_LEVEL)).toBe('relative')
+    expect(pinned('components/Viewport/ViewportHud.css', 'position', chain('gizmo-corner'), TOP_LEVEL)).toBe('absolute')
   })
 
   it('leaves the measurement readout in the bottom-left, left-aligned', () => {
