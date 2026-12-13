@@ -8,8 +8,9 @@ import { sketchFrame, type RememberedSketchFrame } from '@/utils/geometry/sketch
 // `BodyRenderItem` and `getBodiesToRender` live in the utils leaf so the
 // assembly render path can use them without importing the UI tree. They are
 // re-exported here so the viewport callers keep their existing import site.
-export { getPartsToRender }
-export type { PartRenderItem }
+// The layer choice is the same leaf's: the rule is pure and viewport-free.
+export { getPartsToRender, partLayerOf } from '@/utils/partRender'
+export type { PartRenderItem, PartWorldStatus, PartLayer } from '@/utils/partRender'
 
 /**
  * Computes which bodies should be visible given explicit user overrides.

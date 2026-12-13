@@ -41,6 +41,27 @@ export interface PartRenderItem {
   doomed?: boolean
 }
 
+/**
+ * The solver's dual-world status as the render path sees it. `settling` is the
+ * window between an edit closing and its exit solve applying: the editing pair
+ * is held verbatim because publishing the truncated preview as the model would
+ * flash a bare stack before the later features return.
+ */
+export type PartWorldStatus = 'full' | 'editing' | 'settling'
+
+/** Which body layer the viewport draws: the ghost pair or the solid model. */
+export type PartLayer = 'ghost' | 'solid'
+
+/**
+ * The ghost layer while an edit is previewed OR while the exit solve has not
+ * applied. This is the one place the rule lives, so it is testable without the
+ * three tree: the held frame is the editing frame, and the solid layer only
+ * takes over once the world is full again.
+ */
+export function partLayerOf(ghostMode: boolean, worldStatus: PartWorldStatus): PartLayer {
+  return ghostMode || worldStatus === 'settling' ? 'ghost' : 'solid'
+}
+
 function isInActiveRange(id: string, features: Feature[] | undefined, rollbackPos: number | undefined): boolean {
   if (!features || features.length === 0) return true
   const idx = features.findIndex(f => f.id === id)

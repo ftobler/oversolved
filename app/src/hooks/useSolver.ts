@@ -84,10 +84,15 @@ function markSolveApplyMeasure(start: number): void {
  * Discriminated union over the dual-world invariant:
  * - `'full'`: normal mode, no pick bodies (compile-time absent from type)
  * - `'editing'`: feature edit mode, both worlds active
+ * - `'settling'`: the edit closed and its exit solve has not applied yet. The
+ *   editing pair is held verbatim so the viewport keeps the frame it was
+ *   drawing; publishing the truncated `parts` as a full model is the flash of a
+ *   bare stack before the later features return. Only an applied solve (or a
+ *   failure releasing the hold) leaves this arm.
  *
  * The union guarantees that pickBodies can never be set or read outside the
- * `'editing'` variant. Any code that accesses `world.pickBodies` without first
- * narrowing `world.status === 'editing'` is a type error.
+ * two-world variants. Any code that accesses `world.pickBodies` without first
+ * narrowing `world.status` to `'editing'` or `'settling'` is a type error.
  *
  * `generation` is the solve the bodies belong to: the token a kernel
  * measurement names, so a readout can never describe geometry the pick was not
@@ -97,6 +102,12 @@ type WorldState =
   | { status: 'full'; parts: Record<string, PartResult>; generation: string | null }
   | {
     status: 'editing'
+    parts: Record<string, PartResult>
+    pickParts: Readonly<Record<string, PartResult>>
+    generation: string | null
+  }
+  | {
+    status: 'settling'
     parts: Record<string, PartResult>
     pickParts: Readonly<Record<string, PartResult>>
     generation: string | null
@@ -131,10 +142,11 @@ export function useSolver(
   // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
   // the status card; never part of a body result or the mesh-reuse stamp.
   const [sheets, setSheets] = useState<Record<string, SheetResult>>({})
-  // Single state atom for the dual-world invariant: the body geometry in
-  // normal mode vs. the pair (bodies + pickBodies) during feature editing.
-  // The WorldState union enforces at compile time that pickBodies only exists
-  // inside the 'editing' variant, accessing it on 'full' is a type error.
+  // Single state atom for the dual-world invariant: the part geometry in normal
+  // mode, the pair (parts + pickParts) during feature editing, and that same
+  // pair held as 'settling' from the edit's close until its exit solve applies.
+  // The WorldState union enforces at compile time that pickParts only exist
+  // inside the two two-world variants; reading them on 'full' is a type error.
   const [world, setWorld] = useState<WorldState>({ status: 'full', parts: {}, generation: null })
   // How many solves have been applied to the world, empty ones included. It
   // rides the publication so the viewport can tell "this document has no part"
@@ -149,11 +161,13 @@ export function useSolver(
   const worldRef = useRef(world)
   worldRef.current = world
   const parts: Record<string, PartResult> = world.parts
-  const pickParts: Readonly<Record<string, PartResult>> = world.status === 'editing' ? world.pickParts : EMPTY_PICK_PARTS
-  // True once a solve carrying pick bodies has landed. Entering an edit flips
-  // the store's editing flags immediately, but the two worlds only exist after
-  // that solve returns -- a ghost preview drawn before it has no "before" state
-  // to subtract, so it paints the entire model as new (pink) geometry.
+  const pickParts: Readonly<Record<string, PartResult>> = world.status === 'full' ? EMPTY_PICK_PARTS : world.pickParts
+  // True once a solve carrying pick bodies has landed for an OPEN edit. Entering
+  // an edit flips the store's editing flags immediately, but the two worlds only
+  // exist after that solve returns -- a ghost preview drawn before it has no
+  // "before" state to subtract, so it paints the entire model as new (pink)
+  // geometry. Settling is not an open edit (the panel is gone), so this stays
+  // false there and the published `worldStatus` carries the exit hold instead.
   const pickStateReady = world.status === 'editing'
   const [solving, setSolving] = useState(false)
   const [featureTimings, setFeatureTimings] = useState<Record<string, number>>({})
@@ -476,9 +490,9 @@ export function useSolver(
     // registration keyed on `mesh`/`edges` then hits instead of rebuilding the
     // body's GPU buffers. The pick world is a source too: the Worker may serve
     // the final and pick bodies from one mesh object.
-    const previousWorlds = worldRef.current.status === 'editing'
-      ? [worldRef.current.parts, worldRef.current.pickParts]
-      : [worldRef.current.parts]
+    const previousWorlds = worldRef.current.status === 'full'
+      ? [worldRef.current.parts]
+      : [worldRef.current.parts, worldRef.current.pickParts]
     const nextParts = carryPartObjects(data.bodies ?? {}, previousWorlds)
     const next: WorldState = wasEditing && data.pick_bodies !== undefined
       ? {
@@ -495,6 +509,20 @@ export function useSolver(
     setSolveApplied(n => n + 1)
     return cloned
   }, [applySolveResult])
+
+  /**
+   * Failure releases the exit hold: a solve that never applies a result must not
+   * leave the viewport frozen on the held preview. The held parts become the
+   * full model, the same object references, so nothing re-tessellates and the
+   * user can keep working while the error toast explains what happened.
+   */
+  const releaseWorldHold = useCallback(() => {
+    const current = worldRef.current
+    if (current.status !== 'settling') return
+    const next: WorldState = { status: 'full', parts: current.parts, generation: current.generation }
+    worldRef.current = next
+    setWorld(next)
+  }, [])
 
   const reSolve = useCallback(async (
     d: PartDoc,
@@ -614,6 +642,7 @@ export function useSolver(
         const msg = `Cannot solve: unported feature kinds: ${missing}`
         setSolveError(msg)
         restorePrunedResults()
+        releaseWorldHold()
         if (!cancelledRef.current) setSolving(false)
         return
       }
@@ -650,6 +679,7 @@ export function useSolver(
         const msg = 'Local solver unavailable (OCC.js failed to load)'
         setSolveError(msg)
         restorePrunedResults()
+        releaseWorldHold()
         if (!cancelledRef.current) setSolving(false)
         return
       }
@@ -677,13 +707,16 @@ export function useSolver(
       // rejected a superseded solve) must not toast either: the newer solve's
       // outcome owns the toast, and its benign result will never clear it.
       if (isStale()) return
+      // A failure with no applied result must not leave the exit hold frozen on
+      // the preview; the held parts become the model and the toast reports why.
+      releaseWorldHold()
       if (!BENIGN_SOLVE_FAILURES.has(reason)) {
         setSolveError(String(e))
       }
     } finally {
       if (isCurrent()) setSolving(false)
     }
-  }, [onFirstSolve, uuid, applyBuildResponse, writeBack])
+  }, [onFirstSolve, uuid, applyBuildResponse, releaseWorldHold, writeBack])
 
   // The applied-solve count belongs to one document. The part editor is keyed by
   // entry, but the legacy route can swap the doc under a live hook, and the
@@ -715,16 +748,26 @@ export function useSolver(
     }
   }, [])
 
-  // Subscribe to pickBoundary cleared -> drop pickBodies so the viewport
-  // doesn't keep rendering them after an exit/cancel. Reads the current
-  // world via ref so the update keeps the latest bodies.
+  // Subscribe to pickBoundary cleared -> hold the editing pair for the exit
+  // solve. The old world's parts are the edit-time preview (the stack up to the
+  // edited feature); promoting them to a full model is the flash of a bare
+  // extrude before the later features return. The next applied solve leaves
+  // 'settling' with its own parts, and a failure releases the hold.
   useEffect(() => {
     return editorState.subscribe((state, prev) => {
-      if (prev.pickBoundary !== null && state.pickBoundary === null) {
-        const next: WorldState = { status: 'full', parts: worldRef.current.parts, generation: worldRef.current.generation }
-        worldRef.current = next
-        setWorld(next)
+      if (prev.pickBoundary === null || state.pickBoundary !== null) return
+      const current = worldRef.current
+      // Without a two-world frame there is nothing to hold; a full world stays
+      // full and a second falling edge keeps the pair it already holds.
+      if (current.status === 'full') return
+      const next: WorldState = {
+        status: 'settling',
+        parts: current.parts,
+        pickParts: current.pickParts,
+        generation: current.generation,
       }
+      worldRef.current = next
+      setWorld(next)
     })
   }, [])
 
@@ -737,7 +780,8 @@ export function useSolver(
       solveResults,
       sketchFrames,
       parts: world.parts,
-      pickParts: world.status === 'editing' ? { ...world.pickParts } : {},
+      pickParts: world.status === 'full' ? {} : { ...world.pickParts },
+      worldStatus: world.status,
       sheets,
       featureTimings,
       validation,
@@ -754,9 +798,10 @@ export function useSolver(
     pickStateReady,
     // The solve the rendered bodies belong to, and which set a pick is in: the
     // request a kernel measurement names. A pick made while a feature edit is
-    // open is into the pick-boundary bodies, not the final ones.
+    // open, or while its exit is still settling, is into the pick-boundary
+    // bodies drawn on the ghost layer, not the final ones.
     generation: world.generation,
-    measureSet: world.status === 'editing' ? 'pick' as const : 'final' as const,
+    measureSet: world.status === 'full' ? 'final' as const : 'pick' as const,
     solving,
     solveTime,
     solveError,

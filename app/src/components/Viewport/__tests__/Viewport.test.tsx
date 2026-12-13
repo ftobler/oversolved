@@ -143,6 +143,7 @@ beforeEach(() => {
     features: [],
     parts: {},
     pickParts: {},
+    worldStatus: 'full',
     visibleFeatures: new Set(),
     visibleParts: new Set(),
     solveResults: {},
@@ -262,6 +263,24 @@ describe('Viewport body interactivity', () => {
     const lastCall = previewEdgeOverlayProps.mock.calls.at(-1)?.[0]
     expect(lastCall?.pickItems).toBeDefined()
     expect(Array.isArray(lastCall?.pickItems)).toBe(true)
+  })
+
+  it('keeps the ghost layer while the world settles after an edit exits', () => {
+    // The editor panel is already closed (ghostMode false, no editing feature):
+    // only the solver's settling status says the frame is still the preview.
+    usePartEditorStore.setState({
+      features: [sketch, extrude],
+      parts: { body_preview: makeNamedPart('body_preview', 'ex1') },
+      pickParts: { body_pick: makeNamedPart('body_pick', 'ex1') },
+      worldStatus: 'settling',
+    })
+    useEditorState.setState({ ghostMode: false, rollbackPosition: null })
+
+    const { getAllByTestId, getByTestId } = render(<Viewport />)
+    // The held pick layer is drawn, not the truncated preview as a solid.
+    const items = getAllByTestId('body-3d')
+    expect(items.map(el => el.getAttribute('data-body-id'))).toEqual(['body_pick'])
+    expect(getByTestId('preview-edge-overlay')).toBeTruthy()
   })
 })
 

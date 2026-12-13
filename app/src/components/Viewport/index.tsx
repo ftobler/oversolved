@@ -82,6 +82,7 @@ import {
   getGhostPartsToRender,
   getSketchesToRender,
   getPreviewParts,
+  partLayerOf,
   sketchForRender,
   snapSketchesFor,
   type PartRenderItem,
@@ -171,6 +172,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // solved geometry has been published (see the fit effect below).
   const solveApplied = usePartEditorStore(s => s.solveApplied)
   const pickParts = usePartEditorStore(s => s.pickParts)
+  const worldStatus = usePartEditorStore(s => s.worldStatus)
   const sheets = usePartEditorStore(s => s.sheets)
   const publishFlatRefusals = usePartEditorStore(s => s.publishFlatRefusals)
   const otherSketches = usePartEditorStore(s => s.otherSketches) as Record<string, Sketch>
@@ -663,12 +665,18 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     [pickParts, parts, features, partStyle]
   )
 
+  // The ghost layer is the edit-time frame: ghostMode while a feature edit is
+  // open, and the solver's settling status after the panel closes. The exit
+  // solve keeps the pair alive until it applies, so the first new frame is the
+  // final model, never the truncated preview drawn as a solid.
+  const partLayer = partLayerOf(ghostMode, worldStatus)
+
   const previewPartItems = useMemo(() => {
-    if (ghostMode) {
+    if (partLayer === 'ghost') {
       return getPartsToRender(parts, features, undefined, visibleParts)
     }
     return getPreviewParts(parts, features, rollbackPosition, visibleParts)
-  }, [parts, features, rollbackPosition, visibleParts, ghostMode])
+  }, [parts, features, rollbackPosition, visibleParts, partLayer])
 
   const activeSketchFeatures = useMemo(
     () => getSketchesToRender(features, rollbackPosition, visibleFeatures),
@@ -965,7 +973,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           )
         })}
 
-        {ghostMode ? (
+        {partLayer === 'ghost' ? (
           <>
             {pickPartItems.map(renderPartItem)}
             <PreviewEdgeOverlay items={previewPartItems} pickItems={pickPartItems} />

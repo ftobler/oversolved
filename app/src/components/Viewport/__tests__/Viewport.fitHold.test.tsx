@@ -72,6 +72,7 @@ function publishSolve(parts: Record<string, PartResult>): void {
     sketchFrames: {},
     parts,
     pickParts: {},
+    worldStatus: 'full',
     sheets: {},
     featureTimings: {},
     validation: null,

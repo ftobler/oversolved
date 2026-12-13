@@ -15,6 +15,7 @@ import type { PartResult, PartFeature, PartDoc, Sketch, Mutation, RebuildValidat
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import type { ActivePickField } from '@/stores/sketchEditorTypes'
 import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
+import type { PartWorldStatus } from '@/utils/partRender'
 
 type UndoEntry = { doc: unknown; mutation: Mutation }
 
@@ -37,6 +38,10 @@ export interface PartEditorData {
   solveApplied: number
   parts: Record<string, PartResult>
   pickParts: Record<string, PartResult>
+  // Which body world `parts`/`pickParts` are, as the solver published it. The
+  // viewport holds the ghost layer on `settling`: the edit closed, the exit
+  // solve has not applied, and the published pair is still the edit-time frame.
+  worldStatus: PartWorldStatus
   // Per tracked body: the build response's sheet model, flat, roles and notes
   // (spine K7). The viewport never draws it; the status card reads it.
   sheets: Record<string, SheetResult>
@@ -63,6 +68,7 @@ export const DEFAULT_PART_EDITOR_DATA: PartEditorData = {
   solveApplied: 0,
   parts: {},
   pickParts: {},
+  worldStatus: 'full',
   sheets: {},
   flatRefusals: {},
   isRebuilding: false,
@@ -81,7 +87,7 @@ interface PartEditorState extends PartEditorData {
   // React state, so the solver remains the writer. The applied-solve marker is
   // the solver's own count, not a publication count: the hook publishes once on
   // mount, before any solve has run, and that publication must leave it at zero.
-  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'sketchFrames' | 'parts' | 'pickParts' | 'sheets' | 'featureTimings' | 'validation' | 'solveApplied'>) => void
+  publishSolve: (data: Pick<PartEditorData, 'solveResults' | 'sketchFrames' | 'parts' | 'pickParts' | 'worldStatus' | 'sheets' | 'featureTimings' | 'validation' | 'solveApplied'>) => void
   // The doc-derived view data the page computes (visibility sets, labels,
   // sibling sketches) plus its own rebuild flag. Editor-derived fields
   // (ghostMode, partColors, partStyle, activeSketchFeatureId) go to the L2

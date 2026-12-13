@@ -219,6 +219,7 @@ export async function partDocMockModule(overrides: Record<string, unknown> = {})
           sketchFrames: {},
           parts: value.bodies as never,
           pickParts: value.pickBodies as never,
+          worldStatus: value.pickStateReady ? 'editing' : 'full',
           sheets: {},
           featureTimings: value.featureTimings as never,
           validation: value.validation as never,

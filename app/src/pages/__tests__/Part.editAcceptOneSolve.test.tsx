@@ -135,10 +135,14 @@ describe('a feature edit exit requests one solve', () => {
       features: Array<{ id: string; extrude?: { distance?: unknown } }>
       rollback_position: number
       is_preview: boolean
+      pick_boundary?: number
     }
     expect(payload.features.map(f => f.id)).toEqual(['sk1', 'ex1', 'fil1'])
     expect(payload.rollback_position).toBe(3)
     expect(payload.is_preview).toBe(false)
+    // The exit solve owns no pick boundary: it rebuilds the whole stack, so the
+    // edit-time truncation cannot survive into the model.
+    expect('pick_boundary' in payload).toBe(false)
     expect(payload.features.find(f => f.id === 'ex1')?.extrude?.distance).toBe(20)
     expect(distanceInDoc()).toBe(20)
 
@@ -165,10 +169,12 @@ describe('a feature edit exit requests one solve', () => {
       features: Array<{ id: string; extrude?: { distance?: unknown } }>
       rollback_position: number
       is_preview: boolean
+      pick_boundary?: number
     }
     expect(payload.features.map(f => f.id)).toEqual(['sk1', 'ex1', 'fil1'])
     expect(payload.rollback_position).toBe(3)
     expect(payload.is_preview).toBe(false)
+    expect('pick_boundary' in payload).toBe(false)
     expect(payload.features.find(f => f.id === 'ex1')?.extrude?.distance).toBe(20)
     expect(distanceInDoc()).toBe(20)
 
@@ -190,6 +196,17 @@ describe('a feature edit exit requests one solve', () => {
     await waitFor(() => { expect(document.querySelector('.feature-edit-panel')).toBeNull() })
 
     expect(solveMock).toHaveBeenCalledTimes(1)
+    // The cancel's restore solve is the full stack under no pick boundary,
+    // exactly like OK's: the rewind must not rebuild the edit-time truncation.
+    const payload = solveMock.mock.calls[0][0] as {
+      features: Array<{ id: string }>
+      rollback_position: number
+      is_preview: boolean
+      pick_boundary?: number
+    }
+    expect(payload.features.map(f => f.id)).toEqual(['sk1', 'ex1', 'fil1'])
+    expect(payload.rollback_position).toBe(3)
+    expect('pick_boundary' in payload).toBe(false)
     await waitFor(() => { expect(distanceInDoc()).toBe(10) })
     expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore)
   })

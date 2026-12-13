@@ -93,6 +93,7 @@ async function publishAndDrawFrame(parts: Record<string, PartResult> = {}) {
       sketchFrames: {},
       parts,
       pickParts: {},
+      worldStatus: 'full',
       sheets: {},
       featureTimings: {},
       validation: null,
