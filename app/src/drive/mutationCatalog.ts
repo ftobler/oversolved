@@ -481,10 +481,11 @@ const TRANSFORM_NOTE =
   'One transform applies scale first, then rotation, then translation, equally to every part in `bodies`. ' +
   'For the rotation, name either `rotation_euler` (three numbers in degrees, extrinsic XYZ: rotate about world X first, ' +
   'then world Y, then world Z) or a single axis: `rotation_axis` (a feature-level ref such as @<sketchId>/<entityId>, ' +
-  'or an edge query from `select`) or the stored pair `rotation_axis_origin` (VEC3 point) and `rotation_axis_direction` ' +
+  'or a `select` query naming a straight or circular edge, a cylinder or cone face, a sketch line or circle, or a ' +
+  'flat face, whose normal is the axis) or the stored pair `rotation_axis_origin` (VEC3 point) and `rotation_axis_direction` ' +
   '(VEC3, non-zero). The Euler triple is numbers-only: unlike `rotation_angle` its components take no expressions. ' +
   'Its pivot is `rotation_axis_origin` when present, otherwise the world origin. ' +
-  'A resolved `rotation_axis` derives both from that edge and overrides the pair; `rotation_axis_direction` alone rotates ' +
+  'A resolved `rotation_axis` derives both from that pick and overrides the pair; `rotation_axis_direction` alone rotates ' +
   'about the world origin, and `rotation_axis_origin` alone uses +Z. ' +
   '`rotation_euler` cannot be combined with `rotation_axis`, `rotation_angle` or `rotation_axis_direction`; clear the ' +
   'other spelling with a null value (`set_transform_field` with `value: null`) before setting the Euler triple. ' +
@@ -2331,7 +2332,7 @@ export const MUTATION_CATALOG = {
       ),
       rotation_axis_origin: optPoint(),
       rotation_axis_direction: optPoint(),
-      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or an edge query from `select`; overrides the origin/direction pair. ' + SINGLE_PICK_SELECTOR_NOTE),
+      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or a `select` query naming a straight or circular edge, a cylinder or cone face, a sketch line or circle, or a flat face (its normal); overrides the origin/direction pair. ' + SINGLE_PICK_SELECTOR_NOTE),
       scale: optScalar('A uniform scale, number or expression.'),
       scale_center: optPoint(),
       scale_center_from: optQueryOrSelector('A point ref for the scale centre. ' + SINGLE_PICK_SELECTOR_NOTE),

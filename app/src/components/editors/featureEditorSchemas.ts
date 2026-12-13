@@ -564,7 +564,11 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'translation', label: 'Y', arrayField: 'translation', arrayIndex: 1, default: 0, quantity: 'length' },
     { type: 'number', key: 'translation', label: 'Z', arrayField: 'translation', arrayIndex: 2, default: 0, quantity: 'length' },
     { type: 'number', key: 'rotation_angle', label: 'Angle', default: 0, quantity: 'angle' },
-    { type: 'pick', key: 'rotation_axis', label: 'Axis', transform: stripSelectionWrapper },
+    // A face pick counts as an axis too (a cylinder/cone face's own axis, a flat
+    // face's normal), so the empty row says edge or face, like the revolve and
+    // circular axis rows.
+    { type: 'pick', key: 'rotation_axis', label: 'Axis', transform: stripSelectionWrapper,
+      emptyText: '(pick edge or face)' },
     // The Euler triple is a second rotation spelling, shown beside the axis
     // fields: the kernel refuses the pair, and the editor has no control that
     // writes the null clear a mode toggle would need.
