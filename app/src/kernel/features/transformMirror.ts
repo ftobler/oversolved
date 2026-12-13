@@ -25,7 +25,7 @@ import { readPartNames } from '../occ/partNames'
 import { precisionCeilingWarning } from '../precision'
 import { solveFeaturePattern } from './patternFeature'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
-import { pickName, pickPhrase } from '@/utils/query/pickName'
+import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 
 type Dict = Record<string, unknown>
@@ -40,10 +40,11 @@ export interface TransformResult {
   exception?: string
 }
 
-/** The words the rotation_axis field accepts, shared by the refusal: the same
- *  picks the shared axis resolvers understand. */
+/** The words the rotation_axis field accepts, shared by the refusal. A cone,
+ *  sphere or freeform face resolves only through the planar-normal fallback,
+ *  which is not that face's axis, so the list names a cylinder face alone. */
 const ROTATION_AXIS_PICKS =
-  'a straight or circular edge, a cylinder or cone face, a sketch line or circle, or a flat face (its normal)'
+  'a straight or circular edge, a cylinder face, a sketch line or circle, or a flat face (its normal)'
 
 /** Solve a transform feature (mirrors `_solve_transform`). */
 export function solveTransform(
@@ -159,8 +160,9 @@ export function solveTransform(
         `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} no longer resolves`,
       )
     }
-    // An explicit direction from cfg already counts as resolved; the query
-    // exists to derive one, and a query that derives none is a bad pick.
+    // An explicit direction from cfg already counts as resolved: the pair is the
+    // author's axis spelling and the query only supplements it, so a pick that
+    // derives nothing beside one is accepted rather than refused.
     let axisResolved = rotationAxisDirection !== null
     // The shared strict resolver reads every axis carrier: straight and circular
     // edges, a cylinder face's frame, sketch lines and circles, and a flat
@@ -172,12 +174,13 @@ export function solveTransform(
       rotationAxisDirection = [...axis[1]]
       axisResolved = true
     }
-    // Both a pick that resolves to nothing and a pick whose endpoints are
-    // (nearly) coincident must fail loud instead of letting the composition
-    // fall back to world Z and commit an arbitrary rotation as a normal solve.
+    // Without an explicit direction, a pick that resolves to nothing (a
+    // zero-length edge included) must fail loud instead of letting the
+    // composition fall back to world Z and commit an arbitrary rotation as a
+    // normal solve.
     if (!axisResolved && rotationAngle) {
       throw new Error(
-        `transform: rotation_axis ${pickName(axisQuery, { featuresById }) ?? 'pick'} is not an axis; ` +
+        `transform: ${pickPhrase('rotation axis', axisQuery, { featuresById })} is not an axis; ` +
           `pick ${ROTATION_AXIS_PICKS}`,
       )
     }

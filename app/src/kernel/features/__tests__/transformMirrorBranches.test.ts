@@ -128,12 +128,31 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [10, 0, 0], dir: [1, 0, 0], angle: Math.PI / 2 })
   })
 
-  it('rotates about a cylinder face pick: surface frame origin plus axis', () => {
-    // The user's case: a curved B-rep face as the axis. The circle/cylinder
-    // resolvers carry the analytic axis origin, so the pick needs no edge.
+  it('rotates about a cylinder face pick: the centroid-only payload keeps its origin', () => {
+    // The payload the builder registers for a curved face carries the area
+    // centroid as its origin and no analytic frame in a bundle built before the
+    // frame was registered; the resolver then uses that origin.
     const repo = new Repository()
     repo.register('axis', {
-      type: 'cylinderface', axis: [0, 0, 1], surface_frame: { origin: [5, 5, 0] },
+      type: 'cylinderface', body_id: 'body_a', face_index: 0,
+      centroid: [9, 9, 4], normal: [1, 0, 0], origin: [9, 9, 4], axis: [0, 0, 1],
+    })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [9, 9, 4], dir: [0, 0, 1], angle: Math.PI / 2 })
+  })
+
+  it('rotates about a cylinder face pick: the registered frame origin wins over the centroid', () => {
+    // The builder registers the analytic frame beside the centroid origin, and
+    // the resolver takes the frame: a partially wrapped wall's centroid is off
+    // its axis, so the axis line must come from here.
+    const repo = new Repository()
+    repo.register('axis', {
+      type: 'cylinderface', body_id: 'body_a', face_index: 0,
+      centroid: [9, 9, 4], normal: [1, 0, 0], origin: [9, 9, 4], axis: [0, 0, 1],
+      surface_frame: { origin: [5, 5, 0], axis: [0, 0, 1], radius: 2 },
     })
     solveTransform(oc, scope, table, {
       id: 't1',
@@ -141,6 +160,27 @@ describe('solveTransform composed trsf', () => {
     }, repo, { body_a: part() })
     // The raw axis sense is used (no axisSense pass), pinned here on purpose.
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [5, 5, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
+  })
+
+  it('rotates about a flat face pick: its normal through the pick origin', () => {
+    const repo = new Repository()
+    repo.register('axis', { type: 'flatface', origin: [1, 2, 3], normal: [0, 1, 0] })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [1, 2, 3], dir: [0, 1, 0], angle: Math.PI / 2 })
+  })
+
+  it('rotates about a sketch circle pick: its centre plus the sketch plane normal', () => {
+    const repo = new Repository()
+    repo.register('axis', { kind: 'circle', external_params: [2, 3, 4], sketch_id: 'sk' })
+    repo.elements.set('_pt_sk', { origin: [10, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [12, 3, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
   })
 
   it('rotates about a circular edge pick: its centre plus axis', () => {
@@ -167,13 +207,13 @@ describe('solveTransform composed trsf', () => {
     // The old fallback rotated about a world-XY line the user never picked. The
     // strict resolver has no plane to lift through, so the pick is refused.
     const repo = new Repository()
-    repo.register('axis', { kind: 'line', external_params: [1, 2, 3, 4] })
+    repo.register('axis', { kind: 'line', external_params: [1, 2, 3, 4], sketch_id: 'sk' })
     expect(() =>
       solveTransform(oc, scope, table, {
         id: 't1',
         transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
       }, repo, { body_a: part() }),
-    ).toThrow(/transform: rotation_axis .* is not an axis/)
+    ).toThrow(/transform: the rotation axis pick.* is not an axis/)
   })
 
   it('refuses a rotation_axis pick that is not an axis, naming what the field takes', () => {
@@ -188,9 +228,25 @@ describe('solveTransform composed trsf', () => {
     } catch (error) {
       message = (error as Error).message
     }
-    expect(message).toMatch(/transform: rotation_axis .* is not an axis/)
-    expect(message).toContain('a cylinder or cone face')
+    expect(message).toMatch(/transform: the rotation axis pick.* is not an axis/)
+    expect(message).toContain('a cylinder face')
+    expect(message).not.toContain('cone')
     expect(message).not.toContain('edge reference has no line coordinates')
+  })
+
+  it('accepts an unreadable pick when an explicit direction already resolves the axis', () => {
+    // The stored direction is the author's axis spelling; the query only
+    // supplements it, so a pick that derives nothing is not a solve error.
+    const repo = new Repository()
+    repo.register('axis', { type: 'vertex', origin: [0, 0, 0] })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: {
+        bodies: ['body_a'], rotation_angle: 45, rotation_axis: '@axis',
+        rotation_axis_direction: [0, 1, 0],
+      },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [0, 0, 0], dir: [0, 1, 0], angle: Math.PI / 4 })
   })
 
   it('resolves scale_center_from to the queried point', () => {
@@ -269,7 +325,7 @@ describe('solveTransform rotation axis guard', () => {
         id: 't1',
         transform: { bodies: ['body_a'], rotation_angle: 45, rotation_axis: '@axis' },
       }, repo, { body_a: part() }),
-    ).toThrow(/transform: rotation_axis .* is not an axis/)
+    ).toThrow(/transform: the rotation axis pick.* is not an axis/)
   })
 })
 

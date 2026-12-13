@@ -68,4 +68,33 @@ describe.skipIf(!ready)('transform.rotation_axis from a face selector (real OCC)
     if (stored?.kind !== 'transform') return
     expect(stored.transform.rotation_axis).toBe(queries[0])
   }, 240_000)
+
+  it('sets rotation_axis from a face selector, storing the query', async () => {
+    const wrapSteps = MUTATION_EXAMPLES.find(entry => entry.name === 'wrap-on-cylinder')!.steps
+    const base = (await runHeadless({ doc: emptyDoc(), steps: wrapSteps.slice(0, -1) })).doc!
+    const selector = { kind: 'face', where: { type: 'cylinderface' } }
+    const queries = (await selectHeadless(base, selector))!.queries
+    expect(queries).toHaveLength(1)
+
+    const setterSteps = (axis: unknown): ScriptStep[] => [
+      // Replace, not new: a coincident copy would add a second cylinder face and
+      // the selector has to name exactly one.
+      step({ type: 'add_transform', featureId: 'tr1', bodies: ['@body_ex1'], operation: 'replace' }),
+      step({ type: 'set_transform_field', featureId: 'tr1', field: 'rotation_axis', value: axis }),
+    ]
+    const bySelector = await runHeadless({
+      doc: structuredClone(base),
+      steps: setterSteps({ selector }),
+    })
+    expect(bySelector.ok).toBe(true)
+    expect(nonSketchProblems(bySelector.features)).toEqual([])
+
+    const byQuery = await runHeadless({ doc: structuredClone(base), steps: setterSteps(queries[0]) })
+    expect(byQuery.ok).toBe(true)
+    const stored = bySelector.doc?.features?.find(candidate => candidate.id === 'tr1')
+    expect(stored).toEqual(byQuery.doc?.features?.find(candidate => candidate.id === 'tr1'))
+    expect(stored?.kind).toBe('transform')
+    if (stored?.kind !== 'transform') return
+    expect(stored.transform.rotation_axis).toBe(queries[0])
+  }, 240_000)
 })
