@@ -49,6 +49,7 @@ import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintFaceUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
+import { summarizeCopyFailures } from './failureSummary'
 import { isPatternSourceKind, patternSourceKindSentence, type PatternSourceKind } from './patternSourceKinds'
 
 export interface PatternResult {
@@ -830,7 +831,9 @@ export function solveFeaturePattern(
           // A through_all hole's tool carries one span along its own axis; a
           // copy that turns that axis anywhere between parallel and
           // anti-parallel would cut a shorter chord than the body needs, so it
-          // is refused by name instead of silently leaving a blind bore.
+          // is refused by name instead of silently leaving a blind bore. The
+          // label is the shared copy label shape, so a run of these groups into
+          // one segment and the join does not print the noun a second time.
           if (tool.throughAxis !== undefined) {
             const copiedAxis = transformedDirection(oc, scope, copy.trsf, tool.throughAxis)
             const dot = Math.abs(
@@ -840,7 +843,7 @@ export function solveFeaturePattern(
             )
             if (dot < 1 - 1e-9) {
               failures.push(
-                `${noun}: copy ${index + 1} (source '${tool.sourceId}') turns the through_all hole's drill axis, ` +
+                `copy ${index + 1} (source ${tool.sourceId}): turns the through_all hole's drill axis, ` +
                   'so its bore cannot span the body with the tool\'s one span; keep the drill axis parallel or ' +
                   'use a blind hole',
               )
@@ -913,7 +916,11 @@ export function solveFeaturePattern(
         if (allNotes.length > 0) noop.solver_warning = allNotes.join('; ')
         return noop
       }
-      throw new Error(`${noun}: no copy was applied; ${failures[0] ?? 'nothing to apply'}`)
+      // Every copy failed, so the range is the honest form here too: the
+      // summariser prints a single failure exactly as it was pushed.
+      throw new Error(
+        `${noun}: no copy was applied; ${failures.length === 0 ? 'nothing to apply' : summarizeCopyFailures(failures)}`,
+      )
     }
     const liveIds = [...resultIds].filter((id) => partStore[id] !== undefined)
     const result: PatternResult = {
@@ -928,7 +935,8 @@ export function solveFeaturePattern(
     const thread = threadRunsOfCopies(oc, scope, featureId, appliedInstances)
     if (thread !== null) result.thread = thread
     if (failures.length > 0) {
-      result.exception = `${noun}: ${appliedCopies}/${totalCopies} copies applied; ${failures.join('; ')}`
+      result.exception =
+        `${noun}: ${appliedCopies}/${totalCopies} copies applied; ${summarizeCopyFailures(failures)}`
     }
     const allNotes = [...notes, ...coincident]
     if (allNotes.length > 0) result.solver_warning = allNotes.join('; ')

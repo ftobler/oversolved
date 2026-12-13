@@ -367,8 +367,12 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
     const r = h.run(doc)
     const res = h.res(r, 'pt1')
     expect(res.status).toBe('exception')
-    expect(String(res.exception)).toContain("turns the through_all hole's drill axis")
-    expect(String(res.exception)).toContain('keep the drill axis parallel or use a blind hole')
+    const message = String(res.exception)
+    // The refusal carries the shared copy label, so it groups with every other
+    // copy failure and the join prints the noun once, not before each reason.
+    expect(message).toContain("copy 1 (source h1): turns the through_all hole's drill axis")
+    expect(message).toContain('keep the drill axis parallel or use a blind hole')
+    expect(message.match(/pattern:/g)).toHaveLength(1)
     // The source's own bore is still there; the refused copy changed nothing.
     expect(volumeAt(r, 'pt1', 'body_ex_plate')).toBeCloseTo(
       40 * 40 * 5 - circleBoreVolume(2.5, 5), 4,

@@ -273,6 +273,28 @@ describe.skipIf(!ready)('add_pattern through the drive (real OCC + Rust solver)'
     expect(range.outcome.steps[0].error?.message).toContain('ranges are not supported')
   }, 240_000)
 
+  it('condenses repeated copy misses into one segment in the feature list', async () => {
+    const doc = slottedPlate()
+    // A 2 x 2 slot at (2, 2) on the 40 wide plate: copies at x 15..17 and
+    // 28..30 land, the ones at 41..43 and 54..56 fall off. The MCP reply is
+    // where the wall of near-identical sentences first reached the user.
+    doc.features![2] = rectSketch('sk_slot', 2, 2, 2, 2)
+    const run = await runHeadless({
+      doc,
+      steps: [step({
+        type: 'add_linear_pattern', featureId: 'pt1', subject: 'feature', source_feature: '@ex_slot',
+        count: 5, pitch: 13, direction: [1, 0, 0],
+      })],
+    })
+    expect(run.ok).toBe(true)
+    const problem = run.features.find((entry) => entry.id === 'pt1')
+    expect(problem?.status).toBe('partial')
+    const message = problem?.message ?? ''
+    expect(message).toContain('2/4 copies applied')
+    expect(message).toContain('copies 3-4 failed')
+    expect(message.split('cut does not intersect any target part')).toHaveLength(2)
+  }, 240_000)
+
   it('reports a copy that misses the plate in the feature list', async () => {
     const doc = slottedPlate()
     // Widen the source slot so the last copy at x=38 hangs off the plate.
