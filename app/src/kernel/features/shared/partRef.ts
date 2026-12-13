@@ -5,6 +5,7 @@
 // the callers that already read them beside a pick.
 
 import { parseAncestry, type Repository } from '../../query'
+import { profileRefFamily } from '../profileRefFamily'
 
 type Dict = Record<string, unknown>
 
@@ -115,8 +116,10 @@ export function sketchIdFromAncestry(query: string, sketchIds: ReadonlySet<strin
 /**
  * The sketch and one entity a pick names, resolved against the document's
  * sketch ids. `entity:`/`vertex:` name it directly; a `?` area narrows only
- * when the region is bounded by exactly one entity of one sketch. Null keeps
- * the whole-sketch meaning (or an unresolvable pick) for the caller.
+ * when the region is bounded by exactly one entity of one sketch. A part face or
+ * edge names its source sketch entities in its ancestry and is never narrowed to
+ * one. Null keeps the whole-sketch meaning (or an unresolvable pick) for the
+ * caller.
  */
 export function pickedSketchEntity(
   ref: string,
@@ -125,6 +128,7 @@ export function pickedSketchEntity(
   const direct = parseSketchEntityRef(ref)
   if (direct !== null) return { sketchId: direct.sketchId, entityId: direct.eid }
   if (!ref.startsWith('?')) return null
+  if (profileRefFamily(ref) === 'part') return null
   const sketchId = sketchIdFromAncestry(ref, sketchIds)
   if (sketchId === null) return null
   const entityId = soleEntityInQuery(ref, sketchId)

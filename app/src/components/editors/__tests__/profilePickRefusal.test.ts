@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   EXTRUDE_SCHEMA,
+  HOLE_SCHEMA,
   REVOLVE_SCHEMA,
   SWEEP_SCHEMA,
   WRAP_SCHEMA,
@@ -15,6 +16,7 @@ import { profilePickRefusal, sketchOnlyProfilePickRefusal } from '@/components/e
 import { entityDisplayName } from '@/kernel/features/shared/partRef'
 import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
 import { makeAncestryQuery } from '@/kernel/query'
+import revolve3 from '@/kernel/features/__fixtures__/revolve3.json'
 import type { PartFeature } from '@/types/cad'
 
 const SKETCH = {
@@ -39,6 +41,23 @@ const FEATURES: PartFeature[] = [SKETCH]
 const FACE = '?9;@body_ex1:flatface'
 const EDGE = '?body_ex1:edge:0'
 const LEGACY_FACE = '?9;@ex1face0:flatface'
+
+// The report's document (bugreports/20261213_1708_revolve3.md) verbatim: the
+// rule reads only its sketch rows, and the picked face is the +X side of the box
+// after two revolves, whose ancestry names one line of sk1.
+const REPORT_FEATURES = revolve3.features as unknown as PartFeature[]
+const REPORT_FACE =
+  '?15,19,9,15,7;@u|u_2e17e10813201fe8@KHkeUPuFJXmUr2p0MdjBdSs8@body_ex1' +
+  '@sk1/CBwI0hYnpud6k1Be@cls_xp:flatface'
+// The same ancestry shape without the report's revolve chain: a side face of an
+// extrude from line l1.
+const EXTRUDE_SIDE_FACE = makeAncestryQuery(['@body_ex1', '@sk1/l1'], 'flatface')
+// A cylinder face of an extrude from circle c1: its ancestry names one entity,
+// which used to read as a picked circle at the hole field.
+const CYLINDER_FACE = makeAncestryQuery(
+  ['@ex1', '@body_ex1', '@sk1/c1', '@cls_xp'],
+  'cylinderface',
+)
 
 function refusal(selectionId: string): string | null {
   return profilePickRefusal(selectionId, FEATURES)
@@ -153,6 +172,30 @@ describe('profilePickRefusal', () => {
     expect(profilePickRefusal(`face:ex1:${FACE}`, FEATURES)).toBeNull()
     expect(profilePickRefusal('face:ex1:?9;@body_ex1:cylinderface', FEATURES)).toContain('a profile face must be flat')
     expect(profilePickRefusal('?e;@extrude1face0:cylinderface', FEATURES)).toContain('a profile face must be flat')
+  })
+})
+
+describe('a part face is never narrowed to its source sketch entity', () => {
+  it('accepts the report face as a revolve profile pick', () => {
+    // The report: "i can't pick the selected face for revolve3". The face's
+    // ancestry names line CBwI of sk1, but the click is on the box's side face.
+    expect(fieldOf(REVOLVE_SCHEMA, 'sketch').validatePick!(REPORT_FACE, REPORT_FEATURES, { sketch: [] }))
+      .toBeNull()
+  })
+
+  it('accepts an extrude side face as an extrude profile pick', () => {
+    expect(fieldOf(EXTRUDE_SCHEMA, 'sketch').validatePick!(EXTRUDE_SIDE_FACE, FEATURES, { sketch: [] }))
+      .toBeNull()
+  })
+
+  it('still refuses a sketch line pick with the no-area reason', () => {
+    expect(fieldOf(EXTRUDE_SCHEMA, 'sketch').validatePick!('entity:sk1:l1', FEATURES, { sketch: [] }))
+      .toContain('a line has no area of its own')
+  })
+
+  it('does not read a cylinder part face as a picked circle at the hole field', () => {
+    expect(fieldOf(HOLE_SCHEMA, 'sketch').validatePick!(CYLINDER_FACE, FEATURES))
+      .toBeNull()
   })
 })
 

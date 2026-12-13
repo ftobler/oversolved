@@ -17,6 +17,7 @@ import type { Mutation, PartDoc } from '@/types/cad'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { seedBuiltins, runHeadless, emptyDriveDoc } from '../headlessOps'
 import { loadPartDoc } from '@/persistence/docSchema'
+import revolve3 from '@/kernel/features/__fixtures__/revolve3.json'
 import { featureParamsSchema } from '@/persistence/partDocSchema'
 import { applySetPlaneDefinitionField } from '@/utils/yamlMutations/featureAdmin'
 import { applySetHoleField } from '@/utils/yamlMutations/featureDefs'
@@ -1699,6 +1700,53 @@ describe('a circle is not a hole drill site', () => {
     expect(validateMutation({
       type: 'add_hole', featureId: 'ho1', sketch: 'entity:sk1:c1', diameter: 4, depth_mode: 'through_all',
     })).toMatchObject({ ok: true })
+  })
+})
+
+describe('a part face is not a sketch entity at the drive boundary', () => {
+  // The +X side of the report's box after two revolves, verbatim from
+  // bugreports/20261213_1708_revolve3.md.
+  const REPORT_FACE =
+    '?15,19,9,15,7;@u|u_2e17e10813201fe8@KHkeUPuFJXmUr2p0MdjBdSs8@body_ex1' +
+    '@sk1/CBwI0hYnpud6k1Be@cls_xp:flatface'
+  // A cylinder face of an extrude from sketch circle c1.
+  const CYLINDER_FACE = makeAncestryQuery(
+    ['@ex1', '@body_ex1', '@sk1/c1', '@cls_xp'],
+    'cylinderface',
+  )
+
+  function reportDoc(): PartDoc {
+    const loaded = loadPartDoc(revolve3, { name: 'revolve3' })
+    if (!loaded.ok) throw new Error(loaded.error.message)
+    return loaded.doc
+  }
+
+  it('accepts a cylinder part face as an add_hole sketch, not as its source circle', () => {
+    // The cylinder face's ancestry names circle c1, which is not a drill site.
+    // The pick is a body face, so the circle rule must not read it at all.
+    const doc = seedBuiltins({
+      version: 1,
+      kind: 'part',
+      features: [{
+        id: 'sk1',
+        kind: 'sketch',
+        plane: '@builtin_plane_front',
+        entities: [{ id: 'c1', kind: 'circle' }],
+        initial: { c1: [0, 0, 3] },
+        constraints: [],
+      }],
+    })
+    expect(validateMutation({
+      type: 'add_hole', featureId: 'ho1', sketch: CYLINDER_FACE, diameter: 4, depth_mode: 'through_all',
+    }, { doc })).toMatchObject({ ok: true })
+  })
+
+  it('accepts the report face as an add_revolve_profile pick', () => {
+    // Pins the headless repro: the drive boundary never refused this pick; the
+    // editor chip did, and the fix must keep both accepting it.
+    expect(validateMutation({
+      type: 'add_revolve_profile', featureId: '2QxQbPbUYTkone5bArYWsmOS', sketchQuery: REPORT_FACE,
+    }, { doc: reportDoc() })).toMatchObject({ ok: true })
   })
 })
 
