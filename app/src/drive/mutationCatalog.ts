@@ -1113,7 +1113,8 @@ const EXTRUDE_ADD_NOTE =
   'part in `solver_warning`. An `add` that changes nothing (tool wholly inside or outside the part), or a ' +
   '`cut` that removes no material, ' +
   'reports `extrude: operation produced no geometry change` in `solver_warning`. A wholly-outside cut instead ' +
-  'fails with `cut does not intersect`.'
+  'fails with `cut does not intersect`. Re-extruding geometry an earlier feature already fused is a correct ' +
+  'no-op, not a defect: the extrude that consumes an edited sketch has already re-solved on the new geometry.'
 
 // The symmetric split is the one direction whose distance reads two ways
 // (sprocket, ppp0103 F2, ppp0105 F3).

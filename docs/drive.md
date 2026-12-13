@@ -1044,7 +1044,17 @@ banner on stdout, so a client config must use the direct node invocation.
   turns about that face's centroid, a picked face about its own); holes twist
   with it, and a `taper` is refused alongside.
   It needs `termination: blind` with `direction: normal` or `reverse`, and is
-  bounded at 7200 degrees (720 loft sections of 10 degrees). `add_plane`'s `definition` carries the same shape the part-document
+  bounded at 7200 degrees (720 loft sections of 10 degrees).
+
+  A sketch edit is parametric: the next solve rebuilds the log from the first
+  changed feature onward, so an `add_extrude` that already consumes the sketch
+  re-runs on the new geometry. Adding a rectangle to a sketch a whole-sketch
+  extrude already used grows that body with no second extrude step, and
+  re-extruding the same sketch after the edit is a true no-op: an `add` of
+  geometry the part already holds reports `extrude: operation produced no
+  geometry change`, and that is a correct answer, not a defect.
+
+  `add_plane`'s `definition` carries the same shape the part-document
   schema serves (its `mode` enum includes `offset`, and the common offset plane is
   `{mode:"offset", plane:"@builtin_plane_top", offset:43}`). A multisection
   sweep is one `add_sweep_profile` per section and `multisection: true` in the
