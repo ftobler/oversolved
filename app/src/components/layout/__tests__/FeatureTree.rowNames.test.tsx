@@ -13,9 +13,9 @@ import {
 const features: PartFeature[] = [
   ...builtInFeatures,
   { id: 'sk1', kind: 'sketch', label: 'Base profile' },
-  { id: 'ex1', kind: 'extrude' },
-  { id: 'ex2', kind: 'extrude' },
-  { id: 'sw1', kind: 'sweep', label: 'Sweep' },
+  { id: 'ex1', kind: 'extrude', extrude: { sketch: [] } },
+  { id: 'ex2', kind: 'extrude', extrude: { sketch: [] } },
+  { id: 'sw1', kind: 'sweep', label: 'Sweep', sweep: { sketch: [], path: [] } },
   { id: 'v1', kind: 'variable', label: 'width', variable: { expression: '20' } },
   { id: 'v2', kind: 'variable', variable: { expression: '3' } },
 ]
