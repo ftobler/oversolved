@@ -119,9 +119,9 @@ export function brepOperandProblem(
     case 'group':
       return `${label} holds sketch entities; a body pick is a projection, not a member`
     case 'projection':
-      // The projection command owns its source; the editor never pre-projects a
-      // body pick for it.
-      return null
+      // The projection command owns its source; a body pick is already what it
+      // would create, so it never takes one as an operand.
+      return `${label} names its source directly; a body pick is already a projection`
     case 'horizontal':
     case 'vertical':
       if (operands.length === 1) {

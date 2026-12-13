@@ -590,8 +590,8 @@ describe('brepOperandProblem', () => {
   it('fixed, group and projection never take a body operand', () => {
     expect(brepOperandProblem('fixed', [projected('point')])).toMatch(/already pinned/)
     expect(brepOperandProblem('group', [projected('line')])).toMatch(/not a member/)
-    // The projection command owns its source; it never pre-projects one.
-    expect(brepOperandProblem('projection', [projected('line')])).toBeNull()
+    // The projection command owns its source; a body pick is already one.
+    expect(brepOperandProblem('projection', [projected('line')])).toMatch(/already a projection/)
   })
 
   it('single dimensions cannot measure a lone body edge', () => {
