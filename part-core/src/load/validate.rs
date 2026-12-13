@@ -167,7 +167,10 @@ fn check_anchor_descriptor(value: &Value, field: &str) -> R<()> {
     let descriptor = check_record(value, field)?;
     check_id_opt(descriptor.get("geom_hash"), &format!("{field}.geom_hash"))?;
     check_string_opt(descriptor.get("kind"), &format!("{field}.kind"))?;
-    check_id_opt(descriptor.get("created_by"), &format!("{field}.created_by"))?;
+    // A frame anchor has no creating feature, and the writers spell that as an
+    // empty string: it is the tier-2 bucket key, so refusing it refuses every
+    // stored frame mate.
+    check_string_opt(descriptor.get("created_by"), &format!("{field}.created_by"))?;
     check_vec3_opt(descriptor.get("point"), &format!("{field}.point"))
 }
 
