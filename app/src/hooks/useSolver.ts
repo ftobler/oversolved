@@ -176,6 +176,11 @@ export function useSolver(
   const [validation, setValidation] = useState<RebuildValidation | null>(null)
   const firstSolveDone = useRef(false)
   const requestIdRef = useRef(0)
+  // The request id the world was at when it entered 'settling'. A solve
+  // requested after that edge owns the transition; a hold that never got one
+  // (a dead undo move, a refused add after the editor closed) can only be
+  // released by the adapter.
+  const settleRequestIdRef = useRef(0)
   const cancelledRef = useRef(false)
 
   const applySolveResult = useCallback((d: PartDoc, data: BuildResponse, solveTimeMs?: number, baseVersion = 0, requestEditingId: string | null = null): PartDoc => {
@@ -524,6 +529,22 @@ export function useSolver(
     setWorld(next)
   }, [])
 
+  /**
+   * Release a hold no solve will ever resolve. The adapter calls this on the
+   * teardown paths that clear the pick boundary without requesting a solve (a
+   * dead history move, a refused mutation after the add path closed the editor).
+   * Narrow on purpose: a solve requested since the boundary cleared owns the
+   * transition, so a real exit solve still holds until it applies.
+   */
+  const releaseStaleWorldHold = useCallback(() => {
+    const current = worldRef.current
+    if (current.status !== 'settling') return
+    if (requestIdRef.current !== settleRequestIdRef.current) return
+    const next: WorldState = { status: 'full', parts: current.parts, generation: current.generation }
+    worldRef.current = next
+    setWorld(next)
+  }, [])
+
   const reSolve = useCallback(async (
     d: PartDoc,
     opts?: { validate?: boolean; bypassCache?: boolean; dragAnchor?: { featureId: string; entityId: string }; _suppressFirstSolve?: boolean; _restoreSolveResults?: Record<string, SketchData> },
@@ -766,6 +787,7 @@ export function useSolver(
         pickParts: current.pickParts,
         generation: current.generation,
       }
+      settleRequestIdRef.current = requestIdRef.current
       worldRef.current = next
       setWorld(next)
     })
@@ -808,6 +830,7 @@ export function useSolver(
     setSolveError,
     featureTimings,
     reSolve,
+    releaseStaleWorldHold,
     validation,
     clearValidation: () => setValidation(null),
   }

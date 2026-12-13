@@ -26,6 +26,7 @@ export const makeSketchDoc = (): PartDoc => ({
 
 export const docRef = { current: makeDoc() }
 export const reSolve = vi.fn()
+export const releaseStaleWorldHold = vi.fn()
 
 // The mocked module shapes. Each test file registers them with vi.mock through
 // an async import of this module, so the factory runs after the module is
@@ -45,7 +46,7 @@ export const solverMock = () => ({
   useSolver: () => ({
     solveResults: {}, setSolveResults: vi.fn(), bodies: {}, pickBodies: {},
     solving: false, solveError: null, setSolveError: vi.fn(), solveResult: null,
-    featureTimings: {}, reSolve, validation: null,
+    featureTimings: {}, reSolve, releaseStaleWorldHold, validation: null,
   }),
 })
 
@@ -66,6 +67,7 @@ export const sketchConstraintsOf = (): { kind: string }[] =>
 export const resetHarness = (): void => {
   docRef.current = makeDoc()
   reSolve.mockClear()
+  releaseStaleWorldHold.mockClear()
   useEditorState.getState().setEditingFeatureId(null)
   useEditorState.getState().setRollbackPosition(null)
   useSketchEditorStore.getState().resetTransientState()

@@ -228,6 +228,10 @@ export interface SessionHistoryEntry {
 // `transactionsDropped` is the editor teardown a move (or a blocked move that
 // just resolved open work) performs; `changed` is every other observable state
 // change, so a useSyncExternalStore adapter can re-render.
+//
+// `deadMove` tags the one teardown no solve follows: a move that was already
+// dead but still committed the open session. The adapter releases a held
+// viewport frame then, because nothing else will ever resolve it.
 export type SessionEvent =
   | {
     type: 'historyRestored'
@@ -235,7 +239,7 @@ export type SessionEvent =
     entry: SessionHistoryEntry
     inSession: boolean
   }
-  | { type: 'transactionsDropped' }
+  | { type: 'transactionsDropped'; deadMove?: true }
   | { type: 'changed' }
 
 // The store's rollback bar after a restore, clamped to the restored feature
@@ -965,10 +969,11 @@ export class DocSession {
       // The move itself was dead, but resolving open work (a suppressed edit's
       // aggregate, a preview commit) still pushed an entry. It is the editor
       // teardown the old engine emitted after the commit, and the state did
-      // change, so the adapter has to re-render.
+      // change, so the adapter has to re-render. No solve follows: the tag lets
+      // the adapter release a held viewport frame instead of waiting for one.
       if (engine.version() !== versionBefore) {
         this.pruneTxnInfo(engine)
-        this.emit({ type: 'transactionsDropped' })
+        this.emit({ type: 'transactionsDropped', deadMove: true })
         this.emit({ type: 'changed' })
       }
       return false

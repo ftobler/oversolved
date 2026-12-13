@@ -8,7 +8,7 @@ import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
 import type { PartDoc, Mutation } from '@/types/cad'
 import {
-  docRef, reSolve, makeSketchDoc, renameTo, labelOf,
+  docRef, reSolve, releaseStaleWorldHold, makeSketchDoc, renameTo, labelOf,
   sketchEntitiesOf, sketchConstraintsOf, resetHarness,
 } from './usePartDoc.undoHarness'
 import { useEditorState } from '@/hooks/useEditorState'
@@ -216,6 +216,9 @@ describe('usePartDoc undo/redo integration', () => {
     expect(useEditorState.getState().editingFeatureId).toBeNull()
     expect(useEditorState.getState().pickBoundary).toBeNull()
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
+    // A real move is followed by its restore solve, which owns the transition:
+    // the adapter must not release the held frame early.
+    expect(releaseStaleWorldHold).not.toHaveBeenCalled()
     // The undo committed the session as its own entry and reverted just that:
     // the rename before the session stays applied.
     expect(labelOf()).toBe('a')
@@ -294,6 +297,9 @@ describe('usePartDoc undo/redo integration', () => {
     // the editor is closed, not left standing with the OK button inert.
     expect(useEditorState.getState().editingFeatureId).toBeNull()
     expect(useEditorState.getState().pickBoundary).toBeNull()
+    // The dead move requested no solve, so the held frame is released now
+    // instead of waiting for one that will never come.
+    expect(releaseStaleWorldHold).toHaveBeenCalledTimes(1)
 
     // The redo left suppression off: this edit pushes instead of vanishing.
     act(() => { result.current.handleMutation(renameTo('after')) })

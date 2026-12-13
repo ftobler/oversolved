@@ -129,6 +129,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     generation, measureSet,
     solving, solveError, setSolveError,
     featureTimings, reSolve,
+    releaseStaleWorldHold,
     validation,
   } = useSolver(
     uuid,
@@ -158,6 +159,10 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
         undoTeardownRef.current?.()
         editorState.getState().setEditingFeatureId(null)
         editorState.getState().setPickBoundary(null)
+        // A dead move ended the edit but requests no solve, so the held frame
+        // has nothing left to resolve it. Every other teardown is followed by a
+        // restore solve, which owns the transition and must keep holding.
+        if (event.deadMove) releaseStaleWorldHold?.()
       } else if (event.type === 'historyRestored') {
         // The store owns the rollback/edit FSM: it clamps the bar to the
         // restored doc and brings the consumed editor down, so the adapter does
@@ -174,7 +179,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
       }
       onStoreChange()
     })
-  }, [session])
+  }, [session, releaseStaleWorldHold])
 
   const getSnapshot = useCallback(() => session.version(), [session])
   const version = useSyncExternalStore(subscribe, getSnapshot)
@@ -208,6 +213,11 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
   // applier refusal is an Error (a reorder that would invert a projection's
   // order, a source that cannot resolve): it becomes a failure Result so the
   // editor voices it and the document keeps its previous state.
+  //
+  // A refusal applies nothing, so it requests no solve. If the add path had
+  // just closed an editor, the frame it held has nothing left to resolve it,
+  // and the release is the only way back to a model (the guard keeps a live
+  // exit solve holding).
   const handleMutation = useCallback((m: Mutation): Result | null => {
     setSolveError(null)
     // No document yet: a silent no-op, exactly as the old funnel's null guard.
@@ -218,12 +228,19 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     } catch (e) {
       if (!(e instanceof MutationRefusal)) throw e
       onRefusal?.(e.message)
+      releaseStaleWorldHold?.()
       return { ok: false, code: 'refused', message: e.message }
     }
-    if (!result.ok) reportFailure(result)
+    if (!result.ok) {
+      releaseStaleWorldHold?.()
+      reportFailure(result)
+    } else if (result.noOp) {
+      // A refused creator applies nothing either, so it starts no solve.
+      releaseStaleWorldHold?.()
+    }
     mirrorDirty()
     return result
-  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal])
+  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, releaseStaleWorldHold])
 
   const commitMutationGroup = useCallback((ms: Mutation[]) => {
     setSolveError(null)
@@ -234,11 +251,17 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     } catch (e) {
       if (!(e instanceof MutationRefusal)) throw e
       onRefusal?.(e.message)
+      releaseStaleWorldHold?.()
       return
     }
-    if (!result.ok) reportFailure(result)
+    if (!result.ok) {
+      releaseStaleWorldHold?.()
+      reportFailure(result)
+    } else if (result.noOp) {
+      releaseStaleWorldHold?.()
+    }
     mirrorDirty()
-  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal])
+  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, releaseStaleWorldHold])
 
   const findTransaction = useCallback((kind: 'preview' | 'edit' | 'placement'): string | null =>
     session.transactions().find(txn => txn.kind === kind)?.id ?? null, [session])

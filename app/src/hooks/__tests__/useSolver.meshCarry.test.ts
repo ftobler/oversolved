@@ -22,6 +22,7 @@ vi.mock('@/stores/solverStore', () => ({
 
 import { useSolver } from '@/hooks/useSolver'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { PartDoc, PartResult } from '@/types/cad'
 
 function makeDoc(): PartDoc {
@@ -99,7 +100,7 @@ describe('useSolver body carry', () => {
     expect(result.current.bodies.body_a).toBe(firstFinal)
   })
 
-  it('keeps the carried part in the final world when the pick world is dropped', async () => {
+  it('keeps the carried part when the world settles after the edit exits', async () => {
     const result = setupHook()
     useEditorState.setState({ editingFeatureId: null, rollbackPosition: 2, pickBoundary: 1 })
 
@@ -117,9 +118,11 @@ describe('useSolver body carry', () => {
     const partsBeforeExit = result.current.bodies
     expect(partsBeforeExit.body_a).toBe(firstFinal)
 
-    // Exiting the edit runs the pick-drop subscriber, which builds a new 'full'
-    // world from the current one. It must not lose the carried part object.
+    // Exiting the edit runs the pick-boundary subscriber, which now holds the
+    // same pair as 'settling' rather than promoting it. The carried part object
+    // must survive that transition too, or the held frame re-uploads its mesh.
     act(() => { useEditorState.setState({ pickBoundary: null, rollbackPosition: null }) })
+    expect(usePartEditorStore.getState().worldStatus).toBe('settling')
     expect(result.current.pickStateReady).toBe(false)
     expect(result.current.bodies).toBe(partsBeforeExit)
     expect(result.current.bodies.body_a).toBe(firstFinal)
