@@ -21,6 +21,10 @@ const FILLED_FILLET: PartFeature = {
   fillet: { edges: ['?9;@body_ex1:straightedge'], radius: 2 },
 }
 const SKETCH_NO_PLANE: PartFeature = { id: 'sk1', kind: 'sketch', label: 'Sketch 1' }
+const PLANE_NO_DEFINITION: PartFeature = { id: 'pl1', kind: 'plane', label: 'Plane 1' }
+const PLANE_WITH_DEFINITION: PartFeature = {
+  id: 'pl2', kind: 'plane', label: 'Plane 2', definition: { mode: 'offset' },
+}
 
 function setup(features: PartFeature[], onPickBatch?: (batch: PickBatch) => void) {
   const docRef = { current: { features } as PartDoc }
@@ -90,6 +94,28 @@ describe('useEditFeature arms an empty first pick field on open', () => {
     expect(useEditorState.getState().activePickField).toMatchObject({
       featureId: 'sk1', field: 'plane',
     })
+  })
+
+  it('arms a re-opened user plane that has no definition', () => {
+    const { result } = setup([PLANE_NO_DEFINITION])
+
+    act(() => { result.current.enterEditFeature('pl1') })
+
+    expect(useEditorState.getState().editingFeatureId).toBe('pl1')
+    expect(useEditorState.getState().activePickField).toMatchObject({
+      featureId: 'pl1', field: 'plane',
+    })
+  })
+
+  it('leaves a re-opened plane that stores a definition unarmed', () => {
+    // The definition's mode decides which chip its editor shows first, so a
+    // stored definition is not an empty first field.
+    const { result } = setup([PLANE_WITH_DEFINITION])
+
+    act(() => { result.current.enterEditFeature('pl2') })
+
+    expect(useEditorState.getState().editingFeatureId).toBe('pl2')
+    expect(useEditorState.getState().activePickField).toBeNull()
   })
 
   it('does not steal an armed section pick', () => {

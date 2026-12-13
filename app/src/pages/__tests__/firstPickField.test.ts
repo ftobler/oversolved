@@ -62,7 +62,7 @@ describe('firstEmptyPickField', () => {
     expect(firstEmptyPickField(oneEdge)).toBeUndefined()
   })
 
-  it('reads a list field through the schema normalize', () => {
+  it('reads an extrude profile list as empty and as filled', () => {
     const extrude = (extrude: unknown): PartFeature =>
       ({ id: 'ex1', kind: 'extrude', extrude }) as PartFeature
     expect(firstEmptyPickField(extrude({ sketch: [], distance: 1 }))).toMatchObject({ field: 'sketch' })
@@ -72,6 +72,24 @@ describe('firstEmptyPickField', () => {
   it('reads the sketch plane from the feature itself', () => {
     expect(firstEmptyPickField({ id: 'sk1', kind: 'sketch' })).toEqual(firstPickField('sketch'))
     expect(firstEmptyPickField({ id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front' })).toBeUndefined()
+  })
+
+  it('arms a user plane with no definition and with an empty definition', () => {
+    // Both are the plane editor's offset default, whose first chip is the
+    // plane. The empty object is what a hand-written doc can store.
+    expect(firstEmptyPickField({ id: 'pl1', kind: 'plane' })).toEqual(firstPickField('plane'))
+    expect(firstEmptyPickField({ id: 'pl1', kind: 'plane', definition: {} } as PartFeature))
+      .toEqual(firstPickField('plane'))
+  })
+
+  it('leaves a plane with a stored definition alone', () => {
+    // Which chip a plane editor shows first depends on the definition's mode,
+    // so a stored definition is a value for this rule, not an empty field.
+    expect(firstEmptyPickField({ id: 'pl1', kind: 'plane', definition: { mode: 'offset' } } as PartFeature))
+      .toBeUndefined()
+    expect(firstEmptyPickField({
+      id: 'pl1', kind: 'plane', definition: { mode: 'on_face', face: '@builtin_plane_front' },
+    } as PartFeature)).toBeUndefined()
   })
 
   it('returns nothing for a kind not in the table', () => {

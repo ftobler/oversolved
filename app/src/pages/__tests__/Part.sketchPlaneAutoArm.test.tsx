@@ -70,11 +70,17 @@ describe('Part - a sketch without a plane opens with its Plane chip armed', () =
     expect(useEditorState.getState().activePickField).toMatchObject({
       featureId: 'sk1', field: 'plane',
     })
+    // The store arm reaches the visible Plane chip, the same chip
+    // Part.planePickChip.test.tsx renders.
+    const chip = document.querySelector('.feature-pick-chip')
+    expect(chip).not.toBeNull()
+    expect(chip!.classList.contains('picking')).toBe(true)
 
     // The user reaches for the line tool instead of picking a plane.
     await act(async () => { useSketchEditorStore.getState().setActiveTool('line') })
 
     expect(useSketchEditorStore.getState().activePickField).toBeNull()
+    expect(document.querySelector('.feature-pick-chip')!.classList.contains('picking')).toBe(false)
     expect(useEditorState.getState().editingFeatureId).toBe('sk1')
     expect(screen.getByTitle('Sketch mode').className).toContain('active')
   })

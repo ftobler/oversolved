@@ -50,13 +50,27 @@ export function firstPickField(kind: string): FirstPickField | undefined {
   }
 }
 
-/** The value the kind's first pick field holds, read the way its editor does. */
-function storedFirstPickValue(feature: PartFeature, field: string): unknown {
-  if (feature.kind === 'sketch') return feature.plane
-  // A plane definition is one authored object (its mode decides which chip the
-  // editor shows), so its presence is the whole answer; an absent definition is
-  // the editor's own offset default, whose first chip is the plane.
-  if (feature.kind === 'plane') return feature.definition
+/**
+ * The two kinds whose first pick value sits outside a schema field bag, with
+ * the table field each one reads. The pair is checked against the table before
+ * it is used, so renaming the entry cannot silently read the wrong place: a
+ * disagreement arms nothing.
+ */
+function topLevelFirstPick(feature: PartFeature): { field: string; value: unknown } | undefined {
+  switch (feature.kind) {
+    // The sketch editor's Plane chip is the feature's top-level plane.
+    case 'sketch': return { field: 'plane', value: feature.plane }
+    // The plane editor's chips live in the definition, and its mode decides
+    // which one comes first, so a stored definition is what the editor reads.
+    // An absent or empty definition is the editor's own offset default, whose
+    // first chip is the plane (an empty object is empty, see holdsNoPick).
+    case 'plane': return { field: 'plane', value: feature.definition }
+    default: return undefined
+  }
+}
+
+/** The value a schema field holds, read the way the form does. */
+function storedSchemaValue(feature: PartFeature, field: string): unknown {
   const schema = EDITOR_SCHEMAS[feature.kind]
   if (!schema) return undefined
   const bag = feature as unknown as Record<string, Record<string, unknown> | undefined>
@@ -65,14 +79,16 @@ function storedFirstPickValue(feature: PartFeature, field: string): unknown {
   return data[field]
 }
 
-/** A pick field holds nothing when it is absent, a blank string, or a list
- *  whose every entry is blank (a hand-written doc can store nulls). */
+/** A pick field holds nothing when it is absent, a blank string, an empty
+ *  object, or a list whose every entry is blank (a hand-written doc can store
+ *  nulls). An empty object is the editor's default bag, not a stored value. */
 function holdsNoPick(value: unknown): boolean {
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return value === ''
   if (Array.isArray(value)) {
     return value.every(entry => entry === undefined || entry === null || entry === '')
   }
+  if (typeof value === 'object') return Object.keys(value).length === 0
   return false
 }
 
@@ -85,5 +101,9 @@ function holdsNoPick(value: unknown): boolean {
 export function firstEmptyPickField(feature: PartFeature): FirstPickField | undefined {
   const firstPick = firstPickField(feature.kind)
   if (!firstPick) return undefined
-  return holdsNoPick(storedFirstPickValue(feature, firstPick.field)) ? firstPick : undefined
+  const topLevel = topLevelFirstPick(feature)
+  if (topLevel !== undefined && topLevel.field !== firstPick.field) return undefined
+  const value = topLevel !== undefined ? topLevel.value : storedSchemaValue(feature, firstPick.field)
+  return holdsNoPick(value) ? firstPick : undefined
 }
+
