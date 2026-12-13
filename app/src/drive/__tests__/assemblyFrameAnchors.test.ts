@@ -8,7 +8,11 @@
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { partFrameAnchorId, toPartBundle, type PartBundle } from '@/kernel/partBundle'
+import {
+  anchorByDescriptor, anchorIdByDescriptor, partFrameAnchorId, PART_FRAME_ANCHORS,
+  toPartBundle, type PartBundle,
+} from '@/kernel/partBundle'
+import { AssemblySession } from '@/session/assemblySession'
 import { findMate } from '@/utils/assemblyMutations'
 import { makeEchoSolver } from '@/kernel/solveAssemblyTestUtils'
 import { loadPkgNodeExport, PKG_MATE } from '@/wasm-kernel/loadPkgNode'
@@ -96,6 +100,40 @@ describe('part-frame mate refs', () => {
     const frames = mateFrames(session.getDoc(), session.lastSolve()!)
     expect(frames.m1.ref_a!.anchor).toBe(originId)
     expect(frames.m1.ref_b!.anchor).toBe(originId)
+  })
+
+  // The regression: a frame mate is written fine and could never be opened
+  // again, because the loader refused the empty `created_by` on the stored
+  // descriptor. The reopen below is the same call the editor and the drive's
+  // next request make.
+  it('reopens a document whose mate names a part frame', async () => {
+    setMateSolver(makeEchoSolver())
+    const session = sessionWith(['div_a', 'div_b'])
+    const outcome = await session.run([
+      addPart('a', 'div_a', { fixed: true }),
+      addPart('b', 'div_b', { position: [30, 0, 0] }),
+      frameMate('m1', 'Right', 'Right'),
+    ])
+    expect(outcome.ok).toBe(true)
+    const written = session.getDoc()
+    session.dispose()
+
+    const fresh = new AssemblySession()
+    try {
+      const reopened = fresh.open(written)
+      expect(reopened.ok, reopened.ok ? '' : `${reopened.field}: ${reopened.message}`).toBe(true)
+      const ref = findMate(fresh.doc()!, 'm1')!.ref_a
+      const rightId = partFrameAnchorId('Right')!
+      expect(ref.anchor).toBe(rightId)
+      // The stored descriptor is the only key a fresh bundle has: the frame is
+      // re-found by its fixed part-frame hash, with no cache from the write.
+      expect(ref.anchor_descriptor!.geom_hash).toBe('part-frame/right')
+      const bundleAnchors = { [rightId]: PART_FRAME_ANCHORS['Right'] }
+      expect(anchorIdByDescriptor(bundleAnchors, ref.anchor_descriptor!)).toBe(rightId)
+      expect(anchorByDescriptor(bundleAnchors, ref.anchor_descriptor!)?.point).toEqual([0, 0, 0])
+    } finally {
+      fresh.close()
+    }
   })
 
   it('still refuses a vertex point anchor on a fixed mate', async () => {

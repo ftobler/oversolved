@@ -345,6 +345,98 @@ mod tests {
         assert_eq!(mate.ref_b.anchor, "");
     }
 
+    // One sliding mate whose two refs carry the given anchor descriptor. The
+    // frame anchors the part bundle mints are the shape under test.
+    fn frame_anchor_mate(descriptor: serde_json::Value) -> serde_json::Value {
+        json!({
+            "version": 10, "kind": "assembly",
+            "features": [{
+                "id": "m1", "kind": "mate",
+                "mate": {
+                    "kind": "sliding",
+                    "ref_a": { "part": "latch", "anchor": "a_frame", "anchor_descriptor": descriptor },
+                    "ref_b": { "part": "slider", "anchor": "a_frame", "anchor_descriptor": descriptor }
+                }
+            }]
+        })
+    }
+
+    #[test]
+    fn a_frame_anchor_descriptor_with_no_creating_feature_loads() {
+        // `PART_FRAME_ANCHORS` stamps `created_by: ''`: no feature built the
+        // part's own frame, so the empty string is that anchor's creator. A
+        // document the drive wrote with a frame mate must open again.
+        let loaded = load(
+            frame_anchor_mate(json!({
+                "geom_hash": "part-frame/right", "kind": "plane",
+                "created_by": "", "point": [0, 0, 0]
+            })),
+            DocKind::Assembly,
+        )
+        .expect("an empty creator is the vocabulary of a frame anchor");
+        let doc = read_assembly(loaded.doc).expect("the gate's output is type-readable");
+        let features = doc.features.expect("the features list survives");
+        let descriptor = features[0]
+            .mate
+            .as_ref()
+            .expect("the mate row survives")
+            .ref_a
+            .anchor_descriptor
+            .as_ref()
+            .expect("the descriptor survives the typed read");
+        assert_eq!(descriptor.created_by, "");
+        assert_eq!(descriptor.geom_hash, "part-frame/right");
+    }
+
+    #[test]
+    fn an_anchor_descriptor_without_a_creator_is_refused_by_field() {
+        let error = load(
+            frame_anchor_mate(json!({
+                "geom_hash": "part-frame/right", "kind": "plane", "point": [0, 0, 0]
+            })),
+            DocKind::Assembly,
+        )
+        .expect_err("a stored descriptor must spell its creator");
+        assert_eq!(
+            error.field,
+            "features[0].mate.ref_a.anchor_descriptor.created_by"
+        );
+        assert_eq!(error.message, "must be a string, got a undefined");
+    }
+
+    #[test]
+    fn a_non_string_anchor_creator_is_refused_by_field() {
+        let error = load(
+            frame_anchor_mate(json!({
+                "geom_hash": "part-frame/right", "kind": "plane",
+                "created_by": 3, "point": [0, 0, 0]
+            })),
+            DocKind::Assembly,
+        )
+        .expect_err("a creator is a string, empty or not");
+        assert_eq!(
+            error.field,
+            "features[0].mate.ref_a.anchor_descriptor.created_by"
+        );
+        assert_eq!(error.message, "must be a string, got a number");
+    }
+
+    #[test]
+    fn an_empty_anchor_geom_hash_is_still_a_refused_id() {
+        let error = load(
+            frame_anchor_mate(json!({
+                "geom_hash": "", "kind": "plane", "created_by": "", "point": [0, 0, 0]
+            })),
+            DocKind::Assembly,
+        )
+        .expect_err("a descriptor's geom_hash is a construction token");
+        assert_eq!(
+            error.field,
+            "features[0].mate.ref_a.anchor_descriptor.geom_hash"
+        );
+        assert_eq!(error.message, "must be a non-empty id string, got a string");
+    }
+
     #[test]
     fn a_malformed_version_stamp_runs_the_ladder_from_zero() {
         assert_eq!(doc_version(&json!({ "version": -1 })), 0.0);

@@ -1,0 +1,71 @@
+version: 10
+kind: assembly
+features:
+  - id: AssemblyOrigin
+    kind: origin
+  - id: AssemblyTop
+    kind: plane
+  - id: AssemblyFront
+    kind: plane
+  - id: AssemblyRight
+    kind: plane
+  - id: inst_latch
+    kind: part_instance
+    instance:
+      handle: latch
+      doc_id: latch
+      doc_rev: 0
+      transform:
+        tx: 0
+        ty: 0
+        tz: 0
+        qx: 0
+        qy: 0
+        qz: 0
+        qw: 1
+      visible: true
+      fixed: true
+  - id: inst_slider
+    kind: part_instance
+    instance:
+      handle: slider
+      doc_id: slider
+      doc_rev: 0
+      transform:
+        tx: 0
+        ty: 0
+        tz: 0
+        qx: 0
+        qy: 0
+        qz: 0
+        qw: 1
+      visible: true
+  - id: mSlide
+    kind: mate
+    mate:
+      kind: sliding
+      label: Sliding 1
+      ref_a:
+        part: latch
+        anchor: a_7b0df7ea9c405904
+        anchor_descriptor:
+          geom_hash: part-frame/right
+          kind: plane
+          created_by: ""
+          point:
+            - 0
+            - 0
+            - 0
+      ref_b:
+        part: slider
+        anchor: a_7b0df7ea9c405904
+        anchor_descriptor:
+          geom_hash: part-frame/right
+          kind: plane
+          created_by: ""
+          point:
+            - 0
+            - 0
+            - 0
+      limit_min: -12
+      limit_max: 12
