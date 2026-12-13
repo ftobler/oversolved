@@ -90,7 +90,8 @@ fn a_reducer_plane_repick_clears_the_stored_edit_frame() {
 }
 
 #[test]
-fn a_builtin_id_cannot_be_deleted_or_suppressed() {    let mut doc = doc(json!({
+fn a_builtin_id_cannot_be_deleted_or_suppressed() {
+    let mut doc = doc(json!({
         "version": 10, "kind": "part",
         "features": [{ "id": "Top", "kind": "plane" }, { "id": "s1", "kind": "sketch" }]
     }));
