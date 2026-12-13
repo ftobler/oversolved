@@ -110,6 +110,52 @@ describe('B-rep edge registration carries the classifiers of its own query', () 
   })
 })
 
+describe('B-rep face registration carries the analytic surface frame', () => {
+  const part = {
+    id: 'body_ex1', created_by: 'ex1', modified_by: [], shape: null, sketch_id: '',
+    brep_diff: null, profile_queries: [],
+  } as unknown as PartSolid
+
+  // A cylinder face whose area centroid is off its axis, the shape a partially
+  // wrapped wall has: the frame is the only place the true axis line lives.
+  const cylinderFace = {
+    centroid: [9, 9, 4], normal: [1, 0, 0], area: 1, surface_type: 'cylinderface',
+    axis: [0, 0, 1],
+    surface_frame: { origin: [5, 5, 0], axis: [0, 0, 1], radius: 2 },
+  }
+  const flatFace = {
+    centroid: [0, 0, 0], normal: [0, 0, 1], area: 1, surface_type: 'flatface',
+  }
+
+  function registeredFaces(): Array<Record<string, unknown>> {
+    const repo = new Repository()
+    registerPartBrepFromMeta(repo, part, {
+      mesh: {
+        vertices: [], faces: [], triangle_to_face: [], face_queries: [],
+        face_data: [cylinderFace, flatFace],
+      },
+    })
+    const byIndex = (i: number): Record<string, unknown> => [...repo.elements.values()].find(
+      (e) => (e as { face_index?: number }).face_index === i,
+    ) as Record<string, unknown>
+    return [byIndex(0), byIndex(1)]
+  }
+
+  it('registers the frame beside the centroid origin', () => {
+    const [cylinder] = registeredFaces()
+    // `origin` stays the pick/measure representative point (the centroid).
+    expect(cylinder.origin).toEqual([9, 9, 4])
+    expect(cylinder.centroid).toEqual([9, 9, 4])
+    // The axis consumer reads this, so the offset centroid cannot bend the axis.
+    expect(cylinder.surface_frame).toEqual({ origin: [5, 5, 0], axis: [0, 0, 1], radius: 2 })
+  })
+
+  it('adds no frame key to a face that has none', () => {
+    const [, flat] = registeredFaces()
+    expect('surface_frame' in flat).toBe(false)
+  })
+})
+
 describe('classifiersOfQuery', () => {
   it('reads the bare classifier names of an ancestry query', () => {
     expect(classifiersOfQuery(makeAncestryQuery(['@u|e_1', '@ex1', '@cls_xp', '@cls_yn'], 'edge'))).toEqual(['cls_xp', 'cls_yn'])

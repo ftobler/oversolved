@@ -27,8 +27,11 @@ const solveBytes = loadSolver()
 
 type Dict = Record<string, unknown>
 
-/** A fully constrained w x h rectangle from a corner. */
-function rectSketch(id: string, x0: number, y0: number, w: number, h: number): Dict {
+/** A fully constrained w x h rectangle from a corner, on a given sketch plane. */
+function rectSketch(
+  id: string, x0: number, y0: number, w: number, h: number,
+  plane = '@builtin_plane_front',
+): Dict {
   const points: [number, number][] = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]
   const entities = points.map((_, i) => ({ id: `l${i}`, kind: 'line' }))
   const initial: Record<string, number[]> = {}
@@ -45,7 +48,7 @@ function rectSketch(id: string, x0: number, y0: number, w: number, h: number): D
   })
   constraints.push({ id: 'w', kind: 'length', target: { entity: 'l0' }, value: w })
   constraints.push({ id: 'h', kind: 'length', target: { entity: 'l1' }, value: h })
-  return { id, kind: 'sketch', plane: '@builtin_plane_front', entities, initial, constraints }
+  return { id, kind: 'sketch', plane, entities, initial, constraints }
 }
 
 /** A circle profile; its own underconstraint is not this suite's subject. */
@@ -146,6 +149,57 @@ describe.skipIf(!oc || !solveBytes)('transform rotation_axis from a cylinder fac
       // one way and a negative angle the other. Pinned so a change is deliberate.
       expectBoxClose(boxOf(scene, copy), [20, -10, 0, 40, 30, 15])
       // A rotation moves no material.
+      expect(volumeOfPart(scene, copy)).toBeCloseTo(volumeOfPart(scene, source), 4)
+    } finally {
+      scene.dispose()
+    }
+  }, 240_000)
+
+  it('takes the axis of a partially wrapped cylinder face, not its centroid', () => {
+    // A full r=20 cylinder cut along its axis leaves a half-cylinder wall whose
+    // area centroid sits 2r/pi = 12.73 mm off the axis. A 180 degree turn about
+    // that face sends the body to the other half of the cylinder: the bound is
+    // the source's reflected through the axis, x -20..20 staying put and y
+    // -20..0 becoming 0..20. A centroid-origin axis would instead land the copy
+    // at y -25.46..-5.46, 5.46 mm away, which is what this pins.
+    const features = [
+      circleSketch('sk1', 0, 0, 20, '@builtin_plane_front'),
+      extrude('ex1', '@sk1', 30),
+      planeAt('pl1', -5),
+      rectSketch('sk2', -25, 0, 50, 40, '@pl1'),
+      extrude('ex2', '@sk2', 40, 'cut'),
+    ]
+    const probe = h.run({ version: 9, kind: 'part', features })
+    const query = faceQuery(probe, 'cylinderface')
+    expect(query).toContain(':cylinderface')
+
+    const r = h.run({
+      version: 9,
+      kind: 'part',
+      features: [
+        ...features,
+        {
+          id: 'tr1', kind: 'transform',
+          transform: { bodies: ['@body_ex1'], operation: 'new', rotation_angle: 180, rotation_axis: query },
+        },
+      ],
+    })
+    const result = h.res(r, 'tr1')
+    expect(result.status, String(result.exception)).toBe('ok')
+    expect(result.body_ids).toEqual(['body_tr1'])
+
+    const scene = new DisposeScope()
+    try {
+      const parts = store(r)
+      const source = parts.body_ex1
+      const copy = parts.body_tr1
+      expect(source).toBeDefined()
+      expect(copy).toBeDefined()
+      // The cut keeps the y <= 0 half of the cylinder.
+      expectBoxClose(boxOf(scene, source), [-20, -20, 0, 20, 0, 30])
+      expectBoxClose(boxOf(scene, copy), [-20, 0, 0, 20, 20, 30])
+      const halfVolume = Math.PI * 20 * 20 * 30 / 2
+      expect(volumeOfPart(scene, source)).toBeCloseTo(halfVolume, 4)
       expect(volumeOfPart(scene, copy)).toBeCloseTo(volumeOfPart(scene, source), 4)
     } finally {
       scene.dispose()

@@ -64,6 +64,12 @@ function _registerBrepFaceAncestry(globalRepo: Repository, part: PartSolid, mesh
     }
     const { x_axis, y_axis } = normalToFrame(normal)
     const axis = faceInfo.axis ?? undefined
+    // The analytic frame the mesh already read from OCC: a curved face's true
+    // axis line and radius. `origin` stays the area centroid because that is the
+    // representative point a pick or a measurement wants; a partially wrapped
+    // cylinder's centroid sits OFF its axis, so an axis consumer must read the
+    // frame, never `origin` (the transform rotation axis does).
+    const surfaceFrame = faceInfo.surface_frame
     const payload = {
       type: faceInfo.surface_type ?? 'face',
       body_id: part.id,
@@ -76,6 +82,7 @@ function _registerBrepFaceAncestry(globalRepo: Repository, part: PartSolid, mesh
       y_axis,
       classifiers: faceInfo.classifiers ?? [],
       ...(uuid !== null ? { uuid } : {}),
+      ...(surfaceFrame ? { surface_frame: surfaceFrame } : {}),
       ...(axis ? { axis } : {}),
     }
     const indexTag = emitWire(absolute(part.id, `face${faceIdx}`))
