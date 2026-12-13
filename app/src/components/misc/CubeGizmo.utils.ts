@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GIZMO_COLOR_FACE, GIZMO_COLOR_HOVER } from '@/components/misc/gizmoColors'
 
 // The cube lives in the top GIZMO_SIZE square; the canvas runs a strip taller
 // so the roll arrows arcing under the cube have room. The cube's centre stays
@@ -22,9 +23,9 @@ export const GIZMO_SINK = 10
 // inset.
 export const GIZMO_INSET = 6
 // Placement is the viewport HUD column's job (ViewportHud.css): the cube sits
-// under the view options button in the bottom-right stack, so the widget itself
-// only declares its size and that it still takes clicks -- the column around it
-// is click-through.
+// in the bottom-right stack, wrapped by GizmoFrame, which also places Home and
+// View options in the frame's corner row. The widget itself only declares its
+// size and that it still takes clicks -- the column around it is click-through.
 //
 // The roll strip hangs below the layout box (negative bottom margin): the
 // column is bottom-anchored, so counting the strip in the layout would lift
@@ -76,10 +77,11 @@ const CV = [
   new THREE.Vector3(-1,  1,  1),  // 7
 ]
 
-const COLOR_FACE = 'rgba(255,255,255,0.15)'
-const COLOR_EDGE = 'rgba(255,255,255,0.15)'
-const COLOR_VERT = 'rgba(255,255,255,0.15)'
-const COLOR_HOVER = 'rgba(255,255,255,0.5)'
+const COLOR_FACE = GIZMO_COLOR_FACE
+// Every cube region wears the same tint at rest; only the hover fill differs.
+const COLOR_EDGE = GIZMO_COLOR_FACE
+const COLOR_VERT = GIZMO_COLOR_FACE
+const COLOR_HOVER = GIZMO_COLOR_HOVER
 // The face tint, so the outline reads as part of the cube, not as a frame.
 const COLOR_OUTLINE = COLOR_FACE
 
@@ -87,16 +89,6 @@ function tracePath(ctx: CanvasRenderingContext2D, pts: readonly Pv[]): void {
   ctx.beginPath()
   pts.forEach((p, j) => j ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy))
   ctx.closePath()
-}
-
-// One path from several closed loops, for the glyph's outer outline and its
-// holes: evenodd filling then leaves each hole open.
-function tracePolygons(ctx: CanvasRenderingContext2D, polys: readonly (readonly Pv[])[]): void {
-  ctx.beginPath()
-  for (const pts of polys) {
-    pts.forEach((p, j) => j ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy))
-    ctx.closePath()
-  }
 }
 
 const CUBE_FACES = [
@@ -236,26 +228,22 @@ export type Pv = { sx: number; sy: number; z: number }
 // A cube hit snaps the view to a direction; a roll hit turns it about the view
 // axis by `roll` radians (positive: the scene turns clockwise on screen); an
 // orbit hit swings the camera ORBIT_STEP toward the screen direction
-// (right, up); a home hit frames the content in the current view direction.
-// Home carries no request: the viewport, not the camera controller, owns the
-// geometry a fit needs.
+// (right, up). The canvas carries no Home region: Home is a DOM button beside
+// it (GizmoCorner), so it never competes for a pixel here.
 export type Hit =
   | { type: 'vertex' | 'edge' | 'face'; index: number; snapDir: THREE.Vector3 }
   | { type: 'roll'; index: number; roll: number }
   | { type: 'orbit'; index: number; right: number; up: number }
-  | { type: 'home'; index: number }
 
 // A click asks the render loop to do something with the camera: a cube snap
 // direction, `{ roll }` a turn about the view axis, `{ orbit }` a fixed step of
-// the camera round its target. A home click is not one of these (see Hit).
+// the camera round its target.
 export type GizmoRequest =
   | THREE.Vector3
   | { roll: number }
   | { orbit: { right: number; up: number; angle: number } }
 
-type NavigationalHit = Exclude<Hit, { type: 'home' }>
-
-export function gizmoRequestFor(hit: NavigationalHit): GizmoRequest {
+export function gizmoRequestFor(hit: Hit): GizmoRequest {
   if (hit.type === 'roll') return { roll: hit.roll }
   if (hit.type === 'orbit') return { orbit: { right: hit.right, up: hit.up, angle: ORBIT_STEP } }
   return hit.snapDir
@@ -608,80 +596,13 @@ function orbitHit(mx: number, my: number): Hit | null {
   return null
 }
 
-// ─── Home control ───
+// ─── Hit test ───
 
-// The one control on this widget that does not turn the camera: it centres and
-// fits the content in the current view direction, so it belongs where no view
-// control reaches. The top-left is that corner: the orbit triangles sit at 12,
-// 3, 6 and 9 o'clock, the roll arcs sweep the whole bottom half at radius 76,
-// and the cube's widest silhouette (about 53px from the centre) never grows
-// into it at any orientation.
-//
-// computeGizmoHit tests it LAST, after the cube, so an overlap would hand the
-// pixel to the other control and fail the union test instead of hiding behind
-// home winning. The drawn glyph, the pick disc and the neighbouring regions
-// are pinned together in CubeGizmo.utils.test.ts.
-export const HOME_CENTER = { x: 13, y: 13 }
-// A disc, like the orbit triangles: the drawn house is about a 13x13px glyph,
-// which is a mean target on a phone.
-export const HOME_PICK_RADIUS = 10
-// House proportions, relative to HOME_CENTER: the roof apex above the centre,
-// the eave line just above it and the walls below, all kept inside the pick
-// disc so every painted pixel is clickable. The eaves overhang the walls so the
-// flat silhouette reads as a house rather than a pentagon; the chimney breaks
-// the right slope and the door is a hole the evenodd fill leaves open.
-const HOME_APEX = 6.2
-const HOME_EAVE = 0.5
-const HOME_EAVE_HALF = 6.5
-const HOME_WALL_HALF = 5
-const HOME_WALL = 6.3
-const HOME_CHIMNEY_LEFT = 3
-const HOME_CHIMNEY_RIGHT = 4.5
-const HOME_CHIMNEY_TOP = 4.8
-const HOME_DOOR_HALF = 1.5
-const HOME_DOOR_TOP = 3.8
-const HOME_DOOR_BOTTOM = 6
-
-// The roof line runs from the apex to the eave tip; the chimney's feet sit on it.
-function homeRoofY(dx: number): number {
-  return -HOME_APEX + (HOME_APEX - HOME_EAVE) * (dx / HOME_EAVE_HALF)
-}
-
-/** The house glyph in canvas px, outer outline first, holes after. */
-const HOME_GLYPH_POLYS: readonly (readonly Pv[])[] = (() => {
-  const { x, y } = HOME_CENTER
-  const at = (dx: number, dy: number): Pv => ({ sx: x + dx, sy: y + dy, z: 0 })
-  const outline = [
-    at(0, -HOME_APEX),
-    at(HOME_CHIMNEY_LEFT, homeRoofY(HOME_CHIMNEY_LEFT)),
-    at(HOME_CHIMNEY_LEFT, -HOME_CHIMNEY_TOP),
-    at(HOME_CHIMNEY_RIGHT, -HOME_CHIMNEY_TOP),
-    at(HOME_CHIMNEY_RIGHT, homeRoofY(HOME_CHIMNEY_RIGHT)),
-    at(HOME_EAVE_HALF, -HOME_EAVE),
-    at(HOME_WALL_HALF, -HOME_EAVE),
-    at(HOME_WALL_HALF, HOME_WALL),
-    at(-HOME_WALL_HALF, HOME_WALL),
-    at(-HOME_WALL_HALF, -HOME_EAVE),
-    at(-HOME_EAVE_HALF, -HOME_EAVE),
-  ]
-  const door = [
-    at(-HOME_DOOR_HALF, HOME_DOOR_BOTTOM),
-    at(HOME_DOOR_HALF, HOME_DOOR_BOTTOM),
-    at(HOME_DOOR_HALF, HOME_DOOR_TOP),
-    at(-HOME_DOOR_HALF, HOME_DOOR_TOP),
-  ]
-  return [outline, door]
-})()
-
-export function homeGlyphPolygons(): readonly (readonly Pv[])[] {
-  return HOME_GLYPH_POLYS
-}
-
-function homeHit(mx: number, my: number): Hit | null {
-  if (Math.hypot(mx - HOME_CENTER.x, my - HOME_CENTER.y) <= HOME_PICK_RADIUS)
-    return { type: 'home', index: 0 }
-  return null
-}
+// Home left the canvas with gizmo-corner-buttons: the house is a DOM button in
+// the gizmo's corner row now (components/misc/GizmoCorner.tsx), so the canvas
+// has no Home region, no pick disc and no glyph. The former spot (13, 13) is
+// pinned as a miss in the hit-test suite, which is what keeps a re-added canvas
+// control from quietly taking that pixel back.
 
 export function computeGizmoHit(mx: number, my: number, _pv: Pv[], camera: THREE.Camera): Hit | null {
   const W = GIZMO_SIZE, H = GIZMO_SIZE
@@ -705,7 +626,7 @@ export function computeGizmoHit(mx: number, my: number, _pv: Pv[], camera: THREE
     }
   }
 
-  return homeHit(mx, my)
+  return null
 }
 
 export function drawCubeGizmo(
@@ -816,14 +737,6 @@ export function drawCubeGizmo(
     ctx.fillStyle = isHover ? COLOR_HOVER : COLOR_FACE
     ctx.fill()
   }
-
-  // Drawn with the other screen furniture, and filled bright on hover like the
-  // arrows: the corner is clear of everything else, so nothing paints over it.
-  // The door is a hole in the same path, so the evenodd fill keeps it open in
-  // both the rest and the hover colour.
-  tracePolygons(ctx, homeGlyphPolygons())
-  ctx.fillStyle = hover?.type === 'home' ? COLOR_HOVER : COLOR_FACE
-  ctx.fill('evenodd')
 
   ctx.restore()
 

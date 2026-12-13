@@ -17,6 +17,12 @@ const SRC = join(__dirname, '../../..')
 const GLOBAL_SHEET = 'index.css'
 const GLOBAL_SELECTOR = ':where(a, button, input, select, textarea, summary, [tabindex]):focus-visible'
 
+// The one ring the app keeps: Home and View options sit on the scene as the
+// only DOM replacement for a canvas hit target, pressable and focusable in the
+// same square, and no panel row is near them to collide with. Naming the
+// selector here is deliberate: a second focus ring anywhere still fails.
+const RING_EXEMPT_SELECTORS = new Set(['.gizmo-corner-btn:focus-visible'])
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
@@ -63,8 +69,18 @@ describe('focus ring', () => {
   it('no stylesheet draws a ring on a focus state', () => {
     const offenders = cssRules
       .filter(r => FOCUS_STATE.test(r.selector) && RING.test(r.body) && !isGlobal(r))
+      .filter(r => !RING_EXEMPT_SELECTORS.has(r.selector))
       .map(r => `${r.sheet}: ${r.selector}`)
     expect(offenders).toEqual([])
+  })
+
+  it('keeps the gizmo corner buttons the one ring it allows', () => {
+    // The exemption above must not go stale: the named selector has to exist
+    // and really draw its ring.
+    const ring = cssRules.filter(r => RING_EXEMPT_SELECTORS.has(r.selector))
+    expect(ring).toHaveLength(1)
+    expect(ring[0].sheet).toBe('components/misc/GizmoCorner.css')
+    expect(RING.test(ring[0].body)).toBe(true)
   })
 
   it('no stylesheet suppresses the ring for its own control', () => {

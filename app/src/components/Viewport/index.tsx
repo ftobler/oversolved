@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import type { Feature, PartFeature, Sketch, PartResult, PlaneTransform } from '@/types/cad'
 import Geometry3D from '@/components/Geometry3D'
 import { CubeGizmoCanvas } from '@/components/misc/CubeGizmo'
+import { GizmoFrame } from '@/components/misc/GizmoCorner'
 import '@/components/Viewport/ViewportHud.css'
 import { type GizmoRequest, type Hit, type Pv } from '@/components/misc/CubeGizmo.utils'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -118,9 +119,8 @@ export interface ViewportProps {
   // A node rather than a fixed component so the part and assembly editors can
   // each hand in their own readout.
   readout?: ReactNode
-  // The viewer options button, stacked ABOVE the cube. Separate from `readout`
-  // because the stack order is part of the layout (options, cube), not
-  // something a caller should have to reproduce.
+  // The viewer options button. The HUD hands it into the cube frame's corner
+  // row, beside Home; the page keeps supplying the node.
   viewOptions?: ReactNode
 }
 
@@ -1024,22 +1024,25 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       )}
 
       <div className="viewport-hud">
-        {viewOptions}
-        <CubeGizmoCanvas
-          canvasRef={canvasRef}
-          pvRef={pvRef}
-          hoverRef={hoverRef}
-          snapRef={snapRef}
-          cameraRef={cameraRef}
-          // The cube's hover highlight and its click-to-snap move the camera
-          // through refs, and its 2D canvas is painted from the render loop's
-          // useFrame; with the loop on demand each of those needs a frame.
-          onRequestRender={requestRender}
-          // The Home corner is the only forced-fit control in the part editor:
+        <GizmoFrame
+          viewOptions={viewOptions}
+          // The Home button is the only forced-fit control in the part editor:
           // forced, so it reframes in either direction and also mid sketch
           // edit, where the unforced load fit is held off.
           onHome={() => autoZoomToFit(true)}
-        />
+        >
+          <CubeGizmoCanvas
+            canvasRef={canvasRef}
+            pvRef={pvRef}
+            hoverRef={hoverRef}
+            snapRef={snapRef}
+            cameraRef={cameraRef}
+            // The cube's hover highlight and its click-to-snap move the camera
+            // through refs, and its 2D canvas is painted from the render loop's
+            // useFrame; with the loop on demand each of those needs a frame.
+            onRequestRender={requestRender}
+          />
+        </GizmoFrame>
       </div>
       <div className="viewport-readout">{readout}</div>
       <ContextMenuDialog />

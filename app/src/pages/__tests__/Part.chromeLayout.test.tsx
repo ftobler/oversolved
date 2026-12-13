@@ -107,14 +107,10 @@ describe('Part editor chrome', () => {
     expect(screen.getByTestId('viewport-hud').contains(readout)).toBe(false)
   })
 
-  it('hands the view options button to the HUD slot above the cube', async () => {
+  it('hands the view options button to the viewport HUD', async () => {
     await renderPageLoaded()
     const slot = screen.getByTestId('viewport-hud-view-options')
     expect(slot.querySelector('button[aria-label="View options"]')).not.toBeNull()
-    // The stack order is options then cube; the readout left this column for
-    // its own bottom-left slot, so the option slot is the column's first child.
-    const hud = screen.getByTestId('viewport-hud')
-    expect(hud.firstElementChild).toBe(slot)
   })
 
   it('hides the unit row until the document has loaded', () => {

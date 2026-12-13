@@ -1,0 +1,26 @@
+/* The shared corner button (Home and View options). The hit square, the
+   transparent background and the borderless edge are inline (in
+   GizmoCorner.tsx) so both buttons are identical by construction; this sheet
+   owns what a colour needs: the grey at rest, the cube's hover grey while the
+   pointer is over it or its card is open, and a keyboard focus ring the canvas
+   Home never had. */
+.gizmo-corner-btn {
+  color: var(--gizmo-face);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.gizmo-corner-btn:hover,
+.gizmo-corner-btn[aria-expanded="true"] {
+  color: var(--gizmo-hover);
+}
+
+.gizmo-corner-btn:focus-visible {
+  outline: 2px solid var(--gizmo-hover);
+  outline-offset: 1px;
+}
+
+.gizmo-corner-btn .icon {
+  width: 16px;
+  height: 16px;
+}

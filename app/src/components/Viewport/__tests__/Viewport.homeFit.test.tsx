@@ -13,7 +13,6 @@ import type { Feature, PartResult } from '@/types/cad'
 
 const h = vi.hoisted(() => ({
   invalidate: vi.fn(),
-  onHome: null as (() => void) | null,
 }))
 
 // One camera for the module's life, exposed to the Viewport exactly as the
@@ -53,12 +52,10 @@ vi.mock('@/components/Geometry3D', () => ({ default: () => null, __esModule: tru
 vi.mock('@/components/Geometry3D/Part3D', () => ({ default: () => null, __esModule: true }))
 vi.mock('@/components/Geometry3D/PreviewEdgeOverlay', () => ({ default: () => null, __esModule: true }))
 // The action, not the canvas, is under test here: the real CubeGizmoCanvas gets
-// its own click and hover tests in misc/__tests__/CubeGizmo.test.tsx.
+// its own click and hover tests in misc/__tests__/CubeGizmo.test.tsx, and Home
+// is now the corner row's DOM button (GizmoCorner.test.tsx pins its style).
 vi.mock('@/components/misc/CubeGizmo', () => ({
-  CubeGizmoCanvas: (props: { onHome?: () => void }) => {
-    h.onHome = props.onHome ?? null
-    return <button data-testid="gizmo-home" onClick={() => props.onHome?.()}>Home</button>
-  },
+  CubeGizmoCanvas: () => null,
 }))
 vi.mock('@/components/Viewport/SceneController', () => ({
   default: (props: { cameraRef: { current: THREE.Camera | null } }) => {
@@ -120,7 +117,6 @@ function mount() {
 }
 
 beforeEach(() => {
-  h.onHome = null
   testScene.clear()
   testCamera.position.set(0, 0, 1000)
   testCamera.quaternion.identity()
@@ -156,7 +152,7 @@ describe('Viewport Home control', () => {
     moveCameraAway()
     const direction = testCamera.quaternion.clone()
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     // Both directions: this press zooms IN from a far, zoomed-out camera.
     expect(testCamera.zoom).toBeGreaterThan(1)
@@ -182,7 +178,7 @@ describe('Viewport Home control', () => {
     testCamera.updateProjectionMatrix()
     testCamera.updateMatrixWorld()
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     // The other direction: a press always fits, whether the model overflows the
     // view or swims in empty space around it.
@@ -195,7 +191,7 @@ describe('Viewport Home control', () => {
     mount()
     moveCameraAway()
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     expect(testCamera.zoom).toBeGreaterThan(1)
   })
@@ -205,7 +201,7 @@ describe('Viewport Home control', () => {
     mount()
     moveCameraAway()
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     // A plane quad is the only content: the fit falls back to it rather than
     // doing nothing, so an empty document still has a Home to go to.
@@ -219,7 +215,7 @@ describe('Viewport Home control', () => {
     const before = usePartEditorStore.getState()
     const undoDepth = before.undoStack.length
 
-    fireEvent.click(screen.getByTestId('gizmo-home'))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
     expect(usePartEditorStore.getState().parts).toBe(before.parts)
     expect(usePartEditorStore.getState().undoStack.length).toBe(undoDepth)

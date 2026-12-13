@@ -17,6 +17,7 @@ import { Canvas } from '@react-three/fiber'
 import { Environment } from '@react-three/drei'
 import * as THREE from 'three'
 import { CubeGizmoCanvas } from '@/components/misc/CubeGizmo'
+import { GizmoFrame } from '@/components/misc/GizmoCorner'
 import '@/components/Viewport/ViewportHud.css'
 import type { GizmoRequest, Hit, Pv } from '@/components/misc/CubeGizmo.utils'
 import SceneController from '@/components/Viewport/SceneController'
@@ -137,7 +138,8 @@ export interface AssemblyViewportProps {
   // Bottom-left overlay content: the measurement readout. Mirrors the part
   // viewport's `readout`.
   readout?: ReactNode
-  // The viewer options button, above the cube; same slot as the part editor's.
+  // The viewer options button, in the cube frame's corner row beside Home;
+  // same slot as the part editor's.
   viewOptions?: ReactNode
 }
 
@@ -455,7 +457,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     }
   }, [parts, manipulating, sceneTick])
 
-  // The Home corner: frame the parts in the current view direction, on demand,
+  // The Home button: frame the parts in the current view direction, on demand,
   // in either direction (zooming in as readily as out). Camera-only, so it
   // records no edit. The assembly canvas draws every frame, so the moved camera
   // is presented on the next one without asking for it.
@@ -1017,15 +1019,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       </Canvas>
 
       <div className="viewport-hud">
-        {viewOptions}
-        <CubeGizmoCanvas
-          canvasRef={canvasRef}
-          pvRef={pvRef}
-          hoverRef={hoverRef}
-          snapRef={snapRef}
-          cameraRef={cameraRef}
-          onHome={homeFit}
-        />
+        <GizmoFrame viewOptions={viewOptions} onHome={homeFit}>
+          <CubeGizmoCanvas
+            canvasRef={canvasRef}
+            pvRef={pvRef}
+            hoverRef={hoverRef}
+            snapRef={snapRef}
+            cameraRef={cameraRef}
+          />
+        </GizmoFrame>
       </div>
       <div className="viewport-readout">{readout}</div>
     </div>

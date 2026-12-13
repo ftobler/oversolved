@@ -20,13 +20,13 @@
 //              Zebra and Curvature replace the body material, Camera decides
 //              whether an orbit turns about the cursor point, and Debug holds
 //              the ID-buffer overlay and the shader compile probe.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import {
   useViewOptionsStore,
 } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
-import { Icon } from '@/components/shared/Icon'
+import { GizmoCornerButton } from '@/components/misc/GizmoCorner'
 import { requestWarmupStage } from '@/components/Viewport/warmupIntent'
 import { useToastSafe } from '@/contexts/ToastContext'
 import type { CurvatureKind } from '@/adapters/preferences'
@@ -99,6 +99,10 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  // How tall the card may stand in the room above the eye. The trigger used to
+  // sit above the cube, so the card had the whole window above it; it now sits
+  // at the top of the cube, and a short window needs the cap.
+  const [cardMaxHeight, setCardMaxHeight] = useState<number | null>(null)
 
   const shading = useViewOptionsStore(s => s.shading)
   const edges = useViewOptionsStore(s => s.edges)
@@ -137,10 +141,21 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const setSectionEnabled = useSectionStore(s => s.setEnabled)
 
   // A functional updater, not a closure over `open`: two clicks batched into one
-  // render must net the real toggle, not both read the same stale value.
+  // render must net the real toggle, not both read the same stale value. The
+  // card opens upward from a trigger that now sits at the top of the cube, so
+  // its height is measured against the room above the trigger on each open
+  // (jsdom reports a zero rect; there the stylesheet's 70vh cap stands).
+  const measureCard = useCallback((): number | null => {
+    const rect = buttonRef.current?.getBoundingClientRect()
+    if (!rect || rect.height === 0) return null
+    const room = rect.top - 6 - 8  // the card's 6px gap plus the 8px window edge
+    return Math.max(120, Math.min(520, window.innerHeight * 0.7, room))
+  }, [])
+
   const toggleOpen = useCallback(() => {
     setOpen(previous => !previous)
-  }, [])
+    setCardMaxHeight(measureCard())
+  }, [measureCard])
 
   // The section, zebra/curvature and AO programs are only worth compiling once
   // the user is heading for them, and opening this card is the cheap intent
@@ -218,21 +233,23 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
 
   return (
     <div className="view-options" ref={rootRef} onPointerDown={stop} onPointerUp={stop} onClick={stop}>
-      <button
+      <GizmoCornerButton
         ref={buttonRef}
-        type="button"
-        className={`view-options-btn${open ? ' open' : ''}`}
-        aria-label="View options"
+        label="View options"
+        icon={iconEyeIcon}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="View options"
         onClick={toggleOpen}
-      >
-        <Icon src={iconEyeIcon} />
-      </button>
+      />
 
       {open && (
-        <div className="view-options-popover glass-panel" role="menu" aria-label="View options" onKeyDown={onCardKeyDown}>
+        <div
+          className="view-options-popover glass-panel"
+          role="menu"
+          aria-label="View options"
+          style={cardMaxHeight === null ? undefined : ({ '--view-options-room': `${cardMaxHeight}px` } as CSSProperties)}
+          onKeyDown={onCardKeyDown}
+        >
           {lengthUnit !== undefined && onSetLengthUnit && (
             <>
               <div className="view-options-heading">Document</div>
