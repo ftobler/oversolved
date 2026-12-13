@@ -32,8 +32,18 @@ function renderAt(path: string, element: ReactNode) {
 // An open document's trail, once its workspace crumb has read its name, so the
 // name load cannot land outside act() after the test's own assertions.
 async function openDoc(element: ReactNode) {
-  renderAt('/workspaces/ws/entries/e1', element)
+  const view = renderAt('/workspaces/ws/entries/e1', element)
   await screen.findByText('test')
+  return view
+}
+
+// Nothing in the trail opens a hint on hover. Each segment either repeats the
+// text already on screen or, before the name lands, would leak the uuid the
+// trail otherwise keeps off screen, so no segment carries a title at all.
+function expectNoTitleInTrail(container: HTMLElement) {
+  const nav = container.querySelector('.breadcrumb')
+  expect(nav).toBeTruthy()
+  expect(nav!.querySelectorAll('[title]')).toHaveLength(0)
 }
 
 describe('Breadcrumb', () => {
@@ -56,17 +66,19 @@ describe('Breadcrumb', () => {
   })
 
   it('renders the workspace crumb as plain text on the workspace route', async () => {
-    renderAt('/workspaces/ws', <Breadcrumb />)
+    const { container } = renderAt('/workspaces/ws', <Breadcrumb />)
     await waitFor(() => expect(screen.getByText('test')).toBeTruthy())
     // The workspace is where you already are, so nothing in the trail links.
     expect(screen.queryByRole('link')).toBeNull()
+    expectNoTitleInTrail(container)
   })
 
   it('links the workspace from an open document', async () => {
-    await openDoc(<Breadcrumb docName="bracket" onRename={async () => true} />)
+    const { container } = await openDoc(<Breadcrumb docName="bracket" onRename={async () => true} />)
     const hrefs = screen.getAllByRole('link').map(link => link.getAttribute('href'))
     expect(hrefs).toEqual(['/workspaces/ws'])
     expect(screen.getByText('bracket')).toBeTruthy()
+    expectNoTitleInTrail(container)
   })
 
   // The trail is the only way out of an editor, so it must not walk away from
@@ -80,13 +92,14 @@ describe('Breadcrumb', () => {
 
   // The document name is the page you are on, not a control: the rename is the
   // visible button after it, the same rename icon an edit card carries.
-  it('shows the document name as the current page with its full name as the title', async () => {
-    await openDoc(<Breadcrumb docName="bracket" onRename={async () => true} />)
+  it('shows the document name as the current page with no hover title', async () => {
+    const { container } = await openDoc(<Breadcrumb docName="bracket" onRename={async () => true} />)
     const name = screen.getByText('bracket')
     expect(name.tagName).toBe('SPAN')
     expect(name).toHaveAttribute('aria-current', 'page')
-    expect(name).toHaveAttribute('title', 'bracket')
+    expect(name).not.toHaveAttribute('title')
     expect(screen.queryByRole('button', { name: 'bracket' })).toBeNull()
+    expectNoTitleInTrail(container)
   })
 
   it('does nothing when the name itself is clicked', async () => {
@@ -176,17 +189,19 @@ describe('Breadcrumb', () => {
 
   // A document with no name yet still occupies the last crumb.
   it('shows the fallback name for an unnamed document and renames from empty', async () => {
-    await openDoc(<Breadcrumb docName={null} fallbackName="Untitled Assembly" onRename={async () => true} />)
-    expect(screen.getByText('Untitled Assembly')).toHaveAttribute('title', 'Untitled Assembly')
+    const { container } = await openDoc(<Breadcrumb docName={null} fallbackName="Untitled Assembly" onRename={async () => true} />)
+    const fallback = screen.getByText('Untitled Assembly')
+    expect(fallback).toHaveAttribute('aria-current', 'page')
+    expect(fallback).not.toHaveAttribute('title')
+    expectNoTitleInTrail(container)
     fireEvent.click(screen.getByRole('button', { name: 'Rename document' }))
     // The placeholder is not the name, so the field starts empty.
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
   })
 
   // The workspace id is a uuid, so it must never be the crumb's visible text. On
-  // a cold route whose read fails the crumb keeps a neutral placeholder; the id
-  // stays reachable in the hover title, which is not visible text, so a corrupt
-  // row is still debuggable.
+  // a cold route whose read fails the crumb keeps a neutral placeholder, and the
+  // trail carries no hover hint that would put the id back on screen.
   it('shows a placeholder instead of the workspace id when the meta read fails', async () => {
     carrierMock.readWorkspaceMeta.mockRejectedValueOnce(new Error('gone'))
     const { container } = renderAt(`/workspaces/${wsUuid}`, <Breadcrumb />)
@@ -196,20 +211,21 @@ describe('Breadcrumb', () => {
     const nav = container.querySelector('.breadcrumb')!
     expect(nav.querySelector('.breadcrumb-placeholder')?.textContent).toBe('…')
     expect(nav.textContent).not.toMatch(uuidShaped)
-    expect(nav.querySelector('.breadcrumb-current')).toHaveAttribute('title', wsUuid)
+    expectNoTitleInTrail(container)
   })
 
   // The document route gets the same rule while its meta read is still in
-  // flight: the link is there, labelled by the placeholder, titled with the id.
+  // flight: the link is there, labelled by the placeholder and hinted by nothing.
   it('shows the placeholder on the document route while the name read is pending', () => {
     carrierMock.readWorkspaceMeta.mockReturnValueOnce(new Promise<never>(() => {}))
     const { container } = renderAt(`/workspaces/${wsUuid}/entries/e1`, <Breadcrumb docName="bracket" />)
 
     const link = screen.getByRole('link')
     expect(link.querySelector('.breadcrumb-placeholder')?.textContent).toBe('…')
-    expect(link).toHaveAttribute('title', wsUuid)
+    expect(link).not.toHaveAttribute('title')
     expect(container.querySelector('.breadcrumb')!.textContent).not.toMatch(uuidShaped)
     expect(screen.getByText('bracket')).toBeTruthy()
+    expectNoTitleInTrail(container)
   })
 
   // A route the app has already named (Create, the library, a rename) paints the

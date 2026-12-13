@@ -75,12 +75,12 @@ export default function Breadcrumb({ docName, fallbackName, onRename }: Breadcru
   // The workspace's name is read asynchronously, so on a cold route it is not
   // known at first paint. The crumb shows a muted ellipsis until it lands and
   // never the raw id: a uuid is not something to read in the most prominent
-  // line of the app. The id stays in the crumb's title, which is not visible
-  // text, so a corrupt row is still debuggable by hovering it.
+  // line of the app. The trail carries no hover hint at all, so the id is not
+  // anywhere in it; a corrupt row is debugged from the workspace page or the
+  // debug views, which keep ids.
   const crumbLabel = workspaceName ?? (
     <span className="breadcrumb-placeholder">…</span>
   )
-  const crumbTitle = workspaceName ?? workspaceId
 
   return (
     <>
@@ -90,12 +90,11 @@ export default function Breadcrumb({ docName, fallbackName, onRename }: Breadcru
             to={workspaceRoute}
             className="breadcrumb-crumb"
             onClick={guardLink}
-            title={crumbTitle}
           >
             {crumbLabel}
           </Link>
         ) : (
-          <span className="breadcrumb-current" aria-current="page" title={crumbTitle}>
+          <span className="breadcrumb-current" aria-current="page">
             {crumbLabel}
           </span>
         )}
@@ -103,7 +102,7 @@ export default function Breadcrumb({ docName, fallbackName, onRename }: Breadcru
         {hasDoc && (
           <>
             <span className="breadcrumb-sep" aria-hidden="true">/</span>
-            <span className="breadcrumb-current" aria-current="page" title={shownName}>
+            <span className="breadcrumb-current" aria-current="page">
               {shownName}
             </span>
           </>
