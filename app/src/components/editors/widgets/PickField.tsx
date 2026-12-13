@@ -149,7 +149,7 @@ export function PickFieldWidget({
       <div className="feature-field-label-row">
         <span className="feature-field-label">{field.label}</span>
         {canClear && (
-          <button className="feature-pick-clear" onClick={clearAll} title="Clear all">
+          <button className="feature-pick-clear" onClick={clearAll} title="Clear all" aria-label="Clear all">
             <Icon src={cancelIcon} />
           </button>
         )}

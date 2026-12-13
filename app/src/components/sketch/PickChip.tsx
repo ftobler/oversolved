@@ -175,6 +175,9 @@ export function PickChip({
           const failed = failedValues?.has(v) ?? false
           const inactive = inactiveValues?.has(v) ?? false
           const faultyClass = unresolved ? ' unresolved' : failed ? ' failed' : ''
+          // The chip's own label names the remove control, so a field holding
+          // several chips has distinct names to select by.
+          const label = labels ? labels[i] : v
           return (
             <div
               key={`${v}-${i}`}
@@ -197,11 +200,12 @@ export function PickChip({
               {baseTag !== undefined && i === 0 && (
                 <span className="feature-pick-chip-item-tag" title="Keeps the body's id and name">{baseTag}</span>
               )}
-              <span className="feature-pick-chip-item-text">{labels ? labels[i] : v}</span>
+              <span className="feature-pick-chip-item-text">{label}</span>
               <button
                 className="feature-pick-chip-item-remove"
                 onClick={(e) => { e.stopPropagation(); onRemove(i) }}
                 title="Remove"
+                aria-label={`Remove ${label}`}
               ><Icon src={removeIcon} /></button>
             </div>
           )
