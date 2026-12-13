@@ -10,6 +10,12 @@ vi.mock('@/workspace/idbCarrier', () => carrierMock)
 
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
+import { clearNameCache, seedName } from '@/workspace/nameCache'
+
+// A real workspace id, so "the nav never paints the id" is a claim about uuid
+// text rather than about a two-letter fixture.
+const wsUuid = '5e693044-1111-4222-8333-444455556666'
+const uuidShaped = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 
 function renderAt(path: string, element: ReactNode) {
   return render(
@@ -33,6 +39,9 @@ async function openDoc(element: ReactNode) {
 describe('Breadcrumb', () => {
   beforeEach(() => {
     carrierMock.readWorkspaceMeta.mockClear()
+    // The name cache is module state, so one case's seeds must not name the next
+    // case's workspace (and its cold route must stay cold).
+    clearNameCache()
     useUnsavedChangesStore.getState().setDirty(false)
     useUnsavedChangesStore.getState().dismissConfirm()
   })
@@ -174,11 +183,45 @@ describe('Breadcrumb', () => {
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
   })
 
-  // A workspace whose meta cannot be read still gets a trail.
-  it('falls back to the workspace id when the meta read fails', async () => {
+  // The workspace id is a uuid, so it must never be the crumb's visible text. On
+  // a cold route whose read fails the crumb keeps a neutral placeholder; the id
+  // stays reachable in the hover title, which is not visible text, so a corrupt
+  // row is still debuggable.
+  it('shows a placeholder instead of the workspace id when the meta read fails', async () => {
     carrierMock.readWorkspaceMeta.mockRejectedValueOnce(new Error('gone'))
+    const { container } = renderAt(`/workspaces/${wsUuid}`, <Breadcrumb />)
+    // Let the rejected read's state write land inside the test.
+    await act(async () => {})
+
+    const nav = container.querySelector('.breadcrumb')!
+    expect(nav.querySelector('.breadcrumb-placeholder')?.textContent).toBe('…')
+    expect(nav.textContent).not.toMatch(uuidShaped)
+    expect(nav.querySelector('.breadcrumb-current')).toHaveAttribute('title', wsUuid)
+  })
+
+  // The document route gets the same rule while its meta read is still in
+  // flight: the link is there, labelled by the placeholder, titled with the id.
+  it('shows the placeholder on the document route while the name read is pending', () => {
+    carrierMock.readWorkspaceMeta.mockReturnValueOnce(new Promise<never>(() => {}))
+    const { container } = renderAt(`/workspaces/${wsUuid}/entries/e1`, <Breadcrumb docName="bracket" />)
+
+    const link = screen.getByRole('link')
+    expect(link.querySelector('.breadcrumb-placeholder')?.textContent).toBe('…')
+    expect(link).toHaveAttribute('title', wsUuid)
+    expect(container.querySelector('.breadcrumb')!.textContent).not.toMatch(uuidShaped)
+    expect(screen.getByText('bracket')).toBeTruthy()
+  })
+
+  // A route the app has already named (Create, the library, a rename) paints the
+  // name on the first render, so the placeholder never appears there.
+  it('names a warm workspace on the first render', () => {
+    seedName('ws', 'Playground')
+    carrierMock.readWorkspaceMeta.mockReturnValueOnce(new Promise<never>(() => {}))
+
     renderAt('/workspaces/ws', <Breadcrumb />)
-    await waitFor(() => expect(screen.getByText('ws')).toBeTruthy())
+
+    expect(screen.getByText('Playground')).toBeTruthy()
+    expect(screen.queryByText('…')).toBeNull()
   })
 
   // The guarded crumb defers its navigation to the unsaved-changes dialog. The

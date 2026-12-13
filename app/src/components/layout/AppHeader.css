@@ -166,6 +166,15 @@
   user-select: none;
 }
 
+/* The workspace name is read asynchronously; until it lands the crumb paints a
+   muted ellipsis in its place. It reads as "still loading", not as a name, and
+   the crumb keeps its box occupied so the separator and the document name do
+   not jump when the name arrives. */
+.breadcrumb-placeholder {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
 /* The rename button follows the document name. The name ellipsises to make
    room at phone width; the button never gives way to it. */
 .breadcrumb-rename {
