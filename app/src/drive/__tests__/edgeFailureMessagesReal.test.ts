@@ -8,7 +8,8 @@
 // - MCAD boxes F1: a radius of half the face width;
 // - ppp0103 F1: a half-boss arc that runs tangentially into the plate's edges;
 // - cast_bearing_unit F2 / kcl enclosure F2: one refused edge in a batch;
-// - the user's box edge, which refused at radius 1 and again at 0.3;
+// - the user's edge, which refused at radius 1 and again at 0.3 (a near-tangent
+//   circle-plus-chord body stands in for their box, so no radius rounds it);
 // - Case_Seam_Lip F4: an inward shell as thick as the fillets collapses them.
 // Real kernel, gated like the drive suites.
 

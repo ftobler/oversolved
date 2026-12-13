@@ -157,6 +157,5 @@ describe.skipIf(!ready)('precision audit probes (real OCC + Rust solver)', () =>
     expect(problem?.status).toBe('exception')
     expect(problem?.message).toContain('could not be built with radius 0.001 on the picked edge(s)')
     expect(problem?.message).not.toContain('near-tangent')
-    expect(problem?.message).not.toContain('no reason from the kernel')
   }, 120_000)
 })

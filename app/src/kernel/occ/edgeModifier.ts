@@ -755,9 +755,10 @@ function applyEdgeModifier(
   //
   // Only the DECISION happens here. The repair is substituted at the return,
   // after the name and diff extraction below have read the maker's own output.
-  // This string reaches the user as the feature's failure message
-  // (utils/core/featureFailure.ts), so it names a way out rather than a kernel
-  // code: the reported document recovers at radius 0.1 where it corrupts at 0.15.
+  // This string stays on the result for debugging; it does not reach the user,
+  // because `applyEdgeFeature` reports only that the blend could not be built
+  // and what was asked. It names its probe's finding, not a kernel code: the
+  // reported document recovers at radius 0.1 where it corrupts at 0.15.
   const INVALID = 'the operation produced invalid geometry; try a smaller radius/distance or fewer edges at once'
   // Whether the accepted build is invalid and the layer must heal it at
   // adoption. The probe below only decides that; its shape is freed at once,

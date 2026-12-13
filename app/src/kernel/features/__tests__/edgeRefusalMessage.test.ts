@@ -7,9 +7,12 @@
 // builder: a later cause, limit or fix fails here by name.
 
 import { describe, it, expect } from 'vitest'
-import { refusedBlend, refusedEdge } from '../edgeRefusalMessage'
+import { refusedBlend, refusedEdge, shown } from '../edgeRefusalMessage'
 
-const FORBIDDEN = /use <|consumes|try a smaller|tangent|near-tangent|end face|because/
+// Any cause, limit, fix or kernel code in a refusal is a regression: the
+// sentence says what failed and what was asked, nothing else.
+const FORBIDDEN =
+  /use <|consumes|try a smaller|tangent|near-tangent|end face|because|build_failed|build_not_done|maker_failed|no_edges_applied|invalid geometry/
 
 describe('the refusal wording', () => {
   const inputs: [string, string][] = [
@@ -35,5 +38,14 @@ describe('the refusal wording', () => {
     const text = refusedEdge(3, 'line at [0, 2, 20]')
     expect(text).toBe('edges[3] (line at [0, 2, 20]): could not be built')
     expect(text).not.toMatch(FORBIDDEN)
+  })
+
+  it('shortens an expression-derived value to six significant digits', () => {
+    // An expression's value carries float noise; the sentence has to read like
+    // the rest of the kernel's refusals.
+    expect(shown(3.3333333333333335)).toBe('3.33333')
+    expect(shown(0.1 + 0.2)).toBe('0.3')
+    expect(shown(1)).toBe('1')
+    expect(shown(0.25)).toBe('0.25')
   })
 })

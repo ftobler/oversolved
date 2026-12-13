@@ -28,10 +28,6 @@ export const LIP_T = 3
 /** The lip fillet the practice run asks for; its arc is concentric with the
  *  plate's r12 corner, 3 inside it. */
 export const LIP_RADIUS = 9
-/** The overhang triangle's leg: where the plate's r12 arc crosses the lip side. */
-export const END_FACE_LEG =
-  PLATE_CORNER_R - LIP_INSET -
-  Math.sqrt(PLATE_CORNER_R ** 2 - (PLATE_CORNER_R - LIP_INSET) ** 2)
 /** The volume one r9 corner blend removes: the corner square minus its quarter disc. */
 export const CORNER_CUT_VOLUME = (1 - Math.PI / 4) * LIP_RADIUS ** 2 * LIP_T
 

@@ -28,7 +28,7 @@ import {
   type Vec3,
 } from '../occ/primitives'
 import { linearHandle, type FeatureHandle } from './featureHandles'
-import { refusedBlend, refusedEdge } from './edgeRefusalMessage'
+import { refusedBlend, refusedEdge, shown } from './edgeRefusalMessage'
 import { endFacePrismEnabled, makeChamferPrismFallback, makeFilletPrismFallback } from './endFaceBlend'
 import { tangentChain } from './tangentChain'
 import {
@@ -51,10 +51,9 @@ interface EdgeFeatureResult {
   // the UI can strike them through in the pick field: re-picking is the fix.
   // Only on the partial result.
   unresolved_edges?: string[]
-  // Query strings whose edge DID resolve but the modifier refused or skipped it
-  // (a radius past what the geometry admits), so the UI can mark them red:
-  // re-picking will not help, the parameter or geometry is the fix. Only on the
-  // partial result.
+  // Query strings whose edge DID resolve but the modifier refused or skipped it,
+  // so the UI can mark them red: re-picking will not help. Only on the partial
+  // result.
   failed_edges?: string[]
   // The blend ran past the picks along a tangent chain (OCC continues over a
   // G1 joint), or a refused edge was built as a prism cut. The feature built
@@ -751,7 +750,7 @@ export function solveFillet(
   const prism = endFacePrismEnabled() ? makeFilletPrismFallback(radius, (feature.id as string) ?? '') : undefined
   return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'fillet', (o, s, shape, edges, nm) =>
     applyFilletWithLineage(o, s, shape, radius, edges, nm, prism),
-  `radius ${radius}`,
+  `radius ${shown(radius)}`,
   // unit_scale=1 here is a 1:1 UX approximation: dragging along the
   // face-bisector normal is not the exact radius/bisector-travel relation
   // (r = d_bisector * sin(theta/2) for the included edge angle), but it is
@@ -808,10 +807,10 @@ export function solveChamfer(
   // What the build asks for, in the authored field names, so a refusal names
   // the values without claiming which one the geometry could not take.
   const asked = chamferMode === 'two_distance'
-    ? `distance ${distance} and distance2 ${distance2}`
+    ? `distance ${shown(distance)} and distance2 ${shown(distance2)}`
     : chamferMode === 'angle_distance'
-      ? `distance ${distance} at ${angle} deg`
-      : `distance ${distance}`
+      ? `distance ${shown(distance)} at ${shown(angle)} deg`
+      : `distance ${shown(distance)}`
   return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'chamfer', (o, s, shape, edges, nm) =>
     applyChamferWithLineage(o, s, shape, { kind: chamferMode, distance, distance2, angleDeg: angle, reverse }, edges, nm, fallback),
   asked,
