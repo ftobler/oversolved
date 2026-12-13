@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render } from '@testing-library/react'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
+import { TILE_SHOW_DELAY_MS } from '@/components/Geometry3D/tileReveal'
 import type { Sketch, Constraints } from '@/types/cad'
 
 // Reproduces the "hover a vertex dot, nothing highlights" report. A tile
@@ -51,17 +52,25 @@ const constraints: Constraints = {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   useEditorState.setState({
     drag: null,
     hoveredConstraintEntityIds: new Set(),
+    hoveredSelectionId: 'entity:feat1:line1',
+    hoveredVertexId: null,
+    hoveredVertexPosition: null,
   })
   useSketchUiStore.setState({
     showConstraintTiles: true,
   })
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 function renderCorner() {
-  return render(
+  const view = render(
     <ConstraintOverlays
       constraints={constraints}
       sketch={sketch}
@@ -70,6 +79,9 @@ function renderCorner() {
       planeTransform={{ rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], origin: [0, 0, 0] }}
     />,
   )
+  // The corner joint hangs off line1, the hovered source; run the show delay.
+  act(() => { vi.advanceTimersByTime(TILE_SHOW_DELAY_MS) })
+  return view
 }
 
 describe('constraint tile pointer shadow over the anchored vertex', () => {

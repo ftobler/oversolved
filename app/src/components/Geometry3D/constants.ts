@@ -22,6 +22,9 @@ import {
   HINT_BLEND,
   blendToward,
   COLOR_CONSTRAINT_HOVER,
+  COLOR_SELECTED_SKETCH,
+  COLOR_ERROR_DEEP,
+  COLOR_CONSTRAINT_AT_EXTREME,
   COLOR_PREVIEW,
   COLOR_PROJECTED,
   COLOR_SNAP,
@@ -378,6 +381,26 @@ export function failedHintColorsAreDistinct(): {
     face: nearestRival(blendToward(COLOR_PART_DEFAULT, COLOR_HINT_FAILED, HINT_BLEND), FAILED_HINT_RIVALS),
     line: nearestRival(COLOR_HINT_FAILED, FAILED_HINT_RIVALS),
   }
+}
+
+// The constraint-hover pink is the mutation token, so it shares a sketch scene
+// with the selection violet, the relation hint, hover white and both error
+// reds. The nearest claimant is COLOR_ERROR at about 82 RGB units: a hovered
+// constraint and an unsatisfied sketch must not read as one state. The in-edit
+// pick pink (COLOR_SELECTED_EDITING) is the nearest pink-family sibling at
+// about 131, still far enough that a hover never reads as that pick.
+export const CONSTRAINT_HOVER_COLOR_MIN_DISTANCE = 70
+
+const CONSTRAINT_HOVER_RIVALS = [
+  COLOR_SELECTED_SKETCH, COLOR_HINT, COLOR_HOVER, COLOR_SELECTED, COLOR_SELECTED_EDITING,
+  COLOR_ERROR, COLOR_ERROR_DEEP, COLOR_CONSTRAINT_AT_EXTREME, COLOR_PART_REMOVED,
+] as const
+
+/** How far the constraint-hover pink sits from every state it shares a sketch
+ *  with. Shared constants, not screenshots: R3F tone-maps the canvas, but the
+ *  mark is drawn past that transform, so the hex is the screen colour. */
+export function constraintHoverColorIsDistinct(): { nearest: string; distance: number } {
+  return nearestRival(COLOR_CONSTRAINT_HOVER, CONSTRAINT_HOVER_RIVALS)
 }
 
 // Hit detection & collision geometry

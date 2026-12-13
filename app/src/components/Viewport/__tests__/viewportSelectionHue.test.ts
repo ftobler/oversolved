@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { act, renderHook } from '@testing-library/react'
 import * as THREE from 'three'
 import {
-  COLOR_HINT, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE,
+  COLOR_CONSTRAINT_HOVER, COLOR_HINT, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE,
   COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH,
   HINT_COLOR_MIN_DISTANCE, REMOVED_COLOR_MIN_DISTANCE, selectionColor,
 } from '@/components/Geometry3D/constants'
@@ -77,6 +77,13 @@ describe('selection colour roles', () => {
 
   it('draws the removal mark in the preview hue, by one constant', () => {
     expect(COLOR_PART_REMOVED).toBe(COLOR_PREVIEW_EDGE)
+  })
+
+  it('draws the constraint hover in the mutation token the tile fill wears', () => {
+    // The tile's hover fill is var(--mutation); the geometry it reveals is
+    // COLOR_CONSTRAINT_HOVER. Pinning the two equal means a token change cannot
+    // leave the canvas behind, and the canvas does not mint a second pink.
+    expect(COLOR_CONSTRAINT_HOVER.toLowerCase()).toBe(token('mutation'))
   })
 })
 

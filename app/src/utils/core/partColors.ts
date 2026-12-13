@@ -60,7 +60,12 @@ export const COLOR_HINT = '#4fc3f7'
 // shows. `failedHintColorsAreDistinct` pins its distance from the stronger
 // states and from the plain hint.
 export const COLOR_HINT_FAILED = '#f44336'
-export const COLOR_CONSTRAINT_HOVER = '#fff176'  // entity highlighted because a constraint on it is hovered
+// The colour a hovered constraint tile paints its geometry: the mutation pink,
+// the same --mutation token the tile's own hover fill wears, so the tile and the
+// line it points at read as one thing. A test reads tokens.css and pins the two
+// equal; `constraintHoverColorIsDistinct` keeps it clear of the sketch violet,
+// the hint cyan, hover white and the error reds.
+export const COLOR_CONSTRAINT_HOVER = '#b73d87'
 export const COLOR_PREVIEW = '#aaaaaa'
 // The edge-only preview overlay: what the open edit will add. Violet, moved off
 // the earlier pink #bb5be1 when picks inside an edit turned pink: the two share

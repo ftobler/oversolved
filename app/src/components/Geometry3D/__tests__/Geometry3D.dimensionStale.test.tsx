@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import type { Sketch, Constraints } from '@/types/cad'
 import type { DimLabelDrag, VertexOrEdgeDrag } from '@/stores/sketchEditorTypes'
+import { TILE_SHOW_DELAY_MS } from '@/components/Geometry3D/tileReveal'
 
 /**
  * The dimension overlays draw from the last cold solve's render blocks, not from
@@ -43,7 +44,8 @@ vi.mock('@/kernel/features/sketch', () => ({
   resolvedKindsOfSketch: () => ({}),
   setSketchTopology: () => {},
 }))
-vi.mock('@/picking', () => ({
+vi.mock('@/picking', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/picking')>()),
   useSketchIdRegistration: () => {},
   useSketchSurfaceIdRegistration: () => {},
   publishProbeSketchPlane: () => {},
@@ -112,7 +114,7 @@ function dimLabelDrag(): DimLabelDrag {
 }
 
 function renderGeometry(constraints: Constraints) {
-  return render(
+  const view = render(
     <Geometry3D
       featureId={featureId}
       solved={solved}
@@ -122,11 +124,32 @@ function renderGeometry(constraints: Constraints) {
       suppressed={false}
     />,
   )
+  revealTiles()
+  return view
+}
+
+// Symbol tiles now appear only while their joint is revealed. Every test here
+// rests the pointer on the sketch's one entity, so the tile gate stays live and
+// the clock is run to its first show before the assertions.
+function revealTiles(): void {
+  act(() => { vi.advanceTimersByTime(TILE_SHOW_DELAY_MS) })
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   useSketchUiStore.setState({ showConstraintTiles: true })
-  useEditorState.setState({ drag: null, dragCommitted: false, activeFeatureId: featureId })
+  useEditorState.setState({
+    drag: null,
+    dragCommitted: false,
+    activeFeatureId: featureId,
+    hoveredSelectionId: 'entity:S1:l1',
+    hoveredVertexId: null,
+    hoveredVertexPosition: null,
+  })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('dimensions while the sketch geometry is stale', () => {
@@ -181,6 +204,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         suppressed={false}
       />,
     )
+    revealTiles()
     expect(view.container.querySelector('.icon')).not.toBeNull()
   })
 
@@ -196,6 +220,7 @@ describe('dimensions while the sketch geometry is stale', () => {
     expect(view.container.querySelector('.icon')).toBeNull()
 
     act(() => { useEditorState.getState().setDrag(null, false) })
+    revealTiles()
     expect(view.queryByTestId('linear-dim-d1')).not.toBeNull()
     expect(view.queryByTestId('linear-dim-d2')).not.toBeNull()
     expect(view.container.querySelector('.icon')).not.toBeNull()
@@ -225,6 +250,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         suppressed={false}
       />,
     )
+    revealTiles()
     expect(view.queryByTestId('linear-dim-d1')).not.toBeNull()
     expect(view.queryByTestId('linear-dim-d2')).not.toBeNull()
     expect(view.container.querySelector('.icon')).not.toBeNull()
