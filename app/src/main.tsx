@@ -28,6 +28,7 @@ import { ToastProvider } from '@/contexts/ToastContext'
 import { useStoragePersistenceStore } from '@/stores/storagePersistenceStore'
 import { syncViewOptionsFromPreferences } from '@/stores/viewOptionsStore'
 import { installGlobalErrorHandlers } from '@/recovery/globalErrors'
+import { installHotUpdateTracking } from '@/recovery/hotUpdates'
 import { warmSolverWorker } from '@/kernel/worker/solverClient'
 import { warmAnchorSolverWorker } from '@/kernel/worker/anchorSolverClient'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
@@ -44,6 +45,10 @@ initializeTools()
 // build, doc snapshot, mutation tail); the worker clients report their own
 // traps the same way. Never removed: the app installs this for its lifetime.
 installGlobalErrorHandlers()
+// Remember the dev server's hot updates (a no-op and folded out of a production
+// build). A crash right after one is told apart by the editor boundary and
+// reloads the page instead of remounting the tree the swap tore.
+installHotUpdateTracking(import.meta.hot)
 // Read the storage grant, do not ask for it. Until it is granted the browser
 // may evict the whole library under disk pressure, which is what the
 // disclaimer's storage paragraph reports; asking can prompt, so that waits for

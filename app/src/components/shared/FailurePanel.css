@@ -55,6 +55,18 @@
   line-height: 1.5;
 }
 
+/* The dev-only note: the dev server swapped code under this editor, so the
+   crash is likely a hot update's and the page reload is the exit. Sits between
+   the error detail and the hint, at reading size because it carries an action. */
+.failure-panel-dev {
+  margin: 0;
+  max-width: 640px;
+  font: var(--text-small);
+  color: var(--text-2);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
 .failure-panel-actions {
   display: flex;
   flex-wrap: wrap;

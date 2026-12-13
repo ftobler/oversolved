@@ -1,6 +1,8 @@
 import path from 'path'
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import react from '@vitejs/plugin-react'
+import { loadDotenv } from './scripts/forkBudget.mjs'
+import { devServerHmr } from './scripts/devHmr.mjs'
 
 // https://vite.dev/config/
 //
@@ -19,7 +21,12 @@ export default defineConfig({
   // The dev-only design galleries (/brand, /ui-style-lit) read their studies
   // straight from design/, outside this root. Only that folder is opened, never
   // the repo root: a wider allow would also serve .env and the worktrees.
+  //
+  // `OVERSOLVED_DEV_HMR=0` in the environment or the gitignored .env turns hot
+  // updates off, so a code change waits for a deliberate reload instead of
+  // swapping code under an open editor.
   server: {
+    ...devServerHmr({ env: process.env, dotenv: loadDotenv(__dirname) }),
     fs: {
       allow: [
         searchForWorkspaceRoot(process.cwd()),

@@ -78,9 +78,28 @@ describe('FailurePanel', () => {
     expect(screen.getByText('The part editor hit an error')).toBeInTheDocument()
     expect(screen.getByText('render exploded')).toBeInTheDocument()
     expect(screen.getByText('A crash report was recorded locally.')).toBeInTheDocument()
+    expect(screen.queryByText(/dev server swapped code/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Reload editor' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Download document' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Back to documents' })).toBeNull()
+  })
+
+  it('explains a crash that followed a dev hot update', () => {
+    const at = new Date(2026, 11, 13, 14, 3, 52).getTime()
+    render(
+      <FailurePanel
+        scope="editor"
+        subject="part editor"
+        detail="Should have a queue. You are likely calling Hooks conditionally"
+        onReload={() => {}}
+        hotUpdate={{ at, paths: ['/src/picking/useFaceIdRegistration.ts', '/src/parts/Part3D.tsx'] }}
+      />,
+    )
+
+    expect(screen.getByText(
+      'The dev server swapped code under the open editor; reload the page. '
+      + 'Changed at 14:03:52: /src/picking/useFaceIdRegistration.ts, /src/parts/Part3D.tsx.',
+    )).toBeInTheDocument()
   })
 
   it('downloads the captured document and claims the journal only when one was written', () => {

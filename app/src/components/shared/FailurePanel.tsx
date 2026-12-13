@@ -17,6 +17,7 @@ import Dialog from '@/components/dialogs/Dialog'
 import RawDocumentView, { rawDocumentTitle } from '@/components/dialogs/RawDocumentView'
 import { docLoadErrorMessage, type DocLoadError } from '@/persistence/docSchema'
 import { recordCrashReport, type CrashSource } from '@/recovery/crashReports'
+import { hotUpdateSummary, type HotUpdate } from '@/recovery/hotUpdates'
 import { recoveryEditorSnapshot } from '@/recovery/autosave'
 import { useFatalFailureStore } from '@/stores/fatalFailureStore'
 import { downloadBlob } from '@/utils/core/downloadBlob'
@@ -57,6 +58,9 @@ export interface FailurePanelProps {
   download?: CapturedDownload | null
   // The catch's stack, carried into the crash report.
   stack?: string | null
+  // The dev hot update this crash came after, when one landed under the open
+  // editor. Dev builds only: it explains the crash and the full page reload.
+  hotUpdate?: HotUpdate | null
   // The React boundary records for itself, because it is the only caller that
   // can flush the recovery journal before the failed subtree unmounts.
   report?: boolean
@@ -92,6 +96,7 @@ export default function FailurePanel({
   failure,
   download = null,
   stack,
+  hotUpdate = null,
   report,
   source,
   onReload,
@@ -160,6 +165,11 @@ export default function FailurePanel({
             loader's field line, which RawDocumentView states with the raw text. */}
         {detail && !failure && <p className="failure-panel-detail">{detail}</p>}
         {failure && <RawDocumentView failure={failure} />}
+        {hotUpdate && scope !== 'viewport' && (
+          <p className="failure-panel-dev">
+            {`The dev server swapped code under the open editor; reload the page. Changed ${hotUpdateSummary(hotUpdate)}.`}
+          </p>
+        )}
         <FailureHint scope={scope} download={download} />
         {actions.length > 0 && <div className="failure-panel-actions">{actions}</div>}
       </div>
