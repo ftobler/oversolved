@@ -35,6 +35,7 @@ import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryM
 import { ellipseAxisDrag, isEllipseAxisKey, type EllipseAxisKey } from '@/utils/geometry/ellipseAxis'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { constraintDisplayName, entityDisplayName, featureDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
+import { underconstrainedHead } from '@/utils/core/sketchStatus'
 import {
   lineSplineTangentNeedsContactReason,
   tangentKindsAdmitted,
@@ -853,10 +854,11 @@ export function culpritConstraintIndices(miss: number[]): Set<number> {
  * the solve result (`free_entities`) and the MCP feature row's `free` list, where
  * a machine reads them. A sketch's DOF count can exceed its free entity count (a
  * point owns two), so the head states the solver's number and the tail names
- * entities.
+ * entities. The head comes from `underconstrainedHead` so the status card's
+ * brief line cannot drift from this stored string.
  */
 export function underconstrainedWarning(dof: number, freeNames: readonly string[]): string {
-  const head = `Underconstrained: ${dof} degree${dof === 1 ? '' : 's'} of freedom.`
+  const head = underconstrainedHead(dof)
   if (freeNames.length === 0) return head
   const shown = freeNames.slice(0, 5)
   const rest = freeNames.length - shown.length

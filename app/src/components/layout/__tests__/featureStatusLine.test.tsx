@@ -82,6 +82,30 @@ describe('feature status line', () => {
     expectSameMark('warning', "up_to target '?x' did not resolve; nothing was built")
   })
 
+  it('a sketch card shows only the brief line while the name keeps the full warning', () => {
+    // The 2026-12-12 report: the card printed the whole joined solver paragraph.
+    // The card now shows the DOF head; the hover keeps every sentence.
+    const warning = 'Underconstrained: 12 degrees of freedom. Free: line 1, line 2, line 3, line 4, line 5 and 7 more. '
+      + 'entity 3OvlZl6JO05m7kmq is degenerate (line start (-28.786704, 16.552355) and end (0, 0) are 0 apart, '
+      + 'inside TOL_TOPOLOGY_MERGE (0.00001), so it has no length); it is left out of profiles'
+    const sketch = { id: 'sk1', kind: 'sketch', plane: '@builtin_plane_top' } as unknown as PartFeature
+    renderEditing(sketch, {
+      sk1: {
+        status: 'underconstrained',
+        dof: 12,
+        free_entities: ['e1', 'e2'],
+        degenerate_entities: [{ id: '3OvlZl6JO05m7kmq', reason: 'line start ... are 0 apart' }],
+        solver_warning: warning,
+      },
+    })
+    // The row badge level is unchanged: free geometry is still a warning.
+    expect(document.querySelector('.feature-item .row-badge--warning')).not.toBeNull()
+    expect(document.querySelector('.feature-name')!.getAttribute('title')).toBe(warning)
+    const line = document.querySelector('.feature-status-panel .status-message')!
+    expect(line.classList.contains('status-message--warning')).toBe(true)
+    expect(line.textContent).toBe('Underconstrained: 12 degrees of freedom.')
+  })
+
   it('the line is drawn for kinds without a schema editor too', () => {
     // Sketch plane, plane and STEP import each have a bespoke editor body;
     // the line comes from the host, so none of them can miss it.

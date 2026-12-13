@@ -11,8 +11,8 @@
  *     an operation that changed nothing).
  * Every surface renders a mark the same way: the tree row badges its icon by
  * level (components/layout/RowIcon.tsx) and shows the message on the name's
- * hover, and the open editor shows the same
- * message in its own status card under the panel
+ * hover, and the open editor shows the brief summary (or the message when
+ * there is none) in its own status card under the panel
  * (components/shared/StatusPanel.tsx). No consumer invents its own severity or
  * wording.
  */
@@ -24,8 +24,14 @@ export interface StatusMark {
   failed: boolean
   // What the user sees: null for no mark at all.
   level: StatusLevel | null
-  // Human-readable cause, '' only when there is no mark.
+  // Human-readable cause, '' only when there is no mark. This is the full text:
+  // the name's hover, the MCP reply and the regression baseline read it.
   message: string
+  // The one brief line the status card shows instead of `message` when the
+  // full cause is too long to read in a card (a sketch solve joins every
+  // warning sentence). Absent means the card shows `message`; the hover always
+  // keeps the full text.
+  summary?: string
 }
 
 export const NO_MARK: StatusMark = { failed: false, level: null, message: '' }

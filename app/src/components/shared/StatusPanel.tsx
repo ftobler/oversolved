@@ -31,7 +31,7 @@ const LEVEL_ICONS = {
 export function StatusPanel({
   mark, summary,
 }: {
-  mark: Pick<StatusMark, 'level' | 'message'>
+  mark: Pick<StatusMark, 'level' | 'message' | 'summary'>
   summary?: ReactNode
 }) {
   const hasMark = mark.level !== null

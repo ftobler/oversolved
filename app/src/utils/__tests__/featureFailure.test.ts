@@ -82,7 +82,62 @@ describe('featureFailure', () => {
         solver_warning: warning,
         degenerate_entities: [{ id: 'c1', reason }],
       },
-    }, {})).toEqual({ failed: true, level: 'error', message: warning })
+    }, {})).toEqual({
+      failed: true,
+      level: 'error',
+      message: warning,
+      // The card shows the count, not the coordinates-and-tolerance prose.
+      summary: '1 entity is degenerate and is left out of profiles',
+    })
+  })
+
+  // The 2026-12-12 report: a sketch solve joins every warning sentence into
+  // `message`, so the card printed an underconstrained head, the free-entity
+  // tail and degenerate prose at once. The summary is the one line the card
+  // shows; the message keeps the full joined string for the name hover, MCP and
+  // the regression baseline.
+  it('briefs an underconstrained sketch as its DOF head and keeps the full warning', () => {
+    const warning = 'Underconstrained: 12 degrees of freedom. Free: line 1, line 2, line 3, line 4, line 5 and 7 more. '
+      + 'entity 3OvlZl6JO05m7kmq is degenerate (line start (-28.786704, 16.552355) and end (0, 0) are 0 apart, '
+      + 'inside TOL_TOPOLOGY_MERGE (0.00001), so it has no length); it is left out of profiles'
+    const result = featureFailure('sk1', {
+      sk1: {
+        status: 'underconstrained',
+        dof: 12,
+        free_entities: ['e1', 'e2'],
+        degenerate_entities: [{ id: '3OvlZl6JO05m7kmq', reason: 'line start ... are 0 apart' }],
+        solver_warning: warning,
+      },
+    }, {})
+    expect(result.summary).toBe('Underconstrained: 12 degrees of freedom.')
+    expect(result.message).toBe(warning)
+    expect(result.level).toBe('warning')
+    expect(result.failed).toBe(false)
+  })
+
+  it('briefs degenerate entities as one count sentence with no ids or coordinates', () => {
+    const reason = 'line start (-28.786704, 16.552355) and end (0, 0) are 0 apart, '
+      + 'inside TOL_TOPOLOGY_MERGE (0.00001), so it has no length'
+    const message = `entity e1 is degenerate (${reason}); it is left out of profiles `
+      + `entity e2 is degenerate (${reason}); it is left out of profiles`
+    const result = featureFailure('sk1', {
+      sk1: {
+        status: 'fully_constrained',
+        solver_warning: message,
+        degenerate_entities: [{ id: 'e1', reason }, { id: 'e2', reason }],
+      },
+    }, {})
+    expect(result.summary).toBe('2 entities are degenerate and are left out of profiles')
+    expect(result.message).toBe(message)
+    expect(result.summary).not.toContain('e1')
+    expect(result.summary).not.toMatch(/28\.78|TOL_TOPOLOGY/)
+  })
+
+  it('gives a non-sketch warning no summary, so its card shows the one sentence', () => {
+    const warning = "up_to target '?x' did not resolve; nothing was built"
+    const result = featureFailure('ex1', { ex1: { status: 'ok', body_id: 'body_ex1', solver_warning: warning } }, {})
+    expect(result.summary).toBeUndefined()
+    expect(result.message).toBe(warning)
   })
 
   // A warning that is not about a degenerate entity must not displace the

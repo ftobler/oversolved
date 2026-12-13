@@ -29,6 +29,7 @@
 import { isFeaturePartsResult } from '@/types/cad'
 import { STATUS_NAME, Status } from '@/wasm-kernel/codec'
 import { degenerateEntityWarning, type DegenerateEntity } from '@/utils/entitySizeProblems'
+import { underconstrainedHead } from './sketchStatus'
 import { NO_MARK, type StatusMark } from './statusMark'
 
 /** Statuses that report a satisfiable state rather than a pass/fail. */
@@ -47,6 +48,54 @@ const DEFAULT_WARNING = 'Only part of the feature was applied.'
 const DEFAULT_OVERRICONSTRAINED = 'the sketch is overconstrained'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined)
+
+/** The structured degenerate list a sketch solve reports, or [] for any other
+ *  result. Read once so the summary count and the overconstrained replacement
+ *  cannot disagree about which entries count. */
+function degenerateEntitiesOf(result: object): DegenerateEntity[] {
+  const raw = (result as { degenerate_entities?: unknown }).degenerate_entities
+  return Array.isArray(raw)
+    ? raw.filter((entry): entry is DegenerateEntity =>
+        typeof entry === 'object' && entry !== null
+        && typeof (entry as { id?: unknown }).id === 'string'
+        && typeof (entry as { reason?: unknown }).reason === 'string')
+    : []
+}
+
+/** The brief count line for degenerate solved curves: the category and the
+ *  number, never the ids, coordinates or tolerance prose the full warning
+ *  carries (those stay on the name's hover and in the MCP reply). */
+function degenerateCountSummary(count: number): string {
+  return count === 1
+    ? '1 entity is degenerate and is left out of profiles'
+    : `${count} entities are degenerate and are left out of profiles`
+}
+
+/**
+ * The one line the status card shows for a sketch solve, or undefined for a
+ * mark that is already brief (every non-sketch mark, and a sketch whose only
+ * note is one short sentence). `message` keeps the full joined text for the
+ * name hover, MCP and the regression baseline.
+ *
+ * An underconstrained sketch always reads as its DOF head: the stored warning
+ * may carry the free-entity tail, dropped-constraint sentences and degenerate
+ * prose on top, and the 2026-12-12 report is that paragraph in a card. The
+ * at-extreme sentence (which replaces the head in the stored string) is
+ * likewise brief on the card; the hover keeps its specific cause. A degenerate
+ * curve on any other sketch status (an overconstrained solve, or a fully
+ * constrained one with an ignored constraint) gets the count only.
+ */
+function sketchSummary(
+  status: unknown,
+  dof: unknown,
+  degenerate: readonly DegenerateEntity[],
+): string | undefined {
+  if (status === STATUS_NAME[Status.underconstrained] && typeof dof === 'number') {
+    return underconstrainedHead(dof)
+  }
+  if (degenerate.length > 0) return degenerateCountSummary(degenerate.length)
+  return undefined
+}
 
 /**
  * The feature's item mark from the last solve: whether it failed, how badly,
@@ -90,6 +139,11 @@ export function featureFailure(
   const r = result as { exception?: unknown; solver_warning?: unknown; sheet_note?: unknown; mesh_warning?: unknown }
   const exception = str(r.exception)
   const solverWarning = str(r.solver_warning)
+  // The brief card line's inputs: the sketch's DOF and its structured
+  // degenerate list. Both are read here once, so the warning branch and the
+  // overconstrained replacement count the same entries.
+  const dof = (result as { dof?: unknown }).dof
+  const degenerate = degenerateEntitiesOf(result)
   // The sheet transaction's recognition notes (a countersink or post-form hole
   // workaround, an unnamed panel). The build is valid, so this is a yellow mark,
   // not an error; the drive reply still reads the same text from `solver_note`.
@@ -105,7 +159,13 @@ export function featureFailure(
     // geometry is sound, it just still has freedom.
     if (!solverWarning) return NO_MARK
     const underconstrained = status === STATUS_NAME[Status.underconstrained]
-    return { failed: !underconstrained, level: 'warning', message: solverWarning }
+    const summary = sketchSummary(status, dof, degenerate)
+    return {
+      failed: !underconstrained,
+      level: 'warning',
+      message: solverWarning,
+      ...(summary !== undefined && { summary }),
+    }
   }
 
   // Only the kernel's own 'partial' status is a warning; anything else that
@@ -124,18 +184,13 @@ export function featureFailure(
   // constraint or an unresolved projection can ride beside a real conflict and
   // must keep the culprit count.
   if (status === 'overconstrained') {
-    const rawDegenerate = (result as { degenerate_entities?: unknown }).degenerate_entities
-    const degenerate = Array.isArray(rawDegenerate)
-      ? rawDegenerate.filter((entry): entry is DegenerateEntity =>
-          typeof entry === 'object' && entry !== null
-          && typeof (entry as { id?: unknown }).id === 'string'
-          && typeof (entry as { reason?: unknown }).reason === 'string')
-      : []
     if (degenerate.length > 0) {
+      const summary = sketchSummary(status, dof, degenerate)
       return {
         failed: true,
         level: 'error',
         message: degenerate.map(entry => degenerateEntityWarning(entry.id, entry.reason)).join(' '),
+        ...(summary !== undefined && { summary }),
       }
     }
     const constraints = (result as { constraints?: Record<string, { culprit?: unknown }> }).constraints
