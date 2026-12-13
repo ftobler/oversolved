@@ -23,7 +23,7 @@ import { IdImage } from './pickCanvasHarness'
  */
 
 const SIZE = 160
-const RADIUS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 8
+const RADIUS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 5
 const MID = 80
 
 function scene() {
@@ -46,7 +46,7 @@ function catchArea(
   return n
 }
 
-describe('catch geometry: one pixel marked, eight pixels of reach', () => {
+describe('catch geometry: one pixel marked, the whole pick disc of reach', () => {
   it('gives a one-pixel mark the full disc and nothing more', () => {
     const { image, p, renderer } = scene()
     const id = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'pt')
@@ -57,7 +57,7 @@ describe('catch geometry: one pixel marked, eight pixels of reach', () => {
     p.dispose()
   })
 
-  it('reaches the same 8 px whatever the layer is', () => {
+  it('reaches the same pick distance whatever the layer is', () => {
     // There is no per-layer radius: a point, a curve pixel and a label anchor
     // all catch from exactly the same distance. Worth pinning because the only
     // way to make one reach further is to give it more pixels, and that is a
@@ -81,7 +81,7 @@ describe('catch geometry: one pixel marked, eight pixels of reach', () => {
     expect(reaches[0]).toBeCloseTo(RADIUS, 1)
   })
 
-  it('hands a point on a curve the pick within 8 px of the dot and not beyond', () => {
+  it('hands a point on a curve the pick within the pick reach of the dot and not beyond', () => {
     // The contract working as specified: the point outranks the curve wherever
     // the point is reachable, and past that the point simply has no pixel to be
     // caught by, so the curve answers. The curve is one pixel wide throughout;
@@ -92,8 +92,8 @@ describe('catch geometry: one pixel marked, eight pixels of reach', () => {
     image.line(MID - 60, MID, MID + 60, MID, curve)
     image.mark(MID, MID, point)
     expect(catchArea(p, renderer, 'pt')).toBeGreaterThan(Math.PI * RADIUS * RADIUS - 12)
-    expect(p.resolveSync(renderer, { x: MID + 8.4, y: MID + 0.5 })!.entityKey).toBe('pt')
-    expect(p.resolveSync(renderer, { x: MID + 9.0, y: MID + 0.5 })!.entityKey).toBe('curve')
+    expect(p.resolveSync(renderer, { x: MID + RADIUS - 0.1, y: MID + 0.5 })!.entityKey).toBe('pt')
+    expect(p.resolveSync(renderer, { x: MID + RADIUS + 1.0, y: MID + 0.5 })!.entityKey).toBe('curve')
     p.dispose()
   })
 

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { IdRegistry } from '../IdRegistry'
 import { resolvePixelWindow, resolvePixelWindowAll } from '../IdResolver'
 import { idToRGB } from '../idEncoding'
-import { DEFAULT_WINDOW_SIZE, IdPipeline } from '../IdPipeline'
+import { DEFAULT_WINDOW_SIZE, IdPipeline, pickRadiusPx } from '../IdPipeline'
 import {
   FACE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
 } from '../layerNames'
@@ -27,7 +27,9 @@ function fillPixel(buf: Uint8Array, size: number, x: number, y: number, id: numb
   buf[i + 3] = 255
 }
 
-const SIZE = 17
+// The window the resolver would really read, and its centre pixel.
+const SIZE = DEFAULT_WINDOW_SIZE
+const CENTRE = (SIZE - 1) / 2
 
 describe('gizmo handle layer priority', () => {
   let reg: IdRegistry
@@ -46,8 +48,8 @@ describe('gizmo handle layer priority', () => {
 
   it('a handle pixel beats a face pixel at the very same spot', () => {
     const buf = new Uint8Array(SIZE * SIZE * 4)
-    fillPixel(buf, SIZE, 8, 8, faceId)
-    fillPixel(buf, SIZE, 8, 8, gizmoId)  // gizmo layer renders last, overwrites
+    fillPixel(buf, SIZE, CENTRE, CENTRE, faceId)
+    fillPixel(buf, SIZE, CENTRE, CENTRE, gizmoId)  // gizmo layer renders last, overwrites
     const hit = resolvePixelWindow(buf, SIZE, reg, undefined, priority)
     expect(hit!.layer).toBe(GIZMO_HANDLE_LAYER_NAME)
   })
@@ -59,7 +61,7 @@ describe('gizmo handle layer priority', () => {
     for (let y = 0; y < SIZE; y++) {
       for (let x = 0; x < SIZE; x++) fillPixel(buf, SIZE, x, y, faceId)
     }
-    fillPixel(buf, SIZE, 13, 8, gizmoId)  // 5 px off centre
+    fillPixel(buf, SIZE, CENTRE + 4, CENTRE, gizmoId)  // 4 px off centre, inside the reach
     const hit = resolvePixelWindow(buf, SIZE, reg, undefined, priority)
     expect(hit!.layer).toBe(GIZMO_HANDLE_LAYER_NAME)
     expect(hit!.entityKey).toBe('gizmo:translate:x')
@@ -68,8 +70,8 @@ describe('gizmo handle layer priority', () => {
   it('outranks the part editor feature handle layer too', () => {
     const handleId = reg.allocate(FEATURE_HANDLE_LAYER_NAME, 'fhandle:f1:distance')
     const buf = new Uint8Array(SIZE * SIZE * 4)
-    fillPixel(buf, SIZE, 8, 8, handleId)
-    fillPixel(buf, SIZE, 12, 8, gizmoId)
+    fillPixel(buf, SIZE, CENTRE, CENTRE, handleId)
+    fillPixel(buf, SIZE, CENTRE + 3, CENTRE, gizmoId)
     const hit = resolvePixelWindow(buf, SIZE, reg, undefined, priority)
     expect(hit!.layer).toBe(GIZMO_HANDLE_LAYER_NAME)
   })
@@ -78,8 +80,8 @@ describe('gizmo handle layer priority', () => {
     // Selection and mate aiming resolve a narrower layer set; a triad handle is
     // a drag affordance and must never become a mate reference.
     const buf = new Uint8Array(SIZE * SIZE * 4)
-    fillPixel(buf, SIZE, 8, 8, gizmoId)
-    fillPixel(buf, SIZE, 3, 3, faceId)
+    fillPixel(buf, SIZE, CENTRE, CENTRE, gizmoId)
+    fillPixel(buf, SIZE, CENTRE - 3, CENTRE - 3, faceId)
     const hits = resolvePixelWindowAll(buf, SIZE, reg, new Set([FACE_LAYER_NAME]), priority)
     expect(hits.map(h => h.layer)).toEqual([FACE_LAYER_NAME])
   })
@@ -90,7 +92,7 @@ describe('gizmo handle layer priority', () => {
 // other's pixels first. The triad's grab regions are hairlines for that reason:
 // the snap radius below is the only tolerance the user needs.
 describe('triad handles stay out of each others snap windows', () => {
-  const snapRadiusPx = (DEFAULT_WINDOW_SIZE - 1) / 2
+  const snapRadiusPx = pickRadiusPx()
   // The triad is screen-scaled so one gizmo-local unit is GIZMO_PIXELS pixels.
   const px = (local: number) => local * GIZMO_PIXELS
 

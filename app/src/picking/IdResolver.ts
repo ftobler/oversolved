@@ -39,7 +39,8 @@ export interface WindowGeometry {
 
 export interface ResolveOptions {
   // Square window edge in pixels; the pick reach is the disc inscribed in it,
-  // so 17 means a true 8 px snap radius in every direction.
+  // so the default 11 is a true 5 px snap radius in every direction (see
+  // `pickRadiusPx` in screenSpaceScale).
   windowSize?: number
   // Optional filter: only return hits in these layers.
   allowedLayers?: ReadonlySet<string>
@@ -129,10 +130,11 @@ export function resolvePixelWindowAll(
       const dist = Math.hypot(dx, dy)
       // The window is read as a square because that is the only shape a pixel
       // blit has, but the reach it stands for is a radius. Without this the
-      // square IS the catch region, so a pick carries 8 px straight out and
-      // 11.3 px into the corners -- the same point answers from half again as
-      // far when approached diagonally. Discarding the corners costs nothing
-      // else: distance already orders candidates, it just never rejected one.
+      // square IS the catch region, so a pick carries the full half-width
+      // straight out (5 px by default) and half again as far into the corners
+      // (7.1 px) -- the same point answers from half again as far when
+      // approached diagonally. Discarding the corners costs nothing else:
+      // distance already orders candidates, it just never rejected one.
       if (dist > radius) continue
 
       const id = rgbToId(pixels[i], pixels[i + 1], pixels[i + 2])

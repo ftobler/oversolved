@@ -28,7 +28,7 @@ export {
   SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME,
   FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
 }
-export { DEFAULT_WINDOW_SIZE }
+export { DEFAULT_WINDOW_SIZE, pickRadiusPx }
 export { buildIdCapBackMaterial, buildIdCapFrontMaterial, buildIdCapFillMaterial }
 
 /**
@@ -36,8 +36,8 @@ export { buildIdCapBackMaterial, buildIdCapFrontMaterial, buildIdCapFillMaterial
  *
  * The floor is the load-bearing one. Below 100% browser zoom the ratio drops
  * under 1 (the rubber band already contends with that, see useRubberBandSelect),
- * and honouring it literally would read FEWER device pixels than the flat 17
- * this window was before it scaled at all -- turning a fix for HiDPI into a
+ * and honouring it literally would read FEWER device pixels than the flat CSS
+ * window this was before it scaled at all -- turning a fix for HiDPI into a
  * regression for anyone zoomed out. Holding at 1 makes the scale strictly
  * one-way: never tighter than it has always been, more generous as the display
  * gets denser.
@@ -96,7 +96,8 @@ const MAX_READ_WINDOW_BYTES = MAX_READ_WINDOW_DEVICE_SIZE * MAX_READ_WINDOW_DEVI
 export interface IdPipelineOptions {
   width: number
   height: number
-  // Pick window edge in CSS pixels for hover/click resolves. Default 17.
+  // Pick window edge in CSS pixels for hover/click resolves. Defaults to
+  // DEFAULT_WINDOW_SIZE, whose inscribed disc is a 5 px reach.
   windowSize?: number
   /**
    * Device pixels per CSS pixel of the ID target. Default 1; the driver keeps

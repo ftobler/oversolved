@@ -5,6 +5,7 @@ import {
   hitTest, buildSceneProbe, type SceneProbe, type SceneProbePickable,
 } from '../sceneProbe'
 import { PICK_LADDER, pickPriorityOf } from '../layerNames'
+import { DEFAULT_WINDOW_SIZE, pickRadiusPx } from '../screenSpaceScale'
 
 /**
  * The probe's ordering contract: layer priority descending first, pixel
@@ -69,7 +70,7 @@ describe('scene probe hitTest ordering', () => {
     const probe = probeOf([
       pointPickable('sketchSurface', 'surface', CURSOR[0], CURSOR[1]),
       pointPickable('planeFace', 'plane', CURSOR[0] + 1, CURSOR[1]),
-      pointPickable('sketchVertex', 'vertex', CURSOR[0] + 7.9, CURSOR[1]),
+      pointPickable('sketchVertex', 'vertex', CURSOR[0] + pickRadiusPx() - 0.1, CURSOR[1]),
     ])
     expect(hitTest(probe, CURSOR[0], CURSOR[1]).map(h => h.pickKey))
       .toEqual(['vertex', 'surface', 'plane'])
@@ -82,7 +83,7 @@ describe('scene probe hitTest ordering', () => {
   })
 
   it('includes a mark exactly on the shared radius and drops one past it', () => {
-    const radius = 8  // (DEFAULT_WINDOW_SIZE - 1) / 2
+    const radius = pickRadiusPx()
     const onRim = probeOf([pointPickable('sketchVertex', 'rim', CURSOR[0] + radius, CURSOR[1])])
     const pastRim = probeOf([pointPickable('sketchVertex', 'past', CURSOR[0] + radius + 0.01, CURSOR[1])])
     expect(hitTest(onRim, CURSOR[0], CURSOR[1]).map(h => h.pickKey)).toEqual(['rim'])
@@ -92,7 +93,7 @@ describe('scene probe hitTest ordering', () => {
   it('honours a custom window size through the shared radius', () => {
     const probe = probeOf([pointPickable('sketchVertex', 'v', CURSOR[0] + 5, CURSOR[1])])
     expect(hitTest(probe, CURSOR[0], CURSOR[1], { windowSize: 5 })).toEqual([])
-    expect(hitTest(probe, CURSOR[0], CURSOR[1], { windowSize: 17 })).toHaveLength(1)
+    expect(hitTest(probe, CURSOR[0], CURSOR[1], { windowSize: DEFAULT_WINDOW_SIZE })).toHaveLength(1)
   })
 
   it('ranks a nearer mark above a farther one within a layer (the distance key)', () => {
@@ -100,12 +101,12 @@ describe('scene probe hitTest ordering', () => {
     // ahead: only the distance-ascending key can return 'near' first. Flipping
     // the key to descending, or dropping it, fails here.
     const probe = probeOf([
-      pointPickable('sketchVertex', 'far', CURSOR[0] + 6, CURSOR[1]),
+      pointPickable('sketchVertex', 'far', CURSOR[0] + 4, CURSOR[1]),
       pointPickable('sketchVertex', 'near', CURSOR[0] + 2, CURSOR[1]),
     ])
     const hits = hitTest(probe, CURSOR[0], CURSOR[1])
     expect(hits.map(h => h.pickKey)).toEqual(['near', 'far'])
-    expect(hits.map(h => h.distancePx)).toEqual([2, 6])
+    expect(hits.map(h => h.distancePx)).toEqual([2, 4])
   })
 
   it('breaks a same-layer distance tie by publication order', () => {
@@ -155,7 +156,7 @@ describe('scene probe hitTest ordering', () => {
     const square: [number, number][] = [[90, 90], [110, 90], [110, 110], [90, 110]]
     const inside = probeOf([polygonPickable('sketchSurface', 'srf', square)])
     expect(hitTest(inside, 100, 100)[0].distancePx).toBe(0)
-    // Just outside the left edge: within the 8 px reach, distance to the edge.
+    // Just outside the left edge: within the pick reach, distance to the edge.
     const near = hitTest(inside, 86, 100)
     expect(near[0].distancePx).toBeCloseTo(4, 10)
     expect(hitTest(inside, 80, 100)).toEqual([])

@@ -10,9 +10,9 @@ import { applySectionClipping } from '@/viewport/sectionClipping'
  * Concrete ID layer for B-rep vertices.
  *
  * Each registered body becomes one drawable with per-vertex ID colors. The
- * ID buffer's windowed resolver (default 17px) provides the snap radius, so
- * the drawn footprint only has to mark where the vertex is, not how far the
- * snap reaches.
+ * ID buffer's windowed resolver (a 5 px reach by default) provides the snap
+ * radius, so the drawn footprint only has to mark where the vertex is, not how
+ * far the snap reaches.
  *
  * Every mark's position is published to the registry, because a footprint this
  * small cannot share: two vertices at one place write one pixel and the later

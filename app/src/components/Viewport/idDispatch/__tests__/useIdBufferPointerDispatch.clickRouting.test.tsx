@@ -337,7 +337,7 @@ describe('useIdBufferPointerDispatch', () => {
     const edge = pipeline.registry.allocate(EDGE_LAYER_NAME, '?03;abc:edge', 'b#edge#0')
     const image = new IdImage(800, 600)
     image.disc(100.5, 100.5, 20, area)
-    image.mark(106, 103, edge)  // 7.4 px from the 100,100 cursor, inside the 8 px reach
+    image.mark(103, 102, edge)  // 4.3 px from the 100,100 cursor, inside the pick reach
     // The dispatcher attaches its listeners through gl.domElement, so the
     // image-backed read stub has to carry the canvas too.
     const renderer = image.renderer() as import('three').WebGLRenderer & { domElement?: HTMLCanvasElement }

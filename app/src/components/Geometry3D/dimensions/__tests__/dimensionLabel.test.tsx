@@ -198,7 +198,7 @@ describe('DimensionLabel pick footprint', () => {
     await renderLabel()
     stubBox(textDiv(), 100, 50)
 
-    // 175 is 75 px from the box centre: far beyond the ring's 8 px reach, and
+    // 175 is 75 px from the box centre: far beyond the ring's pick reach, and
     // still inside the text the user sees.
     expect(dimensionLabelDomHit(175, 60)).toMatchObject({
       layer: 'dimensionLabel', entityKey: 'dim:c1',

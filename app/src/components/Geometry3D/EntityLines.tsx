@@ -7,7 +7,7 @@ import { sampleArc, sampleArcCCW, sampleEllipse, sampleBezier, ellipseAxisPoints
 import { DashedLine } from '@/components/Geometry3D/dimensions'
 import { fitSplinePolyline } from '@/utils/geometry/fitSpline'
 import { VertexDot } from '@/components/Geometry3D/VertexDots'
-import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, highlightState, SKETCH_POINT_DOT_RADIUS_PX } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
@@ -87,7 +87,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
   } else if ('x' in e) {
     const pt = e as PointEntity
     if (!allFinite(pt.x, pt.y)) return null
-    return <VertexDot x={pt.x} y={pt.y} px={5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexKey="xy"  isEditing={isEditing} />
+    return <VertexDot x={pt.x} y={pt.y} px={SKETCH_POINT_DOT_RADIUS_PX} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexKey="xy"  isEditing={isEditing} />
   } else if ('a' in e) {
     const el = e as Ellipse
     if (!allFinite(el.center[0], el.center[1], el.a, el.b, el.theta)) return null

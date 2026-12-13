@@ -7,7 +7,9 @@ import {
   insertCoincidentPoint,
   insertAxisConstraint,
   carriedSnapFields,
+  VERTEX_SNAP_REACH_PX,
 } from '@/utils/geometry/drawAutoConstraints'
+import { pickRadiusPx } from '@/picking/screenSpaceScale'
 import type { Entity, Mutation } from '@/types/cad'
 import type { DrawSnapState } from '@/utils/geometry/drawAutoConstraints'
 import { computeDrawClick } from '@/utils/geometry/drawLogic'
@@ -158,6 +160,14 @@ describe('resolveInsertSnap', () => {
     const snap = { ...onVertex('vertex:S1:V1:end', [4, 0]), pixelSize: 0.01 }
     expect(resolveInsertSnap(snap, [4.05, 0]))
       .toEqual({ kind: 'coincident', vertexId: 'vertex:S1:V1:end', at: [4, 0] })
+  })
+
+  it('keeps the vertex snap gate wider than the pick reach', () => {
+    // A click inside the pick disc must always be claimed by the vertex the
+    // hover published, and the gate is a second reach on top to cover a sketch
+    // plane seen at an angle. It derives from pickRadiusPx(), so a retune moves
+    // both; only a change that broke the relation could fail here.
+    expect(VERTEX_SNAP_REACH_PX).toBeGreaterThan(pickRadiusPx())
   })
 })
 

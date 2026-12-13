@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest'
-import { IdPipeline, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '@/picking'
+import { IdPipeline, pickRadiusPx, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME } from '@/picking'
 import { setLivePipeline } from '@/picking/IdPipelineContext'
 import { getPixelRatio } from '@/picking/pickPixelRatio'
 import { IdImage } from '@/picking/__tests__/pickCanvasHarness'
@@ -74,16 +74,17 @@ describe('cursor conversion: an event lands on the pixel the user aimed at', () 
       expect(hit?.entityKey).toBe('here')
     })
 
-    it(`keeps the 8 CSS px reach at dpr ${dpr}`, () => {
+    it(`keeps the CSS pick reach at dpr ${dpr}`, () => {
       const { canvas, image, p, gl } = sceneAt(dpr)
       const id = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'dot')
       // The dot sits at the centre of a device pixel at CSS (200, 150).
       const mx = Math.floor(200 * dpr)
       const my = Math.floor(150 * dpr)
       image.mark(mx, my, id)
+      const radius = pickRadiusPx()
       const reachCss = (() => {
         let best = 0
-        for (let k = 0; k <= 16; k += 0.05) {
+        for (let k = 0; k <= radius + 2; k += 0.05) {
           const hit = resolvePickAtEvent(
             clickAt((mx + 0.5) / dpr + k, (my + 0.5) / dpr), canvas, gl, PART_EDITOR_CONSUMED_LAYERS,
           )
@@ -92,9 +93,10 @@ describe('cursor conversion: an event lands on the pixel the user aimed at', () 
         }
         return best
       })()
-      // 8 CSS px, up to the half-device-pixel the odd window rebuild can add.
-      expect(reachCss).toBeGreaterThan(7.9)
-      expect(reachCss).toBeLessThanOrEqual(8 + 0.5 / dpr + 0.05)
+      // The CSS radius, up to the half-device-pixel the odd window rebuild can
+      // add.
+      expect(reachCss).toBeGreaterThan(radius - 0.1)
+      expect(reachCss).toBeLessThanOrEqual(radius + 0.5 / dpr + 0.05)
     })
 
     it(`lets a sketch point outrank the curve through it at dpr ${dpr}`, () => {
@@ -106,10 +108,13 @@ describe('cursor conversion: an event lands on the pixel the user aimed at', () 
       const cy = Math.floor(150 * dpr)
       image.line(0, cy, canvas.width - 1, cy, curve)
       image.mark(Math.floor(200 * dpr), cy, point)
-      for (let dxCss = 0; dxCss <= 12; dxCss += 0.5) {
+      const radius = pickRadiusPx()
+      for (let dxCss = 0; dxCss <= radius + 4; dxCss += 0.5) {
         const hit = resolvePickAtEvent(clickAt(200 + dxCss, 150), canvas, gl, PART_EDITOR_CONSUMED_LAYERS)
         expect(hit).not.toBeNull()
-        const want = dxCss <= 7.5 ? 'point' : dxCss >= 8.6 ? 'curve' : hit!.entityKey
+        // Beyond the reach by more than the odd-window rounding plus the mark's
+        // own half-pixel quantisation, the curve must answer instead.
+        const want = dxCss <= radius - 0.5 ? 'point' : dxCss >= radius + 1 ? 'curve' : hit!.entityKey
         expect({ dpr, dxCss, won: hit!.entityKey }).toEqual({ dpr, dxCss, won: want })
       }
     })
@@ -124,7 +129,7 @@ describe('cursor conversion: an event lands on the pixel the user aimed at', () 
     image.mark(0, 0, id)  // top-left device pixel of the buffer
     expect(resolvePickAtEvent(clickAt(0, 0), canvas, gl, PART_EDITOR_CONSUMED_LAYERS)?.entityKey).toBe('dot')
     // The same client point read without the box offset would be LEFT/TOP CSS
-    // px into the canvas, far outside the 8 px reach of the corner mark.
+    // px into the canvas, far outside the pick reach of the corner mark.
     expect(resolvePickAtEvent(
       new MouseEvent('click', { clientX: 0, clientY: 0 }), canvas, gl, PART_EDITOR_CONSUMED_LAYERS,
     )).toBeNull()

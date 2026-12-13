@@ -12,7 +12,7 @@ import { IdImage } from './pickCanvasHarness'
  * The dimensional order inside the sketch group is right -- surface below curve
  * below point -- and a point wins from anywhere in the disc, which the ladder
  * test covers. What it did not say was that two layers sat ABOVE the sketch
- * point marking a single pixel each, so that inside their 8 px reach a real
+ * point marking a single pixel each, so that inside their pick reach a real
  * sketch point could not be picked at all. The origin marker was one of them
  * and has moved below the sketch vertex; the dimension label is still there,
  * pinned here because it is the same shape of problem and a different decision.
@@ -26,7 +26,7 @@ import { IdImage } from './pickCanvasHarness'
  */
 
 const SIZE = 160
-const RADIUS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 8
+const RADIUS = (DEFAULT_WINDOW_SIZE - 1) / 2  // 5
 const MID = 80
 const CURSOR = { x: MID + 0.5, y: MID + 0.5 }
 
@@ -42,8 +42,8 @@ describe('sketch precedence: what outranks a sketch point', () => {
     // The origin is where the first constraint in every sketch goes, so a
     // circle centre or a line end sits on or beside it constantly. While the
     // marker outranked the point, the point kept only the lune its own disc had
-    // outside the marker's -- 17 of its 197 lattice positions at one pixel
-    // apart, 47 at three, none at zero. Below it, the point keeps all of them.
+    // outside the marker's, and none at zero. Below it, the point keeps all of
+    // them.
     const survives = (gapPx: number): number => {
       const { image, p, renderer } = scene()
       const pt = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'vertex:S1:C1:center')
@@ -60,8 +60,15 @@ describe('sketch precedence: what outranks a sketch point', () => {
       p.dispose()
       return n
     }
+    // The whole lattice inside the disc, counted from the same radius.
+    let disc = 0
+    for (let dy = -RADIUS; dy <= RADIUS; dy++) {
+      for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+        if (Math.hypot(dx, dy) <= RADIUS) disc++
+      }
+    }
     expect([1, 2, 3, 4, 6, 8, 12, 16, 40].map(survives))
-      .toEqual([197, 197, 197, 197, 197, 197, 197, 197, 197])
+      .toEqual(new Array(9).fill(disc))
     // Zero is the one gap this cannot answer, because the marker overwrote the
     // point's only pixel and these ids carry no registered position. Through
     // the real layers it does answer -- see `coincidentMarkRecovery`.
@@ -73,10 +80,10 @@ describe('sketch precedence: what outranks a sketch point', () => {
     const pt = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'vertex:S1:L1:start')
     const label = p.registry.allocate(DIMENSION_LABEL_LAYER_NAME, 'dim:c_length_1')
     image.mark(MID, MID, pt)
-    image.mark(MID + 5, MID - 2, label)
+    image.mark(MID + 4, MID - 2, label)
     expect(p.resolveSync(renderer, CURSOR)!.entityKey).toBe('dim:c_length_1')
     // Only once the label's own pixel is out of reach does the point answer.
-    expect(p.resolveSync(renderer, { x: MID - 6.5, y: MID + 0.5 })!.entityKey)
+    expect(p.resolveSync(renderer, { x: MID - 4, y: MID + 0.5 })!.entityKey)
       .toBe('vertex:S1:L1:start')
     p.dispose()
   })
@@ -88,7 +95,7 @@ describe('sketch precedence: what outranks a sketch point', () => {
     const pt = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'vertex:S1:C1:center')
     image.disc(MID + 0.5, MID + 0.5, 40, area)
     image.line(MID - 40, MID, MID + 40, MID, curve)
-    image.mark(MID + 7, MID + 3, pt)  // 7.6 px out, the far rim
+    image.mark(MID + 4, MID + 2, pt)  // 4.5 px out, the far rim
     expect(p.resolveSync(renderer, CURSOR)!.entityKey).toBe('vertex:S1:C1:center')
     p.dispose()
   })
