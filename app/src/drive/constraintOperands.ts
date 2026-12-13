@@ -13,6 +13,7 @@ import {
   type PlannedProjection, type PlannedProjectionMutation, type RecordedProjection,
 } from '@/tools/operandProjection'
 import { brepOperandProblem, foreignConstraintTarget, type ConstraintBrepOperand } from '@/utils/constraintProblems'
+import { resolveVertexRef } from '@/types/vertexRef'
 import { randomId } from '@/utils/yamlMutations/helpers'
 
 export type ConstraintOperandExpansion =
@@ -50,6 +51,13 @@ function recordedOf(feature: SketchFeature | undefined): RecordedProjection[] {
 /** The kind a doc entity ref names, for the applicability rule's sketch side. */
 function docOperandKind(feature: SketchFeature | undefined, target: string): string | null {
   if (target === '@builtin_origin') return 'point'
+  if (target.startsWith('$')) {
+    const ids = new Set((feature?.entities ?? []).map(entity => entity.id))
+    const resolved = resolveVertexRef(ids, target)
+    if (resolved === null) return null
+    if (resolved.point !== undefined) return 'point'
+    return feature?.entities?.find(entity => entity.id === resolved.entity)?.kind ?? null
+  }
   if (target.startsWith('vertex:')) {
     const parts = target.split(':')
     return parts[1] === feature?.id && parts[2] !== undefined ? 'point' : null

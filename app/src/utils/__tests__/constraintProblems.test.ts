@@ -546,6 +546,7 @@ describe('brepOperandProblem', () => {
     expect(brepOperandProblem('vertical', [sketch('point'), projected('point')])).toBeNull()
     expect(brepOperandProblem('horizontal', [projected('line')])).toMatch(/nothing to move/)
     expect(brepOperandProblem('vertical', [projected('line')])).toMatch(/nothing to move/)
+    expect(brepOperandProblem('horizontal', [projected('point')])).toMatch(/one body point has no direction/)
   })
 
   it('parallel/normal: a sketch line with a body line, but not an end-on body line', () => {

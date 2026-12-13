@@ -125,7 +125,9 @@ export function brepOperandProblem(
     case 'horizontal':
     case 'vertical':
       if (operands.length === 1) {
-        return `${label} on a body edge alone has nothing to move; the projection is pinned`
+        return operands[0].kind === 'line'
+          ? `${label} on a body edge alone has nothing to move; the projection is pinned`
+          : `${label} needs a line or two points; one body point has no direction`
       }
       return allPart
     case 'coincident':
