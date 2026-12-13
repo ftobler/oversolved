@@ -7,7 +7,7 @@ import {
   isGizmoLabelFontReady, resetGizmoLabelFontForTest,
   gizmoSilhouette, rollArrowPolygons, gizmoRequestFor, ROLL_CENTER, ROLL_STEP, type Hit, type Pv,
   orbitTrianglePolygons, ORBIT_STEP, isCulled,
-  HOME_CENTER, HOME_PICK_RADIUS, homeGlyphPolygon,
+  HOME_CENTER, HOME_PICK_RADIUS, homeGlyphPolygons,
 } from '@/components/misc/CubeGizmo.utils'
 
 // The navigation cube is pure geometry: project the 8 cube corners through the
@@ -417,14 +417,45 @@ describe('home control', () => {
     expect(hit?.type).not.toBe('home')
   })
 
-  it('draws the house inside its clickable disc and inside the cube square', () => {
-    for (const p of homeGlyphPolygon()) {
-      expect(Math.hypot(p.sx - HOME_CENTER.x, p.sy - HOME_CENTER.y)).toBeLessThanOrEqual(HOME_PICK_RADIUS)
-      expect(p.sx).toBeGreaterThan(0)
-      expect(p.sx).toBeLessThan(GIZMO_SIZE)
-      expect(p.sy).toBeGreaterThan(0)
-      expect(p.sy).toBeLessThan(GIZMO_SIZE)
+  it('draws every glyph polygon inside its clickable disc and inside the canvas', () => {
+    // The move towards the corner may leave the cube square, but never the
+    // canvas, which overhangs it by GIZMO_PAD on each side.
+    for (const poly of homeGlyphPolygons()) {
+      for (const p of poly) {
+        expect(Math.hypot(p.sx - HOME_CENTER.x, p.sy - HOME_CENTER.y)).toBeLessThanOrEqual(HOME_PICK_RADIUS)
+        expect(p.sx).toBeGreaterThan(-GIZMO_PAD)
+        expect(p.sx).toBeLessThan(GIZMO_SIZE + GIZMO_PAD)
+        expect(p.sy).toBeGreaterThan(-GIZMO_PAD)
+        expect(p.sy).toBeLessThan(GIZMO_SIZE + GIZMO_PAD)
+      }
     }
+  })
+
+  it('draws the detail as an outline plus a door hole inside it', () => {
+    const glyphs = homeGlyphPolygons()
+    // Detail is pinned: the outline is no longer the old five-point house (the
+    // eaves and chimney add vertices), and at least one hole follows it.
+    const [outline, ...holes] = glyphs
+    expect(outline.length).toBeGreaterThan(5)
+    expect(holes.length).toBeGreaterThan(0)
+
+    const pointInPolygon = (p: Pv, poly: readonly Pv[]): boolean => {
+      let inside = false
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const a = poly[i], b = poly[j]
+        if ((a.sy > p.sy) !== (b.sy > p.sy)
+          && p.sx < (b.sx - a.sx) * (p.sy - a.sy) / (b.sy - a.sy) + a.sx) inside = !inside
+      }
+      return inside
+    }
+    for (const hole of holes) {
+      for (const p of hole) expect(pointInPolygon(p, outline)).toBe(true)
+    }
+  })
+
+  it('sits up and left of the old corner at (18, 18)', () => {
+    expect(HOME_CENTER.x).toBeLessThan(18)
+    expect(HOME_CENTER.y).toBeLessThan(18)
   })
 
   it('keeps the glyph clear of both roll arrows and every orbit triangle', () => {
@@ -448,12 +479,13 @@ describe('home control', () => {
       )
     }
     const clearance = (poly: readonly Pv[]): number => {
-      const house = homeGlyphPolygon()
       let min = Infinity
-      for (let i = 0; i < house.length; i++) {
-        const h0 = house[i], h1 = house[(i + 1) % house.length]
-        for (let j = 0; j < poly.length; j++) {
-          min = Math.min(min, segmentDistance(h0, h1, poly[j], poly[(j + 1) % poly.length]))
+      for (const house of homeGlyphPolygons()) {
+        for (let i = 0; i < house.length; i++) {
+          const h0 = house[i], h1 = house[(i + 1) % house.length]
+          for (let j = 0; j < poly.length; j++) {
+            min = Math.min(min, segmentDistance(h0, h1, poly[j], poly[(j + 1) % poly.length]))
+          }
         }
       }
       return min

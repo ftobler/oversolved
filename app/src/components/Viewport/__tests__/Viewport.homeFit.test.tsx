@@ -1,7 +1,7 @@
 // The Home control in the part viewport: a press on the view cube's Home corner
-// frames the content in the current view direction, through the same forced
-// autoZoomToFit the sketch toolbar's Reset Viewport uses. The camera is the
-// only thing it may touch: no document change, no undo entry.
+// frames the content in the current view direction through the forced
+// autoZoomToFit path. The camera is the only thing it may touch: no document
+// change, no undo entry.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { createRef, useEffect } from 'react'

@@ -338,7 +338,7 @@ describe('load-time zoom-to-fit waits for the applied solve', () => {
     expect(drawFrame()).toBeCloseTo(partZoom, 6)
   })
 
-  it('Reset Viewport restarts the gesture record, so the load fit can still land', () => {
+  it('the cube\'s Home restarts the gesture record, so the load fit can still land', () => {
     const parts = partWithVertices()
     const { ref } = mountViewport()
     act(() => {
@@ -370,7 +370,7 @@ describe('load-time zoom-to-fit waits for the applied solve', () => {
     expect(settled).not.toHaveBeenCalled()
   })
 
-  it('a forced fit (Reset Viewport) still reframes what is on screen', () => {
+  it('a forced fit (the cube\'s Home) still reframes what is on screen', () => {
     const { ref } = mountViewport()
     const planeZoom = expectedZoom({}, testScene)
 
@@ -383,7 +383,7 @@ describe('load-time zoom-to-fit waits for the applied solve', () => {
     frameState.camera = null
     const { ref, view } = mountViewport()
 
-    // Reset Viewport with no camera yet: the request stays pending, and the
+    // Home with no camera yet: the request stays pending, and the
     // frame retry has to keep the forced kind. Downgraded to an unforced fit it
     // would be held by the applied-solve gate and never frame anything.
     act(() => { ref.current!.autoZoomToFit(true) })

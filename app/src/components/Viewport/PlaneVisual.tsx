@@ -120,7 +120,7 @@ export function PlaneSurface({ size, state = 'default', hideMesh }: PlaneSurface
         // zoom-to-fit measures in its scene-traversal fallback (no solid body).
         // Screen-scaled helpers (markers, labels, dimension meshes, vertex dots)
         // size themselves as const/zoom, so measuring them would make the fit a
-        // moving target that oscillates on repeated Reset Viewport presses.
+        // moving target that oscillates on repeated Home presses.
         <mesh userData={{ fitBounds: true }}>
           <planeGeometry args={[size, size]} />
           <meshBasicMaterial color={fillColor} transparent opacity={fillOpacity} side={THREE.DoubleSide} depthWrite={false} wireframe={false} />

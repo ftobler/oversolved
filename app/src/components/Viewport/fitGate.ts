@@ -7,8 +7,8 @@
 // record is empty, and that fallback succeeds, so an attempt made in between
 // spends the one fit on the planes and never refits when the part arrives.
 export interface FitGateFacts {
-  // The explicit Reset Viewport press: a deliberate user request on whatever is
-  // on screen, so it answers to no load state.
+  // The cube's Home press: a deliberate user request on whatever is on screen,
+  // so it answers to no load state.
   force: boolean
   // A sketch edit owns the camera; part changes during it must not reframe.
   editingSketch: boolean

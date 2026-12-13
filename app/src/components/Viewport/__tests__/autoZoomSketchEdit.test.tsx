@@ -179,7 +179,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     const settled = vi.fn()
 
     ref.current?.autoZoomToFit(false, settled)
-    // Reset Viewport while the first fit is still pending.
+    // A forced fit while the first fit is still pending.
     ref.current?.autoZoomToFit(true)
 
     await publishAndDrawFrame(makePartWithVertices())
@@ -290,7 +290,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     expect(testCamera.zoom).toBe(999)
   })
 
-  it('forced fit (Reset Viewport button) reframes even while editing a sketch', async () => {
+  it('forced fit (the cube\'s Home) reframes even while editing a sketch', async () => {
     const ref = createRef<ViewportHandle>()
     render(<Viewport ref={ref} />)
 
@@ -306,7 +306,7 @@ describe('auto-zoom does not fire while editing a sketch', () => {
     testCamera.zoom = 999
     testCamera.updateProjectionMatrix()
 
-    // The Reset Viewport button passes force=true: a deliberate user request
+    // The cube's Home passes force=true: a deliberate user request
     // reframes regardless of the editing guard.
     act(() => {
       ref.current?.autoZoomToFit(true)

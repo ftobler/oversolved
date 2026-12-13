@@ -1,7 +1,7 @@
 // Every sketch tool that needs an open sketch is greyed out with its reason,
 // through the same verdict its command reports. The entry points that create
-// or open a sketch stay available. The shared select/drag modes, the viewport
-// action and the already-gated DXF import are the explicit exceptions.
+// or open a sketch stay available. The shared select/drag modes and the
+// already-gated DXF import are the explicit exceptions.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import PartEditorPanel from '@/pages/PartEditorPanel'
@@ -18,12 +18,11 @@ vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
 vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null }))
 
-// Not sketch tools: the shared select/drag modes, the viewport action, and the
-// DXF import, which keeps its own canImportDxf gate (the same open-sketch fact,
-// but it deliberately words its disabled state as a plain name).
+// Not sketch tools: the shared select/drag modes and the DXF import, which
+// keeps its own canImportDxf gate (the same open-sketch fact, but it
+// deliberately words its disabled state as a plain name).
 const EXEMPT_HANDLES = new Set([
   'toolbar:set_tool_drag',
-  'toolbar:reset_viewport',
   'toolbar:import_dxf',
 ])
 
@@ -109,7 +108,9 @@ describe('the sketch toolbar without an open sketch', () => {
   it('leaves the shared modes and the viewport action available', () => {
     renderPanel('sketch')
     expect(screen.getByTitle('Drag (G)')).toBeEnabled()
-    expect(screen.getByTitle('Reset Viewport')).toBeEnabled()
+    // The viewport reset lives on the cube's Home corner now; the button must
+    // not come back to the sketch toolbar.
+    expect(screen.queryByTitle('Reset Viewport')).toBeNull()
     // The DXF import keeps its own disabled state, not the sketch verdict's wording.
     expect(screen.getByTitle('Import DXF')).toBeDisabled()
   })

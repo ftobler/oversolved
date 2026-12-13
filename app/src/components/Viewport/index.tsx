@@ -334,9 +334,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // publication, and fitToContent's plane fallback succeeds on the reference
   // planes, so an earlier attempt would spend the one fit framing them.
   const fitPendingRef = useRef(false)
-  // What armed the pending fit. A forced fit (Reset Viewport, the cube's Home)
-  // must still be forced when the frame retries it, or a press made before the
-  // camera was live would be downgraded to a load fit and held by the gate.
+  // What armed the pending fit. A forced fit (the cube's Home) must still be
+  // forced when the frame retries it, or a press made before the camera was
+  // live would be downgraded to a load fit and held by the gate.
   const fitKindRef = useRef<'auto' | 'force'>('auto')
   // Every explicit user camera move during this document's load. A load fit
   // armed after one would reframe the view the user already chose, so the
@@ -350,8 +350,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     if (!fitPendingRef.current) return
     // Don't auto-reframe while editing a sketch: rollback-driven body changes
     // during edit must not reposition the camera. The intent stays pending and
-    // lands once the edit ends. `force` is the explicit Reset Viewport press: a
-    // deliberate user request always reframes, even mid-edit.
+    // lands once the edit ends. `force` is the cube's Home press: a deliberate
+    // user request always reframes, even mid-edit.
     const editingSketch = !!useEditorState.getState().activeSketchFeatureId
     const published = publishedRef.current
     if (fitGate({ force, editingSketch, solveApplied: published.solveApplied }) === 'hold') {
@@ -376,17 +376,17 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
   // Imperative: re-arm the fit for the current document and attempt immediately.
   // This is the single camera-framing entry point: Part.handleFirstSolve calls
-  // it (unforced) on each document's first solve, and the Reset Viewport button
-  // and the cube's Home call it with force=true to reframe on demand. Guards
-  // (editing / no geometry yet / solve not published) live in tryFit, so a
-  // stale or mid-edit unforced call is harmless. A document with nothing
+  // it (unforced) on each document's first solve, and the cube's Home calls it
+  // with force=true to reframe on demand. Guards (editing / no geometry yet /
+  // solve not published) live in tryFit, so a stale or mid-edit unforced call
+  // is harmless. A document with nothing
   // measurable never settles; its thumbnail is a miss rather than an unframed
   // or blank capture.
   const autoZoomToFit = useCallback((force = false, onSettled?: () => void) => {
     traceCamera('fit:request', 'force=', force)
     if (force) {
-      // An explicit Reset Viewport / Home press outranks a gesture made during
-      // the load and restarts the gesture record with the new framing.
+      // An explicit Home press outranks a gesture made during the load and
+      // restarts the gesture record with the new framing.
       userCameraMovesRef.current = 0
     } else if (userCameraMovesRef.current > 0) {
       // The user already chose the view while this document was loading; the
@@ -399,8 +399,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     }
     fitPendingRef.current = true
     fitKindRef.current = force ? 'force' : 'auto'
-    // A new request owns the waiter: a Reset Viewport press must not inherit
-    // the first solve's capture and fire it on the forced fit.
+    // A new request owns the waiter: a Home press must not inherit the first
+    // solve's capture and fire it on the forced fit.
     fitSettledRef.current = onSettled ?? null
     tryFit(force)
     // Still pending (the solve has not been published, or the camera is not
@@ -424,8 +424,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // sceneTick render does not, and this is also what turns a fit armed after the
   // last frame into one that is attempted. We deliberately do NOT react to
   // edit-state (activeFeatureId) changes: a fit must only land for the initial
-  // solve or the manual Reset Viewport button, never on edit-exit, undo, or any
-  // other solve. tryFit no-ops unless a fit is armed.
+  // solve or the cube's Home press, never on edit-exit, undo, or any other
+  // solve. tryFit no-ops unless a fit is armed.
   useEffect(() => {
     if (fitPendingRef.current) invalidateRef.current?.()
   }, [parts, solveApplied, sceneTick])
@@ -444,7 +444,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
     if (fitPendingRef.current) traceCamera('fit:cancel')
     fitPendingRef.current = false
     // A cancelled fit must not hand a stale thumbnail a frame from a later,
-    // unrelated fit (a Reset Viewport press, for instance).
+    // unrelated fit (a Home press, for instance).
     fitSettledRef.current = null
   }, [])
 
@@ -1034,9 +1034,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           // through refs, and its 2D canvas is painted from the render loop's
           // useFrame; with the loop on demand each of those needs a frame.
           onRequestRender={requestRender}
-          // The Home corner is the sketch toolbar's Reset Viewport with no
-          // toolbar in reach: forced, so it reframes in either direction and
-          // also mid sketch edit, where the unforced load fit is held off.
+          // The Home corner is the only forced-fit control in the part editor:
+          // forced, so it reframes in either direction and also mid sketch
+          // edit, where the unforced load fit is held off.
           onHome={() => autoZoomToFit(true)}
         />
       </div>

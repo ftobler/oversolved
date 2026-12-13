@@ -21,7 +21,7 @@ describe('fitGate', () => {
     expect(fitGate({ ...solved, editingSketch: true })).toBe('hold')
   })
 
-  it('lets a forced fit (Reset Viewport) answer to neither hold', () => {
+  it('lets a forced fit (the cube\'s Home) answer to neither hold', () => {
     expect(fitGate({ force: true, editingSketch: true, solveApplied: 0 })).toBe('attempt')
     expect(fitGate({ force: true, editingSketch: false, solveApplied: 0 })).toBe('attempt')
   })
