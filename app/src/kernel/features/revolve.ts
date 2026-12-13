@@ -12,7 +12,7 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { booleanWithHistory } from '../occ/booleans'
 import { collectExtrudeLoops } from './faceProfile'
-import { samePlane, sketchToWorld2d, worldToSketch2d, type PlaneLike } from './shared/planes'
+import { samePlane, sketchToWorld2d, worldToSketch2d, planeAsAxis, type PlaneLike } from './shared/planes'
 import { dot, sub as sub3 } from '@/utils/vec3'
 import { surfaceEntityIds } from './shared/partRef'
 import { openJointHint, profileAreaReport } from './shared/profileLoops'
@@ -72,8 +72,10 @@ function fuseConsuming(
 /**
  * Resolve the revolve axis from its `axis` pick (mirrors the inline block in
  * `_solve_revolve`): a line edge or sketch line gives start -> end, a circular
- * edge gives its center and plane normal. The pick's own orientation is the
- * sweep sense; `direction: reverse` is how the user flips it.
+ * edge gives its center and plane normal, and a plane gives its origin and
+ * normal (so Front revolves about Z, Top about Y and Right about X, and a datum
+ * plane about its own normal). The pick's own orientation is the sweep sense;
+ * `direction: reverse` is how the user flips it.
  *
  * The pick is REQUIRED and is the only axis input. There is no default axis and
  * no stored `axis_origin` / `axis_direction` alternative: a revolve about world
@@ -84,10 +86,10 @@ function fuseConsuming(
  * Fail-loud guards: when the pick is set but the registry returns null (stale
  * pick -- the body rebuild minted new ancestry tokens, the edge was deleted, or
  * the sketch line was removed), OR when the resolved payload carries no usable
- * axis geometry (a degenerate line, a missing sketch plane, or an unrecognised
- * shape), the resolver throws so the revolve surfaces as a red feature and the
- * user re-picks the axis. Mirrors the rotation-axis guard in transformMirror
- * (`transform: rotation_axis not found`).
+ * axis geometry (a degenerate line, a missing sketch plane, a plane with a zero
+ * normal, or an unrecognised shape), the resolver throws so the revolve surfaces
+ * as a red feature and the user re-picks the axis. Mirrors the rotation-axis
+ * guard in transformMirror (`transform: rotation_axis not found`).
  */
 export function resolveRevolveAxis(
   feature: Dict,
@@ -96,11 +98,17 @@ export function resolveRevolveAxis(
 ): [number[], number[]] {
   const axisQuery = (feature.axis as string | undefined) || undefined
   if (!axisQuery) {
-    throw new Error('revolve: axis is required; pick an edge, sketch line, or circular edge')
+    throw new Error(
+      'revolve: axis is required; pick an edge, sketch line, circular edge or a plane (Front/Top/Right)',
+    )
   }
 
   const axisData = globalRepo.query(axisQuery, null, partStore) as Dict | null
-  if (axisData === null) {
+  // The plane branch reads every spelling, so a bare Front/Top/Right resolves
+  // where the repo only holds builtin_plane_front. A non-plane record gives
+  // null and the edge/face branches below read it as before.
+  const planeAxis = planeAsAxis(globalRepo, axisQuery, partStore)
+  if (axisData === null && planeAxis === null) {
     throw new Error(`revolve: axis query did not resolve: ${JSON.stringify(axisQuery)}`)
   }
 
@@ -116,30 +124,34 @@ export function resolveRevolveAxis(
   // Each branch yields null when its payload is degenerate (a zero-length line
   // or circle normal, a sketch line whose plane is gone); the throw below turns
   // that into a red feature rather than a revolve about some leftover axis.
-  let axis: [number[], number[]] | null = null
-  if ('start' in axisData && 'end' in axisData) {
-    axis = fromLine(axisData.start as number[], axisData.end as number[])
-  } else if ('center' in axisData && 'axis' in axisData) {
-    // Circle / arc / ellipse edge: the center sits on the rotation axis and the
-    // axis field (the circle's plane normal) is the rotation direction.
-    const raw = axisData.axis as number[]
-    const axLen = Math.sqrt(raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2])
-    if (axLen > 1e-12) {
-      axis = [[...(axisData.center as number[])], [raw[0] / axLen, raw[1] / axLen, raw[2] / axLen]]
-    }
-  } else if ('external_params' in axisData && axisData.kind === 'line') {
-    const sketchId = (axisData.sketch_id as string) ?? ''
-    const plane = sketchId ? (globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined) : undefined
-    if (plane) {
-      const params = axisData.external_params as number[]
-      axis = fromLine(sketchToWorld2d(params.slice(0, 2), plane), sketchToWorld2d(params.slice(2, 4), plane))
+  let axis: [number[], number[]] | null = planeAxis === null
+    ? null
+    : [[...planeAxis.origin], [...planeAxis.direction]]
+  if (axisData !== null) {
+    if ('start' in axisData && 'end' in axisData) {
+      axis = fromLine(axisData.start as number[], axisData.end as number[])
+    } else if ('center' in axisData && 'axis' in axisData) {
+      // Circle / arc / ellipse edge: the center sits on the rotation axis and the
+      // axis field (the circle's plane normal) is the rotation direction.
+      const raw = axisData.axis as number[]
+      const axLen = Math.sqrt(raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2])
+      if (axLen > 1e-12) {
+        axis = [[...(axisData.center as number[])], [raw[0] / axLen, raw[1] / axLen, raw[2] / axLen]]
+      }
+    } else if ('external_params' in axisData && axisData.kind === 'line') {
+      const sketchId = (axisData.sketch_id as string) ?? ''
+      const plane = sketchId ? (globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined) : undefined
+      if (plane) {
+        const params = axisData.external_params as number[]
+        axis = fromLine(sketchToWorld2d(params.slice(0, 2), plane), sketchToWorld2d(params.slice(2, 4), plane))
+      }
     }
   }
 
   if (axis === null) {
     throw new Error(
       'revolve: resolved axis payload carries no usable axis ' +
-        `(missing start/end, center/axis, or external_params+sketch plane for): ${JSON.stringify(axisQuery)}`,
+        `(missing start/end, center/axis, external_params+sketch plane, or a plane with a non-zero normal for): ${JSON.stringify(axisQuery)}`,
     )
   }
   return axis

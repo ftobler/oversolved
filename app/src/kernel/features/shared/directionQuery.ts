@@ -5,7 +5,8 @@
 // is reached only from the strict direction resolver.
 
 import type { Repository } from '../../query'
-import { sketchToWorld2d, type PlaneLike } from './planes'
+import type { PartSolid } from '../../types3d'
+import { planeAsAxis, sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisCarrierKind, type AxisSenseContext } from './axisSense'
 
 type Dict = Record<string, unknown>
@@ -52,7 +53,7 @@ function normalize3(d: number[]): number[] | null {
  * radius and axial extent the repo entry does not carry.
  */
 export interface CircularReference {
-  kind: 'cylinderface' | 'circular_edge' | 'sketch_circle' | 'straight_edge' | 'sketch_line'
+  kind: 'cylinderface' | 'circular_edge' | 'sketch_circle' | 'straight_edge' | 'sketch_line' | 'plane_axis'
   axis: number[]
   origin: number[]
   radius?: number
@@ -65,9 +66,10 @@ export interface CircularReference {
  * Resolve a query to a circular/linear reference, shared by the direction/axis
  * resolvers and the helix leaf. Handles straight edge ({start, end}), circular/
  * arc/ellipse edge ({center, axis}), sketch line/circle/arc
- * ({external_params, kind}) lifted through the sketch plane, and cylindrical
- * face (type + axis). A planar face is NOT handled here: the direction
- * resolvers fall back to its normal themselves.
+ * ({external_params, kind}) lifted through the sketch plane, cylindrical
+ * face (type + axis), and a plane record as its normal through its origin
+ * (`plane_axis`; see planes.ts planeAsAxis). A planar face is NOT handled here:
+ * the direction resolvers fall back to its normal themselves.
  *
  * Edge payloads from edgeAncestryPayload carry all geometry keys regardless of
  * the actual edge kind, with undefined for inapplicable fields; truthy checks
@@ -79,6 +81,19 @@ export function resolveCircularReference(
   partStore: Record<string, unknown> | null,
 ): CircularReference | null {
   if (!query) return null
+
+  // A plane record is an axis: the line through its origin along its unit
+  // normal. Read first so the bare Front/Top/Right spelling resolves too (the
+  // repo only holds the builtin_plane_* keys, and planeAsAxis is the one
+  // spelling path that translates them), and so a plane never falls through to
+  // the direction resolvers' flat-face normal fallback. It carries no radius
+  // and no extent, because a plane has neither. A flat B-rep face is not a
+  // plane here, so that fallback still serves it.
+  const plane = planeAsAxis(globalRepo, query, partStore as Record<string, PartSolid> | null)
+  if (plane !== null) {
+    return { kind: 'plane_axis', axis: plane.direction, origin: plane.origin, xAxis: plane.xAxis }
+  }
+
   const data = globalRepo.query(query, null, partStore) as Dict | null
   if (!data) return null
 
@@ -150,8 +165,9 @@ export function resolveCircularReference(
 
 /**
  * Resolve a query to a 3D line {start, direction}, shared by the direction/axis
- * resolvers. Circular/linear references go through resolveCircularReference; a
- * planar face falls back to its normal (the array runs along it).
+ * resolvers. Circular/linear references (a plane record included, as its normal
+ * through its origin) go through resolveCircularReference; a planar face falls
+ * back to its normal (the array runs along it).
  */
 function resolveQueryToLine(
   query: string,
@@ -246,7 +262,8 @@ export function resolveDirectionQueryStrict(
  *  tessellated face datum has a surface frame), so its sense is read from OCC
  *  when a context is supplied; a circular edge and a sketch circle come from
  *  the circular reference. A straight edge, a sketch line or a planar face is
- *  not an axis carrier. */
+ *  not an axis carrier. A plane is not one either: it has no free end, so the
+ *  plane's normal sense is the sense. */
 export function resolveAxisCarrierRef(
   query: string,
   globalRepo: Repository,

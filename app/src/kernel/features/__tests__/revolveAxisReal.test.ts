@@ -11,8 +11,13 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
 import { SharedHarness } from '../../occ/sharedHarness'
+import { DisposeScope } from '../../occ/disposeScope'
+import { volumeOf } from '../../occ/volume'
 import { setSketchSolver, resetSketchSolver } from '../sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
+import type { OccShape } from '../../occ/occTypes'
+import type { BuildResponse } from '../../builder'
+import type { PartSolid } from '../../types3d'
 const oc = await loadOcc()
 const solveBytes = loadSolver()
 
@@ -167,8 +172,7 @@ describe.skipIf(!oc || !solveBytes)('revolve axis from query (real OCC + Rust so
     expect(String(h.res(r, 'rev1').exception)).toMatch(/axis is required/)
   })
 
-  it('revolve axis resolves from a sketch line entity query', () => {
-    // The entity-pick path: picking a sketch line in the viewport stores
+  it('revolve axis resolves from a sketch line entity query', () => {    // The entity-pick path: picking a sketch line in the viewport stores
     // `@<sketchId>/<entityId>` (resolveAxisQuery's entity: branch). Branch B
     // of resolveRevolveAxis reads the slash-registered external_params and
     // lifts them to world coords via the sketch's _pt_<id> plane frame. If
@@ -195,5 +199,42 @@ describe.skipIf(!oc || !solveBytes)('revolve axis from query (real OCC + Rust so
       // direction[2] ~ 0.
       expect(Math.abs(handle.direction[2])).toBeGreaterThan(0.5)
     }
+  })
+
+  // A plane pick is an axis: its normal through its origin. Top is world Y
+  // through the origin, the common "revolve about Y" case, and it needs no
+  // throwaway axis sketch.
+  function volumeAt(result: BuildResponse, featureId: string, partId: string): number {
+    const store = result._build_state!.checkpoints[featureId].body_store_snapshot as Record<string, PartSolid>
+    const scope = new DisposeScope()
+    try {
+      return volumeOf(oc!, scope, h.table.get<OccShape>(store[partId].shape!))
+    } finally {
+      scope.dispose()
+    }
+  }
+
+  it('revolves a rectangle about the Top plane into a tube', () => {
+    // Rect x in [10, 20], y in [0, 30] on Front, swept 360 about Top (world Y).
+    const r = h.run({ features: [
+      rectSketch('sk1', 10, 30, 10, 0),
+      { id: 'rev1', kind: 'revolve', label: 'Revolve',
+        revolve: { sketch: ['$sk1'], angle: 360, axis: '@builtin_plane_top', operation: 'new' } },
+    ] })
+    expect(h.res(r, 'rev1').status, String(h.res(r, 'rev1').exception)).toBe('ok')
+    expect(h.res(r, 'rev1').body_id).toBe('body_rev1')
+    expect(volumeAt(r, 'rev1', 'body_rev1')).toBeCloseTo(Math.PI * (20 * 20 - 10 * 10) * 30, 4)
+  })
+
+  it('refuses a profile the Top plane axis cuts through', () => {
+    // Same axis, but the rectangle straddles x = 0, so the axis runs through its
+    // interior. The existing through-profile guard sees a plane axis unchanged.
+    const r = h.run({ features: [
+      rectSketch('sk1', 10, 10, -5, 0),
+      { id: 'rev1', kind: 'revolve', label: 'Revolve',
+        revolve: { sketch: ['$sk1'], angle: 360, axis: 'Top', operation: 'new' } },
+    ] })
+    expect(h.res(r, 'rev1').status).toBe('exception')
+    expect(String(h.res(r, 'rev1').exception)).toMatch(/crosses profile area sk1/)
   })
 })

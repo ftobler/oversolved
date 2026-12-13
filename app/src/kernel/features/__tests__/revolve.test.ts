@@ -4,7 +4,7 @@
 // call, so `oc`/`table` are never touched.
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { Repository } from '../../query'
+import { Repository, initGlobalRepo } from '../../query'
 import { solveRevolve, resolveRevolveAxis } from '../revolve'
 import { collectExtrudeLoops } from '../faceProfile'
 import type { HandleTable } from '../../occ/handleTable'
@@ -289,5 +289,43 @@ describe('resolveRevolveAxis fail-loud guards', () => {
     const [origin, direction] = resolveRevolveAxis({ axis: '@sk_line' }, repo, {})
     expect(origin).toEqual([10, 0, 0])
     expect(direction).toEqual([1, 0, 0])
+  })
+})
+
+describe('resolveRevolveAxis plane picks', () => {
+  it('reads a builtin plane as its normal through the origin', () => {
+    const repo = initGlobalRepo()
+    expect(resolveRevolveAxis({ axis: '@builtin_plane_top' }, repo, {})).toEqual([[0, 0, 0], [0, 1, 0]])
+    expect(resolveRevolveAxis({ axis: '@builtin_plane_front' }, repo, {})).toEqual([[0, 0, 0], [0, 0, 1]])
+  })
+
+  it('reads the bare Front/Top/Right names through the same spelling path', () => {
+    const repo = initGlobalRepo()
+    expect(resolveRevolveAxis({ axis: 'Top' }, repo, {})).toEqual([[0, 0, 0], [0, 1, 0]])
+    expect(resolveRevolveAxis({ axis: 'Right' }, repo, {})).toEqual([[0, 0, 0], [1, 0, 0]])
+  })
+
+  it('reads a datum plane as its own normal through its own origin', () => {
+    const repo = initGlobalRepo()
+    repo.register('pl1', {
+      type: 'plane', origin: [0, 0, 10], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+    })
+    expect(resolveRevolveAxis({ axis: '@pl1' }, repo, {})).toEqual([[0, 0, 10], [0, 0, 1]])
+  })
+
+  it('names a plane in the missing-axis refusal', () => {
+    expect(() => resolveRevolveAxis({}, new Repository(), {})).toThrow(
+      /pick an edge, sketch line, circular edge or a plane \(Front\/Top\/Right\)/,
+    )
+  })
+
+  it('names a plane in the unusable-payload refusal', () => {
+    const repo = new Repository()
+    repo.register('pl1', {
+      type: 'plane', origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 0],
+    })
+    expect(() => resolveRevolveAxis({ axis: '@pl1' }, repo, {})).toThrow(
+      /a plane with a non-zero normal/,
+    )
   })
 })
