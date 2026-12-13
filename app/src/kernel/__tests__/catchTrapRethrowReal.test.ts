@@ -111,7 +111,7 @@ describe.skipIf(!oc)('operational catches rethrow traps (real OCC)', () => {
     try {
       const box = makeBox(oc!, scope, 10, 10, 10)
       const faces = canonicalFaces(oc!, scope, box) as OccShape[]
-      const trapOc = ocWithThrowingClass('BRepAlgoAPI_Defeaturing', HEAP_TRAP)
+      const trapOc = ocWithThrowingClass('OversolvedDefeaturing', HEAP_TRAP)
       expect(() => applyDeleteFacesWithLineage(trapOc, scope, box, [faces[0]]))
         .toThrow(WebAssembly.RuntimeError)
     } finally {
@@ -188,7 +188,7 @@ describe.skipIf(!oc)('operational catches rethrow traps (real OCC)', () => {
       try {
         const box = makeBox(oc!, scope, 10, 10, 10)
         const faces = canonicalFaces(oc!, scope, box) as OccShape[]
-        const plainOc = ocWithThrowingClass('BRepAlgoAPI_Defeaturing', () => new Error('build failed'))
+        const plainOc = ocWithThrowingClass('OversolvedDefeaturing', () => new Error('build failed'))
         const result = applyDeleteFacesWithLineage(plainOc, scope, box, [faces[0]])
         expect(result.applied).toBe(false)
         expect(result.failedGroups.length).toBeGreaterThan(0)

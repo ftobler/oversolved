@@ -6,7 +6,7 @@
   },
   "license": "own",
   "severity": "hard",
-  "what": "the delete_face prefix of kiste.yaml: two flat faces off the patterned and chamfered body heal, and every face and edge keeps its construction name (the slowest feature of the document, the measurement the plan is about)",
+  "what": "the delete_face prefix of kiste.yaml: two flat 1 mm ledge rings off the patterned and chamfered body heal at the first extension scale, and only the picks lose their names (OCCT's full feature-diagonal extension re-minted 38 face names; the frozen names are the inherited ones the extension ladder keeps)",
   "features": {
     "default": "ok",
     "except": {
@@ -28,12 +28,12 @@
   "topology": "strict",
   "measures": {
     "bodies": 1,
-    "volume": 80195.81288409237,
-    "area": 61940.82213613259,
+    "volume": 80195.81288420538,
+    "area": 61940.82213615248,
     "centroid": [
-      -2.434878458821088e-11,
-      36.70746995004718,
-      1.0483097462281325e-11
+      7.016176680087648e-11,
+      36.70746995006024,
+      3.306088319749884e-11
     ],
     "bbox": [
       -41,

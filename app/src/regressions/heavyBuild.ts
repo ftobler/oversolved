@@ -3,9 +3,12 @@
  *
  * The corpus suite builds a case in its own fork, and `test-setup.ts` fails a
  * test that holds the event loop past 30 s without a macrotask. A document whose
- * ONE synchronous kernel call is longer than that (the delete_face after a
- * chamfer on `kiste.yaml` is 16 s idle and over 30 s on a contended box) cannot
- * be split: OCCT's call is not interruptible. So the build runs in a child
+ * ONE synchronous kernel call is longer than that cannot be split: OCCT's call
+ * is not interruptible. The delete_face after a chamfer on `kiste.yaml` was 16 s
+ * idle and over 30 s on a contended box at upstream's extension length; delete
+ * face's scale ladder makes it 0.6 s, and the case keeps the flag so a ladder
+ * that falls back to upstream's length fails by its measures, not by starving
+ * the in-process suite's guard. So the build runs in a child
  * started the same way `kernel/solveTimeout.ts` starts its solve child
  * (`--experimental-strip-types` plus the `@/` alias hooks); the parent awaits
  * IPC, and the child's `RegressionBuild` crosses back as plain data for

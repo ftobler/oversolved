@@ -358,7 +358,7 @@ function generatedFaces(
  * inherited by IsSame against the preimage pool.
  *
  * Typed on the minimal [[OccModifierHistory]] so a non-edge modifier
- * (delete-face's BRepAlgoAPI_Defeaturing) reuses the identical classification;
+ * (delete-face's defeaturing maker) reuses the identical classification;
  * the far-edge rule below is what makes "no new faces" fall out correctly for a
  * heal-only operation.
  */

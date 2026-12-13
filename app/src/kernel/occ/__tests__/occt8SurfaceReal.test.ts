@@ -180,6 +180,7 @@ const INTERFACE_CLASSES: Record<string, string[] | null> = {
   OccThickSolidMaker: ['BRepOffsetAPI_MakeThickSolid'],
   OccOffsetShapeMaker: ['BRepOffsetAPI_MakeOffsetShape'],
   OccDefeaturingMaker: ['BRepAlgoAPI_Defeaturing'],
+  OccScaledDefeaturingMaker: ['OversolvedDefeaturing'],
   OccHistory: ['BRepTools_History'],
   OccHistoryHandle: ['Handle_BRepTools_History'],
   OccExtrema: ['BRepExtrema_DistShapeShape'],

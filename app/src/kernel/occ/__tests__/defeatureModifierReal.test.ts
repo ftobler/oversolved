@@ -37,7 +37,7 @@ import {
 } from '../primitives'
 import { canonicalFaces, canonicalEdges, readPartNames } from '../partNames'
 import { applyFilletWithDiff, applyChamferWithDiff, isValidShape } from '../edgeModifier'
-import { applyDeleteFacesWithLineage, neighbourRing } from '../defeature'
+import { applyDeleteFacesWithLineage, EXTENSION_SCALES, neighbourRing } from '../defeature'
 import { modifierWedge, RUNG_WEDGE } from '../defeatureWedge'
 import { booleanWithDiff, exploreSolids, shapeIsValid } from '../booleans'
 import { volumeOf } from '../volume'
@@ -282,11 +282,16 @@ type CellResult = 'pass' | 'fail' | 'not attempted'
  *  showed has nothing to convert (ring already Sphere/Plane/Plane, picks the
  *  only B-splines); rung 2 is our splitter wedge. A cell that changes updates
  *  this table in the same commit, after reviewing why. */
-const MATRIX: Record<string, CellResult> = {
+const MATRIX: Record<string, CellResult | string> = {
   'chamfer/rung 1': 'fail',
+  // Upstream's full-diagonal extension refuses the chamfer band, a quarter of it
+  // removes it: the adapter's scale ladder carries this group on rung 1 (the
+  // band cross-check against the wedge agrees), so rung 2 no longer runs for it.
+  'chamfer/rung 1 ladder': 'scale 0.25',
   'chamfer/rung 1b': 'not attempted',
   'chamfer/rung 2': 'pass',
   'fillet/rung 1': 'fail',
+  'fillet/rung 1 ladder': 'fail',
   'fillet/rung 1b': 'not attempted',
   'fillet/rung 2': 'pass',
 }
@@ -346,6 +351,21 @@ describe.skipIf(!oc || !solveBytes || !topologyBytes)('delete face on the report
     }) ? 'pass' : 'fail'
   }
 
+  // Rung 1 through the adapter's scale ladder: the first scale at which the
+  // helper deletes every pick, or 'fail'.
+  const rung1Ladder = (scope: DisposeScope, picks: OccShape[]): string => {
+    for (const scale of EXTENSION_SCALES) {
+      const maker = scope.track(new occ.OversolvedDefeaturing())
+      maker.SetShape(shape)
+      for (const face of picks) maker.AddFaceToRemove(face)
+      maker.SetToFillHistory(true)
+      maker.SetExtensionScale(scale)
+      maker.Build(noProgress(occ))
+      if (maker.IsDone() && picks.every((face) => maker.IsDeleted(face))) return `scale ${scale}`
+    }
+    return 'fail'
+  }
+
   // Rung 2 alone: build the wedge, apply it, and run the plan's gate.
   const rung2 = (scope: DisposeScope, picks: OccShape[]): CellResult => {
     try {
@@ -367,10 +387,11 @@ describe.skipIf(!oc || !solveBytes || !topologyBytes)('delete face on the report
   }
 
   it('pins which rung carries each modifier group', () => {
-    const measured: Record<string, CellResult> = {}
+    const measured: Record<string, CellResult | string> = {}
     for (const [index, label] of [[0, 'chamfer'], [1, 'fillet']] as const) {
       const picks = groups[index]
       measured[`${label}/rung 1`] = rung1(live, picks)
+      measured[`${label}/rung 1 ladder`] = rung1Ladder(live, picks)
       // Step 0's table: the ring is analytic and the picks are the only
       // B-spline faces, so there is no surface for a pre-condition to convert.
       measured[`${label}/rung 1b`] = 'not attempted'
@@ -387,8 +408,17 @@ describe.skipIf(!oc || !solveBytes || !topologyBytes)('delete face on the report
       // the body store's name arrays describe the original shape, not the
       // intermediate one.
       let currentNames: ReturnType<typeof readPartNames> = readPartNames(occ, scope, shape, part)
+      // Each pick is carried by its name, the way the document's query resolves
+      // it: since the scale ladder, rung 1 removes the chamfer and extends the
+      // band next to it, so the fillet face of the original shape is no longer
+      // a face of the intermediate one. Its UUID is.
+      const pickUuids = groups.map((g) => g.map((face) => currentNames.faceNames.get(face as OccSubShape)))
       for (const [index, featureId] of [[0, CHAMFER_DELETE], [1, FILLET_DELETE]] as const) {
-        const picks = groups[index]
+        const picks = pickUuids[index].map((uuid) => {
+          const found = [...currentNames.faceNames.entries()].find(([, name]) => name === uuid)
+          if (uuid === undefined || found === undefined) throw new Error(`pick ${uuid} lost its face`)
+          return found[0] as OccShape
+        })
         const ring = neighbourRing(occ, scope, current, picks)
         const old = { createdBy: featureId, ...currentNames }
         // The two supports and the end cap of a modifier band, by surface class.

@@ -1,18 +1,30 @@
 // `applyDeleteFacesWithLineage`: the OCC adapter the delete-face leaf
 // (features/deleteFace.ts) calls to remove picked faces and heal the gap.
 //
-// The healing is a ladder. Rung 1 is OCCT `BRepAlgoAPI_Defeaturing` (the shipped
-// route); rung 1b is the plan's pre-conditioned retry, which Step 0 found
-// nothing to convert for; rung 2 (defeatureWedge.ts) rebuilds the material an
-// edge modifier removed or added and fuses/cuts it back. A group falls through
-// the rungs in order and the final refusal names every rung and its reason.
+// The healing is a ladder. Rung 1 is OCCT defeaturing, through the build repo's
+// `OversolvedDefeaturing` (upstream's algorithm with a settable neighbour
+// extension), tried at the `EXTENSION_SCALES` in order; rung 1b is the plan's
+// pre-conditioned retry, which Step 0 found nothing to convert for; rung 2
+// (defeatureWedge.ts) rebuilds the material an edge modifier removed or added
+// and fuses/cuts it back. A group falls through the rungs in order and the
+// final refusal names every rung and its reason.
+//
+// Why the scales: upstream grows every neighbour of a feature by the feature's
+// bbox diagonal. A long narrow feature (the 1 mm ledge rings of
+// bugreports/kiste.yaml, 100 mm diagonals) then intersects 200 mm surfaces
+// with everything, 15 s instead of 0.6 s, and the oversized walls split faces
+// far from the feature that the final unify merges back without a Modified
+// link, so upstream's history reports untouched faces as deleted and their
+// names are re-minted. A short extension that cannot close the gap fails like
+// any impossible removal (a pick not IsDeleted), so the ladder just goes on to
+// the next scale; scale 1 is upstream exactly.
 //
 // Call shape and history are pinned by defeatureReal.test.ts against the real
 // OCC build:
 //   - `SetShape` + `AddFaceToRemove` per face + `SetToFillHistory(true)` +
-//     `Build` is the working call; every requested face reports `IsDeleted`,
-//     every neighbour reports one `Modified` image (or survives by IsSame), and
-//     no face is `Generated` (nothing new is invented).
+//     `SetExtensionScale` + `Build` is the working call; every requested face
+//     reports `IsDeleted`, every neighbour reports one `Modified` image (or
+//     survives by IsSame), and no face is `Generated` (nothing new is invented).
 //   - The BOPAlgo warning surface is unbound, so an impossible removal is a
 //     SILENT NO-OP: `IsDone` is true and the shape is unchanged. The only
 //     reliable failure signal is `IsDeleted(face) == false` for a requested
@@ -36,7 +48,7 @@
 // the support pair.
 
 import { drainList, type DisposeScope } from './disposeScope'
-import type { OccModule, OccShape, OccSubShape, OccModifierHistory } from './occTypes'
+import type { OccModule, OccShape, OccSubShape, OccModifierHistory, OccScaledDefeaturingMaker } from './occTypes'
 import { noProgress } from './defaultArgs'
 import {
   exploreEdges,
@@ -87,6 +99,16 @@ export interface DefeatureResult {
 const ANALYTIC_SURFACE_TYPES: ReadonlySet<string> = new Set(
   FACE_RESTRICTION_TYPES.filter((t) => t !== 'face'),
 )
+
+// Rung 1's neighbour extensions, as fractions of the feature's bbox diagonal,
+// shortest first; the last is upstream's own length. A call takes the first
+// scale at which every viable group's picks are deleted (one scale per call;
+// see buildLadder for a call that mixes narrow and wide groups), so a narrow
+// feature pays for a short extension and a wide one (whose gap really is the
+// size of its box) falls through to 1. A failed short try is cheap: the
+// surfaces it intersects are small. On kiste.yaml's ledge rings 1/16 is 0.6 s where 1 is
+// 15 s, with the same solid.
+export const EXTENSION_SCALES: readonly number[] = [1 / 16, 1 / 4, 1]
 
 // The two user-facing refusals. Kept as phrases (the leaf prefixes
 // `delete_face:`) so the same text reaches a red chip's tooltip.
@@ -566,26 +588,76 @@ export function applyDeleteFacesWithLineage(
     return applyWedgeFallback(oc, scope, shape, groups, faces, rung1Reason, old)
   }
 
-  // One call with every viable group's faces. Returns null on IsDone false or a
-  // thrown wasm exception (guard 4).
-  const build = (gs: readonly number[][]): { maker: OccModifierHistory; built: OccShape } | null => {
+  type Built = { maker: OccModifierHistory; built: OccShape }
+
+  // One call with every listed group's faces at one extension scale. Returns
+  // null on IsDone false or a thrown wasm exception (guard 4).
+  const build = (gs: readonly number[][], scale: number): Built | null => {
+    let maker: OccScaledDefeaturingMaker | null = null
     try {
-      const maker = scope.track(new oc.BRepAlgoAPI_Defeaturing())
+      maker = scope.track(new oc.OversolvedDefeaturing())
       maker.SetShape(shape)
       for (const g of gs) for (const i of g) maker.AddFaceToRemove(faces[i])
       maker.SetToFillHistory(true)
-      // One synchronous kernel call: on a many-face body it is the whole cost of
-      // the feature, so the build bench attributes it by name.
-      timePhase('defeature.occt', () => maker.Build(noProgress(oc)))
-      if (!maker.IsDone()) return null
+      maker.SetExtensionScale(scale)
+      // One synchronous kernel call per try: on a many-face body it is the
+      // whole cost of the feature, so the build bench attributes it by name.
+      const live = maker
+      timePhase('defeature.try', () => live.Build(noProgress(oc)))
+      if (!maker.IsDone()) {
+        scope.release(maker)
+        return null
+      }
       return { maker, built: scope.track(maker.Shape()) }
     } catch (e) {
       swallowUnlessTrap(e)
+      // Up to one maker per scale: a throwing try must not hold its heap until
+      // the scope ends.
+      if (maker !== null) scope.release(maker)
       return null
     }
   }
 
-  const first = build(viable)
+  // The scale ladder, one scale per call (a per-group scale would need
+  // sequential calls on a changing body). The first scale that deletes every
+  // group's picks wins. Otherwise the try that carried the most whole groups is
+  // kept, so the call never heals fewer groups than upstream's single call (the
+  // last scale). Ties go to the shorter scale: cheaper, and it keeps the names
+  // the long extension re-mints. When no try carried a group, the latest one
+  // that built is kept so the guards word each group's refusal as before; if
+  // that is not the last scale, the last scale did not build, which reads as a
+  // failed build exactly as the single call did. The kept try goes to the
+  // per-group guards below, partial or not.
+  const buildLadder = (gs: readonly number[][]): (Built & { scale: number }) | null =>
+    timePhase('defeature.occt', () => {
+      let best: (Built & { scale: number; carried: number }) | null = null
+      const drop = (b: Built): void => {
+        scope.release(b.built)
+        scope.release(b.maker)
+      }
+      for (const scale of EXTENSION_SCALES) {
+        const attempt = build(gs, scale)
+        if (attempt === null) continue
+        const carried = gs.filter((g) => g.every((i) => isDeleted(attempt.maker, faces[i]))).length
+        if (carried === gs.length) {
+          if (best !== null) drop(best)
+          return { ...attempt, scale }
+        }
+        if (best === null || carried > best.carried || (carried === 0 && best.carried === 0)) {
+          if (best !== null) drop(best)
+          best = { ...attempt, scale, carried }
+        } else {
+          drop(attempt)
+        }
+      }
+      if (best !== null && best.carried === 0 && best.scale !== EXTENSION_SCALES[EXTENSION_SCALES.length - 1]) {
+        drop(best)
+        return null
+      }
+      return best
+    })
+
+  const first = buildLadder(viable)
   if (first === null) {
     for (const g of viable) rung1Reason.set(g[0], REASON_BUILD)
     return applyWedgeFallback(oc, scope, shape, groups, faces, rung1Reason, old)
@@ -645,12 +717,12 @@ export function applyDeleteFacesWithLineage(
   // Insurance: redo the call with only the groups that succeeded, so a failed
   // group can never leave a half-healed state behind, whatever the single call's
   // internal isolation does. Cheap, and the result no longer depends on unbound
-  // OCC internals.
+  // OCC internals. The redo runs at the scale whose try carried the groups.
   let maker = first.maker
   let built = first.built
   if (succeeded.length < viable.length) {
     scope.release(built)
-    const redone = build(succeeded)
+    const redone = timePhase('defeature.occt', () => build(succeeded, first.scale))
     if (redone === null) {
       for (const g of succeeded) rung1Reason.set(g[0], REASON_BUILD)
       return refuse()

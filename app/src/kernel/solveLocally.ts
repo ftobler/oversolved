@@ -1554,8 +1554,8 @@ export async function buildAndMeasureLocally(
   let faulted = false
   try {
     // The stepper yields a macrotask between features, so a heavy document does
-    // not hold this thread for the whole build (a corpus case's 16 s defeaturing
-    // call is one feature; everything around it can breathe). The result is the
+    // not hold this thread for the whole build (a long kernel call is one
+    // feature; everything around it can breathe). The result is the
     // same state a synchronous build produces, and this path never aborts.
     const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), () => false)
     if ('aborted' in built) throw new Error('buildAndMeasureLocally: the build aborted without being asked to')

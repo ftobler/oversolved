@@ -1,5 +1,5 @@
 // The delete-face leaf: remove picked faces from a solid and heal the gap by
-// extending the neighbours' surfaces (OCCT BRepAlgoAPI_Defeaturing). Face
+// extending the neighbours' surfaces (OCCT defeaturing, occ/defeature.ts). Face
 // resolution is construction-based (never geometry), through the shared
 // resolveFacesByQuery (UUID tier then stable-ancestry tier). Faces are grouped
 // by owning body exactly like fillet/chamfer's edge refs, so a feature may heal

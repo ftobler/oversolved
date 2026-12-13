@@ -287,6 +287,20 @@ export interface OccDefeaturingMaker extends OccModifierHistory {
 }
 
 /**
+ * OversolvedDefeaturing (build repo helper, `bindings/oversolved_defeature.cpp`
+ * over a link-time derived copy of BOPAlgo_RemoveFeatures): the same surface as
+ * BRepAlgoAPI_Defeaturing plus the adjacent-face extension. Upstream grows every
+ * neighbour of a removed feature by the feature's bbox diagonal; the scale
+ * multiplies that length (1, the default, is upstream exactly). A scale too
+ * short to close the gap fails like an impossible removal: `IsDone` true, the
+ * face not `IsDeleted`. A scale that is not positive and finite throws.
+ */
+export interface OccScaledDefeaturingMaker extends OccDefeaturingMaker {
+  SetExtensionScale(scale: number): void
+  ExtensionScale(): number
+}
+
+/**
  * BRepTools_History from a boolean op (algo.History()) or a ShapeUpgrade
  * (unify.History_1()). The `Modified`/`Generated` lists drain via
  * Size/First_1/RemoveFirst -- there is no list-iterator binding in this build.
@@ -1450,8 +1464,11 @@ export interface OccModule extends OccBaseModule {
   // ─── delete-face leaf ───
   // BRepAlgoAPI_Defeaturing: remove picked faces, extend the neighbour surfaces
   // and re-intersect. The plain (suffix-free) ctor is what the shipped build
-  // binds, pinned by defeatureReal.test.ts.
+  // binds, pinned by defeatureReal.test.ts. The delete-face adapter calls the
+  // helper below; this stays for the probes that compare against upstream.
   BRepAlgoAPI_Defeaturing: new () => OccDefeaturingMaker
+  // The same algorithm with a settable neighbour extension (helper, r6).
+  OversolvedDefeaturing: new () => OccScaledDefeaturingMaker
 
   // ─── transform / mirror / array group ───
   gp_Trsf_1: new () => OccTrsf

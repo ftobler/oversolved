@@ -1,7 +1,8 @@
 // @vitest-environment node
 //
-// The delete-face adapter charges its two kernel phases through
-// occ/phaseTimer.ts: `defeature.occt` for the one defeaturing `Build` call and
+// The delete-face adapter charges its kernel phases through occ/phaseTimer.ts:
+// `defeature.occt` once around rung 1's extension ladder, `defeature.try` for
+// each defeaturing `Build` the ladder runs (one per scale tried), and
 // `defeature.wedge` for the wedge cross-check of a modifier band. The timer is
 // off in production, so the off state must stay a pure pass-through and the on
 // state must not change the result.
@@ -87,9 +88,10 @@ describe.skipIf(!oc)('delete-face phase timing (real OCC)', () => {
       const phases = stopPhaseTiming()
 
       expect(result.applied, result.failedGroups[0]?.reason).toBe(true)
-      // One defeaturing call, then exactly one cross-check wedge: the band is
-      // rejected or accepted on that one comparison.
+      // One ladder, then exactly one cross-check wedge: the band is rejected or
+      // accepted on that one comparison, whichever scale carried it.
       expect(phases.get('defeature.occt')?.calls).toBe(1)
+      expect(phases.get('defeature.try')?.calls).toBeGreaterThanOrEqual(1)
       expect(phases.get('defeature.wedge')?.calls).toBe(1)
       expect(volumeOf(OCC, scope, result.shape)).toBeCloseTo(volumeOf(OCC, scope, flat), 2)
     } finally {
@@ -109,6 +111,8 @@ describe.skipIf(!oc)('delete-face phase timing (real OCC)', () => {
 
       expect(result.applied, result.failedGroups[0]?.reason).toBe(true)
       expect(phases.get('defeature.occt')?.calls).toBe(1)
+      // The top face closes the hole without growing: the first scale holds.
+      expect(phases.get('defeature.try')?.calls).toBe(1)
       expect(phases.get('defeature.wedge')).toBeUndefined()
       // The hole's material comes back: the 20 x 20 x 10 box.
       expect(volumeOf(OCC, scope, result.shape)).toBeCloseTo(4000, 2)

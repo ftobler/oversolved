@@ -10,7 +10,7 @@ licensed under the [GNU LGPL 2.1](LICENSE-LGPL-2.1.txt) with the
 ## What is distributed
 
 `occt.js` and `occt.wasm`, served unmodified from `/occ/` exactly as published
-in the `occt-8.0.1-r5` release of the oversolved-occt build, which compiles OCCT
+in the `occt-8.0.1-r6` release of the oversolved-occt build, which compiles OCCT
 `V8.0.1` (commit `b8f597c677811d1f9f4d8a97f5ae2825c0353a42`) to WebAssembly.
 The release's own copies of the license texts, `LICENSE_LGPL_21.txt` and
 `OCCT_LGPL_EXCEPTION.txt`, are served beside them, as is `bound.json`, the
@@ -24,14 +24,14 @@ shows the module shape the loader expects.
 ## Corresponding source
 
 OCCT V8.0.1 together with the oversolved-occt build at the commit that produced
-the binary (`44fccaa8014594e68f57543bac78c44eeec22775`), which generates the
+the binary (`0ef608e43b93476dabb69f43181206f06e015768`), which generates the
 JavaScript bindings and holds the compile and link flags. Both archives are
 served from this site, next to the binary they build:
 
 - [occt-V8.0.1.tar.gz](source/occt-V8.0.1.tar.gz)
   (sha256 `6297cc55a1720523a437c54d07dc16b9da8c5f5ab5800da3c6ebded568d53c18`)
-- [oversolved-occt-44fccaa-src.tar.gz](source/oversolved-occt-44fccaa-src.tar.gz)
-  (sha256 `338f7aaf0f709a93135c6c5f088fd30545dcc016d054f535fa195d0236af26b7`)
+- [oversolved-occt-0ef608e-src.tar.gz](source/oversolved-occt-0ef608e-src.tar.gz)
+  (sha256 `0cd5814afdccb419870dec739793063d388171d42f2fdcf8c0eb2f9593ec4c89`)
 - [SHA256SUMS](source/SHA256SUMS)
 
 Upstream:
