@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
 import { DisposeScope } from '../../occ/disposeScope'
 import { HandleTable } from '../../occ/handleTable'
-import { Repository } from '../../query'
+import { Repository, initGlobalRepo } from '../../query'
 import { sortedFacesOf } from '../../occ/faceLoops'
 import { makeCylinderWithFaces, makeCircleEdge, makeLineEdge } from '../../occ/primitives'
 import { solveHelix } from '../helix'
@@ -274,6 +274,60 @@ describe.skipIf(!oc)('helix leaf (real OCC)', () => {
         expect(left.curve.points[i][1]).toBeCloseTo(right.curve.points[i][1], 6)
         expect(left.curve.points[i][2]).toBeCloseTo(right.curve.points[i][2], 6)
       }
+    } finally {
+      table.disposeAll()
+      scope.dispose()
+    }
+  })
+
+  it('a builtin plane reference is its normal through the origin, radius entered', () => {
+    // Front is world Z through the origin and its frame x_axis is +X, so a
+    // radius-5 helix starts at (5, 0, 0) and climbs +Z. No OCC shape is read:
+    // the repo record is the whole reference.
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    const repo = initGlobalRepo()
+    try {
+      const result = solveHelix(oc!, scope, table, {
+        id: 'hx1', kind: 'helix',
+        helix: {
+          reference: '@builtin_plane_front', radius_mode: 'entered', radius: 5,
+          mode: 'pitch_height', pitch: 2, height: 10, hand: 'right', direction: 'normal',
+          start_angle: 0, offset: 0,
+        },
+      }, repo, {})
+
+      expect(result.status).toBe('ok')
+      expect(result.helix.radius).toBeCloseTo(5)
+      expect(result.helix.turns).toBeCloseTo(5)
+      expect(result.placement.axis).toEqual([0, 0, 1])
+      expect(result.placement.start[0]).toBeCloseTo(5, 9)
+      expect(result.placement.start[1]).toBeCloseTo(0, 9)
+      expect(result.placement.start[2]).toBeCloseTo(0, 9)
+      for (const p of result.curve.points) expect(distanceToZAxis(p)).toBeCloseTo(5, 4)
+      expect(result.curve.points[result.curve.points.length - 1][2]).toBeCloseTo(10, 4)
+    } finally {
+      table.disposeAll()
+      scope.dispose()
+    }
+  })
+
+  it('a plane reference needs the radius entered and refuses height_from_reference', () => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    const repo = initGlobalRepo()
+    const def = {
+      reference: '@builtin_plane_front', mode: 'pitch_height', pitch: 2, height: 10,
+      hand: 'right', direction: 'normal', start_angle: 0, offset: 0,
+    }
+    try {
+      expect(() => solveHelix(oc!, scope, table, {
+        id: 'hx1', kind: 'helix', helix: { ...def, radius_mode: 'derived' },
+      }, repo, {})).toThrow(/a straight-edge or plane reference has no radius; enter one/)
+      expect(() => solveHelix(oc!, scope, table, {
+        id: 'hx1', kind: 'helix',
+        helix: { ...def, radius_mode: 'entered', radius: 5, height_from_reference: true },
+      }, repo, {})).toThrow(/height_from_reference needs a cylinder face reference/)
     } finally {
       table.disposeAll()
       scope.dispose()

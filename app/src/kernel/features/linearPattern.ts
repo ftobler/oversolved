@@ -10,7 +10,7 @@
 //   `pitch` the spacing.
 // - directive_length: the pick's own length IS the spacing, so a 15 mm edge puts
 //   neighbours 15 mm apart; `pitch` is not read. A pick without a length (a
-//   planar face, a circle, an arc) is refused by name.
+//   planar face, a circle, an arc, a plane) is refused by name.
 // - manual: `direction` is the step vector itself, direction and spacing in one,
 //   so its magnitude is the spacing. No pick and no pitch.
 // Instance i translates by i * step (the second direction by j * step2), and the
@@ -28,6 +28,7 @@ import { makeTranslationTrsf } from '../occ/transforms'
 import {
   resolveAxisCarrierRef, resolveCircularReference, resolveDirectionQueryStrict,
 } from './shared/directionQuery'
+import { planeAsAxis } from './shared/planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './shared/axisSense'
 import type { LinearDirectionMode } from '@/types/cad'
 import { isLinearDirectionMode } from '@/utils/core/linearPatternModes'
@@ -101,7 +102,7 @@ function flipped(vector: number[], invert: boolean): number[] {
  *
  * An axis carrier pick (cylindrical or conical face, circular edge, sketch
  * circle) resolves to its own axis, with the free-end sense when an OCC context
- * is supplied.
+ * is supplied. A plane pick resolves to its normal through its origin.
  */
 export function resolvePatternDirection(
   query: string,
@@ -118,7 +119,7 @@ export function resolvePatternDirection(
     const resolved = resolveDirectionQueryStrict(query, globalRepo, partStore, occ)
     if (!resolved) {
       throw new Error(
-        `pattern: ${pickPhrase(field, query, { featuresById })} is not an edge, sketch line or face`,
+        `pattern: ${pickPhrase(field, query, { featuresById })} is not an edge, sketch line, face or plane`,
       )
     }
     dir = resolved
@@ -138,6 +139,11 @@ export function resolvePatternDirection(
 
 /** Why a directive-length pick cannot give a length, or null when it can. */
 function lengthPickRefusal(query: string, globalRepo: Repository, partStore: Dict | null): string | null {
+  // A plane is an axis, not a length: its normal has no extent. Asked through
+  // planeAsAxis so a bare Front/Top/Right is named as a plane too.
+  if (planeAsAxis(globalRepo, query, partStore as Record<string, PartSolid> | null) !== null) {
+    return 'a plane has none'
+  }
   const data = globalRepo.query(query, null, partStore) as Dict | null
   const start = data?.start as number[] | undefined
   const end = data?.end as number[] | undefined
@@ -238,7 +244,7 @@ export function resolveLinearStep(
     )
   }
   throw new Error(
-    `pattern: ${pickPhrase(keys.label, query, { featuresById })} is not an edge, sketch line or face`,
+    `pattern: ${pickPhrase(keys.label, query, { featuresById })} is not an edge, sketch line, face or plane`,
   )
 }
 

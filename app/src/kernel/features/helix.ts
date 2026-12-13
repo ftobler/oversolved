@@ -1,5 +1,6 @@
 // The helix leaf. It resolves the reference to an axis/radius/extent (the OCC
-// surface for a cylinder face; the repo payload for edges and sketch curves),
+// surface for a cylinder face; the repo payload for edges, sketch curves and
+// planes, where a plane is its normal through its own origin and has no radius),
 // computes the parameters with helixMath, and registers the curve as PLAIN DATA
 // under `_curve_<id>` plus a bare-id axis entry and the two endpoints, exactly
 // as solvePlane registers its frame. A helix is not a body: it never touches

@@ -28,18 +28,21 @@ const DEG = Math.PI / 180
 /** The reference a helix is laid on, already resolved from the repo (and, for a
  *  cylinder face, from its OCC surface for the radius and axial extent). */
 export interface HelixReference {
-  kind: 'cylinderface' | 'circular_edge' | 'sketch_circle' | 'straight_edge' | 'sketch_line'
+  kind: 'cylinderface' | 'circular_edge' | 'sketch_circle' | 'straight_edge' | 'sketch_line' | 'plane_axis'
   // Reference axis a0, unit, as the reference reports it.
   axis: Vec3
   // A point on the axis at the low end along a0 (a face/straight edge), or the
-  // circle/line plane (a circle) / the line start (a straight reference).
+  // circle/line plane (a circle) / the line start (a straight reference) / the
+  // plane origin (a plane).
   origin: Vec3
-  // Derived radius (absent for a straight reference).
+  // Derived radius (absent for a straight reference or a plane).
   radius?: number
   // The zero direction the start angle is read from. A circle supplies its own
-  // x_axis (what the user sees in the sketch); otherwise normalToFrame(a0).
+  // x_axis (what the user sees in the sketch), a plane its frame x_axis,
+  // otherwise normalToFrame(a0).
   xAxis?: Vec3
-  // Axial extent along a0 for a face or straight reference; absent for a circle.
+  // Axial extent along a0 for a face or straight reference; absent for a circle
+  // or a plane.
   extent?: number
 }
 
@@ -116,7 +119,7 @@ export function resolveHelixParams(def: HelixFeatureDef, ref: HelixReference): H
     radius = requirePositive(num(def.radius, NaN), 'radius')
   } else {
     if (ref.radius === undefined) {
-      throw new Error('helix: a straight-edge reference has no radius; enter one')
+      throw new Error('helix: a straight-edge or plane reference has no radius; enter one')
     }
     radius = requirePositive(ref.radius, 'reference radius')
   }

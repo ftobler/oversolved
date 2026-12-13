@@ -102,4 +102,45 @@ describe.skipIf(!ready)('a bare builtin plane name in add_plane (real OCC)', () 
     expect(extrude, 'the extrude on the bare-name plane measured').toBeDefined()
     expect(extrude!.volume).toBeGreaterThan(0)
   }, 240_000)
+
+  it('revolves about a plane pick, bare name and builtin ref alike', async () => {
+    // A plane is an axis: Top is world Y through the origin, so the rectangle
+    // x in [10, 20], y in [0, 30] on Front revolves into a tube.
+    const run = await runHeadless({
+      doc: emptyDoc(),
+      steps: [
+        step({ type: 'add_sketch', featureId: 'sk1', plane: 'Front' }),
+        step({ type: 'add_rect', featureId: 'sk1', p0: [10, 0], p1: [20, 30] }),
+        step({ type: 'add_revolve', featureId: 'rev1', sketchQuery: '$sk1', angle: 360, axis: 'Top', operation: 'new' }),
+        step({
+          type: 'add_revolve', featureId: 'rev2', sketchQuery: '$sk1', angle: 360,
+          axis: '@builtin_plane_top', operation: 'new',
+        }),
+      ],
+    })
+    expect(run.ok).toBe(true)
+    expect(nonSketchProblems(run.features), 'both plane-axis revolves solve clean').toEqual([])
+    const expected = Math.PI * (20 * 20 - 10 * 10) * 30
+    for (const id of ['rev1', 'rev2']) {
+      const delta = run.featureDeltas?.find(row => row.id === id)
+      expect(delta, `${id} measured`).toBeDefined()
+      // Each revolve adds one tube; `volume` is cumulative, so the step's own
+      // contribution is volumeDelta.
+      expect(delta!.volumeDelta, id).toBeCloseTo(expected, 3)
+    }
+  }, 240_000)
+
+  it('refuses the world-axis letter y and names the plane that gives it', async () => {
+    const run = await runHeadless({
+      doc: emptyDoc(),
+      steps: [
+        step({ type: 'add_sketch', featureId: 'sk1', plane: 'Front' }),
+        step({ type: 'add_revolve', featureId: 'rev1', sketchQuery: '$sk1', angle: 360, axis: 'y' }),
+      ],
+    })
+    expect(run.ok).toBe(false)
+    expect(run.outcome.steps[1].error?.message).toContain(
+      'for a world axis pick a plane: Right (X), Top (Y), Front (Z)',
+    )
+  }, 240_000)
 })

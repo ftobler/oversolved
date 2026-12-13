@@ -49,7 +49,7 @@ vi.mock('../../occ/transforms', () => ({
   makeScaleTrsf: mocks.makeScaleTrsf,
 }))
 
-import { Repository } from '../../query'
+import { Repository, initGlobalRepo } from '../../query'
 import { solveTransform, solveMirror } from '../transformMirror'
 import type { DisposeScope } from '../../occ/disposeScope'
 import type { HandleTable } from '../../occ/handleTable'
@@ -172,6 +172,28 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [1, 2, 3], dir: [0, 1, 0], angle: Math.PI / 2 })
   })
 
+  it('rotates about a plane pick: Front is world Z through the origin', () => {
+    // The same trsf carries a body centred at (10, 0) to (0, 10): a +90 degree
+    // turn about +Z. The plane is read through the shared strict resolver.
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@builtin_plane_front' },
+    }, initGlobalRepo(), { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [0, 0, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
+  })
+
+  it('rotates about a datum plane at the plane origin, along its own normal', () => {
+    const repo = initGlobalRepo()
+    repo.register('pl1', {
+      type: 'plane', origin: [5, 0, 0], x_axis: [0, 1, 0], y_axis: [0, 0, 1], normal: [1, 0, 0],
+    })
+    solveTransform(oc, scope, table, {
+      id: 't1',
+      transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@pl1' },
+    }, repo, { body_a: part() })
+    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [5, 0, 0], dir: [1, 0, 0], angle: Math.PI / 2 })
+  })
+
   it('rotates about a sketch circle pick: its centre plus the sketch plane normal', () => {
     const repo = new Repository()
     repo.register('axis', { kind: 'circle', external_params: [2, 3, 4], sketch_id: 'sk' })
@@ -230,6 +252,7 @@ describe('solveTransform composed trsf', () => {
     }
     expect(message).toMatch(/transform: the rotation axis pick.* is not an axis/)
     expect(message).toContain('a cylinder face')
+    expect(message).toContain('a plane')
     expect(message).not.toContain('cone')
     expect(message).not.toContain('edge reference has no line coordinates')
   })

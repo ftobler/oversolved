@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { resolveLinearStep } from '../linearPattern'
-import { Repository } from '../../query'
+import { Repository, initGlobalRepo } from '../../query'
 import type { PartSolid } from '../../types3d'
 
 type Dict = Record<string, unknown>
@@ -107,6 +107,32 @@ describe('resolveLinearStep: directive_length', () => {
     expect(() => resolveLinearStep(
       { direction_mode: 'directive_length', direction_query: '@ex1/coneface' }, 1, repo, store,
     )).toThrow(/could not read the picked face's length/)
+  })
+})
+
+describe('resolveLinearStep: plane picks', () => {
+  it('steps along the plane normal for direction_distance', () => {
+    const step = resolveLinearStep(
+      { direction_query: '@builtin_plane_right', pitch: 5 }, 1, initGlobalRepo(), store,
+    )
+    expect(step).toEqual([5, 0, 0])
+  })
+
+  it('reads the bare Top name and inverts its sense', () => {
+    const step = resolveLinearStep(
+      { direction_query: 'Top', pitch: 5, invert: true }, 1, initGlobalRepo(), store,
+    )
+    expect(norm(step)).toEqual([0, -5, 0])
+  })
+
+  it('refuses a plane in directive_length mode by name', () => {
+    for (const query of ['@builtin_plane_right', 'Top']) {
+      expect(() => resolveLinearStep(
+        { direction_mode: 'directive_length', direction_query: query }, 1, initGlobalRepo(), store,
+      )).toThrow(
+        /directive length needs a pick with a length \(a straight edge, cylinder or cone\); a plane has none/,
+      )
+    }
   })
 })
 

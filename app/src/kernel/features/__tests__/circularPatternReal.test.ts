@@ -25,8 +25,8 @@ const solveBytes = loadSolver()
 
 type Dict = Record<string, unknown>
 
-function rectSketch(id: string, w: number, h: number): Dict {
-  const points: [number, number][] = [[0, 0], [w, 0], [w, h], [0, h]]
+function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0): Dict {
+  const points: [number, number][] = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]
   const entities = points.map((_, i) => ({ id: `l${i}`, kind: 'line' }))
   const initial: Record<string, number[]> = {}
   const constraints: Dict[] = []
@@ -159,5 +159,38 @@ describe.skipIf(!oc || !solveBytes)('circular pattern through the real kernel', 
   it('refuses an increment that lands a copy on the source', () => {
     const r = h.run(doc({ count: 4, angle: 120, equal_spacing: false, ...axis }))
     expect(String(h.res(r, 'cp1').exception ?? h.res(r, 'cp1').status)).toContain('lands on instance 0')
+  })
+
+  // A plane pick is an axis: its normal through its origin, so Front turns the
+  // copies about world Z. The bare name resolves through the same spelling path
+  // the builtin ref uses, which the repo's builtin_plane_front key alone cannot.
+  it('takes the Front plane as the axis, bare name and builtin ref alike', () => {
+    const bossDoc = (planeAxis: string): Record<string, unknown> => ({
+      version: 9,
+      kind: 'part',
+      features: [
+        // A 4 x 4 boss centred at (20, 0) so a 90 degree turn is visible.
+        rectSketch('sk1', 4, 4, 18, -2),
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: 5, direction: 'normal', operation: 'new' } },
+        {
+          id: 'cp1', kind: 'circular_pattern',
+          circular_pattern: {
+            subject: 'body', source_body: '@body_ex1', operation: 'new',
+            count: 4, angle: 360, equal_spacing: true, axis: planeAxis,
+          },
+        },
+      ],
+    })
+    const expected = [
+      [18, -2, 0, 22, 2, 5],
+      [-2, 18, 0, 2, 22, 5],
+      [-22, -2, 0, -18, 2, 5],
+      [-2, -22, 0, 2, -18, 5],
+    ]
+    for (const pick of ['Front', '@builtin_plane_front']) {
+      const r = h.run(bossDoc(pick))
+      expect(h.res(r, 'cp1').status, pick).toBe('ok')
+      expect(roundBoxes(boxes(r)), pick).toEqual(roundBoxes(expected))
+    }
   })
 })

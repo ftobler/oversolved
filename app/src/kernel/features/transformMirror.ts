@@ -42,9 +42,11 @@ export interface TransformResult {
 
 /** The words the rotation_axis field accepts, shared by the refusal. A cone,
  *  sphere or freeform face resolves only through the planar-normal fallback,
- *  which is not that face's axis, so the list names a cylinder face alone. */
+ *  which is not that face's axis, so the list names a cylinder face alone. A
+ *  plane is its own axis: the normal through the plane's origin. */
 const ROTATION_AXIS_PICKS =
-  'a straight or circular edge, a cylinder face, a sketch line or circle, or a flat face (its normal)'
+  'a straight or circular edge, a cylinder face, a sketch line or circle, a flat face (its normal), '
+  + 'or a plane (its normal through its origin)'
 
 /** Solve a transform feature (mirrors `_solve_transform`). */
 export function solveTransform(

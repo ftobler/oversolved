@@ -22,6 +22,12 @@ function faceRef(): HelixReference {
   return { kind: 'cylinderface', axis: [0, 0, 1], origin: [0, 0, 0], radius: 5, extent: 12 }
 }
 
+// A plane reference: its normal through its origin. No radius and no extent, so
+// the radius must be entered and the height cannot come from the reference.
+function planeRef(): HelixReference {
+  return { kind: 'plane_axis', axis: [0, 0, 1], origin: [0, 0, 0], xAxis: [1, 0, 0] }
+}
+
 function baseDef(over: Partial<HelixFeatureDef> = {}): HelixFeatureDef {
   return {
     radius_mode: 'derived',
@@ -109,6 +115,36 @@ describe('resolveHelixParams', () => {
     )
     expect(p.height).toBeCloseTo(12)
     expect(p.turns).toBeCloseTo(6)
+  })
+})
+
+describe('a plane reference', () => {
+  it('needs the radius entered, naming the plane in the refusal', () => {
+    expect(() => resolveHelixParams(baseDef({ radius_mode: 'derived' }), planeRef())).toThrow(
+      /a straight-edge or plane reference has no radius; enter one/,
+    )
+  })
+
+  it('refuses height_from_reference, which needs a cylinder face extent', () => {
+    const def = baseDef({
+      radius_mode: 'entered', radius: 5, mode: 'pitch_height', pitch: 2, height_from_reference: true,
+    })
+    expect(() => resolveHelixParams(def, planeRef())).toThrow(/height_from_reference needs a cylinder face reference/)
+  })
+
+  it('starts on the plane x_axis at the entered radius and climbs the normal', () => {
+    const { desc } = build(
+      { radius_mode: 'entered', radius: 5, mode: 'pitch_height', pitch: 2, height: 10 },
+      planeRef(),
+    )
+    expect(desc.refAxis).toEqual([0, 0, 1])
+    expect(desc.axis).toEqual([0, 0, 1])
+    const start = helixPoint(desc, 0)
+    expect(start[0]).toBeCloseTo(5)
+    expect(start[1]).toBeCloseTo(0)
+    expect(start[2]).toBeCloseTo(0)
+    // pitch 2 over 5 turns is 10 up the normal.
+    expect(helixPoint(desc, endParam(desc))[2]).toBeCloseTo(10)
   })
 })
 

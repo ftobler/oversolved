@@ -235,7 +235,8 @@ function refValueProblem(ref: string, label: string): string | null {
     return `${label} is a feature-level reference and never starts with "$"; use "@<featureId>/<elementId>" (for example "@sk1/<lineId>"), got ${json(ref)}`
   }
   if (/^[xyz]$/i.test(ref)) {
-    return `${label} must be a query such as "@sk1/<lineId>", not the axis name ${json(ref)}; for a world axis use the direction vector field`
+    return `${label} must be a query such as "@sk1/<lineId>", not the axis name ${json(ref)}; ` +
+      'for a world axis pick a plane: Right (X), Top (Y), Front (Z)'
   }
   return null
 }
