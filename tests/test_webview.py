@@ -202,6 +202,10 @@ class FakeLocator:
     async def press_sequentially(self, text: str, timeout: int) -> None:
         self._page.calls.append(("press_sequentially", self._selector, text, timeout))
 
+    async def aria_snapshot(self, timeout: int) -> str:
+        self._page.calls.append(("aria_snapshot", self._selector, timeout))
+        return self._page.snapshot
+
     async def scroll_into_view_if_needed(self, timeout: int) -> None:
         self._page.calls.append(("scroll_into_view", self._selector, timeout))
 
@@ -244,6 +248,8 @@ class FakePage:
         self.listeners: dict[str, Any] = {}
         self.metrics = dict(METRICS)
         self.text = "visible text"
+        # What locator.aria_snapshot answers, for controls.
+        self.snapshot = '- button "Line"'
         # What the in-page inspect script answered, and how many elements matched.
         self.matches = 1
         self.inspect_result: dict[str, Any] = {
@@ -438,7 +444,7 @@ def refusing_page(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_tool_surface() -> None:
     names = {tool.name for tool in asyncio.run(list_tools())}
     assert names == {
-        "back", "choose_files", "click", "click_at", "console_log", "current_url", "drag",
+        "back", "choose_files", "click", "click_at", "console_log", "controls", "current_url", "drag",
         "drop_files", "hover", "inspect", "move", "open_page", "page_text", "press_key",
         "reload", "reset", "screenshot", "scroll", "set_viewport", "type_text",
     }
@@ -456,6 +462,7 @@ def test_tool_arguments() -> None:
     assert properties["move"] == {"x", "y"}
     assert properties["choose_files"] == {"selector", "paths"}
     assert properties["drop_files"] == {"paths", "selector"}
+    assert properties["controls"] == {"selector"}
 
 
 def test_argument_defaults() -> None:
@@ -569,6 +576,7 @@ def test_check_url_declines_anything_else(url: str) -> None:
     ("inspect", {"selector": ""}),
     ("screenshot", {"selector": ""}),
     ("screenshot", {"clip": ""}),
+    ("controls", {"selector": ""}),
 ])
 def test_an_empty_argument_is_a_caller_mistake(
     monkeypatch: pytest.MonkeyPatch, name: str, args: dict[str, Any]
@@ -1140,6 +1148,37 @@ def test_inspect_says_when_nothing_matches(monkeypatch: pytest.MonkeyPatch) -> N
     page.matches = 0
     with pytest.raises(webview.ToolError, match="No element matches"):
         asyncio.run(webview.inspect(".nothing-here"))
+
+
+def test_controls_lists_the_whole_page_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.snapshot = '- button "Line"\n- button "Extrude" [disabled]'
+    assert asyncio.run(webview.controls()) == page.snapshot
+    assert ("aria_snapshot", "body", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_controls_scopes_to_one_selector(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A toolbar, panel or dialog is what a long page is read one part at a time."""
+    page = install_page(monkeypatch, FakePage())
+    page.snapshot = '- button "Line"\n- textbox "Name"'
+    assert asyncio.run(webview.controls("#toolbar")) == page.snapshot
+    assert ("aria_snapshot", "#toolbar", webview._ACTION_TIMEOUT_MS) in page.calls
+
+
+def test_controls_says_when_nothing_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.matches = 0
+    with pytest.raises(webview.ToolError, match="No element matches"):
+        asyncio.run(webview.controls(".nothing-here"))
+
+
+def test_a_long_snapshot_is_cut_with_the_scope_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = install_page(monkeypatch, FakePage())
+    page.snapshot = '- button "Line"\n' * (webview._MAX_TEXT // 10 + 100)
+    reply = asyncio.run(webview.controls())
+    assert "[... " in reply and "more characters]" in reply
+    assert reply.startswith(page.snapshot[:webview._MAX_TEXT])
+    assert reply.endswith(webview._CONTROLS_CUT_HINT)
 
 
 class FakeConsoleMessage:

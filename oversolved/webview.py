@@ -19,9 +19,12 @@ set_viewport's scale rasterizes screenshots at a higher pixel ratio for the
 cases a crop still leaves too small.
 
 click, hover and type_text name things by selector, and a selector click
-lands on the middle of its element. click_at, drag and move address the page
-by coordinate instead: the only way to press a spot on a canvas, since a
-canvas is one large element and the app draws its whole viewport into it.
+lands on the middle of its element. controls lists what there is to name: a
+role and an accessible name per control, which is how an icon-only toolbar is
+discovered and how a button becomes the selector `role=button[name="Line"]`.
+click_at, drag and move address the page by coordinate instead: the only way to
+press a spot on a canvas, since a canvas is one large element and the app draws
+its whole viewport into it.
 
 choose_files and drop_files bring files from the project into the page. A
 raw mouse drag never becomes an HTML5 drop (Chromium makes no DataTransfer
@@ -70,6 +73,9 @@ _ACTION_TIMEOUT_MS = 5000
 _NAV_TIMEOUT_MS = 30000
 # A reply is not the place for a whole document tree.
 _MAX_TEXT = 5000
+# What a cut controls reply suggests: the snapshot can be the whole page, and
+# one region at a time is how the rest of it is read.
+_CONTROLS_CUT_HINT = "ask controls for one region with selector to see the rest"
 # Chromium's own texture limit is about 16384; the error it answers with past it
 # does not mention scale, so the limit is stated here instead.
 _MAX_CAPTURE_PX = 16000
@@ -586,6 +592,10 @@ async def screenshot(full_page: bool = False, selector: str | None = None, clip:
 async def click(selector: str) -> str:
     """Click an element, by CSS selector or Playwright selector like text=Submit.
 
+    A control's accessible name is a selector: role=button[name="Line"] presses
+    the Line tool, and controls lists every role and name the page offers. Prefer
+    that over button[title=...], because the tip layer strips title while the
+    pointer rests on a control.
     The reply names the URL the tab reports after the click, because a click meant
     to navigate that did not is the failure worth seeing. A click that does start a
     navigation is read before it lands, so current_url or page_text is how to check
@@ -784,8 +794,39 @@ async def inspect(selector: str, properties: list[str] | None = None) -> dict[st
 
 
 @mcp.tool()
+async def controls(selector: str | None = None) -> str:
+    """List the page's controls by role and accessible name, as YAML.
+
+    A line like `- button "Line"` is a selector: role=button[name="Line"] presses
+    it, and the same holds for `- textbox "Name"` or a `[disabled]` suffix. This
+    is how an icon-only toolbar is discovered, since its names are never visible
+    text. Prefer it over coordinates and over button[title=...], because the tip
+    layer strips a control's title while the pointer rests on it.
+
+    selector scopes the list to one element (a toolbar, a panel, a dialog), which
+    is also the answer to a reply cut at the size limit.
+    """
+    selector = _argument(selector, "selector")
+    async with _tool_errors():
+        p = await page()
+        loc = p.locator(selector if selector is not None else "body")
+        if selector is not None and await loc.count() == 0:
+            raise ToolError(f"No element matches {selector!r}")
+        snapshot = await loc.first.aria_snapshot(timeout=_ACTION_TIMEOUT_MS)
+        reply = _capped(snapshot)
+        if len(snapshot) > _MAX_TEXT:
+            reply += f"\n{_CONTROLS_CUT_HINT}"
+        return reply
+
+
+@mcp.tool()
 async def hover(selector: str) -> str:
-    """Move the mouse over an element, so its :hover styles and tooltips apply."""
+    """Move the mouse over an element, so its :hover styles and tooltips apply.
+
+    The selector may name a control by its accessible name, which controls lists:
+    role=button[name="Line"]. A button[title=...] selector stops matching once the
+    pointer is on it, because the tip layer strips the title to draw its own tip.
+    """
     async with _tool_errors():
         selector = _named(selector, "selector")
         p = await page()
@@ -819,7 +860,9 @@ async def press_key(key: str, selector: str | None = None) -> str:
 
     Playwright names the keys: "Escape", "Enter", "Tab", "ArrowDown", "Shift+S",
     "Control+Enter". App-wide shortcuts go to the page; with a selector the
-    element is focused first, which is what a field needs after type_text.
+    element is focused first, which is what a field needs after type_text. The
+    selector may name the element by its accessible name, which controls lists:
+    role=textbox[name="Name"].
     """
     async with _tool_errors():
         key = _named(key, "key")
@@ -991,7 +1034,9 @@ async def page_text() -> str:
 
     open_page returns the same text, but only by loading the URL again, which
     throws away the state a click or a key press just produced. The text is cut
-    at a reply limit, and the cut is announced rather than silent.
+    at a reply limit, and the cut is announced rather than silent. A control's
+    accessible name is not text: an icon-only toolbar reads as nothing here, so
+    ask controls for its names and selectors.
     """
     async with _tool_errors():
         p = await page()

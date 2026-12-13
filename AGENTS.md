@@ -144,6 +144,8 @@ are in `feature/knowledgebase.agent.md`, "OCC artifact delivery".
 The `webview` MCP server (`oversolved/webview.py`, registered in `.mcp.json`)
 drives a headless Chromium against the running dev server: `open_page` (with an
 optional selector to wait for), `reload`, `back`, `current_url`, `page_text`,
+`controls` (role and accessible name per control, e.g. `- button "Line"`, which
+is itself the selector `role=button[name="Line"]`; `title` is tip text only),
 `screenshot` (whole page, one element, or a `clip` region), `click`,
 `console_log`, and for CSS debugging `inspect` (computed styles, box, and what
 covers it), `hover`, `type_text`, `press_key`, `scroll` and `set_viewport` (a
