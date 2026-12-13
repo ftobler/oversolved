@@ -79,6 +79,7 @@ pub fn load(value: Value, kind: DocKind) -> Result<Loaded, LoadRefusal> {
     migrations.extend(rungs::migrate(&mut value, from, &mut logs));
     if kind == DocKind::Part {
         rungs::normalize_part_value(&mut value);
+        rungs::sanitize_edit_frames(&mut value);
     }
     // The viewer options are normalised for both kinds: a hand-edited illegal
     // view is repaired here, once, instead of every reader re-deriving it.
@@ -444,6 +445,80 @@ mod tests {
             "features[0].constraints[0].cast[\"u|e_other\"]"
         );
         assert!(error.message.contains("members"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_valid_edit_frame_round_trips() {
+        let loaded = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "edit_frame": {
+                        "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+                        "origin": [1, 2, 3]
+                    }
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect("a solved frame is a valid edit hint");
+        assert_eq!(
+            loaded.doc["features"][0]["edit_frame"],
+            json!({
+                "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+                "origin": [1, 2, 3]
+            })
+        );
+    }
+
+    #[test]
+    fn a_malformed_edit_frame_is_dropped_without_refusing() {
+        for frame in [
+            // Wrong arity.
+            json!({ "rotation": [1, 0, 0], "origin": [0, 0, 0] }),
+            json!({ "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [0, 0] }),
+            json!({ "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0], "origin": [0, 0, 0] }),
+            // A non-finite number crosses JSON as null.
+            json!({ "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [0, null, 0] }),
+            // Not a rotation: a zero matrix and a reflection.
+            json!({ "rotation": [0, 0, 0, 0, 0, 0, 0, 0, 0], "origin": [0, 0, 0] }),
+            json!({ "rotation": [-1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [0, 0, 0] }),
+        ] {
+            let loaded = load(
+                json!({
+                    "version": 10,
+                    "kind": "part",
+                    "features": [{ "id": "sk1", "kind": "sketch", "edit_frame": frame }]
+                }),
+                DocKind::Part,
+            )
+            .expect("a bad hint is dropped, never a refusal");
+            assert!(
+                loaded.doc["features"][0].get("edit_frame").is_none(),
+                "a malformed edit_frame survived: {}",
+                loaded.doc["features"][0]
+            );
+        }
+    }
+
+    #[test]
+    fn an_edit_frame_on_a_non_sketch_is_dropped() {
+        let loaded = load(
+            json!({
+                "version": 10,
+                "kind": "part",
+                "features": [{
+                    "id": "ex1", "kind": "extrude",
+                    "extrude": { "distance": 5 },
+                    "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [0, 0, 0] }
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect("the row is readable without the stray hint");
+        assert!(loaded.doc["features"][0].get("edit_frame").is_none());
     }
 
     #[test]

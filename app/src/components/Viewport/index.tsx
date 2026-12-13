@@ -904,7 +904,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           const authored = featureDefs?.find(fd => fd.id === f.id)
           const fullFeatureDef = authored?.kind === 'sketch' ? authored : f
           const rememberedFrame = sketchFrames?.[f.id]
-          const frame = sketchFrame(solveResult, rememberedFrame, fullFeatureDef.plane)
+          const frame = sketchFrame(solveResult, rememberedFrame, fullFeatureDef.plane, fullFeatureDef.edit_frame)
           // Solved geometry when the solve has landed, else the authored
           // `initial` shape: the choice is pure and tested in partUtils. The
           // The frame's originLocal keeps the fallback's derived constraints on
@@ -947,6 +947,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
               plane={fullFeatureDef.plane}
               planeTransform={solveResult?.plane_transform}
               rememberedFrame={rememberedFrame}
+              editFrame={fullFeatureDef.edit_frame}
               originLocal={solveResult?.originLocal}
               solveStatus={solveResult?.status}
               entityStatus={solveResult?.features}

@@ -794,6 +794,55 @@ describe('undo and redo', () => {
     expect(moves).not.toHaveBeenCalled()
   })
 
+  it('cancelling an edit rewinds a derived edit_frame to its pre-edit value', () => {
+    const doc = pointSketchDoc()
+    const sketch = doc.features![0]
+    if (sketch.kind !== 'sketch') throw new Error('unreachable')
+    const preEdit = {
+      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] as [number, number, number, number, number, number, number, number, number],
+      origin: [0, 0, 0] as [number, number, number],
+    }
+    sketch.edit_frame = preEdit
+    // The session reconciles the live doc in place, so the expected frame is
+    // captured as its own copy before the derive rewrites the row.
+    const preEditValue = structuredClone(preEdit)
+    const { session } = makeSession(doc)
+    const opened = session.begin('edit', { suppressed: false })
+    expect(opened.ok).toBe(true)
+    if (!opened.ok) return
+
+    // The edit re-picks the plane and its solve lands: the write-back installs
+    // the new frame without a history entry.
+    const derived = structuredClone(session.getDoc()!)
+    const derivedSketch = derived.features![0]
+    if (derivedSketch.kind !== 'sketch') throw new Error('unreachable')
+    derivedSketch.edit_frame = {
+      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      origin: [9, 9, 9],
+    }
+    expect(session.applyDerived(derived, session.docVersion())).toBe(true)
+    expect(session.historyEntries().undo).toEqual([])
+
+    expect(session.cancel(opened.id).ok).toBe(true)
+    const restored = session.getDoc()!.features![0]
+    if (restored.kind !== 'sketch') throw new Error('unreachable')
+    expect(restored.edit_frame).toEqual(preEditValue)
+  })
+
+  it('a derived edit_frame write records no undo entry', () => {
+    const { session } = makeSession(pointSketchDoc())
+    const derived = structuredClone(session.getDoc()!)
+    const sketch = derived.features![0]
+    if (sketch.kind !== 'sketch') throw new Error('unreachable')
+    sketch.edit_frame = {
+      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      origin: [1, 2, 3],
+    }
+    expect(session.applyDerived(derived, session.docVersion())).toBe(true)
+    expect(session.historyEntries().undo).toEqual([])
+    expect(session.canUndo()).toBe(false)
+  })
+
   it('unsubscribing stops the events', () => {
     const { session } = makeSession()
     const listener = vi.fn()

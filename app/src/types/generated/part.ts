@@ -228,6 +228,21 @@ export type PlaneRotationAxis = PlaneAxis | [number, number, number];
 export type PlaneDef = { mode?: PlaneMode, plane?: Ref, offset?: NumberOrExpr, p1?: Ref, p2?: Ref, p3?: Ref, point?: Ref, line?: Ref, edge?: Ref, face?: Ref, angle?: NumberOrExpr, rotation?: NumberOrExpr, origin?: PlaneOrigin, rotation_axis?: PlaneRotationAxis, rotation_angle?: NumberOrExpr, };
 
 /**
+ * A solved sketch frame: a row-major 3x3 rotation and a world-space origin.
+ * The app draws a sketch whose plane no longer resolves on its stored
+ * `edit_frame`; the kernel never reads it.
+ */
+export type PlaneTransform = {
+/**
+ * Row-major 3x3 rotation matrix.
+ */
+rotation: [number, number, number, number, number, number, number, number, number],
+/**
+ * The world-space origin [x, y, z].
+ */
+origin: [number, number, number], };
+
+/**
  * One sketch entity's identity and the flags every kind shares. The geometry
  * itself lives in the feature's `initial` table.
  */
@@ -680,7 +695,13 @@ plane?: Ref, entities?: Array<PartEntityDef>,
 /**
  * The solved entity parameters. The write-back owns this table.
  */
-initial?: { [key in string]: Array<number> }, constraints?: Array<PartConstraint>,
+initial?: { [key in string]: Array<number> },
+/**
+ * The frame this sketch resolved to when its edit last ended. Derived (the
+ * write-back owns it, like `initial`) and display-only: it places a sketch
+ * whose plane no longer resolves, it never feeds the build.
+ */
+edit_frame?: PlaneTransform, constraints?: Array<PartConstraint>,
 /**
  * The one-shot consume auto-hide is spent; `visible` alone decides.
  */

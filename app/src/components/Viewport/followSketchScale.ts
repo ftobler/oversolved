@@ -30,6 +30,7 @@ export function followSketchScale(
     solveResults?.[featureId],
     sketchFrames?.[featureId],
     feature.plane,
+    feature.edit_frame,
   )
   if (!frame) return
   viewport?.scaleCameraAbout(factor, projectSketchToWorld(centreLocal, frame.plane_transform))

@@ -81,6 +81,10 @@ export interface Geometry3DProps {
    *  transform (a pruned result, a failed resolve): the sketch stays on the
    *  frame it had instead of springing back to the world origin. */
   rememberedFrame?: RememberedSketchFrame
+  /** The frame stored when this sketch's edit last ended. A solve that ran but
+   *  found no plane (the pick broke) draws here, so the user can still see
+   *  where the sketch was and re-pick its plane. */
+  editFrame?: PlaneTransform
   /** The document origin expressed in the sketch's local 2D frame. Passed from
    *  the solve result; the component pairs it with the frame and falls back to
    *  the remembered (or builtin) origin when this solve carries none. */
@@ -107,7 +111,7 @@ export interface Geometry3DProps {
   onSelectionContextMenu?: (selectionId: string, pos: [number, number]) => void
 }
 
-export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, planeTransform, rememberedFrame, originLocal, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
+export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, planeTransform, rememberedFrame, editFrame, originLocal, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const drag = useSketchEditorStore(s => s.drag)
   // Whether the gesture that just ended dispatched a mutation. Read here (not
@@ -120,8 +124,8 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   const isDraggingThis = !!drag && drag.featureId === featureId
 
   const frame = useMemo(
-    () => sketchFrame({ plane_transform: planeTransform, originLocal }, rememberedFrame, plane),
-    [planeTransform, originLocal, rememberedFrame, plane],
+    () => sketchFrame({ plane_transform: planeTransform, originLocal }, rememberedFrame, plane, editFrame),
+    [planeTransform, originLocal, rememberedFrame, plane, editFrame],
   )
   const resolvedPlaneTransform: PlaneTransform | undefined = frame?.plane_transform
 

@@ -32,7 +32,7 @@ mod tests {
     use crate::doc::plane::{PlaneDef, PlaneOrigin, PlaneRotationAxis};
     use crate::doc::sketch_data::{PartConstraint, PartEntityDef, ProjectionCast};
     use crate::doc::view::{CurvatureKind, ViewBlock};
-    use crate::doc::{PartDoc, PartStyleEntry};
+    use crate::doc::{PartDoc, PartStyleEntry, PlaneTransform};
     use crate::kinds::*;
     use crate::shared::{NumberOrExpr, Ref, RefOrList, SkipEntry};
 
@@ -163,6 +163,7 @@ mod tests {
             PlaneOrigin,
             PlaneRotationAxis,
             PlaneDef,
+            PlaneTransform,
             PartEntityDef,
             PartConstraint,
             ProjectionCast,

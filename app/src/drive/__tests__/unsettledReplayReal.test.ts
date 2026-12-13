@@ -79,9 +79,10 @@ describe.skipIf(!oc || !solveBytes)('authored replay (real OCC + Rust solver)', 
   }, 180_000)
 
   it('a legacy version-2 repro still diverges at an entry applied before its settle', async () => {
-    // The pre-version-3 contract: hashes over the whole document. The extrude's
-    // replay settle adds part_style, so the next entry's recorded before-hash no
-    // longer matches and replay stops there.
+    // The pre-version-3 contract: hashes over the whole document. The sketch's
+    // replay settle seeds its stored edit_frame, so the extrude entry's recorded
+    // before-hash (taken before any solve) no longer matches and replay stops
+    // there; a document winning past it would next meet the extrude's part_style.
     const doc = sketchDoc()
     const recorded = createHeadlessPart({ doc, docId: 'legacy-record' })
     // The rect mints inside the handler, so recording and replay must share the
@@ -117,7 +118,7 @@ describe.skipIf(!oc || !solveBytes)('authored replay (real OCC + Rust solver)', 
     const outcome = await replayJournal(repro, fresh.session, () => fresh.idle())
     expect(outcome.ok).toBe(false)
     const failing = outcome.steps[outcome.steps.length - 1]
-    expect(failing.index).toBe(2)
+    expect(failing.index).toBe(1)
     expect(failing.ok).toBe(false)
     expect(failing.actualBeforeHash).not.toBe(failing.expectedBeforeHash)
   }, 180_000)

@@ -65,6 +65,8 @@ function renderSketch(props: {
   plane?: string
   planeTransform?: PlaneTransform
   rememberedFrame?: { plane_transform: PlaneTransform; originLocal?: [number, number] }
+  editFrame?: PlaneTransform
+  solveStatus?: string
 }) {
   return render(
     <Geometry3D
@@ -98,6 +100,24 @@ describe('Geometry3D frame resolution', () => {
     const rotation = group!.getAttribute('rotation')!.split(',').map(v => Number(v.trim()))
     const expected = planeRotationFromTransform(FACE)
     expect(rotation).toHaveLength(3)
+    rotation.forEach((angle, i) => expect(angle).toBeCloseTo(expected[i], 6))
+  })
+
+  it('places a failed face sketch on its stored edit-time frame after a reload', () => {
+    // A reloaded document has no session frame memory, and the broken pick
+    // leaves the result an exception with no transform. The stored frame is the
+    // only guide; the status itself stays the solve's error.
+    const { container } = renderSketch({
+      plane: FACE_QUERY,
+      editFrame: FACE,
+      solveStatus: 'exception',
+    })
+    const group = container.querySelector('group')
+    expect(group).not.toBeNull()
+    expect(group!.getAttribute('position')!.split(',').map(v => Number(v.trim())))
+      .toEqual(FACE.origin)
+    const rotation = group!.getAttribute('rotation')!.split(',').map(v => Number(v.trim()))
+    const expected = planeRotationFromTransform(FACE)
     rotation.forEach((angle, i) => expect(angle).toBeCloseTo(expected[i], 6))
   })
 

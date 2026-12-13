@@ -45,6 +45,26 @@ fn the_first_bound_sketch_hides_the_planes_once() {
 }
 
 #[test]
+fn a_plane_repick_clears_the_stored_edit_frame() {
+    let mut doc = doc(json!({
+        "version": 10, "kind": "part",
+        "features": [{
+            "id": "s1", "kind": "sketch",
+            "label": "Outline", "plane": "@builtin_plane_front",
+            "initial": { "l1": [0, 0, 10, 0] },
+            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] }
+        }]
+    }));
+    set_feature_plane(&mut doc, "s1", "@builtin_plane_top");
+    let feature = &features(&doc)[0];
+    assert_eq!(feature["plane"], json!("@builtin_plane_top"));
+    assert!(feature.get("edit_frame").is_none());
+    // The rest of the row is left alone.
+    assert_eq!(feature["label"], json!("Outline"));
+    assert_eq!(feature["initial"], json!({ "l1": [0, 0, 10, 0] }));
+}
+
+#[test]
 fn a_builtin_id_cannot_be_deleted_or_suppressed() {
     let mut doc = doc(json!({
         "version": 10, "kind": "part",

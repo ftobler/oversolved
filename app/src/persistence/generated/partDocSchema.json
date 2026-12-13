@@ -209,6 +209,10 @@
             }
           }
         },
+        "edit_frame": {
+          "description": "The frame this sketch resolved to when its edit last ended. Derived (the\nwrite-back owns it, like `initial`) and display-only: it places a sketch\nwhose plane no longer resolves, it never feeds the build.",
+          "$ref": "#/$defs/PlaneTransform"
+        },
         "constraints": {
           "type": "array",
           "items": {
@@ -269,6 +273,35 @@
         "start",
         "end",
         "both"
+      ]
+    },
+    "PlaneTransform": {
+      "description": "A solved sketch frame: a row-major 3x3 rotation and a world-space origin.\nThe app draws a sketch whose plane no longer resolves on its stored\n`edit_frame`; the kernel never reads it.",
+      "type": "object",
+      "properties": {
+        "rotation": {
+          "description": "Row-major 3x3 rotation matrix.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 9,
+          "maxItems": 9
+        },
+        "origin": {
+          "description": "The world-space origin [x, y, z].",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rotation",
+        "origin"
       ]
     },
     "PartConstraint": {

@@ -616,6 +616,69 @@ fn step_drop_redundant_inline_step_payload(doc: &mut Value, _logs: &mut Vec<Stri
     dropped
 }
 
+/// Drop a stored `edit_frame` the app could not draw with. It is a display
+/// hint, never authored intent, so a wrong arity, a non-finite number or a
+/// matrix that is not a proper rotation is dropped instead of refusing the
+/// document. A row of any other kind does not own the field and loses it too,
+/// so the gate and the typed mirror agree on where the key may appear.
+pub(crate) fn sanitize_edit_frames(doc: &mut Value) -> usize {
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return 0;
+    };
+    let mut dropped = 0;
+    for feature in features {
+        let Some(row) = feature.as_object_mut() else {
+            continue;
+        };
+        if row.get("kind").and_then(Value::as_str) != Some("sketch") {
+            if row.shift_remove("edit_frame").is_some() {
+                dropped += 1;
+            }
+            continue;
+        }
+        let Some(frame) = row.get("edit_frame") else {
+            continue;
+        };
+        let valid = serde_json::from_value::<crate::doc::PlaneTransform>(frame.clone())
+            .ok()
+            .is_some_and(|frame| is_proper_rotation(&frame));
+        if !valid && row.shift_remove("edit_frame").is_some() {
+            dropped += 1;
+        }
+    }
+    dropped
+}
+
+/// Whether the matrix is a rotation within a loose tolerance: the rows are
+/// orthonormal and the determinant is +1. A solve-produced frame always is; a
+/// hand-edited or truncated one may not be.
+fn is_proper_rotation(frame: &crate::doc::PlaneTransform) -> bool {
+    let rows = [
+        [frame.rotation[0], frame.rotation[1], frame.rotation[2]],
+        [frame.rotation[3], frame.rotation[4], frame.rotation[5]],
+        [frame.rotation[6], frame.rotation[7], frame.rotation[8]],
+    ];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (i, row) in rows.iter().enumerate() {
+        for (j, other) in rows.iter().enumerate() {
+            let expected = if i == j { 1.0 } else { 0.0 };
+            if (dot(*row, *other) - expected).abs() > 1e-3 {
+                return false;
+            }
+        }
+    }
+    let determinant = dot(rows[0], cross(rows[1], rows[2]));
+    (determinant - 1.0).abs() <= 1e-2
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
 /// A through_all cut stores no distance; a stale one is dropped on every load,
 /// including a current-stamped document. An empty `taper` or `twist` is the
 /// documented clear, so the loaded document reads as if the key was never

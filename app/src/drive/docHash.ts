@@ -18,11 +18,12 @@ export function docHashOf(doc: unknown): string {
  * The hash of what the author wrote, invariant under the solver write-back.
  * That write-back bakes solved geometry into each feature's `initial`,
  * reconciles `part_style`, adopts the kind a projected entity resolved to, and
- * reconciles a face projection's member map. None of those is authored, so this
- * projection removes them: `initial` and `part_style` wholesale, `members`,
- * `cast` and `dormant` from a projection constraint, and the `kind` of any
- * entity a projection holds (the pick-time kind is a hint; the solve owns the
- * resolved one). The projection is
+ * reconciles a face projection's member map, and stores each sketch's
+ * edit-time frame. None of those is authored, so this projection removes them:
+ * `initial`, `edit_frame` and `part_style` wholesale, `members`, `cast` and
+ * `dormant` from a projection constraint, and the `kind` of any entity a
+ * projection holds (the pick-time kind is a hint; the solve owns the resolved
+ * one). The projection is
  * shallow on purpose: `stableJson` only reads the features, and a deep clone
  * would cost the whole document on every step.
  *
@@ -37,7 +38,7 @@ export function authoredHashOf(doc: PartDoc): string {
       // Only a sketch carries `initial`, `constraints` and `entities`; the union
       // narrows here so the projection stays typed.
       if (feature.kind !== 'sketch') return feature
-      const { initial: _initial, ...authoredFeature } = feature
+      const { initial: _initial, edit_frame: _editFrame, ...authoredFeature } = feature
       const constraints = authoredFeature.constraints
       const held = new Set<string>()
       const nextConstraints = constraints?.map((constraint) => {

@@ -81,6 +81,20 @@ describe('authoredHashOf', () => {
     expect(authoredHashOf(baked)).toBe(authoredHashOf(before))
   })
 
+  it('ignores the stored edit-time frame', () => {
+    const before = doc()
+    const framed = structuredClone(before)
+    const sketch = framed.features![0]
+    if (sketch.kind === 'sketch') {
+      sketch.edit_frame = {
+        rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+        origin: [1, 2, 3],
+      }
+    }
+    expect(docHashOf(framed)).not.toBe(docHashOf(before))
+    expect(authoredHashOf(framed)).toBe(authoredHashOf(before))
+  })
+
   it('still follows authored fields', () => {
     const before = doc()
     const renamed = structuredClone(before)
