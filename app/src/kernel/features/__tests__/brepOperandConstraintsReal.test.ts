@@ -398,6 +398,13 @@ describe.skipIf(!ready)('a body edge or vertex as a constraint operand (real OCC
     const l = equalLine.initial!.l1
     expect(Math.hypot(l[2] - l[0], l[3] - l[1])).toBeCloseTo(40, 4)
 
+    const normal = await solve(await author(
+      lineSketch([2, 2, 12, 8]), 'normal', ['entity:sk2:l1', world.lineEdge],
+    ))
+    const n = normal.initial!.l1
+    // The body edge runs along +X, so the normal line is vertical.
+    expect(Math.abs(n[2] - n[0])).toBeLessThan(1e-4)
+
     const concentric = await solve(await author(
       entitySketch('circle', [10, 10, 2]), 'concentric', ['entity:sk2:c1', world.circleEdge],
     ))
@@ -422,6 +429,13 @@ describe.skipIf(!ready)('a body edge or vertex as a constraint operand (real OCC
     ))
     expect(midpoint.initial!.p1[0]).toBeCloseTo(20, 4)
     expect(midpoint.initial!.p1[1]).toBeCloseTo(0, 4)
+
+    const midVertex = await solve(await author(
+      lineSketch([10, 10, 20, 10]), 'midpoint', [world.partVertex, 'entity:sk2:l1'],
+    ))
+    const mv = midVertex.initial!.l1
+    expect((mv[0] + mv[2]) / 2).toBeCloseTo(0, 4)
+    expect((mv[1] + mv[3]) / 2).toBeCloseTo(0, 4)
 
     const colinear = await solve(await author(
       pointSketch, 'colinear', ['vertex:sk2:p1:xy', world.lineEdge],
