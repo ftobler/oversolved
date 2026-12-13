@@ -13,6 +13,7 @@ mod declared_contacts;
 mod fit_spline;
 mod helpers;
 mod primitives;
+mod tangent_edge;
 mod tangent_hole;
 
 /// The crossed-slot report: a r5.9 circle and a stadium slot whose left end

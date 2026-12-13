@@ -134,10 +134,6 @@ describe.skipIf(!oc || !solveBytes)('a hole tangent to the outer loop (real OCC 
   const RING = [[0, 0, 1], [2, 0, 1], [1, Math.sqrt(3), 1]]
   const UNION = 3 * Math.PI
   const INSCRIBED = 2 / Math.sqrt(3) - 1  // the circle tangent to all three
-  // Area between three unit tangent circles, and one of the three slivers left
-  // when the inscribed circle is drawn in it.
-  const GAP = Math.sqrt(3) - Math.PI / 2
-  const SLIVER = (GAP - Math.PI * INSCRIBED * INSCRIBED) / 3
 
   it('fills only the three discs when no circle is drawn in the gap', () => {
     const result = h.run(circlesSpec(RING, false))
@@ -156,12 +152,12 @@ describe.skipIf(!oc || !solveBytes)('a hole tangent to the outer loop (real OCC 
     const r = INSCRIBED
     const result = h.run(circlesSpec([...RING, [1, Math.sqrt(3) / 3, r]], false))
     // The status is not pinned: the loop assembler reports one pinched gap
-    // boundary partial ("left 5 of 9 edges unused"), upstream of the fill
-    // rule and independent of it (backlog). At this exact tangency the
-    // pinched face merges the small disc with the surrounding region, so the
-    // measured volume is the three discs plus ONE gap sliver, not the island
-    // the clear control adds. The clear control pins the semantic flip; this
-    // one records the degenerate tangency (backlog).
-    expect(volume(result)).toBeCloseTo((UNION + SLIVER) * DEPTH, 3)
+    // boundary partial ("left 5 of 9 edges unused"), upstream of the fill rule
+    // and independent of it. The six tangency cusps sit on the atan2 seam, and
+    // before the departure fan canonicalised it the pinched face merged the
+    // small disc with one gap sliver. With the seam fixed the inscribed disc is
+    // its own island, exactly what the clear control adds; the old sliver
+    // volume this test used to record is gone (bug-sketch-fill-tangency-cusp).
+    expect(volume(result)).toBeCloseTo((UNION + Math.PI * r * r) * DEPTH, 3)
   })
 })

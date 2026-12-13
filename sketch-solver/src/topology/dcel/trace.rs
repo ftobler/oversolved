@@ -5,7 +5,9 @@ use super::super::profile_loops::{
     loop_pts, point_in_polygon, point_polygon_dist, polygon_sagitta, subdivide_loops, BoundaryEdge,
     EdgeGeom, Vec2,
 };
-use super::super::{TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI};
+use super::super::{
+    TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI,
+};
 use super::build::{bend, depart, HalfEdge};
 use super::chains::FaceMeta;
 use super::holes::HoleShell;
@@ -222,6 +224,21 @@ pub(super) fn trace_face_cycles_detailed(
     let mut out_map: HashMap<String, Vec<(f64, f64, usize)>> = HashMap::new();
     for (i, (vf, _, eg)) in hes.iter().enumerate() {
         let angle = depart(eg);
+        // Canonicalise the atan2 branch cut at the -x axis. A departure within
+        // TOL_TOPOLOGY_EPS of -x reports +PI (a line, y = +0) or -PI+eps (an
+        // arc, whose tangent carries a -0/negative y from rounding): the same
+        // direction on opposite sides of the cut. Quantised raw they land in
+        // opposite buckets and opposite fan ends, so a tangency cusp's next_he
+        // mis-links and the face between the two edges is dropped. Snapping
+        // both to +PI puts the cusp in one bucket, where the curvature
+        // tie-break orders it.
+        let angle = if (std::f64::consts::PI - angle).abs() <= TOL_TOPOLOGY_EPS
+            || (std::f64::consts::PI + angle).abs() <= TOL_TOPOLOGY_EPS
+        {
+            std::f64::consts::PI
+        } else {
+            angle
+        };
         out_map
             .entry(vf.clone())
             .or_default()
