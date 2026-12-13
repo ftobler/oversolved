@@ -55,7 +55,7 @@ import { isKernelTrap, swallowUnlessTrap } from '../errors'
 import { memoizedLoad } from '../occ/memoizedLoad'
 import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragMode } from './circleDragMode'
 import { resolve3dGeometry, projectTo2d, projectCenter, type PlaneFrame } from './projectionLowering'
-import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
+import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, projectionCastRows, hasUsableCastRow, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
 import { resolveSketchConstraintValues } from '../featureExpressions'
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
@@ -416,24 +416,6 @@ export function projectSourceQuery(
 }
 
 /**
- * The stored cast rows of a projection constraint, defensively read: a solve
- * runs on an in-memory document, so a malformed row contributes nothing rather
- * than poisoning the lowering.
- */
-function projectionCastRows(pc: Dict): Record<string, { kind: string; params: number[] }> {
-  const rows: Record<string, { kind: string; params: number[] }> = {}
-  const cast = (pc as { cast?: Record<string, { kind?: unknown; params?: unknown }> }).cast
-  if (typeof cast !== 'object' || cast === null) return rows
-  for (const [token, row] of Object.entries(cast)) {
-    if (typeof row !== 'object' || row === null) continue
-    if (typeof row.kind !== 'string' || row.kind.length === 0) continue
-    if (!Array.isArray(row.params) || !row.params.every(v => typeof v === 'number' && Number.isFinite(v))) continue
-    rows[token] = { kind: row.kind, params: [...row.params] as number[] }
-  }
-  return rows
-}
-
-/**
  * Lower every projected entity (one carrying a ``source`` ancestry query) in a
  * sketch feature: resolve the source geometry via the repository, project it
  * onto the sketch plane, and fold the resulting 2D params into ``initial``.
@@ -561,11 +543,21 @@ function lowerProjectionConstraints(
           if (row === undefined) continue
           report.entities.push({ id: memberId, kind: row.kind, params: [...row.params] })
         }
+        // "Nothing was cast" is the one question the cleanup must answer the
+        // same way: with no usable cast row the face adds no geometry and has
+        // no member handle to click, so it joins the unpositioned set.
+        const hasCast = hasUsableCastRow({
+          members: reconciled.members,
+          excluded: pc.excluded as readonly string[] | undefined,
+          cast: pc.cast,
+        })
+        if (!hasCast) projectionUnpositioned.push(cid)
         projectionWarnings.push(
-          report.entities.length > 0
+          hasCast
             ? `${projectionName} did not resolve; its cast boundary stays in the sketch as `
               + 'free geometry and the link follows the face again if it returns'
-            : `${projectionName} did not resolve; nothing was cast yet, so it adds no geometry`,
+            : `${projectionName} did not resolve and nothing was cast, so it adds no geometry; `
+              + 'Clean up removes it',
         )
         continue
       }
@@ -680,7 +672,7 @@ function lowerProjectionConstraints(
         : classifyProjectionSource(documentForSources(), featureId, source, targetId)
       const stateText = hadPosition
         ? 'the geometry stays in the sketch as free geometry and the link resumes if the source returns'
-        : 'the entity has no position yet and is left out of the profile; delete the projection, there is nothing to freeze'
+        : 'the entity has no position yet and is left out of the profile; Clean up removes it'
       // Named, not silent: the drive reply reads this as a warning row on the
       // sketch, so an unresolved projection cannot read as a clean build. The
       // sentence has to say which of the two states the entity is in, because

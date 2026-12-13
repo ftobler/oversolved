@@ -1,5 +1,6 @@
-import type { PartDoc, SketchFeature } from '@/types/cad'
-import { round } from './helpers'
+import type { PartConstraint, PartDoc, SketchFeature } from '@/types/cad'
+import { hasUsableCastRow } from '@/kernel/features/projectionMembers'
+import { CONSTRAINT_REF_FIELDS, refMatchesEntity, round } from './helpers'
 
 // The write-back has to keep the authored geometry recognisable to every
 // consumer that compares doc content. The solver decides what it moved (its
@@ -187,10 +188,18 @@ export function applyGeometryToFeature(
   geometry: Record<string, number[]>,
   moved?: ReadonlySet<string>,
   edits: SolveProjectionEdits = {},
+  bakeSolvedGeometry = true,
 ): boolean {
   const featureDef = (doc.features ?? []).find(f => f.id === featureId)
   if (featureDef?.kind !== 'sketch') return false
   const editsInstalled = applyProjectionEdits(featureDef, edits, geometry)
+  // A failed (overconstrained) solve is a least-squares compromise, so its
+  // geometry must not move `initial`. The projection facts are different: the
+  // kind, the member map, the cast and the dormancy are all derived from the
+  // source, and installing a resolving face's cast on the failed solve is what
+  // stops a sketch that once failed from ending up dormant with nothing cast.
+  // Only the geometry bake is gated.
+  if (!bakeSolvedGeometry) return editsInstalled
   const existing = featureDef.initial
   // Member ids are solve-time derived, never stored rows; their geometry must
   // not make the id-set comparison (or the install) think the document grew.
@@ -249,42 +258,112 @@ export function shouldBakeSketchGeometry(
   return featureResult?.status !== 'overconstrained'
 }
 
-// The explicit cleanup command's handler: removes the projected entities and the
-// constraints the last solve flagged (redundant rows and the ones it could not
-// use), then drops any constraint that references a removed entity so no
-// dangling refs linger in the doc. Only source-carrying entities are eligible
-// for removal (a flagged entity without a source is a plain sketch entity and is
-// kept). Undo restores the whole doc.
+// The last-solve facts the Clean up action reads for one sketch.
+export interface SketchDanglingFacts {
+  projection_errors?: readonly string[]
+  dropped_constraints?: ReadonlyArray<{ id: string }>
+  constraints?: Readonly<Record<string, { superfluous?: boolean }>>
+}
+
+/** The cleanup plan one sketch's last solve implies: the projections it flagged
+ *  and every constraint id it would remove (the redundant rows and the ones it
+ *  had to ignore). Part.tsx derives the board's Clean up action from this, so
+ *  the enabled check and the mutation always name the same plan. */
+export function danglingCleanupPlan(
+  data: SketchDanglingFacts | null | undefined,
+): { projections: string[]; constraints: string[] } {
+  return {
+    projections: [...(data?.projection_errors ?? [])],
+    constraints: [
+      ...Object.entries(data?.constraints ?? {})
+        .filter(([, constraint]) => constraint.superfluous)
+        .map(([cid]) => cid),
+      ...(data?.dropped_constraints ?? []).map(dropped => dropped.id),
+    ],
+  }
+}
+
+/** True when a flagged targetless projection is a dead face, not a live one:
+ *  the solve marked it dormant and it holds no cast row the user can still see.
+ *  A live face with an empty map (every member excluded) stays: its wire is
+ *  still the user's, and only the explicit delete freezes it. */
+function isDeadFaceProjection(constraint: PartConstraint): boolean {
+  return constraint.kind === 'projection'
+    && constraint.target === undefined
+    && constraint.dormant === true
+    && !hasUsableCastRow(constraint)
+}
+
+/** The entity id a single-entity projection holds, when its target is a local
+ *  ref. A body-query target names nothing inside the sketch. */
+function heldEntityId(constraint: PartConstraint): string | null {
+  const target = constraint.target
+  if (typeof target !== 'string' || !target.startsWith('$')) return null
+  return target.slice(1)
+}
+
+/** True when a constraint row names any of `ids` in a ref field, the n-ary
+ *  `refs` array included. The Rust `constraint_names_any` is the twin. */
+function constraintNamesAny(constraint: PartConstraint, ids: ReadonlySet<string>): boolean {
+  for (const field of CONSTRAINT_REF_FIELDS) {
+    const ref = constraint[field]
+    for (const id of ids) if (refMatchesEntity(ref, id)) return true
+  }
+  const refs = (constraint as { refs?: unknown }).refs
+  if (Array.isArray(refs)) {
+    for (const ref of refs) {
+      for (const id of ids) if (refMatchesEntity(ref, id)) return true
+    }
+  }
+  return false
+}
+
+// The explicit cleanup command's handler: removes the projection constraints
+// the last solve flagged (a single-edge row with a target, and a face that is
+// dormant with nothing cast), plus the redundant rows it named. It then drops
+// every constraint that names an id it just removed, so no dangling refs linger
+// in the doc; that includes a driven or held row, which names nothing any more
+// (unlike the superfluous sweep, where both are kept because they still measure
+// or hold real geometry). Undo restores the whole doc.
 export function applyRemoveDanglingContent(
   doc: PartDoc,
   perFeature: Record<string, { projections: string[]; constraints: string[] }>,
 ): void {
   for (const [featureId, { projections, constraints }] of Object.entries(perFeature)) {
     const feature = (doc.features ?? []).find(f => f.id === featureId)
-    if (feature?.kind !== 'sketch') continue
+    if (feature?.kind !== 'sketch' || feature.constraints === undefined) continue
     const flagged = new Set(projections)
-    if (feature.constraints) {
-      const superfluous = new Set(constraints)
-      feature.constraints = feature.constraints.filter(
-        // A driven reference is a measurement the author chose, and a held row
-        // is a geometric driver kept on purpose to hold a branch. Neither is
-        // solver dead weight, even if a stale plan names it: sweeping a held
-        // row would delete the constraint the author just added deliberately.
-        c => (c.driven === true || c.hold === true || !superfluous.has(c.id))
-          // A targetless projection is a live face projection (the schema
-          // reserves that form for it), even when its member map is empty after
-          // all members were excluded. Cleaning it would delete the constraint
-          // and its wire for good; only the user's explicit delete freezes it.
-          && !(flagged.has(c.id) && c.kind === 'projection' && c.target !== undefined),
-      )
+    const superfluous = new Set(constraints)
+    const removedIds = new Set<string>()
+    const kept: PartConstraint[] = []
+    for (const constraint of feature.constraints) {
+      const removableProjection = constraint.kind === 'projection' && flagged.has(constraint.id)
+        && (constraint.target !== undefined || isDeadFaceProjection(constraint))
+      if (removableProjection) {
+        const held = heldEntityId(constraint)
+        if (held !== null) removedIds.add(held)
+        for (const memberId of Object.values(constraint.members ?? {})) removedIds.add(memberId)
+        continue
+      }
+      // A driven reference is a measurement the author chose, and a held row
+      // is a geometric driver kept on purpose to hold a branch. Neither is
+      // solver dead weight, even if a stale plan names it: sweeping a held
+      // row would delete the constraint the author just added deliberately.
+      if (constraint.driven === true || constraint.hold === true || !superfluous.has(constraint.id)) {
+        kept.push(constraint)
+      }
     }
+    feature.constraints = removedIds.size === 0
+      ? kept
+      : kept.filter(constraint => !constraintNamesAny(constraint, removedIds))
   }
 }
 
 // Whether a cleanup plan would actually remove anything from the doc. The
 // command is derived from the last solve's flags; the doc may have changed
 // since, and an all-absent plan must not push a dead undo entry. Mirrors the
-// handler's eligibility rules (projection constraints, listed constraints).
+// handler's eligibility rules (a dead face projection, a single-edge projection
+// with a target, listed constraints).
 export function hasDanglingContentInDoc(
   doc: PartDoc,
   perFeature: Record<string, { projections: string[]; constraints: string[] }>,
@@ -292,11 +371,15 @@ export function hasDanglingContentInDoc(
   for (const [featureId, { projections, constraints }] of Object.entries(perFeature)) {
     const feature = (doc.features ?? []).find(f => f.id === featureId)
     if (feature?.kind !== 'sketch') continue
-    if (projections.some(cid => (feature.constraints ?? []).some(c =>
-      c.id === cid && c.kind === 'projection' && c.target !== undefined))) return true
-    // Mirror the handler exactly: a held row is not eligible either, so an
-    // all-held plan cannot push a dead undo entry.
-    if (constraints.some(cid => (feature.constraints ?? []).some(c => c.id === cid && !c.driven && c.hold !== true))) return true
+    const flagged = new Set(projections)
+    const superfluous = new Set(constraints)
+    for (const constraint of feature.constraints ?? []) {
+      if (constraint.kind === 'projection' && flagged.has(constraint.id)
+        && (constraint.target !== undefined || isDeadFaceProjection(constraint))) return true
+      // Mirror the handler exactly: a held row is not eligible either, so an
+      // all-held plan cannot push a dead undo entry.
+      if (superfluous.has(constraint.id) && !constraint.driven && constraint.hold !== true) return true
+    }
   }
   return false
 }

@@ -54,6 +54,44 @@ fn constraint_ids(constraints: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+/// One cast row is usable when it carries a non-empty kind and a numeric params
+/// block: the defensively-read shape the TypeScript `projectionCastRows` keeps.
+fn usable_cast_row(row: &Value) -> bool {
+    let Some(row) = row.as_object() else {
+        return false;
+    };
+    row.get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| !kind.is_empty())
+        && row
+            .get("params")
+            .and_then(Value::as_array)
+            .is_some_and(|params| params.iter().all(Value::is_number))
+}
+
+/// True when a face projection holds geometry the solve would draw: a cast row
+/// for at least one member the user did not exclude. The twin of the TypeScript
+/// `hasUsableCastRow`, so "nothing was cast" means one thing in the solve's
+/// warning and in the cleanup sweep.
+pub(crate) fn face_projection_has_usable_cast(constraint: &Map<String, Value>) -> bool {
+    let Some(cast) = constraint.get("cast").and_then(Value::as_object) else {
+        return false;
+    };
+    let excluded: std::collections::BTreeSet<&str> = constraint
+        .get("excluded")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    constraint
+        .get("members")
+        .and_then(Value::as_object)
+        .is_some_and(|members| {
+            members.iter().any(|(token, _)| {
+                !excluded.contains(token.as_str()) && cast.get(token).is_some_and(usable_cast_row)
+            })
+        })
+}
+
 /// Returns the face projection's `{ constraintId, members }` when one was
 /// added, so the dispatch can journal the derived ids; null otherwise.
 pub(crate) fn add_projected_entity(

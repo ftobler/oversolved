@@ -219,19 +219,19 @@ export function useSolver(
       }
       if (feature.geometry) {
         // A failed solve still renders below, but it must not move the
-        // document: `initial` holds the last satisfied solve.
-        if (shouldBakeSketchGeometry(feature)) {
-          // The solver's per-entity moved report: an entity it did not move
-          // keeps the authored array by reference. A payload without one (an
-          // older cached result) has no report, so every entity has to pass the
-          // exact no-op test on its own.
-          const moved = Array.isArray(feature.entity_moved) ? new Set(feature.entity_moved) : undefined
-          applyGeometryToFeature(cloned, id, feature.geometry, moved, {
-            resolvedKinds: feature.resolved_kinds,
-            projectionMembers: feature.projection_members,
-            dormant: feature.projection_dormant ?? [],
-          })
-        }
+        // document: `initial` holds the last satisfied solve. The projection
+        // facts still install, because a resolving face's cast is derived from
+        // the source, not from the compromise (see applyGeometryToFeature).
+        // The solver's per-entity moved report: an entity it did not move keeps
+        // the authored array by reference. A payload without one (an older
+        // cached result) has no report, so every entity has to pass the exact
+        // no-op test on its own.
+        const moved = Array.isArray(feature.entity_moved) ? new Set(feature.entity_moved) : undefined
+        applyGeometryToFeature(cloned, id, feature.geometry, moved, {
+          resolvedKinds: feature.resolved_kinds,
+          projectionMembers: feature.projection_members,
+          dormant: feature.projection_dormant ?? [],
+        }, shouldBakeSketchGeometry(feature))
         // A projection can resolve to a different kind than was declared at pick
         // time (a tilted circle -> ellipse, a partial ellipse -> spline). The
         // write-back adopts that kind on the document row; this render list

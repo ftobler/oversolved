@@ -84,6 +84,54 @@ export function isProjectionPosition(stored: unknown, kind: string, handles?: un
   return stored.length === def.paramCount
 }
 
+/** One stored cast row of a face projection: the geometry a member last
+ *  projected to, keyed by its construction token in the constraint's `cast`. */
+export interface ProjectionCastRow {
+  kind: string
+  params: number[]
+}
+
+/**
+ * The stored cast rows of a projection constraint, defensively read: a solve
+ * runs on an in-memory document, so a malformed row contributes nothing rather
+ * than poisoning the lowering. A row needs a non-empty kind and a numeric
+ * params block; anything else is not geometry this app wrote.
+ */
+export function projectionCastRows(
+  constraint: { cast?: unknown },
+): Record<string, ProjectionCastRow> {
+  const rows: Record<string, ProjectionCastRow> = {}
+  const cast = constraint.cast
+  if (typeof cast !== 'object' || cast === null) return rows
+  for (const [token, row] of Object.entries(cast)) {
+    if (typeof row !== 'object' || row === null) continue
+    const { kind, params } = row as { kind?: unknown; params?: unknown }
+    if (typeof kind !== 'string' || kind.length === 0) continue
+    if (!Array.isArray(params) || !params.every(v => typeof v === 'number' && Number.isFinite(v))) continue
+    rows[token] = { kind, params: [...params] as number[] }
+  }
+  return rows
+}
+
+/**
+ * True when a face projection holds geometry the solve would draw: a cast row
+ * for at least one member the user did not exclude. The lowering's "nothing was
+ * cast" warning and the cleanup's dead-face sweep read this one answer, so the
+ * two can never disagree about what "nothing was cast" means.
+ */
+export function hasUsableCastRow(
+  constraint: {
+    members?: Record<string, string>
+    excluded?: readonly string[]
+    cast?: unknown
+  },
+): boolean {
+  const excluded = new Set(constraint.excluded ?? [])
+  const cast = projectionCastRows(constraint)
+  return Object.keys(constraint.members ?? {}).some(token =>
+    !excluded.has(token) && cast[token] !== undefined)
+}
+
 /** One boundary edge of a face, resolved from the body's mesh or B-rep. */
 export interface FaceBoundaryEdge {
   // The construction token without its leading `@` (`u|<uuid>`), the map key.

@@ -455,8 +455,9 @@ export interface SketchData {
   // Projected entities the solve could not resolve. Kept in the solve result
   // (never written into the doc) so the cleanup command knows what to remove.
   projection_errors?: string[]
-  // The subset of `projection_errors` whose held entity never had a position:
-  // the rows the solve also leaves out of the geometry and the profile.
+  // The subset of `projection_errors` with no geometry to show: a held entity
+  // that never had a position, or a face projection with no usable cast row.
+  // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than
@@ -867,8 +868,9 @@ export interface SketchData {
   // Projected entities the solve could not resolve. Kept in the solve result
   // (never written into the doc) so the cleanup command knows what to remove.
   projection_errors?: string[]
-  // The subset of `projection_errors` whose held entity never had a position:
-  // the rows the solve also leaves out of the geometry and the profile.
+  // The subset of `projection_errors` with no geometry to show: a held entity
+  // that never had a position, or a face projection with no usable cast row.
+  // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than

@@ -575,6 +575,41 @@ describe('Part page actions', () => {
     }
   })
 
+  it('the board cleanup is enabled for a dormant face with nothing cast', () => {
+    // The reported state: the face projection is flagged unresolved, dormant,
+    // and holds no cast row, so there is no member to click and Clean up is the
+    // only way out. The item must be enabled and emit the removal.
+    const sketch2 = F.doc.features![5] as {
+      constraints?: { id: string; kind: string; dormant?: boolean }[]
+    }
+    const originalConstraints = sketch2.constraints
+    const originalSolve = F.solve.sketch2
+    sketch2.constraints = (originalConstraints ?? []).map(constraint =>
+      constraint.id === 'proj_face' ? { ...constraint, dormant: true } : constraint)
+    F.solve.sketch2 = {
+      ...originalSolve,
+      projection_errors: ['proj_face'],
+    } as unknown as typeof originalSolve
+    useEditorState.setState({
+      editingFeatureId: 'sketch2',
+      rollbackPosition: F.doc.features!.length,
+    })
+    try {
+      renderPart()
+      fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
+      const item = menuItem(/Remove dangling/)
+      expect(item).not.toBeDisabled()
+      fireEvent.click(item)
+      expect(h.handleMutation).toHaveBeenCalledWith({
+        type: 'remove_dangling_content',
+        features: { sketch2: { projections: ['proj_face'], constraints: [] } },
+      })
+    } finally {
+      sketch2.constraints = originalConstraints
+      F.solve.sketch2 = originalSolve
+    }
+  })
+
   it('the active sketch menu aligns the camera to its plane and toggles the constraint tiles', () => {
     useEditorState.setState({
     editingFeatureId: 'sketch1',

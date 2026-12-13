@@ -498,6 +498,29 @@ pub(crate) const CONSTRAINT_REF_FIELDS: [&str; 8] = [
     "target", "a", "b", "line", "arc", "point", "point_a", "point_b",
 ];
 
+/// True when a constraint row names any of `ids` in a ref field, the n-ary
+/// `refs` array included. The cleanup sweep's test, so a row that would dangle
+/// after a removed projection goes with it.
+pub(crate) fn constraint_names_any(
+    constraint: &Map<String, Value>,
+    ids: &BTreeSet<String>,
+) -> bool {
+    let names = |reference: Option<&Value>| {
+        ids.iter()
+            .any(|id| ref_matches_entity(reference, id.as_str()))
+    };
+    if CONSTRAINT_REF_FIELDS
+        .iter()
+        .any(|field| names(constraint.get(*field)))
+    {
+        return true;
+    }
+    constraint
+        .get("refs")
+        .and_then(Value::as_array)
+        .is_some_and(|refs| refs.iter().any(|reference| names(Some(reference))))
+}
+
 /// The entity ids a sketch solve pins: every projection constraint's target and
 /// derived face members, plus a legacy `source` entity.
 pub(crate) fn pinned_projection_ids(feature: &Map<String, Value>) -> BTreeSet<String> {

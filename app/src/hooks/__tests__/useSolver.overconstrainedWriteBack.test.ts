@@ -127,4 +127,51 @@ describe('applySolveResult and a failed sketch', () => {
     expect((written.features!.find(f => f.id === 'sk1') as { constraints?: unknown[] }).constraints)
       .toHaveLength(2)
   })
+
+  it('installs a resolving face cast on an overconstrained solve', async () => {
+    // F3: the cast is derived from the projected source, not the solver's
+    // compromise, so a sketch that stayed overconstrained still records it and
+    // does not end up dormant with nothing cast later.
+    const doc = {
+      version: 1,
+      kind: 'part',
+      features: [{
+        id: 'sk8',
+        kind: 'sketch',
+        entities: [{ id: 'l1', kind: 'line' }],
+        initial: { l1: [0, 0, 1, 0] },
+        constraints: [
+          { id: 'proj_face', kind: 'projection', source: '?face', members: { 'u|e_a': 'proj_face.eaaaaaaa' } },
+        ],
+      }],
+    } as unknown as PartDoc
+    const { result, setDoc } = setupHook(doc)
+    mockSolveLocally.mockResolvedValue(response({
+      sk8: {
+        status: 'overconstrained',
+        geometry: { l1: [0, 0, 9, 0] },
+        projection_members: {
+          proj_face: {
+            members: { 'u|e_a': 'proj_face.eaaaaaaa' },
+            entities: [{ id: 'proj_face.eaaaaaaa', kind: 'line', params: [0, 0, 4, 0] }],
+            orphans: [],
+          },
+        },
+        projection_dormant: [],
+      },
+    }))
+
+    await act(async () => { await result.current.reSolve(doc) })
+
+    expect(setDoc).toHaveBeenCalledTimes(1)
+    const written = setDoc.mock.calls[0][0] as PartDoc
+    const sketch = written.features!.find(f => f.id === 'sk8') as {
+      initial?: Record<string, number[]>
+      constraints?: { id: string; cast?: unknown }[]
+    }
+    expect(sketch.initial).toEqual({ l1: [0, 0, 1, 0] })
+    expect(sketch.constraints?.find(c => c.id === 'proj_face')?.cast).toEqual({
+      'u|e_a': { kind: 'line', params: [0, 0, 4, 0] },
+    })
+  })
 })

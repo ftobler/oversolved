@@ -100,7 +100,7 @@ import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/pa
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
-import { hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
+import { danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
 
 const BUILT_IN_IDS = new Set(BUILTIN_FEATURE_DEFAULTS.map(f => f.id))
 
@@ -444,37 +444,33 @@ export default function Part() {
 
   // Whether one sketch's last solve flagged anything the cleanup would remove.
   // The sketch board asks about the sketch it has open, so a flag on another
-  // sketch cannot light this item.
+  // sketch cannot light this item. The doc answer matters too: a live face
+  // projection is flagged while its face is unresolved, but Clean up keeps it,
+  // so the item stays disabled rather than promising a removal it will refuse.
   const hasDanglingContent = useCallback((sketchId: string) => {
     const data = solveResults[sketchId]
-    if (!data) return false
-    if (data.projection_errors?.length) return true
-    if (data.dropped_constraints?.length) return true
-    if (data.constraints && Object.values(data.constraints).some(c => c.superfluous)) return true
-    return false
-  }, [solveResults])
+    const doc = docRef.current
+    if (!data || !doc) return false
+    const plan = danglingCleanupPlan(data)
+    if (plan.projections.length === 0 && plan.constraints.length === 0) return false
+    return hasDanglingContentInDoc(doc, { [sketchId]: plan })
+  }, [docRef, solveResults])
 
   // The one write-back that is undoable by construction: it is a plain
-  // handleMutation, so undo restores the removed entities and the re-solve does
-  // not re-delete them (the generic solve path is pure). Scoped to the open
+  // handleMutation, so undo restores the removed constraints and the re-solve
+  // does not re-delete them (the generic solve path is pure). Scoped to the open
   // sketch: its per-feature plan is the mutation shape the handler already
   // takes. No-op when that sketch flagged nothing, so no dead undo entry lands.
   const handleRemoveDanglingContent = useCallback((sketchId: string) => {
     if (!docRef.current) return
     const data = solveResults[sketchId]
     if (!data) return
-    const projections = data.projection_errors ?? []
     // The cleanup's `constraints` list is every constraint id to remove: the
     // solve's redundant rows and the ones it had to ignore (a cross-sketch
     // ref, an unreadable operand). Both are dead weight, both are undoable.
-    const constraints = [
-      ...Object.entries(data.constraints ?? {})
-        .filter(([, c]) => c.superfluous)
-        .map(([cid]) => cid),
-      ...(data.dropped_constraints ?? []).map(d => d.id),
-    ]
-    if (projections.length === 0 && constraints.length === 0) return
-    const perFeature = { [sketchId]: { projections, constraints } }
+    const plan = danglingCleanupPlan(data)
+    if (plan.projections.length === 0 && plan.constraints.length === 0) return
+    const perFeature = { [sketchId]: plan }
     // The plan derives from the last solve; the doc may have changed since.
     // Skip the mutation (and its undo entry) when nothing it targets exists.
     if (!hasDanglingContentInDoc(docRef.current, perFeature)) return

@@ -121,6 +121,9 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     const before = structuredClone(constraintOf(feature).cast)
     const miss = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     expect(miss.projection_dormant).toEqual(['proj_face'])
+    // A face that still holds its cast keeps its geometry on screen, so it is
+    // dormant only, never unpositioned.
+    expect(miss.projection_unpositioned).toBeUndefined()
     expect(miss.dof).toBeGreaterThan(0)
     expect(miss.solver_warning).toContain(
       'its cast boundary stays in the sketch as free geometry and the link follows the face again if it returns',
@@ -147,12 +150,48 @@ describe.skipIf(!solveBytes)('a face projection cast', () => {
     })).toBe(false)
   })
 
-  it('reports dormant with no geometry for a face that has no cast yet', () => {
+  it('reports a face with no cast as unpositioned and names the way out', () => {
     const feature = faceFeature()
     const out = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
     expect(out.projection_dormant).toEqual(['proj_face'])
+    expect(out.projection_unpositioned).toEqual(['proj_face'])
     expect(out.projection_members!.proj_face.entities).toEqual([])
-    expect(out.solver_warning).toContain('nothing was cast yet, so it adds no geometry')
+    expect(out.solver_warning).toContain(
+      'did not resolve and nothing was cast, so it adds no geometry; Clean up removes it',
+    )
+  })
+
+  it('treats a cast row for an excluded member as nothing cast', () => {
+    // The lowering draws no row for an excluded member, so its cast row alone
+    // cannot keep the face on screen; the cleanup reads the same answer.
+    const feature = faceFeature()
+    const member = deriveMemberIds('proj_face', [EDGE_TOKENS[0]])
+    feature.constraints = [{
+      id: 'proj_face', kind: 'projection', source: FACE_QUERY,
+      members: { [EDGE_TOKENS[0]]: member[EDGE_TOKENS[0]] },
+      excluded: [EDGE_TOKENS[0]],
+      cast: { [EDGE_TOKENS[0]]: { kind: 'line', params: [0, 0, 5, 0] } },
+    }] as never
+    const out = solveSketch(feature, memberRepo(), parts, {}, noBoundary)
+    expect(out.projection_unpositioned).toEqual(['proj_face'])
+    expect(out.projection_members!.proj_face.entities).toEqual([])
+  })
+
+  it('installs a resolving face cast on an overconstrained solve without baking geometry', () => {
+    const feature = faceFeature()
+    feature.entities = [{ id: 'u1', kind: 'point' }] as never
+    feature.initial = { u1: [5, 5] }
+    const doc = docOf(feature)
+    const out = solveSketch(feature, memberRepo(), parts, {}, boundary)
+    // `false` is the overconstrained write-back gate: the solver's compromise
+    // must not move `initial`, but the cast is source geometry and installs.
+    expect(applyGeometryToFeature(doc, 'sk1', { ...out.geometry!, u1: [9, 9] }, undefined, {
+      projectionMembers: out.projection_members,
+      dormant: out.projection_dormant ?? [],
+    }, false)).toBe(true)
+    expect(constraintOf(feature).cast).toBeDefined()
+    expect(Object.keys(constraintOf(feature).cast ?? {})).toHaveLength(EDGE_TOKENS.length)
+    expect(feature.initial).toEqual({ u1: [5, 5] })
   })
 
   it('moves a cast member under a new constraint, refreshes the cast and settles', () => {

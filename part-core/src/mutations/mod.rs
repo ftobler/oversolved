@@ -2913,8 +2913,10 @@ fn set_rollback_value(doc: &mut Value, position: Option<f64>) {
 }
 
 /// Remove the projections and superfluous constraints a cleanup plan names,
-/// exactly as `applyRemoveDanglingContent` filtered them: a driven or held row
-/// and a live face projection stay.
+/// exactly as `applyRemoveDanglingContent` filtered them: a driven or held row,
+/// a live face projection, and a dormant face that still holds a usable cast
+/// row stay. A dead face goes, and every constraint naming an id it removed
+/// goes with it, driven or held, because both name nothing any more.
 fn remove_dangling_content(
     doc: &mut Value,
     plans: &std::collections::BTreeMap<String, DanglingContent>,
@@ -2932,23 +2934,66 @@ fn remove_dangling_content(
         let Some(plan) = plans.get(feature_id) else {
             continue;
         };
-        let projections: std::collections::HashSet<&str> =
-            plan.projections.iter().map(String::as_str).collect();
-        let superfluous: std::collections::HashSet<&str> =
-            plan.constraints.iter().map(String::as_str).collect();
-        let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+        let Some(rows) = feature.get("constraints").and_then(Value::as_array) else {
             continue;
         };
-        constraints.retain(|constraint| {
-            let id = constraint.get("id").and_then(Value::as_str).unwrap_or("");
-            let driven = constraint.get("driven").and_then(Value::as_bool) == Some(true);
-            let held = constraint.get("hold").and_then(Value::as_bool) == Some(true);
-            let keep = driven || held || !superfluous.contains(id);
-            let live_projection = projections.contains(id)
-                && constraint.get("kind").and_then(Value::as_str) == Some("projection")
-                && constraint.get("target").is_some();
-            keep && !live_projection
-        });
+        let projections: std::collections::BTreeSet<&str> =
+            plan.projections.iter().map(String::as_str).collect();
+        let superfluous: std::collections::BTreeSet<&str> =
+            plan.constraints.iter().map(String::as_str).collect();
+        let mut removed_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut kept: Vec<Value> = Vec::with_capacity(rows.len());
+        for constraint in rows {
+            let Some(row) = constraint.as_object() else {
+                kept.push(constraint.clone());
+                continue;
+            };
+            let id = row.get("id").and_then(Value::as_str).unwrap_or("");
+            let driven = row.get("driven").and_then(Value::as_bool) == Some(true);
+            let held = row.get("hold").and_then(Value::as_bool) == Some(true);
+            let is_projection = row.get("kind").and_then(Value::as_str) == Some("projection");
+            let dormant_face = row.get("dormant").and_then(Value::as_bool) == Some(true)
+                && !sketch::projection::face_projection_has_usable_cast(row);
+            let removable_projection = is_projection
+                && projections.contains(id)
+                && (row.get("target").is_some() || dormant_face);
+            if removable_projection {
+                if let Some(entity) = row
+                    .get("target")
+                    .and_then(Value::as_str)
+                    .and_then(|target| target.strip_prefix('$'))
+                {
+                    removed_ids.insert(entity.to_string());
+                }
+                for member in row
+                    .get("members")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(|members| members.values())
+                    .filter_map(Value::as_str)
+                {
+                    removed_ids.insert(member.to_string());
+                }
+                continue;
+            }
+            if driven || held || !superfluous.contains(id) {
+                kept.push(constraint.clone());
+            }
+        }
+        let kept = if removed_ids.is_empty() {
+            kept
+        } else {
+            kept.into_iter()
+                .filter(|constraint| {
+                    constraint.as_object().is_some_and(|row| {
+                        !sketch::geometry::constraint_names_any(row, &removed_ids)
+                    })
+                })
+                .collect()
+        };
+        if let Some(list) = feature.get_mut("constraints").and_then(Value::as_array_mut) {
+            *list = kept;
+        }
     }
 }
 
@@ -3030,3 +3075,6 @@ pub(crate) fn js_round(value: f64) -> f64 {
 pub(crate) fn stored_number(value: f64) -> Option<f64> {
     value.is_finite().then(|| round_stored(value))
 }
+
+#[cfg(test)]
+mod dangling_tests;
