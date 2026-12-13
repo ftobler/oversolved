@@ -591,7 +591,7 @@ describe('DrawPlane commit click', () => {
       rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
       origin: [2, 4, 6],
     }
-    const frame = sketchFrame(undefined, { plane_transform: face, originLocal: [1, 2] }, '?1;@sketch0abc:flatface')
+    const frame = sketchFrame(undefined, { plane_transform: face, originLocal: [1, 2], plane: '?1;@sketch0abc:flatface' }, '?1;@sketch0abc:flatface')
     expect(frame).toBeDefined()
     const group = new THREE.Group()
     const [rx, ry, rz] = planeRotationFromTransform(frame!.plane_transform)

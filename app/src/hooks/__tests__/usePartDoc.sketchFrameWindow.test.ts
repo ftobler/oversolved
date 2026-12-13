@@ -109,6 +109,7 @@ async function setupWithHeldSolve(withProjection = false) {
   expect(result.current.sketchFrames.sk1).toEqual({
     plane_transform: FACE,
     originLocal: ORIGIN_LOCAL,
+    plane: FACE_QUERY,
   })
   return { result }
 }
@@ -150,6 +151,7 @@ describe('a face sketch keeps its frame through the pruned window', () => {
     expect(result.current.sketchFrames.sk1).toEqual({
       plane_transform: FACE,
       originLocal: ORIGIN_LOCAL,
+      plane: FACE_QUERY,
     })
 
     // What the viewport would place the sketch on: the face frame, not Front.

@@ -30,6 +30,7 @@ import { sketchToWorld2d, type PlaneLike } from './shared/planes'
 import { precisionKey, precisionOfSolve } from '../precision'
 import { stripRefSigil } from '@/utils/refSigil'
 import { featureDisplayName, sketchDisplayName, featureRows } from '@/utils/core/displayNames'
+import { pickKindWord, pickName } from '@/utils/query/pickName'
 import { entityPointKeys, entityPointXY } from '@/registry'
 import { resolveLegacyCapQuery } from './shared/legacyCapHandoff'
 
@@ -119,6 +120,60 @@ function unresolvedPlaneError(bare: string, context: SketchPlaneContext): Error 
 }
 
 /**
+ * The name of the plane pick in a refusal: `the plane pick, Edge of sketch 4,`
+ * or just `the plane pick` when the query names no feature this document knows.
+ * The label is the chip's own (`pickName`), so the sentence and the chip agree.
+ */
+function planePickSubject(planeQuery: string, context: SketchPlaneContext): string {
+  const name = pickName(planeQuery, { featuresById: context.featuresById })
+  return name === null ? 'the plane pick' : `the plane pick, ${name},`
+}
+
+/** Whether a thrown reason is itself a raw query. Such a reason would put the
+ *  ancestry string back in front of the user, so it stays out of the sentence. */
+function isRawQueryText(text: string): boolean {
+  return /[?@;]/.test(text)
+}
+
+/** A `?` plane pick that no longer resolves, named and with the one-step fix. */
+function unresolvedPlanePickError(
+  planeQuery: string,
+  context: SketchPlaneContext,
+  reason?: string,
+): Error {
+  const noun = pickKindWord(planeQuery)
+  const detail = reason !== undefined && !isRawQueryText(reason) ? ` (${reason})` : ''
+  return new Error(
+    `${planePickSubject(planeQuery, context)} no longer resolves; the ${noun} it named is gone. `
+    + `Pick the plane again${detail}`,
+  )
+}
+
+/** A `?` plane pick that resolved to something that carries no plane frame. */
+function nonPlanePickError(
+  planeQuery: string,
+  resolved: unknown,
+  context: SketchPlaneContext,
+): Error {
+  const type = isDict(resolved) && typeof resolved.type === 'string' ? resolved.type : ''
+  let phrase: string | null = null
+  if (type === 'straightedge' || type === 'edge') phrase = 'an edge'
+  else if (type === 'vertex' || type === 'point') phrase = 'a vertex'
+  else if (type.endsWith('face') && type !== 'flatface') phrase = 'a curved face'
+  else if (type === '') {
+    const kind = pickKindWord(planeQuery)
+    if (kind === 'edge') phrase = 'an edge'
+    else if (kind === 'vertex') phrase = 'a vertex'
+  }
+  const subject = planePickSubject(planeQuery, context)
+  return new Error(
+    phrase === null
+      ? `${subject} is not a plane or a flat face; pick a plane or a flat face`
+      : `${subject} is ${phrase}, not a plane or a flat face; pick a plane or a flat face`,
+  )
+}
+
+/**
  * Resolve a sketch's plane query to a plane frame. Handles builtin planes
  * (`builtin_plane_*`, bare `Front`/`Top`/`Right`), plane features already
  * registered as `_pt_<id>`, and ancestry queries (`?...:flatface`) resolved
@@ -143,10 +198,13 @@ export function resolveSketchPlane(
     try {
       resolved = resolveLegacyCapQuery(globalRepo, planeQuery) ?? globalRepo.query(planeQuery, null)
     } catch (e) {
-      throw new Error(`face '${planeQuery}' did not resolve: ${e instanceof Error ? e.message : String(e)}`)
+      throw unresolvedPlanePickError(
+        planeQuery, context, e instanceof Error ? e.message : String(e),
+      )
     }
     if (resolved && isDict(resolved) && isPlaneLike(resolved)) return planeFrameOf(resolved)
-    throw new Error(`face '${planeQuery}' did not resolve`)
+    if (resolved === null || resolved === undefined) throw unresolvedPlanePickError(planeQuery, context)
+    throw nonPlanePickError(planeQuery, resolved, context)
   }
 
   const bare = stripRefSigil(planeQuery, '@$')

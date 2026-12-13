@@ -215,8 +215,9 @@ describe('buildLinearCopies (one direction)', () => {
     expect(() => buildLinear(makeFake(), scope, { count: 2, pitch: 5 }, repo)).toThrow(/direction is required/)
   })
 
-  it('throws when the direction query does not resolve', () => {
-    expect(() => buildLinear(makeFake(), scope, { count: 2, pitch: 5, direction_query: 'dangling' }, repo)).toThrow(/did not resolve/)
+  it('throws when the direction query does not resolve, naming the pick not the query', () => {
+    expect(() => buildLinear(makeFake(), scope, { count: 2, pitch: 5, direction_query: 'dangling' }, repo))
+      .toThrow(/is not an edge, sketch line or face/)
   })
 
   it('emits no copy for count 1, and refuses count 0 and negatives', () => {
@@ -483,8 +484,9 @@ describe('buildCircularCopies', () => {
     expect(() => buildCircular(makeFake(), scope, { count: 2 }, repo)).toThrow(/axis is required/)
   })
 
-  it('throws when the axis query does not resolve', () => {
-    expect(() => buildCircular(makeFake(), scope, { count: 2, axis: 'dangling' }, repo)).toThrow(/did not resolve/)
+  it('throws when the axis query does not resolve, naming the pick not the query', () => {
+    expect(() => buildCircular(makeFake(), scope, { count: 2, axis: 'dangling' }, repo))
+      .toThrow(/is not a usable axis/)
   })
 
   it('resolves the axis from a picked circular edge (center + axis)', () => {

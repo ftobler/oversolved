@@ -2,12 +2,15 @@
 // This file must be importable in a plain vitest test without a DOM.
 import type { PlaneTransform, SketchData } from '@/types/cad'
 import { builtinPlaneTransform, projectWorldToSketch } from '@/utils/geometry/partSnapProjection'
+import { normalizePlaneQuery } from '@/kernel/solverConstants'
 
 /** The last frame a sketch (or plane) resolved to, kept beside the solve
- *  results so it outlives a single solve. */
+ *  results so it outlives a single solve. `plane` is the query it was solved
+ *  for, so a re-pick to another plane cannot draw the sketch on the old one. */
 export interface RememberedSketchFrame {
   plane_transform: NonNullable<SketchData['plane_transform']>
   originLocal?: [number, number]
+  plane?: string
 }
 
 /** A sketch frame the viewport can place a group on. */
@@ -30,6 +33,12 @@ function frameWithDerivedOrigin(plane_transform: PlaneTransform): ResolvedSketch
  * edit before the last one the session saw; then, for no result at all, the
  * session's last frame before the stored one; then the builtin the query names,
  * else nothing.
+ *
+ * A remembered frame is used only when it was resolved for the plane the sketch
+ * names now. The same pick failing later keeps its last correct position, but a
+ * re-pick to another plane never draws the sketch where the old plane was: the
+ * remembered frame belongs to a position known to be wrong. A plane change
+ * clears the stored `edit_frame` for the same reason.
  *
  * The two middle rungs differ on purpose. A failed solve (the plane pick broke)
  * is drawn where the user last edited the sketch, not where a later upstream
@@ -58,6 +67,7 @@ export function sketchFrame(
     }
   }
   const rememberedFrame = remembered?.plane_transform
+    && normalizePlaneQuery(remembered.plane) === normalizePlaneQuery(planeQuery)
     ? {
       plane_transform: remembered.plane_transform,
       originLocal: remembered.originLocal

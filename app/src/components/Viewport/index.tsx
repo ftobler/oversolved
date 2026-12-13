@@ -945,10 +945,9 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
               topology={solveResult?.topology}
               activeFeatureId={activeFeatureId}
               plane={fullFeatureDef.plane}
-              planeTransform={solveResult?.plane_transform}
+              result={solveResult}
               rememberedFrame={rememberedFrame}
               editFrame={fullFeatureDef.edit_frame}
-              originLocal={solveResult?.originLocal}
               solveStatus={solveResult?.status}
               entityStatus={solveResult?.features}
               otherSketches={isActiveFeature ? combinedOtherSketches : undefined}

@@ -8,7 +8,7 @@
 
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import { warn, findFeature, findSketchFeature } from './helpers'
-import { resolveBarePlaneId } from '@/kernel/solverConstants'
+import { normalizePlaneQuery } from '@/kernel/solverConstants'
 import { entityDisplayName, featureDisplayName } from '@/utils/core/displayNames'
 import { applyPortedMutation } from '@/session/partMutationBridge'
 import {
@@ -32,12 +32,9 @@ export type PatternEntitiesRefusal = { reason: string; code: 'invalid' | 'unknow
 /** A sketch's plane ref in one spelling: `Front`, `builtin_plane_front` and
  *  `@builtin_plane_front` are one plane, as are `pl1` and `@pl1`. A face query
  *  (`?`) compares as the exact stored string, since the mutation layer has no
- *  solve to resolve it. An absent plane is its own value. */
+ *  solve to resolve it. An absent plane is the Front default. */
 function normalizedPlane(plane: string | undefined): string {
-  if (plane === undefined || plane === '') return ''
-  if (plane.includes('?')) return plane
-  const bare = plane.startsWith('@') ? plane.slice(1) : plane
-  return '@' + (resolveBarePlaneId(bare) ?? bare)
+  return normalizePlaneQuery(plane)
 }
 
 /**

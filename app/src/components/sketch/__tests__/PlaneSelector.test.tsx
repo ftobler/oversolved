@@ -70,14 +70,52 @@ describe('PlaneSelector (plane field as a consumer of normal selection)', () => 
       useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
     })
     act(() => {
-      useSketchEditorStore.getState().toggleNormalSelection('?3;@sketch0abc')
+      useSketchEditorStore.getState().toggleNormalSelection('?3;@sketch0abc:flatface')
     })
 
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_feature_plane',
       featureId: 'sk1',
-      plane: '?3;@sketch0abc',
+      plane: '?3;@sketch0abc:flatface',
     })
+  })
+
+  it.each([
+    ['an edge', '?1;@sk4/e1:straightedge', 'pick a plane or a flat face, not an edge, vertex or curved face'],
+    ['a vertex', '?1;@sk4/v1:vertex', 'pick a plane or a flat face, not an edge, vertex or curved face'],
+    ['a sketch entity', '@sk4/e1', 'pick a plane or a flat face, not a sketch entity'],
+  ])('refuses %s and keeps the field armed', (_what, query, sentence) => {
+    const onMutation = vi.fn()
+    const { container } = renderSelector(onMutation)
+
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
+    })
+    act(() => {
+      useSketchEditorStore.getState().toggleNormalSelection(query)
+    })
+
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(sentence)
+    // The field is still the active pick, so the user can go straight for a
+    // usable plane instead of re-arming the chip.
+    expect(useSketchEditorStore.getState().activePickField)
+      .toEqual({ featureId: 'sk1', field: 'plane' })
+  })
+
+  it('refuses a part pick with its own sentence', () => {
+    const onMutation = vi.fn()
+    const { container } = renderSelector(onMutation)
+
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
+    })
+    act(() => {
+      useSketchEditorStore.getState().toggleNormalSelection('@body_ex1')
+    })
+
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('pick a plane or a flat face, not a part')
   })
 
   it('mirrors a legacy bare plane name as its query', () => {

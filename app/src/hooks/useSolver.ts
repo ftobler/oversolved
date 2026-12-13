@@ -382,9 +382,15 @@ export function useSolver(
       const next: Record<string, RememberedSketchFrame> = { ...framesStillInDoc(prev, cloned) }
       for (const [id, feature] of Object.entries(result)) {
         if (!feature.plane_transform) continue
+        // The plane this frame belongs to, read from the solved document's own
+        // row: a later re-pick to another plane must not draw the sketch on the
+        // old one. A row without a plane is the kernel's Front default.
+        const row = (cloned.features ?? []).find(candidate => candidate.id === id)
+        const plane = row?.kind === 'sketch' && typeof row.plane === 'string' ? row.plane : undefined
         next[id] = {
           plane_transform: feature.plane_transform,
           ...(feature.originLocal && { originLocal: feature.originLocal }),
+          ...(plane !== undefined && { plane }),
         }
       }
       return next

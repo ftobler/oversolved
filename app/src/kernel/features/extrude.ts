@@ -52,6 +52,7 @@ import { swallowUnlessTrap } from '../errors'
 import { maxPrecision, sketchPrecision, type KernelPrecision } from '../precision'
 import { MAX_TWIST_DEG, MAX_TWIST_SECTIONS, TWIST_STEP_DEG } from '@/utils/core/twistLimits'
 import { sketchDisplayName, featureRows } from '@/utils/core/displayNames'
+import { pickPhrase } from '@/utils/query/pickName'
 
 type Dict = Record<string, unknown>
 
@@ -223,6 +224,7 @@ function nextCandidates(
   table: HandleTable,
   partStore: Record<string, PartSolid>,
   mergeTarget: string | null,
+  featuresById: Record<string, Dict> = {},
 ): NextCandidate[] {
   const ids = mergeTarget ? resolvePartIds(mergeTarget, partStore) : Object.keys(partStore).sort()
   const out: NextCandidate[] = []
@@ -236,7 +238,9 @@ function nextCandidates(
     })
   }
   if (mergeTarget && out.length === 0) {
-    throw new Error(`extrude up_to_next: merge_target '${mergeTarget}' does not name a live part`)
+    throw new Error(
+      `extrude up_to_next: ${pickPhrase('merge target', mergeTarget, { featuresById })} does not name a live part`,
+    )
   }
   return out
 }
@@ -657,11 +661,11 @@ export function solveExtrude(
       // before.
       if (!(e instanceof AmbiguousQueryError)) throw e
       upToWarning =
-        `extrude: up_to target '${upToRef}' matched several elements (${e instanceof Error ? e.message : String(e)}); ` +
+        `extrude: ${pickPhrase('up to target', upToRef, { featuresById })} matched several elements; ` +
         'nothing was built'
     }
     if (upToTarget === null && upToWarning === undefined) {
-      upToWarning = `extrude: up_to target '${upToRef}' did not resolve; nothing was built`
+      upToWarning = `extrude: ${pickPhrase('up to target', upToRef, { featuresById })} no longer resolves; nothing was built`
     }
   } else if (termination === 'up_to') {
     // The staged editor hides `distance` while up_to has no pick, and a script
@@ -777,7 +781,7 @@ export function solveExtrude(
         fuse,
       )
       if (termination === 'up_to_next') {
-        const candidates = nextCandidates(table, partStore, mergeTarget)
+        const candidates = nextCandidates(table, partStore, mergeTarget, featuresById)
         if (upToStart === 'surface') {
           const slab = embossAtNext(oc, scope, tool, candidates, dirVec, profileOrigin, upToOffset)
           toolShape = scope.track(slab.shape)
@@ -912,7 +916,7 @@ export function solveExtrude(
     mergeShapeNames(names, lineage)
     if (upToTarget !== null || termination === 'up_to_next') {
       if (termination === 'up_to_next') {
-        const candidates = nextCandidates(table, partStore, mergeTarget)
+        const candidates = nextCandidates(table, partStore, mergeTarget, featuresById)
         if (upToStart === 'surface') {
           const slab = embossAtNext(oc, scope, swept, candidates, sweepDir, profileOrigin as Vec3, upToOffset)
           toolShape = scope.track(slab.shape)

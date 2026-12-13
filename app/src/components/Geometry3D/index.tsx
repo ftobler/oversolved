@@ -76,19 +76,20 @@ export interface Geometry3DProps {
   topology?: Topology
   activeFeatureId?: string
   plane?: string
-  planeTransform?: PlaneTransform
-  /** The last frame this sketch resolved to. Used when this solve carries no
-   *  transform (a pruned result, a failed resolve): the sketch stays on the
-   *  frame it had instead of springing back to the world origin. */
+  /** This solve's result for the sketch, or undefined when none has landed.
+   *  The frame rule reads it as a whole: a result that ran with no transform
+   *  (a failed pick) ranks its stored edit frame first, while no result at all
+   *  ranks the session's remembered frame first. Passing a fabricated object
+   *  here would silently pick the wrong order. */
+  result?: { plane_transform?: PlaneTransform; originLocal?: [number, number] }
+  /** The last frame this sketch resolved to, with the plane it was solved for.
+   *  Used only while this solve carries no transform and the plane still
+   *  matches: a re-pick never draws the sketch on the old plane. */
   rememberedFrame?: RememberedSketchFrame
   /** The frame stored when this sketch's edit last ended. A solve that ran but
    *  found no plane (the pick broke) draws here, so the user can still see
    *  where the sketch was and re-pick its plane. */
   editFrame?: PlaneTransform
-  /** The document origin expressed in the sketch's local 2D frame. Passed from
-   *  the solve result; the component pairs it with the frame and falls back to
-   *  the remembered (or builtin) origin when this solve carries none. */
-  originLocal?: [number, number]
   solveStatus?: string
   entityStatus?: EntityStatus
   otherSketches?: Record<string, Sketch>
@@ -111,7 +112,7 @@ export interface Geometry3DProps {
   onSelectionContextMenu?: (selectionId: string, pos: [number, number]) => void
 }
 
-export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, planeTransform, rememberedFrame, editFrame, originLocal, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
+export default function Geometry3D({ featureId, solved, entities, projectionMembers, constraints, topology, activeFeatureId, plane, result, rememberedFrame, editFrame, solveStatus, entityStatus, otherSketches, featureDef, droppedConstraints, visible, suppressed, onSelectionContextMenu }: Geometry3DProps) {
   const groupRef = useRef<THREE.Group>(null)
   const drag = useSketchEditorStore(s => s.drag)
   // Whether the gesture that just ended dispatched a mutation. Read here (not
@@ -124,8 +125,8 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   const isDraggingThis = !!drag && drag.featureId === featureId
 
   const frame = useMemo(
-    () => sketchFrame({ plane_transform: planeTransform, originLocal }, rememberedFrame, plane, editFrame),
-    [planeTransform, originLocal, rememberedFrame, plane, editFrame],
+    () => sketchFrame(result, rememberedFrame, plane, editFrame),
+    [result, rememberedFrame, plane, editFrame],
   )
   const resolvedPlaneTransform: PlaneTransform | undefined = frame?.plane_transform
 

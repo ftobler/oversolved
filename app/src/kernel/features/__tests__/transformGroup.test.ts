@@ -133,7 +133,7 @@ describe('transform / mirror guard paths', () => {
       solveTransform(oc, scope, table, { id: 't', transform: { bodies: ['?1;@ex1:flatface'] } }, staleRepo, {
         body_s: nullPart('body_s'),
       }),
-    ).toThrow(/part no longer exists: "gone"/)
+    ).toThrow(/transform: the part pick no longer exists/)
   })
 
   it('transform: rotation_angle without an axis', () => {
@@ -197,7 +197,7 @@ describe('transform / mirror guard paths', () => {
         id: 't',
         transform: { bodies: ['body_s'], translation_from: '@missing', translation_to: '@p1' },
       }, repo, { body_s: { ...nullPart('body_s'), shape: 1 as never } }),
-    ).toThrow(/translation_from not found/)
+    ).toThrow(/the translation from pick no longer resolves/)
   })
 
   it('transform: a translation_to pick that resolves to nothing fails before the kernel', () => {
@@ -208,7 +208,7 @@ describe('transform / mirror guard paths', () => {
         id: 't',
         transform: { bodies: ['body_s'], translation_from: '@from', translation_to: '@missing' },
       }, repo, { body_s: { ...nullPart('body_s'), shape: 1 as never } }),
-    ).toThrow(/translation_to not found/)
+    ).toThrow(/the translation to pick no longer resolves/)
   })
 
   it('transform: a rotation_axis pick that resolves to nothing fails before the kernel', () => {
@@ -218,7 +218,7 @@ describe('transform / mirror guard paths', () => {
         id: 't',
         transform: { bodies: ['body_s'], rotation_axis: '@missing' },
       }, repo, { body_s: { ...nullPart('body_s'), shape: 1 as never } }),
-    ).toThrow(/rotation_axis not found/)
+    ).toThrow(/the rotation axis pick no longer resolves/)
   })
 
   it('transform: a scale_center_from pick that resolves to nothing fails before the kernel', () => {
@@ -228,7 +228,7 @@ describe('transform / mirror guard paths', () => {
         id: 't',
         transform: { bodies: ['body_s'], scale: 2, scale_center_from: '@missing' },
       }, repo, { body_s: { ...nullPart('body_s'), shape: 1 as never } }),
-    ).toThrow(/scale_center_from not found/)
+    ).toThrow(/the scale center pick no longer resolves/)
   })
 
   it('mirror: a plane query that resolves to nothing names the ref', () => {

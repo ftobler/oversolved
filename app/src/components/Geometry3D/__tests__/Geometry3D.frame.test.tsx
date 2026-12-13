@@ -63,8 +63,8 @@ const FACE: PlaneTransform = {
 
 function renderSketch(props: {
   plane?: string
-  planeTransform?: PlaneTransform
-  rememberedFrame?: { plane_transform: PlaneTransform; originLocal?: [number, number] }
+  result?: { plane_transform?: PlaneTransform; originLocal?: [number, number] }
+  rememberedFrame?: { plane_transform: PlaneTransform; originLocal?: [number, number]; plane?: string }
   editFrame?: PlaneTransform
   solveStatus?: string
 }) {
@@ -91,7 +91,7 @@ describe('Geometry3D frame resolution', () => {
   it('places the group on the remembered frame when this solve has none', () => {
     const { container } = renderSketch({
       plane: FACE_QUERY,
-      rememberedFrame: { plane_transform: FACE, originLocal: [1, 2] },
+      rememberedFrame: { plane_transform: FACE, originLocal: [1, 2], plane: FACE_QUERY },
     })
     const group = container.querySelector('group')
     expect(group).not.toBeNull()
@@ -123,6 +123,18 @@ describe('Geometry3D frame resolution', () => {
 
   it('renders nothing and mounts no draw plane when no frame is known', () => {
     const { container } = renderSketch({ plane: FACE_QUERY })
+    expect(container.innerHTML).toBe('')
+    expect(mounts.drawPlane).toBe(0)
+    expect(mounts.dragPlane).toBe(0)
+  })
+
+  it('does not use a remembered frame that belongs to another plane', () => {
+    // The user re-picked the plane; the old frame is a position known to be
+    // wrong, so nothing is drawn until the new plane resolves.
+    const { container } = renderSketch({
+      plane: '?2;@sketch1def:flatface',
+      rememberedFrame: { plane_transform: FACE, plane: FACE_QUERY },
+    })
     expect(container.innerHTML).toBe('')
     expect(mounts.drawPlane).toBe(0)
     expect(mounts.dragPlane).toBe(0)

@@ -78,8 +78,8 @@ describe('feature status line', () => {
 
   it('a solver soft failure on a good solve is a warning in both places', () => {
     // Dropped before it reached the UI; now the one trace of the soft failure.
-    renderEditing(EXTRUDE, { ex1: { status: 'ok', body_id: 'body_ex1', solver_warning: "up_to target '?x' did not resolve; nothing was built" } })
-    expectSameMark('warning', "up_to target '?x' did not resolve; nothing was built")
+    renderEditing(EXTRUDE, { ex1: { status: 'ok', body_id: 'body_ex1', solver_warning: 'the up to target pick no longer resolves; nothing was built' } })
+    expectSameMark('warning', 'the up to target pick no longer resolves; nothing was built')
   })
 
   it('a sketch card shows only the brief line while the name keeps the full warning', () => {
