@@ -20,7 +20,7 @@ import { drainList, DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape } from './occTypes'
 import { canonicalizeCylinderFaces } from './canonicalSurfaces'
 import { SubShapeDedup, SubShapeIndexMap, SubShapeMultiIndex, shapeBndBox } from './primitives'
-import { hasNonAnalyticSurface, volumeForMeasure, volumeOf, volumeOfDefault } from './volume'
+import { hasFreeformSurface, volumeForMeasure, volumeOf, volumeOfDefault } from './volume'
 import { foldCavitySolids } from './cavities'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import type { FaceOrigin } from './cleanup/types'
@@ -178,7 +178,7 @@ export function commonVolume(
   const common = buildCommon(oc, scope, target, tool)
   if (common === null) throw new Error('boolean common did not complete')
   return Math.abs(
-    accurate || hasNonAnalyticSurface(oc, scope, common)
+    accurate || hasFreeformSurface(oc, scope, common)
       ? volumeForMeasure(oc, scope, common)
       : volumeOf(oc, scope, common),
   )
@@ -788,28 +788,39 @@ export function booleanResultProblem(
     // Only a closed operand has a material volume the law can relate; an open
     // shell integrates to zero under the OnlyClosed read (L5).
     const closedOperands = isClosedByVolume(vt) && vtools.every((v) => isClosedByVolume(v))
-    // A non-analytic surface makes the default rule's error unbounded: on one
-    // half of the Ex010 body it integrates 14.6% high, far past the 1e-6
-    // budget, so the exact law reads such a set with the accurate rule (GK
-    // where the surface is not analytic, eps elsewhere) and skips the cheap
-    // first read instead of mistaking the read error for lost material.
-    const nonAnalytic = [result, target, ...tools].some(
-      (shape) => hasNonAnalyticSurface(oc, scope, shape),
+    // A freeform surface makes the fixed rules' error unbounded: on one half
+    // of the Ex010 B-spline body the default rule integrates 14.6% high. The
+    // accurate read (GK) is the only one that can judge such a set, but it can
+    // take minutes on some boolean-path faces (a shelled body's offset
+    // surfaces are not freeform and never reach it), so it is paid only when
+    // the cheap read shows lost material: a result at or above the exact
+    // volume is on the side the loose bounds already watch (a result cannot
+    // exceed the operand sum).
+    const freeform = [result, target, ...tools].some(
+      (shape) => hasFreeformSurface(oc, scope, shape),
     )
-    // One rule for the whole set: mixing GK with the eps rule on the same
-    // comparison leaves their residual difference (about 1e-6 of the body on a
-    // 200 mm3 fuse) at the law's own budget.
     const readAccurate = (_oc: OccModule, _scope: DisposeScope, shape: OccShape): number =>
       volumeForMeasure(oc, scope, shape)
-    const shared = closedOperands && op !== 'common'
-      ? sharedMaterialOf(oc, scope, target, tools, nonAnalytic)
+    const lawTolFor = (targetVolume: number, toolSum: number) =>
+      1e-4 * Math.max(targetVolume, toolSum, 1)
+    let shared = closedOperands && op !== 'common'
+      ? sharedMaterialOf(oc, scope, target, tools, false)
       : null
     const exactOf = (targetVolume: number, toolSum: number): number | null =>
       shared === null ? null : op === 'fuse' ? targetVolume + toolSum - shared : targetVolume - shared
-    if (nonAnalytic && shared !== null) {
-      ({ vr, vt, vsum, vmax, vtools } = measureWith(readAccurate))
-      const accurateProblem = finiteProblem(vr, vt, vsum)
-      if (accurateProblem !== null) return accurateProblem
+    if (freeform && shared !== null) {
+      const cheapExact = op === 'fuse' ? vt + vsum - shared : vt - shared
+      if (vr >= cheapExact - lawTolFor(vt, vsum)) {
+        shared = null
+      } else {
+        // One rule for the whole set: mixing GK with the eps rule on the same
+        // comparison leaves their residual difference (about 1e-6 of the body
+        // on a 200 mm3 fuse) at the law's own budget.
+        ({ vr, vt, vsum, vmax, vtools } = measureWith(readAccurate))
+        const accurateProblem = finiteProblem(vr, vt, vsum)
+        if (accurateProblem !== null) return accurateProblem
+        shared = sharedMaterialOf(oc, scope, target, tools, true)
+      }
     }
     const tol = tolFor(vt, vsum)
     const bound = boundFor(vt, vmax, vsum)
@@ -819,7 +830,7 @@ export function booleanResultProblem(
       : op === 'fuse'
         ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
         : Math.abs(vr - bound)
-    if (!nonAnalytic && margin <= 10 * tol) {
+    if (!freeform && margin <= 10 * tol) {
       ({ vr, vt, vsum, vmax, vtools } = measureWith(volumeOf))
       const retryProblem = finiteProblem(vr, vt, vsum)
       if (retryProblem !== null) return retryProblem
@@ -838,8 +849,7 @@ export function booleanResultProblem(
       // sweep 1.1e-6, while the report's real loss is 2.4e-2. A 1e-6 budget
       // mistook the first two for corrupt results. 1e-4 still refuses every
       // visible loss and leaves the read error room.
-      const lawTol = 1e-4 * Math.max(vt, vsum, 1)
-      if (Math.abs(vr - exact) > lawTol) {
+      if (Math.abs(vr - exact) > lawTolFor(vt, vsum)) {
         const relation = vr < exact ? 'below' : 'above'
         return `volume ${vr} is ${relation} the exact ${op} volume ${exact} (inclusion and exclusion)`
       }

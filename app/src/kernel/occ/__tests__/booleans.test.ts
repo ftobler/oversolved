@@ -30,7 +30,7 @@ vi.mock('../volume', () => ({
   volumeOf: vi.fn(),
   volumeOfDefault: vi.fn(),
   volumeForMeasure: vi.fn(),
-  hasNonAnalyticSurface: vi.fn(() => false),
+  hasFreeformSurface: vi.fn(() => false),
 }))
 vi.mock('../canonicalSurfaces', () => ({ canonicalizeCylinderFaces: vi.fn() }))
 vi.mock('../cavities', () => ({ foldCavitySolids: vi.fn() }))
