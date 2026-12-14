@@ -1047,8 +1047,12 @@ export default function DrawingEditor({
 
   const onPick = useCallback((_pick: string, info: DrawingPickInfo | null, additive = false) => {
     const feature = targetOfPick(info)
-    if (feature !== null) selectFeature(feature, additive)
-  }, [selectFeature])
+    if (feature === null) return
+    selectFeature(feature, additive)
+    // A dimension has no tree row, so its sheet pick is the way into its card;
+    // an additive Ctrl/Cmd pick keeps the multi-selection instead.
+    if (!additive && info?.kind === 'dimension') beginEdit(feature)
+  }, [selectFeature, beginEdit])
 
   const onBackgroundPick = useCallback(() => {
     selectFeature(null)

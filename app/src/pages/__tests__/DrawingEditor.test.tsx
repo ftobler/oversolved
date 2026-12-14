@@ -168,6 +168,23 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
   return text
 }
 
+function drawingYamlWithViewAndNote(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [160, 180],
+  })
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES',
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithThreeViews(): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -386,6 +403,17 @@ function rowFor(label: string): HTMLElement {
     .find(node => node.textContent === label)
   if (!span) throw new Error(`drawing row not found: ${label}`)
   return span.closest('li') as HTMLElement
+}
+
+function dimensionPick(container: HTMLElement): SVGElement | null {
+  return container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')
+}
+
+function clickDimension(container: HTMLElement, clientX = 100, clientY = 100): void {
+  const pick = dimensionPick(container)
+  if (pick === null) throw new Error('the dimension is not drawn')
+  fireEvent(pick, mouse('pointerdown', { button: 0, clientX, clientY, buttons: 1 }))
+  fireEvent(pick, mouse('pointerup', { clientX, clientY }))
 }
 
 beforeAll(() => {
@@ -932,16 +960,16 @@ describe('drawing editor page', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
-  it('deletes a selected sheet with its selected view, notes and dimension in one undo step', async () => {
+  it('deletes a selected sheet with its selected view and notes in one undo step', async () => {
     backend.content = drawingYamlWithSheetFamily()
     const { container } = renderEditor()
     await screen.findByText('Sheet 1')
-    expect(container.querySelectorAll('.drawing-row')).toHaveLength(6)
+    expect(container.querySelectorAll('.drawing-row')).toHaveLength(5)
     fireEvent.click(rowFor('Sheet 1'))
-    for (const label of ['Base view 1', 'Note 1', 'Dimension 1', 'Note 2']) {
+    for (const label of ['Base view 1', 'Note 1', 'Note 2']) {
       fireEvent.click(rowFor(label), { ctrlKey: true })
     }
-    for (const label of ['Sheet 1', 'Base view 1', 'Note 1', 'Dimension 1', 'Note 2']) {
+    for (const label of ['Sheet 1', 'Base view 1', 'Note 1', 'Note 2']) {
       expect(rowFor(label).classList.contains('selected')).toBe(true)
     }
 
@@ -955,7 +983,7 @@ describe('drawing editor page', () => {
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    await waitFor(() => expect(container.querySelectorAll('.drawing-row')).toHaveLength(6))
+    await waitFor(() => expect(container.querySelectorAll('.drawing-row')).toHaveLength(5))
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
@@ -976,15 +1004,16 @@ describe('drawing editor page', () => {
     expect(style).toContain('#ff6b61')
   })
 
-  it('marks a selected view related rows for its dimensions and attached notes', async () => {
-    backend.content = drawingYamlWithDimension()
+  it('marks a selected view attached notes as related and keeps dimensions off the tree', async () => {
+    backend.content = drawingYamlWithViewAndNote()
     renderEditor()
     await screen.findByText('Base view 1')
-    expect(rowFor('Dimension 1').classList.contains('related')).toBe(false)
+    expect(screen.queryByText('Dimension 1')).toBeNull()
+    expect(rowFor('Note 1').classList.contains('related')).toBe(false)
     fireEvent.click(rowFor('Base view 1'))
     expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
-    expect(rowFor('Dimension 1').classList.contains('related')).toBe(true)
-    expect(rowFor('Dimension 1').classList.contains('selected')).toBe(false)
+    expect(rowFor('Note 1').classList.contains('related')).toBe(true)
+    expect(rowFor('Note 1').classList.contains('selected')).toBe(false)
   })
 
   it('disables Projected View when two views are selected', async () => {
@@ -1125,11 +1154,38 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
 
-    expect(await screen.findByText('Dimension 1')).toBeTruthy()
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    await waitFor(() => expect(screen.queryByText('Dimension 1')).toBeNull())
+    await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('keeps dimensions off the tree after placing one and leaves view and note rows unchanged', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const tree = container.querySelector('.drawing-tree-panel') as HTMLElement
+    const rowsBefore = [...tree.querySelectorAll('li')].map(row => row.textContent?.trim())
+    expect(rowsBefore).toContain('Note 1')
+
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    clickEdge(edges[0]!, 100, 100)
+    clickEdge(edges[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
+
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    const treeAfter = container.querySelector('.drawing-tree-panel') as HTMLElement
+    expect([...treeAfter.querySelectorAll('li')].map(row => row.textContent?.trim())).toEqual(rowsBefore)
+    expect(treeAfter.textContent).not.toContain('Dimension')
+    expect(treeAfter.querySelector('[aria-label="Dimension 1 options"]')).toBeNull()
+    expect(treeAfter.querySelector('[aria-label^="Hide Dimension"]')).toBeNull()
   })
 
   it('moves a dimension text as one render group and one undo entry', async () => {
@@ -1179,13 +1235,17 @@ describe('drawing dimension tool and card', () => {
   it('offers Re-pick A on a red dimension and restores it from the canvas', async () => {
     backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
     const { container } = renderEditor()
-    await waitFor(() => expect(screen.getByText('Dimension 1')).toBeTruthy())
     // A broken dimension still draws a red, pickable placeholder.
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    const viewRow = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
     await waitFor(() => {
-      expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+      expect(viewRow.querySelector('.row-badge--error')).not.toBeNull()
+      const title = viewRow.querySelector('.feature-name')?.getAttribute('title') ?? ''
+      expect(title).toContain('Dimension 1')
+      expect(title).toContain('lost its reference')
     })
 
-    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    clickDimension(container)
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -1208,6 +1268,11 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => {
       expect(container.querySelector('.feature-status-panel')).toBeNull()
     })
+    await waitFor(() => {
+      expect(viewRow.querySelector('.row-badge--error')).toBeNull()
+      const title = viewRow.querySelector('.feature-name')?.getAttribute('title') ?? ''
+      expect(title).not.toContain('Dimension 1')
+    })
     expect(within(panel).queryByText('Re-pick A')).toBeNull()
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
   })
@@ -1215,8 +1280,8 @@ describe('drawing dimension tool and card', () => {
   it('offers only Re-pick A on a one-anchor dimension', async () => {
     backend.content = drawingYamlWithOneAnchorDimension()
     const { container } = renderEditor()
-    await waitFor(() => expect(screen.getByText('Dimension 1')).toBeTruthy())
-    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    clickDimension(container)
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -1224,6 +1289,33 @@ describe('drawing dimension tool and card', () => {
     })
     await waitFor(() => expect(within(panel).getByText('Re-pick A')).toBeTruthy())
     expect(within(panel).queryByText('Re-pick B')).toBeNull()
+  })
+
+  it('selects a dimension on the sheet, marks its view row related, and deletes it in one entry', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    expect(row.classList.contains('related')).toBe(false)
+
+    clickDimension(container)
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(panel).getByText('linear h')).toBeTruthy()
+    expect(row.classList.contains('selected')).toBe(false)
+    expect(row.classList.contains('related')).toBe(true)
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(dimensionPick(container)).toBeNull())
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+    await waitFor(() => expect(row.classList.contains('related')).toBe(false))
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
   it('drops an open dimension preview when a base view picker opens', async () => {
@@ -1240,7 +1332,7 @@ describe('drawing dimension tool and card', () => {
     clickEdge(edges[1]!, 200, 100)
     fireEvent(svg, mouse('pointermove', { clientX: 400, clientY: 220 }))
     await waitFor(() => {
-      expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+      expect(dimensionPick(container)).not.toBeNull()
     })
 
     fireEvent.click(screen.getByLabelText('Base View'))
@@ -1249,7 +1341,7 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
 
     await screen.findAllByText('Base view 2')
-    expect(screen.queryByText('Dimension 1')).toBeNull()
+    expect(dimensionPick(container)).toBeNull()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(screen.queryAllByText('Base view 2')).toHaveLength(0))
     expect(screen.getByLabelText('Undo')).toBeDisabled()
@@ -1278,8 +1370,8 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 450 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 450 }))
 
-    await screen.findByText('Dimension 1')
-    fireEvent.doubleClick(screen.getByText('Dimension 1'))
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    clickDimension(container)
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -1287,7 +1379,7 @@ describe('drawing dimension tool and card', () => {
     })
     expect(within(panel).getByText('linear h')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    await waitFor(() => expect(screen.queryByText('Dimension 1')).toBeNull())
+    await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })})
 
