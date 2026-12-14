@@ -81,6 +81,25 @@ describe('feature tree Shift+click range', () => {
     ]))
   })
 
+  it('counts hidden, suppressed and rolled-back rows in the span', () => {
+    // The list still draws a suppressed row and the rows past the rollback
+    // bar, so a range over them selects them like any other row.
+    const all: PartFeature[] = [
+      ...builtInFeatures,
+      sketchFeature,
+      extrudeFeature,
+      { id: 'ex2', kind: 'extrude', suppressed: true, extrude: { sketch: '$sk1', distance: 20, direction: 'normal' } },
+      { id: 'ex3', kind: 'extrude', extrude: { sketch: '$sk1', distance: 30, direction: 'normal' } },
+    ]
+    setupStore(all, 6)  // the bar sits before ex2, so ex2 and ex3 are rolled back
+    renderWithSelection()
+    click('sk1')
+    click('ex3', true)
+
+    expect(selection()).toEqual(new Set(['@sk1', '@ex1', '@ex2', '@ex3']))
+    expect(featureRow('ex2')).toHaveClass('rolled-back')
+  })
+
   it('a plain click after a span ends the chain, so the next span starts there', () => {
     renderWithSelection()
     click('sk1')
