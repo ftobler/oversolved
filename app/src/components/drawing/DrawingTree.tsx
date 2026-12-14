@@ -25,6 +25,7 @@ import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import { Icon } from '@/components/shared/Icon'
@@ -55,9 +56,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'section_view': return drawingProjectedViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
-    // The dimension icon is the note icon: a dimension is a text annotation
-    // whose own glyph set is a later icon family.
-    case 'dimension': return drawingNoteIcon
+    case 'dimension': return drawingDimensionIcon
   }
 }
 

@@ -519,7 +519,10 @@ export default function DrawingEditor({
     // One entry point: any preview, anchor collection or re-pick in flight is
     // dropped first.
     cancelDimension()
-    if (selectedView === null) return
+    if (selectedView === null) {
+      toast.reject('Select a view first')
+      return
+    }
     closeEdit(true)
     setPlacement(null)
     setRepick(null)
@@ -527,7 +530,7 @@ export default function DrawingEditor({
     dimensionArmedRef.current = null
     setDimensionPlacing(false)
     setDimensionMode(true)
-  }, [selectedView, closeEdit, cancelDimension])
+  }, [selectedView, closeEdit, cancelDimension, toast])
 
   const armDimension = useCallback((armed: ArmedDimension) => {
     dimensionArmedRef.current = armed
@@ -759,13 +762,16 @@ export default function DrawingEditor({
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
+    const tips = new Map<string, string>()
     for (const row of engineStatuses) {
       if (row.kind !== 'dimension') continue
       if (row.status === 'error') marks.set(row.id, 'error')
       else if (row.status === 'pending') marks.set(row.id, 'pending')
+      else continue
+      tips.set(row.id, row.message ?? `${labelOf(row.id)} cannot be measured`)
     }
-    return marks
-  }, [engineStatuses])
+    return { marks, tips }
+  }, [engineStatuses, labelOf])
 
   const cancelEditOrPlacement = useCallback(() => {
     if (
@@ -1138,7 +1144,8 @@ export default function DrawingEditor({
                 onDimensionDragStart={onDimensionDragStart}
                 onDimensionDragMove={onDimensionDragMove}
                 onDimensionDragEnd={onDimensionDragEnd}
-                dimensionMarks={dimensionMarks}
+                dimensionMarks={dimensionMarks.marks}
+                dimensionTips={dimensionMarks.tips}
                 onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
                 placingText={dimensionPlacing}
                 onTextMove={onDimensionTextMove}
@@ -1153,6 +1160,11 @@ export default function DrawingEditor({
                   setPlacement(null)
                 }}
               />
+              {(dimensionMode || dimensionPlacing) && (
+                <div className="drawing-tool-hint" role="status">
+                  {dimensionPlacing ? 'Place the dimension text' : 'Pick an edge or point in the view'}
+                </div>
+              )}
               {/* Both overlay columns are positioning-only and click-through,
                   so the gaps between the cards still pan, zoom and pick on the
                   sheet; each card opts back in through Glass.css. */}

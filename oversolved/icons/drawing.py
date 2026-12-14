@@ -1,6 +1,6 @@
 from icon_cairo import icon, px, stroke
 
-from .helpers import _draw_rect_outline
+from .helpers import _draw_arrow, _draw_rect_outline
 
 
 @icon("app/src/assets/icons/drawing.svg")
@@ -58,3 +58,17 @@ def drawing_note(ctx):
     ctx.move_to(0.24, 0.7)
     ctx.line_to(0.12, 0.84)
     stroke(ctx, 1.5)
+
+
+@icon("app/src/assets/icons/drawing-dimension.svg")
+def drawing_dimension(ctx):
+    """A linear dimension: two extension lines and a double-arrow measure line."""
+    left, right = 0.18, 0.82
+    ctx.move_to(left, 0.78)
+    ctx.line_to(right, 0.78)
+    ctx.move_to(left, 0.68)
+    ctx.line_to(left, 0.38)
+    ctx.move_to(right, 0.68)
+    ctx.line_to(right, 0.38)
+    stroke(ctx, 1.2)
+    _draw_arrow(ctx, left, 0.48, right, 0.48, px(6))
