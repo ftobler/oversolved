@@ -103,6 +103,9 @@ export interface AssemblyTreeProps {
   onDuplicateInstance: (handle: string) => void
   onDeleteInstance: (handle: string) => void
   onToggleVisible: (handle: string, visible: boolean) => void
+  // The menu's visibility command writes the resolved target list as one state
+  // in one undo step; the row eye above stays the per-instance toggle.
+  onSetVisible: (handles: readonly string[], visible: boolean) => void
   onToggleFixed: (handle: string, fixed: boolean) => void
   onToggleFlat?: (handle: string) => void
   // Handles whose bundle carries a flat, and the per-view flat toggle set.
@@ -159,6 +162,7 @@ export function AssemblyTree({
   onDuplicateInstance,
   onDeleteInstance,
   onToggleVisible,
+  onSetVisible,
   onToggleFixed,
   onToggleFlat = () => {},
   flatAvailable,
@@ -290,6 +294,7 @@ export function AssemblyTree({
     onOpenPartNewTab,
     onDuplicateInstance,
     onToggleVisible,
+    onSetVisible,
     onToggleFixed,
     onToggleFlat,
     onDeleteInstance,
@@ -297,9 +302,14 @@ export function AssemblyTree({
     onDeleteMate,
   }
   // A null list means the subject vanished behind the open menu (an undo, a
-  // delete from another surface); nothing is drawn then.
+  // delete from another surface); nothing is drawn then. The tree's right-click
+  // does not select the row first, so a menu opened outside the selection acts
+  // on its own instance alone.
   const menuItems = menu
-    ? assemblyMenuItems(menu.subject, { instances, mates, status, flatAvailable, flatInstances }, menuCallbacks)
+    ? assemblyMenuItems(menu.subject, {
+        instances, mates, status, flatAvailable, flatInstances,
+        selectedHandles: subject?.kind === 'part' ? [subject.handle] : [],
+      }, menuCallbacks)
     : null
 
   // Enter/Space on a focused row selects it, mirroring the row's click. Only the

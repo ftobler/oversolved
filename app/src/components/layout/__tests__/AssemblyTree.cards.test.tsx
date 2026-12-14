@@ -27,6 +27,7 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AssemblyDocument
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
+      onSetVisible={noop}
       onToggleFixed={noop}
       onToggleBuiltinVisible={noop}
       onEditInstance={noop}

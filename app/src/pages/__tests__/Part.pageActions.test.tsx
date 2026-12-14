@@ -68,6 +68,7 @@ const F = vi.hoisted(() => {
 const h = vi.hoisted(() => ({
   requestSolve: vi.fn(),
   handleMutation: vi.fn(),
+  commitMutationGroup: vi.fn(),
   commitEditSession: vi.fn(),
   cancelEditSession: vi.fn(),
   saveDoc: vi.fn(async () => true),
@@ -97,6 +98,7 @@ vi.mock('@/hooks/usePartDoc', async () =>
     solveResults: () => F.solve,
     requestSolve: h.requestSolve,
     handleMutation: h.handleMutation,
+    commitMutationGroup: h.commitMutationGroup,
     commitEditSession: h.commitEditSession,
     cancelEditSession: h.cancelEditSession,
     saveDoc: h.saveDoc,
@@ -424,7 +426,9 @@ describe('Part page actions', () => {
     fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
     fireEvent.click(menuItem('Hide'))
 
-    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'sketch2', visible: false })
+    expect(h.commitMutationGroup).toHaveBeenCalledWith([
+      { type: 'set_feature_visibility', featureId: 'sketch2', visible: false },
+    ])
   })
 
   it('the feature context menu Show routes set_feature_visibility true for a hidden reference row', () => {
@@ -435,7 +439,9 @@ describe('Part page actions', () => {
       fireEvent.click(screen.getByTestId('feature-ctx-sketch2'))
       fireEvent.click(menuItem('Show'))
 
-      expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_visibility', featureId: 'sketch2', visible: true })
+      expect(h.commitMutationGroup).toHaveBeenCalledWith([
+        { type: 'set_feature_visibility', featureId: 'sketch2', visible: true },
+      ])
     } finally {
       delete sketch.visible
     }
@@ -765,7 +771,9 @@ describe('Part page actions', () => {
     fireEvent.click(screen.getByTestId('body-ctx-body-1'))
     fireEvent.click(menuItem('Hide'))
 
-    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_body_visibility', bodyId: 'body-1', visible: false })
+    expect(h.commitMutationGroup).toHaveBeenCalledWith([
+      { type: 'set_body_visibility', bodyId: 'body-1', visible: false },
+    ])
   })
 
   it('the body context menu Rename seeds the part name and commits rename_part', () => {
@@ -856,7 +864,9 @@ describe('Part page actions', () => {
     fireEvent.click(screen.getByTestId('viewport-ctx'))
     fireEvent.click(menuItem('Hide'))
 
-    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_body_visibility', bodyId: 'body-1', visible: false })
+    expect(h.commitMutationGroup).toHaveBeenCalledWith([
+      { type: 'set_body_visibility', bodyId: 'body-1', visible: false },
+    ])
   })
 
   it('a viewport right-click over a body face opens the color popover for that body', () => {

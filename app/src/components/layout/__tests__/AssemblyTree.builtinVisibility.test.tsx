@@ -22,6 +22,7 @@ function renderTree(onToggleBuiltinVisible = noop) {
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
+      onSetVisible={noop}
       onToggleFixed={noop}
       onToggleBuiltinVisible={onToggleBuiltinVisible}
       onEditInstance={noop}

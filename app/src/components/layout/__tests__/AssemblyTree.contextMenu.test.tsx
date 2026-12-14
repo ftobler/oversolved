@@ -53,6 +53,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
       onToggleVisible={noop}
+      onSetVisible={noop}
       onToggleFixed={noop}
       onToggleBuiltinVisible={noop}
       onEditInstance={noop}
@@ -88,7 +89,7 @@ describe('AssemblyTree right-click menus', () => {
   it('opens the same items as the part row tridot and suppresses the browser menu', () => {
     const { container } = renderTree()
     const fromDots = dotsLabels(container, 'Part options')
-    expect(fromDots).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+    expect(fromDots).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete'])
 
     const row = rowByName(container, 'doc-h1')
     expect(fireEvent.contextMenu(row)).toBe(false)  // preventDefault, no browser menu

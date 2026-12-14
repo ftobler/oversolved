@@ -329,6 +329,9 @@ export interface AssemblyReplaySession {
   reseed(seed: number): void
   seekId(index: number): void
   oneShot(mutation: unknown): boolean
+  // A journal entry whose mutation is an array is a group apply, replayed as
+  // one entry like the recording.
+  oneShotGroup(mutations: unknown[]): boolean
 }
 
 /**
@@ -346,7 +349,8 @@ export function replayAssemblyJournal(
     reseed: seed => session.reseed(seed),
     seek: index => session.seekId(index),
     apply: (entry) => {
-      session.oneShot(entry.mutation)
+      if (Array.isArray(entry.mutation)) session.oneShotGroup(entry.mutation)
+      else session.oneShot(entry.mutation)
       return { ok: true }
     },
   }, { seed: repro.seed, idCursor: repro.idCursor })

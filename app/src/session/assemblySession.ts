@@ -279,6 +279,20 @@ export class AssemblySession {
     if (changed) this.emit()
     return changed
   }
+
+  /** Apply several operations as one undo step. The engine's group apply is all
+   *  or nothing and lands one labelled entry, so a Hide/Show over a selection
+   *  costs exactly one undo. An empty group is a no-op and earns no entry. */
+  oneShotGroup(mutations: unknown[]): boolean {
+    const handle = this.handle
+    if (!handle || mutations.length === 0) return false
+    if (this.edit) this.commitEdit()
+    const before = handle.version()
+    this.applyGroup(handle, mutations)
+    const changed = this.finishMutation(before, true)
+    if (changed) this.emit()
+    return changed
+  }
   /** Fold one operation into the open editor session, opening the session on
    *  the first fold. A caller with no editor open uses `oneShot`, which is the
    *  same decision the old funnel made with `sessionOpen: false`. */
@@ -516,6 +530,20 @@ export class AssemblySession {
     if (handle.version() !== before) this.record(mutation, cursor, beforeHash, handle)
   }
 
+  // A group is one entry in the journal too: `mutation` is the whole array, so
+  // a replay repeats it as one group apply and lands the same single entry.
+  private applyGroup(handle: AssemblyWasmEngine, mutations: unknown[]): void {
+    if (!this.journal) {
+      this.executeGroupOrThrow(handle, mutations)
+      return
+    }
+    const before = handle.version()
+    const cursor = handle.id_cursor()
+    const beforeHash = handle.doc_hash()
+    this.executeGroupOrThrow(handle, mutations)
+    if (handle.version() !== before) this.record(mutations, cursor, beforeHash, handle)
+  }
+
   private applyPreview(handle: AssemblyWasmEngine, mutation: unknown): void {
     if (!this.journal) {
       this.previewOrThrow(handle, mutation)
@@ -534,6 +562,16 @@ export class AssemblySession {
       throw new AssemblyMutationRefusal(
         result.code ?? 'refused',
         result.message ?? 'the assembly mutation was refused',
+      )
+    }
+  }
+
+  private executeGroupOrThrow(handle: AssemblyWasmEngine, mutations: unknown[]): void {
+    const result = parseEngineResult(handle.execute_group(JSON.stringify(mutations)))
+    if (!result.ok) {
+      throw new AssemblyMutationRefusal(
+        result.code ?? 'refused',
+        result.message ?? 'the assembly mutation group was refused',
       )
     }
   }

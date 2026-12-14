@@ -121,6 +121,16 @@ describe('AssemblyViewport right-click menu', () => {
     expect(useAssemblyStore.getState().subject).toBeNull()
   })
 
+  it('opens the viewport board on empty space without changing the selection', () => {
+    pipeline.resolveAllSync.mockImplementation(() => [])
+    useAssemblyStore.getState().selectPart('p1')
+    const { container } = render(<AssemblyViewport />)
+    rightClick(container.firstChild as Element)
+    const store = useAssemblyStore.getState()
+    expect(store.contextMenu).toEqual({ position: [32, 32], subject: { kind: 'viewport' } })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p1' })
+  })
+
   it('opens nothing when a gizmo handle is on top', () => {
     pipeline.resolveAllSync.mockImplementation(() => (
       [{ layer: GIZMO_HANDLE_LAYER_NAME, entityKey: 'gizmo:translate:x' }] as unknown[]

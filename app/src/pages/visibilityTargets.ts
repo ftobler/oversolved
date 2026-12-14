@@ -40,8 +40,8 @@ export interface VisibilityTargetsInput {
   // `?query`, `face:...`), or null for a bare viewport right-click.
   clickedSelectionId: string | null
   features: readonly PartFeature[]
-  // The solved bodies: the only proof a part id names something drawable.
-  bodies: Record<string, PartResult> | null | undefined
+  // The solved parts: the only proof a part id names something drawable.
+  parts: Record<string, PartResult> | null | undefined
   // The drawn reference-feature set (a suppressed row reads its stored flag
   // instead, exactly as the tree eye does).
   visibleFeatures: ReadonlySet<string>
@@ -84,13 +84,13 @@ function partIdsOf(selectionId: string, input: VisibilityTargetsInput): string[]
   const feature = featureOf(selectionId, input.features)
   if (feature) {
     // A body producer owns no visibility of its own; the parts it made do.
-    return partIdsOfPick(`@${feature.id}`, input.bodies)
+    return partIdsOfPick(`@${feature.id}`, input.parts)
   }
   if (selectionId.startsWith('entity:') || selectionId.startsWith('vertex:')
     || selectionId.startsWith('constraint:')) {
     return []
   }
-  return partIdsOfPick(partRefOf(selectionId), input.bodies)
+  return partIdsOfPick(partRefOf(selectionId), input.parts)
 }
 
 export function resolveVisibilityTargets(input: VisibilityTargetsInput): VisibilityTargets {

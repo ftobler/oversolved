@@ -1760,7 +1760,7 @@ export default function Part() {
       selection: store.normalSelection,
       clickedSelectionId,
       features,
-      bodies,
+      parts: bodies,
       visibleFeatures: visibleFeaturesWithEdit,
       visibleParts: effectiveVisibleParts,
     })

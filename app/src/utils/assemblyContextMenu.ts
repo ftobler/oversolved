@@ -17,6 +17,7 @@ import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import contextHideIcon from '@/assets/icons/context-hide.svg'
+import contextShowIcon from '@/assets/icons/context-show.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'
@@ -31,6 +32,50 @@ export interface PartMenuContext {
   // currently shows it. A body with none never offers the toggle.
   flatAvailable?: boolean
   flat?: boolean
+  // The visibility command's targets, resolved from the selection by the caller
+  // (resolveAssemblyVisibilityTargets). Absent means the clicked instance alone,
+  // which is what a direct caller gets.
+  visibility?: AssemblyVisibilityTargets
+  // Handles whose instance is hidden, for the Show all item's greying.
+  hiddenHandles?: readonly string[]
+}
+
+/** What the visibility command names: the handles to write and the state the
+ *  clicked instance already holds, which is the state the menu word shows. */
+export interface AssemblyVisibilityTargets {
+  handles: string[]
+  clickedVisible: boolean
+}
+
+/**
+ * The visibility targets for one menu open: the clicked instance plus the rest
+ * of the selection when the click is part of it, otherwise the clicked instance
+ * alone. Already-visible targets are dropped for Hide and already-hidden ones
+ * for Show, so a mixed selection ends uniform and the label's count is the
+ * number of writes.
+ *
+ * The assembly editor holds one selected subject today, so a selection of one
+ * resolves exactly like the clicked row; the list is what a wider selection
+ * would hand in.
+ */
+export function resolveAssemblyVisibilityTargets(
+  instances: readonly PartInstance[],
+  selectedHandles: readonly string[],
+  clickedHandle: string,
+): AssemblyVisibilityTargets {
+  const clicked = instances.find(instance => instance.handle === clickedHandle)
+  const clickedVisible = clicked?.visible !== false
+  const wanted = !clickedVisible
+  const candidates = selectedHandles.includes(clickedHandle) ? selectedHandles : [clickedHandle]
+  const handles = candidates.filter((handle) => {
+    const instance = instances.find(entry => entry.handle === handle)
+    return instance !== undefined && (instance.visible !== false) !== wanted
+  })
+  return { handles, clickedVisible }
+}
+
+function hiddenInstanceHandles(instances: readonly PartInstance[]): string[] {
+  return instances.filter(instance => instance.visible === false).map(instance => instance.handle)
 }
 
 export interface PartMenuCallbacks {
@@ -40,7 +85,11 @@ export interface PartMenuCallbacks {
   onEditInstance: (handle: string) => void
   onOpenPartNewTab: (handle: string, docId?: string) => void
   onDuplicateInstance: (handle: string) => void
+  // The row's eye: one instance, a per-row toggle by design.
   onToggleVisible: (handle: string, visible: boolean) => void
+  // The menu's Hide/Show and Show all: the resolved target list written as one
+  // state in one undo step, never a flip per instance.
+  onSetVisible: (handles: readonly string[], visible: boolean) => void
   onToggleFixed: (handle: string, fixed: boolean) => void
   onToggleFlat?: (handle: string) => void
   onDeleteInstance: (handle: string) => void
@@ -66,14 +115,19 @@ export interface ChildMenuCallbacks {
 
 /**
  * A part instance's menu: Rebind (failed rows only), Open, Duplicate,
- * Hide/Show, Fix/Unfix and Delete. `fixed` is the instance's authored pin, not
- * a mate, and the toggle word follows it.
+ * Hide/Show, Show all parts, Fix/Unfix and Delete. `fixed` is the instance's
+ * authored pin, not a mate, and the toggle word follows it. The visibility item
+ * writes every resolved target in one step; the Show all slot rides the same
+ * callback and is greyed rather than dropped when nothing is hidden.
  */
 export function partMenuItems(
   inst: PartInstance,
   ctx: PartMenuContext,
   callbacks: PartMenuCallbacks,
 ): ContextMenuItem[] {
+  const visibility = ctx.visibility ?? { handles: [inst.handle], clickedVisible: ctx.visible }
+  const count = visibility.handles.length
+  const hidden = ctx.hiddenHandles ?? []
   return [
     // A failed part is the one row with a repair action of its own: it opens the
     // shared picker directly, without asking the user to open an editor whose
@@ -99,9 +153,20 @@ export function partMenuItems(
       onClick: () => callbacks.onDuplicateInstance(inst.handle),
     },
     {
-      label: ctx.visible ? 'Hide' : 'Show',
-      icon: ctx.visible ? iconEyeOffIcon : iconEyeIcon,
-      onClick: () => callbacks.onToggleVisible(inst.handle, !ctx.visible),
+      label: `${visibility.clickedVisible ? 'Hide' : 'Show'}${count > 1 ? ` ${count} items` : ''}`,
+      icon: visibility.clickedVisible ? iconEyeOffIcon : iconEyeIcon,
+      disabled: count === 0,
+      onClick: () => {
+        if (count > 0) callbacks.onSetVisible(visibility.handles, !visibility.clickedVisible)
+      },
+    },
+    {
+      label: 'Show all parts',
+      icon: contextShowIcon,
+      disabled: hidden.length === 0,
+      onClick: () => {
+        if (hidden.length > 0) callbacks.onSetVisible(hidden, true)
+      },
     },
     ...(ctx.flatAvailable
       ? [{
@@ -161,6 +226,9 @@ export type AssemblyMenuSubject =
   | PartMenuSubject
   | { kind: 'mate'; id: string }
   | { kind: 'child'; topHandle: string; docId: string }
+  // A right-click on empty viewport space: it names no instance, so the board
+  // holds only the document-wide visibility command.
+  | { kind: 'viewport' }
 
 /** The live data an open menu resolves its subject against. */
 export interface AssemblyMenuData {
@@ -170,9 +238,32 @@ export interface AssemblyMenuData {
   // Handles whose bundle carries a flat, and the per-view flat toggle set.
   flatAvailable?: ReadonlySet<string>
   flatInstances?: ReadonlySet<string>
+  // The instances the tree or viewport holds selected. The clicked instance's
+  // visibility command acts on all of them when it is one of them.
+  selectedHandles?: readonly string[]
 }
 
 export interface AssemblyMenuCallbacks extends PartMenuCallbacks, MateMenuCallbacks, ChildMenuCallbacks {}
+
+/**
+ * The empty-viewport board: no instance is under the pointer, so the only
+ * document-wide verb is Show all parts. It is a fixed slot, greyed rather than
+ * dropped when nothing is hidden.
+ */
+export function viewportMenuItems(
+  instances: readonly PartInstance[],
+  callbacks: Pick<PartMenuCallbacks, 'onSetVisible'>,
+): ContextMenuItem[] {
+  const hidden = hiddenInstanceHandles(instances)
+  return [{
+    label: 'Show all parts',
+    icon: contextShowIcon,
+    disabled: hidden.length === 0,
+    onClick: () => {
+      if (hidden.length > 0) callbacks.onSetVisible(hidden, true)
+    },
+  }]
+}
 
 /**
  * The item list an open menu shows, or null when its subject no longer exists
@@ -184,6 +275,7 @@ export function assemblyMenuItems(
   data: AssemblyMenuData,
   callbacks: AssemblyMenuCallbacks,
 ): ContextMenuItem[] | null {
+  if (subject.kind === 'viewport') return viewportMenuItems(data.instances, callbacks)
   if (subject.kind === 'child') return childMenuItems(subject.topHandle, subject, callbacks)
   if (subject.kind === 'mate') {
     const found = data.mates.find(({ id }) => id === subject.id)
@@ -200,5 +292,7 @@ export function assemblyMenuItems(
     failed: partFailure(inst.handle, data.status ?? null).failed,
     flatAvailable: data.flatAvailable?.has(inst.handle) === true,
     flat: data.flatInstances?.has(inst.handle) === true,
+    visibility: resolveAssemblyVisibilityTargets(data.instances, data.selectedHandles ?? [], subject.handle),
+    hiddenHandles: hiddenInstanceHandles(data.instances),
   }, callbacks)
 }

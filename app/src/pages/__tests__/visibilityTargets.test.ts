@@ -22,15 +22,15 @@ const EXTRUDES = [
   feature('Top', 'plane'),
 ]
 
-function body(id: string, createdBy: string): [string, PartResult] {
+function part(id: string, createdBy: string): [string, PartResult] {
   return [id, { id, created_by: createdBy, modified_by: [] } as PartResult]
 }
 
-const BODIES = Object.fromEntries([
-  body('body_ex1', 'ex1'),
-  body('body_ex2', 'ex2'),
-  body('body_ex3', 'ex3'),
-  body('body_ex4', 'ex4'),
+const PARTS = Object.fromEntries([
+  part('body_ex1', 'ex1'),
+  part('body_ex2', 'ex2'),
+  part('body_ex3', 'ex3'),
+  part('body_ex4', 'ex4'),
 ])
 
 function input(overrides: Partial<VisibilityTargetsInput>): VisibilityTargetsInput {
@@ -38,7 +38,7 @@ function input(overrides: Partial<VisibilityTargetsInput>): VisibilityTargetsInp
     selection: new Set(),
     clickedSelectionId: null,
     features: EXTRUDES,
-    bodies: BODIES,
+    parts: PARTS,
     visibleFeatures: new Set(['sk1', 'pl1']),
     visibleParts: undefined,
     ...overrides,

@@ -158,6 +158,18 @@ export function useAssemblyUndoRedo(
     return true
   }, [docRef, publishCurrent, commitSession])
 
+  // A structural command over several instances (Hide/Show on a selection, Show
+  // all parts): one engine group apply, so the history records one entry and one
+  // undo reverts every instance. The pending session closes first for the same
+  // reason mutateOneShot does.
+  const mutateOneShotGroup = useCallback((mutations: readonly AssemblyMutationWire[]): boolean => {
+    if (!docRef.current || mutations.length === 0) return false
+    if (pending.current) commitSession()
+    if (!assemblyHistory.oneShotGroup([...mutations])) return false
+    if (publishCurrent()) useUnsavedChangesStore.getState().setDirty(true)
+    return true
+  }, [docRef, publishCurrent, commitSession])
+
   const applyUndoRedo = useCallback((direction: 'undo' | 'redo') => {
     // An undo mid-edit first lands the session as its own entry, so the undo
     // reverts exactly the editor's edits. A remount loses the dirty pin but not
@@ -192,6 +204,7 @@ export function useAssemblyUndoRedo(
     cancelSession,
     mutate,
     mutateOneShot,
+    mutateOneShotGroup,
     handleUndo,
     handleRedo,
   }
