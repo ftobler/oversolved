@@ -143,17 +143,18 @@ export interface SketchResult {
 // publishes: OCC_CONFUSION * CONTRACT_POSITIONAL_REL (1e-7 * 1e-2). On a fully
 // constrained solve, a parameter within this of its stored-grid rounding is
 // that stored value; the band is a thousandth of the 1e-6 storage grid. Larger
-// offsets stay as solved, and an underconstrained sketch keeps every free
-// direction (a free tilt) exactly as solved.
+// offsets stay as solved, and an underconstrained sketch keeps every slot
+// exactly as solved, not only its free directions.
 const POSITIONAL_CONTRACT = OCC_CONFUSION * 1e-2
 
 /** Snapshot an entity's solved parameters with the near-grid snap applied, so
  *  the degeneracy classifier and the geometry it describes read one set of
- *  values. Every slot of an analytic entity snaps, including the degree angles
- *  arc start/end and ellipse rotation use, because write-back rounds every
- *  slot to the same document grid. A fit_spline's points are sampled
- *  interpolants: knocking individual samples onto the grid kinks the chain and
- *  sends OCC into a pathological extrude, so they stay as solved. */
+ *  values. Only a fully constrained solve snaps; every slot of its analytic
+ *  entities snaps, including the degree angles arc start/end and ellipse
+ *  rotation use, because write-back rounds every slot to the same document
+ *  grid. A fit_spline's points are sampled interpolants: knocking individual
+ *  samples onto the grid kinks the chain and sends OCC into a pathological
+ *  extrude, so they stay as solved. */
 function snappedEntityParams(
   out: SolverOutput,
   entity: Pick<EntityLayout, 'kind' | 'offset' | 'size'>,

@@ -759,19 +759,21 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     const outcome = await runScript(
       steps,
       async (step) => {
-        const seed = stepSeedFor(docHashOf(docNow()), step)
-        // The assembly document's ids mint in Rust now; the TypeScript source
-        // still feeds the part documents a STEP import synthesizes, so both are
-        // reseeded from the same step seed.
-        history.reseed(seed)
-        setIdSource(seededIdSource(seed))
         if ((step as { edit?: unknown }).edit !== undefined) {
+          // Refuse before seeding or touching the history/id source: a refused
+          // edit step must leave the session exactly as it was.
           return {
             ok: false,
             code: 'unsupported',
             message: 'edit-session steps apply only to part documents',
           }
         }
+        const seed = stepSeedFor(docHashOf(docNow()), step)
+        // The assembly document's ids mint in Rust now; the TypeScript source
+        // still feeds the part documents a STEP import synthesizes, so both are
+        // reseeded from the same step seed.
+        history.reseed(seed)
+        setIdSource(seededIdSource(seed))
         if ('command' in step) {
           const refusal = uiOnlyRefusal(step.command)
           if (refusal) return refusal

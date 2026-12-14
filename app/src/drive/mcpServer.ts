@@ -516,8 +516,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'run',
     description: 'Run a script of command and mutation steps through one DocSession and the real kernel. '
       + 'Part scripts may also use edit-session steps { "edit": "open", "featureId": "..." } and { "edit": "close" }: '
-      + 'opening pins the rollback slice and pick boundary the browser editor sends, and closing spends the edit solve '
-      + 'before restoring the full stack for the exit solve. '
+      + 'opening pins the rollback slice and, where the browser editor sends one, the pick boundary (sketch and plane edits have none); '
+      + 'closing spends any owed edit solve, restores the parked document rollback, and requests the exit solve for the run to settle. '
       + 'Returns per-step results, the solve state and the resulting docHash; chain calls with docHash. '
       + 'ok means the steps applied and the solve ran: a feature can fail (status exception or partial) or '
       + 'warn while ok stays true, and features lists every such feature with its id, kind, status and message '

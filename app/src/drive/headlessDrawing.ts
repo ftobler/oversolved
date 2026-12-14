@@ -110,7 +110,7 @@ export interface DrawingStepError {
 
 export interface DrawingStepOutcome {
   index: number
-  kind: 'mutation' | 'command'
+  kind: 'mutation' | 'command' | 'edit'
   id: string
   ok: boolean
   createdIds: string[]
@@ -811,16 +811,15 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     const outcomes: DrawingStepOutcome[] = []
     let ok = true
     for (const [index, step] of steps.entries()) {
-      const seed = stepSeedFor(handle.hash(), step)
-      handle.reseed(seed)
-      journal.beginStep(seed)
       const continueOnError = step.continueOnError === true
-      const info = stepId(step)
-      if ((step as { edit?: unknown }).edit !== undefined) {
+      const edit = (step as { edit?: unknown }).edit
+      if (edit !== undefined) {
+        // Check before reading the mutation, seeding, or beginning a journal
+        // step: a refused edit step must not touch the engine or the journal.
         const outcome: DrawingStepOutcome = {
           index,
-          kind: 'mutation',
-          id: 'edit',
+          kind: 'edit',
+          id: edit === 'open' ? 'open_edit' : edit === 'close' ? 'close_edit' : 'invalid-step',
           ok: false,
           createdIds: [],
           touchedIds: [],
@@ -834,6 +833,10 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
         if (!continueOnError) break
         continue
       }
+      const seed = stepSeedFor(handle.hash(), step)
+      handle.reseed(seed)
+      journal.beginStep(seed)
+      const info = stepId(step)
       if ('command' in step) {
         const outcome: DrawingStepOutcome = {
           index,

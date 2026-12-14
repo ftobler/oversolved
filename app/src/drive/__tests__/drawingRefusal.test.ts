@@ -51,4 +51,28 @@ describeWasm('drawing refusal', () => {
     expect(refused.steps[0]!.error?.message).toBe('the parent view is not in the drawing')
     expect(refused.docHash).toBe(base.docHash)
   })
+
+  it('refuses edit-session steps as unsupported without touching the drawing', async () => {
+    const base = await runDrawing({ doc: null, steps: BASE, sources: new Map() })
+    for (const [step, id] of [
+      [{ edit: 'open', featureId: 'f1' }, 'open_edit'],
+      [{ edit: 'close' }, 'close_edit'],
+      [{ edit: 'other' }, 'invalid-step'],
+    ] as const) {
+      const refused = await runDrawing({
+        doc: base.doc,
+        sources: new Map(),
+        steps: [step as unknown as DrawingScriptStep],
+      })
+      expect(refused.ok).toBe(false)
+      expect(refused.steps).toHaveLength(1)
+      expect(refused.steps[0]).toMatchObject({
+        kind: 'edit',
+        id,
+        ok: false,
+        error: { code: 'unsupported' },
+      })
+      expect(refused.docHash).toBe(base.docHash)
+    }
+  })
 })

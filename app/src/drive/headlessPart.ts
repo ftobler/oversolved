@@ -613,7 +613,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       return errorResult('refused', 'no edit is open to close')
     }
     // The edit-time solve still carries the open edit's rollback and pick
-    // boundary; spend it before restoring the full stack.
+    // boundary; spend it before restoring the parked document rollback.
     if (solve.owed()) await solve.flush()
     editorFacts.editingFeatureId = null
     editorFacts.pickBoundary = null
@@ -629,6 +629,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // This call's own answer, not the session's history: a previous call that
     // solved must not make a refused-only script look solved.
     solvedBox.current = false
+    // Any run carrying edit-session steps mirrors the browser's single-pass
+    // solve from its first request, not only after an open succeeds.
+    singlePassSolve = steps.some(step => typeof step === 'object' && step !== null && 'edit' in step)
     if (steps.length === 0) {
       // An empty script is the "inspect this document" call: without a request
       // the reply carried generation 0 and no verdicts, so a passed document
