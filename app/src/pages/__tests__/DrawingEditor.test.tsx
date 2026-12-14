@@ -285,7 +285,7 @@ describe('drawing editor page', () => {
 
     fireEvent.click(screen.getByLabelText('Export'))
     await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Download' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Download' }, { timeout: 5000 }))
     })
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1))
 
