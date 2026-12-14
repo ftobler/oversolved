@@ -98,8 +98,12 @@ interface SiblingNames {
  * A non-finite read is a kernel failure, not evidence of no material: it
  * refuses the solve the way a NaN ordering key does, rather than silently
  * dropping geometry.
+ *
+ * The boolean union's merge check (`features/boolean.ts`) reads this same
+ * population, not a raw solid count: a fold that welded the tool but left a
+ * zero-volume skin beside it merged, and must not be read as two lumps.
  */
-function materialSolids(oc: OccModule, scope: DisposeScope, shape: OccShape): OccShape[] {
+export function materialSolids(oc: OccModule, scope: DisposeScope, shape: OccShape): OccShape[] {
   const solids = exploreSolids(oc, scope, shape)
   // A lone solid is the whole body: there is no sibling to be debris relative
   // to, so the read is not paid on the common one-solid path.
@@ -361,8 +365,9 @@ export function registerSplitParts(
  * after this call.
  *
  * `preferredFirst` is a sub-shape of `newShape` the caller knows by construction
- * (a body pattern's source solid, or a merge-target add's target material). It
- * takes the first sibling slot, so `body.id`
+ * (a body pattern's source solid, a merge-target add's target material, or a
+ * splitting boolean cut's target material). It takes the first sibling slot, so
+ * `body.id`
  * stays on that material instead of on whichever sibling the relative centroid
  * order ranks first. Null keeps the geometric order; see `orderedSolidsWithPreferred`.
  *

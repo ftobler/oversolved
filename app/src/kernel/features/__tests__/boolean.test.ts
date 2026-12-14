@@ -16,6 +16,8 @@ import type { PartSolid } from '../../types3d'
 
 const mocks = vi.hoisted(() => ({
   booleanWithDiff: vi.fn(),
+  countSolids: vi.fn(),
+  materialSolids: vi.fn(),
   volumeOf: vi.fn(),
   shapesIntersect: vi.fn(),
   shapesTouch: vi.fn(),
@@ -23,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../occ/booleans', () => ({
   booleanWithDiff: mocks.booleanWithDiff,
+  countSolids: mocks.countSolids,
   volumeOf: mocks.volumeOf,
   shapesIntersect: mocks.shapesIntersect,
   shapesTouch: mocks.shapesTouch,
@@ -43,7 +46,9 @@ vi.mock('../../occ/partNames', async (importOriginal) => {
   return { ...actual, readPartNames: () => actual.emptyShapeNames() }
 })
 vi.mock('../partSplit', () => ({
+  materialSolids: mocks.materialSolids,
   resplitPart: () => ['body_t'],
+  solidHoldingFaces: () => null,
 }))
 
 const oc = null as unknown as OccModule
@@ -75,6 +80,10 @@ function thrownMessage(fn: () => unknown): string {
 describe('solveBoolean guard paths', () => {
   beforeEach(() => {
     mocks.booleanWithDiff.mockReset()
+    mocks.countSolids.mockReset()
+    mocks.countSolids.mockReturnValue(1)
+    mocks.materialSolids.mockReset()
+    mocks.materialSolids.mockReturnValue([{}])
     mocks.volumeOf.mockReset()
     mocks.shapesIntersect.mockReset()
     mocks.shapesTouch.mockReset()
@@ -302,6 +311,10 @@ describe('solveBoolean guard paths', () => {
 describe('solveBoolean symmetric union/intersect (mock OCC)', () => {
   beforeEach(() => {
     mocks.booleanWithDiff.mockReset()
+    mocks.countSolids.mockReset()
+    mocks.countSolids.mockReturnValue(1)
+    mocks.materialSolids.mockReset()
+    mocks.materialSolids.mockReturnValue([{}])
     mocks.volumeOf.mockReset()
     mocks.shapesIntersect.mockReset()
     mocks.shapesTouch.mockReset()
@@ -352,6 +365,31 @@ describe('solveBoolean symmetric union/intersect (mock OCC)', () => {
     expect(calls[0][3]).toBe(shapes.b)
     expect(calls[1][3]).toBe(shapes.c)
     expect(Object.keys(store).sort()).toEqual(['body_a', 'body_far'])
+  })
+
+  it('skips a union fold that leaves an extra material solid, and keeps the tool', () => {
+    // The union-touch bug at the unit level: the walk accepts the tool, the
+    // fuse hands back the target's lump plus the tool's, and the check must
+    // throw that fold away instead of consuming the tool into a split sibling.
+    const { scope, table, store } = rig3()
+    mocks.shapesTouch.mockReturnValue(true)
+    const fused = { delete: () => {}, isDeleted: () => false }
+    mocks.booleanWithDiff.mockReturnValue({
+      shape: fused,
+      diff: { ...emptyBrepDiff(), new_faces: [{} as never] },
+      faceOrigin: [],
+    })
+    mocks.materialSolids.mockImplementation((_oc: unknown, _scope: unknown, shape: unknown) =>
+      shape === fused ? [{}, {}] : [{}])
+
+    const result = solveBoolean(oc, scope, table, {
+      id: 'b', boolean: { operation: 'union', target: 'body_a', tools: ['body_b'] },
+    }, repo, store)
+
+    expect(result.solver_warning).toContain('union: tool 1 touches the target but does not merge with it; skipped')
+    expect(mocks.booleanWithDiff).toHaveBeenCalledTimes(1)
+    // The fold was discarded: the tool is still a part of its own.
+    expect(Object.keys(store).sort()).toEqual(['body_a', 'body_b', 'body_c', 'body_far'])
   })
 
   it('skips a tool disconnected from the base and keeps its body', () => {

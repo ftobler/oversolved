@@ -11,10 +11,11 @@
 // order.
 //
 // The split used to be limited to `subtract`, on the assumption that only a cut can
-// disconnect a body. It cannot: an intersect can leave several lumps, and a union whose
-// tools meet the shape only at a point or an edge comes back as a multi-solid compound.
-// Every operation now goes through `resplitBody`. A union pick that does not touch the
-// base at all is skipped instead, so disjoint material never reaches the split.
+// disconnect a body. It cannot: an intersect can leave several lumps. A union that does
+// not merge a tool skips it instead, whether the pick touches the base not at all or only
+// at a point or an edge (no single manifold solid can be made from that contact), so
+// non-merging material never reaches the split. Every operation still goes through
+// `resplitPart`: intersect and subtract need it.
 //
 // Construction names are folded through the tool loop the same way partOps' cut/add and the
 // array fuse do: each `booleanWithDiff` hands back a faceOrigin map, and `transferBooleanNames`
@@ -30,13 +31,13 @@ import type { PartSolid, BrepDiff } from '../types3d'
 import type { Repository } from '../query'
 import { resolvePart } from './shared/partResolution'
 import { brepDiffIsEmpty } from './shared/brepDiff'
-import { booleanWithDiff, volumeOf, shapesIntersect, shapesTouch, BooleanSoundnessError } from '../occ/booleans'
+import { booleanWithDiff, countSolids, volumeOf, shapesIntersect, shapesTouch, BooleanSoundnessError } from '../occ/booleans'
 import { maxPrecision, precisionCeilingWarning, type KernelPrecision } from '../precision'
 import { nearCoaxialCylinderWarning, shapeHasCoaxialCylinder } from '../occ/nearCoaxial'
 import { helixAxisOfSweepDef } from './shared/helixPath'
 import { offsetSolid, OffsetError } from '../occ/offsetShape'
 import { SubShapeMap } from '../occ/subshapeIdentity'
-import { resplitPart } from './partSplit'
+import { materialSolids, resplitPart, solidHoldingFaces } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
 import { featureDisplayName, featureRows } from '@/utils/core/displayNames'
 import { readPartNames } from '../occ/partNames'
@@ -357,6 +358,9 @@ export function solveBoolean(
   const consumedKeys: string[] = []
   let lastDiff: BrepDiff | null = null
   let foldedAny = false
+  // The target's own faces the last cut carried over, for the resplit's
+  // identity preference when that cut disconnects the body.
+  let cutTargetFaces: OccShape[] = []
   // Folded across the tools: each step's output names are the next step's target
   // names, so a face keeps its identity through a multi-tool boolean.
   let { faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry, faceOwner, edgeOwner } =
@@ -454,13 +458,13 @@ export function solveBoolean(
     // silent. A subtract of a non-overlapping tool would otherwise eat the body
     // with no visible effect; an intersect of disjoint bodies yields an empty
     // compound that must not be reported as 'ok'. The probe is a bare Common
-    // with history off (M18). A union's membership was already settled by the
-    // connectivity walk (`orderSymmetricTools`) before the fold, so it is never
-    // probed a second time here. An intersect keeps this
-    // probe because an intermediate result can shrink away from a tool that
-    // overlapped the base. A grown tool is probed grown: a tool flush against
-    // the target intersects only once it has grown, which is the intended
-    // behaviour.
+    // with history off (M18). A union's membership is settled by the
+    // connectivity walk (`orderSymmetricTools`) before the fold and its merge by
+    // the solid-count check after it, so it is never probed here. An intersect
+    // keeps this probe because an intermediate result can shrink away from a
+    // tool that overlapped the base. A grown tool is probed grown: a tool flush
+    // against the target intersects only once it has grown, which is the
+    // intended behaviour.
     if (op === 'cut' || op === 'common') {
       if (!shapesIntersect(oc, resultShape, cutTool)) {
         // A shrunk tool (clearance < 0) is a subset of the authored one: if it
@@ -478,6 +482,7 @@ export function solveBoolean(
 
     // Only a tool that reaches the target contributes to the merge, and with it
     // its own reported precision.
+    const prevPrecision = precision
     precision = maxPrecision(precision, toolBody.precision)
     const prevShape = resultShape
     let res
@@ -494,8 +499,33 @@ export function solveBoolean(
       if (e instanceof BooleanSoundnessError) throw new UnsoundResultRefusal(targetPart.id, e.detail)
       throw e
     }
+    // The authority on whether a union merged this tool is the solid count after
+    // the fold: a merge cannot leave MORE lumps than the result had before it,
+    // so a compound that grew came out as a lump beside the target. That is a
+    // point or edge contact (no single manifold solid can be made from it), or
+    // a face contact a few 1e-8 apart that OCC refuses to weld, which the
+    // connectivity walk cannot tell from a real merge. Reading the result covers
+    // every such way a touch fails to merge; a probe would have to predict each
+    // one. The count is the material-solid population the resplit uses, so the
+    // zero-volume skin a boolean can leave beside a real weld is not a lump.
+    // The cost is one wasted fuse, and only in the case being refused.
+    // The walk still decides the fold order, and this check rules on each fold:
+    // a tool that only reached the base through a skipped tool merges with
+    // nothing here and is skipped by the same test, so it needs no branch.
+    if (op === 'fuse'
+      && materialSolids(oc, scope, res.shape).length > materialSolids(oc, scope, prevShape).length) {
+      scope.release(res.shape)
+      precision = prevPrecision
+      warn(`${operation}: tool ${toolPosition} touches the target but does not merge with it; skipped`)
+      continue
+    }
     resultShape = scope.track(res.shape)
     if (foldedAny) scope.release(prevShape)
+    if (op === 'cut') {
+      cutTargetFaces = res.faceOrigin
+        .filter((origin) => !origin.fromTool)
+        .map((origin) => origin.output as OccShape)
+    }
     const names = transferBooleanNames(oc, scope, {
       partShape: resultShape,
       faceOrigin: res.faceOrigin,
@@ -570,9 +600,20 @@ export function solveBoolean(
     }
   }
 
+  // Which lump keeps the body's id when the result is still several solids. A
+  // cut leaves the target's own material, and the lump that still carries the
+  // target faces the cut passed through is that material (the same rule the
+  // merge-target add uses in partOps.applyPartOperation). An intersect's lumps
+  // are all part target material and part tool, so none of them obviously
+  // descends from the target: the geometric sibling order stands (null).
+  let preferredFirst: OccShape | null = null
+  if (op === 'cut' && countSolids(oc, scope, resultShape) > 1) {
+    preferredFirst = solidHoldingFaces(oc, scope, resultShape, cutTargetFaces)
+  }
+
   const partIds = resplitPart(oc, scope, table, partStore, targetPart, resultShape, featureId, {
     faceNames, edgeNames, faceAncestry, edgeAncestry, faceOwner, edgeOwner,
-  }, null, precision)
+  }, preferredFirst, precision)
 
   const ceiling = foldedAny && precision !== null ? precisionCeilingWarning(precision) : null
   if (ceiling !== null) warn(ceiling)

@@ -554,8 +554,10 @@ type UnionContact = 'overlap' | 'face' | 'tangent' | 'disjoint' | 'unknown'
  * leaf's connectivity walk only decides whether the pick joins the base
  * (features/boolean.ts), not whether the weld is sound, and a face-flush
  * contact is valid. So: a positive-volume overlap and a face-flush contact go
- * to the real fuse; a contact that only appears once the tool is dilated by a
- * micron is 'tangent' and is skipped; a genuinely disjoint pick is 'disjoint'
+ * to the real fuse, where the leaf's own solid-count check decides whether the
+ * fold counted (a face contact it cannot weld comes back as the skip-and-warn
+ * shape asserted below); a contact that only appears once the tool is dilated by
+ * a micron is 'tangent' and is skipped; a genuinely disjoint pick is 'disjoint'
  * and the leaf skips it with its own warning, leaving the tool body in the
  * store (applyStep asserts that shape). A probe that cannot run is 'unknown':
  * the fuse proceeds and surfaces its own outcome rather than the harness
@@ -880,22 +882,37 @@ function applyStep(
       id: step.id,
       boolean: { operation: step.operation, target: step.target, tools: [toolPart] },
     }, repoForLeaves, partStore)
+    const warnings = result.solver_warning ?? ''
+    // A union tool the leaf refused has one skip-and-warn shape, whichever
+    // refusal it is: a pick that touches nothing (the walk's own skip) or one
+    // that touches but does not merge with the result (the fold's solid-count
+    // check). The tool body survives under its own id and the target keeps its
+    // id and its material.
+    const noMergeSkipped = warnings.includes('does not merge with it; skipped')
+    const toolKept = partStore[toolPart] !== undefined
+    const targetKept = result.body_ids.length === 1 && result.body_ids[0] === step.target
+    const skipShape = toolKept && targetKept
+    const skipViolation = (kind: string): StepOutcome => ({
+      editedIds: result.body_ids,
+      violation: `a ${kind} union pick did not take the skip-and-warn shape ` +
+        `(warning: ${result.solver_warning ?? 'none'}, tool body kept: ${toolKept}, ` +
+        `result bodies: ${result.body_ids.join(',') || 'none'})`,
+    })
     if (unionContact === 'disjoint') {
       // The leaf treats a union pick that touches nothing as a miss: it warns,
       // keeps the tool body and leaves the target alone. Assert that shape so a
       // regression back to fusing disjoint material cannot pass as a quiet store
       // change.
-      const skipped = result.solver_warning?.includes('does not intersect the target; skipped') ?? false
-      const toolKept = partStore[toolPart] !== undefined
-      const targetKept = result.body_ids.length === 1 && result.body_ids[0] === step.target
-      if (!skipped || !toolKept || !targetKept) {
-        return {
-          editedIds: result.body_ids,
-          violation: 'a disjoint union pick did not take the skip-and-warn shape ' +
-            `(warning: ${result.solver_warning ?? 'none'}, tool body kept: ${toolKept}, ` +
-            `result bodies: ${result.body_ids.join(',') || 'none'})`,
-        }
+      if (!warnings.includes('does not intersect the target; skipped') || !skipShape) {
+        return skipViolation('disjoint')
       }
+    } else if (unionContact === 'face' || unionContact === 'overlap') {
+      // A contact the probe called a real merge either fuses into one body or is
+      // refused by the leaf's own solid-count check. Silently consuming the tool
+      // and leaving two lumps was the union-touch bug; neither outcome may pass
+      // without saying which one it is.
+      const merged = targetKept && !toolKept
+      if (!merged && !(noMergeSkipped && skipShape)) return skipViolation('touching')
     }
     return { editedIds: result.body_ids }
   }
