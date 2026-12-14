@@ -259,7 +259,7 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
     }
   })
 
-  it('an unsound result still refuses with the same BooleanSoundnessError text', () => {
+  it('an unsound result refuses with the plain sentence and keeps the reason on detail', () => {
     const h = harness([20], 20)
     const { target, tool } = shapesOf()
     const scope = new DisposeScope()
