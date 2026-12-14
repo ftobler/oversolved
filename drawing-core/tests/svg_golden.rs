@@ -1120,6 +1120,40 @@ fn the_iso_and_ansi_dimensioned_sheets_have_their_goldens() {
     compare("a3-dimensions-ansi.svg", &dimensioned_sheet(Standard::Ansi));
 }
 
+#[test]
+fn interactive_groups_use_current_color_while_export_stays_black_on_white() {
+    let (_doc, mut deriver) = dimensioned_drawing(Standard::Iso);
+    let groups = deriver.render(Mode::Interactive);
+    for group in &groups {
+        assert!(
+            !group.svg.contains("#000000"),
+            "interactive group {} keeps export ink: {}",
+            group.key,
+            group.svg
+        );
+    }
+    let dimensions = groups
+        .iter()
+        .find(|group| group.key == "dimensions:v1")
+        .expect("the dimensions group");
+    assert!(
+        dimensions
+            .svg
+            .contains("fill=\"currentColor\" stroke=\"currentColor\""),
+        "the DIM arrowheads follow the canvas ink: {}",
+        dimensions.svg
+    );
+    assert!(
+        dimensions.svg.contains("fill=\"currentColor\">"),
+        "dimension text follows the canvas ink: {}",
+        dimensions.svg
+    );
+    let exported = deriver.export_sheet("s1").expect("the sheet exports");
+    assert!(exported.contains("fill=\"#ffffff\""));
+    assert!(exported.contains("stroke=\"#000000\""));
+    assert!(!exported.contains("currentColor"));
+}
+
 fn section_detail_sheet() -> String {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);

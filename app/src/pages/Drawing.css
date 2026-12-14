@@ -1,6 +1,6 @@
 /* The drawing editor: a fixed tree card, the sheet stage, and the right card
-   column. Borderless glass like the other editors; the paper is the only white
-   surface, so the stage stays dark around it. */
+   column. Borderless glass like the other editors; the sheet is a dark surface
+   with theme-owned ink, while exports stay black on white. */
 .drawing-workspace {
   flex: 1;
   min-height: 0;
@@ -45,6 +45,16 @@
 
 .drawing-canvas.placing {
   cursor: crosshair;
+}
+
+/* A surface a step lighter than the #0b0b0b stage keeps the sheet edge
+   visible, and the interactive SVG paints its ink with currentColor. */
+.drawing-paper {
+  fill: var(--surface);
+}
+
+.drawing-visible {
+  color: var(--text);
 }
 
 .drawing-tree-panel {

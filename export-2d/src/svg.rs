@@ -3,10 +3,11 @@
 //! Sheet coordinates are y-up millimetres. The writer flips once per group with
 //! `matrix(1 0 0 -1 0 H)` and un-flips each text element locally, so glyphs stay
 //! upright while every stroke keeps its sheet coordinate. Export mode is a plain
-//! drawing; interactive mode adds the opaque `data-pick` id and a style class so
-//! the canvas can hover and select without a re-render.
+//! black-on-white drawing; interactive mode adds the opaque `data-pick` id and a
+//! style class for hover and select, and writes ink as `currentColor` so the
+//! canvas theme owns the sheet colours.
 
-use crate::style::{StyleDef, StyleTable};
+use crate::style::{Fill, StyleDef, StyleTable, EXPORT_INK};
 use crate::text;
 use crate::{Primitive, P2};
 use std::f64::consts::{PI, TAU};
@@ -89,7 +90,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
     let def = styles.resolve(style.id, &style.layer);
     // A zero-width unfilled shape is the title block's invisible hit area. It
     // exists only so the canvas can pick an empty cell, so export omits it.
-    if mode == Mode::Export && def.width_mm == 0.0 && def.fill.as_deref() == Some("none") {
+    if mode == Mode::Export && def.width_mm == 0.0 && def.fill == Fill::None {
         return;
     }
     match primitive {
@@ -272,7 +273,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                     number(text::font_size(*height))
                 ));
                 pick_attrs(out, style.pick.as_deref(), &style.layer, mode);
-                out.push_str(" fill=\"#000000\">");
+                out.push_str(&format!(" fill=\"{}\">", ink(mode)));
                 out.push_str(&escape(body));
                 out.push_str("</text>\n");
             }
@@ -280,16 +281,33 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
     }
 }
 
+/// The SVG ink colour for a mode: literal black in export, theme-owned in the
+/// editor canvas.
+fn ink(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Export => EXPORT_INK,
+        Mode::Interactive => "currentColor",
+    }
+}
+
+fn fill_attr(fill: &Fill, mode: Mode) -> String {
+    match fill {
+        Fill::None => "none".to_string(),
+        Fill::Ink => ink(mode).to_string(),
+        Fill::Colour(colour) => escape(colour),
+    }
+}
+
 fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode) {
-    let fill = def.fill.as_deref().unwrap_or("none");
     out.push_str(&format!(
-        " fill=\"{}\" stroke=\"#000000\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"",
-        escape(fill),
+        " fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"",
+        fill_attr(&def.fill, mode),
+        ink(mode),
         number(def.width_mm)
     ));
     // A zero-width, unfilled shape is the invisible hit area a title block cell
     // uses; `pointer-events` makes it pickable even though nothing is painted.
-    if def.width_mm == 0.0 && fill == "none" && mode == Mode::Interactive {
+    if def.width_mm == 0.0 && def.fill == Fill::None && mode == Mode::Interactive {
         out.push_str(" pointer-events=\"all\"");
     }
     if let Some(dash) = &def.dash {
@@ -451,15 +469,67 @@ mod tests {
     }
 
     #[test]
+    fn interactive_mode_writes_ink_as_current_color_while_export_stays_black() {
+        let table = StyleTable::new([
+            StyleDef::new(1, 0.5, "VISIBLE"),
+            StyleDef::new(4, 0.25, "DIM").with_fill(Fill::Ink),
+        ]);
+        let primitives = [
+            line(None),
+            Primitive::Text {
+                at: [5.0, 5.0],
+                height: 3.5,
+                text: "Bracket".to_string(),
+                angle: 0.0,
+                style: Style::new(1, "VISIBLE"),
+            },
+            Primitive::LwPolyline {
+                points: vec![[0.0, 0.0], [3.0, 0.0], [1.5, 1.0]],
+                closed: true,
+                style: Style::new(4, "DIM"),
+            },
+        ];
+        let interactive = write_group("view:v1", 10.0, &primitives, &table, Mode::Interactive);
+        assert!(!interactive.contains("#000000"), "{interactive}");
+        assert!(!interactive.contains("#ffffff"), "{interactive}");
+        assert!(
+            interactive.contains("fill=\"none\" stroke=\"currentColor\""),
+            "strokes follow the canvas ink: {interactive}"
+        );
+        assert!(
+            interactive.contains(" fill=\"currentColor\">Bracket</text>"),
+            "text follows the canvas ink: {interactive}"
+        );
+        let arrowhead = interactive
+            .lines()
+            .find(|line| line.starts_with("<polygon"))
+            .expect("the DIM arrowhead");
+        assert!(arrowhead.contains("fill=\"currentColor\""), "{arrowhead}");
+        assert!(arrowhead.contains("stroke=\"currentColor\""), "{arrowhead}");
+
+        let export = write_group("view:v1", 10.0, &primitives, &table, Mode::Export);
+        let expected = concat!(
+            "<g transform=\"matrix(1 0 0 -1 0 10)\">\n",
+            "<line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"5\" fill=\"none\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"/>\n",
+            "<text x=\"0\" y=\"0\" transform=\"translate(5 5) scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"4.874652\" fill=\"#000000\">Bracket</text>\n",
+            "<polygon points=\"0,0 3,0 1.5,1\" fill=\"#000000\" stroke=\"#000000\" stroke-width=\"0.25\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"/>\n",
+            "</g>"
+        );
+        assert_eq!(export, expected);
+    }
+
+    #[test]
     fn a_style_fill_is_xml_escaped() {
-        let table = StyleTable::new([StyleDef::new(1, 0.2, "VISIBLE").with_fill("a\"b")]);
+        let table = StyleTable::new([
+            StyleDef::new(1, 0.2, "VISIBLE").with_fill(Fill::Colour("a\"b".into()))
+        ]);
         let group = write_group("view:v1", 10.0, &[line(None)], &table, Mode::Export);
         assert!(group.contains("fill=\"a&quot;b\""), "{group}");
     }
 
     #[test]
     fn a_zero_width_unfilled_style_is_a_pickable_hit_area() {
-        let table = StyleTable::new([StyleDef::new(1, 0.0, "TITLE").with_fill("none")]);
+        let table = StyleTable::new([StyleDef::new(1, 0.0, "TITLE").with_fill(Fill::None)]);
         let hit = Primitive::LwPolyline {
             points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
             closed: true,
