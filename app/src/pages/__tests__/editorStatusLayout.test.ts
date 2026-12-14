@@ -1,9 +1,8 @@
 // The status line's alignment and the plane editor's missing divider are CSS
 // only: jsdom applies no stylesheet, so the sheet that owns them is the source
-// of truth here, as in featureListDensity.test.ts. The line has to say
-// left-aligned itself because index.css centers text app-wide on `#root`, and
-// it has to stretch because a flex parent would otherwise shrink the mark to a
-// centred pill.
+// of truth here, as in featureListDensity.test.ts. The line stretches because a
+// flex parent would otherwise shrink the mark to a pill, and it carries no
+// local text-align now that #root reads left.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,10 +19,10 @@ function rulePart(selector: string): string {
 }
 
 describe('editor status line', () => {
-  it('starts at the left edge whatever the ancestor aligns', () => {
+  it('stretches across its row without a local text-align opt-out', () => {
     const part = rulePart('.status-message')
-    expect(part).toMatch(/text-align:\s*left/)
     expect(part).toMatch(/align-self:\s*stretch/)
+    expect(part).not.toMatch(/text-align/)
   })
 
   it('carries the same level colours as the card icon', () => {

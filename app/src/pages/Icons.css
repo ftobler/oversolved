@@ -3,7 +3,6 @@
    light, and a 96px zoom over the generator's 24-unit grid (one cell per unit,
    every sixth line stronger) for checking alignment and stroke weights. */
 .icons-page {
-  text-align: left;
   padding: 16px 24px 48px;
   color: #ccc;
 }

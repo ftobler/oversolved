@@ -40,8 +40,6 @@
   flex: 1;
   font: var(--text-title);
   color: var(--text);
-  /* index.css centers globally. */
-  text-align: left;
 }
 
 .part-color-popover-close-btn {

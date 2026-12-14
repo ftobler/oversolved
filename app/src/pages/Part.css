@@ -219,8 +219,6 @@
   gap: var(--space-2);
   /* The panel grid: the icon in the header's 12px column, the text 40px in. */
   padding: var(--space-2) var(--space-3);
-  /* A sibling card, not part of the form; its text reads left. */
-  text-align: left;
   /* The message stays whole; when the column runs out of room the editor body
      gives up height and scrolls instead. */
   flex-shrink: 0;
@@ -319,7 +317,6 @@
    stay open beside an editor and scrolls with the column. */
 .feature-bend-table-panel {
   padding: 6px 8px 8px;
-  text-align: left;
   flex-shrink: 0;
   max-height: 42vh;
   overflow: auto;
@@ -555,7 +552,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 0;
-  text-align: left;
   height: 100%;
   display: flex;
   align-items: center;
@@ -1161,14 +1157,12 @@
   background: #1a1a1a;
   border-radius: 3px;
   line-height: 1.2;
-  text-align: left;
 }
 
 .debug-value pre {
   margin: 0;
   white-space: pre-wrap;
   word-wrap: break-word;
-  text-align: left;
 }
 
 .debug-empty {
@@ -1297,10 +1291,8 @@
   font-size: 12px;
   padding: 0 4px;
   overflow-wrap: anywhere;
-  /* index.css centers text app-wide (`#root`), and a flex parent would shrink
-     the line to its content and center that; a refusal reads left-bound
-     whether it wraps or not. */
-  text-align: left;
+  /* A flex parent would otherwise shrink the line to its content; the refusal
+     stretches across its row and wraps flush left. */
   align-self: stretch;
 }
 
@@ -1371,8 +1363,6 @@
   padding: 0 0 10px;
   min-width: 220px;
   max-width: min(360px, calc(100vw - 32px));
-  /* #root centers text app-wide; a list of actions reads left-aligned. */
-  text-align: left;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
   pointer-events: none;
   margin-top: 4px;

@@ -12,17 +12,6 @@
   --ws-row-height: calc(var(--ws-tile-height) * 0.6);
 }
 
-/* index.css centers globally (`#root { text-align: center }`), so every block
-   here has to say so; the library tile this card mirrors does the same at
-   Documents.css's `.doc-tile-name`. Without it the workspace name centred over
-   its own card and the ellipsised row names clipped at BOTH ends. */
-.workspace-layout,
-.workspace-layout h2,
-.workspace-layout h3,
-.workspace-layout p {
-  text-align: left;
-}
-
 /* The two levels are meant to read as siblings, and `.documents-layout` here
    sits inside `.document-viewer` (#111) rather than the library's `.documents`
    (#16171d), which is what the divider colour was picked against. */

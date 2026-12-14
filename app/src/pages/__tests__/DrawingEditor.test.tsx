@@ -525,7 +525,7 @@ describe('drawing editor page', () => {
     expect((within(reopened).getByLabelText('Title') as HTMLInputElement).value).toBe('')
   })
 
-  it('changes the sheet orientation through the menu and rewinds it on cancel', async () => {
+  it('changes the sheet orientation through the segmented control and rewinds it on cancel', async () => {
     const { container } = renderEditor()
     fireEvent.doubleClick(await screen.findByText('Sheet 1'))
     const panel = await waitFor(() => {
@@ -533,11 +533,9 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    const orientation = within(panel).getByRole('combobox', { name: 'Orientation' })
-    expect(orientation).toHaveTextContent('Landscape')
-    fireEvent.click(orientation)
-    fireEvent.click(screen.getByRole('option', { name: 'Portrait' }))
-    expect(orientation).toHaveTextContent('Portrait')
+    expect(within(panel).getByRole('button', { name: 'Landscape' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Portrait' }))
+    expect(within(panel).getByRole('button', { name: 'Portrait' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(within(panel).getByTitle('Cancel'))
 
     fireEvent.doubleClick(screen.getByText('Sheet 1'))
@@ -546,7 +544,7 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(reopened).getByRole('combobox', { name: 'Orientation' })).toHaveTextContent('Landscape')
+    expect(within(reopened).getByRole('button', { name: 'Landscape' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('shows an assembly source without a missing mark', async () => {

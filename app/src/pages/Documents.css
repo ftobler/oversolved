@@ -43,7 +43,6 @@
   cursor: pointer;
   user-select: none;
   font-size: 14px;
-  text-align: left;
 }
 
 .sidebar-item:hover {
@@ -73,7 +72,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 0;
-  text-align: left;
 }
 
 /* Names a sidebar group. The Library header is always shown above the
@@ -178,7 +176,6 @@
 }
 
 .status {
-  text-align: left;
   padding: 16px 16px;
   margin: 0 0 16px 0;
   color: #888;
@@ -339,7 +336,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: left;
 }
 
 .toolbar-btn {
