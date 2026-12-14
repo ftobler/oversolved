@@ -45,7 +45,7 @@ import { patternSubject } from '@/utils/core/patternSubject'
 import { booleanPickProblem } from '@/utils/core/booleanJoin'
 import { isPatternKind } from '@/types/cad'
 import { nestedFeatureParams } from './shared/featureParams'
-import { swallowUnlessTrap } from '../errors'
+import { swallowUnlessTrap, UnsoundResultRefusal } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -485,10 +485,13 @@ export function solveBoolean(
       res = booleanWithDiff(oc, scope, resultShape, cutTool, op, { unifyFaces, precision })
     } catch (e) {
       // A clearance growth can push the cut into a tangency the kernel cannot
-      // resolve; name the clearance rather than the generic nudge message.
+      // resolve; name the clearance rather than the generic refusal.
       if (op === 'cut' && clearance !== 0 && e instanceof BooleanSoundnessError) {
-        throw clearanceFailure(clearance, `tool ${toolPosition}`, e.message)
+        throw clearanceFailure(clearance, `tool ${toolPosition}`, e.detail)
       }
+      // The result cannot be shipped: name the body it would have changed, and
+      // the builder turns that into the user sentence with the part's label.
+      if (e instanceof BooleanSoundnessError) throw new UnsoundResultRefusal(targetPart.id, e.detail)
       throw e
     }
     resultShape = scope.track(res.shape)

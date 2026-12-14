@@ -525,6 +525,6 @@ describe.skipIf(!oc || !solveBytes)('revolve feature (real OCC + Rust solver)', 
       ],
     })
     expect(h.res(result, 'rev1').status).toBe('exception')
-    expect(String(h.res(result, 'rev1').exception)).toMatch(/crosses profile area sk1/)
+    expect(String(h.res(result, 'rev1').exception)).toMatch(/crosses profile area sketch 'Crossed'/)
   })
 })

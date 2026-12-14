@@ -23,6 +23,7 @@ import { carryFaceNames, emptyShapeNames, mergeShapeNames } from '../occ/partNam
 import { deriveEdgeNames } from '../occ/constructionLineage'
 import { faceCentroid, type Vec3 } from '../occ/primitives'
 import { loopCentroid, loopPts, pointInLoop } from '../profileLoops'
+import { faceLoopsOfFace } from '../occ/faceLoops'
 import { sketchDisplayName, featureRows } from '@/utils/core/displayNames'
 import { angularHandle } from './featureHandles'
 import { mixedProfileRefs } from './profileRefFamily'
@@ -176,7 +177,7 @@ export function refuseAxisThroughProfile(
   plane: PlaneLike,
   axisOrigin: number[],
   axisDirection: number[],
-  areaId: string,
+  subject: string,
 ): void {
   const normalComponent = dot(axisDirection, plane.normal)
   // Below this the direction counts as lying in the plane; a normalised vector
@@ -184,7 +185,7 @@ export function refuseAxisThroughProfile(
   const PARALLEL_EPS = 1e-9
   const fail = (): never => {
     throw new Error(
-      `revolve: the axis crosses profile area ${areaId}; ` +
+      `revolve: the axis crosses ${subject}; ` +
       'a revolve axis may touch the profile but not cut through it',
     )
   }
@@ -227,6 +228,32 @@ export function refuseAxisThroughProfile(
       if (pointInLoop(worldToSketch2d(hit, plane), loop, 16)) fail()
     }
   }
+}
+
+/**
+ * Refuse a picked face whose axis cuts through its material. The picks used to
+ * be left to OCC whole ("picked faces carry their own frame"), which is the
+ * other way into a self-intersecting revolve: a face profile with an axis
+ * through its interior. Its boundary wires are sampled in the face's own plane
+ * frame, the same crossing test a sketch profile gets. A face that cannot be
+ * laid out in a plane (a curved face) is left to the builder, as before.
+ */
+export function refuseAxisThroughPickedFace(
+  oc: OccModule,
+  scope: DisposeScope,
+  face: OccShape,
+  axisOrigin: number[],
+  axisDirection: number[],
+): void {
+  let loops: Dict[][]
+  let plane: PlaneLike
+  try {
+    ({ loops, plane } = faceLoopsOfFace(oc, scope, face))
+  } catch (exc) {
+    swallowUnlessTrap(exc)
+    return
+  }
+  refuseAxisThroughProfile(loops, plane, axisOrigin, axisDirection, 'the picked face')
 }
 
 /** Solve a revolve feature into the body store (mirrors `_solve_revolve`). */
@@ -375,9 +402,18 @@ export function solveRevolve(
   const ad = axisDirection as Vec3
 
   // The profile is planar, so the crossing test runs in that plane before any
-  // MakeRevol call. Picked faces carry their own frame and are left to OCC.
+  // MakeRevol call. A picked face carries its own frame, so its test runs in
+  // that frame, one face at a time.
   if (firstPt !== null && allLoops.length > 0) {
-    refuseAxisThroughProfile(allLoops, firstPt, axisOrigin, axisDirection, firstSketchId || 'unknown')
+    refuseAxisThroughProfile(
+      allLoops, firstPt, axisOrigin, axisDirection,
+      `profile area ${sketchDisplayName(firstSketchId, featureRows(featuresById))}`,
+    )
+  }
+  if (cqFaces.length > 0 && allLoops.length === 0) {
+    for (const face of cqFaces) {
+      refuseAxisThroughPickedFace(oc, scope, face, axisOrigin, axisDirection)
+    }
   }
 
   const operation = ((sub.operation as string) ?? 'add') as PartOperation

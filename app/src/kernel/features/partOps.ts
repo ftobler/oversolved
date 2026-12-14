@@ -18,7 +18,9 @@ import type { PartSolid } from '../types3d'
 import type { HandleTable } from '../occ/handleTable'
 import { resolveMergeTargets } from './shared/partResolution'
 import { brepDiffIsEmpty } from './shared/brepDiff'
-import { booleanWithDiff, countSolids, shapesIntersect, volumeOf } from '../occ/booleans'
+import {
+  booleanWithDiff, countSolids, shapesIntersect, volumeOf, BooleanSoundnessError,
+} from '../occ/booleans'
 import { DEFAULT_MEASURE_TOLERANCE, valueWithinTolerance } from '../occ/measureTolerance'
 import { nearCoaxialCylinderWarning, shapeHasCoaxialCylinder } from '../occ/nearCoaxial'
 import type { HelixAxis } from './shared/helixPath'
@@ -27,7 +29,7 @@ import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
 import { readPartNames } from '../occ/partNames'
 import type { SubShapeMap } from '../occ/subshapeIdentity'
 import { maxPrecision, precisionCeilingWarning, type KernelPrecision } from '../precision'
-import { swallowUnlessTrap } from '../errors'
+import { swallowUnlessTrap, UnsoundResultRefusal } from '../errors'
 
 export type PartOperation = 'add' | 'cut' | 'new'
 
@@ -320,7 +322,17 @@ export function applyPartOperation(
         precision: mergePrecision,
       }
       requireToolVolume()
-      const { shape: newShape, diff, faceOrigin } = booleanWithDiff(oc, scope, oldShape, toolShape, 'cut', unifyOpts)
+      let cut: ReturnType<typeof booleanWithDiff>
+      try {
+        cut = booleanWithDiff(oc, scope, oldShape, toolShape, 'cut', unifyOpts)
+      } catch (exc) {
+        swallowUnlessTrap(exc)
+        // A result the kernel cannot vouch for is refused against the body it
+        // would have changed; the builder turns the body id into its label.
+        if (exc instanceof BooleanSoundnessError) throw new UnsoundResultRefusal(bid, exc.detail)
+        throw exc
+      }
+      const { shape: newShape, diff, faceOrigin } = cut
       scope.track(newShape)
       assertPositiveVolume(oc, scope, newShape, 'the cut result', opName)
 
@@ -469,6 +481,7 @@ export function applyPartOperation(
         faceOrigin = res.faceOrigin
       } catch (exc) {
         swallowUnlessTrap(exc)
+        if (exc instanceof BooleanSoundnessError) throw new UnsoundResultRefusal(bid, exc.detail)
         throw new Error(`${opName}: add operation failed: ${String(exc)}`)
       }
       scope.track(newShape)

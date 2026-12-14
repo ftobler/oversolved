@@ -20,7 +20,7 @@ import { drainList, DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape } from './occTypes'
 import { canonicalizeCylinderFaces } from './canonicalSurfaces'
 import { SubShapeDedup, SubShapeIndexMap, SubShapeMultiIndex, shapeBndBox } from './primitives'
-import { volumeOf, volumeOfDefault } from './volume'
+import { hasFreeformSurface, volumeForMeasure, volumeOf, volumeOfDefault } from './volume'
 import { foldCavitySolids } from './cavities'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import type { FaceOrigin } from './cleanup/types'
@@ -81,11 +81,35 @@ export function countSolids(oc: OccModule, scope: DisposeScope, shape: OccShape)
 }
 
 /**
- * Do these two shapes share any material? A bare Common with history off: the
- * probe's only output is a boolean, so nothing downstream of the algorithm --
+ * The bare Common both intersection probes share: history off, because the
+ * probe's only output is a shape, so nothing downstream of the algorithm --
  * history classification, cylinder canonicalisation, the unify pass, the diff
- * and origin composition -- is worth paying for (M18). Its own DisposeScope is
- * disposed in a finally, so no probe proxy reaches the caller's build scope.
+ * and origin composition -- is worth paying for (M18). Null when the build did
+ * not complete, so each caller states its own rule about a failed probe.
+ */
+function buildCommon(
+  oc: OccModule,
+  scope: DisposeScope,
+  target: OccShape,
+  tool: OccShape,
+): OccShape | null {
+  const algo = scope.track(new oc.BRepAlgoAPI_Common_1())
+  const args = scope.track(new oc.TopTools_ListOfShape_1())
+  args.Append_1(target)
+  const tools = scope.track(new oc.TopTools_ListOfShape_1())
+  tools.Append_1(tool)
+  algo.SetArguments(args)
+  algo.SetTools(tools)
+  algo.SetToFillHistory(false)
+  algo.Build(noProgress(oc))
+  if (!algo.IsDone()) return null
+  return scope.track(algo.Shape())
+}
+
+/**
+ * Do these two shapes share any material? A bare Common with history off (its
+ * own DisposeScope is disposed in a finally, so no probe proxy reaches the
+ * caller's build scope).
  *
  * The verdict is a solid count, not a volume: an intersection whose shell is
  * not closed integrates to zero mass under volumeOf's OnlyClosed=true and
@@ -107,19 +131,10 @@ export function countSolids(oc: OccModule, scope: DisposeScope, shape: OccShape)
 export function shapesIntersect(oc: OccModule, target: OccShape, tool: OccShape): boolean {
   const s = new DisposeScope()
   try {
-    const algo = s.track(new oc.BRepAlgoAPI_Common_1())
-    const args = s.track(new oc.TopTools_ListOfShape_1())
-    args.Append_1(target)
-    const tools = s.track(new oc.TopTools_ListOfShape_1())
-    tools.Append_1(tool)
-    algo.SetArguments(args)
-    algo.SetTools(tools)
-    algo.SetToFillHistory(false)
-    algo.Build(noProgress(oc))
+    const inter = buildCommon(oc, s, target, tool)
     // A failed build leaves no Common shape to read; not evidence of
     // disjointness, so report intersect and let the real cut decide.
-    if (!algo.IsDone()) return true
-    const inter = s.track(algo.Shape())
+    if (inter === null) return true
     // A solid count, not a volume. An intersection whose shell is not closed
     // integrates to zero mass under volumeOf's OnlyClosed=true and would read as
     // disjoint while being a plain overlap (L5). This also drops the
@@ -142,6 +157,35 @@ export function shapesIntersect(oc: OccModule, target: OccShape, tool: OccShape)
   } finally {
     s.dispose()
   }
+}
+
+/**
+ * The volume of the material two solids share, absolute so an inverted shell is
+ * judged by its material. This is the term inclusion and exclusion needs:
+ * V(t + u) = V(t) + V(u) - V(t and u) and V(t - u) = V(t) - V(t and u).
+ *
+ * A Common that cannot be built throws rather than reading as "they share
+ * nothing"; the soundness gate's caller keeps the loose bounds in that case, so
+ * a failed probe is never read as a zero.
+ *
+ * `accurate` switches to the Gauss-Kronrod read, which is the only affordable
+ * rule that lands on a B-spline surface's material. It is off for the cheap
+ * deficit probe: the surface walk and the GK pass are both paid there.
+ */
+export function commonVolume(
+  oc: OccModule,
+  scope: DisposeScope,
+  target: OccShape,
+  tool: OccShape,
+  accurate = false,
+): number {
+  const common = buildCommon(oc, scope, target, tool)
+  if (common === null) throw new Error('boolean common did not complete')
+  return Math.abs(
+    accurate
+      ? volumeForMeasure(oc, scope, common)
+      : volumeOf(oc, scope, common),
+  )
 }
 
 /**
@@ -486,8 +530,24 @@ interface BooleanAttempt {
   validated: OccShape | null
 }
 
-/** A boolean the kernel completed with a result that cannot be shipped. */
-export class BooleanSoundnessError extends Error {}
+/**
+ * A boolean the kernel completed with a result that cannot be shipped.
+ *
+ * The message is the sentence a person reads (a refused build, no measured
+ * cause or value advice: the blend-refusal rule, `edgeRefusalMessage.test.ts`).
+ * The measured reason stays on `detail` for the kernel log and the tests; the
+ * throwing feature turns the pair into its own row sentence with the part's
+ * display name.
+ */
+export class BooleanSoundnessError extends Error {
+  readonly detail: string
+
+  constructor(detail: string) {
+    super('the result is not a valid solid; the build was refused')
+    this.name = 'BooleanSoundnessError'
+    this.detail = detail
+  }
+}
 
 /**
  * The refusal's advice when the failed tool's material covered part of a target
@@ -608,29 +668,79 @@ function toolCoversSeam(
   }
 }
 
+/** Tools up to this count get the pairwise disjointness probe and the exact
+ *  law; a larger array keeps the loose bounds. N squared Commons on a large
+ *  batched pattern is not affordable, and its copies regularly overlap each
+ *  other, so the exact law would be skipped by the disjointness answer anyway. */
+const EXACT_LAW_MAX_TOOLS = 8
+
+/**
+ * The material `target` shares with every tool, summed, or null when inclusion
+ * and exclusion is not exact for this operand set.
+ *
+ * One tool is always exact: V(t + u) = V(t) + V(u) - V(t and u), and a cut is
+ * V(t - u) = V(t) - V(t and u). Several tools need every higher-order
+ * intersection to be empty, which holds when the tools are pairwise disjoint;
+ * the probe is a Common per pair, and each tool then costs one Common with the
+ * target. Over the cap the loose bounds stay.
+ */
+function sharedMaterialOf(
+  oc: OccModule,
+  scope: DisposeScope,
+  target: OccShape,
+  tools: readonly OccShape[],
+  accurate: boolean,
+): number | null {
+  if (tools.length === 0 || tools.length > EXACT_LAW_MAX_TOOLS) return null
+  for (let i = 0; i < tools.length; i++) {
+    for (let j = i + 1; j < tools.length; j++) {
+      if (shapesIntersect(oc, tools[i], tools[j])) return null
+    }
+  }
+  let shared = 0
+  try {
+    for (const tool of tools) shared += commonVolume(oc, scope, target, tool, accurate)
+  } catch (e) {
+    swallowUnlessTrap(e)
+    // The strict law needs the shared term; a Common the kernel cannot build
+    // leaves the loose bounds this gate has always had. (The cut path probes
+    // the same pair first and already treats a failed probe as "not disjoint".)
+    return null
+  }
+  return shared
+}
+
 /**
  * The last line of defence against a corrupt boolean: OCCT can report IsDone
  * with a shape that validates yet is geometrically impossible (seen on the 7.4
- * kernel; the guard stays for any kernel). The
- * robustness fuzz found two such families on exact surface tangencies. When a
- * cylinder's lateral surface touches a face plane exactly, the fuse comes back
- * as the target MINUS the tool (right magnitude, wrong sign: V=-768.25 where
- * 1750 was the floor), and when a sphere's centre lies exactly on a cylinder's
- * lateral surface while the bodies overlap (the cylinder axis tangent to the
- * sphere), the first boolean over the pair drops one operand and returns
- * it twice with one shell inverted (net volume 2.3e-13). Both ship as an ok
- * feature today, so the result has to be bounded before adoption: absolute
- * volumes, so an inverted solid is judged by its material rather than its
- * orientation, and the op's own material law (a union cannot be smaller than
- * either operand, a cut cannot grow, an intersection cannot exceed the smaller
- * one). Returns the problem description, or null when the result is sound.
+ * kernel; the guard stays for any kernel). The robustness fuzz found two such
+ * families on exact surface tangencies. When a cylinder's lateral surface
+ * touches a face plane exactly, the fuse comes back as the target MINUS the
+ * tool (right magnitude, wrong sign: V=-768.25 where 1750 was the floor), and
+ * when a sphere's centre lies exactly on a cylinder's lateral surface while the
+ * bodies overlap (the cylinder axis tangent to the sphere), the first boolean
+ * over the pair drops one operand and returns it twice with one shell inverted
+ * (net volume 2.3e-13). Both ship as an ok feature today, so the result has to
+ * be bounded before adoption: absolute volumes, so an inverted solid is judged
+ * by its material rather than its orientation.
+ *
+ * The material law is inclusion and exclusion, which is exact for one tool, or
+ * for several when they are pairwise disjoint: V(t + u) = V(t) + V(u) -
+ * V(t and u), and V(t - u) = V(t) - V(t and u). The old bounds only said a
+ * fuse is at least its largest operand and at most the operand sum, which
+ * admits any loss up to the whole smaller operand: the report's fuse of two
+ * touching solids lost 1.48 mm3 and still built ok
+ * (bugreports/20261213_1722_revolve_fails_while_succeeding.md). An operand set
+ * the exact law does not fit, or an open-shell operand (whose volume is zero
+ * under the OnlyClosed read and relates to nothing), keeps the loose bounds.
+ * Returns the problem description, or null when the result is sound.
  *
  * `alreadyValid` says the caller's adoption guard already ran the same analyzer
- * on this very handle, so the validity check is skipped. The volume bounds still
- * run every time: they are cheap next to BRepCheck and they are the guard the
- * fuzz found last.
+ * on this very handle, so the validity check is skipped. The material law still
+ * runs every time: it is cheap next to BRepCheck and it is the guard the fuzz
+ * found last.
  */
-function booleanResultProblem(
+export function booleanResultProblem(
   oc: OccModule,
   scope: DisposeScope,
   target: OccShape,
@@ -651,14 +761,16 @@ function booleanResultProblem(
     const measureWith = (read: typeof volumeOfDefault) => {
       let vsum = 0
       let vmax = 0
+      const vtools: number[] = []
       const vr = Math.abs(read(oc, scope, result))
       const vt = Math.abs(read(oc, scope, target))
       for (const tool of tools) {
         const v = Math.abs(read(oc, scope, tool))
+        vtools.push(v)
         vsum += v
         vmax = Math.max(vmax, v)
       }
-      return { vr, vt, vsum, vmax }
+      return { vr, vt, vsum, vmax, vtools }
     }
     // A non-finite read would make every bound below NaN, i.e. every
     // comparison false: the guard must not adopt a result it cannot judge.
@@ -670,20 +782,66 @@ function booleanResultProblem(
       }
       return null
     }
-    let { vr, vt, vsum, vmax } = measureWith(volumeOfDefault)
+    let { vr, vt, vsum, vmax, vtools } = measureWith(volumeOfDefault)
     const firstProblem = finiteProblem(vr, vt, vsum)
     if (firstProblem !== null) return firstProblem
     const tolFor = (targetVolume: number, toolSum: number) =>
       1e-6 * Math.max(targetVolume, toolSum, 1)
     const boundFor = (targetVolume: number, toolMax: number, toolSum: number) =>
       op === 'fuse' ? Math.max(targetVolume, toolMax) : op === 'common' ? Math.min(targetVolume, toolSum) : targetVolume
+    // Only a closed operand has a material volume the law can relate; an open
+    // shell integrates to zero under the OnlyClosed read (L5).
+    const closedOperands = isClosedByVolume(vt) && vtools.every((v) => isClosedByVolume(v))
+    // A freeform surface makes the fixed rules' error unbounded: on one half
+    // of the Ex010 B-spline body the default rule integrates 14.6% high. The
+    // accurate read (GK) is the only one that can judge such a set, but it can
+    // take minutes on some boolean-path faces (a shelled body's offset
+    // surfaces are not freeform and never reach it), so it is paid only when
+    // the cheap read shows lost material. That is the side the report's defect
+    // is on; a result at or above the exact volume is left to the loose bounds
+    // (a fuse cannot exceed the operand sum, and a cut cannot grow the target).
+    const freeform = [result, target, ...tools].some(
+      (shape) => hasFreeformSurface(oc, scope, shape),
+    )
+    const readAccurate = (readOc: OccModule, readScope: DisposeScope, shape: OccShape): number =>
+      volumeForMeasure(readOc, readScope, shape)
+    const lawTolFor = (targetVolume: number, toolSum: number) =>
+      1e-4 * Math.max(targetVolume, toolSum, 1)
+    let shared = closedOperands && op !== 'common'
+      ? sharedMaterialOf(oc, scope, target, tools, false)
+      : null
+    if (shared !== null && !Number.isFinite(shared)) {
+      return `the shared volume is not finite (${shared})`
+    }
+    const exactOf = (targetVolume: number, toolSum: number): number | null =>
+      shared === null ? null : op === 'fuse' ? targetVolume + toolSum - shared : targetVolume - shared
+    if (freeform && shared !== null) {
+      const cheapExact = op === 'fuse' ? vt + vsum - shared : vt - shared
+      if (vr >= cheapExact - lawTolFor(vt, vsum)) {
+        shared = null
+      } else {
+        // One rule for the whole set: mixing GK with the eps rule on the same
+        // comparison leaves their residual difference (about 1e-6 of the body
+        // on a 200 mm3 fuse) at the law's own budget.
+        ({ vr, vt, vsum, vmax, vtools } = measureWith(readAccurate))
+        const accurateProblem = finiteProblem(vr, vt, vsum)
+        if (accurateProblem !== null) return accurateProblem
+        shared = sharedMaterialOf(oc, scope, target, tools, true)
+        if (shared !== null && !Number.isFinite(shared)) {
+          return `the shared volume is not finite (${shared})`
+        }
+      }
+    }
     const tol = tolFor(vt, vsum)
     const bound = boundFor(vt, vmax, vsum)
-    const margin = op === 'fuse'
-      ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
-      : Math.abs(vr - bound)
-    if (margin <= 10 * tol) {
-      ({ vr, vt, vsum, vmax } = measureWith(volumeOf))
+    const firstExact = exactOf(vt, vsum)
+    const margin = firstExact !== null
+      ? Math.abs(vr - firstExact)
+      : op === 'fuse'
+        ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
+        : Math.abs(vr - bound)
+    if (!freeform && margin <= 10 * tol) {
+      ({ vr, vt, vsum, vmax, vtools } = measureWith(volumeOf))
       const retryProblem = finiteProblem(vr, vt, vsum)
       if (retryProblem !== null) return retryProblem
     }
@@ -693,6 +851,20 @@ function booleanResultProblem(
       return 'the result is not a valid solid (BRepCheck_Analyzer)'
     }
     const tolFinal = tolFor(vt, vsum)
+    const exact = exactOf(vt, vsum)
+    if (exact !== null) {
+      // The exact law's budget is the kernel's own boolean tolerance, not the
+      // volume read's: measured on this build, a sound sphere/cylinder fuse is
+      // 1.4e-5 of the body off the identity (fuzz seed 1131) and a helical
+      // sweep 1.1e-6, while the report's real loss is 2.4e-2. A 1e-6 budget
+      // mistook the first two for corrupt results. 1e-4 still refuses every
+      // visible loss and leaves the read error room.
+      if (Math.abs(vr - exact) > lawTolFor(vt, vsum)) {
+        const relation = vr < exact ? 'below' : 'above'
+        return `volume ${vr} is ${relation} the exact ${op} volume ${exact} (inclusion and exclusion)`
+      }
+      return null
+    }
     // A fuse cannot be smaller than its target or than any single tool. The
     // tools' SUM is not a lower bound: batched copies may overlap each other,
     // so the union is regularly smaller than the operand sum. The sum is only
@@ -906,6 +1078,8 @@ export function booleanWithDiffMany(
   // cylinder, cone, revolve and torus carries one, so the seam advice would
   // swallow the tangency advice it must stand beside. Only paid on a refusal.
   const coveredSeam = tools.some((tool) => toolCoversSeam(oc, scope, target, tool))
+  // The measured reason and the family hint stay on `detail`: the message a
+  // person reads is the plain refusal (see BooleanSoundnessError).
   throw new BooleanSoundnessError(
     `boolean ${op}: the kernel returned an unsound result (${retryProblem}). ` +
     booleanRefusalHint(coveredSeam),

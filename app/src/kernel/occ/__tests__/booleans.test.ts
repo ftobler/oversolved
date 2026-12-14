@@ -26,7 +26,12 @@ import { canonicalizeCylinderFaces } from '../canonicalSurfaces'
 import { foldCavitySolids } from '../cavities'
 import type { OccModule, OccShape } from '../occTypes'
 
-vi.mock('../volume', () => ({ volumeOf: vi.fn(), volumeOfDefault: vi.fn() }))
+vi.mock('../volume', () => ({
+  volumeOf: vi.fn(),
+  volumeOfDefault: vi.fn(),
+  volumeForMeasure: vi.fn(),
+  hasFreeformSurface: vi.fn(() => false),
+}))
 vi.mock('../canonicalSurfaces', () => ({ canonicalizeCylinderFaces: vi.fn() }))
 vi.mock('../cavities', () => ({ foldCavitySolids: vi.fn() }))
 
@@ -103,7 +108,7 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
    * so the history/diff composition runs empty and only the phases that call
    * the analyzer matter.
    */
-  function harness(rawVolumes: number[], cleanVolume: number): Harness {
+  function harness(rawVolumes: number[], cleanVolume: number, commonVolume = 0.5): Harness {
     let rawIndex = 0
     let analyzerCalls = 0
     const valid = true
@@ -145,7 +150,9 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
         })
       },
       BRepAlgoAPI_Common_1: function () {
-        return algo(() => new FakeShape(0))
+        // The material the operands share: 10 and 1 with a 0.5 overlap is the
+        // 10.5 the sound fuses below carry (inclusion and exclusion).
+        return algo(() => new FakeShape(commonVolume))
       },
       ShapeUpgrade_UnifySameDomain_2: function () {
         return {
@@ -234,7 +241,7 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
   })
 
   it('a rejected clean falls back to the raw rebuild and validates that result', () => {
-    const h = harness([10, 10], 9)
+    const h = harness([10.5, 10.5], 9)
     const { target, tool } = shapesOf()
     const scope = new DisposeScope()
     try {
@@ -252,7 +259,7 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
     }
   })
 
-  it('an unsound result still refuses with the same BooleanSoundnessError text', () => {
+  it('an unsound result refuses with the plain sentence and keeps the reason on detail', () => {
     const h = harness([20], 20)
     const { target, tool } = shapesOf()
     const scope = new DisposeScope()
@@ -264,7 +271,10 @@ describe('booleanWithDiffMany runs one BRepCheck per adopted attempt', () => {
         error = e
       }
       expect(error).toBeInstanceOf(BooleanSoundnessError)
-      expect((error as Error).message).toContain('volume 20 exceeds the operand sum 11')
+      // The row sentence is the plain refusal; the measured reason is detail.
+      expect((error as Error).message).toBe('the result is not a valid solid; the build was refused')
+      expect((error as BooleanSoundnessError).detail).toContain('volume 20')
+      expect((error as BooleanSoundnessError).detail).toContain('exact fuse volume 10.5')
     } finally {
       scope.dispose()
     }

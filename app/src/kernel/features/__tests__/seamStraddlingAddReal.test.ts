@@ -259,13 +259,13 @@ describe.skipIf(!oc || !solveBytes)('a seam-straddling add (accepted limitation)
     const pat = h.res(r, 'cp1')
     expect(pat.status).toBe('exception')
     expect(pat.exception).toContain('copies 1-5 failed')
-    expect(pat.exception).toContain('unsound result')
+    expect(pat.exception).toContain('the result is not a valid solid; the build was refused')
   })
 
   it('refuses the reported union at the same step', () => {
     const r = h.run(unionDoc())
     expect(h.res(r, 'b1').status).toBe('exception')
-    expect(h.res(r, 'b1').exception).toContain('unsound result')
+    expect(h.res(r, 'b1').exception).toContain('the result is not a valid solid; the build was refused')
   })
 
   it('builds the same pattern with the seam off the rib centreline', () => {

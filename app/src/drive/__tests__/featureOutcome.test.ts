@@ -7,7 +7,9 @@
 
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { BOOLEAN_SEAM_HINT } from '@/kernel/occ/booleans'
+import type { PartSolid } from '@/kernel/types3d'
+import { unsoundRefusalMessage } from '@/kernel/builder'
+import { UnsoundResultRefusal } from '@/kernel/errors'
 import {
   blocksExport,
   featureNotes,
@@ -233,19 +235,29 @@ describe('featureProblems', () => {
     })
   })
 
-  it('carries a boolean seam refusal through the problem list unchanged', () => {
-    // The kernel's seam case must reach the caller verbatim: the reported bug's
-    // text said "exact tangency" and sent the diagnosis at the radii, while the
-    // defect was the face rebuild across a revolve's seam.
-    const message =
-      'boolean fuse: the kernel returned an unsound result (the result is not a valid solid ' +
-      `(BRepCheck_Analyzer)). ${BOOLEAN_SEAM_HINT}`
-    expect(message).toContain('periodic seam')
-    expect(message).not.toContain('exact tangency')
-    expect(featureProblems(problemDoc(), {
-      ...outcomes,
-      ex1: { status: 'exception', exception: message },
-    })).toContainEqual({ id: 'ex1', kind: 'extrude', status: 'exception', message })
+  it('turns a refused fuse into the row sentence with the part name, never its id', () => {
+    // The mapping the builder runs when a fuse is refused: the row gets the
+    // feature kind and the body's `part_style` name, so a renamed, non-first
+    // part reads by name. The measured reason is not in the row.
+    const refusal = new UnsoundResultRefusal(
+      'body_ex2',
+      'boolean fuse: the kernel returned an unsound result (volume 60.8127 is below 62.2926)',
+    )
+    const message = unsoundRefusalMessage(
+      refusal,
+      { kind: 'revolve' },
+      { part_style: { body_ex1: { name: 'Base' }, body_ex2: { name: 'Flange' } } },
+      {
+        body_ex1: { id: 'body_ex1' } as PartSolid,
+        body_ex2: { id: 'body_ex2' } as PartSolid,
+      },
+    )
+    expect(message).toBe('revolve: Flange: the result is not a valid solid; the build was refused')
+    expect(message).not.toContain('body_ex2')
+    expect(message).not.toContain('unsound result')
+    expect(message).not.toMatch(/\d/)
+    // The refusal itself still carries the measured reason for the kernel log.
+    expect(refusal.detail).toContain('volume 60.8127')
   })
 
   it('reports a feature the solve did not reach as a missing verdict', () => {

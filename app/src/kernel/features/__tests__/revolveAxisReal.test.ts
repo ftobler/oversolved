@@ -236,6 +236,6 @@ describe.skipIf(!oc || !solveBytes)('revolve axis from query (real OCC + Rust so
         revolve: { sketch: ['$sk1'], angle: 360, axis: 'Top', operation: 'new' } },
     ] })
     expect(h.res(r, 'rev1').status).toBe('exception')
-    expect(String(h.res(r, 'rev1').exception)).toMatch(/crosses profile area sk1/)
+    expect(String(h.res(r, 'rev1').exception)).toMatch(/crosses profile area sketch 'Rectangle'/)
   })
 })

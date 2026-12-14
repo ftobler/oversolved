@@ -6,7 +6,9 @@
 // sibling modules (builderAncestry.ts, builderSnapshot.ts, builderHash.ts); this file
 // stays the orchestrator and re-exports the public surface those modules used to expose.
 
-import { extractErrorMessage, isKernelTrap, refusalHintOf } from './errors'
+import { extractErrorMessage, isKernelTrap, refusalHintOf, UnsoundResultRefusal } from './errors'
+import { partDisplayName } from '@/utils/core/partDisplayName'
+import { isDevBuild } from './isDevBuild'
 import { clearConsumedPartAncestry, setCurrentFeatureId, type Repository } from './query'
 import { nextMacrotask } from './nextMacrotask'
 import { timePhase } from './occ/phaseTimer'
@@ -72,6 +74,28 @@ function variableValueOf(
   if (typeof value !== 'number' || !isFinite(value)) return null
   const name = String(feature.label ?? feature.id ?? '')
   return name ? { name, value } : null
+}
+
+/**
+ * The sentence a refused fuse or cut leaves on its feature row: the feature's
+ * kind, the body's display name and the refusal. The document's `part_style`
+ * names the body; a body with no entry yet gets the same default `part N` the
+ * solve-time reconcile mints (utils/core/partDisplayName.ts). The body id never
+ * reaches the user.
+ */
+export function unsoundRefusalMessage(
+  refusal: UnsoundResultRefusal,
+  feature: { kind?: unknown },
+  spec: { part_style?: unknown },
+  partStore: Record<string, PartSolid>,
+): string {
+  const labels: Record<string, string> = {}
+  const style = spec.part_style as Record<string, { name?: unknown }> | undefined
+  for (const [id, entry] of Object.entries(style ?? {})) {
+    if (typeof entry?.name === 'string') labels[id] = entry.name
+  }
+  const kind = String(feature.kind ?? '')
+  return `${kind}: ${partDisplayName(refusal.partId, labels, Object.keys(partStore))}: ${refusal.message}`
 }
 
 function _normalizeSpec(spec: Record<string, unknown>): Record<string, unknown> {
@@ -492,7 +516,15 @@ export function* buildSteps(
       // to swallow it here, leaving the solve on a corrupt heap and reporting a
       // feature error for what is actually a dead kernel.
       if (isKernelTrap(e)) throw e
-      const err = extractErrorMessage(e)
+      const err = e instanceof UnsoundResultRefusal
+        ? unsoundRefusalMessage(e, feature, spec, partStore)
+        : extractErrorMessage(e)
+      // The row keeps the plain sentence; the measured reason is the kernel
+      // log's, and the tests read it off the refusal itself. Dev only, like the
+      // other hot-path chatter (isDevBuild).
+      if (e instanceof UnsoundResultRefusal && isDevBuild()) {
+        console.warn(`[boolean soundness] ${fid}: ${e.detail}`)
+      }
       // A refusal that names elements leaves its selector-ready queries on the
       // error. Keep the standard exception verdict and carry the hint beside
       // it; a plain error has none and the reply is unchanged.

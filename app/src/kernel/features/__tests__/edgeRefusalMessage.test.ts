@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { refusedBlend, refusedEdge, shown } from '../edgeRefusalMessage'
 import { FORBIDDEN } from './refusalVocabulary'
+import { BooleanSoundnessError } from '../../occ/booleans'
 
 describe('the refusal wording', () => {
   const inputs: [string, string][] = [
@@ -34,6 +35,18 @@ describe('the refusal wording', () => {
     const text = refusedEdge(3, 'line at [0, 2, 20]')
     expect(text).toBe('edges[3] (line at [0, 2, 20]): could not be built')
     expect(text).not.toMatch(FORBIDDEN)
+  })
+
+  it('an unsound-result refusal names no measured value', () => {
+    // The same rule as a refused blend: the sentence says the build was
+    // refused. The measured reason lives on `detail`, for the kernel log and
+    // the tests, and never reaches the person reading the row.
+    const refusal = new BooleanSoundnessError(
+      'volume 60.81265898519939 is not the exact fuse volume 62.29260524951506',
+    )
+    expect(refusal.message).toContain('not a valid solid')
+    expect(refusal.message).not.toMatch(/\d/)
+    expect(refusal.detail).toContain('60.81265898519939')
   })
 
   it('shortens an expression-derived value to six significant digits', () => {

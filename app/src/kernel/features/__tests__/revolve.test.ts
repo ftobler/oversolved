@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { Repository, initGlobalRepo } from '../../query'
 import { solveRevolve, resolveRevolveAxis } from '../revolve'
 import { collectExtrudeLoops } from '../faceProfile'
+import { faceLoopsOfFace } from '../../occ/faceLoops'
 import type { HandleTable } from '../../occ/handleTable'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
@@ -21,6 +22,13 @@ vi.mock('../faceProfile', async (importOriginal) => {
   return { ...actual, collectExtrudeLoops: vi.fn(actual.collectExtrudeLoops) }
 })
 
+// The picked-face crossing guard reads its wire through this reader; the
+// OCC-free harness supplies a square in the face plane instead of a real wire.
+vi.mock('../../occ/faceLoops', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../occ/faceLoops')>()
+  return { ...actual, faceLoopsOfFace: vi.fn(actual.faceLoopsOfFace) }
+})
+
 const oc = null as unknown as OccModule
 const scope = null as never
 const table = null as unknown as HandleTable
@@ -29,6 +37,7 @@ const plane = { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal:
 
 afterEach(() => {
   vi.mocked(collectExtrudeLoops).mockRestore()
+  vi.mocked(faceLoopsOfFace).mockRestore()
 })
 
 describe('solveRevolve guard paths', () => {
@@ -131,6 +140,41 @@ describe('solveRevolve guard paths', () => {
       ),
     ).toThrow(/mixing picked faces\/edges with sketch areas/)
     expect(collectExtrudeLoops).not.toHaveBeenCalled()
+  })
+
+  it('refuses a picked face whose axis crosses its interior', () => {
+    // A picked face carries its own frame, but an axis through its material is
+    // the same self-intersecting revolve a sketch profile's crossing axis is.
+    // The message names the picked face and never its query or body id.
+    const repo = initGlobalRepo()
+    vi.mocked(collectExtrudeLoops).mockImplementation(() => ({
+      loops: [], plane: null as never, sketchId: 'skA', face: {} as OccShape,
+    }))
+    vi.mocked(faceLoopsOfFace).mockImplementation(() => ({
+      loops: [[
+        { kind: 'line', start: [-2, -2], end: [2, -2] },
+        { kind: 'line', start: [2, -2], end: [2, 2] },
+        { kind: 'line', start: [2, 2], end: [-2, 2] },
+        { kind: 'line', start: [-2, 2], end: [-2, -2] },
+      ]],
+      plane: {
+        origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1],
+      },
+      face: {} as OccShape,
+    }))
+    expect(() =>
+      solveRevolve(
+        oc,
+        scope,
+        table,
+        {
+          id: 'f1',
+          revolve: { sketch: ['@b1/face/0'], angle: 90, axis: '@builtin_plane_front' },
+        },
+        repo,
+        {},
+      ),
+    ).toThrow(/the axis crosses the picked face/)
   })
 
   it('refuses a profile spanning two different sketch planes', () => {

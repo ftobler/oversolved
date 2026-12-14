@@ -17,6 +17,9 @@ vi.mock('../../occ/booleans', () => ({
   volumeOf: mocks.volumeOf,
   countSolids: () => 1,
   shapesIntersect: mocks.shapesIntersect,
+  // partOps compares against this class to name the refused body; the mock's
+  // fuses throw plain errors, so the identity never matches here.
+  BooleanSoundnessError: class extends Error {},
 }))
 vi.mock('../booleanLineage', () => ({
   transferBooleanNames: () => ({

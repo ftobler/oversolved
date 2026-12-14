@@ -27,7 +27,10 @@
  * and after a topology-only step, so the default rule's correlated error
  * cancels in the difference, while an adaptive read's independent refinements
  * can flip the verdict (fuzz seed 235). `booleanResultProblem` also reads it
- * first, as the cheap read, and only re-reads adaptively near a bound.
+ * first, as the cheap read, and only re-reads adaptively near a bound, unless
+ * an operand carries a freeform (B-spline/Bezier) surface: there the default
+ * rule's error is unbounded (measured 14.6% on one half of the Ex010 body), so
+ * that set is read with the accurate rule when it shows lost material.
  */
 
 import type { DisposeScope } from './disposeScope'
@@ -40,6 +43,22 @@ function volumePropsOf(oc: OccModule, scope: DisposeScope, shape: OccShape) {
   const props = scope.track(new oc.GProp_GProps_1())
   oc.BRepGProp.VolumeProperties_2(shape, props, GPROP_EPS, true, false)
   return props
+}
+
+/** True when any face's surface is a freeform kind (B-spline or Bezier). Those
+ *  are the surfaces both fixed volume rules integrate badly; the other
+ *  non-analytic types (extrusion, revolution, offset) integrate accurately.
+ *  The boolean soundness gate reads such a body with the accurate rule. */
+export function hasFreeformSurface(oc: OccModule, scope: DisposeScope, shape: OccShape): boolean {
+  const S = oc.GeomAbs_SurfaceType
+  const exp = scope.track(new oc.TopExp_Explorer_2(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
+  for (; exp.More(); exp.Next()) {
+    const face = scope.track(oc.TopoDS.Face_1(exp.Current()))
+    const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, false))
+    const kind = adaptor.GetType().value
+    if (kind === S.GeomAbs_BSplineSurface.value || kind === S.GeomAbs_BezierSurface.value) return true
+  }
+  return false
 }
 
 /** True when any face's surface is not plane/cylinder/cone/sphere/torus. Those
