@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Mutation } from '@/types/cad'
-import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
@@ -50,6 +50,10 @@ export default function PartToolbar({
   const undoStack = usePartEditorStore(s => s.undoStack) as StackEntry[]
   const redoStack = usePartEditorStore(s => s.redoStack) as StackEntry[]
   const registry = useCommandRegistry()
+  // The specs register from an effect, so re-run the undo/redo verdicts when
+  // that table arrives instead of keeping the first render's unknown-command
+  // answer.
+  useCommandRevision(registry)
   // The disabled state has to agree with the gate: a button that reads enabled
   // from the registry and then refuses to run is worse than a disabled one.
   // The registry's undo/redo predicates read the session history, the source
@@ -126,7 +130,7 @@ export default function PartToolbar({
       <button
         className="toolbar-btn"
         aria-label="Import STEP"
-        title={editInProgress ? 'Finish the edit to import' : 'Import STEP'}
+        title="Import STEP"
         onClick={onImport}
         disabled={editInProgress}
         {...domHandleProps('toolbar:import_step')}
@@ -136,7 +140,7 @@ export default function PartToolbar({
       <button
         className="toolbar-btn"
         aria-label="Export"
-        title={editInProgress ? 'Finish the edit to export' : 'Export'}
+        title="Export"
         onClick={onExport}
         disabled={editInProgress}
         {...domHandleProps('toolbar:export')}

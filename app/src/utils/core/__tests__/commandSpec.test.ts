@@ -168,4 +168,43 @@ describe('CommandRegistry', () => {
     registry.clear()
     expect(registry.ids()).toEqual([])
   })
+
+  // A toolbar reads `enabled` during render, while the page registers the spec
+  // table from an effect after that render. The announcement is what re-runs a
+  // verdict computed against the still-empty table.
+  it('announces a registration and bumps the revision', () => {
+    const registry = new CommandRegistry(fixture)
+    const listener = vi.fn()
+    const unsubscribe = registry.subscribe(listener)
+    expect(registry.revision()).toBe(0)
+
+    const unregister = registry.register(fixtureSpec({ id: 'undo' }))
+    expect(registry.revision()).toBe(1)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    unregister()
+    expect(registry.revision()).toBe(2)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    unsubscribe()
+    registry.register(fixtureSpec({ id: 'redo' }))
+    expect(registry.revision()).toBe(3)
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts no change for a stale unregister or a clear of an empty table', () => {
+    const registry = new CommandRegistry(fixture)
+    const older = registry.register(fixtureSpec({ id: 'undo' }))
+    registry.register(fixtureSpec({ id: 'undo' }))
+    const revision = registry.revision()
+
+    older()
+    expect(registry.revision()).toBe(revision)
+    expect(registry.has('undo')).toBe(true)
+
+    registry.clear()
+    const afterClear = registry.revision()
+    registry.clear()
+    expect(registry.revision()).toBe(afterClear)
+  })
 })

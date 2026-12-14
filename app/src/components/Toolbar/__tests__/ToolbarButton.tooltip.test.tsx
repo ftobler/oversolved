@@ -1,7 +1,7 @@
 // A disabled button receives no pointer events in the browser, so the hover
 // arrives on its parent. The layer reads the geometry for the labelled control
-// the hit test skipped, which is how a greyed toolbar button still says why it
-// is greyed out (toolButtonState appends the reason to the title).
+// the hit test skipped, which is how a greyed toolbar button still shows its
+// tip; the tip is the action name, the same one an enabled button shows.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import ToolbarButton from '@/components/Toolbar/ToolbarButton'
@@ -22,7 +22,7 @@ function renderToolbar(disabled: boolean) {
     <div className="editor-toolbar">
       <TooltipLayer />
       <ToolbarButton
-        title="Mirror selection: select geometry first"
+        title="Mirror selection"
         icon=""
         onClick={() => {}}
         disabled={disabled}
@@ -32,7 +32,7 @@ function renderToolbar(disabled: boolean) {
 }
 
 describe('ToolbarButton disabled hint', () => {
-  it('draws a disabled toolbar button in the styled tip, with its disabled reason', () => {
+  it('draws a disabled toolbar button in the styled tip, under its action name', () => {
     vi.useFakeTimers()
     renderToolbar(true)
     const button = screen.getByRole('button')
@@ -41,10 +41,10 @@ describe('ToolbarButton disabled hint', () => {
     act(() => { vi.advanceTimersByTime(300) })
 
     const tip = screen.getByRole('tooltip')
-    expect(tip.textContent).toBe('Mirror selection: select geometry first')
+    expect(tip.textContent).toBe('Mirror selection')
     expect(button.hasAttribute('title')).toBe(false)
     fireEvent.pointerOut(button)
-    expect(button.getAttribute('title')).toBe('Mirror selection: select geometry first')
+    expect(button.getAttribute('title')).toBe('Mirror selection')
   })
 
   // The browser case: the event targets the toolbar because the disabled
@@ -62,7 +62,7 @@ describe('ToolbarButton disabled hint', () => {
       act(() => { vi.advanceTimersByTime(300) })
 
       expect(fromPoint).toHaveBeenCalledWith(12, 12)
-      expect(screen.getByRole('tooltip').textContent).toBe('Mirror selection: select geometry first')
+      expect(screen.getByRole('tooltip').textContent).toBe('Mirror selection')
     } finally {
       delete (document as unknown as Record<string, unknown>).elementsFromPoint
     }

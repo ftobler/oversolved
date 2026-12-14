@@ -77,8 +77,9 @@ describe('AssemblyToolbar file actions', () => {
 
     expect(exportButton()).toBeDisabled()
     expect(importButton()).toBeDisabled()
-    expect(exportButton()).toHaveAttribute('title', 'Finish the edit to export')
-    expect(importButton()).toHaveAttribute('title', 'Finish the edit to import')
+    // The greyed look is the whole disabled signal; the tip keeps the action.
+    expect(exportButton()).toHaveAttribute('title', 'Export assembly')
+    expect(importButton()).toHaveAttribute('title', 'Import STEP')
     fireEvent.click(exportButton())
     fireEvent.click(importButton())
     expect(onExport).not.toHaveBeenCalled()

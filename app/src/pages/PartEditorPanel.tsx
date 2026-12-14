@@ -64,8 +64,8 @@ interface PartEditorPanelProps {
   // disables the button rather than let it commit a row that cannot solve.
   canAddSheetEnd: boolean
   // The part's sheet-metal identity lock: the tools that need a sheet-metal
-  // body are disabled with this verdict's reason, the same one their command
-  // reports. Convert is exempt: it is how a plain part becomes sheet metal.
+  // body are disabled with this verdict, the same one their command reports.
+  // Convert is exempt: it is how a plain part becomes sheet metal.
   sheetGate: ToolGate
   handleAddSketch: () => void
   handleAddPlane: () => void
@@ -107,9 +107,9 @@ export default function PartEditorPanel({
   // (Part.css): above it the cards are always out and the toggle is not shown.
   const [panelsOpen, setPanelsOpen] = useState(false)
 
-  // One verdict per sheet-metal-body button. The tooltip carries the reason so
-  // the greyed button explains itself, and the same verdict is what the command
-  // registry reports.
+  // One verdict per sheet-metal-body button. The same verdict is what the
+  // command registry reports, so a greyed button and its command agree; the
+  // tip stays the action name, never the reason it is greyed.
   const edgeFlange = toolButtonState('Edge flange', sheetGate)
   const endSheet = toolButtonState('End sheet metal', sheetGate)
   const flatView = toolButtonState('Toggle flat view', sheetGate)

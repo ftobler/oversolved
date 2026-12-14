@@ -85,8 +85,9 @@ describe('PartToolbar file actions', () => {
 
     expect(importButton()).toBeDisabled()
     expect(exportButton()).toBeDisabled()
-    expect(importButton()).toHaveAttribute('title', 'Finish the edit to import')
-    expect(exportButton()).toHaveAttribute('title', 'Finish the edit to export')
+    // The greyed look is the whole disabled signal; the tip keeps the action.
+    expect(importButton()).toHaveAttribute('title', 'Import STEP')
+    expect(exportButton()).toHaveAttribute('title', 'Export')
 
     fireEvent.click(importButton())
     fireEvent.click(exportButton())

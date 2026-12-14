@@ -9,7 +9,6 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { type ReactNode } from 'react'
 import Part from '@/pages/Part'
-import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import { partDocStoreMock, Wrapper } from '@/__tests__/test-utils'
 
 vi.mock('../../components/Viewport', async () =>
@@ -77,8 +76,8 @@ describe('part editor sheet toolbar', () => {
     renderPart()
     await openSheetTab()
 
-    const flange = screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`)
-    const flat = screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`)
+    const flange = screen.getByTitle('Edge flange')
+    const flat = screen.getByTitle('Toggle flat view')
     expect(flange).toBeDisabled()
     expect(flat).toBeDisabled()
 

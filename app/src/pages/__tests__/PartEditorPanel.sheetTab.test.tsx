@@ -119,18 +119,18 @@ describe('PartEditorPanel sheet metal tab', () => {
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
   })
 
-  it('locks the tools that need a sheet-metal body on a plain part, with the reason', () => {
+  it('greys the tools that need a sheet-metal body on a plain part, keeping their names', () => {
     const { handleAddFeature, onToggleFlatView } = renderPanel('sheet', {
       canAddSheetEnd: true,
       sheetGate: NEEDS_SHEET_METAL,
     })
     // The lock is the sheet-metal identity, not the tracked-sheet condition:
     // End is disabled here even though canAddSheetEnd says a sheet exists.
-    for (const title of [`Edge flange: ${NEEDS_SHEET_METAL}`, `Toggle flat view: ${NEEDS_SHEET_METAL}`, `End sheet metal: ${NEEDS_SHEET_METAL}`]) {
+    for (const title of ['Edge flange', 'Toggle flat view', 'End sheet metal']) {
       expect(screen.getByTitle(title)).toBeDisabled()
     }
-    fireEvent.click(screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`))
-    fireEvent.click(screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`))
+    fireEvent.click(screen.getByTitle('Edge flange'))
+    fireEvent.click(screen.getByTitle('Toggle flat view'))
     expect(handleAddFeature).not.toHaveBeenCalled()
     expect(onToggleFlatView).not.toHaveBeenCalled()
     // Convert is how a plain part becomes sheet metal: it stays armed.

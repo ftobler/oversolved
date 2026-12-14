@@ -157,6 +157,13 @@ export interface CommandTableView {
   has(id: CommandName): boolean
   enabled(id: CommandName): true | string
   execute(id: CommandName, rawParams?: unknown): CommandResult
+  // Registration changes bump the revision and notify subscribers. A toolbar
+  // reads `enabled` during render, while the page installs the spec table from
+  // an effect after that first render, so without this announcement a verdict
+  // read against the empty table (an "unknown command" reason) would stick
+  // until some unrelated state changed.
+  subscribe(listener: () => void): () => void
+  revision(): number
 }
 
 export interface CommandSpec<Ctx extends CommandContext = CommandContext, P = unknown> {
@@ -196,6 +203,8 @@ export interface ErasedCommandSpec<Ctx extends CommandContext = CommandContext> 
 export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   private readonly specs = new Map<CommandName, ErasedCommandSpec<Ctx>>()
   private readonly contextSource: () => Ctx
+  private readonly listeners = new Set<() => void>()
+  private revisionCount = 0
 
   constructor(contextSource?: () => Ctx) {
     this.contextSource = contextSource ?? (() => ({ editor: 'part' } as Ctx))
@@ -211,13 +220,18 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
       console.warn(`CommandRegistry: overwriting existing spec for "${spec.id}"`)
     }
     this.specs.set(spec.id, spec)
+    this.announce()
     return () => {
-      if (this.specs.get(spec.id) === spec) this.specs.delete(spec.id)
+      if (this.specs.get(spec.id) !== spec) return
+      this.specs.delete(spec.id)
+      this.announce()
     }
   }
 
   clear(): void {
+    if (this.specs.size === 0) return
     this.specs.clear()
+    this.announce()
   }
 
   has(id: CommandName): boolean {
@@ -226,6 +240,25 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
 
   ids(): CommandName[] {
     return [...this.specs.keys()]
+  }
+
+  revision(): number {
+    return this.revisionCount
+  }
+
+  // A toolbar subscribes so a spec table installed after its first render
+  // re-runs the verdicts it already read. The returned function is the one
+  // unsubscriber; an unregistering spec does not need it.
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private announce(): void {
+    this.revisionCount += 1
+    // Snapshot the set: a listener that unsubscribes while being told cannot
+    // make the iteration skip the next listener.
+    for (const listener of [...this.listeners]) listener()
   }
 
   // The enabled verdict for the live context. An unknown id is a reason too:

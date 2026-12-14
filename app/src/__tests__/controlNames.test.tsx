@@ -125,6 +125,8 @@ const registry: CommandTableView = {
   has: () => true,
   enabled: () => true,
   execute: () => ({ ok: true, createdIds: [] }),
+  subscribe: () => () => {},
+  revision: () => 0,
 }
 
 function toolbar(ui: ReactNode) {

@@ -203,6 +203,24 @@ describe('ViewOptionsButton viewer rows', () => {
     expect(row('Edges')).not.toBeDisabled()
   })
 
+  it('keeps each row named the action when a neighbour greys it', () => {
+    render(<ViewOptionsButton />)
+    open()
+    // Shading off greys its dependants; the tip still names the row.
+    fireEvent.click(row('Shading'))
+    expect(row('Zebra')).toBeDisabled()
+    expect(row('Zebra').getAttribute('title')).toBe('Zebra stripes')
+    expect(row('Curvature')).toBeDisabled()
+    expect(row('Curvature').getAttribute('title')).toBe('Colour by curvature')
+
+    // Edges off greys Shading for the same reason, with the same name.
+    fireEvent.click(row('Shading'))
+    fireEvent.click(row('Edges'))
+    expect(row('Shading')).toBeDisabled()
+    expect(row('Shading').getAttribute('title')).toBe('Shading')
+    expect(row('Edges').getAttribute('title')).toBe('Edges')
+  })
+
   it('sets, clamps and resets the brightness', () => {
     render(<ViewOptionsButton />)
     open()

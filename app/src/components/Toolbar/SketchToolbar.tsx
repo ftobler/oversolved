@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { CORE_KEYBINDINGS } from '@/hooks/commandRegistry'
-import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { useSketchToolGate } from '@/hooks/useSketchToolGate'
 import { openFilletDialog, openOffsetDialog, openPatternDialog } from '@/pages/commandEntries'
 import { toolButtonState } from '@/utils/toolGate'
@@ -29,6 +29,9 @@ const constructionKey = CORE_KEYBINDINGS.find(b => b.command === 'toggle_constru
 
 export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolbarProps) {
   const registry = useCommandRegistry()
+  // The specs are installed from an effect after this toolbar's first render,
+  // so the verdicts below must re-run when the registry announces them.
+  const registryRevision = useCommandRevision(registry)
   const gate = useSketchToolGate()
   const activeTool = useSketchEditorStore(s => s.activeTool)
   const drag = useSketchEditorStore(s => s.drag)
@@ -39,45 +42,38 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
   // The mirror verdict also reads which lines are construction, so a toggle or
   // its undo under an unchanged selection must re-run it as well.
   const constructionKeys = useSketchEditorStore(s => s.constructionEntityKeys)
-  // A face-projection member is construction as a whole wire: the button flips
-  // every edge, so its tooltip names the projection when one is selected.
-  const faceProjectionMemberKeys = useSketchEditorStore(s => s.faceProjectionMemberKeys)
-  const normalSelection = useSketchEditorStore(s => s.normalSelection)
-  const faceProjectionSelected = faceProjectionMemberKeys.size > 0
-    && [...normalSelection].some(id => faceProjectionMemberKeys.has(id))
   // The fillet verdict reads the published corner map, so a solve or edit that
   // changes the partners must re-run it even under an unchanged selection.
   const filletCornerMap = useSketchEditorStore(s => s.filletCornerMap)
   const isDragActive = drag !== null
   // The disabled verdicts come from the same specs the clicks run through, so
-  // a button can no longer disagree with its command. The token is a
-  // deliberate dependency even though the memo bodies do not read it: the
-  // verdicts read the live store through the registry, and the token is what
-  // re-runs them when the selection changes. The sketch lock itself is read
-  // live by the shared hook, so opening the sketch lifts it in the same render.
+  // a button can no longer disagree with its command. The tokens are
+  // deliberate dependencies even though the memo bodies do not read them: the
+  // verdicts read the live store through the registry, and the tokens are what
+  // re-run them when the selection, the registry's spec table or the sketch
+  // lock changes. Each button's title stays the action name in both states.
   const mirrorVerdict = useMemo(
     () => registry.enabled('mirror_entities'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken and constructionKeys are the invalidation keys for the verdict read
-    [registry, selectionToken, constructionKeys],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registryRevision, selectionToken and constructionKeys are the invalidation keys for the verdict read
+    [registry, registryRevision, selectionToken, constructionKeys],
   )
   const offsetVerdict = useMemo(
     () => registry.enabled('apply_offset'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken is the invalidation key for the verdict read
-    [registry, selectionToken],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registryRevision and selectionToken are the invalidation keys for the verdict read
+    [registry, registryRevision, selectionToken],
   )
   const filletVerdict = useMemo(
     () => registry.enabled('fillet_corners'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken and filletCornerMap are the invalidation keys for the verdict read
-    [registry, selectionToken, filletCornerMap],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registryRevision, selectionToken and filletCornerMap are the invalidation keys for the verdict read
+    [registry, registryRevision, selectionToken, filletCornerMap],
   )
   const patternVerdict = useMemo(
     () => registry.enabled('pattern_entities'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- selectionToken is the invalidation key for the verdict read
-    [registry, selectionToken],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registryRevision and selectionToken are the invalidation keys for the verdict read
+    [registry, registryRevision, selectionToken],
   )
 
-  const constructionTitle = (constructionKey ? `Toggle Construction (${constructionKey})` : 'Toggle Construction')
-    + (faceProjectionSelected ? ' - face projection: every member of the wire flips' : '')
+  const constructionTitle = constructionKey ? `Toggle Construction (${constructionKey})` : 'Toggle Construction'
   const construction = toolButtonState(constructionTitle, gate)
   const mirror = toolButtonState(
     mirrorKey ? `Mirror selection (${mirrorKey})` : 'Mirror selection',

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -55,6 +55,10 @@ export default function DrawingToolbar({
   rightContent,
 }: DrawingToolbarProps) {
   const registry = useCommandRegistry()
+  // The specs register from an effect, so re-run the undo/redo verdicts when
+  // that table arrives instead of keeping the first render's unknown-command
+  // answer.
+  useCommandRevision(registry)
   const ownsDocument = useEditorModeStore(s => s.activeEditor) === 'drawing'
   const [undoHover, setUndoHover] = useState(false)
   const [redoHover, setRedoHover] = useState(false)
@@ -108,7 +112,7 @@ export default function DrawingToolbar({
       <button
         className="toolbar-btn"
         aria-label="Projected View"
-        title={canProject ? 'Projected View (P)' : 'Select a view to project from'}
+        title="Projected View (P)"
         onClick={onProjectedView}
         disabled={!canProject}
       >
@@ -117,7 +121,7 @@ export default function DrawingToolbar({
       <button
         className="toolbar-btn"
         aria-label="Note"
-        title={canNote ? 'Note (N)' : 'Add a sheet first'}
+        title="Note (N)"
         onClick={onNote}
         disabled={!canNote}
       >
@@ -126,7 +130,7 @@ export default function DrawingToolbar({
       <button
         className="toolbar-btn"
         aria-label="Dimension"
-        title={canDimension ? 'Dimension (D)' : 'Select a view to dimension'}
+        title="Dimension (D)"
         onClick={onDimension}
         disabled={!canDimension}
       >

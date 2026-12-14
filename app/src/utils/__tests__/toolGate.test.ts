@@ -1,6 +1,6 @@
 // The one verdict shape a tool gate and a command spec share, and the button
-// state it renders: a locked tool keeps its title and appends the reason, so a
-// greyed button says why it is greyed.
+// state it renders: a locked tool keeps its title, because the tip names the
+// action in every state and only the greyed look says it cannot run.
 import { describe, it, expect } from 'vitest'
 import { gate, toolButtonState } from '@/utils/toolGate'
 
@@ -22,10 +22,18 @@ describe('toolButtonState', () => {
     })
   })
 
-  it('appends the reason and disables a locked tool', () => {
+  it('keeps the title verbatim and only disables a locked tool', () => {
     expect(toolButtonState('Edge flange', 'needs a sheet metal part')).toEqual({
-      title: 'Edge flange: needs a sheet metal part',
+      title: 'Edge flange',
       disabled: true,
     })
+  })
+
+  it('never renames a title with the verdict', () => {
+    const reason = 'needs a sheet metal part'
+    const locked = toolButtonState('Edge flange', reason)
+    const open = toolButtonState('Edge flange', true)
+    expect(locked.title).toBe(open.title)
+    expect(locked.title).not.toContain(reason)
   })
 })

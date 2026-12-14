@@ -10,7 +10,6 @@ import Part from '@/pages/Part'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
-import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -240,8 +239,8 @@ describe('Part toolbar mode', () => {
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
     fireEvent.click(screen.getByTitle('Sheet metal mode'))
     expectTab('sheet', false)
-    expect(screen.getByTitle(`Edge flange: ${NEEDS_SHEET_METAL}`)).toBeDisabled()
-    expect(screen.getByTitle(`Toggle flat view: ${NEEDS_SHEET_METAL}`)).toBeDisabled()
+    expect(screen.getByTitle('Edge flange')).toBeDisabled()
+    expect(screen.getByTitle('Toggle flat view')).toBeDisabled()
     // Convert is the entry point, so it stays available to make this a sheet part.
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
     cleanup()

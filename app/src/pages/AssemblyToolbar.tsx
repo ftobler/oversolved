@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { useCommandRegistry } from '@/contexts/CommandRegistryContext'
+import { useCommandRegistry, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { useAssemblyStore, type AssemblyUndoEntry } from '@/stores/assemblyStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { isSessionOpen } from '@/utils/assemblyEditingSubject'
@@ -49,6 +49,10 @@ export default function AssemblyToolbar({
   const undoStack = useAssemblyStore(s => s.undoStack) as AssemblyUndoEntry[]
   const redoStack = useAssemblyStore(s => s.redoStack) as AssemblyUndoEntry[]
   const registry = useCommandRegistry()
+  // The specs register from an effect, so re-run the undo/redo verdicts when
+  // that table arrives instead of keeping the first render's unknown-command
+  // answer.
+  useCommandRevision(registry)
   // The disabled state has to agree with the gate: a button that reads enabled
   // from the registry and then refuses to run is worse than a disabled one.
   // The registry's undo/redo predicates read the assembly store's stacks, the
@@ -112,7 +116,7 @@ export default function AssemblyToolbar({
       <button
         className="toolbar-btn"
         aria-label="Import STEP"
-        title={editInProgress ? 'Finish the edit to import' : 'Import STEP'}
+        title="Import STEP"
         onClick={onImport}
         disabled={editInProgress}
       >
@@ -121,7 +125,7 @@ export default function AssemblyToolbar({
       <button
         className="toolbar-btn"
         aria-label="Export assembly"
-        title={editInProgress ? 'Finish the edit to export' : 'Export assembly'}
+        title="Export assembly"
         onClick={onExport}
         disabled={editInProgress}
       >

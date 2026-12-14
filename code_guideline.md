@@ -476,6 +476,8 @@ class CommandRegistry<Ctx> {
   register(spec): () => void                  // identity-guarded unregister
   execute(id, params?): CommandResult         // unknown-command / invalid-params
   enabled(id): true | string
+  subscribe(listener): () => void             // a registration changed the table
+  revision(): number                          // bumps with each such change
 }
 
 // Module level: resolves the active editor's registry (by editor mode).
@@ -489,7 +491,11 @@ Spec tables live in `app/src/session/partCommandSpecs.ts`
 (`ASSEMBLY_COMMAND_SPECS`); pages install them through
 `useCommandRegistration(kind, registry, specs)` with a page-built
 `CommandContext`. The legacy `registerCommand`/`clearAllHandlers` pair remains
-as a fallback seam for tests only.
+as a fallback seam for tests only. A toolbar reads `enabled` during render and
+`useCommandRevision(registry)` (`contexts/CommandRegistryContext.tsx`) subscribes
+it to the registration change, because the specs arrive from an effect after
+that first render; without it a verdict would keep the empty table's
+"unknown command" answer.
 
 ### Geometry Mapping
 

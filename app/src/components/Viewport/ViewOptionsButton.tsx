@@ -301,14 +301,14 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
             label="Shading"
             checked={shading}
             disabled={!edges}
-            title={!edges ? 'Keep at least one layer on' : 'Shading'}
+            title="Shading"
             onToggle={() => setShading(!shading)}
           />
           <CheckRow
             label="Edges"
             checked={edges}
             disabled={!shading}
-            title={!shading ? 'Keep at least one layer on' : 'Edges'}
+            title="Edges"
             onToggle={() => setEdges(!edges)}
           />
 
@@ -355,7 +355,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
             label="Zebra"
             checked={zebra}
             disabled={stripeDisabled}
-            title={stripeDisabled ? 'Zebra needs shading' : 'Zebra stripes'}
+            title="Zebra stripes"
             onToggle={() => setZebra(!zebra)}
           />
           {zebra && (
@@ -385,7 +385,7 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
             label="Curvature"
             checked={curvature}
             disabled={curvatureDisabled}
-            title={curvatureDisabled ? 'Curvature needs shading' : 'Colour by curvature'}
+            title="Colour by curvature"
             onToggle={() => setCurvature(!curvature)}
           />
           {curvature && (

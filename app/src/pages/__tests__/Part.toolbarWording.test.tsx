@@ -71,11 +71,11 @@ describe('part editor toolbar wording', () => {
 
     expect(document.querySelector('.mode-selector')?.getAttribute('data-mode')).toBe('sheet')
     expect(screen.getByTitle('Convert to sheet metal')).toBeInTheDocument()
-    // The tools that need a sheet-metal body are locked on this plain part, so
-    // their tooltip carries the reason after the action title.
-    expect(screen.getByTitle(/^Edge flange/)).toBeInTheDocument()
-    expect(screen.getByTitle(/^End sheet metal/)).toBeInTheDocument()
-    expect(screen.getByTitle(/^Toggle flat view/)).toBeInTheDocument()
+    // The tools that need a sheet-metal body are greyed on this plain part;
+    // the tip still names the action, never the lock.
+    expect(screen.getByTitle('Edge flange')).toBeDisabled()
+    expect(screen.getByTitle('End sheet metal')).toBeDisabled()
+    expect(screen.getByTitle('Toggle flat view')).toBeDisabled()
 
     const titles = [...document.querySelectorAll('.editor-toolbar [title]')]
       .map(node => node.getAttribute('title') ?? '')

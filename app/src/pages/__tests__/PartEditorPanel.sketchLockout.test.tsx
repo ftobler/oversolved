@@ -1,6 +1,7 @@
-// Every sketch tool that needs an open sketch is greyed out with its reason,
-// through the same verdict its command reports. The entry points that create
-// or open a sketch stay available. The shared select/drag modes and the
+// Every sketch tool that needs an open sketch is greyed out by its reason,
+// through the same verdict its command reports. The tip keeps the action name;
+// the reason only reaches a keyboard or script press. The entry points that
+// create or open a sketch stay available. The shared select/drag modes and the
 // already-gated DXF import are the explicit exceptions.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
@@ -95,7 +96,8 @@ describe('the sketch toolbar without an open sketch', () => {
     for (const button of gated) {
       const handle = button.getAttribute('data-oversolved-handle')
       expect(button.disabled, handle ?? '').toBe(true)
-      expect(button.title.endsWith(`: ${NEEDS_OPEN_SKETCH}`), handle ?? '').toBe(true)
+      // The verdict greys the button; the tip keeps the action name.
+      expect(button.title, handle ?? '').not.toContain(NEEDS_OPEN_SKETCH)
     }
   })
 
