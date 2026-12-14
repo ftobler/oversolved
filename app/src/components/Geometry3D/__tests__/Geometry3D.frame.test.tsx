@@ -63,6 +63,7 @@ const FACE: PlaneTransform = {
 
 function renderSketch(props: {
   plane?: string
+  activeFeatureId?: string
   result?: { plane_transform?: PlaneTransform; originLocal?: [number, number] }
   rememberedFrame?: { plane_transform: PlaneTransform; originLocal?: [number, number]; plane?: string }
   editFrame?: PlaneTransform
@@ -72,7 +73,7 @@ function renderSketch(props: {
     <Geometry3D
       featureId={FEATURE}
       solved={{}}
-      activeFeatureId={FEATURE}
+      activeFeatureId={props.activeFeatureId}
       visible
       suppressed={false}
       {...props}
@@ -123,6 +124,25 @@ describe('Geometry3D frame resolution', () => {
 
   it('renders nothing and mounts no draw plane when no frame is known', () => {
     const { container } = renderSketch({ plane: FACE_QUERY })
+    expect(container.innerHTML).toBe('')
+    expect(mounts.drawPlane).toBe(0)
+    expect(mounts.dragPlane).toBe(0)
+  })
+
+  it('renders nothing and mounts no draw plane for an unplaced sketch, edit frame or not', () => {
+    const { container } = renderSketch({ editFrame: FACE })
+    expect(container.innerHTML).toBe('')
+    expect(mounts.drawPlane).toBe(0)
+    expect(mounts.dragPlane).toBe(0)
+  })
+
+  it('renders nothing for an open edit on a broken plane even with an edit frame', () => {
+    const { container } = renderSketch({
+      plane: FACE_QUERY,
+      editFrame: FACE,
+      activeFeatureId: FEATURE,
+      solveStatus: 'exception',
+    })
     expect(container.innerHTML).toBe('')
     expect(mounts.drawPlane).toBe(0)
     expect(mounts.dragPlane).toBe(0)

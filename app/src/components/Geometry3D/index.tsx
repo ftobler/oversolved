@@ -123,10 +123,11 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
   // inactive-sketch pick rule is the tool's policy, not the sketch's.
   const activeTool = useSketchEditorStore(s => s.activeTool)
   const isDraggingThis = !!drag && drag.featureId === featureId
+  const isEditing = featureId === activeFeatureId
 
   const frame = useMemo(
-    () => sketchFrame(result, rememberedFrame, plane, editFrame),
-    [result, rememberedFrame, plane, editFrame],
+    () => sketchFrame(result, rememberedFrame, plane, editFrame, isEditing),
+    [result, rememberedFrame, plane, editFrame, isEditing],
   )
   const resolvedPlaneTransform: PlaneTransform | undefined = frame?.plane_transform
 
@@ -262,8 +263,6 @@ export default function Geometry3D({ featureId, solved, entities, projectionMemb
     Object.fromEntries((entities ?? []).map(e => [e.id, e.kind])),
     [entities]
   )
-
-  const isEditing = featureId === activeFeatureId
 
   // The scene probe's sketchToScreen needs the active sketch frame; publish it
   // while this feature is the edit target and clear it on exit. One sketch is

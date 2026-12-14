@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import type { PartDoc } from '@/types/cad'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { backendBundle } from '@/adapters/backend'
-import { docLoadErrorMessage, loadPartDocText, type DocLoadError } from '@/persistence/docSchema'
+import { docLoadErrorMessage, loadPartDocText, stampLoadedDoc, type DocLoadError } from '@/persistence/docSchema'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
@@ -78,11 +78,12 @@ export function useDocumentState(
         // the journal.
         const restored = takeRecoveryRestore(uuid)
         if (restored) {
-          docRef.current = restored
+          const stamped = stampLoadedDoc(restored)
+          docRef.current = stamped
           // The recovery snapshot's parked bar is authoritative for its first
           // solve, exactly as the stored document's is below.
-          syncRollbackFromDoc(restored)
-          setDoc(restored)
+          syncRollbackFromDoc(stamped)
+          setDoc(stamped)
           setLoadFailure(null)
           setDocName(data.name)
           useUnsavedChangesStore.getState().setDirty(true)
@@ -90,7 +91,11 @@ export function useDocumentState(
           if (solveOnLoad) solveRef.current?.()
           return
         }
-        const parsed = loaded.doc
+        // Stamp the loaded copy current, mirroring the drive's stampLoadedDoc:
+        // a new UI document starts from empty, unversioned text, and a saved
+        // old document keeps its stored stamp until its next save, so without
+        // this a later load would rerun the ladder over newer authored rows.
+        const parsed = stampLoadedDoc(loaded.doc)
         // An empty document gets its own coordinate frame; the loader does not
         // seed policy, so an editor still opens every fresh part the same way.
         if (!parsed.features || parsed.features.length === 0) {

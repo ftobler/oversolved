@@ -120,36 +120,38 @@ describe('snapSketchesFor', () => {
     expect(result[`${PART_SNAP_FEAT_PREFIX}body_e1`]).toMatchObject({ bv0: { x: 1, y: 2 } })
   })
 
-  it('falls back to the builtin plane the feature names', () => {
-    const result = snapSketchesFor(other, 'S1', undefined, sketchFeature, [item()])
+  it('projects onto the solved builtin plane frame', () => {
+    const result = snapSketchesFor(
+      other, 'S1', { plane_transform: planeTransform } as SketchData, sketchFeature, [item()],
+    )
     expect(Object.keys(result)).toContain(`${PART_SNAP_FEAT_PREFIX}body_e1`)
   })
 
-  it('projects onto Front when the active feature names no plane', () => {
-    // An absent query is the documented Front default the kernel applies, so the
-    // snapshot projects there rather than skipping the bodies.
+  it('projects nothing when the active feature names no plane', () => {
+    // An absent plane leaves the sketch unplaced and undrawn, so there is no
+    // frame to project body snap candidates onto.
     const noPlane: Feature = { id: 'S1', kind: 'sketch' }
-    const result = snapSketchesFor(other, 'S1', undefined, noPlane, [item()])
-    expect(Object.keys(result)).toContain(`${PART_SNAP_FEAT_PREFIX}body_e1`)
+    expect(snapSketchesFor(other, 'S1', undefined, noPlane, [item()])).toBe(other)
   })
 
-  it('projects onto the remembered frame when this solve carries none', () => {
+  it('projects onto the solved face frame', () => {
     const face = {
       rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
       origin: [0, 0, 5],
     }
     const faceSketch: Feature = { id: 'S1', kind: 'sketch', plane: '?1;@sketch0abc:flatface' }
-    // A free fallback would return the plain set by identity; the remembered
-    // frame makes the body snap candidates exist in the face's local frame.
-    expect(snapSketchesFor(other, 'S1', undefined, faceSketch, [item()])).toBe(other)
     const result = snapSketchesFor(
-      other, 'S1', undefined, faceSketch, [item()],
-      { plane_transform: face, plane: '?1;@sketch0abc:flatface' },
+      other, 'S1', { plane_transform: face } as SketchData, faceSketch, [item()],
     )
     expect(Object.keys(result)).toContain(`${PART_SNAP_FEAT_PREFIX}body_e1`)
     // Local x is world x, local y is world -z: the vertex (1,2,3) minus the
     // frame origin (0,0,5) maps to (1, 2).
     expect(result[`${PART_SNAP_FEAT_PREFIX}body_e1`]).toMatchObject({ bv0: { x: 1, y: 2 } })
+  })
+
+  it('projects nothing while editing a sketch with no solve result', () => {
+    const faceSketch: Feature = { id: 'S1', kind: 'sketch', plane: '?1;@sketch0abc:flatface' }
+    expect(snapSketchesFor(other, 'S1', undefined, faceSketch, [item()])).toBe(other)
   })
 
   it('skips hidden bodies, so hidden geometry offers no snap target', () => {

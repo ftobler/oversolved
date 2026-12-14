@@ -20,7 +20,7 @@ import {
 import {
   ALL_HISTORICAL_ASSEMBLY_DOCS,
   ALL_HISTORICAL_PART_DOCS,
-  CURRENT_V10_PART,
+  CURRENT_V11_PART,
   LEGACY_V0_PART,
   LEGACY_V1_PART,
   UNTAGGED_ASSEMBLY_EMPTY_MATE,
@@ -53,6 +53,7 @@ describe('golden documents load and migrate', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.migrations).toEqual([
+      'sketch-plane-front',
       'drop-dead-axis-constraints',
       'plural-body-picks',
       'drop-redundant-inline-step-payload',
@@ -207,11 +208,35 @@ describe('the version gate', () => {
   })
 
   it('the current-version fixture is stamped at CURRENT_DOC_VERSION', () => {
-    const result = loadPartDocText(CURRENT_V10_PART.text, { name: CURRENT_V10_PART.name })
+    const result = loadPartDocText(CURRENT_V11_PART.text, { name: CURRENT_V11_PART.name })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(docVersion(result.doc)).toBe(CURRENT_DOC_VERSION)
     expect(result.migrations).toEqual([])
+  })
+
+  it('writes Front explicitly on a legacy document sketch with no plane', () => {
+    const result = loadPartDoc({
+      version: 10,
+      kind: 'part',
+      features: [{ id: 'sk1', kind: 'sketch', entities: [{ id: 'l1', kind: 'line' }] }],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.migrations).toContain('sketch-plane-front')
+    expect(result.doc.features?.[0]).toMatchObject({ id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front' })
+  })
+
+  it('leaves a current-version sketch with no plane unplaced', () => {
+    const result = loadPartDoc({
+      version: CURRENT_DOC_VERSION,
+      kind: 'part',
+      features: [{ id: 'sk1', kind: 'sketch', entities: [{ id: 'l1', kind: 'line' }] }],
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.migrations).toEqual([])
+    expect(result.doc.features?.[0]).not.toHaveProperty('plane')
   })
 })
 

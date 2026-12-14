@@ -35,7 +35,7 @@ vi.mock('@/adapters/backend', () => ({
 
 import WorkspacePage from '@/pages/WorkspacePage'
 
-const storedText = 'version: 1\nkind: part\nfeatures:\n  - id: sk1\n    kind: sketch\n    label: stored\n'
+const storedText = 'version: 1\nkind: part\nfeatures:\n  - id: sk1\n    kind: sketch\n    plane: "@builtin_plane_front"\n    label: stored\n'
 // The docs are built from the parsed stored text, so the "matches" case hashes
 // identical to what the offer check parses, not merely similar.
 const storedDoc = (): PartDoc => parseYaml(storedText) as PartDoc

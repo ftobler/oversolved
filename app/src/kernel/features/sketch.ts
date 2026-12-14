@@ -35,7 +35,11 @@ import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryM
 import { ellipseAxisDrag, isEllipseAxisKey, type EllipseAxisKey } from '@/utils/geometry/ellipseAxis'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { constraintDisplayName, entityDisplayName, featureDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
-import { underconstrainedHead } from '@/utils/core/sketchStatus'
+import {
+  SKETCH_NEEDS_PLANE_STATUS,
+  SKETCH_NEEDS_PLANE_WARNING,
+  underconstrainedHead,
+} from '@/utils/core/sketchStatus'
 import {
   lineSplineTangentNeedsContactReason,
   tangentKindsAdmitted,
@@ -1037,6 +1041,17 @@ export function solveSketch(
   }
 
   const featureId = (feature.id as string) ?? ''
+  // An unpicked plane is an incomplete edit, not a broken reference: skip the
+  // solver before lowering or solving so nothing is built or placed, and say
+  // so as a warning rather than the red exception an unresolved pick uses.
+  const authoredPlane = typeof feature.plane === 'string' ? feature.plane : ''
+  if (feature.kind === 'sketch' && authoredPlane.trim() === '') {
+    return {
+      status: SKETCH_NEEDS_PLANE_STATUS,
+      solver_warning: SKETCH_NEEDS_PLANE_WARNING,
+      solve_ms: 0,
+    }
+  }
   // A dimension expression is resolved before the lowering, through the same
   // scope the feature fields use. A failing dimension is dropped from the copy
   // and named on the warning path; the rest of the sketch still solves.

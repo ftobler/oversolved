@@ -83,6 +83,11 @@ const resolvedQuery = (value: string | SelectorRef | undefined): string | undefi
   if (value === undefined || typeof value === 'string') return value
   throw new Error(UNRESOLVED_PICK)
 }
+/** A sketch plane query; a blank string is the clear and stores as "". */
+const resolvedPlane = (value: string | SelectorRef | undefined): string | undefined => {
+  const resolved = resolvedQuery(value)
+  return resolved !== undefined && resolved.trim() === '' ? '' : resolved
+}
 const resolvedQueries = (value: (string | SelectorRef)[] | undefined): string[] | undefined =>
   value?.map((entry) => {
     if (typeof entry === 'string') return entry
@@ -269,12 +274,12 @@ export function resolveMutationForSession(
 ): Mutation | null {
   switch (m.type) {
     case 'set_feature_plane': {
-      const plane = resolvedQuery(m.plane)
+      const plane = resolvedPlane(m.plane)
       if (plane === undefined) throw new Error('set_feature_plane needs a plane')
       return { ...m, plane }
     }
     case 'add_sketch':
-      return { ...m, plane: resolvedQuery(m.plane) }
+      return { ...m, plane: resolvedPlane(m.plane) }
     case 'add_plane':
       return {
         ...m,
@@ -498,12 +503,12 @@ export const mutationHandlers: MutationHandlers = {
   toggle_construction: (next, m) =>
     applyToggleConstruction(next, m.targets),
   set_feature_plane: (next, m) => {
-    const plane = resolvedQuery(m.plane)
+    const plane = resolvedPlane(m.plane)
     if (plane === undefined) throw new Error('set_feature_plane needs a plane')
     applyPortedMutation(next, { ...m, plane })
   },
   add_sketch: (next, m) =>
-    applyPortedMutation(next, { ...m, plane: resolvedQuery(m.plane) }),
+    applyPortedMutation(next, { ...m, plane: resolvedPlane(m.plane) }),
   delete_feature: (next, m) => applyPortedMutation(next, m),
   set_feature_visibility: (next, m) => applyPortedMutation(next, m),
   add_plane: (next, m) => {

@@ -179,18 +179,19 @@ function nonPlanePickError(
  * registered as `_pt_<id>`, and ancestry queries (`?...:flatface`) resolved
  * through the repository (face elements carry `origin`/`normal`/`x_axis`/`y_axis`).
  *
- * A non-empty query that does not resolve is refused: silently drawing the
- * sketch on Front moved geometry the author never placed there (a plane feature
- * later in the log, or a face that an upstream edit stopped resolving). Only an
- * absent query keeps Front, which is the documented default.
+ * A query that does not resolve is refused: silently drawing the sketch on
+ * Front moved geometry the author never placed there (a plane feature later in
+ * the log, or a face that an upstream edit stopped resolving). An absent or
+ * empty query is refused too; there is no world frame default.
  */
 export function resolveSketchPlane(
   planeQuery: string | null | undefined,
   globalRepo: Repository,
   context: SketchPlaneContext = {},
 ): PlaneLike {
-  const front = planeLikeOf(BUILTIN_PLANES.builtin_plane_front)
-  if (!planeQuery) return front
+  if (!planeQuery || planeQuery.trim() === '') {
+    throw new Error('a sketch has no plane; pick a plane to place it')
+  }
 
   // Ancestry queries mirror Python's resolve_ref calling globalRepo.query().
   if (planeQuery.startsWith('?')) {
@@ -363,6 +364,12 @@ export function clearFeatureGeometryRegistrations(globalRepo: Repository, featur
   for (const eid of eidsToRemove) globalRepo.deleteElement(eid)
   for (const key of keysToRemove) globalRepo.deleteAncestral(key)
   globalRepo.clearBySketchId(featureId)
+  // Direct solved-frame and topology records: a full rebuild can carry the
+  // previous checkpoint's `_topo_` forward before this feature runs, so a
+  // sketch that now produces no frame or topology (unplaced, failed) must drop
+  // both rather than leave a ghost profile for downstream consumers.
+  globalRepo.deleteElement('_pt_' + featureId)
+  globalRepo.deleteElement('_topo_' + featureId)
   // The solve precision is a direct element, like `_pt_`; a re-solve overwrites
   // it, and clearing it here keeps a deleted sketch from leaving one behind.
   globalRepo.deleteElement(precisionKey(featureId))

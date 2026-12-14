@@ -16,7 +16,7 @@ function doc(label: string, part = 'body_ex1'): PartDoc {
   return {
     version: 1,
     kind: 'part',
-    features: [{ id: label, kind: 'sketch' }],
+    features: [{ id: label, kind: 'sketch', plane: '@builtin_plane_front' }],
     part_style: { [part]: {} },
   } as PartDoc
 }
@@ -235,7 +235,7 @@ describe('runReply', () => {
       version: 1,
       kind: 'part',
       features: [
-        { id: 'sk1', kind: 'sketch' },
+        { id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front' },
         { id: 'ex1', kind: 'extrude' },
       ],
     } as unknown as PartDoc

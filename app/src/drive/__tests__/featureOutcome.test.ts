@@ -33,6 +33,7 @@ const STATUS_TABLE: Array<[string, boolean]> = [
   ['exception', true],
   ['error', true],
   ['overconstrained', true],
+  ['needs_plane', true],
 ]
 
 describe('isFeatureProblem', () => {
@@ -153,6 +154,9 @@ describe('blocksExport', () => {
   it('still blocks every other problem row', () => {
     const blocked: Array<[string, string]> = [
       ['sketch', 'overconstrained'],
+      // `needs_plane` is a yellow incomplete warning in the tree, not a failed
+      // solve, but no geometry was built, so the exported model is incomplete.
+      ['sketch', 'needs_plane'],
       ['sketch', 'missing'],
       ['fillet', 'partial'],
       ['fillet', 'exception'],

@@ -55,6 +55,7 @@ vi.mock('@/adapters/backend', () => ({
 }))
 
 import { useAssemblyDoc } from '@/hooks/useAssemblyDoc'
+import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 
@@ -100,6 +101,20 @@ describe('useAssemblyDoc', () => {
     expect(result.current.loadFailure).toBeNull()
     expect(result.current.error).toBeNull()
     expect(result.current.loading).toBe(false)
+  })
+
+  it('stamps an unversioned UI-created assembly current on load and save', async () => {
+    const { result } = renderHookStrict(() => useAssemblyDoc('V'))
+    await tick()
+    await act(async () => { h.loads.V.resolve({ content: '', name: 'New Assembly' }) })
+    await tick()
+    expect(result.current.doc?.version).toBe(CURRENT_DOC_VERSION)
+
+    let savePromise!: Promise<boolean>
+    await act(async () => { savePromise = result.current.saveDoc('V', result.current.doc!) })
+    await act(async () => { h.saveGates[0].resolve(undefined) })
+    expect(await savePromise).toBe(true)
+    expect(h.saves[0].content).toContain(`version: ${CURRENT_DOC_VERSION}`)
   })
 
   it('saves a repaired kind-less document with its stamp', async () => {
