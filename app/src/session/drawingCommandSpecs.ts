@@ -8,9 +8,10 @@
 // already uses. Dialog-driven parameters (a part pick, a note text) are page
 // front ends over the same specs.
 
-import type { DrawingDoc, ProjectionAngle, Side, SourceRef } from '@/types/generated/drawing'
+import type { DrawingDoc, ProjectionAngle, Side, SourceRef, TitleBlockField } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
+import { resolveActiveSheet } from '@/drawing/viewModel'
 import type { CommandName } from '@/utils/core/commandNames'
 import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
 import {
@@ -62,6 +63,8 @@ export interface DrawingCommandContext extends CommandContext {
   cancelEdit: () => void
   // The page's one delete path, shared with the Delete key and the row menu.
   deleteSelected: () => void
+  // The page activates, selects and opens the edit card for a new sheet.
+  onSheetAdded: (sheetId: string) => void
 }
 
 export type DrawingCommandSpec = ErasedCommandSpec<DrawingCommandContext>
@@ -81,6 +84,17 @@ function shortcut(id: CommandName): string | undefined {
 }
 
 const SIDES: ReadonlySet<string> = new Set(['left', 'right', 'above', 'below'])
+
+const TITLE_BLOCK_FIELDS: readonly TitleBlockField[] = [
+  'title',
+  'number',
+  'revision',
+  'material',
+  'drawn_by',
+  'checked_by',
+  'date',
+  'company',
+]
 
 function sideOf(raw: unknown): Side | null {
   return typeof raw === 'string' && SIDES.has(raw) ? raw as Side : null
@@ -322,6 +336,56 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     run: ctx => {
       ctx.cancelEdit()
       return okResult()
+    },
+  }),
+  spec({
+    id: 'add_sheet',
+    label: 'Add Sheet',
+    params: noParams(),
+    enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
+    run: ctx => {
+      const session = sessionOf(ctx)
+      if (!session) return errorResult('no-document', 'no drawing is open')
+      const active = ctx.doc === null ? undefined : resolveActiveSheet(ctx.doc, ctx.sheetId)
+      if (!active) return errorResult('refused', 'the drawing has no sheet')
+      // A new sheet copies its title block through one suppressed edit so the
+      // add and its title block fields are a single undo entry.
+      const started = session.openEdit()
+      if (!started.ok) return started
+      if (started.id === undefined) return errorResult('refused', 'the new sheet could not be opened')
+      const addSheet = session.execute({
+        type: 'add_sheet',
+        size: active.sheet.size,
+        orientation: active.sheet.orientation,
+        scale: active.sheet.scale,
+      })
+      if (!addSheet.ok) {
+        session.cancelEdit(started.id)
+        return addSheet
+      }
+      const sheetId = addSheet.createdIds[0]
+      if (sheetId === undefined) {
+        session.cancelEdit(started.id)
+        return errorResult('refused', 'the new sheet was not created')
+      }
+      for (const field of TITLE_BLOCK_FIELDS) {
+        const value = active.sheet.title_block[field]
+        if (value === undefined || value === '') continue
+        const setField = session.execute({
+          type: 'set_title_block_field',
+          target: `@${sheetId}`,
+          field,
+          value,
+        })
+        if (!setField.ok) {
+          session.cancelEdit(started.id)
+          return setField
+        }
+      }
+      const committed = session.commitEdit(started.id, 'add sheet')
+      if (!committed.ok) return committed
+      ctx.onSheetAdded(sheetId)
+      return okResult([sheetId])
     },
   }),
   spec({

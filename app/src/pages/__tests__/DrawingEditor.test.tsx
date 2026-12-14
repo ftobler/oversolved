@@ -14,7 +14,8 @@ import { resolve } from 'node:path'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
-import { saveDrawingYaml } from '@/drawing/persist'
+import { drawingYamlToJson, saveDrawingYaml } from '@/drawing/persist'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
@@ -112,6 +113,35 @@ function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' |
   const text = saveDrawingYaml(session.handle)
   session.dispose()
   return text
+}
+
+function drawingYamlWithTwoSheets(withViews = true): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_sheet', id: 's2', size: 'A4', orientation: 'portrait', scale: [1, 1],
+  })
+  if (withViews) {
+    session.execute({
+      type: 'add_base_view', id: 'v1', sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [120, 120],
+    })
+    session.execute({
+      type: 'add_base_view', id: 'v2', sheet: '@s2',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [100, 100],
+    })
+  }
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+function visibleGroupIds(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.drawing-visible [data-group-id]')]
+    .map(group => group.getAttribute('data-group-id') ?? '')
 }
 
 function fixtureEdge(index: number): string {
@@ -859,7 +889,7 @@ describe('drawing editor layout', () => {
     const tools = container.querySelector('.editor-toolbar') as HTMLElement
     expect(tools).not.toBeNull()
     const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['Show panels', 'Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet'])
+    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet'])
   })
 
   it('floats the tree, edit and status cards over the stage', async () => {
@@ -932,6 +962,122 @@ describe('drawing editor layout', () => {
     expect(status.textContent).toContain('exact hidden-line removal failed')
     expect(edit.nextElementSibling).toBe(status)
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  })
+
+  it('adds a sheet that becomes active, draws alone, follows its paper and takes the next view', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    fireEvent.click(screen.getByLabelText('Add Sheet'))
+    await waitFor(() => expect(screen.getAllByText('Sheet 2').length).toBeGreaterThan(0))
+
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const groups = visibleGroupIds(container)
+    expect(groups.filter(key => key.startsWith('sheet:'))).toHaveLength(1)
+    expect(groups).not.toContain('sheet:s1')
+    const sheetGroup = groups.find(key => key.startsWith('sheet:'))!
+    const newId = sheetGroup.slice('sheet:'.length)
+    expect(newId).not.toBe('s1')
+
+    const orientation = within(panel).getByRole('combobox', { name: 'Orientation' })
+    fireEvent.click(orientation)
+    fireEvent.click(screen.getByRole('option', { name: 'Portrait' }))
+    await waitFor(() => {
+      const paper = container.querySelector('.drawing-paper')!
+      expect(paper.getAttribute('width')).toBe('297')
+      expect(paper.getAttribute('height')).toBe('420')
+    })
+    fireEvent.click(within(panel).getByTitle('OK'))
+
+    fireEvent.click(screen.getByLabelText('Base View'))
+    const tile = await screen.findByText('Bracket')
+    fireEvent.doubleClick(tile.closest('button')!)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-group-id^="view:"]')).not.toBeNull())
+
+    fireEvent.click(screen.getByLabelText('Save'))
+    await waitFor(() => expect(backend.save).toHaveBeenCalled())
+    const savedCall = vi.mocked(backend.save).mock.calls.at(-1) as unknown as [string, { content: string }]
+    const parsed = drawingYamlToJson(savedCall[1].content)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const savedDoc = JSON.parse(parsed.json) as DrawingDoc
+    const placed = savedDoc.features.find(feature => feature.kind === 'base_view')
+    expect(placed?.kind).toBe('base_view')
+    if (placed?.kind === 'base_view') expect(placed.base_view.sheet).toBe(`@${newId}`)
+  })
+
+  it('switches the active sheet when a view under another sheet is selected', async () => {
+    backend.content = drawingYamlWithTwoSheets(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => {
+      const groups = visibleGroupIds(container)
+      expect(groups).toContain('sheet:s1')
+      expect(groups).toContain('view:v1')
+      expect(groups).not.toContain('sheet:s2')
+      expect(groups).not.toContain('view:v2')
+    })
+
+    fireEvent.click(screen.getByText('Sheet 2'))
+    await waitFor(() => {
+      const groups = visibleGroupIds(container)
+      expect(groups).toContain('sheet:s2')
+      expect(groups).toContain('view:v2')
+      expect(groups).not.toContain('sheet:s1')
+      expect(groups).not.toContain('view:v1')
+    })
+    await waitFor(() => {
+      const paper = container.querySelector('.drawing-paper')!
+      expect(paper.getAttribute('width')).toBe('210')
+      expect(paper.getAttribute('height')).toBe('297')
+    })
+
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitFor(() => {
+      const groups = visibleGroupIds(container)
+      expect(groups).toContain('sheet:s1')
+      expect(groups).toContain('view:v1')
+      expect(groups).not.toContain('sheet:s2')
+      expect(groups).not.toContain('view:v2')
+    })
+    expect(container.querySelector('.drawing-paper')?.getAttribute('width')).toBe('420')
+    expect(container.querySelector('.drawing-paper')?.getAttribute('height')).toBe('297')
+  })
+
+  it('falls back to the first sheet when the active sheet is deleted', async () => {
+    backend.content = drawingYamlWithTwoSheets(false)
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    fireEvent.click(screen.getByText('Sheet 2'))
+    await waitFor(() => expect(visibleGroupIds(container)).toContain('sheet:s2'))
+
+    fireEvent.click(screen.getByLabelText('Sheet 2 options'))
+    fireEvent.click(await screen.findByText('Delete'))
+    await waitFor(() => expect(screen.queryByText('Sheet 2')).toBeNull())
+    await waitFor(() => {
+      const groups = visibleGroupIds(container)
+      expect(groups).toContain('sheet:s1')
+      expect(groups).not.toContain('sheet:s2')
+    })
+    expect(container.querySelector('.drawing-paper')).not.toBeNull()
+  })
+
+  it('opens export on the active sheet', async () => {
+    backend.content = drawingYamlWithTwoSheets(false)
+    renderEditor()
+    await screen.findByText('Sheet 1')
+    fireEvent.click(screen.getByText('Sheet 2'))
+    fireEvent.click(screen.getByLabelText('Export'))
+    const second = await screen.findByRole('radio', { name: 'Sheet 2' })
+    expect(second).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Sheet 1' })).not.toBeChecked()
   })
 
   it('fits the first layout into the free area between the floating cards', async () => {

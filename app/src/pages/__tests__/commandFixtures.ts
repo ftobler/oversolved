@@ -4,6 +4,7 @@ import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext } from '@/p
 import { ASSEMBLY_COMMAND_SPECS, type AssemblyCommandContext } from '@/session/assemblyCommandSpecs'
 import { DRAWING_COMMAND_SPECS, type DrawingCommandContext } from '@/session/drawingCommandSpecs'
 import type { DrawingSession } from '@/drawing/session'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import { okResult } from '@/session/result'
 import type { DocSession } from '@/session/DocSession'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -78,19 +79,21 @@ export function storeBackedAssemblyContext(overrides: Partial<AssemblyCommandCon
   })
 }
 
+const DRAWING_DOC: DrawingDoc = {
+  oversolved: 1,
+  kind: 'drawing',
+  standard: 'iso',
+  features: [
+    { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+    { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+  ],
+}
+
 function drawingSession(): DrawingSession {
   return {
     handle: {},
     version: () => 0,
-    doc: () => ({
-      oversolved: 1,
-      kind: 'drawing',
-      standard: 'iso',
-      features: [
-        { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
-        { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
-      ],
-    }),
+    doc: () => DRAWING_DOC,
     subscribe: () => () => {},
     execute: () => okResult(['new-id']),
     begin: () => ({ ...okResult(), id: 'txn' }),
@@ -116,7 +119,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
   return {
     editor: 'drawing',
     session: drawingSession(),
-    doc: null,
+    doc: DRAWING_DOC,
     parts: [{ id: 'part-1', name: 'Bracket' }],
     selectedFeature: null,
     selectedView: 'v1',
@@ -129,6 +132,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     startDimension: () => {},
     cancelEdit: () => {},
     deleteSelected: () => {},
+    onSheetAdded: () => {},
     ...overrides,
   }
 }

@@ -109,6 +109,7 @@ export const COMMAND_NAMES = [
 
   // Drawing editor. The shared undo/redo/delete_selected/cancel_edit names
   // above are reused by its table; these are its own gestures.
+  'add_sheet',
   'add_base_view',
   'add_projected_view',
   'add_note',

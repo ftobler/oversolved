@@ -41,6 +41,7 @@ import {
   type ProjectionWorkspace,
 } from '@/drawing/projectionHost'
 import { drawingStatuses, missingSourceMessage } from '@/drawing/status'
+import { sheetOfView as canonicalSheetOfView } from '@/drawing/viewModel'
 import {
   MAX_GENERATIONS_PER_SOURCE,
   MAX_PROJECTION_SOURCES,
@@ -460,8 +461,7 @@ function rootBaseView(doc: DrawingDoc, id: string): Extract<DrawingFeature, { ki
 }
 
 function sheetOfView(doc: DrawingDoc, view: string): string {
-  const base = rootBaseView(doc, view)
-  return base === null ? '' : refId(base.base_view.sheet)
+  return canonicalSheetOfView(doc, view) ?? ''
 }
 
 function sheetFeature(doc: DrawingDoc, id: string): Extract<DrawingFeature, { kind: 'sheet' }> | null {
@@ -1123,6 +1123,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       startDimension: () => {},
       cancelEdit: () => {},
       deleteSelected: () => {},
+      onSheetAdded: () => {},
     }
     const specs = new Map(DRAWING_COMMAND_SPECS.map(spec => [spec.id, spec]))
     return commandCatalog(DRAWING_COMMAND_SPECS, id => specs.get(id)?.enabled(context) ?? 'unknown command')

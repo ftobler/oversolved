@@ -40,10 +40,13 @@ import {
   effectiveProjection,
   featureById,
   featureLabel,
+  groupsForSheet,
   isFeatureOrDescendant,
   isView,
   paperOf,
+  resolveActiveSheet,
   sheetFeatures,
+  sheetOfFeature,
   takenFrom,
   viewPlacement,
 } from '@/drawing/viewModel'
@@ -174,6 +177,7 @@ export default function DrawingEditor({
   const [engineStatuses, setEngineStatuses] = useState<DrawingEngineStatus[]>([])
   const [hostState, setHostState] = useState<ProjectionHostState>(EMPTY_HOST_STATE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; message: string } | null>(null)
@@ -191,6 +195,7 @@ export default function DrawingEditor({
   const [panelsOpen, setPanelsOpen] = useState(false)
   const canvasRef = useRef<DrawingCanvasHandle>(null)
   const docRef = useRef<DrawingDoc | null>(null)
+  const previousSheetRef = useRef<string | null>(null)
   const savedHashRef = useRef<string | null>(null)
   const hostRef = useRef<ProjectionHost | null>(null)
   const editTxnRef = useRef<string | null>(null)
@@ -276,6 +281,17 @@ export default function DrawingEditor({
   const doc = session ? session.doc() : null
   docRef.current = doc
 
+  // The active sheet is editor state, never document state. When a delete or
+  // undo removes it, the first remaining sheet takes over.
+  const activeSheet = doc ? resolveActiveSheet(doc, activeSheetId) : undefined
+  const sheetId = activeSheet?.id ?? null
+
+  useEffect(() => {
+    if (!doc) return
+    const resolved = resolveActiveSheet(doc, activeSheetId)?.id ?? null
+    if (resolved !== activeSheetId) setActiveSheetId(resolved)
+  }, [doc, activeSheetId])
+
   const { saveDoc, renameDoc, cloneDoc } = useDocPersistence<DrawingDoc>({
     docRef, setError, setDocName, workspace: workspaceId,
   })
@@ -299,7 +315,7 @@ export default function DrawingEditor({
     if (!uuid || !session) return false
     const current = docRef.current
     if (!current) return false
-    const sheet = sheetFeatures(current)[0]?.id
+    const sheet = resolveActiveSheet(current, activeSheetId)?.id
     const hash = session.handle.hash()
     const preview = sheet === undefined ? undefined : async () => {
       try {
@@ -315,7 +331,7 @@ export default function DrawingEditor({
       useUnsavedChangesStore.getState().setDirty(false)
     }
     return saved
-  }, [uuid, session, saveDoc])
+  }, [uuid, session, saveDoc, activeSheetId])
 
   useUnsavedChangesGuard(handleSave)
 
@@ -367,7 +383,6 @@ export default function DrawingEditor({
     void hostRef.current?.refresh()
   }, [session, version, workspaceRev, entries])
 
-  const sheetId = doc ? sheetFeatures(doc)[0]?.id ?? null : null
   const sheetOptions = useMemo(
     () => doc
       ? sheetFeatures(doc).map(sheet => ({ id: sheet.id, name: featureLabel(doc, sheet) }))
@@ -381,17 +396,29 @@ export default function DrawingEditor({
     setGroups(session.handle.render('interactive'))
   }, [session, version, hostState.revision, doc])
 
-  // The page is the sheet's drawn size; derive it from the document, not from
-  // an exported SVG, and change the state only when the paper moved so a pan or
-  // zoom survives every ordinary edit.
+  const visibleGroups = useMemo(
+    () => doc ? groupsForSheet(doc, groups, sheetId) : [],
+    [doc, groups, sheetId],
+  )
+
+  // The page is the active sheet's drawn size; derive it from the document,
+  // not from an exported SVG, and change the state only when the paper moved so
+  // a pan or zoom survives every ordinary edit.
   useEffect(() => {
-    if (!doc) return
-    const sheet = sheetFeatures(doc)[0]
-    if (!sheet) return
-    const next = paperOf(sheet.sheet)
+    if (!activeSheet) return
+    const next = paperOf(activeSheet.sheet)
     setPaper(previous =>
       previous[0] === next[0] && previous[1] === next[1] ? previous : next)
-  }, [doc])
+  }, [activeSheet])
+
+  // A deliberate switch to another sheet re-fits because the paper may differ;
+  // ordinary edits keep the same sheet id and leave a panned view alone.
+  useEffect(() => {
+    if (sheetId === null) return
+    const previous = previousSheetRef.current
+    previousSheetRef.current = sheetId
+    if (previous !== null && previous !== sheetId) canvasRef.current?.fit()
+  }, [sheetId])
 
   const parts = useMemo<DrawingPartChoice[]>(() =>
     entries
@@ -446,8 +473,22 @@ export default function DrawingEditor({
     setSelectedId(id)
   }, [closeEdit])
 
+  // A tree row under another sheet makes its sheet active; that is a
+  // deliberate jump, so the sheet-switch effect re-fits the canvas.
+  const selectTreeFeature = useCallback((id: string) => {
+    if (doc) {
+      const targetSheet = sheetOfFeature(doc, id)
+      if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
+    }
+    selectFeature(id)
+  }, [doc, sheetId, selectFeature])
+
   const beginEdit = useCallback((id: string) => {
     if (!session) return
+    if (doc) {
+      const targetSheet = sheetOfFeature(doc, id)
+      if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
+    }
     if (editingIdRef.current === id) return
     if (editingIdRef.current !== null) closeEdit(true)
     setSelectedId(id)
@@ -456,7 +497,12 @@ export default function DrawingEditor({
     editTxnRef.current = started.id
     editingIdRef.current = id
     setEditingId(id)
-  }, [session, closeEdit])
+  }, [session, closeEdit, doc, sheetId])
+
+  const onSheetAdded = useCallback((id: string) => {
+    setActiveSheetId(id)
+    beginEdit(id)
+  }, [beginEdit])
 
   const cancelDimension = useCallback(() => {
     const txn = dimensionTxnRef.current
@@ -811,6 +857,15 @@ export default function DrawingEditor({
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
   }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension, toast])
 
+  const addSheet = useCallback(() => {
+    if (!session) return
+    cancelDimension()
+    closeEdit(true)
+    setPlacement(null)
+    const result = executeCommand('add_sheet')
+    if (!result.ok) toast.reject(result.message)
+  }, [session, cancelDimension, closeEdit, toast])
+
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
     cancelDimension()
@@ -855,7 +910,8 @@ export default function DrawingEditor({
     startProjectedView,
     startNote: addNote,
     startDimension,
-  }), [session, doc, parts, selectedId, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension])
+    onSheetAdded,
+  }), [session, doc, parts, selectedId, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1052,6 +1108,7 @@ export default function DrawingEditor({
             <DrawingToolRow
               panelsOpen={panelsOpen}
               onTogglePanels={() => setPanelsOpen(v => !v)}
+              onAddSheet={addSheet}
               onBaseView={() => pickPart({ kind: 'base' })}
               onProjectedView={() => { executeCommand('start_projected_view') }}
               onNote={() => { executeCommand('start_note') }}
@@ -1065,7 +1122,7 @@ export default function DrawingEditor({
             <div className="viewport-stage">
               <DrawingCanvas
                 ref={canvasRef}
-                groups={groups}
+                groups={visibleGroups}
                 paper={paper}
                 hovered={hoveredPick}
                 selected={selectedPick}
@@ -1106,7 +1163,7 @@ export default function DrawingEditor({
                     statuses={statuses}
                     selectedId={selectedId}
                     editingId={editingId}
-                    onSelect={selectFeature}
+                    onSelect={selectTreeFeature}
                     onEdit={beginEdit}
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onToggleVisible={(id, visible) => {

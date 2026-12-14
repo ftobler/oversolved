@@ -6,6 +6,7 @@ import { Icon } from '@/components/shared/Icon'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
 import { PanelsToggle } from '@/components/layout/PanelsToggle'
+import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
@@ -96,6 +97,7 @@ export default function DrawingToolbar({
 export interface DrawingToolRowProps {
   panelsOpen: boolean
   onTogglePanels: () => void
+  onAddSheet: () => void
   onBaseView: () => void
   onProjectedView: () => void
   onNote: () => void
@@ -115,6 +117,7 @@ export interface DrawingToolRowProps {
 export function DrawingToolRow({
   panelsOpen,
   onTogglePanels,
+  onAddSheet,
   onBaseView,
   onProjectedView,
   onNote,
@@ -128,6 +131,9 @@ export function DrawingToolRow({
   return (
     <div className="editor-toolbar">
       <PanelsToggle open={panelsOpen} onToggle={onTogglePanels} />
+      <button className="editor-btn" aria-label="Add Sheet" title="Add Sheet" onClick={onAddSheet}>
+        <Icon src={drawingSheetIcon} />
+      </button>
       <button className="editor-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
         <Icon src={drawingBaseViewIcon} />
       </button>
