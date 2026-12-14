@@ -367,7 +367,7 @@ describe('Part page actions', () => {
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_feature_suppression', featureId: 'extrude1', suppressed: true })
   })
 
-  it('the feature context menu Suppress drops that feature ids from the selection', () => {
+  it('the feature context menu Suppress drops every suppressed feature ids from the selection', () => {
     useEditorState.setState({
       normalSelection: new Set([
         'entity:sketch1:e1',
@@ -380,9 +380,11 @@ describe('Part page actions', () => {
     renderPart()
 
     fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
-    fireEvent.click(menuItem('Suppress'))
+    // The right-clicked row is in the selection, so the verb acts on the whole
+    // selection: both authored features go, and both feature ids leave it.
+    fireEvent.click(menuItem('Suppress 2 features'))
 
-    expect(useEditorState.getState().normalSelection).toEqual(new Set(['@plane1']))
+    expect(useEditorState.getState().normalSelection).toEqual(new Set())
   })
 
   it('the feature context menu Unsuppress toggles a suppressed feature back on', () => {
@@ -454,7 +456,11 @@ describe('Part page actions', () => {
     fireEvent.click(screen.getByTestId('feature-ctx-extrude1'))
     fireEvent.click(menuItem('Delete'))
 
-    expect(h.handleMutation).toHaveBeenCalledWith({ type: 'delete_feature', featureId: 'extrude1' })
+    // The menu's Delete is the Delete key's function: one group, even for the
+    // clicked row alone (it is outside the selection, so that row is the set).
+    expect(h.commitMutationGroup).toHaveBeenCalledWith([
+      { type: 'delete_feature', featureId: 'extrude1' },
+    ])
     expect(useEditorState.getState().normalSelection.size).toBe(0)
     expect(screen.queryByTestId('context-menu')).toBeNull()
   })
@@ -791,66 +797,36 @@ describe('Part page actions', () => {
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'rename_part', bodyId: 'body-1', name: 'Base Part' })
   })
 
-  type AddedDelete = { type: string; featureId: string; bodies: string[]; insertAt: number }
+  type AddedDelete = { type: string; featureId: string; bodies: string[]; insertAt: number; label?: string }
 
-  // The page harness stubs the mutation applier, so the doc never gains the
-  // feature; these tests pin the add mutation and the session it opens instead
-  // of a post-solve document state.
-  function openPartsRowDeleteCard(): AddedDelete {
+  // The parts-row Delete is the Delete key's function now: one committed group
+  // that adds the delete_body, rather than an edit card waiting for OK.
+  function clickPartsRowDelete(): AddedDelete[] {
     renderPart()
     fireEvent.click(screen.getByTestId('body-ctx-body-1'))
     fireEvent.click(menuItem('Delete'))
-    const add = h.handleMutation.mock.calls
-      .map(([m]) => m as { type?: string })
-      .find(m => m.type === 'add_delete_body') as AddedDelete | undefined
-    expect(add).toBeDefined()
-    return add!
+    const call = h.commitMutationGroup.mock.calls
+      .map(([ms]) => ms as Array<{ type?: string }>)
+      .find(ms => ms.some(m => m.type === 'add_delete_body'))
+    expect(call).toBeDefined()
+    return call as AddedDelete[]
   }
 
-  it('the parts-row Delete opens a prefilled Delete Part edit card instead of committing', () => {
-    const add = openPartsRowDeleteCard()
+  it('the parts-row Delete commits the same delete_body group the Delete key does', () => {
+    const group = clickPartsRowDelete()
 
-    // The same add-and-edit path the toolbar uses, seeded with this part.
-    expect(add.bodies).toEqual(['@body-1'])
-    expect(add.featureId).toBeTruthy()
-    expect(add).not.toHaveProperty('label')
-    expect(h.handleMutation).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'delete_feature' }))
-    expect(useEditorState.getState().editingFeatureId).toBe(add.featureId)
-    expect(useSketchEditorStore.getState().activePickField).toEqual({
-      featureId: add.featureId, field: 'bodies', multi: true, names: 'body',
-    })
+    expect(group).toEqual([
+      expect.objectContaining({
+        type: 'add_delete_body',
+        bodies: ['@body-1'],
+        label: 'Delete Part',
+      }),
+    ])
+    expect(group[0].featureId).toBeTruthy()
+    // No edit session, no armed pick field: the delete is already committed.
+    expect(useEditorState.getState().editingFeatureId).toBeNull()
+    expect(useSketchEditorStore.getState().activePickField).toBeNull()
     expect(screen.queryByTestId('context-menu')).toBeNull()
-  })
-
-  it('OK folds the prefilled Delete Part add into one committed session', () => {
-    openPartsRowDeleteCard()
-    const solvesBefore = h.requestSolve.mock.calls.length
-
-    fireEvent.click(screen.getByTestId('sidebar-edit-ok'))
-
-    expect(h.commitEditSession).toHaveBeenCalledTimes(1)
-    expect(h.cancelEditSession).not.toHaveBeenCalled()
-    expect(h.requestSolve.mock.calls.length).toBeGreaterThan(solvesBefore)
-    // One add mutation, no immediate delete_feature: the solve folds it in.
-    expect(h.handleMutation.mock.calls.filter(([m]) => (m as { type?: string }).type === 'add_delete_body'))
-      .toHaveLength(1)
-    expect(h.handleMutation).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'delete_feature' }))
-    expect(useEditorState.getState().editingFeatureId).toBeNull()
-    expect(useSketchEditorStore.getState().activePickField).toBeNull()
-  })
-
-  it('Cancel rewinds the prefilled Delete Part add with no second mutation', () => {
-    openPartsRowDeleteCard()
-
-    fireEvent.click(screen.getByTestId('sidebar-edit-cancel'))
-
-    expect(h.cancelEditSession).toHaveBeenCalledTimes(1)
-    expect(h.commitEditSession).not.toHaveBeenCalled()
-    expect(h.handleMutation.mock.calls.filter(([m]) => (m as { type?: string }).type === 'add_delete_body'))
-      .toHaveLength(1)
-    expect(h.handleMutation).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'delete_feature' }))
-    expect(useEditorState.getState().editingFeatureId).toBeNull()
-    expect(useSketchEditorStore.getState().activePickField).toBeNull()
   })
 
   it('a viewport right-click over a body face hides that body', () => {

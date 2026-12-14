@@ -85,6 +85,7 @@ import { buildContextMenu } from './buildContextMenu'
 import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurface, RenameTarget } from './buildContextMenu'
 import { resolveSelectionNormalTarget } from './selectionNormalTarget'
 import { resolveVisibilityTargets } from './visibilityTargets'
+import { resolveColorTargets, resolveDeleteTargets, resolveSuppressionTargets } from './selectionTargets'
 import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
@@ -106,7 +107,15 @@ import { danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutati
 
 const BUILT_IN_IDS = new Set(BUILTIN_FEATURE_DEFAULTS.map(f => f.id))
 
-type PartColorPopoverState = { partId: string; position: [number, number]; session: number } | null
+type PartColorPopoverState = {
+  // The clicked part, whose stored style seeds the popover's drafts.
+  partId: string
+  // Every part the Apply writes: the clicked part, or the whole resolved
+  // selection when that part is in it.
+  partIds: string[]
+  position: [number, number]
+  session: number
+} | null
 
 // The DXF import waiting on the layer chooser: the file text is read once and
 // held here, so the confirm re-parses with the chosen layers rather than
@@ -719,9 +728,13 @@ export default function Part() {
     setContextMenu(null)
   }, [handleMutation])
 
-  const handleDeleteSelectedFeatures = useCallback(() => {
+  const handleDeleteSelectedFeatures = useCallback((targets?: Iterable<string>) => {
     const store = useSketchEditorStore.getState()
-    const sel = store.normalSelection
+    // The Delete key and the row menu share this one function. The key has no
+    // target set of its own, so the live selection is the default; the menu
+    // passes the set it resolved, which is the clicked row alone unless that row
+    // is part of the selection.
+    const sel = new Set(targets ?? store.normalSelection)
     const partIds = new Set(Object.keys(bodies))
     const partDeletes: Mutation[] = []
     const featureDeletes: Mutation[] = []
@@ -830,6 +843,10 @@ export default function Part() {
     // dispatches the delete via onMutation and wipes the selection (a sketch-
     // only press unchanged). A non-deletable selection (a face primitive, a
     // builtin) filters to nothing, so the store no-ops and the selection stands.
+    // A menu target set that produced no 3D work has nothing removable in it
+    // (the item is greyed for that state), and the store's own selection may be
+    // a different set, so it is not a stand-in.
+    if (targets !== undefined) return
     store.deleteSelected()
   }, [commitMutationGroup, bodies, features, showMessage])
 
@@ -1508,25 +1525,38 @@ export default function Part() {
     setContextMenu(null)
   }, [handleMutation, features, visibleFeaturesWithEdit])
 
-  const toggleSuppression = useCallback((featureId: string, suppressed: boolean) => {
+  const applySuppression = useCallback((featureIds: readonly string[], suppressed: boolean) => {
+    if (featureIds.length === 0) return
     // A suppressed feature has no solve and cannot be edited, so its editor
     // cannot outlive the suppression. Cancel first: the open preview would
     // otherwise stay pinned to a feature the next build has already skipped.
-    if (suppressed && editorState.getState().editingFeatureId === featureId) cancelEditFeature()
-    handleMutation({ type: 'set_feature_suppression', featureId, suppressed })
+    const editing = editorState.getState().editingFeatureId
+    if (suppressed && editing !== null && featureIds.includes(editing)) cancelEditFeature()
+    const mutations: Mutation[] = featureIds.map(featureId => ({
+      type: 'set_feature_suppression', featureId, suppressed,
+    }))
+    // The menu's whole set is one undo entry; the row eye's single write keeps
+    // the single-mutation funnel it has always used.
+    if (mutations.length === 1) handleMutation(mutations[0])
+    else commitMutationGroup(mutations)
     if (suppressed) {
-      // The feature stops drawing the moment the mutation commits, so any of
-      // its ids still selected would point at nothing. Drop them and leave the
+      // The features stop drawing the moment the mutation commits, so any of
+      // their ids still selected would point at nothing. Drop them and leave the
       // rest of the selection standing; a pick chip's stored values are
       // document data and stay until the feature reports them failed.
       const store = useSketchEditorStore.getState()
       const known = new Set((doc?.features ?? []).map(f => f.id))
       store.dropFromNormalSelection(
-        [...store.normalSelection].filter(id => selectionSourceFeatureIds(id, known).includes(featureId)),
+        [...store.normalSelection].filter(id =>
+          selectionSourceFeatureIds(id, known).some(featureId => featureIds.includes(featureId))),
       )
     }
     setContextMenu(null)
-  }, [handleMutation, doc, cancelEditFeature])
+  }, [handleMutation, commitMutationGroup, doc, cancelEditFeature])
+
+  const toggleSuppression = useCallback((featureId: string, suppressed: boolean) => {
+    applySuppression([featureId], suppressed)
+  }, [applySuppression])
 
   const handleFeatureRename = useCallback((featureId: string, label: string) => {
     const trimmed = label.trim()
@@ -1584,9 +1614,21 @@ export default function Part() {
   }, [cancelPreview, setPartColorPopover])
 
   const handleColorApply = useCallback((mutation: Mutation) => {
-    commitPreview(mutation)
+    const targets = partColorPopoverRef.current?.partIds ?? []
+    // A color Apply over several parts is one write per part in one undo group.
+    // The popover only previewed the clicked part's draft, so the rewind drops
+    // that preview and the group is the whole entry. One part keeps the plain
+    // preview commit every other color edit uses.
+    if (mutation.type === 'set_part_color' && targets.length > 1) {
+      cancelPreview()
+      commitMutationGroup(targets.map(bodyId => ({
+        type: 'set_part_color' as const, bodyId, color: mutation.color,
+      })))
+    } else {
+      commitPreview(mutation)
+    }
     setPartColorPopover(null)
-  }, [commitPreview, setPartColorPopover])
+  }, [cancelPreview, commitMutationGroup, commitPreview, setPartColorPopover])
 
   // Opening the popover puts the document into preview mode (unless an edit
   // session owns the doc: startPreviewMode refuses then, so there is no preview
@@ -1601,11 +1643,20 @@ export default function Part() {
   // path started no preview. A truthy `opts` with a null docRef lands here too,
   // where no preview can start, and any preview an earlier popover left open is
   // resolved rather than stranded.
-  const handleSetPartColorPopover = useCallback((opts: { partId: string; position: [number, number] } | null) => {
+  const handleSetPartColorPopover = useCallback((opts: {
+    partId: string
+    partIds?: readonly string[]
+    position: [number, number]
+  } | null) => {
     if (opts && docRef.current) {
       startPreviewMode(docRef.current)
       colorPopoverSession.current++
-      setPartColorPopover({ ...opts, session: colorPopoverSession.current })
+      setPartColorPopover({
+        partId: opts.partId,
+        partIds: [...(opts.partIds ?? [opts.partId])],
+        position: opts.position,
+        session: colorPopoverSession.current,
+      })
     } else {
       handleColorCancel()
     }
@@ -1764,6 +1815,27 @@ export default function Part() {
       visibleFeatures: visibleFeaturesWithEdit,
       visibleParts: effectiveVisibleParts,
     })
+    // The other bulk verbs follow the same rule, resolved here for the same
+    // reason: each answer is already narrowed to what will change.
+    const suppressionTargets = resolveSuppressionTargets({
+      selection: store.normalSelection,
+      clickedSelectionId,
+      features,
+      builtInIds: BUILT_IN_IDS,
+      activeSketchFeatureId: activeSketchFeatureId ?? undefined,
+    })
+    const deleteTargets = resolveDeleteTargets({
+      selection: store.normalSelection,
+      clickedSelectionId,
+      features,
+      parts: bodies,
+    })
+    const colorTargets = resolveColorTargets({
+      selection: store.normalSelection,
+      clickedSelectionId,
+      features,
+      parts: bodies,
+    })
     const input: BuildContextMenuInput = {
       pos,
       targetId,
@@ -1788,6 +1860,9 @@ export default function Part() {
       hasDanglingContent,
       projectedTargetIds,
       visibilityTargets,
+      suppressionTargets,
+      deleteTargets,
+      colorTargets,
       ...(drivenTarget && { drivenTarget }),
     }
     const callbacks: BuildContextMenuCallbacks = {
@@ -1814,6 +1889,13 @@ export default function Part() {
       },
       onSetPartColorPopover: handleSetPartColorPopover,
       onExportPart: (partId, name) => exportImportRef.current?.openExport(partId, name),
+      onSetSuppression: applySuppression,
+      // The menu's Delete is the Delete key: one function, one behaviour, and
+      // the set it resolved is the clicked row's or the whole selection's.
+      onDeleteTargets: (ids) => {
+        handleDeleteSelectedFeatures(ids)
+        setContextMenu(null)
+      },
       onSetVisibility: (targets, visible) => {
         // One state written on every target, never a flip: a mixed selection
         // ends uniform instead of inverting. The re-check keeps a stale menu
@@ -1877,9 +1959,9 @@ export default function Part() {
     }
     const { items } = buildContextMenu(input, callbacks)
     setContextMenu({ position: pos, items })
-  }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, handleExitSketch, handleDeleteFeature,
-    handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane, handleNewSketchOnPlane,
-    features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
+  }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, applySuppression, handleExitSketch,
+    handleDeleteFeature, handleDeleteSelectedFeatures, handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane,
+    handleNewSketchOnPlane, features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
     effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, commitMutationGroup,
     solveResults, docRef, toast])
 

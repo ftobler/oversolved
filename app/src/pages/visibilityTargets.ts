@@ -17,11 +17,10 @@
 // command, and the item's count is the number of writes, not the number of ids.
 
 import type { PartFeature, PartResult } from '@/types/cad'
-import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
-import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
-import { partIdsOfPick } from '@/utils/query/partIdOfPick'
-import { stripSelectionWrapper } from '@/utils/query/selectionId'
+import {
+  contextTargetIds, featureOfSelectionId, partIdsOfSelectionId,
+} from '@/pages/selectionTargets'
 
 export interface VisibilityTargets {
   // Part ids to write, deduplicated, in selection order.
@@ -49,27 +48,6 @@ export interface VisibilityTargetsInput {
   visibleParts: ReadonlySet<string> | undefined
 }
 
-// A pick's body ref. The parts list names a row `body:<id>` while the selection
-// stores `@<id>`, and a face or edge pick may carry an owner wrapper; both are
-// normalized to the query form the shared resolver understands.
-function partRefOf(selectionId: string): string {
-  if (selectionId.startsWith('body:')) return `@${selectionId.slice('body:'.length)}`
-  return stripSelectionWrapper(selectionId)
-}
-
-// The feature a selection id names. An authored row is named `@<id>`; a built-in
-// plane or the origin is named by the fixed query id, which differs from its
-// feature id (`@builtin_plane_top` is `Top`).
-function featureOf(selectionId: string, features: readonly PartFeature[]): PartFeature | undefined {
-  if (!selectionId.startsWith('@')) return undefined
-  const direct = selectionId.slice(1)
-  const authored = features.find(feature => feature.id === direct)
-  if (authored) return authored
-  const builtIn = BUILTIN_FEATURE_DEFAULTS.find(feature => builtinSelectionId(feature.id) === selectionId)
-  if (!builtIn) return undefined
-  return features.find(feature => feature.id === builtIn.id) ?? builtIn
-}
-
 function partShown(partId: string, visibleParts: ReadonlySet<string> | undefined): boolean {
   return visibleParts === undefined || visibleParts.has(partId)
 }
@@ -80,36 +58,21 @@ function featureShown(feature: PartFeature, visibleFeatures: ReadonlySet<string>
   return feature.suppressed === true ? feature.visible !== false : visibleFeatures.has(feature.id)
 }
 
-function partIdsOf(selectionId: string, input: VisibilityTargetsInput): string[] {
-  const feature = featureOf(selectionId, input.features)
-  if (feature) {
-    // A body producer owns no visibility of its own; the parts it made do.
-    return partIdsOfPick(`@${feature.id}`, input.parts)
-  }
-  if (selectionId.startsWith('entity:') || selectionId.startsWith('vertex:')
-    || selectionId.startsWith('constraint:')) {
-    return []
-  }
-  return partIdsOfPick(partRefOf(selectionId), input.parts)
-}
-
 export function resolveVisibilityTargets(input: VisibilityTargetsInput): VisibilityTargets {
   const clicked = input.clickedSelectionId
   // A clicked item outside the selection does not act on the selection, which
   // is the usual desktop rule; a bare right-click has no item to exclude.
-  const candidates = clicked === null || input.selection.has(clicked)
-    ? [...input.selection]
-    : [clicked]
+  const candidates = contextTargetIds(input.selection, clicked)
 
   const partIds: string[] = []
   const featureIds: string[] = []
   for (const id of candidates) {
-    const feature = featureOf(id, input.features)
+    const feature = featureOfSelectionId(id, input.features)
     if (feature && hasFeatureVisibilityToggle(feature.kind)) {
       if (!featureIds.includes(feature.id)) featureIds.push(feature.id)
       continue
     }
-    for (const partId of partIdsOf(id, input)) {
+    for (const partId of partIdsOfSelectionId(id, input.features, input.parts)) {
       if (!partIds.includes(partId)) partIds.push(partId)
     }
   }
@@ -118,11 +81,11 @@ export function resolveVisibilityTargets(input: VisibilityTargetsInput): Visibil
   // right-click reads Hide.
   let clickedVisible = true
   if (clicked !== null) {
-    const feature = featureOf(clicked, input.features)
+    const feature = featureOfSelectionId(clicked, input.features)
     if (feature && hasFeatureVisibilityToggle(feature.kind)) {
       clickedVisible = featureShown(feature, input.visibleFeatures)
     } else {
-      const [partId] = partIdsOf(clicked, input)
+      const [partId] = partIdsOfSelectionId(clicked, input.features, input.parts)
       if (partId !== undefined) clickedVisible = partShown(partId, input.visibleParts)
     }
   }
@@ -131,7 +94,7 @@ export function resolveVisibilityTargets(input: VisibilityTargetsInput): Visibil
   return {
     parts: partIds.filter(partId => partShown(partId, input.visibleParts) !== wantVisible),
     features: featureIds.filter((featureId) => {
-      const feature = featureOf(`@${featureId}`, input.features)
+      const feature = featureOfSelectionId(`@${featureId}`, input.features)
       return feature !== undefined && featureShown(feature, input.visibleFeatures) !== wantVisible
     }),
     clickedVisible,

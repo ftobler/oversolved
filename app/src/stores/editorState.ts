@@ -375,6 +375,33 @@ export const editorState = createStore<EditorState>((set, get) => ({
       return { normalSelection: next, selectedPicks: nextPicks, selectionDomain: deriveSelectionDomain(next) }
     }),
 
+  // The range is replacing a previous range, not growing one: the caller drops
+  // the rows its last span added and keeps the plain clicks, so a re-span from
+  // the same anchor reads like a file manager's. Rows the replacement keeps
+  // still keep their pick claims; a dropped row takes its claim with it, the
+  // same way a toggle-deselect does, or the claim would resurrect as a ghost
+  // highlight on the next solve.
+  selectRange: (ids, replaceRange) =>
+    set(s => {
+      const next = new Set(s.normalSelection)
+      let changed = false
+      for (const id of replaceRange) {
+        if (ids.includes(id)) continue
+        if (next.delete(id)) changed = true
+      }
+      for (const id of ids) {
+        if (next.has(id)) continue
+        next.add(id)
+        changed = true
+      }
+      if (!changed) return s
+      return {
+        normalSelection: next,
+        selectedPicks: prunePickClaims(s.selectedPicks, next),
+        selectionDomain: deriveSelectionDomain(next),
+      }
+    }),
+
   // Add-only selection mutation. Puts `id` into normalSelection and touches
   // nothing else: selectedPicks is left standing, so a pick persisted earlier
   // is not evicted. Pair it with clearNormalSelection when the caller wants

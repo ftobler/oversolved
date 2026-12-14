@@ -33,6 +33,8 @@ function noopCallbacks(): BuildContextMenuCallbacks {
     onToggleConstraintTiles: () => {},
     onExportPart: () => {},
     onSetVisibility: () => {},
+    onSetSuppression: () => {},
+    onDeleteTargets: () => {},
     onNewSketchOnPlane: () => {},
     onFreezeProjection: () => {},
   }
@@ -66,6 +68,9 @@ function boardSlots(
     hasDanglingContent: () => false,
     projectedTargetIds: [],
     visibilityTargets: null,
+    suppressionTargets: null,
+    deleteTargets: null,
+    colorTargets: null,
   }, noopCallbacks()).items.map(item => ({ label: item.label, disabled: item.disabled === true }))
 }
 

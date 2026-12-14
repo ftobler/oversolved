@@ -1,9 +1,11 @@
+import { useMemo } from 'react'
 import { selectPartsListParts, usePartEditorStore } from '@/stores/partEditorStore'
 import { partDisplayName } from '@/utils/core/partDisplayName'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
 import { useLongPress } from '@/hooks/useLongPress'
+import { useRowRangeSelect } from '@/components/layout/useRangeSelect'
 import { Icon } from '@/components/shared/Icon'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
@@ -38,6 +40,14 @@ export function PartsList() {
     pressIgnoreSelector: '.part-item-actions',
   })
 
+  // The rows a Shift+click spans, in the order the card draws them. The parts
+  // list is its own list: a range here never reaches into the feature tree.
+  const partRowIds = useMemo(
+    () => Object.keys(parts || {}).map(bodyId => `@${bodyId}`),
+    [parts],
+  )
+  const rowRange = useRowRangeSelect(partRowIds)
+
   return (
     <div className="sidebar-bottom glass-panel">
       <div className="sidebar-header"><span>Parts</span></div>
@@ -52,13 +62,23 @@ export function PartsList() {
               <li
                 key={bodyId}
                 className={`part-item ${partHold.heldKey === bodyId ? 'held' : ''} ${selection.has(`@${bodyId}`) ? 'selected' : ''} ${relatedIds.has(`@${bodyId}`) ? 'related' : ''} ${isHidden ? 'invisible' : ''}`}
-                onPointerDown={(e) => partHold.onPointerDown(
-                  e,
-                  position => onRightClick(position, `body:${bodyId}`, 'parts'),
-                  bodyId,
-                )}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  // Shift is the range gesture, never a hold: arming the menu
+                  // here would swallow the click that extends the selection.
+                  if (e.shiftKey) return
+                  partHold.onPointerDown(
+                    e,
+                    position => onRightClick(position, `body:${bodyId}`, 'parts'),
+                    bodyId,
+                  )
+                }}
+                onClick={(e) => {
                   if (partHold.suppressClick()) return  // the hold opened the menu
+                  // Shift adds the anchor-to-row range; with nothing to span
+                  // from it falls through to the plain click that sets the
+                  // anchor.
+                  if (e.shiftKey && rowRange.extendTo(`@${bodyId}`)) return
+                  rowRange.plainClick(`@${bodyId}`)
                   handleClick(bodyId)
                 }}
                 // The row's own right-click opens the same board its dots do.

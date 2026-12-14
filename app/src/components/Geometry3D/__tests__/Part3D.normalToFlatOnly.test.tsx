@@ -40,7 +40,7 @@ const callbacks: BuildContextMenuCallbacks = {
   onNormalToPlane: noop, onAlignCameraToSketchPlane: noop, onToggleConstraintTiles: noop,
   onSetPartColorPopover: noop, onExportPart: noop, onNewSketchOnPlane: noop,
   onFreezeProjection: noop,
-  onSetVisibility: noop, onDeletePart: noop,
+  onSetVisibility: noop, onDeletePart: noop, onSetSuppression: noop, onDeleteTargets: noop,
 }
 
 // The menu keeps a fixed board now, so the surface commands are always present
@@ -66,6 +66,9 @@ function viewportMenuEnabledLabels(): string[] {
     projectedTargetIds: [],
     visibleParts: undefined,
     visibilityTargets: null,
+    suppressionTargets: null,
+    deleteTargets: null,
+    colorTargets: null,
   }, callbacks).items.filter(i => !i.disabled).map(i => i.label)
 }
 

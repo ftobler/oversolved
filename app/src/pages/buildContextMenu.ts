@@ -28,6 +28,7 @@ import constraintDimensionIcon from '@/assets/icons/constraint-dimension.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import type { FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
 import type { VisibilityTargets } from '@/pages/visibilityTargets'
+import { countedLabel, type DeleteTargets, type SuppressionTargets } from '@/pages/selectionTargets'
 
 // The dangling-content cleanup's label is long on purpose: it names both things
 // the one command removes, and the row is the only place either is mentioned.
@@ -161,6 +162,15 @@ export interface BuildContextMenuInput {
   // clicked item alone is the target, which is what the board fixtures and a
   // direct caller get.
   visibilityTargets: VisibilityTargets | null
+  // The features a Suppress/Unsuppress acts on (resolveSuppressionTargets).
+  // Null keeps the clicked row alone, the same fallback rule as above.
+  suppressionTargets: SuppressionTargets | null
+  // The targets a Delete acts on and its removable count
+  // (resolveDeleteTargets). Null keeps the clicked row's own delete path.
+  deleteTargets: DeleteTargets | null
+  // The parts a Color opens onto and Apply writes (resolveColorTargets). Null
+  // keeps the clicked row's part.
+  colorTargets: readonly string[] | null
 }
 
 export interface BuildContextMenuCallbacks {
@@ -178,12 +188,19 @@ export interface BuildContextMenuCallbacks {
   onNormalToPlane: (featureId: string) => void
   onAlignCameraToSketchPlane: () => void
   onToggleConstraintTiles: () => void
-  onSetPartColorPopover: (opts: { partId: string; position: [number, number] } | null) => void
+  onSetPartColorPopover: (opts: { partId: string; partIds?: readonly string[]; position: [number, number] } | null) => void
   onExportPart: (partId: string, name: string) => void
   // One visibility command for the resolved targets. `visible` is the state to
   // set, never a flip: the page skips targets already in it and commits the
   // rest as one undo group. The tree's per-row eye keeps its own toggle.
   onSetVisibility: (targets: VisibilityTargets, visible: boolean) => void
+  // One suppression command for the resolved targets, `suppressed` being the
+  // explicit state. Skips already there are dropped before the call, and the
+  // page commits the rest as one undo group.
+  onSetSuppression: (featureIds: readonly string[], suppressed: boolean) => void
+  // The menu's Delete, acting on the resolved target set through the same
+  // handler the Delete key uses.
+  onDeleteTargets: (ids: readonly string[]) => void
   // The tree's sheet row flips its Convert's view. A body command? No: it names
   // the start feature, whose top-level `sheet_view` is document state.
   onSetSheetView?: (featureId: string, view: 'folded' | 'flat') => void
@@ -357,6 +374,23 @@ function showAllPartsItem(input: BuildContextMenuInput, callbacks: BuildContextM
 }
 
 function colorItem(ctx: BoardContext, input: BuildContextMenuInput, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+  const targets = input.colorTargets
+  if (targets !== null) {
+    return {
+      label: countedLabel('Color', targets.length, 'part'),
+      icon: contextColorIcon,
+      disabled: targets.length === 0,
+      onClick: () => {
+        if (targets.length > 0) {
+          callbacks.onSetPartColorPopover({
+            partId: targets[0],
+            partIds: targets,
+            position: input.pos,
+          })
+        }
+      },
+    }
+  }
   return {
     label: 'Color',
     icon: contextColorIcon,
@@ -378,7 +412,21 @@ function exportItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): Co
   }
 }
 
-function suppressItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+function suppressItem(ctx: BoardContext, input: BuildContextMenuInput, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+  const targets = input.suppressionTargets
+  if (targets !== null) {
+    const icon = targets.clickedSuppressed ? contextUnsuppressIcon : contextSuppressIcon
+    return {
+      label: countedLabel(targets.clickedSuppressed ? 'Unsuppress' : 'Suppress', targets.featureIds.length, 'feature'),
+      icon,
+      disabled: targets.featureIds.length === 0,
+      onClick: () => {
+        if (targets.featureIds.length > 0) {
+          callbacks.onSetSuppression(targets.featureIds, !targets.clickedSuppressed)
+        }
+      },
+    }
+  }
   const suppressed = ctx.target?.suppressed === true
   return {
     label: suppressed ? 'Unsuppress' : 'Suppress',
@@ -413,6 +461,30 @@ function deleteFeatureItem(ctx: BoardContext, callbacks: BuildContextMenuCallbac
   }
 }
 
+// The Delete slot on every board that can remove things. A resolved target set
+// makes it one command over the whole selection; without one the board keeps its
+// own single-row path, which is what a direct caller gets.
+function deleteItem(
+  ctx: BoardContext,
+  input: BuildContextMenuInput,
+  callbacks: BuildContextMenuCallbacks,
+  fallback: 'feature' | 'part',
+): ContextMenuItem {
+  const targets = input.deleteTargets
+  if (targets !== null) {
+    return {
+      label: countedLabel('Delete', targets.removable, targets.noun ?? 'item'),
+      icon: contextDeleteIcon,
+      danger: true,
+      disabled: targets.removable === 0,
+      onClick: () => {
+        if (targets.removable > 0) callbacks.onDeleteTargets(targets.ids)
+      },
+    }
+  }
+  return fallback === 'part' ? deletePartItem(ctx, callbacks) : deleteFeatureItem(ctx, callbacks)
+}
+
 function deletePartItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
   return {
     label: 'Delete',
@@ -445,9 +517,9 @@ export function buildPartBoard(
       showAllPartsItem(input, callbacks),
       colorItem(ctx, input, callbacks),
       exportItem(ctx, callbacks),
-      suppressItem(ctx, callbacks),
+      suppressItem(ctx, input, callbacks),
       renameItem(ctx.rename, callbacks),
-      deleteFeatureItem(ctx, callbacks),
+      deleteItem(ctx, input, callbacks, 'feature'),
     ],
   }
 }
@@ -487,17 +559,18 @@ export function buildTreeRowBoard(
       rebuildItem(callbacks),
       visibilityItem(ctx, callbacks),
       ...(sheetView === null ? [] : [sheetView]),
-      suppressItem(ctx, callbacks),
+      suppressItem(ctx, input, callbacks),
       renameItem(ctx.rename, callbacks),
-      deleteFeatureItem(ctx, callbacks),
+      deleteItem(ctx, input, callbacks, 'feature'),
     ],
   }
 }
 
 /**
  * A Parts card row: it names a part, so the surface verbs and Suppress do not
- * apply. Delete starts the prefilled Delete Part edit card instead of deleting
- * a feature, while Color, Export and Rename act on the part as a body target.
+ * apply. Delete removes the resolved target set through the page's one Delete
+ * handler (or, for a direct caller with no targets, the part's own path), while
+ * Color, Export and Rename act on the part as a body target.
  */
 export function buildPartRowBoard(
   input: BuildContextMenuInput,
@@ -512,7 +585,7 @@ export function buildPartRowBoard(
       colorItem(ctx, input, callbacks),
       exportItem(ctx, callbacks),
       renameItem(ctx.rename, callbacks),
-      deletePartItem(ctx, callbacks),
+      deleteItem(ctx, input, callbacks, 'part'),
     ],
   }
 }

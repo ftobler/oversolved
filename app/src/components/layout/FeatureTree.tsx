@@ -17,6 +17,7 @@ import { RollbackSlider } from '@/components/layout/RollbackSlider'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { previewOrder, slotAt } from '@/components/layout/featureDropSlot'
 import { DEFAULT_PRESS_IGNORE_SELECTOR, useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
+import { useRowRangeSelect } from '@/components/layout/useRangeSelect'
 import { useLongPress } from '@/hooks/useLongPress'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
@@ -135,6 +136,16 @@ export function FeatureTree() {
     () => new Map(features.map((feature, index) => [feature.id, index])),
     [features],
   )
+
+  // The rows a Shift+click spans, in the order the list draws them. Built-ins
+  // are rows too: a range over Origin and the planes selects them like any
+  // other row, and a collapsed or absent row contributes nothing.
+  const featureRowIds = useMemo(
+    () => orderedFeatures.map(feature =>
+      BUILTIN_FEATURE_IDS.has(feature.id) ? builtinSelectionId(feature.id) : `@${feature.id}`),
+    [orderedFeatures],
+  )
+  const rowRange = useRowRangeSelect(featureRowIds)
 
   // The rollback bar drags on raw pointer events instead of HTML5 drag-and-drop.
   // Native DnD only completes a drop if the browser processed a preventDefault'd
@@ -259,6 +270,10 @@ export function FeatureTree() {
               tabIndex={0}
               aria-selected={selection.has(selectionId)}
               onPointerDown={(e) => {
+                // Shift is the range gesture. It must not lift the row for a
+                // reorder or arm a hold menu: both would steal the press before
+                // its click can extend the selection.
+                if (e.shiftKey) return
                 // The bar's own drag owns the pointer; a row press during it
                 // must not steal the gesture.
                 if (draggedRollback) return
@@ -282,10 +297,15 @@ export function FeatureTree() {
                 // cancel the pointer gesture before it starts.
                 e.preventDefault()
               }}
-              onClick={() => {
+              onClick={(e) => {
                 // The hold opened a menu of its own; its release is not a select.
                 if (featureHold.suppressClick()) return
                 if (featureReorder.suppressClick()) return  // the drag's release, not a select
+                // Shift adds the anchor-to-row range. With no anchor and an
+                // empty selection there is nothing to span from, so the press
+                // is the plain click that sets the anchor.
+                if (e.shiftKey && rowRange.extendTo(selectionId)) return
+                rowRange.plainClick(selectionId)
                 onToggleSelect(selectionId)
               }}
               // Every row's own right-click opens the same board its tridot

@@ -28,6 +28,9 @@ function defaultInput(overrides?: Partial<BuildContextMenuInput>): BuildContextM
     projectedTargetIds: [],
     visibleParts: undefined,
     visibilityTargets: null,
+    suppressionTargets: null,
+    deleteTargets: null,
+    colorTargets: null,
     ...overrides,
   }
 }
@@ -49,6 +52,8 @@ function defaultCallbacks(): BuildContextMenuCallbacks {
     onToggleConstraintTiles: () => {},
     onExportPart: () => {},
     onSetVisibility: () => {},
+    onSetSuppression: () => {},
+    onDeleteTargets: () => {},
     onNewSketchOnPlane: () => {},
     onFreezeProjection: () => {},
   }
@@ -1580,5 +1585,123 @@ describe('the Show all parts item', () => {
     findLabel(result.items, 'Show all parts')!.onClick()
     expect(onSetVisibility).toHaveBeenCalledTimes(1)
     expect(onSetVisibility).toHaveBeenCalledWith({ parts: ['b1', 'b3'], features: [], clickedVisible: false }, true)
+  })
+})
+
+describe('the resolved bulk verbs', () => {
+  it('names the suppression count and hands the explicit state to one call', () => {
+    const onSetSuppression = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'ex1',
+        features: [makeFeature({ id: 'ex1', kind: 'extrude' }), makeFeature({ id: 'ex2', kind: 'extrude' })],
+        suppressionTargets: { featureIds: ['ex1', 'ex2'], clickedSuppressed: false },
+      }),
+      { ...defaultCallbacks(), onSetSuppression },
+    )
+    const item = findLabel(result.items, 'Suppress 2 features')!
+    expect(item.disabled).toBeFalsy()
+    item.onClick()
+    expect(onSetSuppression).toHaveBeenCalledWith(['ex1', 'ex2'], true)
+  })
+
+  it('greys the suppression slot without dropping it when every target skips', () => {
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'ex1',
+        features: [makeFeature({ id: 'ex1', kind: 'extrude' })],
+        suppressionTargets: { featureIds: [], clickedSuppressed: false },
+      }),
+      defaultCallbacks(),
+    )
+    const item = findLabel(result.items, 'Suppress')!
+    expect(item.disabled).toBe(true)
+    expect(result.items).toHaveLength(TREE_BOARD.length)
+  })
+
+  it('offers Unsuppress for a suppressed clicked row named with its count', () => {
+    const onSetSuppression = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'ex1',
+        features: [makeFeature({ id: 'ex1', kind: 'extrude', suppressed: true })],
+        suppressionTargets: { featureIds: ['ex1'], clickedSuppressed: true },
+      }),
+      { ...defaultCallbacks(), onSetSuppression },
+    )
+    findLabel(result.items, 'Unsuppress')!.onClick()
+    expect(onSetSuppression).toHaveBeenCalledWith(['ex1'], false)
+  })
+
+  it('names the delete count and hands the resolved ids to the one handler', () => {
+    const onDeleteTargets = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'ex1',
+        features: [makeFeature({ id: 'ex1', kind: 'extrude' })],
+        deleteTargets: { ids: ['@ex1', '@ex2'], removable: 2, noun: 'feature' },
+      }),
+      { ...defaultCallbacks(), onDeleteTargets },
+    )
+    const item = findLabel(result.items, 'Delete 2 features')!
+    expect(item.disabled).toBeFalsy()
+    item.onClick()
+    expect(onDeleteTargets).toHaveBeenCalledWith(['@ex1', '@ex2'])
+  })
+
+  it('greys Delete when nothing in the target set is removable', () => {
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'Origin',
+        features: [makeFeature({ id: 'Origin', kind: 'origin' })],
+        deleteTargets: { ids: ['@builtin_origin'], removable: 0, noun: null },
+      }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(result.items, 'Delete')!.disabled).toBe(true)
+  })
+
+  it('opens one color popover over every resolved part', () => {
+    const onSetPartColorPopover = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'parts',
+        targetId: 'body:b1',
+        partLabels: { b1: 'Part 1', b2: 'Part 2' },
+        colorTargets: ['b1', 'b2'],
+        pos: [7, 8],
+      }),
+      { ...defaultCallbacks(), onSetPartColorPopover },
+    )
+    findLabel(result.items, 'Color 2 parts')!.onClick()
+    expect(onSetPartColorPopover).toHaveBeenCalledWith({
+      partId: 'b1',
+      partIds: ['b1', 'b2'],
+      position: [7, 8],
+    })
+  })
+
+  it('greys Color when the target set names no part', () => {
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'tree',
+        targetId: 'sketch1',
+        features: [makeFeature({ id: 'sketch1', kind: 'sketch' })],
+        colorTargets: [],
+      }),
+      defaultCallbacks(),
+    )
+    // The tree board carries no Color slot at all; the parts board greys it.
+    expect(findLabel(result.items, 'Color')).toBeUndefined()
+    const parts = buildContextMenu(
+      defaultInput({ surface: 'parts', targetId: 'body:b1', partLabels: { b1: 'Part 1' }, colorTargets: [] }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(parts.items, 'Color')!.disabled).toBe(true)
   })
 })

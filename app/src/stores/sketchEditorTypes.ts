@@ -216,6 +216,11 @@ export interface SketchEditorState {
   // `pickKey` refines the b-rep highlight to a single primitive; omit it for
   // selections with no per-primitive identity (sketch entities, planes).
   toggleNormalSelection: (id: string, pickKey?: string) => void
+  // The Shift+click range: adds every id in `ids` and drops the rows in
+  // `replaceRange`, which the caller narrowed to the rows the previous span
+  // added (a plain-click row in that span is not passed, so it survives). One
+  // write, so no subscriber sees the range half applied.
+  selectRange: (ids: readonly string[], replaceRange: readonly string[]) => void
   // Add-only: puts `id` into normalSelection and touches nothing else. Unlike
   // toggleNormalSelection it leaves selectedPicks standing, so a pick persisted
   // earlier survives. Pair it with clearNormalSelection for replace semantics

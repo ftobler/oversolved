@@ -130,7 +130,7 @@ export function setupEditingStore(features: PartFeature[], editingFeatureId: str
 // pointer id models one finger: a second id is a different pointer.
 export function pressRow(
   el: Element,
-  init: { clientX?: number; clientY?: number; pointerId?: number; pointerType?: string } = {},
+  init: { clientX?: number; clientY?: number; pointerId?: number; pointerType?: string; shiftKey?: boolean } = {},
 ) {
   fireEvent.pointerDown(el, {
     bubbles: true,
