@@ -143,13 +143,34 @@ A script is an array (or `{ steps: [...] }`) of steps:
     { "command": "set_tool_rect" },
     { "command": "undo", "continueOnError": true },
     { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle", "plane": "@builtin_plane_front" } },
-    { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true } }
+    { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true } },
+    { "edit": "open", "featureId": "sk1" },
+    { "edit": "close" }
   ]
 }
 ```
 
 - A `command` step runs through the command registry; a `mutation` step runs
   through the session, the deterministic authoring path where ids are explicit.
+- A part run also accepts edit-session steps: `{ "edit": "open", "featureId":
+  "..." }` opens that feature's edit the way the browser editor does (pins
+  `rollbackPosition` just past the feature, sets `editingFeatureId`, and sets
+  the pick boundary for any feature other than a sketch or plane; both of
+  those have a null pick boundary), requests and settles its rolled-back edit
+  solve, and leaves the following mutation solves under that rollback and pick
+  boundary. Opening another feature while one edit is open is refused with
+  `edit-already-open`; unlike the browser editor it does not commit the open
+  edit first. `{ "edit": "close" }` first spends any owed edit solve, clears
+  the edit fields, restores the parked document rollback (or none when the
+  document has no `rollback`), and requests the exit solve; the close step does
+  not flush that exit solve itself, so the run's final settle performs it.
+  A run that uses edit steps solves one build per request like the browser,
+  without the headless write-back settle loop, so an edit-exit defect the user
+  would see is not hidden by a second pass. Edit steps apply to part documents
+  only; the browser bridge, drawing runs and assembly runs refuse them with
+  `unsupported`.
+- `validate: true` on the headless `runHeadless` call asks every solve for the
+  incremental `_validation` comparison; the result reports it as `validation`.
 - Steps run in order and each Result is recorded; the first failure stops the
   run unless that step sets `continueOnError`.
 - The caller's settle function (the session idle) runs after every executed

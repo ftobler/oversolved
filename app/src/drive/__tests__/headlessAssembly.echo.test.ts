@@ -181,4 +181,24 @@ describe('createHeadlessAssembly', () => {
     expect(outcome.ok).toBe(false)
     expect(outcome.steps[0].error!.message).toContain('not bound')
   })
+
+  it('refuses edit-session steps before seeding or recording history', async () => {
+    setMateSolver(makeEchoSolver())
+    const s = session()
+    const before = docHashOf(s.getDoc())
+    const outcome = await s.run([
+      { edit: 'open', featureId: 'f1', continueOnError: true },
+      { edit: 'close' },
+    ] as unknown as AssemblyScriptStep[])
+    expect(outcome.ok).toBe(false)
+    expect(outcome.steps.map(step => [step.kind, step.id, step.ok])).toEqual([
+      ['edit', 'open_edit', false],
+      ['edit', 'close_edit', false],
+    ])
+    for (const step of outcome.steps) {
+      expect(step.error).toMatchObject({ code: 'unsupported' })
+    }
+    expect(docHashOf(s.getDoc())).toBe(before)
+    expect(s.history.undoLength()).toBe(0)
+  })
 })

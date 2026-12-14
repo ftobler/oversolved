@@ -123,6 +123,18 @@ describe('drive surface', () => {
     expect(outcome.steps[0].error).toMatchObject({ code: 'no-document' })
   })
 
+  it('refuses headless edit-session steps at the browser bridge', async () => {
+    const surface = createDriveSurface(deps())
+    const outcome = await surface.script([{ edit: 'open', featureId: 'f1' }])
+    expect(outcome.ok).toBe(false)
+    expect(outcome.steps[0]).toMatchObject({
+      kind: 'edit',
+      id: 'open_edit',
+      ok: false,
+      error: { code: 'unsupported' },
+    })
+  })
+
   it('routes mutation steps to the mutation executor', async () => {
     const seen: Mutation[] = []
     const surface = createDriveSurface(deps({
