@@ -13,6 +13,12 @@ export interface ViewSize {
   height: number
 }
 
+// Client-pixel insets the floating cards cover on either side of the stage.
+export interface FitObstruction {
+  left: number
+  right: number
+}
+
 export type Point = readonly [number, number]
 
 export interface PinchInput {
@@ -31,6 +37,9 @@ export interface PinchInput {
 const WHEEL_RATE = 0.0015
 const MIN_ZOOM_DIVISOR = 20
 const MAX_ZOOM_FACTOR = 5
+// A free strip narrower than this cannot hold a readable sheet: phone drawers
+// and windows narrower than the panes fall back to fitting the whole stage.
+export const MIN_FREE_WIDTH = 160
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -48,19 +57,56 @@ function zoomWidth(width: number, paper: readonly [number, number]): number {
   return clamp(width, paper[0] / MIN_ZOOM_DIVISOR, paper[0] * MAX_ZOOM_FACTOR)
 }
 
+function freeRect(
+  size: ViewSize,
+  obstruction?: FitObstruction | null,
+): { left: number; width: number } {
+  const left = obstruction && Number.isFinite(obstruction.left) ? Math.max(0, obstruction.left) : 0
+  const right = obstruction && Number.isFinite(obstruction.right) ? Math.max(0, obstruction.right) : 0
+  const width = size.width - left - right
+  if (width < MIN_FREE_WIDTH || width >= size.width) return { left: 0, width: size.width }
+  return { left, width }
+}
+
 /**
  * The full paper plus a border margin, widened on whichever axis has slack so
  * the viewBox shares the element's aspect and preserveAspectRatio never
- * letterboxes. Without a measured size the paper box keeps its own aspect.
+ * letterboxes. With floating-card insets the box still covers the whole
+ * element, while the paper is sized and centred inside the free client strip.
+ * Without a measured size the paper box keeps its own aspect.
  */
-export function fitViewBox(paper: readonly [number, number], size?: ViewSize | null): ViewBox {
+export function fitViewBox(
+  paper: readonly [number, number],
+  size?: ViewSize | null,
+  obstruction?: FitObstruction | null,
+): ViewBox {
   const margin = Math.max(10, Math.min(paper[0], paper[1]) * 0.04)
   let w = paper[0] + margin * 2
   let h = paper[1] + margin * 2
   if (validSize(size)) {
+    const free = freeRect(size, obstruction)
     const elementAspect = size.width / size.height
-    if (elementAspect > w / h) w = h * elementAspect
-    else h = w / elementAspect
+    if (free.width === size.width) {
+      if (elementAspect > w / h) w = h * elementAspect
+      else h = w / elementAspect
+      return {
+        x: paper[0] / 2 - w / 2,
+        y: paper[1] / 2 - h / 2,
+        w,
+        h,
+      }
+    }
+    // The box must fit the free strip; the element's aspect keeps the viewBox
+    // covering the card-covered sides too.
+    w = Math.max(w * size.width / free.width, h * elementAspect)
+    h = w / elementAspect
+    const freeCenter = free.left + free.width / 2
+    return {
+      x: paper[0] / 2 - (freeCenter / size.width) * w,
+      y: paper[1] / 2 - h / 2,
+      w,
+      h,
+    }
   }
   return {
     x: paper[0] / 2 - w / 2,

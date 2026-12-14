@@ -14,7 +14,7 @@ const CSS = readFileSync(join(SRC, SHEET), 'utf8')
 
 // Where a press is a gesture: the app bar, the editor shell of each page and
 // the one command menu. `.tile-menu` is the current name of the context menu.
-const CHROME_ROOTS = ['.app-header', '.doc-container', '.drawing-workspace', '.tile-menu']
+const CHROME_ROOTS = ['.app-header', '.doc-container', '.tile-menu']
 
 // What a person copies out of the chrome. The status and error classes are the
 // ones rendered inside it; the value dialog's own error stays where it is

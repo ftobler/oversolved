@@ -31,11 +31,7 @@ const editors: Record<string, () => ReactNode> = {
   ),
   drawing: () => (
     <CommandRegistryProvider value={drawingRegistry()}>
-      <DrawingToolbar
-        docName="Bracket" onRename={rename} handleSave={vi.fn()} handleClone={vi.fn()}
-        onBaseView={vi.fn()} onProjectedView={vi.fn()} onNote={vi.fn()} onDimension={vi.fn()}
-        onExportSvg={vi.fn()} onFit={vi.fn()} canProject={false} canNote={false} canDimension={false}
-      />
+      <DrawingToolbar docName="Bracket" onRename={rename} handleSave={vi.fn()} handleClone={vi.fn()} />
     </CommandRegistryProvider>
   ),
 }

@@ -26,6 +26,7 @@ import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { downloadBlob } from '@/utils/core/downloadBlob'
+import { fitViewBox } from '@/components/drawing/viewBox'
 
 vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 
@@ -214,6 +215,11 @@ function canvasRect(svg: Element): void {
   })
 }
 
+function viewBoxOf(svg: Element): { x: number; y: number; w: number; h: number } {
+  const parts = (svg.getAttribute('viewBox') ?? '').trim().split(/\s+/).map(Number)
+  return { x: parts[0]!, y: parts[1]!, w: parts[2]!, h: parts[3]! }
+}
+
 async function waitForEdges(container: HTMLElement): Promise<SVGElement> {
   await waitFor(() => {
     expect(container.querySelectorAll('.drawing-visible [data-pick^="e:"]').length).toBeGreaterThan(0)
@@ -306,8 +312,13 @@ describe('drawing editor page', () => {
     const raw = screen.getByLabelText('Raw document text') as HTMLTextAreaElement
     expect(raw.value).toBe('not: a drawing\n')
     expect(screen.getByRole('button', { name: 'Back to documents' })).toBeInTheDocument()
-    // The toolbar and trail are the shell the failure dialog leaves standing.
-    expect(screen.getByLabelText('Base View')).toBeInTheDocument()
+    // The header and trail are the shell the failure dialog leaves standing;
+    // with no session there is no tool row.
+    expect(screen.getByLabelText('Undo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Save')).toBeInTheDocument()
+    expect(screen.getByLabelText('Clone document')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Base View')).toBeNull()
+    expect(document.querySelector('.editor-toolbar')).toBeNull()
     expect(screen.getByTitle('Workspaces')).toBeInTheDocument()
   })
 
@@ -742,3 +753,86 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => expect(screen.queryByText('Dimension 1')).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })})
+
+describe('drawing editor layout', () => {
+  it('keeps the header to the shell and puts the drawing tools in the second toolbar row', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+
+    const header = container.querySelector('.app-header') as HTMLElement
+    expect(header).not.toBeNull()
+    expect(within(header).getByLabelText('Undo')).toBeInTheDocument()
+    expect(within(header).getByLabelText('Redo')).toBeInTheDocument()
+    expect(within(header).getByLabelText('Save')).toBeInTheDocument()
+    expect(within(header).getByLabelText('Clone document')).toBeInTheDocument()
+    for (const name of ['Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet']) {
+      expect(within(header).queryByLabelText(name)).toBeNull()
+    }
+
+    const tools = container.querySelector('.editor-toolbar') as HTMLElement
+    expect(tools).not.toBeNull()
+    const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
+    expect(labels).toEqual(['Show panels', 'Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet'])
+  })
+
+  it('floats the tree, edit and status cards over the stage', async () => {
+    backend.content = drawingYaml(true, 'gone')
+    installSession('part-2')
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const status = await waitFor(() => {
+      const found = container.querySelector('.drawing-status-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const edit = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+
+    const left = container.querySelector('.floating-left') as HTMLElement
+    const right = container.querySelector('.floating-right') as HTMLElement
+    const stage = container.querySelector('.viewport-stage') as HTMLElement
+    expect(left).not.toBeNull()
+    expect(right).not.toBeNull()
+    expect(stage).not.toBeNull()
+    expect(left.contains(container.querySelector('.drawing-tree-panel'))).toBe(true)
+    expect(right.contains(edit)).toBe(true)
+    expect(right.contains(status)).toBe(true)
+    expect(stage.contains(container.querySelector('svg.drawing-canvas'))).toBe(true)
+    expect(container.querySelector('.drawing-workspace')).toBeNull()
+  })
+
+  it('fits the first layout into the free area between the floating cards', async () => {
+    backend.content = drawingYaml(true)
+    const zero = { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    const stage = { left: 120, top: 60, width: 1000, height: 600, right: 1120, bottom: 660, x: 120, y: 60, toJSON: () => ({}) } as DOMRect
+    const leftCard = { left: 132, top: 100, width: 280, height: 400, right: 412, bottom: 500, x: 132, y: 100, toJSON: () => ({}) } as DOMRect
+    const rightStack = { left: 808, top: 100, width: 300, height: 400, right: 1108, bottom: 500, x: 808, y: 100, toJSON: () => ({}) } as DOMRect
+    const svgSpy = vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(stage)
+    const htmlSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const className = typeof this.className === 'string' ? this.className : ''
+      if (className.includes('viewport-stage')) return stage
+      if (className.includes('drawing-tree-panel')) return leftCard
+      if (className.includes('right-overlay-stack')) return rightStack
+      return zero
+    })
+    try {
+      const { container } = renderEditor()
+      await screen.findByText('Sheet 1')
+      const svg = container.querySelector('svg.drawing-canvas') as SVGElement
+      expect(svg).not.toBeNull()
+      const box = viewBoxOf(svg)
+      const expected = fitViewBox([420, 297], { width: 1000, height: 600 }, { left: 292, right: 312 })
+      expect(box.x).toBeCloseTo(expected.x, 9)
+      expect(box.y).toBeCloseTo(expected.y, 9)
+      expect(box.w).toBeCloseTo(expected.w, 9)
+      expect(box.h).toBeCloseTo(expected.h, 9)
+    } finally {
+      htmlSpy.mockRestore()
+      svgSpy.mockRestore()
+    }
+  })
+})

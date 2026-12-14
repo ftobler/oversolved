@@ -16,6 +16,7 @@ import {
   pinchViewBox,
   resizeViewBox,
   wheelViewBox,
+  type FitObstruction,
   type ViewBox,
   type ViewSize,
 } from './viewBox'
@@ -70,6 +71,10 @@ export interface DrawingCanvasProps {
   onDimensionDragEnd?: (moved: boolean) => void
   // Dimensions whose value is red (error) or grey (pending), keyed by id.
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
+  // Client-pixel insets the floating cards cover at fit time, measured fresh
+  // against the stage element so the paper centres in the free strip without
+  // resizing the stage.
+  fitInsets?: (stage: HTMLElement) => FitObstruction | null | undefined
 }
 
 interface DragState {
@@ -141,6 +146,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDimensionDragMove,
     onDimensionDragEnd,
     dimensionMarks,
+    fitInsets,
   },
   ref,
 ) {
@@ -159,8 +165,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const anchorPickRef = useRef(onAnchorPick)
   const placingTextRef = useRef(placingText)
   const textMoveRef = useRef(onTextMove)
+  const fitInsetsRef = useRef(fitInsets)
 
   useEffect(() => { paperRef.current = paper }, [paper])
+  useEffect(() => { fitInsetsRef.current = fitInsets }, [fitInsets])
   useEffect(() => { ghostRef.current = ghost }, [ghost])
   useEffect(() => { anchorPickRef.current = onAnchorPick }, [onAnchorPick])
   useEffect(() => { placingTextRef.current = placingText }, [placingText])
@@ -171,6 +179,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const commitViewBox = useCallback((next: ViewBox) => {
     viewBoxRef.current = next
     setViewBox(next)
+  }, [])
+
+  const obstructionAtFit = useCallback((): FitObstruction | null | undefined => {
+    const stage = svgRef.current?.parentElement
+    if (!stage || !fitInsetsRef.current) return undefined
+    return fitInsetsRef.current(stage)
   }, [])
 
   const elementSize = useCallback((): ViewSize | null => {
@@ -189,8 +203,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const next = { width, height }
     sizeRef.current = next
     if (previous) commitViewBox(resizeViewBox(viewBoxRef.current, previous, next))
-    else commitViewBox(fitViewBox(paperRef.current, next))
-  }, [commitViewBox])
+    else commitViewBox(fitViewBox(paperRef.current, next, obstructionAtFit()))
+  }, [commitViewBox, obstructionAtFit])
 
   useLayoutEffect(() => {
     const svg = svgRef.current
@@ -214,12 +228,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   }, [applySize])
 
   const fit = useCallback(() => {
-    commitViewBox(fitViewBox(paperRef.current, elementSize()))
-  }, [commitViewBox, elementSize])
+    commitViewBox(fitViewBox(paperRef.current, elementSize(), obstructionAtFit()))
+  }, [commitViewBox, elementSize, obstructionAtFit])
 
   useEffect(() => {
-    commitViewBox(fitViewBox(paper, sizeRef.current))
-  }, [paper, commitViewBox])
+    commitViewBox(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
+  }, [paper, commitViewBox, obstructionAtFit])
 
   useImperativeHandle(ref, () => ({
     fit,
