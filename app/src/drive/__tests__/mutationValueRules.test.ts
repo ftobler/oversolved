@@ -144,7 +144,7 @@ describe('value rules cover the catalog', () => {
     ['pattern_entities', { type: 'pattern_entities', featureId: 'sk1', sourceIds: ['l1'], mode: 'linear', count: 1, pitch: 5 }],
     ['paste_sketch_entities', { type: 'paste_sketch_entities', featureId: 'sk1', clip: {} }],
     ['toggle_construction', { type: 'toggle_construction', targets: ['l1'] }],
-    ['set_feature_plane', { type: 'set_feature_plane', featureId: 'sk1', plane: '' }],
+    ['set_feature_plane', { type: 'set_feature_plane', featureId: 'sk1', plane: '@nope' }, seededDoc()],
     ['add_sketch', { type: 'add_sketch', featureId: 'sk1', plane: 'a plane with spaces' }],
     ['add_sketch', { type: 'add_sketch', featureId: 'sk1', plane: { selector: { kind: 'face' } } }],
     ['add_plane', { type: 'add_plane', featureId: 'p1', definition: { mode: 'nope' } }],
@@ -959,6 +959,17 @@ describe('finding: plane refs are exact, not silently replaced by XY', () => {
     const error = refusal({ type: 'set_feature_plane', featureId: 'sk1', plane: '@nope' }, seededDoc())
     expect(error.message).toContain('@nope')
     expect(error.message).toContain('@builtin_plane_front')
+  })
+
+  it('accepts an empty or whitespace-only plane as the unplaced clear', () => {
+    for (const plane of ['', '   ']) {
+      expect(validateMutation({ type: 'add_sketch', featureId: 'sk1', plane }, { doc: seededDoc() }), `add ${plane}`)
+        .toMatchObject({ ok: true })
+      expect(
+        validateMutation({ type: 'set_feature_plane', featureId: 'sk1', plane }, { doc: seededDoc() }),
+        `set ${plane}`,
+      ).toMatchObject({ ok: true })
+    }
   })
 
   it('fails the headless run step and leaves the sketch out of the document', async () => {

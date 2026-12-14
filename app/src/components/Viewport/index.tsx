@@ -694,9 +694,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       activeFeatureId ? solveResults?.[activeFeatureId] : undefined,
       features?.find(f => f.id === activeFeatureId),
       partItems,
-      activeFeatureId ? sketchFrames?.[activeFeatureId] : undefined,
     ),
-    [activeFeatureId, solveResults, sketchFrames, features, partItems, otherSketches],
+    [activeFeatureId, solveResults, features, partItems, otherSketches],
   )
 
   const planeSizes = useMemo(() => {
@@ -912,7 +911,13 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           const authored = featureDefs?.find(fd => fd.id === f.id)
           const fullFeatureDef = authored?.kind === 'sketch' ? authored : f
           const rememberedFrame = sketchFrames?.[f.id]
-          const frame = sketchFrame(solveResult, rememberedFrame, fullFeatureDef.plane, fullFeatureDef.edit_frame)
+          const frame = sketchFrame(
+            solveResult,
+            rememberedFrame,
+            fullFeatureDef.plane,
+            fullFeatureDef.edit_frame,
+            editingFeatureId === f.id,
+          )
           // Solved geometry when the solve has landed, else the authored
           // `initial` shape: the choice is pure and tested in partUtils. The
           // The frame's originLocal keeps the fallback's derived constraints on

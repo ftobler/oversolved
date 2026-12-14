@@ -3,12 +3,22 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import type { DrawingEngineGroup, DrawingPickInfo } from '@/drawing/engine'
+import {
+  fitViewBox,
+  panViewBox,
+  pinchViewBox,
+  resizeViewBox,
+  wheelViewBox,
+  type ViewBox,
+  type ViewSize,
+} from './viewBox'
 
 export interface DrawingCanvasHandle {
   fit(): void
@@ -26,8 +36,8 @@ export interface DrawingCanvasProps {
   paper: [number, number]
   hovered: string | null
   selected: string | null
-  // Views whose source part the workspace lost: recolour their Rust geometry
-  // red rather than drawing a second shape.
+  // Views whose source the workspace lost: recolour their Rust geometry red
+  // rather than drawing a second shape.
   missingViews?: ReadonlySet<string>
   pickInfo: (pick: string) => DrawingPickInfo | null
   // The doc-derived placement fallback, so a drag still starts when a headless
@@ -62,13 +72,6 @@ export interface DrawingCanvasProps {
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
 }
 
-interface ViewBox {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
 interface DragState {
   kind: 'view' | 'dimension'
   viewId: string
@@ -81,16 +84,18 @@ interface DragState {
 
 interface PanState {
   pointerId: number
-  startRoot: [number, number]
+  startClient: [number, number]
   startViewBox: ViewBox
+  mmPerPx: number
 }
 
 interface PinchState {
   ids: [number, number]
   startDistance: number
   startMid: [number, number]
+  origin: [number, number]
+  size: ViewSize
   startViewBox: ViewBox
-  anchorRoot: [number, number]
 }
 
 function cssString(value: string): string {
@@ -142,7 +147,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const svgRef = useRef<SVGSVGElement>(null)
   const [viewBox, setViewBox] = useState<ViewBox>(() => fitViewBox(paper))
   const [cursor, setCursor] = useState<[number, number] | null>(null)
+  const [hadGhost, setHadGhost] = useState(ghost !== null)
   const viewBoxRef = useRef(viewBox)
+  const sizeRef = useRef<ViewSize | null>(null)
   const paperRef = useRef(paper)
   const dragRef = useRef<DragState | null>(null)
   const panRef = useRef<PanState | null>(null)
@@ -153,20 +160,66 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const placingTextRef = useRef(placingText)
   const textMoveRef = useRef(onTextMove)
 
-  useEffect(() => { viewBoxRef.current = viewBox }, [viewBox])
   useEffect(() => { paperRef.current = paper }, [paper])
   useEffect(() => { ghostRef.current = ghost }, [ghost])
   useEffect(() => { anchorPickRef.current = onAnchorPick }, [onAnchorPick])
   useEffect(() => { placingTextRef.current = placingText }, [placingText])
   useEffect(() => { textMoveRef.current = onTextMove }, [onTextMove])
 
-  const fit = useCallback(() => {
-    setViewBox(fitViewBox(paperRef.current))
+  // The ref follows every write immediately, so pointer maths never sees the
+  // previous frame's viewBox.
+  const commitViewBox = useCallback((next: ViewBox) => {
+    viewBoxRef.current = next
+    setViewBox(next)
   }, [])
 
+  const elementSize = useCallback((): ViewSize | null => {
+    if (sizeRef.current) return sizeRef.current
+    const rect = svgRef.current?.getBoundingClientRect()
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null
+    const measured = { width: rect.width, height: rect.height }
+    sizeRef.current = measured
+    return measured
+  }, [])
+
+  const applySize = useCallback((width: number, height: number) => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || !(width > 0) || !(height > 0)) return
+    const previous = sizeRef.current
+    if (previous && previous.width === width && previous.height === height) return
+    const next = { width, height }
+    sizeRef.current = next
+    if (previous) commitViewBox(resizeViewBox(viewBoxRef.current, previous, next))
+    else commitViewBox(fitViewBox(paperRef.current, next))
+  }, [commitViewBox])
+
+  useLayoutEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const rect = svg.getBoundingClientRect()
+    applySize(rect.width, rect.height)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(entries => {
+      const entry = entries[entries.length - 1]
+      if (!entry) return
+      const box = entry.contentRect
+      if (box.width > 0 && box.height > 0) {
+        applySize(box.width, box.height)
+        return
+      }
+      const fallback = svg.getBoundingClientRect()
+      applySize(fallback.width, fallback.height)
+    })
+    observer.observe(svg)
+    return () => observer.disconnect()
+  }, [applySize])
+
+  const fit = useCallback(() => {
+    commitViewBox(fitViewBox(paperRef.current, elementSize()))
+  }, [commitViewBox, elementSize])
+
   useEffect(() => {
-    setViewBox(fitViewBox(paper))
-  }, [paper])
+    commitViewBox(fitViewBox(paper, sizeRef.current))
+  }, [paper, commitViewBox])
 
   useImperativeHandle(ref, () => ({
     fit,
@@ -205,12 +258,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
     }
     const rect = svg?.getBoundingClientRect()
-    if (!rect || rect.width === 0 || rect.height === 0) return [vb.x, vb.y]
+    const size = elementSize()
+    if (!rect || !size) return [vb.x, vb.y]
     return [
-      vb.x + ((clientX - rect.left) / rect.width) * vb.w,
-      vb.y + ((clientY - rect.top) / rect.height) * vb.h,
+      vb.x + ((clientX - rect.left) / size.width) * vb.w,
+      vb.y + ((clientY - rect.top) / size.height) * vb.h,
     ]
-  }, [])
+  }, [elementSize])
 
   const clientToSheet = useCallback((clientX: number, clientY: number): [number, number] => {
     const [x, y] = clientToRoot(clientX, clientY)
@@ -225,25 +279,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       const [rootX, rootY] = clientToRoot(event.clientX, event.clientY)
-      setViewBox(current => {
-        const factor = Math.exp(event.deltaY * 0.0015)
-        const width = clamp(current.w * factor, paperRef.current[0] / 20, paperRef.current[0] * 5)
-        const height = width * (current.h / current.w)
-        return {
-          x: rootX - (rootX - current.x) * (width / current.w),
-          y: rootY - (rootY - current.y) * (height / current.h),
-          w: width,
-          h: height,
-        }
-      })
+      commitViewBox(wheelViewBox(viewBoxRef.current, [rootX, rootY], event.deltaY, paperRef.current))
     }
     svg.addEventListener('wheel', onWheel, { passive: false })
     return () => svg.removeEventListener('wheel', onWheel)
-  }, [clientToRoot])
+  }, [clientToRoot, commitViewBox])
 
-  useEffect(() => {
-    if (!ghost) setCursor(null)
-  }, [ghost])
+  // Clear the placement cursor when the ghost goes away without an effect
+  // setState round trip.
+  if ((ghost !== null) !== hadGhost) {
+    setHadGhost(ghost !== null)
+    if (!ghost && cursor !== null) setCursor(null)
+  }
 
   const pointerPick = (event: ReactPointerEvent): string | null => {
     const target = event.target
@@ -254,12 +301,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     pointers.current.set(event.pointerId, [event.clientX, event.clientY])
     if (pointers.current.size === 1) {
-      if (event.button === 1) {
+      if (event.button === 1 || event.button === 2) {
+        // Middle and right drags both pan in pixels from the start frame. A
+        // right press that never moves stays an inert right click.
         event.preventDefault()
+        const startViewBox = viewBoxRef.current
+        const size = elementSize()
         panRef.current = {
           pointerId: event.pointerId,
-          startRoot: clientToRoot(event.clientX, event.clientY),
-          startViewBox: viewBoxRef.current,
+          startClient: [event.clientX, event.clientY],
+          startViewBox,
+          mmPerPx: size ? startViewBox.w / size.width : 0,
         }
         return
       }
@@ -328,12 +380,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       dragRef.current = null
       const [a, b] = [...pointers.current.values()]
       const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-      pinchRef.current = {
-        ids: [...pointers.current.keys()] as [number, number],
-        startDistance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
-        startMid: mid,
-        startViewBox: viewBoxRef.current,
-        anchorRoot: clientToRoot(mid[0], mid[1]),
+      const rect = svgRef.current?.getBoundingClientRect()
+      const size = elementSize()
+      if (rect && size) {
+        pinchRef.current = {
+          ids: [...pointers.current.keys()] as [number, number],
+          startDistance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
+          startMid: mid,
+          origin: [rect.left, rect.top],
+          size,
+          startViewBox: viewBoxRef.current,
+        }
       }
     }
   }
@@ -367,28 +424,27 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (a && b) {
         const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
         const distance = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]))
-        const scale = pinch.startDistance / distance
-        const width = clamp(pinch.startViewBox.w * scale, paperRef.current[0] / 20, paperRef.current[0] * 5)
-        const height = width * (pinch.startViewBox.h / pinch.startViewBox.w)
-        const svg = svgRef.current
-        const rect = svg?.getBoundingClientRect()
-        const fracX = rect && rect.width > 0 ? (mid[0] - rect.left) / rect.width : 0.5
-        const fracY = rect && rect.height > 0 ? (mid[1] - rect.top) / rect.height : 0.5
-        setViewBox({
-          x: pinch.anchorRoot[0] - fracX * width,
-          y: pinch.anchorRoot[1] - fracY * height,
-          w: width,
-          h: height,
-        })
+        commitViewBox(pinchViewBox({
+          startViewBox: pinch.startViewBox,
+          paper: paperRef.current,
+          size: pinch.size,
+          origin: pinch.origin,
+          startMid: pinch.startMid,
+          mid,
+          startDistance: pinch.startDistance,
+          distance,
+        }))
       }
       return
     }
     const pan = panRef.current
     if (pan && pan.pointerId === event.pointerId) {
-      const [rootX, rootY] = clientToRoot(event.clientX, event.clientY)
-      const dx = rootX - pan.startRoot[0]
-      const dy = rootY - pan.startRoot[1]
-      setViewBox({ ...pan.startViewBox, x: pan.startViewBox.x - dx, y: pan.startViewBox.y - dy })
+      commitViewBox(panViewBox(
+        pan.startViewBox,
+        pan.mmPerPx,
+        pan.startClient,
+        [event.clientX, event.clientY],
+      ))
       return
     }
     const drag = dragRef.current
@@ -486,11 +542,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (selected !== null) {
       rules.push(`.drawing-visible [data-pick="${cssString(selected)}"] { stroke: #ff8c1a !important; }`)
     }
+    // The overlay colours read against the dark paper; the brighter error red
+    // matches the status card instead of the old dim red that lost contrast.
     for (const view of missingViews ?? []) {
-      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #d9342b !important; }`)
+      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #ff6b61 !important; }`)
     }
     for (const [id, level] of dimensionMarks ?? []) {
-      const colour = level === 'error' ? '#d9342b' : '#9aa0a6'
+      const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
       rules.push(`.drawing-visible [data-pick="d:${cssString(id)}"] { stroke: ${colour} !important; fill: ${colour} !important; }`)
     }
     return rules.join('\n')
@@ -520,7 +578,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onContextMenu={event => event.preventDefault()}
     >
       <style>{style}</style>
-      <rect className="drawing-paper" x={0} y={0} width={paper[0]} height={paper[1]} fill="#ffffff" />
+      {/* The paper fill and ink colour come from Drawing.css so the sheet
+          follows the app theme; the SVG writer's ink is `currentColor` here. */}
+      <rect className="drawing-paper" x={0} y={0} width={paper[0]} height={paper[1]} />
       <g className="drawing-visible">
         {groups.map(group => (
           <g
@@ -554,17 +614,3 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     </svg>
   )
 })
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
-
-function fitViewBox(paper: [number, number]): ViewBox {
-  const margin = Math.max(10, Math.min(paper[0], paper[1]) * 0.04)
-  return {
-    x: -margin,
-    y: -margin,
-    w: paper[0] + margin * 2,
-    h: paper[1] + margin * 2,
-  }
-}

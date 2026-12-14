@@ -829,6 +829,53 @@ describe('undo and redo', () => {
     expect(restored.edit_frame).toEqual(preEditValue)
   })
 
+  it('clearing the plane in an edit drops edit_frame on OK and restores both on Cancel', () => {
+    const frame = {
+      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] as [number, number, number, number, number, number, number, number, number],
+      origin: [1, 2, 3] as [number, number, number],
+    }
+    const makePlaced = (): PartDoc => {
+      const doc = makeDoc(makeSketch('sk1', {
+        plane: '@builtin_plane_top',
+        entities: [{ id: 'l1', kind: 'line' }],
+        initial: { l1: [0, 0, 10, 0] },
+      }))
+      const sketch = doc.features![0]
+      if (sketch.kind !== 'sketch') throw new Error('unreachable')
+      sketch.edit_frame = structuredClone(frame)
+      return doc
+    }
+    const row = (session: DocSession) => {
+      const feature = session.getDoc()!.features!.find(f => f.id === 'sk1')
+      if (feature?.kind !== 'sketch') throw new Error('unreachable')
+      return feature
+    }
+
+    const ok = makeSession(makePlaced())
+    const openOk = ok.session.begin('edit', { suppressed: false })
+    expect(openOk.ok).toBe(true)
+    if (!openOk.ok) return
+    ok.session.execute({ type: 'set_feature_plane', featureId: 'sk1', plane: '' })
+    expect(row(ok.session).plane).toBe('')
+    expect(row(ok.session).edit_frame).toBeUndefined()
+    expect(ok.session.commit(openOk.id).ok).toBe(true)
+    expect(row(ok.session).plane).toBe('')
+    expect(row(ok.session).edit_frame).toBeUndefined()
+
+    const original = makePlaced()
+    const cancel = makeSession(structuredClone(original))
+    const openCancel = cancel.session.begin('edit', { suppressed: false })
+    expect(openCancel.ok).toBe(true)
+    if (!openCancel.ok) return
+    cancel.session.execute({ type: 'set_feature_plane', featureId: 'sk1', plane: '' })
+    expect(row(cancel.session).plane).toBe('')
+    expect(row(cancel.session).edit_frame).toBeUndefined()
+    expect(cancel.session.cancel(openCancel.id).ok).toBe(true)
+    expect(JSON.stringify(cancel.session.getDoc())).toBe(JSON.stringify(original))
+    expect(row(cancel.session).plane).toBe('@builtin_plane_top')
+    expect(row(cancel.session).edit_frame).toEqual(frame)
+  })
+
   it('a derived edit_frame write records no undo entry', () => {
     const { session } = makeSession(pointSketchDoc())
     const derived = structuredClone(session.getDoc()!)

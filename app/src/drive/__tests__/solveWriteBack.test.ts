@@ -99,6 +99,19 @@ describe('applySolveToDoc edit frame', () => {
     })
     expect(frameOf(written)).toEqual(OTHER)
   })
+
+  it('never seeds a frame while the plane is cleared or absent', () => {
+    for (const plane of ['', undefined]) {
+      const cleared = sketchDoc()
+      const feature = cleared.features![0] as { plane?: string }
+      if (plane === undefined) delete feature.plane
+      else feature.plane = plane
+      const { doc: written } = applySolveToDoc(cleared, {
+        result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
+      })
+      expect(frameOf(written), JSON.stringify(plane)).toBeUndefined()
+    }
+  })
 })
 
 describe('applySolveToDoc report', () => {

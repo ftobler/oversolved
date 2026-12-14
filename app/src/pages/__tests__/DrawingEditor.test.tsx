@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -16,6 +16,7 @@ import { installDrawingWasm } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
 import { saveDrawingYaml } from '@/drawing/persist'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
+import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
 import type { WorkspaceSession } from '@/workspace/session'
 import { sha256Hex } from '@/kernel/sha256'
@@ -24,12 +25,24 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { downloadBlob } from '@/utils/core/downloadBlob'
+
+vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 
 const backend = vi.hoisted(() => ({
   content: '',
   name: 'Sheet',
   save: vi.fn(async () => {}),
   clone: vi.fn(async () => ({ uuid: 'clone' })),
+}))
+
+const anchorSolver = vi.hoisted(() => ({
+  solveAssemblyViaWorker: vi.fn(async () => ({
+    id: 0,
+    kind: 'solveAssembly' as const,
+    ok: true as const,
+    payload: { transforms: {}, bodies: {}, anchors: {} },
+  })),
 }))
 
 vi.mock('@/adapters/backend', () => ({
@@ -42,6 +55,13 @@ vi.mock('@/adapters/backend', () => ({
     },
   },
 }))
+
+// The assembly arm of the host solves through the anchor Worker; a fake empty
+// solve keeps the editor test in-process.
+vi.mock('@/kernel/worker/anchorSolverClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/kernel/worker/anchorSolverClient')>()
+  return { ...actual, solveAssemblyViaWorker: anchorSolver.solveAssemblyViaWorker }
+})
 
 import DrawingEditor from '@/pages/DrawingEditor'
 
@@ -62,16 +82,17 @@ const projector: ProjectionProjector = async (job: ProjectionJob) => ({
 })
 
 const PART_TEXT = 'kind: part\nfeatures: []\n'
+const ASSEMBLY_TEXT = JSON.stringify({ version: 7, kind: 'assembly', features: [] })
 let defaultValue = ''
 
-function drawingYaml(withViews: boolean, source = 'part-1'): string {
+function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' | 'assembly' = 'part'): string {
   if (!withViews) return defaultValue
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
     type: 'add_base_view', id: 'v1', sheet: '@s1',
-    source: { doc_id: source, kind: 'part' },
+    source: { doc_id: source, kind: sourceKind },
     orientation: { named: 'front' }, at: [160, 180],
   })
   session.execute({
@@ -125,19 +146,48 @@ function drawingYamlWithOneAnchorDimension(): string {
   return text
 }
 
-function installSession(partId = 'part-1'): void {
-  const entries = [
+interface SessionExtra {
+  id: string
+  name: string
+  docKind: 'part' | 'assembly'
+  text: string
+}
+
+let sessionEntries: Array<{
+  id: string
+  path: string
+  kind: 'document'
+  name: string
+  docKind: 'part' | 'assembly'
+  rev: number
+  updatedAt: number
+  contentHash: string
+}> = []
+let sessionTexts = new Map<string, string>()
+
+function installSession(partId = 'part-1', extras: SessionExtra[] = []): void {
+  sessionEntries = [
     {
       id: partId, path: 'documents/Bracket.yaml', kind: 'document' as const,
       name: 'Bracket', docKind: 'part', rev: 1, updatedAt: 0,
       contentHash: sha256Hex(PART_TEXT),
     },
+    ...extras.map(extra => ({
+      id: extra.id, path: `documents/${extra.name}.yaml`, kind: 'document' as const,
+      name: extra.name, docKind: extra.docKind, rev: 1, updatedAt: 0,
+      contentHash: sha256Hex(extra.text),
+    })),
   ]
+  sessionTexts = new Map([[partId, PART_TEXT], ...extras.map(extra => [extra.id, extra.text] as const)])
   const session = {
     workspace: 'ws',
-    listEntries: vi.fn(async () => entries),
+    listEntries: vi.fn(async () => sessionEntries.map(entry => ({ ...entry }))),
     savedRevs: vi.fn(async () => new Map()),
-    readEntry: vi.fn(async () => ({ ...entries[0], text: PART_TEXT })),
+    readEntry: vi.fn(async (id: string) => {
+      const entry = sessionEntries.find(row => row.id === id)
+      if (!entry) throw new Error(`no entry ${id}`)
+      return { ...entry, text: sessionTexts.get(id) ?? PART_TEXT }
+    }),
     writeEntry: vi.fn(async () => {}),
     resolveFile: vi.fn(async () => undefined),
     referencesOf: vi.fn(async () => []),
@@ -169,6 +219,15 @@ async function waitForEdges(container: HTMLElement): Promise<SVGElement> {
     expect(container.querySelectorAll('.drawing-visible [data-pick^="e:"]').length).toBeGreaterThan(0)
   })
   return container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+}
+
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(blob)
+  })
 }
 
 function mouse(type: string, init: MouseEventInit): MouseEvent {
@@ -203,11 +262,40 @@ beforeEach(() => {
   installSession()
   backend.save.mockClear()
   backend.clone.mockClear()
+  vi.mocked(downloadBlob).mockClear()
   backend.content = defaultValue
   backend.name = 'Sheet'
 })
 
 describe('drawing editor page', () => {
+  it('renders the themed paper rect without a literal fill attribute', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+
+    const paper = container.querySelector('.drawing-paper')
+    expect(paper).not.toBeNull()
+    expect(paper?.getAttribute('fill')).toBeNull()
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick]')).not.toBeNull())
+    expect(container.querySelector('.drawing-visible [data-pick]')?.getAttribute('stroke')).toBe('currentColor')
+  })
+
+  it('still exports an SVG with black ink and a white page', async () => {
+    renderEditor()
+    await screen.findByText('Sheet 1')
+
+    fireEvent.click(screen.getByLabelText('Export'))
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Download' }, { timeout: 5000 }))
+    })
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1))
+
+    const [blob] = vi.mocked(downloadBlob).mock.calls[0] as [Blob, string]
+    const svg = await readBlobText(blob)
+    expect(svg).toContain('<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>')
+    expect(svg).toContain('stroke="#000000"')
+    expect(svg).not.toContain('currentColor')
+  })
+
   it('shows a refused drawing as the shell plus one document failure dialog', async () => {
     backend.content = 'not: a drawing\n'
     backend.name = 'Broken Sheet'
@@ -395,12 +483,39 @@ describe('drawing editor page', () => {
     expect(within(reopened).getByRole('combobox', { name: 'Orientation' })).toHaveTextContent('Landscape')
   })
 
+  it('shows an assembly source without a missing mark', async () => {
+    installSession('part-1', [{ id: 'asm-1', name: 'Machine', docKind: 'assembly', text: ASSEMBLY_TEXT }])
+    backend.content = drawingYaml(true, 'asm-1', 'assembly')
+    const { container } = renderEditor()
+    const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitForEdges(container)
+    await waitFor(() => expect(row.querySelector('.row-badge--error')).toBeNull())
+    expect(container.querySelector('svg style')?.textContent ?? '').not.toContain('#ff6b61')
+  })
+
+  it('marks a view when its source entry is deleted and names the last known source', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await act(async () => {
+      sessionEntries = sessionEntries.filter(entry => entry.id !== 'part-1')
+      bumpWorkspaceStoreRevision()
+    })
+    const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitFor(() => {
+      expect(row.querySelector('.row-badge--error')).not.toBeNull()
+      expect(row.querySelector('.feature-name')?.getAttribute('title')).toBe("Base view 1: the source 'Bracket' is missing")
+    })
+    expect(container.querySelector('.drawing-status-panel')?.textContent).toContain("the source 'Bracket' is missing")
+    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #ff6b61 !important; }')
+  })
+
   it('rebinds a missing source from the Part field', async () => {
     backend.content = drawingYaml(true, 'gone')
     installSession('part-2')
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
-    expect((await screen.findAllByText(/the part 'gone' is missing/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/the source 'gone' is missing/)).length).toBeGreaterThan(0)
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {

@@ -10,7 +10,7 @@ const LEVEL_ICON: Record<DrawingViewStatus['level'], string> = {
 /**
  * The drawing's status card: one row per view that is not healthy. Pending is
  * grey and explicitly not a failure (R5); a warning is an approximation or a
- * lost silhouette; an error names the view and the part. The card is the only
+ * lost silhouette; an error names the view and the source. The card is the only
  * place these sentences surface, so a red canvas colour always has a reason
  * beside it.
  */

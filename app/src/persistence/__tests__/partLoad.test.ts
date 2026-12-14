@@ -69,6 +69,7 @@ describe('PartEngine.open', () => {
     if (!opened.ok) return
     try {
       expect(JSON.parse(opened.engine.migrations_json())).toEqual([
+        'sketch-plane-front',
         'drop-dead-axis-constraints',
         'plural-body-picks',
         'drop-redundant-inline-step-payload',

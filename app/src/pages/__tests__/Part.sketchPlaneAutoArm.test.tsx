@@ -22,7 +22,7 @@ vi.mock('@/kernel/worker/solverClient', () => ({
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule({ cancelPendingFit: vi.fn() }))
 
-const SKETCH_NO_PLANE_DOC = `version: 1
+const SKETCH_NO_PLANE_DOC = `version: 11
 kind: part
 features:
   - id: sk1

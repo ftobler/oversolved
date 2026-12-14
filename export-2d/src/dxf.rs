@@ -399,10 +399,10 @@ impl<'a> Writer<'a> {
             Some(styles) => styles.resolve(style.id, &style.layer),
             None => StyleDef::new(style.id, 0.25, style.layer.clone()),
         };
-        let fill = def.fill.as_deref().filter(|value| *value != "none");
+        let filled = def.fill.is_filled();
         // A zero-width unfilled shape is the title block's invisible hit area:
         // it exists for the canvas, never for paper.
-        if def.width_mm == 0.0 && fill.is_none() {
+        if def.width_mm == 0.0 && !filled {
             return;
         }
         match primitive {
@@ -481,7 +481,7 @@ impl<'a> Writer<'a> {
                 pair(out, 42, &number(end));
             }
             Primitive::LwPolyline { points, closed, .. } => {
-                if points.len() >= 3 && *closed && fill.is_some() {
+                if points.len() >= 3 && *closed && filled {
                     self.write_solid(out, &style, &def, points);
                 } else {
                     self.entity_start(out, "LWPOLYLINE", &style, &def, "AcDbPolyline");

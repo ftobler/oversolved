@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { BUILTIN_FEATURE_DEFAULTS, BUILTIN_FEATURE_IDS, useDocumentState } from '@/hooks/useDocumentState'
+import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
+import { applyAddSketch } from '@/utils/yamlMutations/featureAdmin'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { editorState } from '@/stores/editorState'
@@ -262,6 +264,50 @@ describe('useDocumentState saveDoc vs concurrent edits', () => {
     expect(h.bodies).toHaveLength(2)
     expect(h.bodies[1]).toContain('V2')
     expect(useUnsavedChangesStore.getState().dirty).toBe(false)
+  })
+})
+
+describe('useDocumentState stamps the ladder version at the UI seam', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.saveGates = []
+    h.bodies = []
+    h.failSave = false
+    useUnsavedChangesStore.getState().clearForNewDocument()
+  })
+
+  it('keeps a plane-less sketch unplaced across save and reload from an empty UI-created document', async () => {
+    // A new UI part starts from empty, unversioned text. Load stamps it current
+    // so the save writes the version, and the reload must not treat the
+    // plane-less sketch as a legacy document the Front rung should heal.
+    h.loadMock.mockResolvedValue({ content: '', name: 'New Part' })
+    const firstSolveRef: { current: null } = { current: null }
+    const first = renderHook(() => useDocumentState('N', firstSolveRef, { solveOnLoad: false }))
+    await tick()
+    const doc = first.result.current.doc!
+    expect(doc.version).toBe(CURRENT_DOC_VERSION)
+
+    applyAddSketch(doc, 'sk1', 'Sketch')
+    const sketch = doc.features!.find(feature => feature.id === 'sk1')
+    expect(sketch).toMatchObject({ id: 'sk1', kind: 'sketch' })
+    expect((sketch as { plane?: string }).plane).toBeUndefined()
+
+    let savePromise!: Promise<boolean>
+    await act(async () => { savePromise = first.result.current.saveDoc('N', doc) })
+    await act(async () => { h.saveGates[0].resolve(undefined) })
+    expect(await savePromise).toBe(true)
+    const savedText = h.bodies[0]
+    expect(savedText).toContain(`version: ${CURRENT_DOC_VERSION}`)
+    first.unmount()
+
+    h.loadMock.mockResolvedValue({ content: savedText, name: 'New Part' })
+    const secondSolveRef: { current: null } = { current: null }
+    const second = renderHook(() => useDocumentState('N', secondSolveRef, { solveOnLoad: false }))
+    await tick()
+    expect(second.result.current.doc?.version).toBe(CURRENT_DOC_VERSION)
+    const reloaded = second.result.current.doc?.features?.find(feature => feature.id === 'sk1')
+    expect(reloaded).toMatchObject({ id: 'sk1', kind: 'sketch' })
+    expect('plane' in (reloaded ?? {})).toBe(false)
   })
 })
 

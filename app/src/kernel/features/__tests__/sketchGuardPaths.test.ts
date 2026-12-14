@@ -96,7 +96,11 @@ describe('solveSketch lowering refusals', () => {
   it('refuses a feature that lowers to no sketch at all', () => {
     setSketchSolver(() => new Uint8Array(0))
     expect(() =>
-      solveSketch({ id: 'ex1', kind: 'extrude', entities: [] }, new Repository(), {}),
+      solveSketch(
+        { id: 'ex1', kind: 'extrude', plane: '@builtin_plane_front', entities: [] },
+        new Repository(),
+        {},
+      ),
     ).toThrow(/no lowerable sketch found/)
   })
 })

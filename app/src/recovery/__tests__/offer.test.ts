@@ -10,6 +10,7 @@ import { stringify as stringifyYaml } from 'yaml'
 import { findRecoveryOffer } from '@/recovery/offer'
 import { idbRecoveryJournal } from '@/recovery/journal'
 import { docHashOf } from '@/drive/docHash'
+import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { makeDoc, makeSketch } from '@/utils/core/testFixture'
 import { resetDbConnection } from '@/persistence/idb'
 import type { PartDoc } from '@/types/cad'
@@ -41,7 +42,7 @@ describe('findRecoveryOffer', () => {
     await park(edited)
 
     const offer = await findRecoveryOffer('ws-1', 'doc-1', stringifyYaml(stored))
-    expect(offer?.record.doc).toEqual(edited)
+    expect(offer?.record.doc).toEqual({ ...edited, version: CURRENT_DOC_VERSION })
     // No thumbnail store entry: the offer is still made, just without a picture.
     expect(offer?.thumbnail).toBeNull()
   })
@@ -50,6 +51,16 @@ describe('findRecoveryOffer', () => {
     const doc = makeDoc(makeSketch('sk1'))
     await park(doc)
     expect(await findRecoveryOffer('ws-1', 'doc-1', stringifyYaml(doc))).toBeNull()
+  })
+
+  it('declines when a current-stamped journal matches an older stored document', async () => {
+    // The live editor stamps its loaded doc current, so its journal carries
+    // version 11 while the unsaved stored text still reads version 1. Both
+    // sides normalize through the loader and stamp before hashing.
+    const stored = makeDoc(makeSketch('sk1'))
+    const live = { ...structuredClone(stored), version: CURRENT_DOC_VERSION }
+    await park(live)
+    expect(await findRecoveryOffer('ws-1', 'doc-1', stringifyYaml(stored))).toBeNull()
   })
 
   it('declines when the journal has no record, even for unparseable text', async () => {

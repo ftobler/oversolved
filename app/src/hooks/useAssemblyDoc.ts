@@ -2,7 +2,12 @@ import { useState, useRef, useEffect, useMemo } from 'react'
 import type { AssemblyDoc } from '@/types/cad'
 import { errorMessage } from '@/utils/core/errorMessage'
 import { backendBundle } from '@/adapters/backend'
-import { docLoadErrorMessage, loadAssemblyDocText, type DocLoadError } from '@/persistence/docSchema'
+import {
+  docLoadErrorMessage,
+  loadAssemblyDocText,
+  stampLoadedAssemblyDoc,
+  type DocLoadError,
+} from '@/persistence/docSchema'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
 import { ensureAssemblyWasm, assemblyWasmInstalled } from '@/session/assemblyEngine'
 import { ASSEMBLY_HISTORY_CAP, assemblyHistory } from '@/stores/assemblyHistory'
@@ -97,7 +102,10 @@ export function useAssemblyDoc(uuid: string | undefined, workspace?: string) {
           installFailedAssembly(sink, new Error(docLoadErrorMessage(loaded.error)), loaded.error)
           return
         }
-        const parsed = loaded.doc
+        // Stamp the loaded copy current, the assembly twin of the part load:
+        // a new UI assembly starts from empty, unversioned text and must not
+        // make the next reload run the migration ladder over newer rows.
+        const parsed = stampLoadedAssemblyDoc(loaded.doc)
         // An empty assembly gets its own Origin + 3 planes (its coordinate
         // frame), the assembly-scoped twin of the part empty-doc prepend. An
         // origin row carrying `visible: false` loads unchanged: that field is
