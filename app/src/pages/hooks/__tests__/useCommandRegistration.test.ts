@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { renderHook, act } from '@testing-library/react'
 import { renderHookStrict } from '@/testing/renderHookStrict'
 import { useCommandRegistration } from '../useCommandRegistration'
+import { useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
 import { clearAllHandlers, executeCommand } from '@/hooks/commandRegistry'
 import { CommandRegistry, noParams, type CommandSpec, type CommandContext } from '@/utils/core/commandSpec'
 import { okResult } from '@/session/result'
@@ -101,6 +102,34 @@ describe('useCommandRegistration', () => {
     expect(secondRegistry.execute('undo').ok).toBe(true)
     expect(second.log).toEqual(['undo'])
     expect(first.log).toEqual([])
+  })
+
+  it('attaches the keydown listener once per mount across context changes', () => {
+    const addEventListener = vi.spyOn(window, 'addEventListener')
+    const keydownAdds = () =>
+      addEventListener.mock.calls.filter(([type]) => type === 'keydown').length
+    const first = context()
+    const undo = vi.fn()
+    const list = [spec('undo', first, undo)]
+
+    const { rerender } = renderHook(
+      ({ ctx }: { ctx: FixtureContext }) => {
+        const registry = useCommandRegistryWithContext(ctx)
+        useCommandRegistration('part', registry, list)
+      },
+      { initialProps: { ctx: first } },
+    )
+    expect(keydownAdds()).toBe(1)
+
+    for (let i = 0; i < 5; i++) {
+      rerender({ ctx: { editor: 'part', log: [] } })
+    }
+
+    expect(keydownAdds()).toBe(1)
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true }))
+    })
+    expect(undo).toHaveBeenCalledTimes(1)
   })
 
   it('routes a mapped window keydown to the registered spec', () => {

@@ -110,7 +110,7 @@ export interface DrawingStepError {
 
 export interface DrawingStepOutcome {
   index: number
-  kind: 'mutation' | 'command'
+  kind: 'mutation' | 'command' | 'edit'
   id: string
   ok: boolean
   createdIds: string[]
@@ -811,10 +811,31 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     const outcomes: DrawingStepOutcome[] = []
     let ok = true
     for (const [index, step] of steps.entries()) {
+      const continueOnError = step.continueOnError === true
+      const edit = (step as { edit?: unknown }).edit
+      if (edit !== undefined) {
+        // Check before reading the mutation, seeding, or beginning a journal
+        // step: a refused edit step must not touch the engine or the journal.
+        const outcome: DrawingStepOutcome = {
+          index,
+          kind: 'edit',
+          id: edit === 'open' ? 'open_edit' : edit === 'close' ? 'close_edit' : 'invalid-step',
+          ok: false,
+          createdIds: [],
+          touchedIds: [],
+          error: {
+            code: 'unsupported',
+            message: `drawing step ${index} is an edit-session step; edit steps apply only to part documents`,
+          },
+        }
+        outcomes.push(outcome)
+        ok = false
+        if (!continueOnError) break
+        continue
+      }
       const seed = stepSeedFor(handle.hash(), step)
       handle.reseed(seed)
       journal.beginStep(seed)
-      const continueOnError = step.continueOnError === true
       const info = stepId(step)
       if ('command' in step) {
         const outcome: DrawingStepOutcome = {

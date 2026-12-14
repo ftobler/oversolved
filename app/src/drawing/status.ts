@@ -32,8 +32,8 @@ export interface DrawingStatusInput {
 }
 
 /** One neutral sentence for a source the workspace no longer holds, shared by
- *  the status card, the tree tooltip and the headless reply. An empty name is a
- *  source the drawing never saw a display name for. */
+ *  the edit card's status panel, the tree tooltip and the headless reply. An
+ *  empty name is a source the drawing never saw a display name for. */
 export function missingSourceMessage(name: string): string {
   return name === '' ? 'the source is missing' : `the source '${name}' is missing`
 }

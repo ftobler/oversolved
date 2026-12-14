@@ -113,6 +113,7 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
       doc={docWith(feature)}
       editingId={feature.id}
       session={session}
+      statuses={[]}
       parts={[{ id: 'part-1', name: 'Bracket' }]}
       nameOf={id => (id === 'part-1' ? 'Bracket' : undefined)}
       onPickPart={onPickPart}

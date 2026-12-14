@@ -22,6 +22,7 @@ import { selectByPredicate, validateSelector, type SelectResult } from '@/kernel
 import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { createHeadlessPart, type HeadlessCheckpoint, type HeadlessPart } from '@/drive/headlessPart'
+import type { RebuildValidation } from '@/kernel/builderTypes'
 import { featureProblems, featureNotes, readSolveOutcomes, blocksExport, MISSING_VERDICT_STATUS, type FeatureNote, type FeatureProblem } from '@/drive/featureOutcome'
 import { featureDeltaRows, touchedFeatureIds, type FeatureDelta } from '@/drive/featureDeltas'
 import { featureFrames, frameConflicts, type FeatureFrameMap } from '@/drive/featureFrames'
@@ -94,6 +95,8 @@ export interface HeadlessRunOptions {
   // Forwards the state each settled step left behind; the kernel worker uses it
   // to report a stalled solve without losing the accepted prefix.
   onStepSettled?: (checkpoint: HeadlessCheckpoint) => void
+  // Ask every solve for its incremental validation comparison; off by default.
+  validate?: boolean
 }
 
 export interface HeadlessRunResult {
@@ -134,6 +137,9 @@ export interface HeadlessRunResult {
   // the whole map, not filtered to what this call touched, because the sweep
   // that reads it is a later call. Null when no solve ran.
   curves: FeatureCurveMap | null
+  // The incremental validation verdict of the final solve when `validate` was
+  // requested; null otherwise or when no solve ran.
+  validation: RebuildValidation | null
   // The live part, for a caller that wants the session (the CLI records a
   // repro from its journal; most callers only read the fields above).
   part: HeadlessPart
@@ -172,6 +178,7 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
     files: opts.files,
     journal: opts.journal,
     ...(opts.onStepSettled && { onStepSettled: opts.onStepSettled }),
+    ...(opts.validate === true && { validate: true }),
   })
   let outcome: ScriptRunOutcome
   let runFault: string | null = null
@@ -266,6 +273,7 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
       mode: opts.frames === 'all' ? 'all' : 'changed',
     }),
     curves: part.featureCurves(),
+    validation: part.validation(),
     part,
   }
 }

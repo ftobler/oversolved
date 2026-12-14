@@ -119,8 +119,8 @@ describe('solveSketch projection lowering', () => {
     expect(g).toBeDefined()
     expect(g!.length).toBeGreaterThan(8)
     expect(g!.length % 2).toBe(0)
-    // The fit points ARE the projected ends, and a pinned projection passes the
-    // solver round trip bit for bit.
+    // The fit points ARE the projected ends; they stay raw even though the
+    // near-grid snap applies to a fully constrained solve.
     expect(g![0]).toBe(4)
     expect(g![1]).toBe(0)
     expect(g![g!.length - 2]).toBe(4 * Math.cos(Math.PI / 2))
@@ -1053,5 +1053,83 @@ describe('solveSketch pins projected entities (fix-projected-entities-pinned)', 
     } as unknown as SketchFeature
     expect(probeRedundantConstraint(feature, 'c_len')).not.toBeNull()
     expect(prepareDragContext(feature, 'd1', 'end')).not.toBeNull()
+  })
+})
+
+describe('solveSketch near-grid snap scope', () => {
+  beforeEach(() => {
+    resetSketchSolver()
+    if (solveBytes) setSketchSolver(solveBytes)
+  })
+
+  const partialEllipse: Dict = {
+    type: 'edge', kind: 'ellipse', center: [0, 0, 0], a: 4, b: 2,
+    axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: Math.PI / 2,
+  }
+  const projectedArc: Dict = {
+    type: 'edge', kind: 'arc', center: [0, 0, 0], radius: 5,
+    axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: Math.PI / 3,
+  }
+
+  it('keeps a fit_spline sample raw while snapping a fully constrained analytic angle', () => {
+    if (!solveBytes) return
+    const fit = solveSketch({
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'ell0', kind: 'ellipse' }],
+      initial: {},
+      constraints: [{ id: 'proj_ell0', kind: 'projection', target: '$ell0', source: '?edge;ellipse' }],
+    }, stubRepo(partialEllipse), {} as Record<string, PartSolid>)
+    expect(fit.status).toBe('fully_constrained')
+    const fitParams = fit.geometry!.ell0!
+    expect(fitParams[fitParams.length - 2]).toBe(4 * Math.cos(Math.PI / 2))
+
+    // The lowering computes this degree angle as 59.99999999999999; the snap
+    // lands it on the 1e-6 document grid value 60.
+    const arc = solveSketch({
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'a0', kind: 'arc' }],
+      initial: {},
+      constraints: [{ id: 'proj_a0', kind: 'projection', target: '$a0', source: '?edge;arc' }],
+    }, stubRepo(projectedArc), {} as Record<string, PartSolid>)
+    expect(arc.status).toBe('fully_constrained')
+    expect(arc.geometry!.a0![4]).toBe(60)
+  })
+
+  it('snaps a fully constrained analytic line coordinate onto the grid', () => {
+    if (!solveBytes) return
+    const out = solveSketch({
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+      initial: { l1: [0, 0, 10, 0], l2: [0, 0, 0, 10] },
+      constraints: [
+        { id: 'c_o', kind: 'coincident', a: { entity: 'l1', point: 'start' }, b: '@builtin_origin' },
+        { id: 'c_h', kind: 'horizontal', target: { entity: 'l1' } },
+        { id: 'c_l1', kind: 'length', target: { entity: 'l1' }, value: 10 },
+        { id: 'c_j', kind: 'coincident', a: { entity: 'l2', point: 'start' }, b: { entity: 'l1', point: 'start' } },
+        { id: 'c_a', kind: 'angle', a: { entity: 'l1' }, b: { entity: 'l2' }, value: 90 },
+        { id: 'c_l2', kind: 'length', target: { entity: 'l2' }, value: 10 },
+      ],
+    }, deadRepo(), {} as Record<string, PartSolid>)
+    expect(out.status).toBe('fully_constrained')
+    const l2 = out.geometry!.l2!
+    // cos(90 degrees) and sin(90 degrees) solve just off the grid; the snap
+    // lands both endpoint slots on 0 and 10.
+    expect(l2[0]).toBe(0)
+    expect(l2[2]).toBe(0)
+    expect(l2[3]).toBe(10)
+  })
+
+  it('leaves an underconstrained sketch entirely raw, including a pinned angle', () => {
+    if (!solveBytes) return
+    const out = solveSketch({
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'a0', kind: 'arc' }, { id: 'free', kind: 'line' }],
+      initial: { free: [0, 0, 4, 0] },
+      constraints: [{ id: 'proj_a0', kind: 'projection', target: '$a0', source: '?edge;arc' }],
+    }, stubRepo(projectedArc), {} as Record<string, PartSolid>)
+    expect(out.status).toBe('underconstrained')
+    const rawEndAngle = Math.atan2(5 * Math.sin(Math.PI / 3), 5 * Math.cos(Math.PI / 3)) * (180 / Math.PI)
+    expect(out.geometry!.a0![4]).toBe(rawEndAngle)
+    expect(out.geometry!.a0![4]).not.toBe(60)
   })
 })

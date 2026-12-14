@@ -8,7 +8,8 @@
 
 import { describe, it, expect } from 'vitest'
 import type { PartResult, PartDoc } from '@/types/cad'
-import { applySolveToDoc } from '../solveWriteBack'
+import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
+import { applySolveToDoc, partSolvePayload } from '../solveWriteBack'
 
 function part(id: string): PartResult {
   return { id, created_by: `feature_${id}`, modified_by: [] }
@@ -85,18 +86,22 @@ describe('applySolveToDoc edit frame', () => {
 
   const frameOf = (written: PartDoc) =>
     (written.features![0] as { edit_frame?: unknown }).edit_frame
+  const response = {
+    result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
+  }
 
   it('seeds an absent frame from a resolving headless solve', () => {
-    const { doc: written } = applySolveToDoc(sketchDoc(), {
-      result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
-    })
+    const { doc: written } = applySolveToDoc(sketchDoc(), response)
     expect(frameOf(written)).toEqual(FRAME)
   })
 
-  it('leaves an existing frame alone: the headless host has no edit sessions', () => {
-    const { doc: written } = applySolveToDoc(sketchDoc(OTHER), {
-      result: { sk1: { status: 'ok', geometry: {}, plane_transform: FRAME } },
-    })
+  it('seeds an absent frame on another feature while a non-sketch edit is open', () => {
+    const { doc: written } = applySolveToDoc(sketchDoc(), response, 'ex1')
+    expect(frameOf(written)).toEqual(FRAME)
+  })
+
+  it('leaves an existing frame alone when its sketch is not the open edit', () => {
+    const { doc: written } = applySolveToDoc(sketchDoc(OTHER), response, 'ex1')
     expect(frameOf(written)).toEqual(OTHER)
   })
 
@@ -111,6 +116,69 @@ describe('applySolveToDoc edit frame', () => {
       })
       expect(frameOf(written), JSON.stringify(plane)).toBeUndefined()
     }
+  })
+
+  it('refreshes the open sketch edit frame', () => {
+    const { doc: written } = applySolveToDoc(sketchDoc(OTHER), response, 'sk1')
+    expect(frameOf(written)).toEqual(FRAME)
+  })
+})
+
+describe('partSolvePayload edit-session fields', () => {
+  const editDoc = (rollback?: number): PartDoc => ({
+    version: 5,
+    kind: 'part',
+    ...(rollback === undefined ? {} : { rollback }),
+    features: [
+      ...BUILTIN_FEATURE_DEFAULTS.map(feature => ({ ...feature })),
+      { id: 'sk1', kind: 'sketch', entities: [], initial: {} },
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: ['sk1'], distance: 5 } },
+      { id: 'ex2', kind: 'extrude', extrude: { sketch: ['sk1'], distance: 3 } },
+    ],
+  } as unknown as PartDoc)
+  const ids = (payload: Record<string, unknown>) =>
+    (payload.features as { id: string }[]).map(feature => feature.id)
+
+  it('slices at the open edit rollback and carries is_preview and pick_boundary', () => {
+    const payload = partSolvePayload(editDoc(), 'doc', {
+      editingFeatureId: 'ex1',
+      rollbackPosition: 6,
+      pickBoundary: 1,
+    })
+    expect(ids(payload)).toEqual(['sk1', 'ex1'])
+    expect(payload.rollback_position).toBe(2)
+    expect(payload.is_preview).toBe(true)
+    expect(payload.pick_boundary).toBe(1)
+  })
+
+  it('omits pick_boundary when the open edit has none', () => {
+    const payload = partSolvePayload(editDoc(), 'doc', {
+      editingFeatureId: 'sk1',
+      rollbackPosition: 5,
+      pickBoundary: null,
+    })
+    expect(ids(payload)).toEqual(['sk1'])
+    expect(payload.rollback_position).toBe(1)
+    expect(payload.is_preview).toBe(true)
+    expect(payload).not.toHaveProperty('pick_boundary')
+  })
+
+  it('restores the parked document rollback after the edit closes', () => {
+    const closed = partSolvePayload(editDoc(5), 'doc', {
+      editingFeatureId: null,
+      rollbackPosition: null,
+      pickBoundary: null,
+    })
+    expect(ids(closed)).toEqual(['sk1'])
+    expect(closed.rollback_position).toBe(1)
+    expect(closed.is_preview).toBe(true)
+    expect(closed).not.toHaveProperty('pick_boundary')
+
+    const unrolled = partSolvePayload(editDoc(), 'doc')
+    expect(ids(unrolled)).toEqual(['sk1', 'ex1', 'ex2'])
+    expect(unrolled.rollback_position).toBe(3)
+    expect(unrolled.is_preview).toBe(false)
+    expect(unrolled).not.toHaveProperty('pick_boundary')
   })
 })
 

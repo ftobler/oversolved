@@ -1,4 +1,4 @@
-// The status card's vocabulary over the engine rows and host notes. A view the
+// The drawing status vocabulary over the engine rows and host notes. A view the
 // engine calls ok can still carry a message: its own render dropped visible
 // lines, which is a warning rather than silence.
 
@@ -57,6 +57,14 @@ describe('drawingStatuses', () => {
       errors: new Map([['v1', 'the projection did not arrive']]),
     }))
     expect(failed[0].level).toBe('error')
+  })
+
+  it('maps pending and note rows to no edit-card mark', () => {
+    expect(statusMark({ view: 'v1', level: 'pending', message: 'V1: projection pending' }))
+      .toEqual({ level: null, message: '' })
+    expect(statusMark({ view: 'v1', level: 'note', message: 'V1: informational' }))
+      .toEqual({ level: null, message: '' })
+    expect(statusMark(undefined)).toEqual({ level: null, message: '' })
   })
 
   it('names a missing source neutrally, with or without its last known name', () => {

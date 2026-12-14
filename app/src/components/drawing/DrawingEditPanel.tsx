@@ -11,10 +11,13 @@ import type {
 } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
+import { statusMark, statusOfView, type DrawingViewStatus } from '@/drawing/status'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
+import '@/components/layout/Glass.css'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
+import { StatusPanel } from '@/components/shared/StatusPanel'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -32,6 +35,7 @@ export interface DrawingEditPanelProps {
   doc: DrawingDoc | null
   editingId: string | null
   session: DrawingSession | null
+  statuses: readonly DrawingViewStatus[]
   parts: readonly DrawingPartChoice[]
   nameOf: (docId: string) => string | undefined
   onPickPart: (viewId: string, currentDocId: string) => void
@@ -245,6 +249,7 @@ export function DrawingEditPanel({
   doc,
   editingId,
   session,
+  statuses,
   parts,
   nameOf,
   onPickPart,
@@ -257,26 +262,32 @@ export function DrawingEditPanel({
   const feature = featureById(doc, editingId)
   if (!feature) return null
   const name = featureLabel(doc, feature)
+  // The same row source the tree reads, so the card and the row mark cannot
+  // disagree; pending and note rows carry no mark in the card either.
+  const mark = statusMark(statusOfView(statuses, feature.id))
   const execute = (mutation: unknown) => { session.execute(mutation) }
   const target = `@${feature.id}`
 
   const header = (children: ReactNode) => (
-    <div className="glass-panel feature-edit-panel drawing-edit-panel">
-      <CardHeader
-        icon={iconFor(feature)}
-        title={name}
-        actions={(
-          <>
-            <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
-              <Icon src={renameIcon} />
-            </button>
-            <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
-            <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
-          </>
-        )}
-      />
-      <div className="feature-edit-panel-body">{children}</div>
-    </div>
+    <>
+      <div className="glass-panel feature-edit-panel drawing-edit-panel">
+        <CardHeader
+          icon={iconFor(feature)}
+          title={name}
+          actions={(
+            <>
+              <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
+                <Icon src={renameIcon} />
+              </button>
+              <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
+              <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
+            </>
+          )}
+        />
+        <div className="feature-edit-panel-body">{children}</div>
+      </div>
+      <StatusPanel mark={mark} />
+    </>
   )
 
   if (feature.kind === 'sheet') {
