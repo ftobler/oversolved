@@ -118,6 +118,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     session: drawingSession(),
     doc: null,
     parts: [{ id: 'part-1', name: 'Bracket' }],
+    selection: ['v1'],
     selectedFeature: null,
     selectedView: 'v1',
     sheetId: 's1',

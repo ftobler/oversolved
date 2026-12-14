@@ -188,7 +188,8 @@
   color: #ff6b61;
 }
 
-.drawing-ghost {
+.drawing-ghost,
+.drawing-lasso {
   pointer-events: none;
 }
 

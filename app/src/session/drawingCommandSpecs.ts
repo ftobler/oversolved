@@ -11,6 +11,7 @@
 import type { DrawingDoc, ProjectionAngle, Side, SourceRef } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
+import type { DrawingSelection } from '@/drawing/selection'
 import type { CommandName } from '@/utils/core/commandNames'
 import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
 import {
@@ -39,8 +40,10 @@ export interface DrawingCommandContext extends CommandContext {
   doc: DrawingDoc | null
   // Every live part entry in the open workspace, the add_base_view source pool.
   parts: readonly DrawingPartChoice[]
-  // The tree/selection subject, one at most (a note and a view cannot both be
-  // the delete subject).
+  // Every selected feature id; a sheet is only selected from the tree.
+  selection: DrawingSelection
+  // The single-selection derived values the one-feature commands read. Both
+  // are null whenever the selection is not exactly one matching feature.
   selectedFeature: string | null
   selectedView: string | null
   // The sheet a fresh view or note lands on.
@@ -306,10 +309,10 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'delete_selected',
     label: 'Delete',
     params: noParams(),
-    enabled: ctx => ctx.selectedFeature === null ? 'select a sheet, view or note first' : true,
+    enabled: ctx => ctx.selection.length === 0 ? 'select a sheet, view or note first' : true,
     undoable: true,
     run: ctx => {
-      if (ctx.selectedFeature === null) return errorResult('refused', 'select a sheet, view or note first')
+      if (ctx.selection.length === 0) return errorResult('refused', 'select a sheet, view or note first')
       ctx.deleteSelected()
       return okResult()
     },
@@ -352,6 +355,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
+      if (ctx.selection.length > 1) return 'select exactly one view to project from'
       if (ctx.selectedView === null) return 'select a view to project from'
       return true
     },
@@ -382,6 +386,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
+      if (ctx.selection.length > 1) return 'select exactly one view to dimension'
       if (ctx.selectedView === null) return 'select a view to dimension'
       return true
     },
@@ -397,6 +402,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     params: projectedParams,
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
+      if (ctx.selection.length > 1) return 'select exactly one view to project from'
       if (ctx.selectedView === null) return 'select a view to project from'
       return true
     },

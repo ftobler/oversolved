@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingViewStatus } from '@/drawing/status'
+import type { DrawingSelection } from '@/drawing/selection'
 import { statusOfView, statusMark } from '@/drawing/status'
 import { RowIcon } from '@/components/layout/RowIcon'
 import {
@@ -9,6 +10,7 @@ import {
   featureLabel,
   dimensionView,
   dimensionsOf,
+  isView,
   noteTarget,
   notesOf,
   sheetFeatures,
@@ -16,6 +18,7 @@ import {
   viewParent,
 } from '@/drawing/viewModel'
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
+import { useListRangeSelect } from '@/components/layout/useRangeSelect'
 import TileMenu from '@/components/dialogs/TileMenu'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import iconRenameIcon from '@/assets/icons/rename.svg'
@@ -34,9 +37,10 @@ import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 export interface DrawingTreeProps {
   doc: DrawingDoc
   statuses: readonly DrawingViewStatus[]
-  selectedId: string | null
+  selection: DrawingSelection
   editingId: string | null
-  onSelect: (id: string) => void
+  onSelect: (id: string, toggle: boolean) => void
+  onSelectRange: (ids: readonly string[], replaceRange: readonly string[]) => void
   onEdit: (id: string) => void
   onRename: (id: string, currentName: string) => void
   onToggleVisible: (id: string, visible: boolean) => void
@@ -69,9 +73,10 @@ function iconFor(feature: DrawingFeature): string {
 export function DrawingTree({
   doc,
   statuses,
-  selectedId,
+  selection,
   editingId,
   onSelect,
+  onSelectRange,
   onEdit,
   onRename,
   onToggleVisible,
@@ -86,6 +91,22 @@ export function DrawingTree({
   const views = useMemo(() => viewFeatures(doc), [doc])
   const notes = useMemo(() => notesOf(doc), [doc])
   const dimensions = useMemo(() => dimensionsOf(doc), [doc])
+  const selectedSet = useMemo(() => new Set(selection), [selection])
+  const relatedIds = useMemo(() => {
+    const related = new Set<string>()
+    for (const id of selection) {
+      const feature = featureById(doc, id)
+      if (!feature || !isView(feature)) continue
+      for (const dimension of dimensions) {
+        if (dimensionView(dimension) === feature.id) related.add(dimension.id)
+      }
+      for (const note of notes) {
+        if (bareRef(noteTarget(note)) === feature.id) related.add(note.id)
+      }
+    }
+    for (const id of selection) related.delete(id)
+    return related
+  }, [doc, selection, dimensions, notes])
 
   const reorder = useRowReorderGesture({
     listRef,
@@ -111,6 +132,44 @@ export function DrawingTree({
       const parent = viewParent(view)
       return parent !== null && bareRef(parent) === bareRef(parentId)
     })
+
+  const rowOrder = useMemo(() => {
+    const order: string[] = []
+    const childrenOf = (feature: DrawingFeature): DrawingFeature[] => {
+      if (feature.kind === 'sheet') {
+        return [
+          ...views.filter(view => view.kind === 'base_view' && sheetOfView(view.id) === feature.id),
+          ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
+        ]
+      }
+      if (feature.kind === 'note' || feature.kind === 'dimension') return []
+      return [
+        ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
+        ...dimensions.filter(dimension => dimensionView(dimension) === feature.id),
+        ...childViews(feature.id),
+      ]
+    }
+    const visit = (feature: DrawingFeature) => {
+      order.push(feature.id)
+      for (const child of childrenOf(feature)) visit(child)
+    }
+    for (const sheet of sheets) visit(sheet)
+    for (const note of notes) {
+      if (featureById(doc, noteTarget(note)) === undefined) visit(note)
+    }
+    return order
+    // The view helpers read the same doc-derived arrays above; the row order
+    // only moves when the document's features do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, sheets, views, notes, dimensions])
+
+  const rangeTarget = useMemo(() => ({
+    selection: () => selectedSet,
+    selectRange: (ids: readonly string[], replaceRange: readonly string[]) => {
+      onSelectRange(ids, replaceRange)
+    },
+  }), [selectedSet, onSelectRange])
+  const rowRange = useListRangeSelect(rowOrder, rangeTarget)
 
   const openMenu = (event: ReactMouseEvent, id: string) => {
     event.stopPropagation()
@@ -149,7 +208,8 @@ export function DrawingTree({
   ) => {
     const id = feature.id
     const label = featureLabel(doc, feature)
-    const selected = selectedId === id
+    const selected = selectedSet.has(id)
+    const related = relatedIds.has(id)
     const editing = editingId === id
     const status = statusOfView(statuses, id)
     const mark = statusMark(status)
@@ -158,7 +218,7 @@ export function DrawingTree({
     return (
       <li
         key={id}
-        className={`feature-item drawing-row${isSheet ? ' drawing-sheet-row' : ''}${selected ? ' selected' : ''}${editing ? ' editing' : ''}${hidden ? ' invisible' : ''}${reorder.draggedId === id ? ' dragging' : ''}${isSheet && !editing ? ' draggable' : ''}`}
+        className={`feature-item drawing-row${isSheet ? ' drawing-sheet-row' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${hidden ? ' invisible' : ''}${reorder.draggedId === id ? ' dragging' : ''}${isSheet && !editing ? ' draggable' : ''}`}
         role="option"
         tabIndex={0}
         aria-selected={selected}
@@ -166,19 +226,22 @@ export function DrawingTree({
         onClick={event => {
           event.stopPropagation()
           if (reorder.suppressClick()) return
-          onSelect(id)
+          if (event.shiftKey && rowRange.extendTo(id)) return
+          rowRange.plainClick(id)
+          onSelect(id, event.ctrlKey || event.metaKey)
         }}
         onDoubleClick={event => { event.stopPropagation(); onEdit(id) }}
         onContextMenu={event => {
           event.preventDefault()
-          onSelect(id)
+          if (!selectedSet.has(id)) onSelect(id, false)
           openMenu(event, id)
         }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return
           if (event.key !== 'Enter' && event.key !== ' ') return
           event.preventDefault()
-          onSelect(id)
+          rowRange.plainClick(id)
+          onSelect(id, false)
         }}
         onPointerDown={event => {
           if (!isSheet || editing) return

@@ -33,7 +33,7 @@ vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 const backend = vi.hoisted(() => ({
   content: '',
   name: 'Sheet',
-  save: vi.fn(async () => {}),
+  save: vi.fn(async (_id: string, _payload: { content: string }) => {}),
   clone: vi.fn(async () => ({ uuid: 'clone' })),
 }))
 
@@ -122,6 +122,45 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
     a: { ref: aRef ?? fixtureEdge(5), role: 'mid' },
     b: { ref: bRef ?? fixtureEdge(8), role: 'mid' },
     text_at: [20, -20],
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+function drawingYamlWithThreeViews(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  for (const [id, x] of [['v1', 100], ['v2', 160], ['v3', 230]] as const) {
+    session.execute({
+      type: 'add_base_view', id, sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [x, 150],
+    })
+  }
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+function drawingYamlWithTwoViewsAndNote(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [120, 150],
+  })
+  session.execute({
+    type: 'add_base_view', id: 'v2', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [240, 150],
+  })
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
+    at: [60, 30], text: 'NOTE',
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -242,9 +281,16 @@ function mouse(type: string, init: MouseEventInit): MouseEvent {
   return new MouseEvent(type, { bubbles: true, ...init })
 }
 
-function clickEdge(edge: Element, clientX = 100, clientY = 100): void {
-  fireEvent(edge, mouse('pointerdown', { button: 0, clientX, clientY, buttons: 1 }))
-  fireEvent(edge, mouse('pointerup', { clientX, clientY }))
+function clickEdge(edge: Element, clientX = 100, clientY = 100, mods: MouseEventInit = {}): void {
+  fireEvent(edge, mouse('pointerdown', { button: 0, clientX, clientY, buttons: 1, ...mods }))
+  fireEvent(edge, mouse('pointerup', { clientX, clientY, ...mods }))
+}
+
+function rowFor(label: string): HTMLElement {
+  const span = [...document.querySelectorAll('.drawing-tree-panel .feature-name')]
+    .find(node => node.textContent === label)
+  if (!span) throw new Error(`drawing row not found: ${label}`)
+  return span.closest('li') as HTMLElement
 }
 
 beforeAll(() => {
@@ -338,12 +384,17 @@ describe('drawing editor page', () => {
     expect((await screen.findAllByText('Base view 1')).length).toBeGreaterThan(0)
     const edge = await waitForEdges(container)
     const pick = edge.getAttribute('data-pick')!
-    const groupBefore = container.querySelector('.drawing-visible [data-group-id="view:v1"]')
+    const groupBefore = container.querySelector('.drawing-visible [data-group-id^="view:"]')
+    const viewId = groupBefore!.getAttribute('data-group-id')!.slice('view:'.length)
     fireEvent.pointerMove(edge)
     const style = container.querySelector('svg style')
-    expect(style?.textContent).toContain(`data-pick="${pick}"`)
+    // Hover resolves the pick to its whole view, the same target a click
+    // selects, and brightens it instead of painting one primitive blue.
+    expect(style?.textContent).toContain(`[data-group="view:${viewId}"] [data-pick]`)
+    expect(style?.textContent).toContain('filter: brightness(1.5)')
+    expect(style?.textContent).not.toContain(`data-pick="${pick}"`)
     // Hover is one injected style; the Rust group's DOM node did not move.
-    expect(container.querySelector('.drawing-visible [data-group-id="view:v1"]')).toBe(groupBefore)
+    expect(container.querySelector(`.drawing-visible [data-group-id="view:${viewId}"]`)).toBe(groupBefore)
   })
 
   it('uses one selection for the tree and the canvas, and only a double click edits', async () => {
@@ -574,6 +625,190 @@ describe('drawing editor page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Projected view 1')).toBeNull())
     expect(screen.queryByText('Base view 1')).toBeNull()
+  })
+
+  it('marks the whole selected view group on the sheet style, not one primitive', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(container.querySelector('[data-group="view:v1"] [data-pick^="e:"]')).not.toBeNull())
+    const edge = container.querySelector<SVGElement>('[data-group="view:v1"] [data-pick^="e:"]')!
+    const pick = edge.getAttribute('data-pick')!
+    clickEdge(edge)
+
+    const style = container.querySelector('svg style')?.textContent ?? ''
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick]')
+    expect(style).toContain('stroke: var(--pick) !important;')
+    expect(style).toContain('stroke-width: 2px !important;')
+    expect(style).toContain('vector-effect: non-scaling-stroke !important;')
+    expect(style).not.toContain(`data-pick="${pick}"`)
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+  })
+
+  it('adds a second view with Ctrl click, hiding the edit card until one is left', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    expect(container.querySelector('.drawing-edit-panel')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('[data-group="view:v2"] [data-pick^="e:"]')).not.toBeNull())
+
+    const secondEdge = () => container.querySelector<SVGElement>('[data-group="view:v2"] [data-pick^="e:"]')!
+    clickEdge(secondEdge(), 120, 120, { ctrlKey: true })
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Projected view 1').classList.contains('selected')).toBe(true)
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+
+    clickEdge(secondEdge(), 120, 120, { ctrlKey: true })
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Projected view 1').classList.contains('selected')).toBe(false)
+    expect(container.querySelector('.drawing-edit-panel')).not.toBeNull()
+  })
+
+  it('lasso selects two wholly inside views and skips one crossing the edge', async () => {
+    backend.content = drawingYamlWithThreeViews()
+    const boxes = {
+      v1: { minX: 70, minY: 90, maxX: 110, maxY: 120 },
+      v2: { minX: 130, minY: 90, maxX: 170, maxY: 120 },
+      v3: { minX: 210, minY: 90, maxX: 250, maxY: 120 },
+    }
+    const proto = SVGElement.prototype as unknown as { getBBox?: unknown }
+    const had = Object.prototype.hasOwnProperty.call(proto, 'getBBox')
+    const old = proto.getBBox
+    Object.defineProperty(proto, 'getBBox', {
+      configurable: true,
+      writable: true,
+      value(this: SVGElement) {
+        const group = this.getAttribute('data-group') ?? ''
+        const box = boxes[group.slice('view:'.length) as keyof typeof boxes]
+        if (!group.startsWith('view:') || !box) throw new Error('no box')
+        return {
+          x: box.minX, y: 297 - box.maxY,
+          width: box.maxX - box.minX, height: box.maxY - box.minY,
+        }
+      },
+    })
+    try {
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitForEdges(container)
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      const vb = viewBoxOf(svg)
+      const client = (x: number, y: number): [number, number] => [
+        ((x - vb.x) / vb.w) * 800,
+        ((297 - y - vb.y) / vb.h) * 600,
+      ]
+      const [sx, sy] = client(60, 130)
+      const [ex, ey] = client(190, 80)
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX: sx, clientY: sy, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: ex, clientY: ey, buttons: 1 }))
+      fireEvent(svg, mouse('pointerup', { clientX: ex, clientY: ey }))
+
+      expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+      expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
+      expect(rowFor('Base view 3').classList.contains('selected')).toBe(false)
+      const style = container.querySelector('svg style')?.textContent ?? ''
+      expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick]')
+      expect(style).toContain('.drawing-visible [data-group="view:v2"] [data-pick]')
+      expect(style).not.toContain('[data-group="view:v3"] [data-pick]')
+    } finally {
+      if (had) Object.defineProperty(proto, 'getBBox', { configurable: true, writable: true, value: old })
+      else delete proto.getBBox
+    }
+  })
+
+  it('deletes two selected views in one undo step', async () => {
+    backend.content = drawingYamlWithThreeViews()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.click(rowFor('Base view 2'), { ctrlKey: true })
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
+    await waitFor(() => expect(container.querySelector('[data-group-id="view:v1"]')).not.toBeNull())
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => {
+      expect(container.querySelectorAll('.drawing-row')).toHaveLength(2)
+      expect(container.querySelector('[data-group-id="view:v1"]')).toBeNull()
+      expect(container.querySelector('[data-group-id="view:v2"]')).toBeNull()
+    })
+    expect(container.querySelector('[data-group-id="view:v3"]')).not.toBeNull()
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(container.querySelectorAll('.drawing-row')).toHaveLength(4))
+    expect(container.querySelector('[data-group-id="view:v1"]')).not.toBeNull()
+    expect(container.querySelector('[data-group-id="view:v2"]')).not.toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('marks a selected view related rows for its dimensions and attached notes', async () => {
+    backend.content = drawingYamlWithDimension()
+    renderEditor()
+    await screen.findByText('Base view 1')
+    expect(rowFor('Dimension 1').classList.contains('related')).toBe(false)
+    fireEvent.click(rowFor('Base view 1'))
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Dimension 1').classList.contains('related')).toBe(true)
+    expect(rowFor('Dimension 1').classList.contains('selected')).toBe(false)
+  })
+
+  it('disables Projected View when two views are selected', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(rowFor('Base view 1'))
+    expect(screen.getByLabelText('Projected View')).not.toBeDisabled()
+    fireEvent.click(rowFor('Projected view 1'), { ctrlKey: true })
+    expect(screen.getByLabelText('Projected View')).toBeDisabled()
+    expect(screen.getByLabelText('Dimension')).toBeDisabled()
+  })
+
+  it('drags two selected views and a selected sheet note by one exact delta and one undo step', async () => {
+    backend.content = drawingYamlWithTwoViewsAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.click(rowFor('Base view 2'), { ctrlKey: true })
+    fireEvent.click(rowFor('Note 1'), { ctrlKey: true })
+    for (const label of ['Base view 1', 'Base view 2', 'Note 1']) {
+      expect(rowFor(label).classList.contains('selected')).toBe(true)
+    }
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const vb = viewBoxOf(svg)
+    const dx = 10
+    const dxPx = dx * 800 / vb.w
+    const edge = container.querySelector<SVGElement>('[data-group-id="view:v1"] [data-pick^="e:"]')!
+    const before = {
+      v1: container.querySelector('[data-group-id="view:v1"]')!.innerHTML,
+      v2: container.querySelector('[data-group-id="view:v2"]')!.innerHTML,
+      noteX: Number(/translate\(([-\d.]+)/.exec(container.querySelector('[data-pick="n:n1"]')?.getAttribute('transform') ?? '')?.[1]),
+    }
+    const firstLineX = (id: string) => Number(
+      container.querySelector(`[data-group-id="view:${id}"] line`)!.getAttribute('x1'),
+    )
+    const v1Before = firstLineX('v1')
+    const v2Before = firstLineX('v2')
+
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 100 + dxPx, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 100 + dxPx, clientY: 100 }))
+
+    await waitFor(() => expect(firstLineX('v1')).not.toBe(v1Before))
+    expect(firstLineX('v1') - v1Before).toBeCloseTo(dx, 6)
+    expect(firstLineX('v2') - v2Before).toBeCloseTo(dx, 6)
+    const noteXAfter = Number(/translate\(([-\d.]+)/.exec(container.querySelector('[data-pick="n:n1"]')?.getAttribute('transform') ?? '')?.[1])
+    expect(noteXAfter - before.noteX).toBeCloseTo(dx, 6)
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+    expect(container.querySelector('[data-group-id="view:v1"]')!.innerHTML).toBe(before.v1)
+    expect(container.querySelector('[data-group-id="view:v2"]')!.innerHTML).toBe(before.v2)
   })
 })
 
