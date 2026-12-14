@@ -803,8 +803,8 @@ export function booleanResultProblem(
     const freeform = [result, target, ...tools].some(
       (shape) => hasFreeformSurface(oc, scope, shape),
     )
-    const readAccurate = (_oc: OccModule, _scope: DisposeScope, shape: OccShape): number =>
-      volumeForMeasure(oc, scope, shape)
+    const readAccurate = (readOc: OccModule, readScope: DisposeScope, shape: OccShape): number =>
+      volumeForMeasure(readOc, readScope, shape)
     const lawTolFor = (targetVolume: number, toolSum: number) =>
       1e-4 * Math.max(targetVolume, toolSum, 1)
     let shared = closedOperands && op !== 'common'
