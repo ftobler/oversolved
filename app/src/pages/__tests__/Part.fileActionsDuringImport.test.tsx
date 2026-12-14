@@ -1,12 +1,14 @@
 /**
- * The STEP import is an add path, so it closes any open feature editor before
- * the import lands. The header gate disables Import STEP (and Export) while
- * editingFeatureId is set, so the obvious mid-edit click is gone, but the
+ * The STEP import is an add path, so it closes a non-sketch feature editor
+ * before the import lands. The header gate disables Import STEP (and Export)
+ * while editingFeatureId is set, so the obvious mid-edit click is gone, but the
  * picker leaves an async window: the button is clicked while enabled, then the
  * user picks a file, and an edit can open while onchange awaits the read and
  * the registry write. These tests drive that window directly and pin that the
- * defensive close still commits the open edit and records the import as its
- * own undo step, while a failed read or registry write leaves the edit alone.
+ * defensive close still commits a non-sketch open edit and records the import
+ * as its own undo step, that a sketch edit opened in the same window refuses
+ * the import and stays open, and that a failed read or registry write leaves
+ * the edit alone.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
@@ -16,9 +18,11 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import { BUILTIN_FEATURE_IDS } from '@/hooks/usePartDoc'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
+import { NEEDS_CLOSED_SKETCH } from '@/utils/sketchTool'
 
 const mockSolveViaWorker = vi.hoisted(() => vi.fn())
 const mockRegistryCreate = vi.hoisted(() => vi.fn(async () => ({ id: 'file-1' })))
+const mockRegistryRemove = vi.hoisted(() => vi.fn(async () => {}))
 const mockOpenExport = vi.hoisted(() => vi.fn())
 
 vi.mock('@/kernel/worker/solverClient', () => ({
@@ -28,7 +32,10 @@ vi.mock('@/kernel/worker/solverClient', () => ({
 
 vi.mock('@/persistence/fileRegistry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/persistence/fileRegistry')>()
-  return { ...actual, getFileRegistry: () => ({ create: mockRegistryCreate }) }
+  return {
+    ...actual,
+    getFileRegistry: () => ({ create: mockRegistryCreate, remove: mockRegistryRemove }),
+  }
 })
 
 vi.mock('../../components/Viewport', async () =>
@@ -183,6 +190,93 @@ describe('Part - file actions and STEP import around an open edit', () => {
     await waitFor(() => expect(userFeatures().some(f => f.kind === 'import_step')).toBe(true))
     expect(useEditorState.getState().editingFeatureId).toBeNull()
     expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore + 1)
+    picker.restore()
+  })
+
+  it('a sketch edit opened during the picker refuses the import and leaves the sketch open', async () => {
+    renderPart()
+    // Same async window: the button was enabled when clicked, then the sketch
+    // edit opens before the picked file is committed. An import would commit
+    // the half-authored sketch, so the page guard refuses it outright.
+    const picker = openPicker()
+    await openSketchEdit()
+    await waitFor(() => expect(useEditorState.getState().activeFeatureId).toBe('sk1'))
+    const undoBefore = usePartEditorStore.getState().undoStack.length
+
+    await chooseFile(picker.input, { name: 'bracket.step', size: 32, arrayBuffer: async () => new ArrayBuffer(8) })
+
+    await waitFor(() => expect(screen.getByText(NEEDS_CLOSED_SKETCH)).toBeInTheDocument())
+    expect(mockRegistryCreate).not.toHaveBeenCalled()
+    expect(userFeatures().some(f => f.kind === 'import_step')).toBe(false)
+    expect(useEditorState.getState().editingFeatureId).toBe('sk1')
+    expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore)
+    picker.restore()
+  })
+
+  it('a sketch edit opened while the file is being read refuses before any registry write', async () => {
+    renderPart()
+    const picker = openPicker()
+    let releaseRead: (bytes: ArrayBuffer) => void = () => {}
+    Object.defineProperty(picker.input, 'files', {
+      value: [{
+        name: 'bracket.step',
+        size: 32,
+        arrayBuffer: () => new Promise<ArrayBuffer>(resolve => { releaseRead = resolve }),
+      }],
+      configurable: true,
+    })
+    let pending: Promise<void> = Promise.resolve()
+    await act(async () => {
+      pending = picker.input.onchange?.(new Event('change')) as Promise<void>
+    })
+
+    // The read is suspended mid-await when the sketch edit opens.
+    await openSketchEdit()
+    await waitFor(() => expect(useEditorState.getState().activeFeatureId).toBe('sk1'))
+    const undoBefore = usePartEditorStore.getState().undoStack.length
+
+    releaseRead(new ArrayBuffer(8))
+    await act(async () => { await pending })
+
+    await waitFor(() => expect(screen.getByText(NEEDS_CLOSED_SKETCH)).toBeInTheDocument())
+    expect(mockRegistryCreate).not.toHaveBeenCalled()
+    expect(mockRegistryRemove).not.toHaveBeenCalled()
+    expect(userFeatures().some(f => f.kind === 'import_step')).toBe(false)
+    expect(useEditorState.getState().editingFeatureId).toBe('sk1')
+    expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore)
+    picker.restore()
+  })
+
+  it('a sketch edit opened while the file is being registered removes the unused entry', async () => {
+    renderPart()
+    const picker = openPicker()
+    let releaseCreate: (entry: { id: string }) => void = () => {}
+    mockRegistryCreate.mockImplementationOnce(() => new Promise(resolve => { releaseCreate = resolve }))
+    let pending: Promise<void> = Promise.resolve()
+    await act(async () => {
+      Object.defineProperty(picker.input, 'files', {
+        value: [{ name: 'bracket.step', size: 32, arrayBuffer: async () => new ArrayBuffer(8) }],
+        configurable: true,
+      })
+      pending = picker.input.onchange?.(new Event('change')) as Promise<void>
+    })
+    await waitFor(() => expect(mockRegistryCreate).toHaveBeenCalledTimes(1))
+
+    // The registry create is suspended mid-await when the sketch edit opens.
+    await openSketchEdit()
+    await waitFor(() => expect(useEditorState.getState().activeFeatureId).toBe('sk1'))
+    const undoBefore = usePartEditorStore.getState().undoStack.length
+
+    releaseCreate({ id: 'file-1' })
+    await act(async () => { await pending })
+
+    await waitFor(() => expect(screen.getByText(NEEDS_CLOSED_SKETCH)).toBeInTheDocument())
+    // The entry was created before the refusal: it is removed again, so the
+    // registry keeps no unreferenced STEP file.
+    expect(mockRegistryRemove).toHaveBeenCalledWith('file-1')
+    expect(userFeatures().some(f => f.kind === 'import_step')).toBe(false)
+    expect(useEditorState.getState().editingFeatureId).toBe('sk1')
+    expect(usePartEditorStore.getState().undoStack.length).toBe(undoBefore)
     picker.restore()
   })
 

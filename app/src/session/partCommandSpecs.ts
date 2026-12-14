@@ -18,7 +18,7 @@ import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/ya
 import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
-import { sketchToolGate } from '@/utils/sketchTool'
+import { partFeatureToolGate, sketchToolGate } from '@/utils/sketchTool'
 import { gate, type ToolGate } from '@/utils/toolGate'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -209,6 +209,35 @@ function sketchOnly(spec: PartCommandSpec): PartCommandSpec {
   }
 }
 
+/** The mirror of sketchVerdict: a sketch already owns the document, so no
+ *  part-level add may run until its own OK or Cancel. */
+function partFeatureVerdict(ctx: PartCommandContext): ToolGate {
+  return partFeatureToolGate(ctx.state().activeFeatureId)
+}
+
+/** The same verdict as a refusal, for a caller that executed a locked add
+ *  anyway (a key binding or a script). Reaching it writes nothing and leaves
+ *  the sketch edit exactly as it was. */
+function partFeatureRefusal(ctx: PartCommandContext): SessionFailure | null {
+  const verdict = partFeatureVerdict(ctx)
+  return verdict === true ? null : errorResult('refused', verdict)
+}
+
+/** Wrap a part-level feature add: the sketch-edit lock runs before the spec's
+ *  own condition, and the body refuses rather than committing the sketch when a
+ *  caller skips the enabled check. The sheet adds compose this outermost so a
+ *  sketch edit reports its own lock before the sheet identity's. */
+function partFeatureOnly(spec: PartCommandSpec): PartCommandSpec {
+  return {
+    ...spec,
+    enabled: ctx => {
+      const verdict = partFeatureVerdict(ctx)
+      return verdict === true ? spec.enabled(ctx) : verdict
+    },
+    run: (ctx, params) => partFeatureRefusal(ctx) ?? spec.run(ctx, params),
+  }
+}
+
 // A tool activation: disarm (null) or arm the tool id.
 function toolSpec(id: CommandName, label: string, tool: ActiveTool): PartCommandSpec {
   return {
@@ -348,17 +377,23 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
 // The flat view's command, with no default key binding: it flips the sheet the
 // open feature or the single selected tracked body names. The page owns that
 // resolution (it reads the sheets map and the selection), so a headless context
-// answers unsupported rather than silently doing nothing. A part that is not
-// sheet metal has no sheet to flip, and the command reports the same lock the
-// toolbar disables with.
+// answers unsupported rather than silently doing nothing. It writes the
+// persisted sheet view, so it is a part-level edit: a sketch edit locks it with
+// the same gate as the adds, and a part that is not sheet metal reports the
+// sheet-body lock the toolbar disables with.
 const toggleSheetViewSpec: PartCommandSpec = {
   id: 'toggle_sheet_view',
   label: 'Toggle flat view',
   shortcut: partShortcut('toggle_sheet_view'),
   params: noParams(),
   undoable: true,
-  enabled: sheetMetalVerdict,
+  enabled: ctx => {
+    const sketch = partFeatureVerdict(ctx)
+    return sketch === true ? sheetMetalVerdict(ctx) : sketch
+  },
   run: ctx => {
+    const sketch = partFeatureRefusal(ctx)
+    if (sketch !== null) return sketch
     const locked = sheetMetalRefusal(ctx)
     if (locked !== null) return locked
     return ctx.toggleSheetView() ?? okResult()
@@ -790,20 +825,22 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   sketchOnly(filletCornersSpec),
   sketchOnly(patternEntitiesSpec),
   sketchOnly(offsetSpec),
-  addExtrudeSpec,
-  addHoleSpec,
-  addTransformSpec,
-  addShellSpec,
-  addMoveFaceSpec,
-  addDeleteFaceSpec,
-  addSplitSpec,
-  addLinearPatternSpec,
-  addCircularPatternSpec,
-  addCurvePatternSpec,
-  addInstancePatternSpec,
-  addWrapSpec,
-  addSheetMetalStartSpec,
-  addSheetEdgeFlangeSpec,
-  addSheetMetalEndSpec,
+  // Every part-level add is closed while a sketch is the open edit: an add
+  // would have to commit the half-authored sketch to exist.
+  partFeatureOnly(addExtrudeSpec),
+  partFeatureOnly(addHoleSpec),
+  partFeatureOnly(addTransformSpec),
+  partFeatureOnly(addShellSpec),
+  partFeatureOnly(addMoveFaceSpec),
+  partFeatureOnly(addDeleteFaceSpec),
+  partFeatureOnly(addSplitSpec),
+  partFeatureOnly(addLinearPatternSpec),
+  partFeatureOnly(addCircularPatternSpec),
+  partFeatureOnly(addCurvePatternSpec),
+  partFeatureOnly(addInstancePatternSpec),
+  partFeatureOnly(addWrapSpec),
+  partFeatureOnly(addSheetMetalStartSpec),
+  partFeatureOnly(addSheetEdgeFlangeSpec),
+  partFeatureOnly(addSheetMetalEndSpec),
   toggleSheetViewSpec,
 ]
