@@ -827,6 +827,9 @@ export function booleanResultProblem(
         const accurateProblem = finiteProblem(vr, vt, vsum)
         if (accurateProblem !== null) return accurateProblem
         shared = sharedMaterialOf(oc, scope, target, tools, true)
+        if (shared !== null && !Number.isFinite(shared)) {
+          return `the shared volume is not finite (${shared})`
+        }
       }
     }
     const tol = tolFor(vt, vsum)
