@@ -12,7 +12,7 @@ import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partFailure, assemblyVerdict } from '@/utils/core/assemblyStatus'
 import { RowIcon } from '@/components/layout/RowIcon'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
-import { readSelection, type AssemblySubject } from '@/utils/assemblySelection'
+import { readSelection, readRowSelection, primaryRowSelection, type AssemblyRowSelection, type AssemblySubject } from '@/utils/assemblySelection'
 import {
   buildAssemblyTree,
   leafPathOf,
@@ -28,6 +28,7 @@ import {
   DEFAULT_PRESS_IGNORE_SELECTOR,
   useRowReorderGesture,
 } from '@/components/layout/useRowReorderGesture'
+import { useListRangeSelect } from '@/components/layout/useRangeSelect'
 import { useLongPress } from '@/hooks/useLongPress'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
 import TileMenu from '@/components/dialogs/TileMenu'
@@ -82,9 +83,26 @@ export interface AssemblyTreeProps {
   hiddenLeafPaths?: ReadonlySet<string>
   onSetLeafVisible?: (key: string, visible: boolean) => void
   // The tree subject: at most one part handle or mate id. The union makes "both
-  // a part and a mate selected" unrepresentable, so cross-highlight and the row
-  // `.selected` read derive from one slot instead of two independent fields.
+  // a part and a mate selected" unrepresentable. The cross-highlight reads it;
+  // the rows' `.selected` read comes from `rowSelection` below.
   subject?: AssemblySubject | null
+  // The rows drawn as selected: the range set beside the subject. Absent falls
+  // back to the subject's own row, so a caller that never widens reads exactly
+  // as before the range gesture existed.
+  rowSelection?: AssemblyRowSelection | null
+  // The instance list's Shift+click span: adds the rows and takes back what the
+  // previous span of the same chain added. The clicked row's own click sets the
+  // subject, so the page reads the two layers apart.
+  onSelectPartRange?: (ids: readonly string[], replaceRange: readonly string[]) => void
+  // The mates list's span. A mate range is highlight only: Hide/Show and Delete
+  // stay single-target.
+  onSelectMateRange?: (ids: readonly string[], replaceRange: readonly string[]) => void
+  // Move the primary without touching the rows. A Shift+click runs its span
+  // first (the fallback anchor reads the selection) and then names the clicked
+  // row as the primary, so the gizmo and the single-target verbs keep one target
+  // without resetting the set the span just wrote.
+  onFocusPart?: (handle: string) => void
+  onFocusMate?: (id: string) => void
   // The mate whose editor is open. Opened from the row's edit action, not a
   // plain click, so a click can select without diving into the parameter form.
   editingMateId?: string | null
@@ -137,8 +155,10 @@ export interface AssemblyTreeProps {
 // cards. An edited row keeps the pink `.editing` highlight and its own
 // OK/Cancel pair, but grows no form: the editor body lives in the right card
 // (AssemblyEditPanel.tsx). Row actions use the part editor's svg glyphs, and the
-// tridot opens the same TileMenu. Presentational only; all mutations flow
-// back through the callbacks so the logic stays viewport-free and testable.
+// tridot opens the same TileMenu. The two lists select like the part editor's:
+// a plain click is one row, a Shift+click spans that list's drawn order from its
+// own anchor. Presentational only; all mutations flow back through the callbacks
+// so the logic stays viewport-free and testable.
 export function AssemblyTree({
   instances,
   builtins,
@@ -153,6 +173,11 @@ export function AssemblyTree({
   hiddenLeafPaths,
   onSetLeafVisible,
   subject,
+  rowSelection,
+  onSelectPartRange,
+  onSelectMateRange,
+  onFocusPart,
+  onFocusMate,
   editingMateId,
   editingInstanceHandle,
   onSelectPart,
@@ -217,6 +242,16 @@ export function AssemblyTree({
     [status, instances, labelFor],
   )
 
+  // The rows each list draws as selected. The page owns the range set; a caller
+  // that hands none reads the subject's own row, which is the pre-range rule.
+  // A range in one list never appears in the other: the accessor is tagged.
+  // Declared before the row gestures, because a hold inside a range must keep it
+  // rather than collapse it to the held row.
+  const subjectRows = useMemo(() => primaryRowSelection(subject ?? null), [subject])
+  const rowsIn = rowSelection === undefined ? subjectRows : rowSelection
+  const selectedParts = useMemo(() => readRowSelection(rowsIn, 'part'), [rowsIn])
+  const selectedMates = useMemo(() => readRowSelection(rowsIn, 'mate'), [rowsIn])
+
   // Parts and mates are two independent lists, so each one gets its own
   // gesture: a part can never land among mates, nor a mate among parts, and a
   // drop maps straight back to one handle or id. Only top-level instance rows
@@ -234,9 +269,11 @@ export function AssemblyTree({
     canDrag: handle => handle !== editingInstanceHandle,
     onDrop: ({ id, slot }) => onReorderInstance?.(id, instances[slot]?.handle ?? null),
     // A touch or pen hold released in place opens the row's own menu, selecting
-    // it first the way a right-click does.
+    // it first the way a right-click does. A hold on a row inside the range
+    // keeps the range: the menu it opens is the batch's, exactly as a
+    // right-click inside it is.
     onHold: ({ id, position }) => {
-      onSelectPart?.(id)
+      if (!selectedParts.has(id)) onSelectPart?.(id)
       openMenuAt(position, { kind: 'part', handle: id })
     },
   })
@@ -247,7 +284,7 @@ export function AssemblyTree({
     canDrag: id => id !== editingMateId,
     onDrop: ({ id, slot }) => onReorderMate?.(id, mates[slot]?.id ?? null),
     onHold: ({ id, position }) => {
-      onSelectMate?.(id)
+      if (!selectedMates.has(id)) onSelectMate?.(id)
       openMenuAt(position, { kind: 'mate', id })
     },
   })
@@ -285,6 +322,27 @@ export function AssemblyTree({
       .filter((row): row is MateFeature => row !== undefined)
   }, [mates, mateIds, draggedMate, mateSlot])
 
+  // Each list spans its own drawn order and keeps its own anchor and span chain,
+  // so a part range never reaches into the mates and the reverse. The order is
+  // the drawn order, which is what the user sees while a preview reorders rows.
+  const partRowIds = useMemo(() => orderedParts.map(row => row.inst.handle), [orderedParts])
+  const partRangeTarget = useMemo(() => ({
+    selection: () => selectedParts,
+    selectRange: (ids: readonly string[], replaceRange: readonly string[]) => {
+      onSelectPartRange?.(ids, replaceRange)
+    },
+  }), [selectedParts, onSelectPartRange])
+  const partRange = useListRangeSelect(partRowIds, partRangeTarget)
+
+  const mateRowIds = useMemo(() => orderedMates.map(row => row.id), [orderedMates])
+  const mateRangeTarget = useMemo(() => ({
+    selection: () => selectedMates,
+    selectRange: (ids: readonly string[], replaceRange: readonly string[]) => {
+      onSelectMateRange?.(ids, replaceRange)
+    },
+  }), [selectedMates, onSelectMateRange])
+  const mateRange = useListRangeSelect(mateRowIds, mateRangeTarget)
+
   // The one item source for the dots button, the row right-click and (through
   // the store) the viewport: the menu keeps its subject and re-resolves the
   // items every render, so a Fix toggled elsewhere cannot leave a stale label.
@@ -302,13 +360,13 @@ export function AssemblyTree({
     onDeleteMate,
   }
   // A null list means the subject vanished behind the open menu (an undo, a
-  // delete from another surface); nothing is drawn then. The tree's right-click
-  // does not select the row first, so a menu opened outside the selection acts
-  // on its own instance alone.
+  // delete from another surface); nothing is drawn then. The visibility command
+  // resolves from the row-selection set, so a range's menu writes the range and
+  // a menu on a row outside it writes that row alone.
   const menuItems = menu
     ? assemblyMenuItems(menu.subject, {
         instances, mates, status, flatAvailable, flatInstances,
-        selectedHandles: subject?.kind === 'part' ? [subject.handle] : [],
+        selectedHandles: [...selectedParts],
       }, menuCallbacks)
     : null
 
@@ -510,7 +568,7 @@ export function AssemblyTree({
             const isAssembly = node?.kind === 'assembly'
             const visible = inst.visible !== false
             const label = partInstanceLabel(inst, labelFor)
-            const selected = view.parts.has(inst.handle)
+            const selected = selectedParts.has(inst.handle)
             const related = relatedIds.has(inst.handle)
             const editing = editingInstanceHandle === inst.handle
             const failMark = partFailure(inst.handle, status ?? null)
@@ -524,17 +582,33 @@ export function AssemblyTree({
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
-                onClick={() => {
+                onClick={(e) => {
                   if (partsReorder.suppressClick()) return  // the drag's release, not a select
                   if (rowHold.suppressClick()) return  // the hold opened the row's menu
+                  // Shift widens the row selection from the anchor. The span runs
+                  // first, because its fallback anchor reads the selection this
+                  // press extends; the primary then follows the clicked row
+                  // without resetting it, because the gizmo and the single-target
+                  // verbs still name exactly one. Nothing to span from falls
+                  // through to a plain click.
+                  if (e.shiftKey && partRange.extendTo(inst.handle)) {
+                    onFocusPart?.(inst.handle)
+                    return
+                  }
+                  partRange.plainClick(inst.handle)
                   onSelectPart?.(inst.handle)
                 }}
-                onKeyDown={(e) => rowKeyDown(e, () => onSelectPart?.(inst.handle))}
-                // A right-click selects the row it names, as a left click would,
-                // and opens that same part's menu at the pointer.
+                onKeyDown={(e) => rowKeyDown(e, () => {
+                  partRange.plainClick(inst.handle)
+                  onSelectPart?.(inst.handle)
+                })}
+                // A right-click names the row it hit. When that row is already
+                // part of the row selection the range and its primary stay, so
+                // the menu's Hide/Show can write the batch; otherwise the click
+                // selects the row alone, as a left click would.
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  onSelectPart?.(inst.handle)
+                  if (!selectedParts.has(inst.handle)) onSelectPart?.(inst.handle)
                   openMenu(e, menuSubject)
                 }}
                 // Not grabbable while its editor is open: a reorder mid-edit is
@@ -542,9 +616,14 @@ export function AssemblyTree({
                 // right card is describing. That row keeps its menu: the hold
                 // there is the shared long press, not a grab.
                 onPointerDown={(e) => {
+                  // Shift is the range gesture, never a grab or a hold: arming
+                  // either would swallow the click that extends the selection.
+                  if (e.shiftKey) return
                   if (editing) {
                     rowHold.onPointerDown(e, position => {
-                      onSelectPart?.(inst.handle)
+                      // A hold inside the range keeps it, the same rule the
+                      // right-click follows.
+                      if (!selectedParts.has(inst.handle)) onSelectPart?.(inst.handle)
                       openMenuAt(position, menuSubject)
                     }, `part:${inst.handle}`)
                     return
@@ -678,7 +757,7 @@ export function AssemblyTree({
             // The mate's refs travel with the status: an unpicked slot is the
             // document's own "not finished yet", which the solve never sees.
             const mateMark = mateFailure(id, status ?? null, mate)
-            const selected = view.mate === id
+            const selected = selectedMates.has(id)
             const related = relatedIds.has(id)
             const editing = editingMateId === id
             const menuSubject: AssemblyMenuSubject = { kind: 'mate', id }
@@ -689,21 +768,39 @@ export function AssemblyTree({
                 role="option"
                 tabIndex={0}
                 aria-selected={selected}
-                onClick={() => {
+                onClick={(e) => {
                   if (matesReorder.suppressClick()) return  // the drag's release, not a select
                   if (rowHold.suppressClick()) return  // the hold opened the row's menu
+                  // As on the instance rows: the span runs first (its fallback
+                  // anchor reads this list's selection), then the primary follows
+                  // the clicked mate without resetting the rows.
+                  if (e.shiftKey && mateRange.extendTo(id)) {
+                    onFocusMate?.(id)
+                    return
+                  }
+                  mateRange.plainClick(id)
                   onSelectMate?.(id)
                 }}
-                onKeyDown={(e) => rowKeyDown(e, () => onSelectMate?.(id))}
+                onKeyDown={(e) => rowKeyDown(e, () => {
+                  mateRange.plainClick(id)
+                  onSelectMate?.(id)
+                })}
+                // A right-click inside this list's range keeps it, so a mate
+                // range survives opening a row's menu; outside it, the press
+                // selects the clicked mate alone.
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  onSelectMate?.(id)
+                  if (!selectedMates.has(id)) onSelectMate?.(id)
                   openMenu(e, menuSubject)
                 }}
                 onPointerDown={(e) => {
+                  // Shift is the range gesture here too: no grab, no hold.
+                  if (e.shiftKey) return
                   if (editing) {
                     rowHold.onPointerDown(e, position => {
-                      onSelectMate?.(id)
+                      // A hold inside the range keeps it, the same rule the
+                      // right-click follows.
+                      if (!selectedMates.has(id)) onSelectMate?.(id)
                       openMenuAt(position, menuSubject)
                     }, `mate:${id}`)
                     return

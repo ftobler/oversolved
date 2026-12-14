@@ -14,6 +14,21 @@ export interface RowRangeSelect {
   extendTo: (id: string) => boolean
 }
 
+/**
+ * The list one range chain belongs to: where its current selection is read from
+ * and where a span is written. Two lists in one tree (the assembly's instances
+ * and mates) each pass their own, which is what keeps their anchors apart.
+ */
+export interface RowRangeTarget {
+  // The list's own selection at the press. It is the fallback anchor when the
+  // chain has none, so it is read live rather than captured at hook creation.
+  selection: () => ReadonlySet<string>
+  // Union the span in, taking back what the chain's previous span added. The
+  // target keeps that replacement rule, because the sets it writes live in its
+  // own store.
+  selectRange: (ids: readonly string[], replaceRange: readonly string[]) => void
+}
+
 // The anchor, the span chain's baseline and its last range are one list's own
 // interaction state: a range never crosses from the feature tree into the parts
 // list, and neither belongs in the document or the store that both read.
@@ -37,7 +52,7 @@ interface SpanState {
  * previous span added instead of growing the selection. A plain click ends the
  * chain, so the next Shift+click starts from whatever that click left.
  */
-export function useRowRangeSelect(order: readonly string[]): RowRangeSelect {
+export function useListRangeSelect(order: readonly string[], target: RowRangeTarget): RowRangeSelect {
   const span = useRef<SpanState>({ anchor: null, base: null, range: [] })
 
   const plainClick = useCallback((id: string) => {
@@ -45,8 +60,7 @@ export function useRowRangeSelect(order: readonly string[]): RowRangeSelect {
   }, [])
 
   const extendTo = useCallback((id: string): boolean => {
-    const store = useSketchEditorStore.getState()
-    const current = store.normalSelection
+    const current = target.selection()
     const { anchor, base, range } = span.current
     // A deleted anchor row cannot span a stale range: the first selected row
     // becomes the anchor, which is the "from first to current" a fresh list
@@ -62,10 +76,22 @@ export function useRowRangeSelect(order: readonly string[]): RowRangeSelect {
     // survives too.
     const baseline = base ?? new Set(current)
     const replaced = range.filter(row => !baseline.has(row) && !ids.includes(row))
-    store.selectRange(ids, replaced)
+    target.selectRange(ids, replaced)
     span.current = { anchor: start, base: baseline, range: ids }
     return true
-  }, [order])
+  }, [order, target])
 
   return { plainClick, extendTo }
+}
+
+// The part editor's feature tree and parts list: one selection set on the sketch
+// editor state, which is the store the shipped range rule writes.
+const SKETCH_ROWS: RowRangeTarget = {
+  selection: () => useSketchEditorStore.getState().normalSelection,
+  selectRange: (ids, replaceRange) => useSketchEditorStore.getState().selectRange(ids, replaceRange),
+}
+
+/** The sketch editor's range hook, kept as the name its two lists already use. */
+export function useRowRangeSelect(order: readonly string[]): RowRangeSelect {
+  return useListRangeSelect(order, SKETCH_ROWS)
 }
