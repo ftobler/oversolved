@@ -12,7 +12,10 @@ import { hoverScopeEntity, lookupAnchor, type AnchorDescriptorTable, type Anchor
 import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { reduceEditingSubject, type EditingSubject } from '@/utils/assemblyEditingSubject'
-import type { AssemblySubject } from '@/utils/assemblySelection'
+import {
+  applyRowRange, pruneRowSelection, withoutRow,
+  type AssemblyRowSelection, type AssemblySubject,
+} from '@/utils/assemblySelection'
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
 import { captureMateFlipPatch } from '@/utils/mateCapture'
@@ -117,6 +120,11 @@ export interface AssemblyEditorData {
   // The tree subject: the one selected part handle or mate id, as a union so
   // "both a part and a mate are selected" is unrepresentable.
   subject: AssemblySubject | null
+  // The tree's row selection: the rows drawn as selected and the targets a bulk
+  // Hide/Show writes. Beside the subject, never instead of it: the gizmo, the
+  // open editor, the viewport context menu and Delete still name exactly one.
+  // A plain click keeps both in step; a Shift+click widens only this set.
+  rowSelection: AssemblyRowSelection | null
   // The context menu opened from the viewport. The tree keeps its own menu
   // state (it stays presentational and standalone-testable); this slice is only
   // for the surface the page owns. Transient UI state, not a document write.
@@ -219,6 +227,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     pickGeometry: [],
     pickGeometryPose: {},
     subject: null,
+    rowSelection: null,
     contextMenu: null,
     editingSubject: { kind: 'none' },
     activeMateField: null,
@@ -301,7 +310,7 @@ export function sameInstances(a: readonly PartInstance[], b: readonly PartInstan
 // would survive anyway, but naming them here keeps setSnapshot's
 // "React-mirrored state only" contract intact.
 const STORE_OWNED_FIELDS = [
-  'subject', 'contextMenu', 'manipulation', 'gizmoDrag', 'settlingOffsets',
+  'subject', 'rowSelection', 'contextMenu', 'manipulation', 'gizmoDrag', 'settlingOffsets',
   'pickGeometryPose',
   'activeMateField', 'mateFieldDirty',
   'editingSubject',
@@ -367,8 +376,18 @@ interface AssemblyEditorState extends AssemblyEditorData {
   resetTransientAssemblyState: () => void
   // Set the tree subject to one part handle, or clear it. By construction a pick
   // drops any mate subject, so the two can never both be set. `leafPath` narrows
-  // the subject to one child leaf of a rigid sub-assembly.
+  // the subject to one child leaf of a rigid sub-assembly. A plain click is the
+  // only caller that also resets the row selection: the clicked row becomes the
+  // one selected row. Clearing the subject leaves the rows alone, because a
+  // delete prunes them rather than blanking the rest of the selection.
   selectPart: (handle: string | null, leafPath?: string) => void
+  // The Shift+click span of the instance list: adds `ids` and takes back the
+  // rows the chain's previous span added. Leaves the subject on the clicked row,
+  // which the row's own click set.
+  selectPartRange: (ids: readonly string[], replaceRange: readonly string[]) => void
+  // The same span for the mates list. A mate range is highlight only: Hide/Show
+  // and Delete stay single-target.
+  selectMateRange: (ids: readonly string[], replaceRange: readonly string[]) => void
   // Open the viewport's context menu on one subject, or close the open one.
   openContextMenu: (position: [number, number], subject: AssemblyMenuSubject) => void
   closeContextMenu: () => void
@@ -553,15 +572,41 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // unrelated snapshot leaves an open editor alone.
     const nextSubject = reduceEditingSubject(prev.editingSubject, { type: 'subject_removed', doc: data.doc })
     if (nextSubject !== prev.editingSubject) merged.editingSubject = nextSubject
+    // The row selection follows the same rule: a reload, an undo or a row-menu
+    // delete that removed instances must not leave the vanished rows highlighted
+    // as targets for the next bulk Hide/Show.
+    const nextRows = pruneRowSelection(prev.rowSelection, (kind, id) => (
+      data.doc !== null && (kind === 'part'
+        ? findInstance(data.doc, id) !== undefined
+        : findMate(data.doc, id) !== undefined)
+    ))
+    if (nextRows !== prev.rowSelection) merged.rowSelection = nextRows
     return merged
   }),
   // A part pick replaces the subject wholesale, which is what drops any
   // previously selected mate: there is one slot, so exclusion is structural
-  // rather than a pair of clears that can disagree.
-  selectPart: (handle, leafPath) => set({
-    subject: handle === null
-      ? null
-      : { kind: 'part', handle, ...(leafPath !== undefined && leafPath !== '' && { leafPath }) },
+  // rather than a pair of clears that can disagree. The same click sets the row
+  // selection to the one row it named, which is the plain-click rule the range
+  // gesture builds on.
+  selectPart: (handle, leafPath) => set(handle === null
+    ? { subject: null }
+    : {
+        subject: { kind: 'part', handle, ...(leafPath !== undefined && leafPath !== '' && { leafPath }) },
+        rowSelection: { kind: 'part', ids: new Set([handle]) },
+      }),
+
+  selectPartRange: (ids, replaceRange) => set((prev) => {
+    // A mate range is a different list and cannot contribute rows: the span
+    // starts from empty rather than reading mate ids as part handles.
+    const current = prev.rowSelection?.kind === 'part' ? prev.rowSelection.ids : null
+    const next = applyRowRange(current, ids, replaceRange)
+    return next === null ? prev : { rowSelection: { kind: 'part', ids: next } }
+  }),
+
+  selectMateRange: (ids, replaceRange) => set((prev) => {
+    const current = prev.rowSelection?.kind === 'mate' ? prev.rowSelection.ids : null
+    const next = applyRowRange(current, ids, replaceRange)
+    return next === null ? prev : { rowSelection: { kind: 'mate', ids: next } }
   }),
 
   openContextMenu: (position, subject) => set({ contextMenu: { position, subject } }),
@@ -614,7 +659,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // feature, and the same for closing/cancelling a mate editor.
   selectMate: (id) => {
     get().setActiveMateField(null)  // leaving a mate settles the solve its picks owe
-    set({ subject: id === null ? null : { kind: 'mate', id } })
+    set(id === null
+      ? { subject: null }
+      : { subject: { kind: 'mate', id }, rowSelection: { kind: 'mate', ids: new Set([id]) } })
   },
 
   // Disarming is where an authored mate reaches the solver. Committing a pick
@@ -986,6 +1033,13 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     }
     if (subject.kind === 'mate') {
       runAssemblyOperation('delete_mate', subject.id, host)
+      // The deleted row leaves the row selection; the other selected rows stay,
+      // because a delete names one subject and the user did not ask to deselect
+      // the rest.
+      set((prev) => {
+        const rowSelection = withoutRow(prev.rowSelection, 'mate', subject.id)
+        return rowSelection === prev.rowSelection ? prev : { rowSelection }
+      })
       // Clearing through the subject setter, not a bare `set`, so the mate field
       // this selection may have armed is disarmed too: a delete that leaves the
       // armed field pointing at the just-deleted mate strands a dangling
@@ -998,7 +1052,15 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       if (editingSubject.kind === 'mate' && editingSubject.id === subject.id) get().closeEditor()
     } else {
       runAssemblyOperation('delete_part', subject.handle, host)
-      set({ subject: null })
+      set((prev) => ({
+        // A delete of one row must not blank a primary that names a DIFFERENT
+        // row: the gizmo and the single-target verbs keep naming it. The
+        // deleted row leaves the row selection either way.
+        subject: prev.subject?.kind === 'part' && prev.subject.handle === subject.handle
+          ? null
+          : prev.subject,
+        rowSelection: withoutRow(prev.rowSelection, 'part', subject.handle),
+      }))
       if (editingSubject.kind === 'instance' && editingSubject.handle === subject.handle) get().closeEditor()
     }
   },

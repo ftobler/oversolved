@@ -44,7 +44,7 @@ import { splitStepViaWorker } from '@/kernel/worker/solverClient'
 import StepImportDialog from '@/components/dialogs/StepImportDialog'
 import type { StepImportMode } from '@/workspace/stepImportMode'
 import { stepImportLimitError } from '@/persistence/stepImport'
-import type { AssemblySubject } from '@/utils/assemblySelection'
+import { readRowSelection, type AssemblySubject } from '@/utils/assemblySelection'
 import { executeCommand } from '@/hooks/commandRegistry'
 import type { CommandName } from '@/utils/core/commandNames'
 import { modalOwnsEscape } from '@/utils/core/modalEscape'
@@ -163,6 +163,10 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const subject = useAssemblyStore(s => s.subject)
   const selectedPartHandle = subject?.kind === 'part' ? subject.handle : null
   const selectedMateId = subject?.kind === 'mate' ? subject.id : null
+  // The tree's row selection, beside the one subject: the rows drawn as selected
+  // and the target list a bulk Hide/Show writes. Both lists read it here so the
+  // viewport's menu resolves its visibility command against the same set.
+  const rowSelection = useAssemblyStore(s => s.rowSelection)
   // The menu the viewport's right-click opened. The tree keeps its own menu
   // state; this slice is the page-owned surface's.
   const contextMenu = useAssemblyStore(s => s.contextMenu)
@@ -983,15 +987,17 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
 
   // The viewport's right-click menu is the tree's part menu: one subject,
   // resolved through the same builders against the live doc, so the two
-  // surfaces cannot drift. A null list means the subject vanished while the
-  // menu was open.
+  // surfaces cannot drift. Its Hide/Show reads the row selection, so a
+  // right-click inside a range writes the range and one outside it (the
+  // viewport selects the part it names) writes that part alone. A null list
+  // means the subject vanished while the menu was open.
   const viewportMenuItems = useMemo(() => (contextMenu
     // The builders store these callbacks; they run from the menu's own click
     // handlers, never during this render. The doc refs they read are read on
     // that event path, which is what the rule cannot see through a value.
     ? assemblyMenuItems(contextMenu.subject, {
         instances, mates, status: solveStatus, flatAvailable, flatInstances,
-        selectedHandles: selectedPartHandle === null ? [] : [selectedPartHandle],
+        selectedHandles: [...readRowSelection(rowSelection, 'part')],
       },
       // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
       {
@@ -1011,7 +1017,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       })
     : null), [
     contextMenu, instances, mates, solveStatus, flatAvailable, flatInstances,
-    selectedPartHandle, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
+    rowSelection, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
     requestRenameMate, runCommand, handleSetVisible,
   ])
 
@@ -1207,9 +1213,12 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 onRebuild={rebuild}
                 isRebuilding={isSolving}
                 subject={subject}
+                rowSelection={rowSelection}
                 editingMateId={editingMateId}
                 editingInstanceHandle={editingInstanceHandle}
                 onSelectPart={handleSelect}
+                onSelectPartRange={(ids, replaceRange) => useAssemblyStore.getState().selectPartRange(ids, replaceRange)}
+                onSelectMateRange={(ids, replaceRange) => useAssemblyStore.getState().selectMateRange(ids, replaceRange)}
                 onReorderInstance={(movingHandle, beforeHandle) => runCommand('reorder_part', { movingHandle, beforeHandle })}
                 onReorderMate={(movingId, beforeId) => runCommand('reorder_mate', { movingId, beforeId })}
                 onOpenPartNewTab={handleOpenPartNewTab}

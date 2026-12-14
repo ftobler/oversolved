@@ -71,7 +71,7 @@ import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { GIZMO_PIXELS, parseGizmoHandleKey } from '@/utils/gizmoPickGeometry'
 import { isManipulable } from '@/utils/partManipulation'
 import { offsetPickParts } from '@/utils/assemblyPick'
-import { readSelection } from '@/utils/assemblySelection'
+import { readRowSelection, readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
 import { useLongPress } from '@/hooks/useLongPress'
@@ -713,10 +713,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   // A stationary right release and a touch or pen hold are the same request:
   // the part menu under the pointer, with the clicked part selected first so
-  // Hide/Fix/Delete visibly name the highlighted row. Empty space opens the
-  // viewport board instead (Show all parts) and selects nothing. Every orbit
-  // ends here and the hit resolve is a GPU sync, so only the stationary release
-  // pays for it.
+  // Hide/Fix/Delete visibly name the highlighted row. A part already inside the
+  // tree's row selection keeps that range, so the menu's Hide/Show writes the
+  // batch it was opened on. Empty space opens the viewport board instead (Show
+  // all parts) and selects nothing. Every orbit ends here and the hit resolve is
+  // a GPU sync, so only the stationary release pays for it.
   const openPartMenuAt = useCallback((x: number, y: number, longPress: boolean) => {
     const store = useAssemblyStore.getState()
     const subject = rightClickMenuSubject(adapter.clickState, resolveHitsAt({ clientX: x, clientY: y }), {
@@ -725,7 +726,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       longPress,
     })
     if (subject === null) return
-    if (subject.kind === 'part') store.selectPart(subject.handle)
+    if (subject.kind === 'part' && !readRowSelection(store.rowSelection, 'part').has(subject.handle)) {
+      store.selectPart(subject.handle)
+    }
     store.openContextMenu([x, y], subject)
   }, [adapter, resolveHitsAt])
 
