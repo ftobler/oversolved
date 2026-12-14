@@ -7,7 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
-import { render, fireEvent, act } from '@testing-library/react'
+import { render, fireEvent, act, screen } from '@testing-library/react'
 import { FACE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME } from '@/picking'
 
 const { pipeline, fakeGl } = vi.hoisted(() => {
@@ -23,9 +23,19 @@ const { pipeline, fakeGl } = vi.hoisted(() => {
 })
 
 vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children, onCreated }: { children: unknown; onCreated?: (s: unknown) => void }) => {
+  Canvas: ({ children, onCreated, onPointerMissed }: {
+    children: unknown
+    onCreated?: (s: unknown) => void
+    onPointerMissed?: () => void
+  }) => {
     useEffect(() => { onCreated?.({ gl: fakeGl, scene: { traverse: () => {} } }) }, [onCreated])
-    return children as React.ReactNode
+    return (
+      <>
+        {/* The empty-canvas click: R3F calls onPointerMissed for it. */}
+        <button data-testid="canvas-miss" onClick={() => onPointerMissed?.()} />
+        {children as React.ReactNode}
+      </>
+    )
   },
 }))
 vi.mock('@react-three/drei', () => ({ Environment: () => null }))
@@ -50,6 +60,7 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
+import { readRowSelection } from '@/utils/assemblySelection'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { assemblyEntityKey } from '@/utils/anchorCandidates'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
@@ -101,6 +112,39 @@ function rightClick(el: Element, from: [number, number] = [32, 32], to: [number,
   act(() => { fireEvent.pointerUp(el, { button: 2, isPrimary: true, pointerId: 1, clientX: to[0], clientY: to[1] }) })
 }
 
+// A stationary left click on empty canvas: the press and release the click
+// tracker judges, then the missed-click hook R3F calls for it.
+function leftClick(el: Element) {
+  act(() => { fireEvent.pointerDown(el, { button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32 }) })
+  act(() => { fireEvent.pointerUp(el, { button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32 }) })
+  act(() => { fireEvent.click(screen.getByTestId('canvas-miss')) })
+}
+
+// Seed a document with the given part handles, as a multi-instance assembly.
+function seedInstances(handles: readonly string[]) {
+  const instances = handles.map(handle => ({
+    handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM },
+  }))
+  useAssemblyStore.getState().setSnapshot({
+    ...DEFAULT_ASSEMBLY_EDITOR_DATA,
+    doc: {
+      kind: 'assembly' as const,
+      features: instances.map((instance, index) => ({
+        id: `f${index}`,
+        kind: 'part_instance' as const,
+        instance,
+      })),
+    },
+    instances,
+  })
+}
+
+function resolvePart(handle: string) {
+  pipeline.resolveAllSync.mockImplementation(() => (
+    [{ layer: FACE_LAYER_NAME, entityKey: assemblyEntityKey(handle, 0, 'face', 2) }] as unknown[]
+  ))
+}
+
 describe('AssemblyViewport right-click menu', () => {
   it('opens the clicked part menu on a stationary right release and selects it', () => {
     const { container } = render(<AssemblyViewport />)
@@ -145,5 +189,49 @@ describe('AssemblyViewport right-click menu', () => {
     const { container } = render(<AssemblyViewport />)
     rightClick(container.firstChild as Element)
     expect(useAssemblyStore.getState().contextMenu).toBeNull()
+  })
+
+  // A range survives a right-click on a part inside it, so the menu's Hide/Show
+  // writes the batch; a part outside it collapses the range to that part.
+  it('keeps the row range and the primary when the clicked part is inside it', () => {
+    seedInstances(['p1', 'p2'])
+    resolvePart('p2')
+    useAssemblyStore.getState().selectPart('p2')
+    useAssemblyStore.getState().selectPartRange(['p1', 'p2'], [])
+    const { container } = render(<AssemblyViewport />)
+    rightClick(container.firstChild as Element)
+
+    const store = useAssemblyStore.getState()
+    expect(store.contextMenu?.subject).toEqual({ kind: 'part', handle: 'p2' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p2' })
+    expect(readRowSelection(store.rowSelection, 'part')).toEqual(new Set(['p1', 'p2']))
+  })
+
+  it('collapses the row range to the clicked part when it is outside it', () => {
+    seedInstances(['p1', 'p2', 'p3'])
+    resolvePart('p3')
+    useAssemblyStore.getState().selectPart('p2')
+    useAssemblyStore.getState().selectPartRange(['p1', 'p2'], [])
+    const { container } = render(<AssemblyViewport />)
+    rightClick(container.firstChild as Element)
+
+    const store = useAssemblyStore.getState()
+    expect(store.contextMenu?.subject).toEqual({ kind: 'part', handle: 'p3' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p3' })
+    expect(readRowSelection(store.rowSelection, 'part')).toEqual(new Set(['p3']))
+  })
+
+  // A click on empty canvas is an explicit deselect: both the primary subject and
+  // the tree's row selection go, so no row stays highlighted behind it.
+  it('an empty-space click clears the subject and the row selection', () => {
+    seedInstances(['p1', 'p2'])
+    useAssemblyStore.getState().selectPart('p2')
+    useAssemblyStore.getState().selectPartRange(['p1', 'p2'], [])
+    const { container } = render(<AssemblyViewport />)
+    leftClick(container.firstChild as Element)
+
+    const store = useAssemblyStore.getState()
+    expect(store.subject).toBeNull()
+    expect(store.rowSelection).toBeNull()
   })
 })

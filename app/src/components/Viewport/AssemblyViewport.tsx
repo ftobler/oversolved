@@ -902,8 +902,10 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // Read the aiming flag before the clears below, so the B-rep selection is
     // only wiped when the click was NOT a mate pick aiming at nothing.
     const plan = missClearPlan(store.activeMateField !== null)
-    // A miss deselects the one subject (part or mate), and disarms an armed
-    // field just as the old two-field clear did.
+    // A miss deselects both layers (the one subject and the tree's row
+    // selection: rows left highlighted behind a click on empty space would keep
+    // feeding the row menu), and disarms an armed field just as the old
+    // two-field clear did.
     store.selectPart(null)
     store.setActiveMateField(null)
     if (plan.clearEntitySelection) store.clearSelection()

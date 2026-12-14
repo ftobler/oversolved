@@ -89,6 +89,58 @@ describe('assemblyStore row selection', () => {
     expect(partRows().size).toBe(0)
   })
 
+  // An explicit deselect is one gesture: the rows must not stay highlighted
+  // behind it, or the next row menu would still resolve the old range.
+  it('clearing the part subject clears the row selection too', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectPart('h1')
+    useAssemblyStore.getState().selectPartRange(['h1', 'h2', 'h3'], [])
+
+    useAssemblyStore.getState().selectPart(null)
+
+    expect(useAssemblyStore.getState().subject).toBeNull()
+    expect(useAssemblyStore.getState().rowSelection).toBeNull()
+  })
+
+  it('clearing the mate subject clears the row selection too', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectMateRange(['fm1', 'fm2'], [])
+
+    useAssemblyStore.getState().selectMate(null)
+
+    expect(useAssemblyStore.getState().subject).toBeNull()
+    expect(useAssemblyStore.getState().rowSelection).toBeNull()
+  })
+
+  // The primary-only clear keeps the rest of a range alive: a live doc change
+  // that retired the primary must not wipe the rows that are still there.
+  it('clearSubject drops the primary and keeps the rows', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectPart('h2')
+    useAssemblyStore.getState().selectPartRange(['h1', 'h2', 'h3'], [])
+
+    useAssemblyStore.getState().clearSubject()
+
+    expect(useAssemblyStore.getState().subject).toBeNull()
+    expect(partRows()).toEqual(new Set(['h1', 'h2', 'h3']))
+  })
+
+  // The Shift+click's primary write: it must not reset the rows the span just
+  // wrote, which is why it is a separate action.
+  it('focus moves the primary without touching the rows', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectPartRange(['h1', 'h2'], [])
+
+    useAssemblyStore.getState().focusPart('h2')
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h2' })
+    expect(partRows()).toEqual(new Set(['h1', 'h2']))
+
+    useAssemblyStore.getState().selectMateRange(['fm1', 'fm2'], [])
+    useAssemblyStore.getState().focusMate('fm2')
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'mate', id: 'fm2' })
+    expect(mateRows()).toEqual(new Set(['fm1', 'fm2']))
+  })
+
   it('a span adds to the rows and leaves the primary on the clicked row', () => {
     mountHost(sampleDoc())
     useAssemblyStore.getState().selectPart('h1')
@@ -169,6 +221,26 @@ describe('assemblyStore row selection', () => {
     expect(mateRows()).toEqual(new Set(['fm2']))
     expect(useAssemblyStore.getState().subject).toBeNull()
     expect(useAssemblyStore.getState().activeMateField).toBeNull()
+  })
+
+  it('deleting the only selected mate leaves no row selection behind', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectMate('fm1')
+
+    useAssemblyStore.getState().deleteSubject({ kind: 'mate', id: 'fm1' })
+
+    expect(useAssemblyStore.getState().subject).toBeNull()
+    expect(useAssemblyStore.getState().rowSelection).toBeNull()
+  })
+
+  it('deleting the primary part clears both layers, not just its row', () => {
+    mountHost(sampleDoc())
+    useAssemblyStore.getState().selectPart('h2')
+
+    useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h2' })
+
+    expect(useAssemblyStore.getState().subject).toBeNull()
+    expect(useAssemblyStore.getState().rowSelection).toBeNull()
   })
 
   it('a document reload prunes rows the document no longer has', () => {

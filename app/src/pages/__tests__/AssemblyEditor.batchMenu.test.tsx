@@ -218,6 +218,23 @@ describe('assembly batch visibility menu', () => {
     expect(rows()).toEqual(new Set(['a', 'b']))
   })
 
+  it('clearing the selection (an empty-space click) removes the row highlight and the batch', async () => {
+    await renderLoaded()
+    clickRow(NAMES[0])
+    clickRow(NAMES[2], true)
+    expect(document.querySelectorAll('.feature-item.selected')).toHaveLength(3)
+
+    // The viewport's missed click runs the same explicit deselect.
+    act(() => { useAssemblyStore.getState().selectPart(null) })
+    await tick()
+
+    expect(rows().size).toBe(0)
+    expect(document.querySelectorAll('.feature-item.selected')).toHaveLength(0)
+    // The next row menu resolves no stale range: one target, no count.
+    rightClickRow(NAMES[0])
+    await menuItem('Hide')
+  })
+
   it('the row menu Delete names the clicked row alone, and its row is pruned', async () => {
     await renderLoaded()
     clickRow(NAMES[0])

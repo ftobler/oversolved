@@ -1029,7 +1029,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // into a feature that no longer exists.
   useEffect(() => {
     if (doc && selectedMateId && !selectedMate) {
-      useAssemblyStore.getState().selectMate(null)
+      // Primary-only: setSnapshot has already pruned the vanished row, and the
+      // rest of a mate range is still live.
+      useAssemblyStore.getState().clearSubject()
       // The edited subject is left alone: setSnapshot's `subject_removed`
       // reduction closes the edit card when its mate no longer resolves. This
       // effect only retires the selection that armed the pick.
@@ -1043,7 +1045,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // effect above was built for, so it clears for the same reason.
   useEffect(() => {
     if (doc && selectedPartHandle && !findInstance(doc, selectedPartHandle)) {
-      useAssemblyStore.getState().selectPart(null)
+      useAssemblyStore.getState().clearSubject()
     }
   }, [doc, selectedPartHandle])
 
@@ -1217,6 +1219,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 editingMateId={editingMateId}
                 editingInstanceHandle={editingInstanceHandle}
                 onSelectPart={handleSelect}
+                onFocusPart={(handle) => useAssemblyStore.getState().focusPart(handle)}
+                onFocusMate={(id) => useAssemblyStore.getState().focusMate(id)}
                 onSelectPartRange={(ids, replaceRange) => useAssemblyStore.getState().selectPartRange(ids, replaceRange)}
                 onSelectMateRange={(ids, replaceRange) => useAssemblyStore.getState().selectMateRange(ids, replaceRange)}
                 onReorderInstance={(movingHandle, beforeHandle) => runCommand('reorder_part', { movingHandle, beforeHandle })}

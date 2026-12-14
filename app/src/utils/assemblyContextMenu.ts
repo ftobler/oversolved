@@ -54,9 +54,8 @@ export interface AssemblyVisibilityTargets {
  * for Show, so a mixed selection ends uniform and the label's count is the
  * number of writes.
  *
- * The assembly editor holds one selected subject today, so a selection of one
- * resolves exactly like the clicked row; the list is what a wider selection
- * would hand in.
+ * The caller passes the tree's row selection as `selectedHandles`: a right-click
+ * on a row inside a range writes the range, and a row outside it writes itself.
  */
 export function resolveAssemblyVisibilityTargets(
   instances: readonly PartInstance[],

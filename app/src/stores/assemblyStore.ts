@@ -377,13 +377,28 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // Set the tree subject to one part handle, or clear it. By construction a pick
   // drops any mate subject, so the two can never both be set. `leafPath` narrows
   // the subject to one child leaf of a rigid sub-assembly. A plain click is the
-  // only caller that also resets the row selection: the clicked row becomes the
-  // one selected row. Clearing the subject leaves the rows alone, because a
-  // delete prunes them rather than blanking the rest of the selection.
+  // only caller that sets the row selection here: the clicked row becomes the one
+  // selected row. A null clears both layers, because "deselect" is one gesture:
+  // the rows must not stay highlighted for a menu to act on after the click that
+  // dropped them. A delete prunes the rows instead (see deleteSubject); the
+  // page's dangling-subject cleanup uses clearSubject so a live doc change does
+  // not blank the rest of a range.
   selectPart: (handle: string | null, leafPath?: string) => void
+  // Clear the primary subject only, leaving the row selection. Used when the
+  // document retired the primary (a reload, an undo, a delete elsewhere) and the
+  // other selected rows are still live. Disarms an armed mate field, so the
+  // solve a deferred edit owes lands.
+  clearSubject: () => void
+  // Move the primary to a part without touching the row selection. The
+  // Shift+click uses it after its span: the span runs first (its fallback anchor
+  // reads the selection), then the primary follows the clicked row, so the gizmo
+  // and the single-target verbs still name exactly one instance.
+  focusPart: (handle: string) => void
+  // The mate half of focusPart.
+  focusMate: (id: string) => void
   // The Shift+click span of the instance list: adds `ids` and takes back the
-  // rows the chain's previous span added. Leaves the subject on the clicked row,
-  // which the row's own click set.
+  // rows the chain's previous span added. Runs before the click's primary write
+  // (focusPart), so the span's fallback anchor reads the selection it extends.
   selectPartRange: (ids: readonly string[], replaceRange: readonly string[]) => void
   // The same span for the mates list. A mate range is highlight only: Hide/Show
   // and Delete stay single-target.
@@ -397,7 +412,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // the history and the mate solve are untouched.
   toggleInstanceFlat: (handle: string) => void
   // Set the tree subject to one mate id, or clear it. Closing or deleting a mate
-  // still disarms the armed field via the setActiveMateField side effect.
+  // still disarms the armed field via the setActiveMateField side effect. A null
+  // clears the row selection too: a mate editor's Accept/Cancel and an explicit
+  // deselect are one gesture, and rows left highlighted would keep feeding the
+  // row menu.
   selectMate: (id: string | null) => void
   // The editing subject is store-owned so the undo funnel and deleteSelected can
   // read it without the page threading it through every call.
@@ -587,13 +605,35 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // previously selected mate: there is one slot, so exclusion is structural
   // rather than a pair of clears that can disagree. The same click sets the row
   // selection to the one row it named, which is the plain-click rule the range
-  // gesture builds on.
+  // gesture builds on. A null is an explicit deselect and clears both layers;
+  // deleteSubject prunes the rows itself, and clearSubject is the primary-only
+  // clear.
   selectPart: (handle, leafPath) => set(handle === null
-    ? { subject: null }
+    ? { subject: null, rowSelection: null }
     : {
         subject: { kind: 'part', handle, ...(leafPath !== undefined && leafPath !== '' && { leafPath }) },
         rowSelection: { kind: 'part', ids: new Set([handle]) },
       }),
+
+  clearSubject: () => {
+    get().setActiveMateField(null)  // a vanished mate must not stay armed
+    set(prev => (prev.subject === null ? prev : { subject: null }))
+  },
+
+  focusPart: (handle) => set((prev) => (
+    prev.subject?.kind === 'part' && prev.subject.handle === handle
+      ? prev
+      : { subject: { kind: 'part', handle } }
+  )),
+
+  focusMate: (id) => {
+    get().setActiveMateField(null)
+    set((prev) => (
+      prev.subject?.kind === 'mate' && prev.subject.id === id
+        ? prev
+        : { subject: { kind: 'mate', id } }
+    ))
+  },
 
   selectPartRange: (ids, replaceRange) => set((prev) => {
     // A mate range is a different list and cannot contribute rows: the span
@@ -656,11 +696,12 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   // The disarm is a required coupling, not incidental: the [Delete] path routes
   // through here so a mate delete leaves no armed field pointing at the vanished
-  // feature, and the same for closing/cancelling a mate editor.
+  // feature, and the same for closing/cancelling a mate editor. A null clears
+  // both layers: closing a mate editor or clicking away is one deselect gesture.
   selectMate: (id) => {
     get().setActiveMateField(null)  // leaving a mate settles the solve its picks owe
     set(id === null
-      ? { subject: null }
+      ? { subject: null, rowSelection: null }
       : { subject: { kind: 'mate', id }, rowSelection: { kind: 'mate', ids: new Set([id]) } })
   },
 
@@ -1035,16 +1076,16 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       runAssemblyOperation('delete_mate', subject.id, host)
       // The deleted row leaves the row selection; the other selected rows stay,
       // because a delete names one subject and the user did not ask to deselect
-      // the rest.
-      set((prev) => {
-        const rowSelection = withoutRow(prev.rowSelection, 'mate', subject.id)
-        return rowSelection === prev.rowSelection ? prev : { rowSelection }
-      })
+      // the rest. The pruned set is captured first: the clear below is the
+      // explicit-deselect path and drops both layers, so the surviving rows have
+      // to be put back afterwards.
+      const kept = withoutRow(get().rowSelection, 'mate', subject.id)
       // Clearing through the subject setter, not a bare `set`, so the mate field
       // this selection may have armed is disarmed too: a delete that leaves the
       // armed field pointing at the just-deleted mate strands a dangling
       // reference and an owed solve that never lands.
       get().selectMate(null)
+      if (kept !== null) set({ rowSelection: kept })
       // An editor on the deleted subject has no doc to edit any more, so close
       // it. An editor on a DIFFERENT subject is deliberately left open: the
       // delete's one-shot already committed its session, and the user did not
