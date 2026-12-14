@@ -21,8 +21,29 @@ vi.mock('@/kernel/worker/solverClient', () => ({
   cancelSolver: vi.fn(),
 }))
 
-vi.mock('../../components/Viewport', async () =>
-  (await import('@/__tests__/test-utils')).viewportMockModule({ cancelPendingFit: vi.fn() }))
+vi.mock('../../components/Viewport', async () => {
+  const React = await import('react')
+  return {
+    __esModule: true,
+    default: React.forwardRef(function MockViewport(
+      props: { onRightClick?: (pos: [number, number]) => void },
+      ref: React.Ref<unknown>,
+    ) {
+      React.useImperativeHandle(ref, () => ({
+        autoZoomToFit: (_force?: boolean, onSettled?: () => void) => { onSettled?.() },
+        cancelPendingFit: vi.fn(),
+        captureScreenshotForSaving: vi.fn(),
+        alignCameraToFrame: vi.fn(),
+        alignCameraToFace: vi.fn(),
+      }))
+      return (
+        <div data-testid="viewport">
+          <button data-testid="viewport-ctx" onClick={() => props.onRightClick?.([0, 0])} />
+        </div>
+      )
+    }),
+  }
+})
 
 // ex4 is suppressed: its part is absent from the solve, so Show all must leave
 // it absent instead of inventing a body the parts list never showed.
@@ -151,6 +172,22 @@ describe('Part context menu Hide acts on the selection', () => {
 
     await waitFor(() => expect(partStyle().body_ex2?.visible).toBe(false))
     expect(partStyle().body_ex1?.visible).toBeUndefined()
+    expect(usePartEditorStore.getState().undoStack).toHaveLength(1)
+  })
+
+  it('hides the whole selection from a viewport right-click on a selected part', async () => {
+    await renderPart()
+    act(() => {
+      useSketchEditorStore.getState().addToNormalSelection('@body_ex1')
+      useSketchEditorStore.getState().addToNormalSelection('@body_ex2')
+      useEditorState.setState({ hoveredSelectionId: '@body_ex1' })
+    })
+
+    fireEvent.click(screen.getByTestId('viewport-ctx'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide 2 items' }))
+
+    await waitFor(() => expect(partStyle().body_ex2?.visible).toBe(false))
+    expect(partStyle().body_ex1?.visible).toBe(false)
     expect(usePartEditorStore.getState().undoStack).toHaveLength(1)
   })
 })
