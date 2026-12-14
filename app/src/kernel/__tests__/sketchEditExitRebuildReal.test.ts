@@ -105,12 +105,19 @@ describe.skipIf(!oc || !solveBytes)('sketch edit exit rebuild (real OCC + Rust s
 
     // OK in the editor: the full exit solve over the whole stack.
     const exitPayload = partSolvePayload(doc, DOC_ID)
-    const exit = await solveLocally(exitPayload, {
+    const exit = await solveLocally(exitPayload, { rollbackPosition: exitPayload.rollback_position })
+    expect(exit).not.toBeNull()
+    expect(problems(exit!)).toEqual([])
+    await yieldToEventLoop()
+
+    // Ask the settled exit stack for its incremental validation against a fresh
+    // build in a second call: the solve is now cached, so this validates the
+    // same exit result without one synchronous block outlasting the stall watch.
+    const validated = await solveLocally(exitPayload, {
       rollbackPosition: exitPayload.rollback_position,
       validate: true,
     })
-    expect(exit).not.toBeNull()
-    expect(problems(exit!)).toEqual([])
-    expect(exit!._validation).toMatchObject({ passed: true, diffs: {} })
+    expect(validated).not.toBeNull()
+    expect(validated!._validation).toMatchObject({ passed: true, diffs: {} })
   }, 240_000)
 })

@@ -816,6 +816,24 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       journal.beginStep(seed)
       const continueOnError = step.continueOnError === true
       const info = stepId(step)
+      if ((step as { edit?: unknown }).edit !== undefined) {
+        const outcome: DrawingStepOutcome = {
+          index,
+          kind: 'mutation',
+          id: 'edit',
+          ok: false,
+          createdIds: [],
+          touchedIds: [],
+          error: {
+            code: 'unsupported',
+            message: `drawing step ${index} is an edit-session step; edit steps apply only to part documents`,
+          },
+        }
+        outcomes.push(outcome)
+        ok = false
+        if (!continueOnError) break
+        continue
+      }
       if ('command' in step) {
         const outcome: DrawingStepOutcome = {
           index,

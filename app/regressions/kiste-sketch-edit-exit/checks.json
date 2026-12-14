@@ -1,7 +1,7 @@
 {
   "origin": {
     "kind": "bug_report",
-    "ref": "feature/bug-sketch-edit-exit-stale-rebuild.md: bugreports/20261214_1207_rebuild_error.md",
+    "ref": "bugreports/20261214_1207_rebuild_error.md",
     "date": "2026-12-14"
   },
   "license": "own",

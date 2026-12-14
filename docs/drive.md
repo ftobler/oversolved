@@ -143,13 +143,28 @@ A script is an array (or `{ steps: [...] }`) of steps:
     { "command": "set_tool_rect" },
     { "command": "undo", "continueOnError": true },
     { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle" } },
-    { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true } }
+    { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true }},
+    { "edit": "open", "featureId": "sk1" },
+    { "edit": "close" }
   ]
 }
 ```
 
 - A `command` step runs through the command registry; a `mutation` step runs
   through the session, the deterministic authoring path where ids are explicit.
+- A part run also accepts edit-session steps: `{ "edit": "open", "featureId":
+  "..." }` opens that feature's edit the way the browser editor does (pins
+  `rollbackPosition` just past the feature, sets `editingFeatureId`, and sets
+  the pick boundary for a non-sketch feature while a sketch's is null),
+  requests and settles its rolled-back edit solve, and leaves the following
+  mutation solves under that rollback and pick boundary. `{ "edit": "close" }`
+  first spends any owed edit solve, clears the edit fields, and requests the
+  full exit solve. A run that uses edit steps solves one build per request like
+  the browser, without the headless write-back settle loop, so an edit-exit
+  defect the user would see is not hidden by a second pass. Edit steps apply
+  to part documents only; the browser bridge refuses them.
+- `validate: true` on the headless `runHeadless` call asks every solve for the
+  incremental `_validation` comparison; the result reports it as `validation`.
 - Steps run in order and each Result is recorded; the first failure stops the
   run unless that step sets `continueOnError`.
 - The caller's settle function (the session idle) runs after every executed

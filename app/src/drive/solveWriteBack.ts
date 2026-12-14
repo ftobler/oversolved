@@ -35,23 +35,49 @@ export interface SolveWriteBack {
   movedFeatureIds: string[]
 }
 
+/** The editor facts a headless solve carries while an edit session is open:
+ *  the same rollback slice and pick boundary the browser editor sends. */
+export interface PartSolveEditorState {
+  editingFeatureId?: string | null
+  rollbackPosition?: number | null
+  pickBoundary?: number | null
+}
+
 /**
  * The solve payload a headless host builds: builtin features are display-only
- * and never reach the kernel (the browser adapter filters them too), and the
- * rollback position is the filtered feature count.
+ * and never reach the kernel (the browser adapter filters them too). With an
+ * open edit the feature list is sliced at the same rollback pin and carries its
+ * `pick_boundary`, matching `useSolver`'s payload; otherwise the rollback
+ * position is the filtered feature count.
  */
-export function partSolvePayload(doc: PartDoc, docId: string): Record<string, unknown> & { rollback_position: number } {
-  const features = (doc.features ?? []).filter(f => !BUILTIN_FEATURE_IDS.has(f.id))
+export function partSolvePayload(
+  doc: PartDoc,
+  docId: string,
+  editor: PartSolveEditorState = {},
+): Record<string, unknown> & { rollback_position: number } {
+  const all = doc.features ?? []
+  const docRollback = typeof doc.rollback === 'number' ? doc.rollback : null
+  const rollbackRaw = editor.rollbackPosition ?? docRollback
+  const effectiveRollback = rollbackRaw === null
+    ? all.length
+    : Math.max(0, Math.min(rollbackRaw, all.length))
+  const features = all.slice(0, effectiveRollback).filter(f => !BUILTIN_FEATURE_IDS.has(f.id))
+  const editing = editor.editingFeatureId != null || editor.rollbackPosition != null || editor.pickBoundary != null
   return {
     ...doc,
     id: docId,
     features,
     rollback_position: features.length,
-    is_preview: false,
+    is_preview: editing || docRollback !== null,
+    ...(editor.pickBoundary != null && { pick_boundary: editor.pickBoundary }),
   }
 }
 
-export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): SolveWriteBack {
+export function applySolveToDoc(
+  doc: PartDoc,
+  response: SolveResponseLike,
+  editingFeatureId: string | null = null,
+): SolveWriteBack {
   const cloned: PartDoc = structuredClone(doc)
   const movedFeatureIds: string[] = []
   for (const [id, feature] of Object.entries(response.result ?? {})) {
@@ -64,9 +90,9 @@ export function applySolveToDoc(doc: PartDoc, response: SolveResponseLike): Solv
       projection_dormant?: string[]
       plane_transform?: PlaneTransform
     } | null
-    // The headless host has no edit sessions, so seeding an absent field is its
-    // only edit-frame write: a document authored elsewhere still gets a guide.
-    applyEditFrame(cloned, id, row?.plane_transform, null)
+    // An open edit refreshes its sketch frame; outside one, a document authored
+    // elsewhere still gets an absent frame seeded.
+    applyEditFrame(cloned, id, row?.plane_transform, editingFeatureId)
     const geometry = row?.geometry
     if (geometry) {
       // The solver names what it moved; an absent report means every entity

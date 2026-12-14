@@ -25,20 +25,22 @@ import { frameFromPlaneTransform } from '@/kernel/types3d'
 import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
 import { classifyBrepOperand } from '@/tools/operandProjection'
 import { expandBrepConstraintOperands } from '@/drive/constraintOperands'
-import { createDocSession, type DocSession } from '@/session/DocSession'
+import { createDocSession, clampRollbackPosition, type DocSession } from '@/session/DocSession'
 import type { SolveOptions, SolveSchedulerState } from '@/session/SolveScheduler'
 import { cloneDocForUndo } from '@/utils/yamlMutations/undoSnapshot'
 import { MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { projectionTargetRef } from '@/utils/yamlMutations/freezeProjection'
-import { errorResult } from '@/session/result'
+import { errorResult, okResult } from '@/session/result'
+import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
+import type { RebuildValidation } from '@/kernel/builderTypes'
 import { createWorkerSolveScheduler, type ReSolveFn } from '@/session/workerSolveScheduler'
 import { createDeferredSolveScheduler, type DeferredSolveScheduler } from '@/drive/deferredSolveScheduler'
 import { finalLivePartIds, measureSolveFeatures, solveLocally, type FeatureMeasure } from '@/kernel/solveLocally'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandName } from '@/utils/core/commandNames'
 import { PART_COMMAND_SPECS, type PartCommandContext } from '@/session/partCommandSpecs'
-import { HEADLESS_EDITOR_FACTS, createHeadlessCommandState } from '@/drive/headlessCommandState'
-import { partSolvePayload, applySolveToDoc } from '@/drive/solveWriteBack'
+import { createHeadlessCommandState } from '@/drive/headlessCommandState'
+import { partSolvePayload, applySolveToDoc, type PartSolveEditorState } from '@/drive/solveWriteBack'
 import { journalSink, type CommandJournal } from '@/drive/journal'
 import { runScript, type ScriptRunOutcome, type ScriptStep, type ScriptStepOutcome } from '@/drive/scriptRunner'
 import { validateMutation } from '@/drive/mutationCatalog'
@@ -85,6 +87,23 @@ export interface HeadlessPartOptions {
   // step is terminated with the state in hand, so the accepted prefix is
   // reported instead of lost.
   onStepSettled?: (checkpoint: HeadlessCheckpoint) => void
+  // Ask every solve to run the incremental validation comparison. Off by
+  // default because it doubles the build; a drive test or inspection opts in.
+  validate?: boolean
+}
+
+// The editor's sketch/plane rule: those features have no pre-feature bodies to
+// pick against, so their pick boundary is absent. Other edits pick against the
+// non-builtin features before the edited one.
+const NO_PICK_BOUNDARY_KINDS = new Set(['sketch', 'plane'])
+
+function computeEditPickBoundary(doc: PartDoc, featureId: string): number | null {
+  const features = doc.features ?? []
+  const feature = features.find(candidate => candidate.id === featureId)
+  if (!feature || NO_PICK_BOUNDARY_KINDS.has(feature.kind)) return null
+  const nonBuiltins = features.filter(candidate => !BUILTIN_FEATURE_IDS.has(candidate.id))
+  const index = nonBuiltins.findIndex(candidate => candidate.id === featureId)
+  return index >= 0 ? index : null
 }
 
 /** The state one step left, the unit a stalled solve can report. The solve may
@@ -188,6 +207,9 @@ export interface HeadlessPart {
   // whose write-back kept moving through the pass cap. Null when the last solve
   // settled (the normal case) or no solve ran.
   settleNote(): FeatureNote | null
+  // The incremental validation verdict of the last solve when `validate` was
+  // requested; null otherwise or before the first solve.
+  validation(): RebuildValidation | null
   // Per-feature volume and bbox of the last solve's checkpoints, in feature
   // order. Null when the last solve never produced a measurable state (no
   // kernel, or nothing solved yet).
@@ -359,7 +381,20 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
   const partsBox: { current: string[] | null } = { current: null }
   const responseBox: { current: Awaited<ReturnType<typeof solveLocally>> } = { current: null }
   const settleNoteBox: { current: FeatureNote | null } = { current: null }
+  const validationBox: { current: RebuildValidation | null } = { current: null }
   const solvedBox = { current: false }
+  // The edit-session facts the browser editor would keep in editorState. An
+  // open edit pins the solve rollback at the edited feature and carries its
+  // pick boundary; closing it restores the parked document rollback.
+  const editorFacts: {
+    editingFeatureId: string | null
+    rollbackPosition: number | null
+    pickBoundary: number | null
+  } = { editingFeatureId: null, rollbackPosition: null, pickBoundary: null }
+  // A run that uses edit steps models the browser's edit-session solves: one
+  // build per request, applied once, never the headless settle loop. Otherwise
+  // the headless reply would hide a first-pass edit-exit defect the user sees.
+  let singlePassSolve = false
   const dirtyFacts = { dirty: false, saves: 0, savedHash: null as number | null }
   // The session is created after this closure (it is the solve scheduler's
   // owner), but `reSolve` only runs after it exists.
@@ -384,6 +419,15 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // pairing the old frames with a document edited since would report a plane
     // that solve never reached.
     responseBox.current = null
+    validationBox.current = null
+    // The solve payload and the write-back see one snapshot of the editor FSM
+    // for the whole request, as the browser reSolve does at request time.
+    const editor: PartSolveEditorState = {
+      editingFeatureId: editorFacts.editingFeatureId,
+      rollbackPosition: editorFacts.rollbackPosition,
+      pickBoundary: editorFacts.pickBoundary,
+    }
+    const validate = opts.validate === true || solveOpts?.validate === true
     // The reply must describe the document its docHash names, and the write-back
     // can install the solve rounded to the 1e-6 document grid. A sketch solved
     // from that stored seed can land elsewhere (underconstrained, it keeps the
@@ -393,32 +437,36 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // passes are one scheduler request, so the kernel worker's stall budget
     // covers them exactly as it covers a single solve: a stall is reported by
     // the host as a solve-timeout with the last settled-step checkpoint, not as
-    // a refused step. Only the last pass is published.
+    // a refused step. Only the last pass is published. A run using edit steps
+    // mirrors the browser's single-pass solve instead.
     let current = doc
     let response: NonNullable<Awaited<ReturnType<typeof solveLocally>>> | null = null
     let stillMoving: string[] = []
-    for (let pass = 0; pass < SETTLE_PASSES; pass++) {
-      const payload = partSolvePayload(current, docId)
+    const passes = singlePassSolve ? 1 : SETTLE_PASSES
+    for (let pass = 0; pass < passes; pass++) {
+      const payload = partSolvePayload(current, docId, editor)
       const solved = await solveLocally(payload, {
         rollbackPosition: payload.rollback_position,
+        pickBoundary: editor.pickBoundary ?? null,
         ...(opts.files ? { files: opts.files } : {}),
         // Only the first pass discards the cache; every settle pass is the
         // incremental build the moved sketch triggers, restoring everything
         // upstream of it from the checkpoint.
         ...(pass === 0 && solveOpts?.bypassCache ? { bypassCache: true } : {}),
-        ...(solveOpts?.validate ? { validate: true } : {}),
+        ...(validate ? { validate: true } : {}),
       })
       if (!solved) throw new Error('Local solver unavailable (OCC.js failed to load)')
       response = solved
       // The same write-back the browser adapter applies: bake solved geometry
       // and reconcile part_style. The journal ignores it: its hashes were taken
       // synchronously around the apply, before this write-back landed.
-      const written = applySolveToDoc(current, solved)
+      const written = applySolveToDoc(current, solved, editor.editingFeatureId ?? null)
       current = written.doc
       stillMoving = written.movedFeatureIds
       if (!written.geometryMoved) break
     }
     if (response === null) throw new Error('Local solver unavailable (OCC.js failed to load)')
+    validationBox.current = response._validation ?? null
     // The write-back is the one non-recording doc write. The headless path
     // prunes part_style entries for consumed bodies, so it says so; the engine
     // records the derived document without an undo entry.
@@ -434,7 +482,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // part_style keys and not the render map (which drops a body whose
     // tessellation failed while the solve still holds it).
     partsBox.current = finalLivePartIds(response)
-    if (stillMoving.length > 0) {
+    if (!singlePassSolve && stillMoving.length > 0) {
       // The cap was hit with the write-back still installing geometry. Report
       // the sketches in feature order; the note alone acknowledges the gap.
       const order = new Map((current.features ?? []).map((feature, index) => [feature.id, index]))
@@ -459,7 +507,10 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       get: () => solveResultsBox.current,
       set: next => { solveResultsBox.current = next },
     },
-    editorFacts: () => HEADLESS_EDITOR_FACTS,
+    editorFacts: () => ({
+      editingFeatureId: editorFacts.editingFeatureId,
+      rollbackPosition: editorFacts.rollbackPosition,
+    }),
     dirtyFacts: () => dirtyFacts,
     docId,
     // A face projection is added with the members the last solve derived from
@@ -531,6 +582,49 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
   const registry = new CommandRegistry<PartCommandContext>(() => context)
   for (const spec of PART_COMMAND_SPECS) registry.register(spec)
 
+  const openEdit = async (featureId: string): Promise<ReturnType<typeof okResult> | ReturnType<typeof errorResult>> => {
+    const doc = docBox.current
+    if (!doc) return errorResult('no-document', 'no document is open to edit')
+    if (editorFacts.editingFeatureId !== null) {
+      return errorResult(
+        'edit-already-open',
+        `an edit is already open for '${editorFacts.editingFeatureId}'; close it before opening another`,
+      )
+    }
+    const features = doc.features ?? []
+    const index = features.findIndex(feature => feature.id === featureId)
+    if (index < 0) return errorResult('refused', `no feature '${featureId}' to edit`)
+    const feature = features[index]
+    if (feature.suppressed === true) {
+      return errorResult('refused', `${feature.label || 'This feature'} is suppressed. Unsuppress it to edit.`)
+    }
+    if (solve.owed()) await solve.flush()
+    editorFacts.editingFeatureId = featureId
+    editorFacts.rollbackPosition = index + 1
+    editorFacts.pickBoundary = computeEditPickBoundary(doc, featureId)
+    singlePassSolve = true
+    session.refreshSolve()
+    await solve.flush()
+    return okResult()
+  }
+
+  const closeEdit = async (): Promise<ReturnType<typeof okResult> | ReturnType<typeof errorResult>> => {
+    if (editorFacts.editingFeatureId === null) {
+      return errorResult('refused', 'no edit is open to close')
+    }
+    // The edit-time solve still carries the open edit's rollback and pick
+    // boundary; spend it before restoring the full stack.
+    if (solve.owed()) await solve.flush()
+    editorFacts.editingFeatureId = null
+    editorFacts.pickBoundary = null
+    const doc = docBox.current
+    editorFacts.rollbackPosition = doc && typeof doc.rollback === 'number'
+      ? clampRollbackPosition(doc)
+      : null
+    session.refreshSolve()
+    return okResult()
+  }
+
   const run = async (steps: readonly ScriptStep[]): Promise<ScriptRunOutcome> => {
     // This call's own answer, not the session's history: a previous call that
     // solved must not make a refused-only script look solved.
@@ -548,6 +642,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       return await runScript(
         steps,
         async step => {
+          if ('edit' in step) {
+            return step.edit === 'open' ? openEdit(step.featureId) : closeEdit()
+          }
           // Seed each step from the authored document before it and the step
           // itself, and install the source before any handler runs, so internal
           // mints (add_rect, add_ngon, constraint ids) and every apply a command
@@ -758,6 +855,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       Object.entries(outcomesBox.current).map(([id, outcome]) => [id, outcome.status]),
     ),
     settleNote: () => settleNoteBox.current,
+    validation: () => validationBox.current,
     featureMeasures: () => responseBox.current === null
       ? Promise.resolve(null)
       : measureSolveFeatures(responseBox.current),

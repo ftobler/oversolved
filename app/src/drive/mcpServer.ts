@@ -515,6 +515,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'run',
     description: 'Run a script of command and mutation steps through one DocSession and the real kernel. '
+      + 'Part scripts may also use edit-session steps { "edit": "open", "featureId": "..." } and { "edit": "close" }: '
+      + 'opening pins the rollback slice and pick boundary the browser editor sends, and closing spends the edit solve '
+      + 'before restoring the full stack for the exit solve. '
       + 'Returns per-step results, the solve state and the resulting docHash; chain calls with docHash. '
       + 'ok means the steps applied and the solve ran: a feature can fail (status exception or partial) or '
       + 'warn while ok stays true, and features lists every such feature with its id, kind, status and message '
@@ -589,7 +592,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         kind: KIND_SCHEMA,
         parts: PARTS_SCHEMA,
         sources: SOURCES_SCHEMA,
-        steps: { type: 'array', items: { type: 'object' }, description: 'Script steps: {command,params} or {mutation}; mutation types: see the `mutations` tool (part, assembly and drawing). A drawing run takes mutation steps only.' },
+        steps: { type: 'array', items: { type: 'object' }, description: 'Script steps: {command,params}, {mutation}, or (part only) an edit-session step {edit:"open",featureId} / {edit:"close"}; mutation types: see the `mutations` tool (part, assembly and drawing). A drawing run takes mutation steps only.' },
         returnDoc: { type: 'boolean', description: 'Include the full final document in the reply (default false; the docHash resource serves it either way).' },
         featureDeltas: { type: 'string', enum: ['all'], description: 'Pass "all" to list every built feature; the default lists only features this call changed or touched. A warned feature that built is included under the same rule and carries the warning text, and a sketch or plane the steps touched is listed even when its measure did not move.' },
         frames: { type: 'string', enum: ['all'], description: 'Pass "all" to list every resolved sketch and plane frame; the default lists only frames this call touched or moved.' },

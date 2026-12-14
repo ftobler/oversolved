@@ -765,6 +765,13 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
         // reseeded from the same step seed.
         history.reseed(seed)
         setIdSource(seededIdSource(seed))
+        if ((step as { edit?: unknown }).edit !== undefined) {
+          return {
+            ok: false,
+            code: 'unsupported',
+            message: 'edit-session steps apply only to part documents',
+          }
+        }
         if ('command' in step) {
           const refusal = uiOnlyRefusal(step.command)
           if (refusal) return refusal
