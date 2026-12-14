@@ -3,7 +3,7 @@
 // lines, which is a warning rather than silence.
 
 import { describe, expect, it } from 'vitest'
-import { drawingStatuses, statusMark } from '../status'
+import { drawingStatuses, missingSourceMessage, statusMark } from '../status'
 
 const labelOf = (view: string): string => view.toUpperCase()
 
@@ -57,5 +57,20 @@ describe('drawingStatuses', () => {
       errors: new Map([['v1', 'the projection did not arrive']]),
     }))
     expect(failed[0].level).toBe('error')
+  })
+
+  it('names a missing source neutrally, with or without its last known name', () => {
+    expect(missingSourceMessage('Machine')).toBe("the source 'Machine' is missing")
+    expect(missingSourceMessage('')).toBe('the source is missing')
+    const named = drawingStatuses(input({
+      engine: [{ id: 'v1', kind: 'base_view', status: 'pending' }],
+      missing: new Map([['v1', 'Machine']]),
+    }))
+    expect(named).toEqual([{ view: 'v1', level: 'error', message: "V1: the source 'Machine' is missing" }])
+    const unnamed = drawingStatuses(input({
+      engine: [{ id: 'v1', kind: 'base_view', status: 'pending' }],
+      missing: new Map([['v1', '']]),
+    }))
+    expect(unnamed).toEqual([{ view: 'v1', level: 'error', message: 'V1: the source is missing' }])
   })
 })

@@ -26,8 +26,8 @@ export interface DrawingCanvasProps {
   paper: [number, number]
   hovered: string | null
   selected: string | null
-  // Views whose source part the workspace lost: recolour their Rust geometry
-  // red rather than drawing a second shape.
+  // Views whose source the workspace lost: recolour their Rust geometry red
+  // rather than drawing a second shape.
   missingViews?: ReadonlySet<string>
   pickInfo: (pick: string) => DrawingPickInfo | null
   // The doc-derived placement fallback, so a drag still starts when a headless
