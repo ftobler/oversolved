@@ -6,8 +6,36 @@
 //! drawings build the ISO or ANSI table in `drawing-core::style`, while the
 //! sheet metal flat states its own.
 
+/// The ink colour every export writer paints on paper.
+pub const EXPORT_INK: &str = "#000000";
+
+/// What a style fills its closed shapes with. `Ink` is the drawing's line
+/// colour: export writers paint it black, while the interactive SVG writer
+/// leaves it to the canvas theme through `currentColor`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fill {
+    None,
+    Ink,
+    Colour(String),
+}
+
+impl Fill {
+    pub fn is_filled(&self) -> bool {
+        !matches!(self, Fill::None)
+    }
+
+    /// The colour an export writer paints, or `None` for an unfilled shape.
+    pub fn colour(&self) -> Option<&str> {
+        match self {
+            Fill::None => None,
+            Fill::Ink => Some(EXPORT_INK),
+            Fill::Colour(colour) => Some(colour),
+        }
+    }
+}
+
 /// One resolved style: stroke width in millimetres, an optional dash pattern in
-/// millimetres, the layer name and an optional fill colour for closed shapes.
+/// millimetres, the layer name and the fill for closed shapes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StyleDef {
     pub id: u32,
@@ -15,7 +43,7 @@ pub struct StyleDef {
     /// Dash lengths alternate ink and gap, starting and ending with ink.
     pub dash: Option<Vec<f64>>,
     pub layer: String,
-    pub fill: Option<String>,
+    pub fill: Fill,
 }
 
 impl StyleDef {
@@ -25,7 +53,7 @@ impl StyleDef {
             width_mm,
             dash: None,
             layer: layer.into(),
-            fill: None,
+            fill: Fill::None,
         }
     }
 
@@ -34,8 +62,8 @@ impl StyleDef {
         self
     }
 
-    pub fn with_fill(mut self, fill: impl Into<String>) -> StyleDef {
-        self.fill = Some(fill.into());
+    pub fn with_fill(mut self, fill: Fill) -> StyleDef {
+        self.fill = fill;
         self
     }
 }

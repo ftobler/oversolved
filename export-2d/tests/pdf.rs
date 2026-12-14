@@ -3,15 +3,15 @@
 //! re-tokenises and the stroke count matches the model.
 
 use export_2d::pdf::{write_pdf, Page, PT_PER_MM};
-use export_2d::style::{StyleDef, StyleTable};
+use export_2d::style::{Fill, StyleDef, StyleTable};
 use export_2d::{Primitive, Style};
 
 fn styles() -> StyleTable {
     StyleTable::new([
         StyleDef::new(1, 0.5, "VISIBLE"),
         StyleDef::new(2, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
-        StyleDef::new(6, 0.25, "DIM").with_fill("#000000"),
-        StyleDef::new(9, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(6, 0.25, "DIM").with_fill(Fill::Ink),
+        StyleDef::new(9, 0.0, "TITLE").with_fill(Fill::None),
     ])
 }
 

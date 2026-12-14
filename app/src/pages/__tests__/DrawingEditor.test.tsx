@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -24,6 +24,9 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { downloadBlob } from '@/utils/core/downloadBlob'
+
+vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 
 const backend = vi.hoisted(() => ({
   content: '',
@@ -171,6 +174,15 @@ async function waitForEdges(container: HTMLElement): Promise<SVGElement> {
   return container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
 }
 
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(blob)
+  })
+}
+
 function mouse(type: string, init: MouseEventInit): MouseEvent {
   // jsdom has no PointerEvent; a MouseEvent carries the coordinates the canvas
   // maps from, and React dispatches it by type.
@@ -203,11 +215,40 @@ beforeEach(() => {
   installSession()
   backend.save.mockClear()
   backend.clone.mockClear()
+  vi.mocked(downloadBlob).mockClear()
   backend.content = defaultValue
   backend.name = 'Sheet'
 })
 
 describe('drawing editor page', () => {
+  it('renders the themed paper rect without a literal fill attribute', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+
+    const paper = container.querySelector('.drawing-paper')
+    expect(paper).not.toBeNull()
+    expect(paper?.getAttribute('fill')).toBeNull()
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick]')).not.toBeNull())
+    expect(container.querySelector('.drawing-visible [data-pick]')?.getAttribute('stroke')).toBe('currentColor')
+  })
+
+  it('still exports an SVG with black ink and a white page', async () => {
+    renderEditor()
+    await screen.findByText('Sheet 1')
+
+    fireEvent.click(screen.getByLabelText('Export'))
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Download' }))
+    })
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1))
+
+    const [blob] = vi.mocked(downloadBlob).mock.calls[0] as [Blob, string]
+    const svg = await readBlobText(blob)
+    expect(svg).toContain('<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>')
+    expect(svg).toContain('stroke="#000000"')
+    expect(svg).not.toContain('currentColor')
+  })
+
   it('shows a refused drawing as the shell plus one document failure dialog', async () => {
     backend.content = 'not: a drawing\n'
     backend.name = 'Broken Sheet'

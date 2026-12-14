@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use export_2d::dxf::{write_dxf, write_dxf_filtered};
-use export_2d::style::{StyleDef, StyleTable};
+use export_2d::style::{Fill, StyleDef, StyleTable};
 use export_2d::{Drawing, Primitive, Style, Unit};
 
 fn line(a: [f64; 2], b: [f64; 2], layer: &str, pick: Option<&str>) -> Primitive {
@@ -114,7 +114,7 @@ fn drawing_styles() -> StyleTable {
         StyleDef::new(3, 0.25, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
         StyleDef::new(4, 0.25, "CENTER"),
         StyleDef::new(5, 0.25, "TEXT"),
-        StyleDef::new(6, 0.25, "DIM").with_fill("#000000"),
+        StyleDef::new(6, 0.25, "DIM").with_fill(Fill::Ink),
     ])
 }
 
