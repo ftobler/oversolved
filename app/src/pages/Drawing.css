@@ -152,42 +152,6 @@
   font-size: 12px;
 }
 
-.drawing-status-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-}
-
-.drawing-status-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.drawing-status-icon {
-  font-size: 16px;
-  line-height: 1.2;
-}
-
-.drawing-status-pending {
-  color: #9aa0a6;
-}
-
-.drawing-status-note {
-  color: #b9c2cc;
-}
-
-.drawing-status-warning {
-  color: #e0b23c;
-}
-
-.drawing-status-error {
-  color: #ff6b61;
-}
-
 .drawing-ghost {
   pointer-events: none;
 }
