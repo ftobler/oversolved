@@ -218,6 +218,7 @@ describe('control names', () => {
         <DrawingToolRow
           panelsOpen={false}
           onTogglePanels={() => {}}
+          onAddSheet={() => {}}
           onBaseView={() => {}}
           onProjectedView={() => {}}
           onNote={() => {}}

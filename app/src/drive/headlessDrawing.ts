@@ -1102,6 +1102,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       startDimension: () => {},
       cancelEdit: () => {},
       deleteSelected: () => {},
+      onSheetAdded: () => {},
     }
     const specs = new Map(DRAWING_COMMAND_SPECS.map(spec => [spec.id, spec]))
     return commandCatalog(DRAWING_COMMAND_SPECS, id => specs.get(id)?.enabled(context) ?? 'unknown command')

@@ -127,6 +127,70 @@ export function sheetFeatures(doc: DrawingDoc): Extract<DrawingFeature, { kind: 
     feature.kind === 'sheet')
 }
 
+/** The active sheet: the requested one when it still exists, else the first. */
+export function resolveActiveSheet(
+  doc: DrawingDoc,
+  activeId: string | null,
+): Extract<DrawingFeature, { kind: 'sheet' }> | undefined {
+  const sheets = sheetFeatures(doc)
+  return sheets.find(sheet => sheet.id === activeId) ?? sheets[0]
+}
+
+/** The sheet a view sits on. Base and detail views store it; projected and
+ *  section views inherit it through their parent chain. */
+export function sheetOfView(doc: DrawingDoc, viewId: string, depth = 0): string | null {
+  if (depth > 64) return null
+  const feature = featureById(doc, viewId)
+  if (!feature) return null
+  if (feature.kind === 'base_view') return bareRef(feature.base_view.sheet)
+  if (feature.kind === 'detail_view') return bareRef(feature.detail_view.sheet)
+  const parent = viewParent(feature)
+  return parent === null ? null : sheetOfView(doc, parent, depth + 1)
+}
+
+/** The sheet a feature belongs to, for tree selection: a sheet names itself,
+ *  a view its sheet, a note or dimension the sheet of its target. */
+export function sheetOfFeature(doc: DrawingDoc, featureId: string): string | null {
+  const feature = featureById(doc, featureId)
+  if (!feature) return null
+  switch (feature.kind) {
+    case 'sheet': return feature.id
+    case 'note': {
+      const target = noteTarget(feature)
+      return noteTargetIsSheet(feature) ? bareRef(target) : sheetOfView(doc, target)
+    }
+    case 'dimension': return sheetOfView(doc, dimensionView(feature))
+    default: return sheetOfView(doc, feature.id)
+  }
+}
+
+/** One sheet's render groups: its frame plus each of its views' geometry, notes
+ *  and dimensions. Groups of other sheets are dropped so one canvas draws one
+ *  page and a pick cannot reach a hidden sheet. */
+export function groupsForSheet<T extends { key: string }>(
+  doc: DrawingDoc,
+  groups: readonly T[],
+  sheetId: string | null,
+): T[] {
+  if (sheetId === null) return []
+  const views = new Set(
+    viewFeatures(doc)
+      .filter(view => sheetOfView(doc, view.id) === sheetId)
+      .map(view => view.id),
+  )
+  return groups.filter(group => {
+    if (group.key === `sheet:${sheetId}`) return true
+    const prefix = group.key.startsWith('view:')
+      ? 'view:'
+      : group.key.startsWith('annotations:')
+        ? 'annotations:'
+        : group.key.startsWith('dimensions:')
+          ? 'dimensions:'
+          : null
+    return prefix !== null && views.has(group.key.slice(prefix.length))
+  })
+}
+
 export function notesOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'note' }>[] {
   return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'note' }> =>
     feature.kind === 'note')

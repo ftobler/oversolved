@@ -1,0 +1,135 @@
+// The pure view-to-sheet mapping and the per-sheet render-group filter: one
+// rule shared by the tree, the canvas and the editor's active-sheet state.
+
+import { describe, expect, it } from 'vitest'
+import type { DrawingDoc, TitleBlock } from '@/types/generated/drawing'
+import {
+  groupsForSheet,
+  resolveActiveSheet,
+  sheetOfFeature,
+  sheetOfView,
+} from '../viewModel'
+
+const EMPTY_BLOCK: TitleBlock = {
+  title: '',
+  number: '',
+  revision: '',
+  material: '',
+  drawn_by: '',
+  checked_by: '',
+  date: '',
+}
+
+function docWithTwoSheets(): DrawingDoc {
+  return {
+    oversolved: 1,
+    kind: 'drawing',
+    standard: 'iso',
+    features: [
+      { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: EMPTY_BLOCK } },
+      { id: 's2', kind: 'sheet', sheet: { size: 'A4', orientation: 'portrait', scale: [1, 1], title_block: EMPTY_BLOCK } },
+      { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+      { id: 'p1', kind: 'projected_view', projected_view: { parent: '@v1', from: 'right', offset: 60 } },
+      {
+        id: 'sec1',
+        kind: 'section_view',
+        section_view: {
+          parent: '@v1',
+          line: { type: 'at', orientation: 'vertical', position: 0 },
+          from: 'left',
+          offset: 60,
+        },
+      },
+      {
+        id: 'd1',
+        kind: 'detail_view',
+        detail_view: {
+          parent: '@v1',
+          center: [0, 0],
+          radius: 10,
+          scale: [2, 1],
+          sheet: '@s2',
+          at: [80, 80],
+        },
+      },
+      { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET NOTE' } },
+      { id: 'n2', kind: 'note', note: { attach: { view: '@p1' }, at: [0, 0], text: 'VIEW NOTE' } },
+      { id: 'n3', kind: 'note', note: { attach: { view: '@d1' }, at: [0, 0], text: 'DETAIL NOTE' } },
+    ],
+  }
+}
+
+describe('view-to-sheet mapping', () => {
+  it('reads base and detail sheets directly and projected and section sheets via the parent chain', () => {
+    const doc = docWithTwoSheets()
+    expect(sheetOfView(doc, 'v1')).toBe('s1')
+    expect(sheetOfView(doc, 'p1')).toBe('s1')
+    expect(sheetOfView(doc, 'sec1')).toBe('s1')
+    expect(sheetOfView(doc, 'd1')).toBe('s2')
+    expect(sheetOfView(doc, 'missing')).toBeNull()
+  })
+
+  it('maps tree features to their sheet, including sheet and view notes', () => {
+    const doc = docWithTwoSheets()
+    expect(sheetOfFeature(doc, 's2')).toBe('s2')
+    expect(sheetOfFeature(doc, 'sec1')).toBe('s1')
+    expect(sheetOfFeature(doc, 'n1')).toBe('s1')
+    expect(sheetOfFeature(doc, 'n2')).toBe('s1')
+    expect(sheetOfFeature(doc, 'n3')).toBe('s2')
+  })
+
+  it('falls back to the first sheet when the active one is gone', () => {
+    const doc = docWithTwoSheets()
+    expect(resolveActiveSheet(doc, 's2')?.id).toBe('s2')
+    expect(resolveActiveSheet(doc, null)?.id).toBe('s1')
+    expect(resolveActiveSheet(doc, 'deleted')?.id).toBe('s1')
+  })
+})
+
+describe('groupsForSheet', () => {
+  const groups = [
+    { key: 'sheet:s1', rev: '1' },
+    { key: 'view:v1', rev: '1' },
+    { key: 'annotations:v1', rev: '1' },
+    { key: 'dimensions:v1', rev: '1' },
+    { key: 'view:p1', rev: '1' },
+    { key: 'annotations:p1', rev: '1' },
+    { key: 'dimensions:p1', rev: '1' },
+    { key: 'view:sec1', rev: '1' },
+    { key: 'annotations:sec1', rev: '1' },
+    { key: 'dimensions:sec1', rev: '1' },
+    { key: 'sheet:s2', rev: '1' },
+    { key: 'view:d1', rev: '1' },
+    { key: 'annotations:d1', rev: '1' },
+    { key: 'dimensions:d1', rev: '1' },
+  ]
+
+  it('keeps exactly the active sheet and its views groups', () => {
+    const doc = docWithTwoSheets()
+    expect(groupsForSheet(doc, groups, 's1').map(group => group.key)).toEqual([
+      'sheet:s1',
+      'view:v1',
+      'annotations:v1',
+      'dimensions:v1',
+      'view:p1',
+      'annotations:p1',
+      'dimensions:p1',
+      'view:sec1',
+      'annotations:sec1',
+      'dimensions:sec1',
+    ])
+    expect(groupsForSheet(doc, groups, 's2').map(group => group.key)).toEqual([
+      'sheet:s2',
+      'view:d1',
+      'annotations:d1',
+      'dimensions:d1',
+    ])
+  })
+
+  it('keeps legacy generic groups out and returns nothing with no active sheet', () => {
+    const doc = docWithTwoSheets()
+    expect(groupsForSheet(doc, groups, null)).toEqual([])
+    expect(groupsForSheet(doc, [...groups, { key: 'other', rev: '1' }], 's1')).not.toContainEqual({ key: 'other', rev: '1' })
+    expect(groupsForSheet(doc, groups, 'missing')).toEqual([])
+  })
+})
