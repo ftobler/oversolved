@@ -490,7 +490,7 @@ describe('drawing editor page', () => {
     const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
     await waitForEdges(container)
     await waitFor(() => expect(row.querySelector('.row-badge--error')).toBeNull())
-    expect(container.querySelector('svg style')?.textContent ?? '').not.toContain('#d9342b')
+    expect(container.querySelector('svg style')?.textContent ?? '').not.toContain('#ff6b61')
   })
 
   it('marks a view when its source entry is deleted and names the last known source', async () => {
@@ -507,7 +507,7 @@ describe('drawing editor page', () => {
       expect(row.querySelector('.feature-name')?.getAttribute('title')).toBe("Base view 1: the source 'Bracket' is missing")
     })
     expect(container.querySelector('.drawing-status-panel')?.textContent).toContain("the source 'Bracket' is missing")
-    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #d9342b !important; }')
+    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #ff6b61 !important; }')
   })
 
   it('rebinds a missing source from the Part field', async () => {
