@@ -12,6 +12,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
+import { NEEDS_CLOSED_SKETCH } from '@/utils/sketchTool'
 
 vi.mock('@/kernel/worker/solverClient', () => ({
   solveViaWorker: vi.fn().mockResolvedValue({ result: {}, bodies: {}, pick_bodies: {}, _build_state: null }),
@@ -59,6 +60,22 @@ features:
   - id: p1
     kind: plane
     label: bracket base
+`
+
+const SKETCH_DOC = `version: 1
+kind: part
+features:
+  - id: Origin
+    kind: origin
+  - id: Top
+    kind: plane
+  - id: Front
+    kind: plane
+  - id: Right
+    kind: plane
+  - id: sk1
+    kind: sketch
+    label: Sketch 1
 `
 
 function renderPart() {
@@ -158,5 +175,28 @@ describe('Part - the plane row board opens a sketch on that plane', () => {
     const sketchId = await pickNewSketch()
     await waitFor(() => expect(sketchPlane(sketchId)).toBe('@p1'))
     expect(feature(sketchId)?.kind).toBe('sketch')
+  })
+
+  // The board is built when the menu opens; a sketch edit can start afterwards
+  // (another door, an undo, a deferred add) while the menu is still up. The
+  // item's direct page handler must read the part-edit gate itself, not trust
+  // the board it was built into.
+  it('refuses New Sketch from a board opened before the sketch edit started', async () => {
+    partDocStoreMock({ content: SKETCH_DOC })
+    renderPart()
+    await screen.findByTitle('Feature mode')
+
+    await openBoardByTridot('Front')
+    expect(menuItem('New Sketch')).toBeDefined()
+
+    fireEvent.click(screen.getByTitle('Edit sketch'))
+    await waitFor(() => expect(useEditorState.getState().activeFeatureId).toBe('sk1'))
+
+    await act(async () => { fireEvent.click(menuItem('New Sketch')) })
+
+    await waitFor(() => expect(screen.getByText(NEEDS_CLOSED_SKETCH)).toBeInTheDocument())
+    expect(useEditorState.getState().editingFeatureId).toBe('sk1')
+    // The direct entry refused: no second sketch landed on the plane.
+    expect(usePartEditorStore.getState().features.filter(f => f.kind === 'sketch')).toHaveLength(1)
   })
 })

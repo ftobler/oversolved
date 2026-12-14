@@ -16,14 +16,15 @@ export function sketchToolGate(activeFeatureId: string | null): ToolGate {
   return gate(activeFeatureId !== null, NEEDS_OPEN_SKETCH)
 }
 
-/** The lock every part-level feature add reports while a sketch owns the edit:
- *  the add would have to commit the half-authored sketch to exist, and OK or
- *  Cancel is the only way out of it. */
+/** The lock every part-level Feature and Sheet tool reports while a sketch owns
+ *  the edit: an add would have to commit the half-authored sketch to exist, and
+ *  the Sheet tab's flat view writes the persisted sheet view too, so the
+ *  sketch's own OK or Cancel is the only way out of it. */
 export const NEEDS_CLOSED_SKETCH = 'finish or cancel the sketch first'
 
-/** The mirror of sketchToolGate: true while a part-level add may run,
- *  otherwise the reason the Feature and Sheet tools show and their commands
- *  report. While activeFeatureId names the open sketch no add may take the
+/** The mirror of sketchToolGate: true while a part-level Feature or Sheet tool
+ *  may run, otherwise the reason the toolbar shows and its command reports.
+ *  While activeFeatureId names the open sketch no part-level tool may take the
  *  document. A non-sketch feature edit keeps its commit-then-add behaviour. */
 export function partFeatureToolGate(activeFeatureId: string | null): ToolGate {
   return gate(activeFeatureId === null, NEEDS_CLOSED_SKETCH)

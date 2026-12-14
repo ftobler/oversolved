@@ -1,8 +1,9 @@
 // While a sketch is the open edit every Feature and Sheet tool is closed: an
-// add would have to commit the half-authored sketch to exist. This pins the
-// page half of the rule: the buttons are greyed, the command refuses without
-// writing anything, and the edit stays open. A non-sketch feature edit keeps
-// its commit-then-add behaviour, which this bug deliberately does not widen.
+// add would have to commit the half-authored sketch to exist, and flat view
+// writes the persisted sheet view. This pins the page half of the rule: the
+// buttons are greyed, the command refuses without writing anything, and the
+// edit stays open. A non-sketch feature edit keeps its commit-then-add
+// behaviour, which this bug deliberately does not widen.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, waitFor, fireEvent, screen, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -46,7 +47,7 @@ function renderPart() {
 }
 
 function toolButtons(): HTMLButtonElement[] {
-  return [...document.querySelectorAll<HTMLButtonElement>('.editor-toolbar button.editor-btn:not(.panels-toggle)')]
+  return [...document.querySelectorAll<HTMLButtonElement>('.editor-toolbar button:not(.mode-btn):not(.panels-toggle)')]
 }
 
 async function renderWithOpenSketch() {
@@ -74,27 +75,24 @@ describe('Part - feature adds while a sketch is the open edit', () => {
     })
   })
 
-  it('greys every Feature and Sheet tool, leaving the tabs and flat view alone', async () => {
+  it('greys every Feature and Sheet tool, leaving the mode tabs alone', async () => {
     await renderWithOpenSketch()
 
     const featureTools = toolButtons()
-    expect(featureTools.length).toBeGreaterThanOrEqual(20)
+    expect(featureTools).toHaveLength(23)
     for (const button of featureTools) {
       expect(button.disabled, button.title).toBe(true)
       expect(button.title, button.title).not.toContain(NEEDS_CLOSED_SKETCH)
     }
-    // The mode tabs stay clickable: a look at another tab is not an action.
+    // The mode tabs stay clickable: a look at another tab is not an edit.
     expect(screen.getByTitle('Sketch mode')).toBeEnabled()
     expect(screen.getByTitle('Sheet metal mode')).toBeEnabled()
 
     fireEvent.click(screen.getByTitle('Sheet metal mode'))
     const sheetTools = toolButtons()
-    expect(sheetTools.length).toBe(4)
+    expect(sheetTools.map(button => button.title))
+      .toEqual(['Convert to sheet metal', 'Edge flange', 'End sheet metal', 'Toggle flat view'])
     for (const button of sheetTools) {
-      // Flat view keeps its own sheet-metal verdict (this bare part is not sheet
-      // metal, so it stays greyed on that gate, not the part-add lock); the
-      // panel suite pins the exemption on a sheet-metal part.
-      if (button.title === 'Toggle flat view') continue
       expect(button.disabled, button.title).toBe(true)
     }
   })
@@ -109,6 +107,14 @@ describe('Part - feature adds while a sketch is the open edit', () => {
     expect(userFeatures().map(f => f.kind)).toEqual(before)
     expect(useEditorState.getState().editingFeatureId).toBe('sk1')
     expect(useEditorState.getState().activeFeatureId).toBe('sk1')
+  })
+
+  it('refuses flat view with the sketch lock before its sheet lock', async () => {
+    await renderWithOpenSketch()
+    // This bare part has no sheet metal either; the sketch gate runs first, so
+    // the refusal names the open sketch.
+    const result = executeCommand('toggle_sheet_view')
+    expect(result).toMatchObject({ ok: false, code: 'refused', message: NEEDS_CLOSED_SKETCH })
   })
 
   it('adds nothing from a greyed tool', async () => {

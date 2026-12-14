@@ -991,6 +991,11 @@ export default function Part() {
       const file = input.files?.[0]
       // Picker cancelled: no file, no action, nothing to report.
       if (!file) return
+      // The picker left an async window after the header button was enabled: a
+      // sketch edit can open while the dialog is up. The import is a part-level
+      // add, so the same partFeatureToolGate lock the button and command table
+      // read refuses here too, before any read or registry write.
+      if (partAddRefusal() !== null) return
       // Same up-front cap as the library-level STEP import: reject before the
       // read allocates the ArrayBuffer the kernel then parses.
       const tooBig = stepImportLimitError(file.size)
@@ -1032,6 +1037,10 @@ export default function Part() {
         // cannot be -- nothing parses the bytes at import time; the parse runs
         // at solve time (kernel/features/importStep.ts), so a bad file lands as
         // a feature whose solve errors like any other.
+        // The read and the registry create both awaited, so re-check the gate
+        // before the mutation: a sketch edit can open during either window, and
+        // the import must neither commit it nor land inside it.
+        if (partAddRefusal() !== null) return
         closeOpenEditorForAdd()
         const liveFeatures = docRef.current?.features ?? features
         const insertAt = newFeatureInsertIndex(liveFeatures, editorState.getState().rollbackPosition)
@@ -1047,7 +1056,7 @@ export default function Part() {
       }
     }
     input.click()
-  }, [handleMutation, features, toast, closeOpenEditorForAdd, docRef])
+  }, [handleMutation, features, toast, closeOpenEditorForAdd, partAddRefusal, docRef])
 
   const handleExportStep = useCallback(() => {
     exportImportRef.current?.openExport(null, docName || 'export')

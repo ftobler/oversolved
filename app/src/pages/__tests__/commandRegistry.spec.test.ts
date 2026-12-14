@@ -58,14 +58,15 @@ describe('command completeness', () => {
       const verdict = registry.enabled(name)
       expect(verdict === true || typeof verdict === 'string', `enabled("${name}")`).toBe(true)
 
-      // A part add is the mirror of a sketch tool: partFeatureToolGate closes it
-      // while the sketch above is open, so it runs in the no-sketch context.
-      // Every other part command runs in the open-sketch context set above.
-      const addLocked = partIds.has(name) && name.startsWith('add_')
+      // A part add or the Sheet tab's flat view is the mirror of a sketch tool:
+      // partFeatureToolGate closes it while the sketch above is open, so it runs
+      // in the no-sketch context. Every other part command runs in the
+      // open-sketch context set above.
+      const sketchLocked = partIds.has(name) && (name.startsWith('add_') || name === 'toggle_sheet_view')
       const sketchOpen = useEditorState.getState().activeFeatureId
-      if (addLocked) useEditorState.setState({ activeFeatureId: null })
+      if (sketchLocked) useEditorState.setState({ activeFeatureId: null })
       const result = registry.execute(name, paramsFor(name))
-      if (addLocked) useEditorState.setState({ activeFeatureId: sketchOpen })
+      if (sketchLocked) useEditorState.setState({ activeFeatureId: sketchOpen })
       expect(result.ok, `run("${name}") failed: ${result.ok ? '' : result.message}`).toBe(true)
       if (result.ok) expect(Array.isArray(result.createdIds), `run("${name}") createdIds`).toBe(true)
     }

@@ -115,11 +115,13 @@ export default function PartEditorPanel({
   const endSheet = toolButtonState('End sheet metal', sheetGate)
   const flatView = toolButtonState('Toggle flat view', sheetGate)
 
-  // The part-add lock, live from the one "sketch is the open edit" fact. While
-  // a sketch owns the document every Feature and Sheet add is refused by the
-  // same verdict its command reports, so the buttons and the table agree. The
-  // mode tabs stay clickable: looking at another tab is not an add.
-  const addLocked = usePartFeatureToolGate() !== true
+  // The part-edit lock, live from the one "sketch is the open edit" fact. While
+  // a sketch owns the document every Feature and Sheet tool is refused by the
+  // same verdict its command reports, so the buttons and the table agree. Flat
+  // view is in the Sheet set because it writes the persisted sheet view, not
+  // just a viewer flag. The mode tabs stay clickable: looking at another tab is
+  // not a document edit.
+  const partEditLocked = usePartFeatureToolGate() !== true
 
   return (
     <div className={`doc-container${panelsOpen ? ' panels-open' : ''}`}>
@@ -142,45 +144,43 @@ export default function PartEditorPanel({
           {mode === 'sketch' && <SketchToolbar onImportDxf={handleImportDxf} canImportDxf={canImportDxf} />}
           {mode === 'feature' && (
             <>
-              <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" disabled={addLocked} onClick={handleAddSketch}><Icon src={featureSketchIcon} label="Sketch" /></button>
-              <button className="editor-btn" title="Add plane" disabled={addLocked} onClick={handleAddPlane}><Icon src={featureAddPlaneIcon} label="Add plane" /></button>
+              <button className={`editor-btn ${planeSelectionFeatureId ? 'active' : ''}`} title="Sketch" disabled={partEditLocked} onClick={handleAddSketch}><Icon src={featureSketchIcon} label="Sketch" /></button>
+              <button className="editor-btn" title="Add plane" disabled={partEditLocked} onClick={handleAddPlane}><Icon src={featureAddPlaneIcon} label="Add plane" /></button>
 
               <div className="toolbar-group-gap" />
 
-              <button className="editor-btn" title="Add Extrude (E)" disabled={addLocked} onClick={() => handleAddFeature('extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })}><Icon src={featureExtrudeIcon} label="Add Extrude" /></button>
-              <button className="editor-btn" title="Add Revolve" disabled={addLocked} onClick={() => handleAddFeature('revolve', { sketchQuery: '', angle: 360 })}><Icon src={featureRevolveIcon} label="Add Revolve" /></button>
-              <button className="editor-btn" title="Add Sweep" disabled={addLocked} onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><Icon src={featureSweepIcon} label="Add Sweep" /></button>
-              <button className="editor-btn" title="Add Wrap" disabled={addLocked} onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><Icon src={featureWrapIcon} label="Add Wrap" /></button>
-              <button className="editor-btn" title="Add Helix" disabled={addLocked} onClick={() => handleAddFeature('helix')}><Icon src={featureHelixIcon} label="Add Helix" /></button>
-              <button className="editor-btn" title="Add Fillet" disabled={addLocked} onClick={() => handleAddFeature('fillet')}><Icon src={featureFilletIcon} label="Add Fillet" /></button>
-              <button className="editor-btn" title="Add Chamfer" disabled={addLocked} onClick={() => handleAddFeature('chamfer')}><Icon src={featureChamferIcon} label="Add Chamfer" /></button>
-              <button className="editor-btn" title="Add Shell" disabled={addLocked} onClick={() => handleAddFeature('shell')}><Icon src={featureShellIcon} label="Add Shell" /></button>
-              <button className="editor-btn" title="Move Face" disabled={addLocked} onClick={() => handleAddFeature('move_face')}><Icon src={featureMoveFaceIcon} label="Move Face" /></button>
-              <button className="editor-btn" title="Delete Face" disabled={addLocked} onClick={() => handleAddFeature('delete_face')}><Icon src={featureDeleteFaceIcon} label="Delete Face" /></button>
-              <button className="editor-btn" title="Add Hole" disabled={addLocked} onClick={() => handleAddFeature('hole')}><Icon src={featureHoleIcon} label="Add Hole" /></button>
-              <button className="editor-btn" title="Add Boolean" disabled={addLocked} onClick={() => handleAddFeature('boolean')}><Icon src={featureBooleanIcon} label="Add Boolean" /></button>
-              <button className="editor-btn" title="Add Transform" disabled={addLocked} onClick={() => handleAddFeature('transform')}><Icon src={featureTransformIcon} label="Add Transform" /></button>
-              <button className="editor-btn" title="Add Mirror" disabled={addLocked} onClick={() => handleAddFeature('mirror')}><Icon src={featureMirrorIcon} label="Add Mirror" /></button>
-              <button className="editor-btn" title="Add Split" disabled={addLocked} onClick={() => handleAddFeature('split')}><Icon src={featureSplitIcon} label="Add Split" /></button>
-              <button className="editor-btn" title="Add Linear Pattern" disabled={addLocked} onClick={() => handleAddFeature('linear_pattern')}><Icon src={featureLinearPatternIcon} label="Add Linear Pattern" /></button>
-              <button className="editor-btn" title="Add Circular Pattern" disabled={addLocked} onClick={() => handleAddFeature('circular_pattern')}><Icon src={featureCircularPatternIcon} label="Add Circular Pattern" /></button>
-              <button className="editor-btn" title="Add Curve Pattern" disabled={addLocked} onClick={() => handleAddFeature('curve_pattern', { pathQuery: '' })}><Icon src={featureCurvePatternIcon} label="Add Curve Pattern" /></button>
-              <button className="editor-btn" title="Add Instance Pattern" disabled={addLocked} onClick={() => handleAddFeature('instance_pattern')}><Icon src={featureInstancePatternIcon} label="Add Instance Pattern" /></button>
-              <button className="editor-btn" title="Delete Part" disabled={addLocked} onClick={() => handleAddFeature('delete_body')}><Icon src={featureDeleteBodyIcon} label="Delete Part" /></button>
-              <button className="editor-btn" title="Add Variable" disabled={addLocked} onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Variable" /></button>
+              <button className="editor-btn" title="Add Extrude (E)" disabled={partEditLocked} onClick={() => handleAddFeature('extrude', { sketchQuery: '', distance: DEFAULT_EXTRUDE_DISTANCE })}><Icon src={featureExtrudeIcon} label="Add Extrude" /></button>
+              <button className="editor-btn" title="Add Revolve" disabled={partEditLocked} onClick={() => handleAddFeature('revolve', { sketchQuery: '', angle: 360 })}><Icon src={featureRevolveIcon} label="Add Revolve" /></button>
+              <button className="editor-btn" title="Add Sweep" disabled={partEditLocked} onClick={() => handleAddFeature('sweep', { sketchQuery: '', pathQuery: '' })}><Icon src={featureSweepIcon} label="Add Sweep" /></button>
+              <button className="editor-btn" title="Add Wrap" disabled={partEditLocked} onClick={() => handleAddFeature('wrap', { sketchQuery: '' })}><Icon src={featureWrapIcon} label="Add Wrap" /></button>
+              <button className="editor-btn" title="Add Helix" disabled={partEditLocked} onClick={() => handleAddFeature('helix')}><Icon src={featureHelixIcon} label="Add Helix" /></button>
+              <button className="editor-btn" title="Add Fillet" disabled={partEditLocked} onClick={() => handleAddFeature('fillet')}><Icon src={featureFilletIcon} label="Add Fillet" /></button>
+              <button className="editor-btn" title="Add Chamfer" disabled={partEditLocked} onClick={() => handleAddFeature('chamfer')}><Icon src={featureChamferIcon} label="Add Chamfer" /></button>
+              <button className="editor-btn" title="Add Shell" disabled={partEditLocked} onClick={() => handleAddFeature('shell')}><Icon src={featureShellIcon} label="Add Shell" /></button>
+              <button className="editor-btn" title="Move Face" disabled={partEditLocked} onClick={() => handleAddFeature('move_face')}><Icon src={featureMoveFaceIcon} label="Move Face" /></button>
+              <button className="editor-btn" title="Delete Face" disabled={partEditLocked} onClick={() => handleAddFeature('delete_face')}><Icon src={featureDeleteFaceIcon} label="Delete Face" /></button>
+              <button className="editor-btn" title="Add Hole" disabled={partEditLocked} onClick={() => handleAddFeature('hole')}><Icon src={featureHoleIcon} label="Add Hole" /></button>
+              <button className="editor-btn" title="Add Boolean" disabled={partEditLocked} onClick={() => handleAddFeature('boolean')}><Icon src={featureBooleanIcon} label="Add Boolean" /></button>
+              <button className="editor-btn" title="Add Transform" disabled={partEditLocked} onClick={() => handleAddFeature('transform')}><Icon src={featureTransformIcon} label="Add Transform" /></button>
+              <button className="editor-btn" title="Add Mirror" disabled={partEditLocked} onClick={() => handleAddFeature('mirror')}><Icon src={featureMirrorIcon} label="Add Mirror" /></button>
+              <button className="editor-btn" title="Add Split" disabled={partEditLocked} onClick={() => handleAddFeature('split')}><Icon src={featureSplitIcon} label="Add Split" /></button>
+              <button className="editor-btn" title="Add Linear Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('linear_pattern')}><Icon src={featureLinearPatternIcon} label="Add Linear Pattern" /></button>
+              <button className="editor-btn" title="Add Circular Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('circular_pattern')}><Icon src={featureCircularPatternIcon} label="Add Circular Pattern" /></button>
+              <button className="editor-btn" title="Add Curve Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('curve_pattern', { pathQuery: '' })}><Icon src={featureCurvePatternIcon} label="Add Curve Pattern" /></button>
+              <button className="editor-btn" title="Add Instance Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('instance_pattern')}><Icon src={featureInstancePatternIcon} label="Add Instance Pattern" /></button>
+              <button className="editor-btn" title="Delete Part" disabled={partEditLocked} onClick={() => handleAddFeature('delete_body')}><Icon src={featureDeleteBodyIcon} label="Delete Part" /></button>
+              <button className="editor-btn" title="Add Variable" disabled={partEditLocked} onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Variable" /></button>
             </>
           )}
           {mode === 'sheet' && (
             <>
-              <button className="editor-btn" title="Convert to sheet metal" disabled={addLocked} onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
-              <button className="editor-btn" title={edgeFlange.title} disabled={addLocked || edgeFlange.disabled} onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
-              <button className="editor-btn" title={endSheet.title} disabled={addLocked || endSheet.disabled || !canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
+              <button className="editor-btn" title="Convert to sheet metal" disabled={partEditLocked} onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
+              <button className="editor-btn" title={edgeFlange.title} disabled={partEditLocked || edgeFlange.disabled} onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
+              <button className="editor-btn" title={endSheet.title} disabled={partEditLocked || endSheet.disabled || !canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
 
               <div className="toolbar-group-gap" />
 
-              {/* Flat view toggles the sheet view and never commits the open
-                  edit; its own command reports when no sheet is there to flip. */}
-              <button className="editor-btn" title={flatView.title} disabled={flatView.disabled} onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
+              <button className="editor-btn" title={flatView.title} disabled={partEditLocked || flatView.disabled} onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
             </>
           )}
         </div>

@@ -377,17 +377,23 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
 // The flat view's command, with no default key binding: it flips the sheet the
 // open feature or the single selected tracked body names. The page owns that
 // resolution (it reads the sheets map and the selection), so a headless context
-// answers unsupported rather than silently doing nothing. A part that is not
-// sheet metal has no sheet to flip, and the command reports the same lock the
-// toolbar disables with.
+// answers unsupported rather than silently doing nothing. It writes the
+// persisted sheet view, so it is a part-level edit: a sketch edit locks it with
+// the same gate as the adds, and a part that is not sheet metal reports the
+// sheet-body lock the toolbar disables with.
 const toggleSheetViewSpec: PartCommandSpec = {
   id: 'toggle_sheet_view',
   label: 'Toggle flat view',
   shortcut: partShortcut('toggle_sheet_view'),
   params: noParams(),
   undoable: true,
-  enabled: sheetMetalVerdict,
+  enabled: ctx => {
+    const sketch = partFeatureVerdict(ctx)
+    return sketch === true ? sheetMetalVerdict(ctx) : sketch
+  },
   run: ctx => {
+    const sketch = partFeatureRefusal(ctx)
+    if (sketch !== null) return sketch
     const locked = sheetMetalRefusal(ctx)
     if (locked !== null) return locked
     return ctx.toggleSheetView() ?? okResult()
