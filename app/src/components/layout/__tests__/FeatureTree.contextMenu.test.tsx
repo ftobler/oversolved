@@ -32,7 +32,7 @@ function noopCallbacks(): BuildContextMenuCallbacks {
     onSetPartColorPopover: () => {},
     onToggleConstraintTiles: () => {},
     onExportPart: () => {},
-    onTogglePartVisibility: () => {},
+    onSetVisibility: () => {},
     onNewSketchOnPlane: () => {},
     onFreezeProjection: () => {},
   }
@@ -65,6 +65,7 @@ function boardSlots(
     visibleParts: undefined,
     hasDanglingContent: () => false,
     projectedTargetIds: [],
+    visibilityTargets: null,
   }, noopCallbacks()).items.map(item => ({ label: item.label, disabled: item.disabled === true }))
 }
 

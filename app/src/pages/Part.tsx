@@ -84,6 +84,7 @@ import { showGroupStates, showGroupToggleMutations, type ShowGroup } from '@/com
 import { buildContextMenu } from './buildContextMenu'
 import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurface, RenameTarget } from './buildContextMenu'
 import { resolveSelectionNormalTarget } from './selectionNormalTarget'
+import { resolveVisibilityTargets } from './visibilityTargets'
 import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
@@ -631,8 +632,11 @@ export default function Part() {
   )
 
   const effectiveVisibleParts = useMemo(
-    () => computeEffectiveVisibleParts(bodies, partStyle),
-    [bodies, partStyle],
+    // Keyed on the doc as well as part_style: the session reconciles part_style
+    // in place, so a visibility flag can change under the same object identity
+    // and the visible set must follow the document, not wait for a solve.
+    () => computeEffectiveVisibleParts(bodies, doc?.part_style ?? {}),
+    [bodies, doc],
   )
 
   const activeSketchFeatureId = useMemo(() => {
@@ -1731,8 +1735,8 @@ export default function Part() {
     }
     // The body a viewport click acts on, with the hover winning over the
     // selection: the same precedence resolveSurfaceTarget uses, so a face hover
-    // aims New Sketch at the face and Hide/Color/Export at the body under it. A
-    // tree row names its own feature and no body (its Hide already covers the
+    // aims New Sketch at the face and the part's own verbs at the body under it.
+    // A tree row names its own feature and no body (its Hide already covers the
     // bodies it made), and a plane or an ambiguous pick names none.
     const targetPartId = targetId
       ? null
@@ -1741,6 +1745,25 @@ export default function Part() {
         : store.normalSelection.size === 1
           ? partIdOfPick([...store.normalSelection][0], bodies)
           : null
+    // The item the right-click names, as a selection id, is what decides whether
+    // the verb acts on the selection: a parts row's `body:<id>` is stored as
+    // `@<id>`, and a built-in tree row by its fixed query id.
+    const clickedSelectionId = targetId
+      ? targetId.startsWith('body:')
+        ? `@${targetId.slice('body:'.length)}`
+        : BUILT_IN_IDS.has(targetId) ? builtinSelectionId(targetId) : `@${targetId}`
+      : picked
+    // Hide and Show act on the whole selection when the clicked item is part of
+    // it, and on that item alone otherwise (the freeze items' rule). The page
+    // resolves it here so the menu builder stays store-free.
+    const visibilityTargets = resolveVisibilityTargets({
+      selection: store.normalSelection,
+      clickedSelectionId,
+      features,
+      bodies,
+      visibleFeatures: visibleFeaturesWithEdit,
+      visibleParts: effectiveVisibleParts,
+    })
     const input: BuildContextMenuInput = {
       pos,
       targetId,
@@ -1764,6 +1787,7 @@ export default function Part() {
       visibleParts: effectiveVisibleParts,
       hasDanglingContent,
       projectedTargetIds,
+      visibilityTargets,
       ...(drivenTarget && { drivenTarget }),
     }
     const callbacks: BuildContextMenuCallbacks = {
@@ -1790,8 +1814,24 @@ export default function Part() {
       },
       onSetPartColorPopover: handleSetPartColorPopover,
       onExportPart: (partId, name) => exportImportRef.current?.openExport(partId, name),
-      onTogglePartVisibility: (partId, visible) => {
-        handleMutation({ type: 'set_body_visibility', bodyId: partId, visible })
+      onSetVisibility: (targets, visible) => {
+        // One state written on every target, never a flip: a mixed selection
+        // ends uniform instead of inverting. The re-check keeps a stale menu
+        // (state changed behind it) from rewriting what already matches, and
+        // the whole set is one commitMutationGroup, so one undo reverts it.
+        const mutations: Mutation[] = []
+        for (const partId of targets.parts) {
+          const shown = effectiveVisibleParts === undefined || effectiveVisibleParts.has(partId)
+          if (shown !== visible) mutations.push({ type: 'set_body_visibility', bodyId: partId, visible })
+        }
+        for (const featureId of targets.features) {
+          const feature = features.find(f => f.id === featureId)
+          const shown = feature?.suppressed === true
+            ? feature.visible !== false
+            : visibleFeaturesWithEdit.has(featureId)
+          if (shown !== visible) mutations.push({ type: 'set_feature_visibility', featureId, visible })
+        }
+        if (mutations.length > 0) commitMutationGroup(mutations)
         setContextMenu(null)
       },
       onNewSketchOnPlane: handleNewSketchOnPlane,
@@ -1840,7 +1880,8 @@ export default function Part() {
   }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, handleExitSketch, handleDeleteFeature,
     handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane, handleNewSketchOnPlane,
     features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
-    effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, solveResults, docRef, toast])
+    effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, commitMutationGroup,
+    solveResults, docRef, toast])
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
