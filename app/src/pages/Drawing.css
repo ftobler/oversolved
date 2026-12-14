@@ -55,7 +55,8 @@
   color: var(--text-3);
 }
 
-.drawing-ghost {
+.drawing-ghost,
+.drawing-lasso {
   pointer-events: none;
 }
 

@@ -37,7 +37,7 @@ function canvasProps(fitInsets?: () => FitObstruction) {
     groups: [],
     paper: PAPER,
     hovered: null,
-    selected: null,
+    selection: [],
     pickInfo: () => null,
     viewAt: () => null,
     onHover: () => {},
