@@ -485,6 +485,10 @@ export default function DrawingEditor({
 
   const beginEdit = useCallback((id: string) => {
     if (!session) return
+    if (doc) {
+      const targetSheet = sheetOfFeature(doc, id)
+      if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
+    }
     if (editingIdRef.current === id) return
     if (editingIdRef.current !== null) closeEdit(true)
     setSelectedId(id)
@@ -493,7 +497,7 @@ export default function DrawingEditor({
     editTxnRef.current = started.id
     editingIdRef.current = id
     setEditingId(id)
-  }, [session, closeEdit])
+  }, [session, closeEdit, doc, sheetId])
 
   const onSheetAdded = useCallback((id: string) => {
     setActiveSheetId(id)
