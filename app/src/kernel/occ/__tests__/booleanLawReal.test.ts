@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import { loadOcc } from '../loadOcc'
 import { DisposeScope } from '../disposeScope'
-import { booleanResultProblem, booleanWithDiff, volumeOf } from '../booleans'
+import { booleanResultProblem, booleanWithDiff, booleanWithDiffMany, volumeOf } from '../booleans'
 import { makeBoxAt } from '../primitives'
 import type { OccShape } from '../occTypes'
 import type { Vec3 } from '../primitives'
@@ -58,6 +58,60 @@ describe.skipIf(!oc)('the boolean material law (real OCC)', () => {
       const tool = box(scope, [5, 0, 0])
       const result = booleanWithDiff(oc!, scope, target, tool, 'fuse')
       expect(volumeOf(oc!, scope, result.shape)).toBeCloseTo(1500, 6)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('fuses one target with two disjoint tools to the exact inclusion-exclusion volume', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const first = box(scope, [10, 0, 0])
+      const second = box(scope, [20, 0, 0])
+      const result = booleanWithDiffMany(oc!, scope, target, [first, second], 'fuse')
+      // The tools share no material, so no higher-order term exists and the
+      // two Commons with the target are both zero: the exact law applies.
+      expect(volumeOf(oc!, scope, result.shape)).toBeCloseTo(3000, 6)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('falls back to the loose bounds when two tools overlap each other', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const first = box(scope, [10, 0, 0])
+      // The second tool overlaps the first by 5 x 10 x 10, so inclusion and
+      // exclusion needs the higher-order term and the pairwise probe answers
+      // "not disjoint". The real union is 2500, far below the invalid exact
+      // sum of 3000; the loose bounds accept it, which is the point.
+      const second = box(scope, [15, 0, 0])
+      const result = booleanWithDiffMany(oc!, scope, target, [first, second], 'fuse')
+      expect(volumeOf(oc!, scope, result.shape)).toBeCloseTo(2500, 6)
+      // The same result judged with the two tools treated as disjoint (what the
+      // exact law would say) is refused: this is the fallback the probe buys.
+      const problem = booleanResultProblem(
+        oc!, scope, target, [box(scope, [10, 0, 0]), box(scope, [20, 0, 0])], 'fuse', result.shape,
+      )
+      expect(problem).not.toBeNull()
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('refuses a two-disjoint-tool result 1 percent below the law', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const first = box(scope, [10, 0, 0])
+      const second = box(scope, [20, 0, 0])
+      // 10 x 10 x 29.7 = 2970, one percent under 3000.
+      const stubbed = box(scope, [0, 0, 0], 10, 10, 29.7)
+      const problem = booleanResultProblem(oc!, scope, target, [first, second], 'fuse', stubbed)
+      expect(problem).not.toBeNull()
+      expect(problem).toContain('volume')
     } finally {
       scope.dispose()
     }
