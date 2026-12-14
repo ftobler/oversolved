@@ -44,8 +44,8 @@ describe('drawing edit panel CSS', () => {
     const value = /(?:^|\n)\.feature-field-value\s*\{([^}]*)\}/.exec(shared)
     expect(value, '.feature-field-value rule').not.toBeNull()
     expect(value![1]).toMatch(/color:\s*var\(--text-2\)/)
-    for (const declarations of [input![1], textarea![1], value![1]]) {
-      expect(declarations).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    for (const rule of [input![1], textarea![1], value![1]]) {
+      expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     }
   })
 })
