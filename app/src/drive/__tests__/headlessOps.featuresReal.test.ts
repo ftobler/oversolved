@@ -389,7 +389,7 @@ describe.skipIf(!ready)('headless feature problems (real OCC + Rust solver)', ()
     })
     const problem = result.features.find(feature => feature.id === 'rev1')
     expect(problem).toBeDefined()
-    expect(problem!.message).toContain('the axis crosses profile area sk1')
+    expect(problem!.message).toContain('the axis crosses profile area sketch 1')
     expect(problem!.message).toContain('may touch the profile but not cut through it')
   }, 120_000)
 

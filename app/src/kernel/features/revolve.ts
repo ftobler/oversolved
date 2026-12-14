@@ -406,7 +406,8 @@ export function solveRevolve(
   // that frame, one face at a time.
   if (firstPt !== null && allLoops.length > 0) {
     refuseAxisThroughProfile(
-      allLoops, firstPt, axisOrigin, axisDirection, `profile area ${firstSketchId || 'unknown'}`,
+      allLoops, firstPt, axisOrigin, axisDirection,
+      `profile area ${sketchDisplayName(firstSketchId, featureRows(featuresById))}`,
     )
   }
   if (cqFaces.length > 0 && allLoops.length === 0) {
