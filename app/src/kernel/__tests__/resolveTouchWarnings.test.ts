@@ -88,10 +88,12 @@ describe('resolveTouchWarnings', () => {
     expect(result.ex4).not.toHaveProperty('resolved_warning')
   })
 
-  it('keeps the warning when a union split into siblings instead of fusing', () => {
-    // boolean.ts runs every union through resplitBody, so a union of disjoint
-    // bodies leaves the tool's material as a sibling of the target. The touched
-    // body is still separate and the warning must survive.
+  it('keeps the warning for a multi-survivor union row (defensive: the leaf no longer emits one)', () => {
+    // A union used to run every result through resplitBody, so a union that did
+    // not merge left the tool's material as a sibling of the target. The leaf
+    // now skips that fold with its own warning (features/boolean.ts), so this row
+    // cannot come from it; the guard stays because a partial or legacy row must
+    // not be read as a fusion while the touched body is still separate.
     const order = ['ex1', 'ex2', 'ex3', 'bo1']
     const checkpoints: Checkpoints = {
       ...base(),

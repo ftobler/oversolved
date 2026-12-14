@@ -267,11 +267,16 @@ export function splitSolids(oc: OccModule, scope: DisposeScope, shape: OccShape)
 }
 
 /**
- * The solid of `shape` that owns one of `faces`, by face identity. The caller
+ * The solid of `shape` that owns one of `faces`, by face identity, only when
+ * that solid is the ONE material solid the tracked set lies on. The caller
  * tracks the source material's faces through a boolean's face origin, so this
  * names the solid that must keep the existing body id when the boolean also
- * minted disjoint islands. Null when the tracked set no longer identifies one
- * solid; the caller then keeps the geometric sibling order.
+ * minted disjoint islands (the merge-target add's case: the islands hold only
+ * tool faces). Null when the set lies on none or on several solids; the caller
+ * then keeps the geometric sibling order. A cut that disconnects a body leaves
+ * target-derived faces on every lump (each keeps its own original walls), so it
+ * correctly gets null: no single lump obviously descends from the target, and
+ * explorer order must never decide an id.
  */
 export function solidHoldingFaces(
   oc: OccModule,
@@ -280,11 +285,15 @@ export function solidHoldingFaces(
   faces: OccShape[],
 ): OccShape | null {
   if (faces.length === 0) return null
+  let holder: OccShape | null = null
   for (const solid of exploreSolids(oc, scope, shape)) {
     const own = canonicalFaces(oc, scope, solid) as OccShape[]
-    if (own.some((face) => faces.some((sf) => (face as OccSubShape).IsSame(sf as OccSubShape)))) return solid
+    if (!own.some((face) => faces.some((sf) => (face as OccSubShape).IsSame(sf as OccSubShape)))) continue
+    // A second holder proves the tracked set does not identify one lump.
+    if (holder !== null) return null
+    holder = solid
   }
-  return null
+  return holder
 }
 
 // The handle-table owner tag of a body shape is its PRODUCING feature -- the
@@ -365,11 +374,12 @@ export function registerSplitParts(
  * after this call.
  *
  * `preferredFirst` is a sub-shape of `newShape` the caller knows by construction
- * (a body pattern's source solid, a merge-target add's target material, or a
- * splitting boolean cut's target material). It takes the first sibling slot, so
- * `body.id`
- * stays on that material instead of on whichever sibling the relative centroid
- * order ranks first. Null keeps the geometric order; see `orderedSolidsWithPreferred`.
+ * and that identifies ONE lump (a body pattern's source solid, a merge-target
+ * add's target material, or a splitting boolean cut's target material when a
+ * single lump still carries its faces). It takes the first sibling slot, so
+ * `body.id` stays on that material instead of on whichever sibling the relative
+ * centroid order ranks first. Null keeps the geometric order; see
+ * `orderedSolidsWithPreferred`.
  *
  * `precision` is the realised precision of the shape's producing solves when the
  * caller just ran a merge (kernel/precision.ts). Absent keeps the body's own

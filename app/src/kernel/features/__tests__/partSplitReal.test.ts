@@ -26,9 +26,9 @@ import { solveArray } from './patternPartTestAdapters'
 import { solveMirror, solveTransform } from '../transformMirror'
 import { solveHole } from '../hole'
 import { applyPartOperation } from '../partOps'
-import { registerSplitParts, resplitPart, assertOneSolidPerPart, splitSolids } from '../partSplit'
+import { registerSplitParts, resplitPart, assertOneSolidPerPart, splitSolids, solidHoldingFaces } from '../partSplit'
 import type { PartSolid } from '../../types3d'
-import type { OccShape } from '../../occ/occTypes'
+import type { OccShape, OccSubShape } from '../../occ/occTypes'
 
 // Nothing excludes a *Real suite from the default run, and a local checkout
 // need not have the OCC build installed, so an unguarded non-null assertion
@@ -152,6 +152,28 @@ describe.skipIf(!hasOcc)('bodySplit: the shared helper', () => {
       oc, r.scope, r.table, r.store, makeBoxAt(oc, r.scope, [60, 0, 0], 5, 5, 5), { id: 'body_a', createdBy: 'a' }))
       .toEqual(['body_a_2'])
     expectOnePartEach(r, 3)
+    r.scope.dispose()
+  })
+
+  it('solidHoldingFaces names a lump only when exactly one carries the faces', () => {
+    // The merge-target add and pattern rules need the lump a set of tracked
+    // target faces lies on. A disconnecting cut's carried target faces lie on
+    // EVERY lump (each keeps its own original walls), so a set spanning lumps
+    // must name none: the caller then keeps the geometric order, and explorer
+    // order cannot decide a body id.
+    const r = rig()
+    const a = makeBoxAt(oc, r.scope, [0, 0, 0], 10, 10, 10)
+    const b = makeBoxAt(oc, r.scope, [50, 0, 0], 10, 10, 10)
+    const shape = compoundOf(r.scope, [a, b])
+    const facesA = canonicalFaces(oc, r.scope, a) as OccShape[]
+    const facesB = canonicalFaces(oc, r.scope, b) as OccShape[]
+
+    const holder = solidHoldingFaces(oc, r.scope, shape, facesA)
+    expect(holder).not.toBeNull()
+    expect((holder as OccSubShape).IsSame(a as OccSubShape)).toBe(true)
+
+    expect(solidHoldingFaces(oc, r.scope, shape, [facesA[0], facesB[0]])).toBeNull()
+    expect(solidHoldingFaces(oc, r.scope, shape, [])).toBeNull()
     r.scope.dispose()
   })
 

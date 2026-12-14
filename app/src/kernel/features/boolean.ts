@@ -600,12 +600,15 @@ export function solveBoolean(
     }
   }
 
-  // Which lump keeps the body's id when the result is still several solids. A
-  // cut leaves the target's own material, and the lump that still carries the
-  // target faces the cut passed through is that material (the same rule the
-  // merge-target add uses in partOps.applyPartOperation). An intersect's lumps
-  // are all part target material and part tool, so none of them obviously
-  // descends from the target: the geometric sibling order stands (null).
+  // Which lump keeps the body's id when the result is still several solids.
+  // Only a carried face set that lies on exactly ONE lump names the target's
+  // material (the merge-target add's rule, partOps.applyPartOperation). A cut
+  // that disconnects the body leaves target-derived faces on every lump (each
+  // keeps its own original walls), so no lump obviously descends from the
+  // target and the resplit's geometric sibling order stands; an intersect never
+  // qualifies either, its lumps are part target material and part tool. The
+  // geometric order is deterministic, and explorer order must never decide an
+  // id (features/partSplit.ts).
   let preferredFirst: OccShape | null = null
   if (op === 'cut' && countSolids(oc, scope, resultShape) > 1) {
     preferredFirst = solidHoldingFaces(oc, scope, resultShape, cutTargetFaces)

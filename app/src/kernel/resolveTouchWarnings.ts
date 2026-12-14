@@ -100,10 +100,12 @@ function mergeLineage(
     const survivor = receivingPartId(row)
     const operation = typeof row?.operation === 'string' ? row.operation : ''
     const fusion = operation === 'union' || operation === 'add'
-    // A union that left a multi-solid compound splits into siblings instead of
-    // fusing; its consumed material is still a separate body, so resolving it
-    // away would silence a real problem. Only a single-survivor result proves a
-    // real fusion.
+    // A multi-survivor union row would mean the consumed material is still a
+    // separate body, so resolving it away would silence a real problem: only a
+    // single-survivor result proves a real fusion. The guard is defensive now
+    // (features/boolean.ts skips a union tool that does not merge instead of
+    // leaving a multi-solid compound), and stays because a partial or legacy
+    // row must not be trusted as a fusion.
     const produced = Array.isArray(row?.body_ids) ? row.body_ids : []
     const fusedIntoOne = fusion && produced.length <= 1
     for (const id of live) {

@@ -241,11 +241,14 @@ describe.skipIf(!oc || !solveBytes)('union of a tool that only touches the targe
     expect(partVolume(h, result, 'join', 'body_exA')).toBeCloseTo(1000 + 1000 - 5 * 5 * 5, 3)
   })
 
-  it('keeps the target id on one lump when a cut disconnects the body', () => {
+  it('a disconnecting cut keeps the target id in the geometric sibling order', () => {
     // The second operation that can still split after the union check: a slab
     // cut straight through A leaves the 1 mm chip on one side and the 8 mm body
-    // on the other. Both descend from the target, so the target's id has to
-    // survive on one of them and both lumps' material is kept.
+    // on the other. Each lump keeps its own original walls, so the target faces
+    // the cut carried lie on both and identify no single lump: the geometric
+    // order (relative centroid in the parent frame) puts the -x chip first and
+    // it keeps the id. Pinning the id's volume makes an explorer-order swap to
+    // the bulk lump fail here.
     const result = h.run({
       features: [
         ...boxAt('skA', 'exA', [0, 0, 10, 10]),
@@ -259,10 +262,10 @@ describe.skipIf(!oc || !solveBytes)('union of a tool that only touches the targe
     const ids = cut.body_ids as string[]
     expect(ids).toHaveLength(2)
     expect(ids[0]).toBe('body_exA')
-    const volumes = ids.map((id) => partVolume(h, result, 'cut', id)).sort((a, b) => a - b)
-    expect(volumes[0]).toBeCloseTo(1 * 10 * 10, 3)
-    expect(volumes[1]).toBeCloseTo(8 * 10 * 10, 3)
-    expect(volumes[0] + volumes[1]).toBeCloseTo(9 * 10 * 10, 3)
+    expect(partVolume(h, result, 'cut', ids[0])).toBeCloseTo(1 * 10 * 10, 3)
+    expect(partVolume(h, result, 'cut', ids[1])).toBeCloseTo(8 * 10 * 10, 3)
+    expect(partVolume(h, result, 'cut', ids[0]) + partVolume(h, result, 'cut', ids[1]))
+      .toBeCloseTo(9 * 10 * 10, 3)
   })
 
   it('gives the same result in either tool order', () => {
@@ -292,9 +295,9 @@ describe.skipIf(!oc || !solveBytes)('union of a tool that only touches the targe
     expect(reversed.volume).toBeCloseTo(listed.volume, 3)
     // The same two tools are refused in both runs; only the order of the
     // sentences follows the fold order, and each names its authored pick.
-    for (const run of [listed, reversed]) {
-      expect(run.warning).toContain(`union: tool 1 ${TOUCH_SKIP}`)
-      expect(run.warning).toContain(`union: tool 2 ${TOUCH_SKIP}`)
+    for (const attempt of [listed, reversed]) {
+      expect(attempt.warning).toContain(`union: tool 1 ${TOUCH_SKIP}`)
+      expect(attempt.warning).toContain(`union: tool 2 ${TOUCH_SKIP}`)
     }
   })
 })
