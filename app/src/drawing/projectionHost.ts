@@ -191,8 +191,8 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   const applied = new Map<string, { source: string; generation: string }>()
   let viewProjections = new Map<string, Uint8Array>()
   // The last name a source was seen under. A deleted entry leaves only its id in
-  // the drawing, so the status card keeps naming the part by the name the user
-  // last saw rather than by a uuid.
+  // the drawing, so the edit card and tree tooltip keep naming the part by the
+  // name the user last saw rather than by a uuid.
   const knownNames = new Map<string, string>()
   // The last display label each assembly instance path resolved to, so a
   // deleted instance's anchors still read "Bracket (2)" rather than a handle.

@@ -71,6 +71,10 @@ const docWasm = loadDocWasmNode()
 // Rust crate at the repo root.
 const fixture = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtures/box-hole-front.dvp'))
 
+// Opt-in projection warning for the status panel tests; most cases project
+// cleanly.
+let approximateProjections = false
+
 const projector: ProjectionProjector = async (job: ProjectionJob) => ({
   projections: job.frames.map(() => new Uint8Array(fixture)),
   resolutions: job.anchors.map(anchor => ({
@@ -79,7 +83,13 @@ const projector: ProjectionProjector = async (job: ProjectionJob) => ({
     status: 'resolved' as const,
     minted: anchor.query,
   })),
-  notes: [],
+  notes: approximateProjections
+    ? job.frames.map((_, frame) => ({
+      frame,
+      code: 'hidden-approximated' as const,
+      message: `view ${frame}: exact hidden-line removal failed`,
+    }))
+    : [],
 })
 
 const PART_TEXT = 'kind: part\nfeatures: []\n'
@@ -271,6 +281,7 @@ beforeEach(() => {
   vi.mocked(downloadBlob).mockClear()
   backend.content = defaultValue
   backend.name = 'Sheet'
+  approximateProjections = false
 })
 
 describe('drawing editor page', () => {
@@ -517,16 +528,11 @@ describe('drawing editor page', () => {
       expect(row.querySelector('.row-badge--error')).not.toBeNull()
       expect(row.querySelector('.feature-name')?.getAttribute('title')).toBe("Base view 1: the source 'Bracket' is missing")
     })
-    expect(container.querySelector('.drawing-status-panel')?.textContent).toContain("the source 'Bracket' is missing")
+    // The whole-drawing list is gone; the mark shows only while its feature is
+    // being edited, after the edit card in the right stack.
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
+    expect(container.querySelector('.feature-status-panel')).toBeNull()
     expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #ff6b61 !important; }')
-  })
-
-  it('rebinds a missing source from the Part field', async () => {
-    backend.content = drawingYaml(true, 'gone')
-    installSession('part-2')
-    const { container } = renderEditor()
-    await screen.findByText('Base view 1')
-    expect((await screen.findAllByText(/the source 'gone' is missing/)).length).toBeGreaterThan(0)
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {
@@ -534,12 +540,44 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
+    const status = await waitFor(() => {
+      const found = container.querySelector('.feature-status-panel--error')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(status.textContent).toContain("the source 'Bracket' is missing")
+    expect(panel.nextElementSibling).toBe(status)
+    expect(row.querySelector('.feature-name')?.getAttribute('title')).toBe("Base view 1: the source 'Bracket' is missing")
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  })
+
+  it('rebinds a missing source from the Part field', async () => {
+    backend.content = drawingYaml(true, 'gone')
+    installSession('part-2')
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    // Before editing, the missing source is only in the row tooltip, not a
+    // visible panel.
+    expect(container.querySelector('.feature-status-panel')).toBeNull()
+
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const status = await waitFor(() => {
+      const found = container.querySelector('.feature-status-panel--error')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(status.textContent).toContain("the source 'gone' is missing")
     fireEvent.click(within(panel).getByText('Missing part'))
     const tile = await screen.findByText('Bracket')
     fireEvent.doubleClick(tile.closest('button')!)
 
     await waitFor(() => {
-      expect(container.querySelector('.drawing-status-panel')?.textContent ?? '').not.toContain('missing')
+      expect(container.querySelector('.feature-status-panel')).toBeNull()
     })
     await waitForEdges(container)
   })
@@ -650,11 +688,10 @@ describe('drawing dimension tool and card', () => {
     backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
     const { container } = renderEditor()
     await waitFor(() => expect(screen.getByText('Dimension 1')).toBeTruthy())
-    await waitFor(() => {
-      expect(container.querySelector('.drawing-status-panel')?.textContent ?? '').toContain('lost its reference')
-    })
     // A broken dimension still draws a red, pickable placeholder.
-    expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+    })
 
     fireEvent.doubleClick(screen.getByText('Dimension 1'))
     const panel = await waitFor(() => {
@@ -662,6 +699,13 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
+    const status = await waitFor(() => {
+      const found = container.querySelector('.feature-status-panel--error')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(status.textContent).toContain('lost its reference')
+    expect(panel.nextElementSibling).toBe(status)
     fireEvent.click(within(panel).getByText('Re-pick A'))
 
     const svg = screen.getByRole('application')
@@ -670,9 +714,10 @@ describe('drawing dimension tool and card', () => {
     clickEdge(edge, 100, 100)
 
     await waitFor(() => {
-      expect(container.querySelector('.drawing-edit-panel')?.textContent ?? '').not.toContain('lost its reference')
+      expect(container.querySelector('.feature-status-panel')).toBeNull()
     })
     expect(within(panel).queryByText('Re-pick A')).toBeNull()
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
   })
 
   it('offers only Re-pick A on a one-anchor dimension', async () => {
@@ -780,17 +825,18 @@ describe('drawing editor layout', () => {
     installSession('part-2')
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
-    const status = await waitFor(() => {
-      const found = container.querySelector('.drawing-status-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const edit = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
+    const status = await waitFor(() => {
+      const found = container.querySelector('.feature-status-panel--error')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(edit.nextElementSibling).toBe(status)
 
     const left = container.querySelector('.floating-left') as HTMLElement
     const right = container.querySelector('.floating-right') as HTMLElement
@@ -803,6 +849,47 @@ describe('drawing editor layout', () => {
     expect(right.contains(status)).toBe(true)
     expect(stage.contains(container.querySelector('svg.drawing-canvas'))).toBe(true)
     expect(container.querySelector('.drawing-workspace')).toBeNull()
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  })
+
+  it('shows no status card while a healthy feature is edited', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    const row = await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    fireEvent.doubleClick(row)
+    const edit = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(edit.nextElementSibling).toBeNull()
+    expect(container.querySelector('.feature-status-panel')).toBeNull()
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  })
+
+  it('shows a warning status card while a view with an approximation note is edited', async () => {
+    approximateProjections = true
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    const row = await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    expect(container.querySelector('.feature-status-panel')).toBeNull()
+    fireEvent.doubleClick(row)
+    const edit = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const status = await waitFor(() => {
+      const found = container.querySelector('.feature-status-panel--warning')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(status.textContent).toContain('Base view 1')
+    expect(status.textContent).toContain('exact hidden-line removal failed')
+    expect(edit.nextElementSibling).toBe(status)
+    expect(container.querySelector('.drawing-status-panel')).toBeNull()
   })
 
   it('fits the first layout into the free area between the floating cards', async () => {

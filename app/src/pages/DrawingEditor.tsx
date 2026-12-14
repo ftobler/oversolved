@@ -59,7 +59,6 @@ import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/co
 import type { FitObstruction } from '@/components/drawing/viewBox'
 import { DrawingTree } from '@/components/drawing/DrawingTree'
 import { DrawingEditPanel } from '@/components/drawing/DrawingEditPanel'
-import { DrawingStatusCard } from '@/components/drawing/DrawingStatusCard'
 import AssemblyPartPicker, { type AssemblyPartPickerMode } from '@/components/dialogs/AssemblyPartPicker'
 import ExportDialog from '@/components/dialogs/ExportDialog'
 import type { ExportRequest } from '@/components/dialogs/ExportDialog'
@@ -1133,6 +1132,7 @@ export default function DrawingEditor({
                     doc={doc}
                     editingId={editingId}
                     session={session}
+                    statuses={statuses}
                     parts={parts}
                     nameOf={nameOf}
                     onPickPart={(viewId, currentDocId) => pickPart({ kind: 'rebind', viewId, currentDocId })}
@@ -1145,7 +1145,6 @@ export default function DrawingEditor({
                       setRepick({ dimension: id, view: dimensionView(feature), which })
                     }}
                   />
-                  <DrawingStatusCard rows={statuses} />
                 </div>
               </div>
             </div>
