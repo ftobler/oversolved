@@ -527,6 +527,10 @@
         "plane": {
           "$ref": "#/$defs/Ref"
         },
+        "plane2": {
+          "description": "The second reference of `mid_plane`: the plane the result sits halfway\nto. Every other mode reads only `plane`.",
+          "$ref": "#/$defs/Ref"
+        },
         "offset": {
           "$ref": "#/$defs/NumberOrExpr"
         },
@@ -574,6 +578,7 @@
       "type": "string",
       "enum": [
         "offset",
+        "mid_plane",
         "three_point",
         "plane_point",
         "line_angle",

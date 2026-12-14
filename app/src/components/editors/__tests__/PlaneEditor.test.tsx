@@ -248,6 +248,50 @@ describe('PlaneEditor origin_rotation', () => {
   })
 })
 
+// mid_plane edits through two chips on one pick hook: the menu entry sends the
+// mode, and the second chip writes `plane2` under the same setter.
+describe('PlaneEditor mid_plane', () => {
+  it('lists Mid plane second and sends the mode', () => {
+    const onMutation = vi.fn()
+    renderEditor(onMutation, { mode: 'offset', plane: '@builtin_plane_front' })
+    const mode = screen.getByRole('combobox', { name: 'Type' })
+    fireEvent.click(mode)
+    const options = screen.getAllByRole('option').map(option => option.textContent)
+    expect(options.slice(0, 3)).toEqual(['Offset from plane', 'Mid plane', 'Plane through point'])
+    fireEvent.click(screen.getByRole('option', { name: 'Mid plane' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_plane_definition_field', featureId: 'pl1', field: 'mode', value: 'mid_plane',
+    })
+  })
+
+  it('renders both refs in the mode and writes plane2 from the second chip', () => {
+    const onMutation = vi.fn()
+    renderEditor(onMutation, { mode: 'mid_plane', plane: '@builtin_plane_top' })
+    expect(screen.getByText('Plane')).toBeInTheDocument()
+    expect(screen.getByText('Second plane')).toBeInTheDocument()
+    expect(document.querySelectorAll('.feature-pick-chip')).toHaveLength(2)
+
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({ featureId: 'pl1', field: 'plane2' })
+    })
+    act(() => {
+      useSketchEditorStore.getState().toggleNormalSelection('@builtin_plane_front')
+    })
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_plane_definition_field',
+      featureId: 'pl1',
+      field: 'plane2',
+      value: '@builtin_plane_front',
+    })
+  })
+
+  it('shows the stored second ref in its own chip', () => {
+    renderEditor(vi.fn(), { mode: 'mid_plane', plane: '@builtin_plane_top', plane2: '@builtin_plane_front' })
+    const items = [...document.querySelectorAll('.feature-pick-chip-item-text')]
+    expect(items.map(i => i.textContent)).toEqual(['Top', 'Front'])
+  })
+})
+
 describe('PlaneEditor pick refusal', () => {
   const arm = (field: string) => act(() => {
     useSketchEditorStore.getState().setActivePickField({ featureId: 'pl1', field })

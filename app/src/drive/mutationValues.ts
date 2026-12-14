@@ -1498,7 +1498,7 @@ function pasteSketchEntities(raw: RawStep, ctx: ValueContext): ValueViolation | 
 // spending a solve on a ref the kernel can only refuse.
 const BARE_PLANE_NAMES = ['Front', 'Top', 'Right'] as const
 
-function planeTargetProblem(value: string, ctx: ValueContext): string | null {
+function planeTargetProblem(value: string, ctx: ValueContext, label = 'plane'): string | null {
   // A face query is resolved through the repo after the solve; its predicates
   // cannot be checked here.
   if (value.startsWith('?')) return null
@@ -1520,7 +1520,7 @@ function planeTargetProblem(value: string, ctx: ValueContext): string | null {
       .filter(id => !Object.hasOwn(BUILTIN_PLANES, id))
       .map(id => `@${id}`),
   ]
-  return `plane ${json(value)} names no plane; use one of ${valid.join(', ')}, or a "?" face query from select `
+  return `${label} ${json(value)} names no plane; use one of ${valid.join(', ')}, or a "?" face query from select `
     + '(bare builtin names are case-sensitive)'
 }
 
@@ -1550,14 +1550,14 @@ function selectorRefProblem(value: unknown, label: string, kind: SelectKind = 'e
   return `${label}: ${UNRESOLVED_SELECTOR}`
 }
 
-function planeRefProblem(plane: unknown, ctx: ValueContext): string | null {
-  if (isRecord(plane)) return selectorRefProblem(plane, 'plane')
+function planeRefProblem(plane: unknown, ctx: ValueContext, label = 'plane'): string | null {
+  if (isRecord(plane)) return selectorRefProblem(plane, label)
   if (typeof plane !== 'string' || plane.trim().length === 0) {
-    return `plane must be a non-empty plane reference such as "@builtin_plane_front", got ${json(plane)}`
+    return `${label} must be a non-empty plane reference such as "@builtin_plane_front", got ${json(plane)}`
   }
-  const problem = refValueProblem(plane, 'plane')
+  const problem = refValueProblem(plane, label)
   if (problem !== null) return problem
-  return planeTargetProblem(plane, ctx)
+  return planeTargetProblem(plane, ctx, label)
 }
 
 function setFeaturePlane(raw: RawStep, ctx: ValueContext): ValueViolation | null {
@@ -1592,8 +1592,9 @@ function reorderFeatures(raw: RawStep, ctx: ValueContext): ValueViolation | null
 // The plane definition modes whose `plane` is a parent ref the solve consumes.
 // planeDefinitionSchema() allows `plane` on every mode, but three_point, line_angle, the face
 // modes and edge_point ignore it, so a stray value there must keep solving
-// rather than start being refused.
-const PLANE_PARENT_MODES: ReadonlySet<string> = new Set(['offset', 'plane_point', 'origin_rotation'])
+// rather than start being refused. `mid_plane` is the one mode that also reads
+// `plane2`, the second parent ref.
+const PLANE_PARENT_MODES: ReadonlySet<string> = new Set(['offset', 'mid_plane', 'plane_point', 'origin_rotation'])
 
 // The definition half of the plane ref rule. It reuses `planeRefProblem` so the
 // accepted spellings and the non-empty/selector wording stay in one place; the
@@ -1602,9 +1603,19 @@ const PLANE_PARENT_MODES: ReadonlySet<string> = new Set(['offset', 'plane_point'
 // mode is chosen.
 function planeDefinitionParentProblem(definition: RawStep, ctx: ValueContext): string | null {
   const mode = definition.mode
-  if (typeof mode === 'string' && !PLANE_PARENT_MODES.has(mode)) return null
-  if (definition.plane === undefined) return null
-  return planeRefProblem(definition.plane, ctx)
+  const hasMode = typeof mode === 'string'
+  if (hasMode && !PLANE_PARENT_MODES.has(mode)) return null
+  if (definition.plane !== undefined) {
+    const problem = planeRefProblem(definition.plane, ctx)
+    if (problem !== null) return problem
+  }
+  // `plane2` is the mid plane's second ref and takes the same vocabulary. A
+  // stray value in another mode is ignored the way `plane` is, so only a
+  // mid_plane (or a mode-less) definition spends the check on it.
+  if (definition.plane2 !== undefined && (!hasMode || mode === 'mid_plane')) {
+    return planeRefProblem(definition.plane2, ctx, 'plane2')
+  }
+  return null
 }
 
 function addPlane(raw: RawStep, ctx: ValueContext): ValueViolation | null {
@@ -2979,16 +2990,20 @@ function storedPlaneDefinition(raw: RawStep, ctx: ValueContext): RawStep | null 
 
 // The plane definition setter carries no mode, so the parent-ref rule reads
 // the feature's stored definition and applies the same mode test as `add_plane`.
+// `plane2` is the mid plane's second parent and takes the same vocabulary, so a
+// bad second pick is refused under the field the caller wrote.
 // With no document (a shape-only caller) or no definition yet, the value is
 // checked anyway: it will be consumed the moment a parent mode is chosen.
 function setPlaneDefinitionField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
-  if (raw.field !== 'plane' || raw.value === null || raw.value === undefined) return null
+  if (raw.field !== 'plane' && raw.field !== 'plane2') return null
+  if (raw.value === null || raw.value === undefined) return null
   const definition = storedPlaneDefinition(raw, ctx)
   const mode = definition === null ? undefined : definition.mode
   if (typeof mode === 'string' && !PLANE_PARENT_MODES.has(mode)) return null
-  const problem = planeRefProblem(raw.value, ctx)
+  if (raw.field === 'plane2' && typeof mode === 'string' && mode !== 'mid_plane') return null
+  const problem = planeRefProblem(raw.value, ctx, raw.field)
   return problem === null ? null : invalid(problem)
 }
 

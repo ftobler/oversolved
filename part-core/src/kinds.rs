@@ -138,6 +138,7 @@ wire_enum! {
     /// How a plane definition is built.
     PlaneMode {
         Offset,
+        MidPlane,
         ThreePoint,
         PlanePoint,
         LineAngle,

@@ -102,7 +102,7 @@ export type HelixDirection = "normal" | "reverse";
 /**
  * How a plane definition is built.
  */
-export type PlaneMode = "offset" | "three_point" | "plane_point" | "line_angle" | "edge_point" | "on_face" | "on_face_edge_angle" | "origin_rotation";
+export type PlaneMode = "offset" | "mid_plane" | "three_point" | "plane_point" | "line_angle" | "edge_point" | "on_face" | "on_face_edge_angle" | "origin_rotation";
 
 /**
  * A world axis letter for an origin-rotation plane.
@@ -225,7 +225,12 @@ export type PlaneRotationAxis = PlaneAxis | [number, number, number];
  * How a plane feature is built. Every field is optional because the stored
  * document keeps fields the active mode does not read.
  */
-export type PlaneDef = { mode?: PlaneMode, plane?: Ref, offset?: NumberOrExpr, p1?: Ref, p2?: Ref, p3?: Ref, point?: Ref, line?: Ref, edge?: Ref, face?: Ref, angle?: NumberOrExpr, rotation?: NumberOrExpr, origin?: PlaneOrigin, rotation_axis?: PlaneRotationAxis, rotation_angle?: NumberOrExpr, };
+export type PlaneDef = { mode?: PlaneMode, plane?: Ref,
+/**
+ * The second reference of `mid_plane`: the plane the result sits halfway
+ * to. Every other mode reads only `plane`.
+ */
+plane2?: Ref, offset?: NumberOrExpr, p1?: Ref, p2?: Ref, p3?: Ref, point?: Ref, line?: Ref, edge?: Ref, face?: Ref, angle?: NumberOrExpr, rotation?: NumberOrExpr, origin?: PlaneOrigin, rotation_axis?: PlaneRotationAxis, rotation_angle?: NumberOrExpr, };
 
 /**
  * A solved sketch frame: a row-major 3x3 rotation and a world-space origin.

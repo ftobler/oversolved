@@ -238,7 +238,7 @@ them itself.
 - id: pl1
   kind: plane
   definition:
-    mode: offset                 # offset | three_point | plane_point | line_angle | on_face | on_face_edge_angle | edge_point | origin_rotation
+    mode: offset                 # offset | mid_plane | three_point | plane_point | line_angle | on_face | on_face_edge_angle | edge_point | origin_rotation
     plane: "@builtin_plane_front"
     offset: 10.0
     rotation: 0.0
@@ -255,6 +255,22 @@ them itself.
     rotation_axis: z             # x | y | z (or [x, y, z] direction)
     rotation_angle: 45.0         # degrees; rotation_axis and rotation_angle are required together
 ```
+
+`mid_plane` sits halfway between two referenced planes:
+
+```yaml
+- id: pl3
+  kind: plane
+  definition:
+    mode: mid_plane              # plane = A (supplies the axes), plane2 = B
+    plane: "?15,4,9;@cls_yp:flatface"    # a face or datum plane pick
+    plane2: "@builtin_plane_front"
+```
+
+A parallel pair (two facing faces of a slab, or two offset planes) gives the
+midpoint along A's normal. An angled pair gives the bisector plane that holds
+the intersection line, on the acute side. The same ref twice, or two coincident
+planes, gives A itself.
 
 ### extrude
 

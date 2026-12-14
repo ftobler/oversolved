@@ -14,8 +14,9 @@ use super::sketch;
 
 const DIRECTIONS: [&str; 3] = ["normal", "reverse", "symmetric"];
 const OPERATIONS: [&str; 3] = ["add", "cut", "new"];
-const PLANE_MODES: [&str; 8] = [
+const PLANE_MODES: [&str; 9] = [
     "offset",
+    "mid_plane",
     "three_point",
     "plane_point",
     "line_angle",
@@ -114,7 +115,9 @@ pub(crate) fn check_plane_def(value: &Value, field: &str) -> R<()> {
     check_optional(def, "mode", field, |value, field| {
         check_enum(value, field, &PLANE_MODES)
     })?;
-    for key in ["plane", "p1", "p2", "p3", "point", "line", "edge", "face"] {
+    for key in [
+        "plane", "plane2", "p1", "p2", "p3", "point", "line", "edge", "face",
+    ] {
         check_optional(def, key, field, check_ref)?;
     }
     for key in ["offset", "angle", "rotation", "rotation_angle"] {
@@ -619,4 +622,47 @@ fn check_import_step(sub: &Map<String, Value>, field: &str) -> R<()> {
     check_optional(sub, "file_id", field, check_string)?;
     check_optional(sub, "file_data", field, check_string)?;
     check_optional(sub, "scale", field, check_expr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_mid_plane_definition_carries_two_plane_refs() {
+        let definition = json!({
+            "mode": "mid_plane",
+            "plane": "@builtin_plane_front",
+            "plane2": "?15,4,9;@cls_yp:flatface",
+            "rotation": 45,
+        });
+        check_plane_def(&definition, "definition").expect("mid_plane is a plane mode");
+    }
+
+    #[test]
+    fn an_unknown_plane_mode_is_still_refused_by_name() {
+        let refused = check_plane_def(&json!({ "mode": "midplane" }), "definition")
+            .expect_err("a misspelled mode is refused");
+        assert!(refused.message.contains("midplane"), "{}", refused.message);
+        assert!(refused.message.contains("mid_plane"), "{}", refused.message);
+    }
+
+    #[test]
+    fn plane2_must_be_a_reference_string() {
+        let refused = check_plane_def(
+            &json!({
+                "mode": "mid_plane",
+                "plane": "@builtin_plane_front",
+                "plane2": 2,
+            }),
+            "definition",
+        )
+        .expect_err("plane2 must be a reference");
+        assert!(
+            refused.message.contains("reference string"),
+            "{}",
+            refused.message
+        );
+    }
 }
