@@ -157,6 +157,16 @@ describe('the gate outside a sketch edit', () => {
     for (const button of toolButtons()) expect(button.disabled, button.title).toBe(false)
   })
 
+  it('re-enables every tool once the sketch edit closes on OK or Cancel', () => {
+    useEditorState.setState({ activeFeatureId: 'sk1' })
+    renderPanel('feature')
+    expect(toolButtons().every(button => button.disabled)).toBe(true)
+    // Leaving the sketch edit (OK or Cancel) clears activeFeatureId.
+    act(() => { useEditorState.setState({ activeFeatureId: null }) })
+    expect(titles()).toEqual(FEATURE_TITLES)
+    for (const button of toolButtons()) expect(button.disabled, button.title).toBe(false)
+  })
+
   it('leaves a non-sketch feature edit unlocked, the narrowing this bug keeps', () => {
     useEditorState.setState({ editingFeatureId: 'ex1' })
     renderPanel('feature')

@@ -1,9 +1,9 @@
 // The one "a sketch is the open edit" fact as two tool verdicts. Every sketch
 // tool that needs an open sketch reads sketchToolGate, and every part-level
-// feature add reads its mirror, partFeatureToolGate, so a greyed toolbar button
-// and its command's `enabled` predicate cannot word the lock differently. The
-// fact itself stays sketchEditorStore's activeFeatureId; this module only turns
-// it into the shared verdicts, it never stores another flag.
+// Feature and Sheet tool reads its mirror, partFeatureToolGate, so a greyed
+// toolbar button and its command's `enabled` predicate cannot word the lock
+// differently. The fact itself stays sketchEditorStore's activeFeatureId; this
+// module only turns it into the shared verdicts, it never stores another flag.
 import { gate, type ToolGate } from '@/utils/toolGate'
 
 /** The lock every sketch-only tool reports. It matches the wording the

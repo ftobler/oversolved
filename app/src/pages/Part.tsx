@@ -820,12 +820,13 @@ export default function Part() {
     useSketchEditorStore.getState().clearSelectionAfterDelete()
   }, [commitMutationGroup, bodies, features, showMessage])
 
-  // The page's read of the part-add gate. The toolbar is disabled and the
+  // The page's read of the part-edit gate. The toolbar is disabled and the
   // command table refuses, but a direct page entry (the parts row's Delete, the
-  // tree's new sketch on a plane) reaches the same verdict here, so no path can
-  // commit the open sketch by adding. The refusal is a toast for those entries;
-  // a command caller reads the same verdict as its Result.
-  const partAddRefusal = useCallback((): SessionFailure | null => {
+  // tree's new sketch on a plane, a STEP import whose picker outlived the
+  // header gate) reaches the same verdict here, so no path can take the
+  // document off the open sketch. The refusal is a toast for those entries; a
+  // command caller reads the same verdict as its Result.
+  const partEditRefusal = useCallback((): SessionFailure | null => {
     const verdict = partFeatureToolGate(editorState.getState().activeFeatureId)
     if (verdict === true) return null
     toast.reject(verdict)
@@ -852,7 +853,7 @@ export default function Part() {
 
   const handleAddFeature = useCallback((kind: string, extra?: Record<string, unknown>) => {
     if (!doc) return
-    const refused = partAddRefusal()
+    const refused = partEditRefusal()
     if (refused !== null) return refused
     closeOpenEditorForAdd()
     const fid = randomId(18)
@@ -933,11 +934,11 @@ export default function Part() {
     // The Result rides back to the command spec so a programmatic caller sees
     // the created feature id.
     return result
-  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partAddRefusal, selection])
+  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partEditRefusal, selection])
 
   const handleAddPlane = useCallback(() => {
     if (!doc) return
-    if (partAddRefusal() !== null) return
+    if (partEditRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const planeCount = (doc.features ?? []).filter(f => f.kind === 'plane' && !BUILT_IN_IDS.has(f.id)).length
@@ -953,11 +954,11 @@ export default function Part() {
     editorState.getState().setEditingFeatureId(featureId)
     const firstPick = firstPickField('plane')
     if (firstPick) setActivePickField({ featureId, ...firstPick })
-  }, [doc, features, handleMutation, selection, setActivePickField, startEditSession, closeOpenEditorForAdd, partAddRefusal])
+  }, [doc, features, handleMutation, selection, setActivePickField, startEditSession, closeOpenEditorForAdd, partEditRefusal])
 
   const handleAddSketch = useCallback(() => {
     if (!doc) return
-    if (partAddRefusal() !== null) return
+    if (partEditRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const sketchCount = (doc.features ?? []).filter(f => f.kind === 'sketch').length
@@ -966,11 +967,11 @@ export default function Part() {
     setRollbackAfterInsertions(insertAt)
     handleMutation({ type: 'add_sketch', featureId, label, insertAt })
     setActivePickField({ featureId, field: 'plane' })
-  }, [doc, features, handleMutation, setActivePickField, closeOpenEditorForAdd, partAddRefusal])
+  }, [doc, features, handleMutation, setActivePickField, closeOpenEditorForAdd, partEditRefusal])
 
   const handleNewSketchOnPlane = useCallback((plane: string) => {
     if (!doc) return
-    if (partAddRefusal() !== null) return
+    if (partEditRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const sketchCount = (doc.features ?? []).filter(f => f.kind === 'sketch').length
@@ -981,7 +982,7 @@ export default function Part() {
     // enterEditSketch resolves the feature out of `features`, which React has
     // not re-rendered with the new sketch yet. Defer to the effect below.
     pendingEditSketchId.current = featureId
-  }, [doc, features, handleMutation, closeOpenEditorForAdd, partAddRefusal])
+  }, [doc, features, handleMutation, closeOpenEditorForAdd, partEditRefusal])
 
   const handleImportStep = useCallback(() => {
     const input = document.createElement('input')
@@ -995,7 +996,7 @@ export default function Part() {
       // sketch edit can open while the dialog is up. The import is a part-level
       // add, so the same partFeatureToolGate lock the button and command table
       // read refuses here too, before any read or registry write.
-      if (partAddRefusal() !== null) return
+      if (partEditRefusal() !== null) return
       // Same up-front cap as the library-level STEP import: reject before the
       // read allocates the ArrayBuffer the kernel then parses.
       const tooBig = stepImportLimitError(file.size)
@@ -1014,6 +1015,9 @@ export default function Part() {
         toast.reject('STEP file is empty')
         return
       }
+      // The read awaited too: a sketch edit can open while the bytes are read,
+      // so check before the registry write and leave no entry to clean up.
+      if (partEditRefusal() !== null) return
       const featureId = randomId(18)
       const label = file.name.replace(/\.(step|stp)$/i, '')
       // The registry create is a write that can fail (quota, a closed DB). It
@@ -1039,8 +1043,12 @@ export default function Part() {
         // a feature whose solve errors like any other.
         // The read and the registry create both awaited, so re-check the gate
         // before the mutation: a sketch edit can open during either window, and
-        // the import must neither commit it nor land inside it.
-        if (partAddRefusal() !== null) return
+        // the import must neither commit it nor land inside it. The entry was
+        // just written, so drop it again or it stays unreferenced in the store.
+        if (partEditRefusal() !== null) {
+          await getFileRegistry().remove(entry.id)
+          return
+        }
         closeOpenEditorForAdd()
         const liveFeatures = docRef.current?.features ?? features
         const insertAt = newFeatureInsertIndex(liveFeatures, editorState.getState().rollbackPosition)
@@ -1056,7 +1064,7 @@ export default function Part() {
       }
     }
     input.click()
-  }, [handleMutation, features, toast, closeOpenEditorForAdd, partAddRefusal, docRef])
+  }, [handleMutation, features, toast, closeOpenEditorForAdd, partEditRefusal, docRef])
 
   const handleExportStep = useCallback(() => {
     exportImportRef.current?.openExport(null, docName || 'export')
