@@ -401,6 +401,26 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     expect(response.sheets?.body_ex1).toBeDefined()
   }, 240_000)
 
+  it('refuses a part pattern that consumes a tracked sheet source into another part', () => {
+    const h = new SharedHarness(oc!)
+    // The tracked plate is the array's SOURCE and an ordinary part its target,
+    // so the source's own name is what the transaction must read. The leaf
+    // deletes the consumed source row; the refusal must put it back.
+    const pattern: Dict = {
+      id: 'lp3', kind: 'linear_pattern', label: 'Into the tool',
+      linear_pattern: {
+        subject: 'body', source_body: '@body_ex1', operation: 'add', target_body: '@body_ex2',
+        count: 2, pitch: 10, direction: [1, 0, 0],
+      },
+    }
+    const response = h.run(tracked([...CROSS_BOX, pattern])) as unknown as AnyResponse
+    expect(String(res(response, 'lp3').exception)).toContain('Linear pattern body mode is not a sheet operation')
+    const store = lastStore(response as never)
+    expect(store.body_ex1).toBeDefined()
+    expect(store.body_ex2).toBeDefined()
+    expect(response.sheets?.body_ex1).toBeDefined()
+  }, 240_000)
+
   it('allows a cut that consumes the whole body: tracking ends with it', () => {
     const WIPE_SKETCH: Dict = {
       id: 'skw', kind: 'sketch', label: 'Wipe site', plane: '@plc',

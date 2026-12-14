@@ -1323,10 +1323,17 @@ banner on stdout, so a client config must use the direct node invocation.
   `operation: add` unions each copy into the source part when they touch; a copy
   that does not touch is a new part, so a disjoint copy takes a `_1`, `_2`...
   sibling id. `operation: new` keeps the source as instance 0 and mints one part
-  per copy. Both subjects count the source: `count` is the total on direction 1,
-  so 2 makes one copy and `count: 1` is a quiet no-op. `centered` also generates
+  per copy. `target_body` on a Part subject with Add lands the whole array in
+  another part instead: the source is instance 0 and is consumed into the target,
+  the target keeps its id and a copy that misses it becomes a sibling beside it,
+  an empty target (or one naming the source) fuses into the source, and `new`
+  ignores a stored target. Both subjects count the source: `count` is the total
+  on direction 1, so 2 makes one copy and `count: 1` is a quiet no-op (unless a
+  Part-subject `target_body` names a distinct part, where the source alone still
+  fuses into it). `centered` also generates
   the reverse side. With a second direction the seed cell is the source, so 1xN
-  is a legitimate row and 1x1 is the same quiet no-op as count 1.
+  is a legitimate row and 1x1 is the same quiet no-op as count 1 (with the same
+  target caveat).
 - `add_circular_pattern` copies `source_body` about `axis` (or `axis_origin` +
   `axis_direction`) by `angle` degrees, 360 by default. `equal_spacing` (the
   default) reads the angle as the full sweep: a full turn gives `360 / total`

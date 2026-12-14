@@ -88,26 +88,26 @@ function trackedParts(store: Record<string, PartSolid>): boolean {
 
 /** The body ids a feature's own refs name, and how each took part. Resolving a
  *  ref is cheap and spec-only, so a body-mode pattern of a tracked body is
- *  caught even when the source body itself did not change. */
-function partRoles(kind: string, params: Dict, store: Record<string, PartSolid>): Map<string, SheetRole> {
+ *  caught even when the source body itself did not change. Exported so the
+ *  pattern subject's role rule is pinned directly: the transaction also catches a
+ *  reshaped tracked body through its store diff, which cannot tell a source from
+ *  a merge target. */
+export function partRoles(kind: string, params: Dict, store: Record<string, PartSolid>): Map<string, SheetRole> {
   const roles = new Map<string, SheetRole>()
-  /** Name every part a ref (or ref list) resolves to, and return the last one
-   *  that resolved. A part already named keeps the role that named it first, so
-   *  a target naming the source leaves it the source. */
-  const named = (role: SheetRole, refs: unknown): string | null => {
+  /** Name every part a ref (or ref list) resolves to. A part already named keeps
+   *  the role that named it first, so a target naming the source leaves it the
+   *  source. */
+  const named = (role: SheetRole, refs: unknown): void => {
     const list = Array.isArray(refs) ? refs : refs === undefined || refs === null ? [] : [refs]
-    let last: string | null = null
     for (const ref of list) {
       if (typeof ref !== 'string' || ref === '') continue
       try {
         const id = resolvePart(ref, store).id
         if (!roles.has(id)) roles.set(id, role)
-        last = id
       } catch {
         // A ref that names no body cannot name a tracked one.
       }
     }
-    return last
   }
   if (kind === 'boolean') {
     named('target', params.target)

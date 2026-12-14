@@ -1,8 +1,8 @@
 // The body subject of a pattern: copy a whole body through a list of instance
-// transforms and either fuse the copies into the source (operation "add") or
-// spawn one new body per copy (operation "new"). The feature subject lives in
-// patternFeature.ts; both share the copies the pattern kind built and the one
-// shared dispatch in pattern.ts.
+// transforms and either fuse the copies into the source, fuse the whole array
+// into another part (`target_body`, an add), or spawn one new body per copy
+// (operation "new"). The feature subject lives in patternFeature.ts; both share
+// the copies the pattern kind built and the one shared dispatch in pattern.ts.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
@@ -232,10 +232,10 @@ export function applyPartPattern(
         toolFaceOwner: toolNames.faceOwner,
         toolEdgeOwner: toolNames.edgeOwner,
         // A fused source keeps its own creator: its faces are another feature's
-        // material, not this pattern's copy. Each copy already records the
-        // pattern as its face owner, so the fallback only ever covers the
-        // source; without a target the tools are the copies alone.
-        toolCreatedBy: mergeTarget === null ? featureId : part.created_by,
+        // material, not this pattern's copy. The copies' names already record
+        // the pattern as owner, so the fallback only ever covers the source, in
+        // the one group that carries it.
+        toolCreatedBy: chunk.includeSource && firstUnion ? part.created_by : featureId,
         // Each instance was already remapped to its own UUIDs by
         // `rebuildNamesForTransformedCopy`, and a consumed source leaves nothing
         // else claiming its UUIDs, so nothing collides.
@@ -264,7 +264,7 @@ export function applyPartPattern(
     // shape and drop the row before the resplit hands the target its faces'
     // UUIDs. This is boolean.ts's order, and it is what keeps one UUID from
     // naming two live faces.
-    if (part.shape !== null) table.releaseFor(part.shape, part.modified_by.at(-1) ?? part.created_by)
+    table.releaseFor(part.shape, part.modified_by.at(-1) ?? part.created_by)
     delete partStore[part.id]
   }
   receiver.modified_by.push(featureId)

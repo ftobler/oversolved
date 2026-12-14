@@ -113,11 +113,12 @@ function isPartPattern(def: Dict): boolean {
 }
 
 /**
- * Every live body one body-pattern feature stands for: its source body
- * (instance 0 under `operation: new`, the fused body under `add`), every body
- * the pattern minted, and every body the pattern's OWN disjoint split produced,
- * in store order. Resolved against the store at boolean time, so a later count
- * change is followed without editing the boolean.
+ * Every live body one body-pattern feature stands for: the body that holds
+ * instance 0 (`operation: new` leaves the source there, while `add` fuses the
+ * copies into the source or, under a distinct `target_body`, into that target),
+ * every body the pattern minted, and every body the pattern's OWN disjoint split
+ * produced, in store order. Resolved against the store at boolean time, so a
+ * later count change is followed without editing the boolean.
  *
  * The split siblings are the `add` case: `resplitBody` hands them the SOURCE
  * body's `created_by` (the spoke's extrude, not the pattern), so `created_by`
@@ -132,14 +133,22 @@ function patternMemberIds(patternId: string, def: Dict, partStore: Record<string
   // The builder folds legacy flat params only into the feature being solved, so
   // an upstream pattern's source is read through the same canonicalizer.
   const sub = (nestedFeatureParams(def).feature[def.kind as string] as Dict | undefined) ?? {}
+  const ref = (value: unknown): string => (typeof value === 'string' ? value : '')
   const ids: string[] = []
-  const source = sub.source_body
-  if (typeof source === 'string' && source !== '') {
+  // A merge target is an Add field, and under a distinct one the source is
+  // consumed into the target: the fused array IS the target, so it holds
+  // instance 0 and is named first. Resolving only `source_body` would expand to
+  // nothing once the row is gone, or miss the array's material entirely.
+  const operation = ref(sub.operation) || 'add'
+  const merged = operation === 'add' ? ref(sub.target_body) : ''
+  for (const candidate of [merged, ref(sub.source_body)]) {
+    if (candidate === '') continue
     try {
-      ids.push(resolvePart(source, partStore).id)
+      const id = resolvePart(candidate, partStore).id
+      if (!ids.includes(id)) ids.push(id)
     } catch (e) {
       swallowUnlessTrap(e)
-      // A source that no longer resolves leaves only the minted copies.
+      // A ref that no longer resolves leaves only the members that do.
     }
   }
   for (const [bid, body] of Object.entries(partStore)) {

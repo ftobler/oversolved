@@ -77,32 +77,37 @@ function linePath(id: string, x0: number, y0: number, x1: number, y1: number): D
 
 /**
  * A 20 x 20 x 5 plate centred on the origin and a 2 x 2 x 2 boss sunk 1 mm into
- * its top face, as two separate parts, then the pattern under test. The boss
- * sticks 1 mm above the plate, so a copy that lands on the plate adds exactly
- * 2 x 2 x 1 to it.
+ * its top face, as two separate parts. The boss sticks 1 mm above the plate, so
+ * a copy that lands on the plate adds exactly 2 x 2 x 1 to it.
  */
+function baseFeatures(bossX: number, bossY: number): Dict[] {
+  return [
+    rectSketch('sk_plate', -10, -10, 20, 20),
+    extrude('ex_plate', 'sk_plate', 5),
+    { id: 'pl_boss', kind: 'plane', definition: { mode: 'offset', plane: FRONT, offset: 4 } },
+    rectSketch('sk_boss', bossX, bossY, 2, 2, '@pl_boss'),
+    extrude('ex_boss', 'sk_boss', 2),
+  ]
+}
+
+/** Those two parts, then the extra features a kind needs (a path, points), then
+ *  the pattern under test. */
 function doc(bossX: number, bossY: number, pattern: Dict, extra: readonly Dict[] = []): Record<string, unknown> {
   return {
     version: 9,
     kind: 'part',
-    features: [
-      rectSketch('sk_plate', -10, -10, 20, 20),
-      extrude('ex_plate', 'sk_plate', 5),
-      { id: 'pl_boss', kind: 'plane', definition: { mode: 'offset', plane: FRONT, offset: 4 } },
-      rectSketch('sk_boss', bossX, bossY, 2, 2, '@pl_boss'),
-      extrude('ex_boss', 'sk_boss', 2),
-      ...extra,
-      pattern,
-    ],
+    features: [...baseFeatures(bossX, bossY), ...extra, pattern],
   }
 }
 
-/** The same document with the pattern left out, so a probe build reads the two
+/** The same features with the pattern left out, so a probe build reads the two
  *  parts the pattern is about to change. */
-function docWithoutPattern(bossX: number, bossY: number): Record<string, unknown> {
-  const full = doc(bossX, bossY, {})
-  const features = full.features as Dict[]
-  return { ...full, features: features.filter((feature) => feature.id !== 'cp1') }
+function docWithoutPattern(bossX: number, bossY: number, extra: readonly Dict[] = []): Record<string, unknown> {
+  return {
+    version: 9,
+    kind: 'part',
+    features: [...baseFeatures(bossX, bossY), ...extra],
+  }
 }
 
 function pattern(id: string, kind: string, fields: Dict): Dict {
@@ -322,6 +327,40 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     expect(res.body_id).toBe(PLATE)
   })
 
+  it('expands the pattern into the target part a boolean names as a tool', () => {
+    // The array lives in the target now, so `tools: ["@pt1"]` must resolve to
+    // that part. A subtract from a plate overlapping it takes exactly the
+    // overlap; an expansion left with the consumed source alone would refuse the
+    // empty tool list instead.
+    const base = doc(5, -1, pattern('pt1', 'circular_pattern', mergeTarget(CIRCULAR)))
+    ;(base.features as Dict[]).push(
+      rectSketch('sk_b', 0, -10, 20, 20),
+      extrude('ex_b', 'sk_b', 5),
+      { id: 'bo1', kind: 'boolean', boolean: { operation: 'subtract', target: '@body_ex_b', tools: ['@pt1'] } },
+    )
+    const r = h.run(base)
+    const res = h.res(r, 'bo1')
+    expect(res.status, String(res.exception)).toBe('ok')
+    expect(idsOf(r, 'bo1')).toEqual(['body_ex_b'])
+    // The 20 x 20 x 5 plate minus the 10 x 20 x 5 it shares with the target.
+    expect(volumes(r, 'bo1').body_ex_b).toBeCloseTo(2000 - 1000, 6)
+  })
+
+  it('drops the target from an expansion a boolean names as its own target', () => {
+    // The documented rule stays: naming the pattern whose material IS the
+    // boolean's target leaves no tool, so the ref is refused by name instead of
+    // cutting the body with itself.
+    const base = doc(5, -1, pattern('pt1', 'circular_pattern', mergeTarget(CIRCULAR)))
+    ;(base.features as Dict[]).push({
+      id: 'bo2', kind: 'boolean',
+      boolean: { operation: 'subtract', target: `@${PLATE}`, tools: ['@pt1'] },
+    })
+    const r = h.run(base)
+    const res = h.res(r, 'bo2')
+    expect(res.status).toBe('exception')
+    expect(String(res.exception)).toContain('have no part besides the target')
+  })
+
   it('fuses the source alone when the count leaves no copy', () => {
     const r = h.run(doc(5, -1, pattern('cp1', 'circular_pattern', mergeTarget({ ...CIRCULAR, count: 1 }))))
     const res = h.res(r, 'cp1')
@@ -329,6 +368,17 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     expect(idsOf(r, 'cp1')).toEqual([PLATE])
     expect(res.body_ids).toEqual([PLATE])
     // The plate plus the boss's one millimetre above it.
+    expect(volumes(r, 'cp1')[PLATE]).toBeCloseTo(2000 + 4, 6)
+  })
+
+  it('fuses the source alone when the skip list leaves no copy', () => {
+    // Every generated copy is skipped, which is the count-1 shape: with a
+    // distinct target the source still lands in it.
+    const r = h.run(doc(5, -1, pattern('cp1', 'circular_pattern', mergeTarget({ ...CIRCULAR, skip: [1, 2, 3] }))))
+    const res = h.res(r, 'cp1')
+    expect(res.status, String(res.exception)).toBe('ok')
+    expect(idsOf(r, 'cp1')).toEqual([PLATE])
+    expect(res.body_ids).toEqual([PLATE])
     expect(volumes(r, 'cp1')[PLATE]).toBeCloseTo(2000 + 4, 6)
   })
 
@@ -369,16 +419,41 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     expect(String(res.exception)).toContain('name one of them')
   })
 
-  it('keeps a target face pick across the pattern and an upstream count edit', () => {
+  // A persisted pick resolves when the rebuilt body's own face queries still
+  // carry the face's construction UUID, which is the repository's first tier.
+  function resolvesFace(r: BuildResponse, partId: string, uuid: string): boolean {
+    const part = h.part(r, partId) as { mesh?: { face_queries?: string[] } }
+    return (part.mesh?.face_queries ?? []).some((entry) => parseAncestry(entry)[0].includes(`@u|${uuid}`))
+  }
+
+  // The ancestor tokens a face's UUID carries, the second half of its identity.
+  // A cap's net lives in the cap map, so both are read.
+  function ancestryOf(r: BuildResponse, featureId: string, partId: string, uuid: string): {
+    ancestry: string[]
+    cap: string[]
+  } {
+    const record = store(r, featureId)[partId]
+    return {
+      ancestry: [...(record.face_ancestry?.[uuid] ?? [])],
+      cap: [...(record.face_cap_ancestry?.[uuid] ?? [])],
+    }
+  }
+
+  it('keeps a target face pick and its ancestry across the pattern and a count edit', () => {
     const probe = h.run(docWithoutPattern(5, -1))
     const query = topFaceQuery(probe)
     const uuid = uuidOfQuery(query)
-    const pinned = facesOf(probe, 'ex_boss', PLATE)
-    expect(pinned).toContain(uuid)
+    const identity = ancestryOf(probe, 'ex_boss', PLATE, uuid)
+    expect(identity.ancestry.length + identity.cap.length).toBeGreaterThan(0)
+    expect(resolvesFace(probe, PLATE, uuid)).toBe(true)
 
     const r = h.run(doc(5, -1, pattern('cp1', 'circular_pattern', mergeTarget(CIRCULAR))))
     expect(h.res(r, 'cp1').status).toBe('ok')
     expect(facesOf(r, 'cp1', PLATE)).toContain(uuid)
+    // The UUID and its ancestry are the face's identity, and the rebuilt body's
+    // own queries still resolve through them.
+    expect(ancestryOf(r, 'cp1', PLATE, uuid)).toEqual(identity)
+    expect(resolvesFace(r, PLATE, uuid)).toBe(true)
 
     const wider = h.run(
       doc(5, -1, pattern('cp1', 'circular_pattern', mergeTarget({ ...CIRCULAR, count: 5 }))),
@@ -386,5 +461,7 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     )
     expect(h.res(wider, 'cp1').status).toBe('ok')
     expect(facesOf(wider, 'cp1', PLATE)).toContain(uuid)
+    expect(ancestryOf(wider, 'cp1', PLATE, uuid)).toEqual(identity)
+    expect(resolvesFace(wider, PLATE, uuid)).toBe(true)
   })
 })

@@ -148,6 +148,11 @@ describe('the instance pattern mutation catalog', () => {
     expect(add.fields.count).toBeUndefined()
     expect(add.fields.centered).toBeUndefined()
     expect(add.note ?? '').toContain('There is no count and no centered option')
+    // A Part-subject target lands the copies in another part and consumes the
+    // source, so the note states that beside the feature-subject reading.
+    expect(add.note ?? '').toContain('names the part the whole set of copies lands in')
+    expect(add.note ?? '').toContain('is consumed into it')
+    expect(add.fields.target_body.note).toContain('Feature subject')
     expect(add.note ?? '').toContain('free end')
     // One list, with a sketch row expanding to its points; the retired
     // `sketch` key is still accepted for one release and rewritten.

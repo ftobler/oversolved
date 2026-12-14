@@ -810,9 +810,10 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick edge, face or plane, required)' },
     { type: 'checkbox', key: 'invert', label: 'Invert', default: false },
     // Count is the total on direction 1 and includes the source's own slot: 2
-    // makes one copy. Count 1 keeps only the original and is a quiet no-op, so
-    // the floor is 1. The schema leaves the floor to validateWith so the shared
-    // rule's sentence is what the user sees.
+    // makes one copy. Count 1 keeps only the original and is a quiet no-op,
+    // unless a Part-subject `target_body` names a distinct part, where the
+    // source alone still fuses into it, so the floor is 1. The schema leaves the
+    // floor to validateWith so the shared rule's sentence is what the user sees.
     { type: 'number', key: 'count', label: 'Count', default: 2, parse: 'int',
       max: MAX_ARRAY_COUNT, validateWith: (v) => arrayCountProblem('count', v), quantity: 'count' },
     // Direction + Distance reads a pitch; Directive length reads the pick's own

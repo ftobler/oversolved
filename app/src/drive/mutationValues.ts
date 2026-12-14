@@ -1916,7 +1916,9 @@ function setMirrorField(raw: RawStep, ctx: ValueContext): ValueViolation | null 
 // The pattern count is the one number with a rule the JSON schema cannot carry:
 // it includes the source's own slot. The same rule lives in persistence/docSchema
 // (loader), utils/yamlMutations (writers) and the kernel, so a value one path
-// accepts never fails another. Count 1 is legal there too (a quiet no-op).
+// accepts never fails another. Count 1 is legal there too (a quiet no-op, unless
+// a Part-subject `target_body` names a distinct part, where the source alone
+// still fuses into it).
 type PatternCountField = 'count' | 'count_2'
 
 /** Skip Instances accepts the stored list or the editor text. Either way the

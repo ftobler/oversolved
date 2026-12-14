@@ -1,10 +1,11 @@
 // @vitest-environment node
 //
 // The Part-subject merge-target family's pinned seeds: chains whose tail splits
-// the body and then fuses one half into the other through `target_body` (the
-// `splitChainReal` pattern). A generator or runner change that stops reaching
-// the kind, or that turns one of these into a refusal or a store violation,
-// fails here by seed instead of hiding in the sweep's aggregate.
+// the body and then fuses one half into the other through `target_body`, the
+// same split-tail shape `splitChainReal.test.ts` pins. A generator or runner
+// change that stops reaching the kind, or that turns one of these into a refusal
+// or a store violation, fails here by seed instead of hiding in the sweep's
+// aggregate.
 //
 // Skips when OCC.js is absent, like every *Real suite.
 

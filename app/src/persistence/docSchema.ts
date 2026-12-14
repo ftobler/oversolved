@@ -108,8 +108,9 @@ export function migrate(doc: DocRecord, fromVersion: number): string[] {
  *  string is an expression: a value that evaluates is judged, while one that
  *  names a variable still unknown passes here and is checked when it resolves.
  *
- *  Count 1 is legal: it keeps only the original and is a quiet no-op, never a
- *  warning. */
+ *  Count 1 is legal: it keeps only the original and is a quiet no-op (unless a
+ *  Part-subject `target_body` names a distinct part, where the source alone
+ *  still fuses into it), never a warning. */
 export function arrayCountProblem(
   field: 'count' | 'count_2',
   value: number | string,

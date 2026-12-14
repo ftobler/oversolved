@@ -825,12 +825,15 @@ name.
 
 Both kinds always count the source, and there is no include-source option: the
 source occupies instance 0, so `count: 3` makes two copies and `count: 2` makes
-one. `count: 1` keeps only the original and is a quiet no-op. `centered` also
+one. `count: 1` keeps only the original and is a quiet no-op (unless a
+Part-subject `target_body` names a distinct part, where the source alone still
+fuses into it). `centered` also
 generates the reverse side, so a centered count n generates `2n - 1` instances;
 the second direction centers on its own `centered_2` flag. With
 `second_direction` the grid always leaves the seed cell to the source, so it
 makes `count * count_2 - 1` copies (or the centered equivalent); 1xN is a
-legitimate row, and 1x1 is the same quiet no-op as count 1. `skip` leaves
+legitimate row, and 1x1 is the same quiet no-op as count 1 (with the same target
+caveat). `skip` leaves
 instances out, as a signed 1D index or an `i:j` cell (column:row; a bare integer
 means `i:0`). A skipped entry the current count does not generate is a warning,
 not an error.
