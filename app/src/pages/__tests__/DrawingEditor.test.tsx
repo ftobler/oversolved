@@ -982,9 +982,7 @@ describe('drawing editor layout', () => {
     const newId = sheetGroup.slice('sheet:'.length)
     expect(newId).not.toBe('s1')
 
-    const orientation = within(panel).getByRole('combobox', { name: 'Orientation' })
-    fireEvent.click(orientation)
-    fireEvent.click(screen.getByRole('option', { name: 'Portrait' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Portrait' }))
     await waitFor(() => {
       const paper = container.querySelector('.drawing-paper')!
       expect(paper.getAttribute('width')).toBe('297')
