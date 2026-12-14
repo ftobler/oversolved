@@ -41,6 +41,7 @@ import {
   type ProjectionWorkspace,
 } from '@/drawing/projectionHost'
 import { drawingStatuses, missingSourceMessage } from '@/drawing/status'
+import { sheetOfView as canonicalSheetOfView } from '@/drawing/viewModel'
 import {
   MAX_GENERATIONS_PER_SOURCE,
   MAX_PROJECTION_SOURCES,
@@ -110,7 +111,7 @@ export interface DrawingStepError {
 
 export interface DrawingStepOutcome {
   index: number
-  kind: 'mutation' | 'command'
+  kind: 'mutation' | 'command' | 'edit'
   id: string
   ok: boolean
   createdIds: string[]
@@ -460,8 +461,7 @@ function rootBaseView(doc: DrawingDoc, id: string): Extract<DrawingFeature, { ki
 }
 
 function sheetOfView(doc: DrawingDoc, view: string): string {
-  const base = rootBaseView(doc, view)
-  return base === null ? '' : refId(base.base_view.sheet)
+  return canonicalSheetOfView(doc, view) ?? ''
 }
 
 function sheetFeature(doc: DrawingDoc, id: string): Extract<DrawingFeature, { kind: 'sheet' }> | null {
@@ -811,10 +811,31 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     const outcomes: DrawingStepOutcome[] = []
     let ok = true
     for (const [index, step] of steps.entries()) {
+      const continueOnError = step.continueOnError === true
+      const edit = (step as { edit?: unknown }).edit
+      if (edit !== undefined) {
+        // Check before reading the mutation, seeding, or beginning a journal
+        // step: a refused edit step must not touch the engine or the journal.
+        const outcome: DrawingStepOutcome = {
+          index,
+          kind: 'edit',
+          id: edit === 'open' ? 'open_edit' : edit === 'close' ? 'close_edit' : 'invalid-step',
+          ok: false,
+          createdIds: [],
+          touchedIds: [],
+          error: {
+            code: 'unsupported',
+            message: `drawing step ${index} is an edit-session step; edit steps apply only to part documents`,
+          },
+        }
+        outcomes.push(outcome)
+        ok = false
+        if (!continueOnError) break
+        continue
+      }
       const seed = stepSeedFor(handle.hash(), step)
       handle.reseed(seed)
       journal.beginStep(seed)
-      const continueOnError = step.continueOnError === true
       const info = stepId(step)
       if ('command' in step) {
         const outcome: DrawingStepOutcome = {
@@ -1103,6 +1124,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       startDimension: () => {},
       cancelEdit: () => {},
       deleteSelected: () => {},
+      onSheetAdded: () => {},
     }
     const specs = new Map(DRAWING_COMMAND_SPECS.map(spec => [spec.id, spec]))
     return commandCatalog(DRAWING_COMMAND_SPECS, id => specs.get(id)?.enabled(context) ?? 'unknown command')

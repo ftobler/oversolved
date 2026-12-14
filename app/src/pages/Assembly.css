@@ -179,7 +179,6 @@
   white-space: nowrap;
   flex: 1 1 0;
   min-width: 0;
-  text-align: left;
 }
 
 .assembly-verdict-error .assembly-verdict-message {

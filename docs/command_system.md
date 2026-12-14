@@ -286,6 +286,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `add_note` | Add note | - | yes | drawing |
 | `add_part` | Add part | - | yes | assembly |
 | `add_projected_view` | Add projected view | - | yes | drawing |
+| `add_sheet` | Add Sheet | - | yes | drawing |
 | `add_sheet_edge_flange` | Edge flange | - | yes | sketch/part |
 | `add_sheet_metal_end` | End sheet metal | - | yes | sketch/part |
 | `add_sheet_metal_start` | Convert to sheet metal | - | yes | sketch/part |

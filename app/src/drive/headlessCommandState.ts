@@ -4,11 +4,6 @@
 // browser store starts with. The mutation commands never go through here.
 import type { PartCommandState } from '@/session/partCommandSpecs'
 
-export const HEADLESS_EDITOR_FACTS = {
-  editingFeatureId: null,
-  rollbackPosition: null,
-} as const
-
 export function createHeadlessCommandState(): PartCommandState {
   return {
     activeFeatureId: null,

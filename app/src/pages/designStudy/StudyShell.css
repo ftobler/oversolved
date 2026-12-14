@@ -3,7 +3,6 @@
 .dl-page {
   display: flex;
   height: 100svh;
-  text-align: left;
   font-size: 14px;
   color: #ccc;
   background: #111;

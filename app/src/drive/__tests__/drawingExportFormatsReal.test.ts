@@ -48,6 +48,9 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing export formats over MCP',
                 orientation: { named: 'front' }, at: [160, 180],
               },
             },
+            {
+              mutation: { type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] },
+            },
           ],
         },
       }))
@@ -64,7 +67,11 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing export formats over MCP',
       expect(pdf.ok, JSON.stringify(pdf)).toBe(true)
       expect(pdf.format).toBe('pdf')
       expect(pdf.file_unit).toBe('pt')
-      expect(readFileSync(pdfFile).subarray(0, 8).toString('latin1')).toBe('%PDF-1.4')
+      const pdfBytes = readFileSync(pdfFile)
+      expect(pdfBytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4')
+      const pdfText = pdfBytes.toString('latin1')
+      expect(pdfText).toContain('/Count 2')
+      expect(pdfText.match(/\/Type \/Page /g)).toHaveLength(2)
 
       const dxfFile = path.join(OUT, 'probe.dxf')
       const dxf = toolPayload(await client.request('tools/call', {

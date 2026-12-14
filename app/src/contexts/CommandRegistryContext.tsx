@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CommandRegistry, type CommandContext, type CommandTableView } from '@/utils/core/commandSpec'
 
 // The mounted editor's command registry, injected so toolbars can read the
@@ -32,12 +32,22 @@ export function useCommandRevision(registry: CommandTableView): number {
 }
 
 /**
- * One registry whose context getter reads the context its page built this
- * render. The registry is rebuilt when the context identity changes (a page
- * callback changed, e.g. after a document load), which re-registers the static
- * spec table on the new instance: the table is data, so that costs a map swap,
- * and it keeps enabled() reading live values without a ref write in render.
+ * One registry for the whole editor mount, whose context getter reads the
+ * latest context the page built. Rebuilding the registry on every context
+ * identity change emptied the spec table for one commit after each rebuild
+ * (Undo flickered disabled on every drag preview, the keydown listener churned,
+ * and a key pressed in that window hit an empty table). The layout effect
+ * swaps the registry's context before paint and announces it so subscribers
+ * re-read their verdicts; a render still sees the previous context until that
+ * commit, which is the last committed context rather than a ref read in render.
  */
 export function useCommandRegistryWithContext<Ctx extends CommandContext>(context: Ctx): CommandRegistry<Ctx> {
-  return useMemo(() => new CommandRegistry<Ctx>(() => context), [context])
+  const [registry] = useState(() => new CommandRegistry<Ctx>(() => context))
+  const lastContextRef = useRef(context)
+  useLayoutEffect(() => {
+    if (lastContextRef.current === context) return
+    lastContextRef.current = context
+    registry.setContext(context)
+  })
+  return registry
 }

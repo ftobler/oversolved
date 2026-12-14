@@ -4,9 +4,10 @@
  * dispatchKey listener in the same effect.
  *
  * **Contract:** `specs` must have a stable length across renders. Pass a
- * module-level exported list. If the registry identity changes (the page
- * rebuilt its context, e.g. after a document load), the effect re-runs and all
- * specs are re-registered on the new instance.
+ * module-level exported list. The page's registry stays the same instance for
+ * the whole mount even when its context changes, so the listener and specs are
+ * installed once. If the registry identity genuinely changes, the effect
+ * re-runs and all specs are re-registered on the new instance.
  *
  * Violating the length-stability contract logs a console.error in development.
  * That check runs in an effect, not in the render body. Comparing the length

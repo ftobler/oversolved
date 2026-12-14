@@ -8,10 +8,6 @@
   min-height: 0;
   background: #0d0d0d;
   color: #ccc;
-  /* #root still carries `text-align: center` from the Vite starter template,
-     and it inherits all the way down here. This page is prose, so it says so
-     rather than centering every paragraph and heading. */
-  text-align: left;
 }
 
 .licenses-container {

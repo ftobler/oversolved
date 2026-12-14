@@ -24,13 +24,18 @@ export interface ScriptFailure {
 export type ScriptStep =
   | { command: string; params?: unknown; continueOnError?: boolean }
   | { mutation: Mutation; continueOnError?: boolean }
+  | { edit: 'open'; featureId: string; continueOnError?: boolean }
+  | { edit: 'close'; continueOnError?: boolean }
 
-/** The shape the loop reads from any step: a command id or a typed mutation.
- *  The assembly drive has its own mutation union, so the runner is generic over
- *  the step type and this is the constraint both satisfy. */
+/** The shape the loop reads from any step: a command id, a typed mutation or
+ *  an edit-session transition. The assembly drive has its own mutation union,
+ *  so the runner is generic over the step type and this is the constraint both
+ *  satisfy. */
 export type AnyScriptStep =
   | { command: string; params?: unknown; continueOnError?: boolean }
   | { mutation: { type: string }; continueOnError?: boolean }
+  | { edit: 'open'; featureId: string; continueOnError?: boolean }
+  | { edit: 'close'; continueOnError?: boolean }
 
 /**
  * What a `capture: true` mate step measured at the instances' seeds and froze
@@ -70,8 +75,9 @@ export interface StepPartBinding {
 
 export interface ScriptStepOutcome {
   index: number
-  kind: 'command' | 'mutation'
-  // The command id or the mutation type; both are the step's external name.
+  kind: 'command' | 'mutation' | 'edit'
+  // The command id, mutation type or edit transition name; the step's external
+  // name.
   id: string
   ok: boolean
   createdIds: string[]
@@ -159,8 +165,11 @@ function isObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function stepKind(step: unknown): 'command' | 'mutation' {
-  return isObject(step) && 'command' in step ? 'command' : 'mutation'
+function stepKind(step: unknown): 'command' | 'mutation' | 'edit' {
+  if (!isObject(step)) return 'mutation'
+  if ('command' in step) return 'command'
+  if ('edit' in step) return 'edit'
+  return 'mutation'
 }
 
 // The step id is read defensively: a JSON script can carry `{}` or a null
@@ -169,6 +178,8 @@ function stepKind(step: unknown): 'command' | 'mutation' {
 function stepId(step: unknown): string {
   if (isObject(step)) {
     if (typeof step.command === 'string') return step.command
+    if (step.edit === 'open') return 'open_edit'
+    if (step.edit === 'close') return 'close_edit'
     const mutation = step.mutation
     if (isObject(mutation) && typeof mutation.type === 'string') return mutation.type
   }
@@ -193,10 +204,26 @@ function malformedStep(index: number, step: unknown): ScriptStepOutcome | null {
     }
     return null
   }
+  if ('edit' in step) {
+    if (step.edit === 'close') return null
+    if (step.edit === 'open') {
+      if (typeof step.featureId !== 'string' || step.featureId.length === 0) {
+        return {
+          index, kind: 'edit', id: 'open_edit', ok: false, createdIds: [],
+          error: { code: 'invalid-step', message: `step ${index} needs a featureId to open an edit` },
+        }
+      }
+      return null
+    }
+    return {
+      index, kind: 'edit', id: 'invalid-step', ok: false, createdIds: [],
+      error: { code: 'invalid-step', message: `step ${index} edit must be "open" or "close"` },
+    }
+  }
   if (!('mutation' in step) || !isObject(step.mutation)) {
     return {
       index, kind: 'mutation', id: 'invalid-step', ok: false, createdIds: [],
-      error: { code: 'invalid-mutation', message: `step ${index} needs a command or a mutation` },
+      error: { code: 'invalid-mutation', message: `step ${index} needs a command, a mutation or an edit` },
     }
   }
   return null

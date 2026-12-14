@@ -3,9 +3,12 @@
 // session records the one mutation each run issues, so the table stays a pure
 // data surface the headless drive and a future MCP step can share.
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { DrawingDoc } from '@/types/generated/drawing'
-import type { DrawingSession } from '../session'
+import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
+import { installDrawingWasm } from '../engine'
+import { newDrawingSession, type DrawingSession } from '../session'
+import { sheetFeatures } from '../viewModel'
 import { okResult, errorResult, type Result } from '@/session/result'
 import {
   DRAWING_COMMAND_SPECS,
@@ -25,8 +28,17 @@ const DOC: DrawingDoc = {
   ],
 }
 
-function fakeSession(result: Result = okResult(['new-id'])): { session: DrawingSession; execute: ReturnType<typeof vi.fn> } {
+function fakeSession(result: Result = okResult(['new-id'])): {
+  session: DrawingSession
+  execute: ReturnType<typeof vi.fn>
+  openEdit: ReturnType<typeof vi.fn>
+  commitEdit: ReturnType<typeof vi.fn>
+  cancelEdit: ReturnType<typeof vi.fn>
+} {
   const execute = vi.fn(() => result)
+  const openEdit = vi.fn(() => ({ ...okResult(), id: 'edit' }))
+  const commitEdit = vi.fn(() => okResult())
+  const cancelEdit = vi.fn(() => okResult())
   const session = {
     handle: {},
     version: () => 0,
@@ -42,15 +54,15 @@ function fakeSession(result: Result = okResult(['new-id'])): { session: DrawingS
     canUndo: () => true,
     canRedo: () => true,
     history: () => ({ undo: [], redo: [] }),
-    openEdit: () => ({ ...okResult(), id: 'edit' }),
-    commitEdit: () => okResult(),
-    cancelEdit: () => okResult(),
+    openEdit,
+    commitEdit,
+    cancelEdit,
     beginPreview: () => ({ ...okResult(), id: 'preview' }),
     commitPreview: () => okResult(),
     cancelPreview: () => okResult(),
     dispose: () => {},
   } as unknown as DrawingSession
-  return { session, execute }
+  return { session, execute, openEdit, commitEdit, cancelEdit }
 }
 
 function context(overrides: Partial<DrawingCommandContext> = {}): DrawingCommandContext & { executed: ReturnType<typeof vi.fn> } {
@@ -72,6 +84,7 @@ function context(overrides: Partial<DrawingCommandContext> = {}): DrawingCommand
     onFit: vi.fn(),
     cancelEdit: vi.fn(),
     deleteSelected: vi.fn(),
+    onSheetAdded: vi.fn(),
     executed: execute,
     ...overrides,
   } as DrawingCommandContext & { executed: ReturnType<typeof vi.fn> }
@@ -108,6 +121,82 @@ describe('drawing command table', () => {
     expect(sheetSideOfOffset(0, -10)).toBe('below')
     expect(projectedFromForSheetSide('first_angle', 'below')).toBe('above')
     expect(projectedFromForSheetSide('third_angle', 'below')).toBe('below')
+  })
+
+  it('runs add_sheet in one edit transaction and hands the new sheet to the page', () => {
+    const { session, execute, openEdit, commitEdit } = fakeSession()
+    const onSheetAdded = vi.fn()
+    const ctx = context({ session, onSheetAdded })
+    execute.mockReturnValueOnce(okResult(['s2']))
+    const result = spec('add_sheet').run(ctx as never, null as never)
+    expect(result).toEqual({ ok: true, createdIds: ['s2'] })
+    expect(openEdit).toHaveBeenCalledTimes(1)
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(execute).toHaveBeenCalledWith({
+      type: 'add_sheet',
+      size: 'A3',
+      orientation: 'landscape',
+      scale: [1, 1],
+    })
+    expect(commitEdit).toHaveBeenCalledWith('edit', 'add sheet')
+    expect(onSheetAdded).toHaveBeenCalledWith('s2')
+  })
+
+  it('copies only the non-empty title block fields into the new sheet', () => {
+    const { session, execute } = fakeSession()
+    const doc: DrawingDoc = {
+      ...DOC,
+      features: DOC.features.map(feature =>
+        feature.kind === 'sheet'
+          ? {
+            ...feature,
+            sheet: {
+              ...feature.sheet,
+              title_block: {
+                title: 'Bracket',
+                number: '',
+                revision: 'A',
+                material: '',
+                drawn_by: 'AB',
+                checked_by: '',
+                date: '2026-12-14',
+                company: 'Oversolved',
+              },
+            },
+          }
+          : feature),
+    }
+    const ctx = context({ session, doc })
+    execute.mockReturnValue(okResult(['s2']))
+    const result = spec('add_sheet').run(ctx as never, null as never)
+    expect(result.ok).toBe(true)
+    expect(execute.mock.calls).toEqual([
+      [{ type: 'add_sheet', size: 'A3', orientation: 'landscape', scale: [1, 1] }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'title', value: 'Bracket' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'revision', value: 'A' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'drawn_by', value: 'AB' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'date', value: '2026-12-14' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'company', value: 'Oversolved' }],
+    ])
+  })
+
+  it('rolls the sheet add back when a title block field is refused', () => {
+    const { session, execute, cancelEdit, commitEdit } = fakeSession()
+    const doc: DrawingDoc = {
+      ...DOC,
+      features: DOC.features.map(feature =>
+        feature.kind === 'sheet'
+          ? { ...feature, sheet: { ...feature.sheet, title_block: { ...feature.sheet.title_block, title: 'Bracket' } } }
+          : feature),
+    }
+    const ctx = context({ session, doc })
+    execute
+      .mockReturnValueOnce(okResult(['s2']))
+      .mockReturnValueOnce(errorResult('refused', 'bad field'))
+    const result = spec('add_sheet').run(ctx as never, null as never)
+    expect(result.ok).toBe(false)
+    expect(cancelEdit).toHaveBeenCalledWith('edit')
+    expect(commitEdit).not.toHaveBeenCalled()
   })
 
   it('runs add_base_view as one execute with the sheet ref and source', () => {
@@ -187,5 +276,71 @@ describe('drawing command table', () => {
     const { session } = fakeSession()
     session.canUndo = () => false
     expect(spec('undo').enabled(context({ session }))).toBe('there is nothing to undo')
+    expect(spec('add_sheet').enabled(context({ session: null }))).toBe('no drawing is open')
+  })
+})
+
+const wasm = loadDocWasmNode()
+const describeWasm = wasm ? describe : describe.skip
+
+describeWasm('drawing add_sheet command with the real engine', () => {
+  beforeAll(() => {
+    installDrawingWasm(wasm)
+  })
+
+  it('copies size, orientation, scale and every title block field in one undo entry', () => {
+    const opened = newDrawingSession('iso', { seed: 1 })
+    if (!opened.ok) throw new Error(opened.message)
+    const session = opened.session
+    session.execute({ type: 'set_sheet_field', target: '@s1', field: 'size', value: 'A4' })
+    session.execute({ type: 'set_sheet_field', target: '@s1', field: 'orientation', value: 'portrait' })
+    session.execute({ type: 'set_sheet_field', target: '@s1', field: 'scale', value: [1, 2] })
+    const block = {
+      title: 'Bracket',
+      number: 'DWG-2',
+      revision: 'B',
+      material: 'Steel',
+      drawn_by: 'AB',
+      checked_by: 'CD',
+      date: '2026-12-14',
+      company: 'Oversolved',
+    }
+    for (const [field, value] of Object.entries(block)) {
+      session.execute({ type: 'set_title_block_field', target: '@s1', field, value })
+    }
+    const activeSheet = sheetFeatures(session.doc())[0]
+    const undoBefore = session.history().undo.length
+
+    const onSheetAdded = vi.fn()
+    const ctx = context({
+      session,
+      doc: session.doc(),
+      sheetId: 's1',
+      onSheetAdded,
+    })
+    const result = spec('add_sheet').run(ctx as never, null as never)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const newId = result.createdIds[0]
+    expect(newId).toBeDefined()
+    expect(newId).not.toBe('s1')
+    expect(onSheetAdded).toHaveBeenCalledWith(newId)
+
+    const sheets = sheetFeatures(session.doc())
+    expect(sheets).toHaveLength(2)
+    const added = sheets.find(sheet => sheet.id === newId)
+    expect(added).toBeDefined()
+    expect(added?.sheet.size).toBe('A4')
+    expect(added?.sheet.orientation).toBe('portrait')
+    expect(added?.sheet.scale).toEqual([1, 2])
+    expect(added?.sheet.title_block).toEqual(activeSheet?.sheet.title_block)
+
+    const history = session.history()
+    expect(history.undo).toHaveLength(undoBefore + 1)
+    expect(history.undo.at(-1)).toBe('add sheet')
+    expect(session.undo()).toBe(true)
+    expect(sheetFeatures(session.doc())).toHaveLength(1)
+    expect(sheetFeatures(session.doc())[0]?.id).toBe('s1')
+    session.dispose()
   })
 })

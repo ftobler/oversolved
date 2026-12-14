@@ -8,7 +8,8 @@ const step = (command: string, continueOnError = false): ScriptStep => ({ comman
 const mutationStep = (continueOnError = false): ScriptStep =>
   ({ mutation: { type: 'set_rollback', position: null }, continueOnError })
 
-const commandOf = (s: ScriptStep): string => ('command' in s ? s.command : s.mutation.type)
+const commandOf = (s: ScriptStep): string =>
+  ('command' in s ? s.command : 'edit' in s ? `edit:${s.edit}` : s.mutation.type)
 
 describe('runScript', () => {
   it('runs steps in order and records every Result', async () => {
@@ -144,6 +145,29 @@ describe('runScript', () => {
     const pastLimit = await runScript([pattern], () => okResult(ids(201)))
     expect(pastLimit.steps[0].createdIds).toEqual([])
     expect(pastLimit.steps[0].createdCount).toBe(201)
+  })
+
+  it('recognizes edit-session steps and rejects a malformed one', async () => {
+    const seen: string[] = []
+    const outcome = await runScript(
+      [{ edit: 'open', featureId: 'sk1' }, { edit: 'close' }],
+      (s) => {
+        seen.push('edit' in s ? `edit:${s.edit}:${'featureId' in s ? s.featureId : ''}` : 'other')
+        return okResult()
+      },
+    )
+    expect(seen).toEqual(['edit:open:sk1', 'edit:close:'])
+    expect(outcome.steps.map(s => [s.kind, s.id])).toEqual([
+      ['edit', 'open_edit'],
+      ['edit', 'close_edit'],
+    ])
+    const malformed = await runScript([{ edit: 'open' } as unknown as ScriptStep], () => okResult())
+    expect(malformed.ok).toBe(false)
+    expect(malformed.steps[0]).toMatchObject({
+      kind: 'edit',
+      ok: false,
+      error: { code: 'invalid-step' },
+    })
   })
 
   it('keeps the documented per-copy ids on an assembly pattern step', async () => {

@@ -761,7 +761,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
-    // matches the status card instead of the old dim red that lost contrast.
+    // matches the status panel instead of the old dim red that lost contrast.
     // It comes after selection so an error wins over the highlight.
     for (const view of missingViews ?? []) {
       rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #ff6b61 !important; }`)

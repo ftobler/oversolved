@@ -183,6 +183,20 @@ describe('PickChip', () => {
     expect(onRemove).toHaveBeenCalledTimes(1)
   })
 
+  it('hides the remove control for a slot that only opens a picker or re-picks', () => {
+    render(
+      <PickChip
+        values={['Bracket']}
+        isPicking={false}
+        removable={false}
+        onActivate={vi.fn()}
+        onRemove={vi.fn()}
+      />
+    )
+    expect(screen.getByText('Bracket')).toBeInTheDocument()
+    expect(document.querySelector('.feature-pick-chip-item-remove')).toBeNull()
+  })
+
   it('does not call onActivate when remove button clicked (stopPropagation)', () => {
     const onActivate = vi.fn()
     const onRemove = vi.fn()

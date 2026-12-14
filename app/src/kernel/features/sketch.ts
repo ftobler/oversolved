@@ -32,6 +32,8 @@ import {
 import type { DragMember } from '@/types/drag'
 import { entityVertexIndices, entityCoordPairs, fitSplineHandlesFromFlags } from '@/registry'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
+import { round } from '@/utils/yamlMutations/helpers'
+import { OCC_CONFUSION } from '../solverConstants'
 import { ellipseAxisDrag, isEllipseAxisKey, type EllipseAxisKey } from '@/utils/geometry/ellipseAxis'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { constraintDisplayName, entityDisplayName, featureDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
@@ -139,6 +141,35 @@ export interface SketchResult {
    *  still has one free rotation (status underconstrained). The warning names
    *  them by kind and value; this list keeps the ids for machines. */
   extreme_constraints?: string[]
+}
+
+// The solver's realised positional contract `sketch-solver/src/tolerance.rs`
+// publishes: OCC_CONFUSION * CONTRACT_POSITIONAL_REL (1e-7 * 1e-2). On a fully
+// constrained solve, a parameter within this of its stored-grid rounding is
+// that stored value; the band is a thousandth of the 1e-6 storage grid. Larger
+// offsets stay as solved, and an underconstrained sketch keeps every slot
+// exactly as solved, not only its free directions.
+const POSITIONAL_CONTRACT = OCC_CONFUSION * 1e-2
+
+/** Snapshot an entity's solved parameters with the near-grid snap applied, so
+ *  the degeneracy classifier and the geometry it describes read one set of
+ *  values. Only a fully constrained solve snaps; every slot of its analytic
+ *  entities snaps, including the degree angles arc start/end and ellipse
+ *  rotation use, because write-back rounds every slot to the same document
+ *  grid. A fit_spline's points are sampled interpolants: knocking individual
+ *  samples onto the grid kinks the chain and sends OCC into a pathological
+ *  extrude, so they stay as solved. */
+function snappedEntityParams(
+  out: SolverOutput,
+  entity: Pick<EntityLayout, 'kind' | 'offset' | 'size'>,
+): number[] {
+  const raw = out.paramsSolved.slice(entity.offset, entity.offset + entity.size)
+  if (out.overallStatus !== Status.fully_constrained) return raw
+  if (entity.kind === 'fit_spline') return raw
+  return raw.map((value) => {
+    const snapped = round(value)
+    return Math.abs(value - snapped) <= POSITIONAL_CONTRACT ? snapped : value
+  })
 }
 
 let solverBytes: SolveBytes | null = null
@@ -1021,8 +1052,7 @@ function degenerateSolvedEntities(
   for (let i = 0; i < layout.length; i++) {
     const ent = layout[i]
     if (ent.id === ORIGIN_ID || ent.construction || unpositioned.has(ent.id)) continue
-    const params = out.paramsSolved.slice(ent.offset, ent.offset + ent.size)
-    const reason = entitySizeProblem(ent.kind, params)
+    const reason = entitySizeProblem(ent.kind, snappedEntityParams(out, ent))
     if (reason !== null) reasons.set(ent.id, reason)
   }
   return reasons
@@ -1141,7 +1171,7 @@ export function solveSketch(
   const pointPositions: [number, number][] = []
   for (let i = 0; i < layout.length; i++) {
     const ent = layout[i]
-    const params = out.paramsSolved.slice(ent.offset, ent.offset + ent.size)
+    const params = snappedEntityParams(out, ent)
     if (ent.id === ORIGIN_ID) continue
     // Keep its solved status so the tree does not read it as underconstrained,
     // but give it no geometry: there is nothing to profile. The sketch view still

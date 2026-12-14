@@ -14,6 +14,7 @@ import {
   noteTarget,
   notesOf,
   sheetFeatures,
+  sheetOfView,
   viewFeatures,
   viewParent,
 } from '@/drawing/viewModel'
@@ -114,16 +115,7 @@ export function DrawingTree({
     onDrop: ({ id, fromIndex, slot }) => onReorderSheet(id, fromIndex, slot),
   })
 
-  const sheetOfView = (viewId: string): string | null => {
-    const feature = featureById(doc, viewId)
-    if (!feature) return null
-    if (feature.kind === 'base_view') return bareRef(feature.base_view.sheet)
-    if (feature.kind === 'detail_view') return bareRef(feature.detail_view.sheet)
-    const parent = viewParent(feature)
-    return parent === null ? null : sheetOfView(bareRef(parent))
-  }
-
-  const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(view.id) === sheetId)
+  const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(doc, view.id) === sheetId)
   const notesOfTarget = (target: string) => notes.filter(note => bareRef(noteTarget(note)) === bareRef(target))
   const dimensionsOfView = (viewId: string) =>
     dimensions.filter(dimension => dimensionView(dimension) === bareRef(viewId))
@@ -138,7 +130,7 @@ export function DrawingTree({
     const childrenOf = (feature: DrawingFeature): DrawingFeature[] => {
       if (feature.kind === 'sheet') {
         return [
-          ...views.filter(view => view.kind === 'base_view' && sheetOfView(view.id) === feature.id),
+          ...views.filter(view => view.kind === 'base_view' && sheetOfView(doc, view.id) === feature.id),
           ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
         ]
       }
