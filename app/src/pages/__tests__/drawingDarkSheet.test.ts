@@ -11,7 +11,7 @@ const SRC = join(__dirname, '..', '..')
 const DRAWING_CSS = readFileSync(join(SRC, 'pages', 'Drawing.css'), 'utf8')
 const TOKENS_CSS = readFileSync(join(SRC, 'components', 'shared', 'tokens.css'), 'utf8')
 
-function ruleBody(css: string, selector: string): string {
+function cssRuleText(css: string, selector: string): string {
   const bare = css.replace(/\/\*[\s\S]*?\*\//g, '')
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = new RegExp(`(?:^|[\\s,])${escaped}\\s*\\{([^}]*)\\}`).exec(bare)
@@ -21,11 +21,11 @@ function ruleBody(css: string, selector: string): string {
 
 describe('drawing dark sheet theme', () => {
   it('sets themed ink and paper from shared tokens', () => {
-    const visible = ruleBody(DRAWING_CSS, '.drawing-visible')
+    const visible = cssRuleText(DRAWING_CSS, '.drawing-visible')
     const ink = /(?:^|[;\s])color:\s*var\((--[\w-]+)\)/.exec(visible)
     expect(ink, '.drawing-visible sets color from a variable').not.toBeNull()
 
-    const paper = ruleBody(DRAWING_CSS, '.drawing-paper')
+    const paper = cssRuleText(DRAWING_CSS, '.drawing-paper')
     const fill = /(?:^|[;\s])fill:\s*var\((--[\w-]+)\)/.exec(paper)
     expect(fill, '.drawing-paper sets fill from a variable').not.toBeNull()
 
