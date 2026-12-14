@@ -6,12 +6,18 @@
 // edge take their sense from the free-end rule (shared/axisSense.ts), which is
 // the same rule the linear direction pick uses.
 //
+// A face is not a point (user, 2026-12-13: "an arbitrary face is not a point
+// and you give it the centroid; that's wrong"). A flat face gives a point only
+// from an outline with one obvious centre, a single full circle or a clean
+// rectangle, and any other face refuses by name. A centroid is never a target.
+//
 // A pick that resolves to no target is returned as null and the caller drops it
 // with a warning naming the pick. A pick that names something the table refuses
-// (a whole body, or a whole sketch where one point is wanted) throws, so the
-// sentence reaches the feature instead of being silently dropped. The instance
-// pattern's target list expands a sketch row before the table sees it, so a
-// sketch is only refused there as a single-point pick (its `reference`).
+// (a whole body, a whole sketch where one point is wanted, an arbitrary face)
+// throws, so the sentence reaches the feature instead of being silently
+// dropped. The instance pattern's target list expands a sketch row before the
+// table sees it, so a sketch is only refused there as a single-point pick (its
+// `reference`).
 
 import type { DisposeScope } from '../../occ/disposeScope'
 import type { OccModule, OccShape } from '../../occ/occTypes'
@@ -19,14 +25,16 @@ import type { HandleTable } from '../../occ/handleTable'
 import type { PartSolid } from '../../types3d'
 import type { Repository } from '../../query'
 import { exploreEdges } from '../../occ/edgeModifier'
-import { edgeToGeom, faceCentroid, faceNormal, faceSurfaceFrame, type Vec3 } from '../../occ/primitives'
+import { edgeToGeom, faceNormal, faceSurfaceFrame, type Vec3 } from '../../occ/primitives'
+import type { EdgeData, EdgeDataLine } from '@/types/cad'
 import { sha256Hex } from '../../sha256'
-import { resolveBarePlaneId } from '../../solverConstants'
+import { resolveBarePlaneId, TOL_TOPOLOGY_MERGE } from '../../solverConstants'
 import { parseSketchEntityRef, sketchIdFromQuery, soleEntityInQuery } from './partRef'
 import { buildFaceIndex, resolveFacesByQuery, type FaceIndex } from './faceResolution'
 import { resolveSketchPlane } from '../postRegister'
 import { sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisSenseContext } from './axisSense'
+import { pickPhrase } from '@/utils/query/pickName'
 
 type Dict = Record<string, unknown>
 
@@ -142,17 +150,82 @@ function sketchTarget(ctx: PickTargetContext, ref: string): PickTarget | 'whole-
   }
 }
 
-/** The face's own surface point at its (u, v) centre: a sphere, torus or
- *  freeform face has no analytic centre point, and this is the table's answer. */
-function faceSurfaceCentrePoint(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 | null {
-  const adaptor = scope.track(new oc.BRepAdaptor_Surface_2(face, true))
-  const u = (adaptor.FirstUParameter() + adaptor.LastUParameter()) / 2
-  const v = (adaptor.FirstVParameter() + adaptor.LastVParameter()) / 2
-  const p = scope.track(new oc.gp_Pnt_1())
-  const du = scope.track(new oc.gp_Vec_1())
-  const dv = scope.track(new oc.gp_Vec_1())
-  adaptor.D1(u, v, p, du, dv)
-  return [p.X(), p.Y(), p.Z()]
+/** The face outline's one obvious point, or null when it has none: exactly one
+ *  full circle gives that circle's centre; a clean rectangle (one closed loop
+ *  of four straight edges, opposite sides parallel and equal, right angles)
+ *  gives the crossing of its diagonals. Both are read from the boundary edges,
+ *  never from the area centroid, so a disc with a notch or a rounded corner
+ *  has no answer instead of a near miss. */
+function faceOutlinePoint(oc: OccModule, scope: DisposeScope, face: OccShape): Vec3 | null {
+  let geoms: EdgeData[]
+  try {
+    geoms = exploreEdges(oc, scope, face).map((edge) => edgeToGeom(oc, scope, edge).ed)
+  } catch {
+    return null
+  }
+  if (geoms.length === 1) {
+    const only = geoms[0]
+    return only.kind === 'circle' ? [...only.center] : null
+  }
+  if (geoms.length !== 4) return null
+  const lines = geoms.filter((edge): edge is EdgeDataLine => edge.kind === 'line')
+  if (lines.length !== 4) return null
+
+  // Chain the four lines into the loop they must form: a corner is a shared
+  // endpoint, and an outline that does not close is not one wire of four.
+  const unused = lines.map((edge) => ({ start: edge.start, end: edge.end }))
+  const first = unused.shift()!
+  const corners: Vec3[] = [first.start]
+  let at = first.end
+  while (unused.length > 0) {
+    const next = unused.findIndex((line) => near(line.start, at) || near(line.end, at))
+    if (next < 0) return null
+    const line = unused.splice(next, 1)[0]
+    corners.push(at)
+    at = near(line.start, at) ? line.end : line.start
+  }
+  if (!near(at, corners[0])) return null
+
+  const sides = corners.map((corner, i) => sub3(corners[(i + 1) % 4], corner))
+  const lengths = sides.map(len3)
+  const units = sides.map((side, i) => (lengths[i] > 0 ? side.map((c) => c / lengths[i]) : side))
+  const nearlyEqual = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, a, b)
+  // Opposite sides parallel and equal, adjacent sides perpendicular: a right
+  // angled parallelogram, so its diagonals bisect at its centre.
+  if (!nearlyEqual(lengths[0], lengths[2]) || !nearlyEqual(lengths[1], lengths[3])) return null
+  if (Math.abs(dot3(units[0], units[2])) < 1 - 1e-6) return null
+  if (Math.abs(dot3(units[1], units[3])) < 1 - 1e-6) return null
+  if (Math.abs(dot3(units[0], units[1])) > 1e-6) return null
+  return [
+    (corners[0][0] + corners[2][0]) / 2,
+    (corners[0][1] + corners[2][1]) / 2,
+    (corners[0][2] + corners[2][2]) / 2,
+  ]
+}
+
+function near(a: readonly number[], b: readonly number[]): boolean {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= TOL_TOPOLOGY_MERGE
+}
+
+function sub3(a: readonly number[], b: readonly number[]): number[] {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+function len3(v: readonly number[]): number {
+  return Math.hypot(v[0], v[1], v[2])
+}
+
+function dot3(a: readonly number[], b: readonly number[]): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/** The refusal an arbitrary face pick earns: it is not a point, and the table
+ *  names the picks that do give one. */
+function refuseFacePick(ctx: PickTargetContext, ref: string, role: 'target' | 'reference'): never {
+  throw new Error(
+    `instance_pattern: ${pickPhrase(role, ref, { featuresById: ctx.featuresById })} is a face, not a point; ` +
+    'pick a vertex, a sketch point or a circular edge',
+  )
 }
 
 function faceTarget(
@@ -161,6 +234,7 @@ function faceTarget(
   data: Dict,
   sense: AxisSenseContext,
   indexFor: (part: PartSolid) => FaceIndex,
+  role: 'target' | 'reference',
 ): PickTarget | null {
   const partId = typeof data.body_id === 'string' ? data.body_id : ''
   const part = ctx.partStore[partId]
@@ -168,23 +242,13 @@ function faceTarget(
   const face = resolveFacesByQuery(ctx.oc, ctx.scope, ctx.table, part, indexFor(part), [ref]).get(ref) ?? null
   const surfaceType = String(data.type ?? 'face')
   const label = `face ${String(data.face_index ?? '')}`.trim()
-  if (face === null) {
-    // The repository still knows a plane's centroid and normal; a curved face
-    // without its OCC handle has no free end, so that pick is unresolved
-    // instead of guessed from a radial normal.
-    if (surfaceType !== 'flatface') return null
-    const normal = unit(data.normal as number[])
-    const centroid = data.centroid as number[] | undefined
-    if (normal === null || centroid === undefined) return null
-    return { key: shortRefKey(ref), label, point: [centroid[0], centroid[1], centroid[2]], normal }
-  }
-  if (surfaceType === 'flatface') {
-    const normal = unit(data.normal as number[]) ?? faceNormal(ctx.oc, ctx.scope, face)
-    return { key: shortRefKey(ref), label, point: faceCentroid(ctx.oc, ctx.scope, face), normal }
-  }
   if (surfaceType === 'cylinderface' || surfaceType === 'coneface') {
-    // The direction is the shared free-end rule; the point is where that
-    // direction leaves the face (its axial end), which only the pattern needs.
+    // The direction is the shared free-end rule; the point is the axial end the
+    // direction leaves from, which the analytic frame places. Without the OCC
+    // face there is no free end to read, so the pick is unresolved rather than
+    // guessed from a radial normal, and with it a face that carries no frame
+    // refuses like any other face.
+    if (face === null) return null
     const carrierKind = surfaceType === 'cylinderface' ? 'cylinderface' : 'coneface'
     const rawAxis = unit(data.axis as number[] | undefined)
     const senseResult = resolveAxisCarrier(
@@ -195,9 +259,16 @@ function faceTarget(
       const point = faceEndPoint(ctx.oc, ctx.scope, face, direction)
       if (point !== null) return { key: shortRefKey(ref), label, point, normal: direction }
     }
+    return refuseFacePick(ctx, ref, role)
   }
-  const point = faceSurfaceCentrePoint(ctx.oc, ctx.scope, face) ?? faceCentroid(ctx.oc, ctx.scope, face)
-  return { key: shortRefKey(ref), label, point, normal: faceNormal(ctx.oc, ctx.scope, face) }
+  // A flat face's point comes from its outline; another curved face has no
+  // point of its own at all (a surface point at (u, v) is a parameter value,
+  // not a feature of the face), so it refuses.
+  if (face === null || surfaceType !== 'flatface') return refuseFacePick(ctx, ref, role)
+  const outline = faceOutlinePoint(ctx.oc, ctx.scope, face)
+  if (outline === null) return refuseFacePick(ctx, ref, role)
+  const normal = unit(data.normal as number[]) ?? faceNormal(ctx.oc, ctx.scope, face)
+  return { key: shortRefKey(ref), label, point: outline, normal }
 }
 
 /** The axial end a face's direction leaves from: the high end when the
@@ -286,6 +357,7 @@ export function resolvePickTarget(
   ref: string,
   sense: AxisSenseContext = axisSenseContext(ctx),
   indexFor: (part: PartSolid) => FaceIndex = faceIndexCache(ctx),
+  role: 'target' | 'reference' = 'target',
 ): PickTarget | null {
   if (!ref) return null
   const sketch = sketchTarget(ctx, ref)
@@ -313,7 +385,7 @@ export function resolvePickTarget(
       )
     }
     if (data.kind === 'line' || (data.center && data.axis)) return edgeTarget(ctx, ref, data, sense)
-    if (type.endsWith('face') || (data.centroid && data.normal)) return faceTarget(ctx, ref, data, sense, indexFor)
+    if (type.endsWith('face') || (data.centroid && data.normal)) return faceTarget(ctx, ref, data, sense, indexFor, role)
   }
 
   // A plane (builtin, datum, or a flat-face query) carries an origin and a

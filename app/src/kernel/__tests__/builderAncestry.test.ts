@@ -141,17 +141,21 @@ describe('B-rep face registration carries the analytic surface frame', () => {
     return [byIndex(0), byIndex(1)]
   }
 
-  it('registers the frame beside the centroid origin', () => {
+  it('registers the frame and keeps the centroid a stated fact, with no origin', () => {
     const [cylinder] = registeredFaces()
-    // `origin` stays the pick/measure representative point (the centroid).
-    expect(cylinder.origin).toEqual([9, 9, 4])
+    // A curved face's axis and origin come only from its analytic surface: the
+    // centroid is recorded as `centroid`, never as a usable `origin`.
+    expect('origin' in cylinder).toBe(false)
     expect(cylinder.centroid).toEqual([9, 9, 4])
     // The axis consumer reads this, so the offset centroid cannot bend the axis.
     expect(cylinder.surface_frame).toEqual({ origin: [5, 5, 0], axis: [0, 0, 1], radius: 2 })
   })
 
-  it('adds no frame key to a face that has none', () => {
+  it('keeps the centroid origin on a flat face, where any point on the plane is one', () => {
     const [, flat] = registeredFaces()
+    // upTo, pickTarget and plane.ts read a flat face's origin as a point on its
+    // plane, so it stays.
+    expect(flat.origin).toEqual([0, 0, 0])
     expect('surface_frame' in flat).toBe(false)
   })
 })

@@ -117,6 +117,9 @@ const RATCHETS: Ratchet[] = [
     // `PlaneDefInput` instead of a loose record (the Rust reducer owns its
     // parse); the part mutation catalog reads the generated schema's branches
     // with one named shape.
+    // 366: the axis resolvers' two new line helpers take the `Dict` alias the
+    // file already carries instead of spelling their own loose record; the
+    // public resolver signatures are unchanged.
     // 373: the assembly solve relay hands a part document as an object across
     // the worker boundary, so its two request slots name no loose record; the
     // drawing assembly spec reuses `BuildSpec`.
@@ -126,7 +129,7 @@ const RATCHETS: Ratchet[] = [
     // 367: patternSplit.ts moved to testing/ (its production callers are Rust
     // now), so its `Dict` alias left the counted tree.
     token: 'Record<string, unknown>',
-    baseline: 367,
+    baseline: 366,
   },
 ]
 

@@ -68,23 +68,13 @@ describe('resolve3dGeometry', () => {
     expect(resolve3dGeometry({ type: 'edge', kind: 'ellipse', center: [0, 0, 0] })).toBeNull()
   })
 
-  it('reads a face payload as its centroid point', () => {
-    // A picked face projects to a point at its centroid; `origin` is the
-    // fallback when no centroid was stamped.
-    expect(resolve3dGeometry({ type: 'flatface', centroid: [1, 2, 3], origin: [9, 9, 9] }))
-      .toEqual({ kindH: 'point', data: { point: [1, 2, 3] } })
-    expect(resolve3dGeometry({ type: 'cylinderface', origin: [4, 5, 6] }))
-      .toEqual({ kindH: 'point', data: { point: [4, 5, 6] } })
-    expect(resolve3dGeometry({ type: 'face' }))
-      .toEqual({ kindH: 'point', data: { point: [0, 0, 0] } })
-  })
-
-  it('reads every face kind, not just the flat and cylindrical ones', () => {
-    // A countersink cone (or a sphere/torus) face picked for projection used
-    // to fall past this branch and project nothing at all.
-    for (const type of ['coneface', 'sphereface', 'torusface']) {
-      expect(resolve3dGeometry({ type, centroid: [7, 8, 9] }))
-        .toEqual({ kindH: 'point', data: { point: [7, 8, 9] } })
+  it('refuses a face, because a face is not a point', () => {
+    // A projected face used to lower to its centroid (and to the world origin
+    // when it carried neither). A face is not a point: the lowering refuses,
+    // and every face kind refuses the same way.
+    for (const type of ['flatface', 'cylinderface', 'coneface', 'sphereface', 'torusface', 'face']) {
+      expect(resolve3dGeometry({ type, centroid: [1, 2, 3], origin: [9, 9, 9] }), type).toBeNull()
+      expect(resolve3dGeometry({ type }), type).toBeNull()
     }
   })
 

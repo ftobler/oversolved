@@ -99,8 +99,9 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
     setSketchSolver(solveBytes)
   })
 
-  // The one body a plate with a blind hole leaves, plain or countersunk.
-  function buildPlate(style: 'simple' | 'countersink' = 'simple'): { r: BuildResponse; body: PartSolid; repo: Repository } {
+  // The one body a plate with a blind hole leaves (or the plain plate itself,
+  // the clean rectangle the outline rule accepts).
+  function buildPlate(style: 'simple' | 'countersink' | 'plain' = 'simple'): { r: BuildResponse; body: PartSolid; repo: Repository } {
     const hole: Dict = {
       sketch: '@skHole', diameter: 6, depth_mode: 'blind', depth: 5, direction: 'reverse',
       target: '@body_exPlate',
@@ -111,13 +112,13 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
       features: [
         rectSketch('skPlate', 40, 40),
         { id: 'exPlate', kind: 'extrude', extrude: { sketch: '@skPlate', distance: 10, operation: 'new' } },
-        topPlane(10),
-        pointSketch('skHole', 0, 0),
-        { id: 'h1', kind: 'hole', hole },
+        ...(style === 'plain'
+          ? []
+          : [topPlane(10), pointSketch('skHole', 0, 0), { id: 'h1', kind: 'hole', hole }]),
       ],
     })
-    expect(h.res(r, 'h1').status).toBe('ok')
-    const part = (r._build_state!.checkpoints.h1.body_store_snapshot as Record<string, PartSolid>).body_exPlate
+    expect(h.res(r, style === 'plain' ? 'exPlate' : 'h1').status).toBe('ok')
+    const part = (r._build_state!.checkpoints[style === 'plain' ? 'exPlate' : 'h1'].body_store_snapshot as Record<string, PartSolid>).body_exPlate
     const repo = initGlobalRepo()
     const payload = h.part(r, 'body_exPlate') as {
       mesh?: { face_data?: Dict[]; face_queries?: string[] }
@@ -147,6 +148,10 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
         face_index: i,
         centroid: data.centroid,
         normal: data.normal,
+        // The fields a real builder payload carries: the analytic frame for a
+        // curved face (its axis point and radius) and the bare axis direction.
+        ...(data.surface_frame ? { surface_frame: data.surface_frame } : {}),
+        ...(data.axis ? { axis: data.axis } : {}),
       }, uuidOf(query))
     })
     payload.edges?.forEach((edge, i) => {
@@ -202,15 +207,28 @@ describe.skipIf(!oc || !solveBytes)('the instance pattern pick table', () => {
     }
   }
 
-  it('resolves a planar face to its centroid and outward normal', () => {
-    const { r, body, repo } = buildPlate()
+  it('resolves a clean rectangle face to its diagonal crossing and outward normal', () => {
+    const { r, body, repo } = buildPlate('plain')
     const top = targets(r).faces.find((face) =>
       face.surface_type === 'flatface' && (face.normal as number[])[2] > 0.99 && (face.centroid as number[])[2] > 9)!
     const ctx = context(repo, body)
     try {
       const target = resolvePickTarget(ctx, top.query)!
-      expect(target.point[2]).toBeCloseTo(10, 6)
+      // The 40 x 40 top face crosses at (0, 0, 10), exact.
+      expect(target.point).toEqual([0, 0, 10])
       expect(target.normal![2]).toBeCloseTo(1, 6)
+    } finally {
+      ctx.scope.dispose()
+    }
+  })
+
+  it('refuses a face whose outline is a rectangle with a hole in it', () => {
+    const { r, body, repo } = buildPlate()
+    const top = targets(r).faces.find((face) =>
+      face.surface_type === 'flatface' && (face.normal as number[])[2] > 0.99 && (face.centroid as number[])[2] > 9)!
+    const ctx = context(repo, body)
+    try {
+      expect(() => resolvePickTarget(ctx, top.query)).toThrow(/is a face, not a point/)
     } finally {
       ctx.scope.dispose()
     }

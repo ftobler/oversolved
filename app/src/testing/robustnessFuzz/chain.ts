@@ -685,6 +685,10 @@ interface AnyFace {
   normal: Vec3
   query: string
   surfaceType: string
+  // The analytic surface frame the mesh read from OCC, where the surface has
+  // one. A hand-registered face payload needs it exactly as a builder payload
+  // carries it: a curved face's axis and origin live only there.
+  frame?: { origin: Vec3, axis: Vec3, radius?: number, semi_angle?: number, minor_radius?: number }
 }
 
 /** The body's faces in display order, the pool face picks are drawn from and resolved against. */
@@ -695,6 +699,7 @@ function facesOf(oc: OccModule, scope: DisposeScope, shape: OccShape, part: Part
     normal: datum.normal as Vec3,
     query: meta.face_queries[index],
     surfaceType: datum.surface_type,
+    frame: datum.surface_frame as AnyFace['frame'],
   }))
 }
 
@@ -998,8 +1003,9 @@ function applyStep(
   if (step.kind === 'instance-array') {
     // The target list is a sketch of points on the world XY plane, registered
     // the way a solved sketch is: the plane frame plus the solved parameters.
-    // The body subject's centroid is the reference, so every copy is a
-    // translation (the same law the fixed orientation follows).
+    // The first point is the explicit reference, so every copy is a pure
+    // translation (the same law the fixed orientation follows); there is no
+    // centroid default to lean on.
     const sketchId = `sk_${step.id}`
     repo.register('_pt_' + sketchId, PLANE_XY)
     const entities = step.points.map((_, i) => ({ id: `p${i}`, kind: 'point' }))
@@ -1008,7 +1014,7 @@ function applyStep(
       id: step.id,
       instance_pattern: {
         subject: 'body', source_body: step.target, operation: 'add',
-        targets: ['@' + sketchId], orientation: 'fixed',
+        targets: ['@' + sketchId], reference: `entity:${sketchId}:p0`, orientation: 'fixed',
       },
     } as Dict, repoForLeaves, partStore, {
       [sketchId]: { id: sketchId, kind: 'sketch', entities, initial, constraints: [] },
@@ -1053,6 +1059,7 @@ function applyStep(
     repo.registerQuery(query, () => ({
       type: 'cylinderface', body_id: part.id, face_index: faces.indexOf(face),
       axis: face.normal, centroid: face.centroid,
+      ...(face.frame ? { surface_frame: face.frame } : {}),
     }))
     solveHelix(oc, scope, table, {
       id: step.id,

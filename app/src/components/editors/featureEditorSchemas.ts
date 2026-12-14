@@ -992,6 +992,9 @@ function instancePatternHint(d: SchemaData, context: HintContext): string | null
     ? 'the reference pick'
     : 'the first target with a normal'
   parts.push(`source normal: ${reference}`)
+  if (!(typeof d.reference === 'string' && d.reference !== '')) {
+    parts.push('reference: needed unless the source sketch holds exactly one point')
+  }
   return parts.join('; ')
 }
 
@@ -1010,7 +1013,8 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
       removeMutationType: 'remove_instance_pattern_target', transform: stripSelectionWrapper,
       emptyText: '(pick a sketch, sketch points, vertices, faces, edges or planes)' },
     { type: 'pick', key: 'reference', label: 'Reference', transform: stripSelectionWrapper,
-      emptyText: '(automatic: sketch point or centroid)' },
+      emptyText: '(needed unless the source sketch holds exactly one point)',
+      hint: 'each copy is the source moved so this point lands on a target; there is no centroid default' },
     { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
     { type: 'checkbox', key: 'reverse_normal', label: 'Reverse normal', default: false,

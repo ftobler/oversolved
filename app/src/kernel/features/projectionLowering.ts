@@ -337,12 +337,12 @@ export type SketchFrameLookup = (sketchId: string) => PlaneLike | null
  */
 export function resolve3dGeometry(data: Dict, sketchFrame?: SketchFrameLookup): Resolved3dGeometry | null {
   const dataType = (data.type as string) ?? ''
-  // Every face kind projects as its own centroid point; a cone, sphere or torus
-  // payload used to miss this branch and project nothing at all.
-  if (isFaceRestriction(dataType)) {
-    const pt = data.centroid || data.origin || [0, 0, 0]
-    return { kindH: 'point', data: { point: pt } }
-  }
+  // A face is not a point. It used to lower to its centroid (and to the world
+  // origin when it carried neither), which put a projected entity at a place
+  // nobody picked. A face projection with no target is a live member
+  // projection (projectionMembers.ts) and never reaches here; a face lowered
+  // where a point is wanted refuses.
+  if (isFaceRestriction(dataType)) return null
   if (dataType === 'edge' || dataType === 'straightedge') {
     const edgeKind = (data.kind as string) ?? ''
     if (edgeKind === 'circle' || edgeKind === 'arc') {

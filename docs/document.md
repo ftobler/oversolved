@@ -717,7 +717,7 @@ thread off and on again keeps the depth.
     translation_from: "@pts/p1"
     translation_to: "@pts/p2"
     rotation_angle: 90.0
-    rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face, flat face (its normal) or a plane (its normal through its origin); or rotation_axis_origin + rotation_axis_direction
+    rotation_axis: "@sk1/axisLine"   # a feature-level pick, or a select body straight/circular edge, cylinder face or a plane (its normal through its origin); a flat face is refused (it gives a direction, not an axis); or rotation_axis_origin + rotation_axis_direction
     rotation_axis_origin: [0, 0, 0]
     rotation_axis_direction: [0, 0, 1]
     scale: 1.0                   # or scale_center + scale_center_from
@@ -800,7 +800,12 @@ sense with `invert_axis` rather than a negative angle.
 
 A resolved `axis` overrides the stored pair; `axis_direction` alone rotates
 about the world origin and `axis_origin` alone uses +Z, the same rule as
-transform's `rotation_axis_origin` / `rotation_axis_direction`.
+transform's `rotation_axis_origin` / `rotation_axis_direction`. A face pick is
+an axis only through its analytic surface: a cylinder face gives its own axis
+line (never the face centroid, which on a partially wrapped wall sits beside
+it), a plane its normal through its origin, while a flat face is refused (it
+gives a direction, not an axis) with a sentence naming a cylinder face, a
+circular edge or a straight edge.
 
 `operation: add` unions each instance into the source body only where they
 intersect. Disjoint copies stay separate bodies, taking the source id plus
@@ -924,7 +929,7 @@ part's material without renaming it.
     source_body: "@body_ex1"
     operation: add
     targets: ["@sk_points"]      # one list: a sketch row stands for all its points
-    reference: "entity:sk_points:p1"  # optional: the point the copies are measured from
+    reference: "entity:sk_points:p1"  # needed unless the source sketch holds one point
     orientation: normal          # normal (default) | fixed
     reverse_normal: false        # flip every target normal, not the source normal
     skip: [2]                    # positional, 1..N in list order with each sketch expanded
@@ -933,7 +938,7 @@ part's material without renaming it.
   instance_pattern:
     subject: body
     source_body: "@body_ex1"
-    targets:                     # any face, edge, vertex, sketch point or plane
+    targets:                     # a face only when it is one circle or one clean rectangle
       - "?@ex1@u|...:flatface"
       - "entity:sk_points:p2"
 ```
@@ -947,13 +952,17 @@ expands in place to every non-construction POINT of that sketch, the same site
 rule a hole drills: construction points are skipped, line endpoints are not
 targets, and a projected point counts; its points carry the sketch plane normal.
 Every other ref is one pick, and every pick resolves to a point and a normal: a
-planar face uses its centroid and outward normal; a cylindrical or conical face
+planar face gives a point only from an outline with one obvious centre, a
+single full circle (its centre) or a clean rectangle (the crossing of its
+diagonals), and any other face refuses (a face is not a point; pick a vertex, a
+sketch point or a circular edge); a cylindrical or conical face
 the axis point at its free end and the
 axis pointing out of the material (a blind hole's mouth, a boss's top, a
 countersink's wide end; a through hole falls back to the surface's own axis
 sense); a circular body edge its centre and its planar neighbour's outward
-normal (else its curved neighbour's free-end sense); another curved face the
-surface point at its (u, v) centre and the outward normal there; a sketch entity
+normal (else its curved neighbour's free-end sense); another curved face
+refuses, because a surface point at its (u, v) centre is a parameter value and
+not a feature of the face; a sketch entity
 its own point (line midpoint, circle/arc/ellipse centre, spline middle station)
 with the sketch plane normal; a datum plane its origin and normal. A body vertex
 or a straight body edge carries a point and NO normal: under `normal` it is
@@ -970,9 +979,10 @@ quietly.
 
 `reference` is the point the copies are measured from; any pick the target table
 accepts. Absent, it is the source sketch's only non-construction point when the
-first source feature has one, else the seed's volume centroid (the source body,
-or the first source feature's own tool), so a cut feature is measured from the
-tool it adds.
+first source feature has one. There is no centroid default: a document with no
+reference pick and no single-point source sketch refuses, naming both ways to
+give one, because a copy measured from a volume centroid is a placement nobody
+asked for and one that moves whenever the source's shape changes.
 
 `orientation: normal` (the default) turns each copy so the source normal maps
 onto its target normal with the minimal rotation, then translates the reference
