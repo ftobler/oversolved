@@ -68,9 +68,10 @@ import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/reco
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandResult } from '@/utils/core/commandSpec'
-import { okResult } from '@/session/result'
+import { errorResult, okResult, type SessionFailure } from '@/session/result'
 import { sheetTargetFor } from '@/utils/sheetView'
 import { hasSheetMetal, sheetEditToClose, sheetMetalGate } from '@/utils/sheetMetalPart'
+import { partFeatureToolGate } from '@/utils/sketchTool'
 import type { SessionJournalSink } from '@/session/DocSession'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import DxfLayerDialog from '@/components/dialogs/DxfLayerDialog'
@@ -819,6 +820,18 @@ export default function Part() {
     useSketchEditorStore.getState().clearSelectionAfterDelete()
   }, [commitMutationGroup, bodies, features, showMessage])
 
+  // The page's read of the part-add gate. The toolbar is disabled and the
+  // command table refuses, but a direct page entry (the parts row's Delete, the
+  // tree's new sketch on a plane) reaches the same verdict here, so no path can
+  // commit the open sketch by adding. The refusal is a toast for those entries;
+  // a command caller reads the same verdict as its Result.
+  const partAddRefusal = useCallback((): SessionFailure | null => {
+    const verdict = partFeatureToolGate(editorState.getState().activeFeatureId)
+    if (verdict === true) return null
+    toast.reject(verdict)
+    return errorResult('refused', verdict)
+  }, [toast])
+
   // Adding a feature while another feature's editor is open must close that
   // editor first (the one-open-editor discipline enterEditFeature enforces).
   // Otherwise the new add is swallowed into the open session and Cancel or an
@@ -826,14 +839,21 @@ export default function Part() {
   // add's own funnel issues the single solve, and resetEditState only drops the
   // transient UI. commitEditSession runs before resetEditState because its
   // aggregate label names the store's editingFeatureId, which the reset clears.
+  //
+  // A sketch edit is never committed by an add: every add is refused at the
+  // gate above before it can land, because the sketch's own OK or Cancel is the
+  // only way out of it. An open non-sketch form still commits first, as before.
   const closeOpenEditorForAdd = useCallback(() => {
     if (editorState.getState().editingFeatureId === null) return
+    if (partFeatureToolGate(editorState.getState().activeFeatureId) !== true) return
     commitEditSession()
     resetEditState()
   }, [commitEditSession, resetEditState])
 
   const handleAddFeature = useCallback((kind: string, extra?: Record<string, unknown>) => {
     if (!doc) return
+    const refused = partAddRefusal()
+    if (refused !== null) return refused
     closeOpenEditorForAdd()
     const fid = randomId(18)
     // A snake_case kind reads poorly as a tree row; the shared prefix table in
@@ -913,10 +933,11 @@ export default function Part() {
     // The Result rides back to the command spec so a programmatic caller sees
     // the created feature id.
     return result
-  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, selection])
+  }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partAddRefusal, selection])
 
   const handleAddPlane = useCallback(() => {
     if (!doc) return
+    if (partAddRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const planeCount = (doc.features ?? []).filter(f => f.kind === 'plane' && !BUILT_IN_IDS.has(f.id)).length
@@ -932,10 +953,11 @@ export default function Part() {
     editorState.getState().setEditingFeatureId(featureId)
     const firstPick = firstPickField('plane')
     if (firstPick) setActivePickField({ featureId, ...firstPick })
-  }, [doc, features, handleMutation, selection, setActivePickField, startEditSession, closeOpenEditorForAdd])
+  }, [doc, features, handleMutation, selection, setActivePickField, startEditSession, closeOpenEditorForAdd, partAddRefusal])
 
   const handleAddSketch = useCallback(() => {
     if (!doc) return
+    if (partAddRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const sketchCount = (doc.features ?? []).filter(f => f.kind === 'sketch').length
@@ -944,10 +966,11 @@ export default function Part() {
     setRollbackAfterInsertions(insertAt)
     handleMutation({ type: 'add_sketch', featureId, label, insertAt })
     setActivePickField({ featureId, field: 'plane' })
-  }, [doc, features, handleMutation, setActivePickField, closeOpenEditorForAdd])
+  }, [doc, features, handleMutation, setActivePickField, closeOpenEditorForAdd, partAddRefusal])
 
   const handleNewSketchOnPlane = useCallback((plane: string) => {
     if (!doc) return
+    if (partAddRefusal() !== null) return
     closeOpenEditorForAdd()
     const featureId = randomId(18)
     const sketchCount = (doc.features ?? []).filter(f => f.kind === 'sketch').length
@@ -958,7 +981,7 @@ export default function Part() {
     // enterEditSketch resolves the feature out of `features`, which React has
     // not re-rendered with the new sketch yet. Defer to the effect below.
     pendingEditSketchId.current = featureId
-  }, [doc, features, handleMutation, closeOpenEditorForAdd])
+  }, [doc, features, handleMutation, closeOpenEditorForAdd, partAddRefusal])
 
   const handleImportStep = useCallback(() => {
     const input = document.createElement('input')

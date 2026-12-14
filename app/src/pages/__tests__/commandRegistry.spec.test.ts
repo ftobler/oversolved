@@ -52,13 +52,20 @@ describe('command completeness', () => {
     useSketchUiStore.setState({ pendingDialog: null })
   })
 
-  it('every name has a spec, an enabled verdict and an ok Result with minimal params', () => {
+  it('every name has a spec, an enabled verdict and an ok Result where it is available', () => {
     for (const name of COMMAND_NAMES) {
       const registry = registryFor(name)
       const verdict = registry.enabled(name)
       expect(verdict === true || typeof verdict === 'string', `enabled("${name}")`).toBe(true)
 
+      // A part add is the mirror of a sketch tool: partFeatureToolGate closes it
+      // while the sketch above is open, so it runs in the no-sketch context.
+      // Every other part command runs in the open-sketch context set above.
+      const addLocked = partIds.has(name) && name.startsWith('add_')
+      const sketchOpen = useEditorState.getState().activeFeatureId
+      if (addLocked) useEditorState.setState({ activeFeatureId: null })
       const result = registry.execute(name, paramsFor(name))
+      if (addLocked) useEditorState.setState({ activeFeatureId: sketchOpen })
       expect(result.ok, `run("${name}") failed: ${result.ok ? '' : result.message}`).toBe(true)
       if (result.ok) expect(Array.isArray(result.createdIds), `run("${name}") createdIds`).toBe(true)
     }
@@ -82,12 +89,21 @@ describe('command completeness', () => {
     openDialog.mockRestore()
   })
 
+  // The add path is the mirror of the sketch tools: with a sketch open it is
+  // refused (partFeatureToolGate), so these three tests clear the sketch the
+  // suite opens for the sketch commands.
+  function closeSketchForAdd() {
+    useEditorState.setState({ activeFeatureId: null })
+  }
+
   it('a data command reports the ids its mutation created', () => {
+    closeSketchForAdd()
     const registry = partRegistry(partContext({ addFeature: () => okResult(['feat-1']) }))
     expect(registry.execute('add_extrude')).toEqual({ ok: true, createdIds: ['feat-1'] })
   })
 
   it('add_delete_face dispatches the delete_face kind through the registry', () => {
+    closeSketchForAdd()
     const addFeature = vi.fn(() => okResult(['feat-1']))
     const registry = partRegistry(partContext({ addFeature }))
     expect(registry.execute('add_delete_face')).toEqual({ ok: true, createdIds: ['feat-1'] })
@@ -95,6 +111,7 @@ describe('command completeness', () => {
   })
 
   it('add_split dispatches the split kind through the registry', () => {
+    closeSketchForAdd()
     const addFeature = vi.fn(() => okResult(['feat-1']))
     const registry = partRegistry(partContext({ addFeature }))
     expect(registry.execute('add_split')).toEqual({ ok: true, createdIds: ['feat-1'] })

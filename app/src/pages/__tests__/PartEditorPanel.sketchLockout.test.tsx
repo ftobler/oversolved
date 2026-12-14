@@ -1,8 +1,9 @@
 // Every sketch tool that needs an open sketch is greyed out by its reason,
 // through the same verdict its command reports. The tip keeps the action name;
-// the reason only reaches a keyboard or script press. The entry points that
-// create or open a sketch stay available. The shared select/drag modes and the
-// already-gated DXF import are the explicit exceptions.
+// the reason only reaches a keyboard or script press. The shared select/drag
+// modes and the already-gated DXF import are the explicit exceptions, and the
+// sketch entry point follows the mirror-image lock (PartEditorPanel.featureLockout):
+// while a sketch is the open edit, adding another is refused.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import PartEditorPanel from '@/pages/PartEditorPanel'
@@ -138,11 +139,13 @@ describe('the sketch toolbar with an open sketch', () => {
 })
 
 describe('the sketch entry point', () => {
-  it('keeps New Sketch enabled whether or not a sketch is open', () => {
+  it('closes New Sketch with the part-add lock while a sketch is open', () => {
     renderPanel('feature')
     expect(screen.getByTitle('Sketch')).toBeEnabled()
 
     act(() => { useEditorState.setState({ activeFeatureId: 'Sketch1' }) })
-    expect(screen.getByTitle('Sketch')).toBeEnabled()
+    expect(screen.getByTitle('Sketch')).toBeDisabled()
+    // The tip stays the action name; the lock is the disabled state.
+    expect(screen.getByTitle('Sketch')).toHaveAttribute('title', 'Sketch')
   })
 })
