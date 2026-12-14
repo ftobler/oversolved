@@ -4,11 +4,19 @@
 // (the BuildState chain `useSolver` keeps: every solve starts from the previous
 // one's state, never from a cold build).
 //
-// Regression for bugreports/20261213_1722_revolve_fails_while_succeeding.md: the
-// document's last feature is a revolve merged with `add` into part 1. Editing it
-// to operation `new` splits that material into a second part, and the exit solve
-// must hand part 1 its re-meshed body, never the pre-edit fused one that hides
-// the new part inside it.
+// The document is authored here rather than read from
+// bugreports/20261213_1722_revolve_fails_while_succeeding.md. Its own add fails
+// the boolean soundness gate (the fuse loses 1.48 mm3, see
+// features/__tests__/revolveFuseLossReal.test.ts), so part 1 keeps no fused
+// material and the stale-mesh premise below would have no subject. The shape of
+// the report is rebuilt with a sound fuse instead: a box, then a boss whose
+// volume genuinely overlaps it and merges with `add` at ok. The boss reaches
+// PAST the box top, so the pre-edit body carries its material and a bbox alone
+// tells the fused body from the split one.
+//
+// Editing the trailing feature to operation `new` splits that material into a
+// second part, and the exit solve must hand part 1 its re-meshed body, never the
+// pre-edit fused one that hides the new part inside it.
 //
 // The reuse proofs are the subject here, so every exit runs with the parity
 // oracle on (`verifyMeshReuse`): a reused mesh that differs from a fresh
@@ -18,40 +26,86 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '../occ/loadOcc'
-import { solveLocally, setSolveLocalsForTest } from '../solveLocally'
+import { solveLocally, measureSolveFeatures, setSolveLocalsForTest } from '../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { firstMeshDifference } from '../builderMeshReuse'
 import type { BuildResponse } from '../builder'
-import reported from './__fixtures__/revolveSplitEditDoc.json'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
 
-// The edited feature: the report's last revolve, merged with `add` into part 1.
-const EDITED = 'KHkeUPuFJXmUr2p0MdjBdSs8'
+// The edited feature: the boss this document fuses into part 1.
+const EDITED = 'ex2'
 const NEW_PART = 'body_' + EDITED
-// `useSolver` sends the document without the four builtin rows; the pick
-// boundary then indexes that list, which is why the harness strips them too.
-const BUILTIN_IDS = new Set(['Origin', 'Top', 'Front', 'Right'])
+// The box top, and the boss top 6 mm above it (the boxes overlap by 10 mm).
+const BASE_Z = 10
+const BOSS_TOP_Z = 16
+// 20x20x10 box, a 10x10 boss through it, 10x10x10 of the two coincide.
+const FUSED_VOLUME = 20 * 20 * 10 + 10 * 10 * 16 - 10 * 10 * 10
 
 type Feature = Record<string, unknown>
 
-const docFeatures = (): Feature[] =>
-  (reported.features as Feature[]).filter((f) => !BUILTIN_IDS.has(String(f.id)))
+/** A fully constrained rectangle on the front plane (x to +X, y to +Y), its
+ *  bottom start pinned to (x, y) against `@builtin_origin`. */
+function rectSketch(sketchId: string, x: number, y: number, w: number, h: number) {
+  const x1 = x + w
+  const y1 = y + h
+  return {
+    id: sketchId, kind: 'sketch' as const, label: 'Rectangle', plane: '@builtin_plane_front',
+    entities: [
+      { id: 'bottom', kind: 'line' as const }, { id: 'right', kind: 'line' as const },
+      { id: 'top', kind: 'line' as const }, { id: 'left', kind: 'line' as const },
+    ],
+    initial: {
+      bottom: [x, y, x1, y], right: [x1, y, x1, y1],
+      top: [x1, y1, x, y1], left: [x, y1, x, y],
+    },
+    constraints: [
+      { id: 'c1', kind: 'coincident' as const, a: { entity: 'bottom', point: 'end' as const }, b: { entity: 'right', point: 'start' as const } },
+      { id: 'c2', kind: 'coincident' as const, a: { entity: 'right', point: 'end' as const }, b: { entity: 'top', point: 'start' as const } },
+      { id: 'c3', kind: 'coincident' as const, a: { entity: 'top', point: 'end' as const }, b: { entity: 'left', point: 'start' as const } },
+      { id: 'c4', kind: 'coincident' as const, a: { entity: 'left', point: 'end' as const }, b: { entity: 'bottom', point: 'start' as const } },
+      { id: 'c5', kind: 'horizontal' as const, target: { entity: 'bottom' } },
+      { id: 'c6', kind: 'horizontal' as const, target: { entity: 'top' } },
+      { id: 'c7', kind: 'vertical' as const, target: { entity: 'right' } },
+      { id: 'c8', kind: 'vertical' as const, target: { entity: 'left' } },
+      { id: 'c9', kind: 'length' as const, target: { entity: 'bottom' }, value: w },
+      { id: 'c10', kind: 'length' as const, target: { entity: 'left' }, value: h },
+      { id: 'c11', kind: 'point_distance_x' as const, a: { entity: 'bottom', point: 'start' as const }, b: '@builtin_origin', value: x, sign: -1 },
+      { id: 'c12', kind: 'point_distance_y' as const, a: { entity: 'bottom', point: 'start' as const }, b: '@builtin_origin', value: y, sign: -1 },
+    ],
+  }
+}
 
-/** The document with the edited feature's revolve field(s) replaced. A null
- *  operation removes the key, which is the authored `add`. */
-function withRevolve(fields: Record<string, unknown> | null): Feature[] {
+const extrude = (id: string, sketchId: string, distance: number, operation: string): Feature => ({
+  id, kind: 'extrude', label: 'Extrude',
+  extrude: { sketch: '$' + sketchId, distance, direction: 'normal', operation },
+})
+
+// The document the chain is driven with. The boss's sketch sits before the box
+// because the authored order is what the rollback test needs: the edited feature
+// must be the last one after a feature that makes a body, so the slice that
+// rolls the bar back lands on the pick checkpoint itself.
+const docFeatures = (): Feature[] => [
+  rectSketch('sk1', 0, 0, 20, 20),
+  rectSketch('sk2', 5, 5, 10, 10),
+  extrude('ex1', 'sk1', BASE_Z, 'new'),
+  extrude(EDITED, 'sk2', BOSS_TOP_Z, 'add'),
+]
+
+/** The document with the edited feature's extrude field(s) replaced. A null
+ *  argument removes the operation key, which is the authored `add`. */
+function withExtrude(fields: Record<string, unknown> | null): Feature[] {
   return docFeatures().map((f) => {
     if (f.id !== EDITED) return f
-    const revolve = { ...(f.revolve as Record<string, unknown>) }
+    const extrudeField = { ...(f.extrude as Record<string, unknown>) }
     if (fields === null) {
-      delete revolve.operation
+      delete extrudeField.operation
     } else {
-      Object.assign(revolve, fields)
+      Object.assign(extrudeField, fields)
     }
-    return { ...f, revolve }
+    return { ...f, extrude: extrudeField }
   })
 }
 
@@ -98,25 +152,32 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
 
   it('an add -> new edit exits with part 1 re-meshed, not the fused pre-edit body', async () => {
     const add = docFeatures()
-    // 1. The document as saved: the revolve merges its material into part 1.
+    // 1. The document as saved: the boss merges its material into part 1.
     const loaded = await solve(add, { bypassCache: true })
     expect(status(loaded, EDITED)).toBe('ok')
     expect(Object.keys(loaded.bodies)).toEqual(['body_ex1'])
+    // The add really carried the boss: the fused body reaches the boss top and
+    // holds both solids less the volume they share.
+    expect(bboxOf(loaded, 'body_ex1')[5]).toBeCloseTo(BOSS_TOP_Z, 2)
+    const measures = await measureSolveFeatures(loaded)
+    expect(measures?.find((m) => m.id === EDITED)?.volume).toBeCloseTo(FUSED_VOLUME, 1)
 
     // 2. Enter the edited feature's editor.
     await enterEdit(add)
 
     // 3. The operation change solves while the editor is open.
-    const split = withRevolve({ operation: 'new' })
+    const split = withExtrude({ operation: 'new' })
     expect(status(await editInPlace(split), EDITED)).toBe('ok')
 
     // 4. Accept: the editor's one exit solve.
     const exit = await exitEdit(split)
-    expect(Object.keys(exit.bodies).sort()).toEqual([NEW_PART, 'body_ex1'])
+    expect(Object.keys(exit.bodies).sort()).toEqual(['body_ex1', NEW_PART])
 
-    // The quarter cylinder must no longer be inside part 1: the fused pre-edit
-    // mesh reached z 5.658, the split part stops at the box top.
-    expect(bboxOf(exit, 'body_ex1')[5]).toBeCloseTo(3.06, 2)
+    // The boss must no longer be inside part 1: the fused pre-edit mesh reached
+    // the boss top, the split part 1 stops at the box top and the boss is its
+    // own body.
+    expect(bboxOf(exit, 'body_ex1')[5]).toBeCloseTo(BASE_Z, 2)
+    expect(bboxOf(exit, NEW_PART)[5]).toBeCloseTo(BOSS_TOP_Z, 2)
 
     // 5. The mesh must equal a fresh tessellation of the same body.
     const cold = await solve(split, { bypassCache: true })
@@ -128,12 +189,15 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     const add = docFeatures()
     await solve(add, { bypassCache: true })
 
-    const cut = withRevolve({ operation: 'cut' })
+    const cut = withExtrude({ operation: 'cut' })
     await enterEdit(add)
     await editInPlace(cut)
     const cutExit = await exitEdit(cut)
     const cutCold = await solve(cut, { bypassCache: true })
     expect(firstMeshDifference(cutExit.bodies.body_ex1, cutCold.bodies.body_ex1)).toBeNull()
+    // The cut removed the boss's material from part 1, all of which lay inside
+    // the box, so the body is the box with a hole through it.
+    expect(bboxOf(cutExit, 'body_ex1')[5]).toBeCloseTo(BASE_Z, 2)
 
     // Back to the authored add: the material must be back inside part 1.
     await enterEdit(cut)
@@ -142,14 +206,15 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     const addCold = await solve(add, { bypassCache: true })
     expect(Object.keys(addExit.bodies)).toEqual(['body_ex1'])
     expect(firstMeshDifference(addExit.bodies.body_ex1, addCold.bodies.body_ex1)).toBeNull()
-    expect(bboxOf(addExit, 'body_ex1')[5]).toBeCloseTo(5.658, 2)
+    expect(bboxOf(addExit, 'body_ex1')[5]).toBeCloseTo(BOSS_TOP_Z, 2)
   }, 180_000)
 
   it('a parameter edit exits fresh and the next clean solve still reuses it', async () => {
     const add = docFeatures()
     const loaded = await solve(add, { bypassCache: true })
 
-    const turned = withRevolve({ angle: 60 })
+    // A shorter boss fuses a different shape into part 1.
+    const turned = withExtrude({ distance: 12 })
     await enterEdit(add)
     const edit = await editInPlace(turned)
     const exit = await exitEdit(turned)
@@ -166,6 +231,7 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
 
     const cold = await solve(turned, { bypassCache: true })
     expect(firstMeshDifference(exit.bodies.body_ex1, cold.bodies.body_ex1)).toBeNull()
+    expect(bboxOf(exit, 'body_ex1')[5]).toBeCloseTo(12, 2)
   }, 120_000)
 
   it('a rollback to a checkpoint holding only the pick world re-meshes it', async () => {
@@ -185,6 +251,6 @@ describe.skipIf(!oc || !solveBytes)('mesh reuse across an edit exit (real OCC + 
     expect(Object.keys(rolled.bodies)).toEqual(['body_ex1'])
     expect(rolled.bodies.body_ex1).not.toBe(pickWorld.body_ex1)
     expect(firstMeshDifference(rolled.bodies.body_ex1, cold.bodies.body_ex1)).toBeNull()
-    expect(bboxOf(rolled, 'body_ex1')[5]).toBeCloseTo(3.06, 2)
+    expect(bboxOf(rolled, 'body_ex1')[5]).toBeCloseTo(BASE_Z, 2)
   }, 180_000)
 })
