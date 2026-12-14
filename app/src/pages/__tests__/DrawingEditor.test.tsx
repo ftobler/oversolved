@@ -435,6 +435,50 @@ describe('drawing editor page', () => {
     expect(viewGroup().innerHTML).toBe(before)
   })
 
+  it('never disables Undo during the preview moves of a view drag', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    // Commit one drag first so Undo starts enabled, as it is when the user
+    // grabs a view that already has history behind it.
+    const firstEdge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(firstEdge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 120, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 120, clientY: 100 }))
+    await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+
+    const undo = screen.getByLabelText('Undo') as HTMLButtonElement
+    const disabledSeen: boolean[] = []
+    // Each commit that paints Undo disabled adds the attribute; React removes
+    // it again once the registering effect bumps the revision. The observer
+    // callback runs after both commits, so replay the transition from oldValue:
+    // only the addition names a commit that showed the button disabled.
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.oldValue === null) disabledSeen.push(true)
+        else if (record.oldValue === '') disabledSeen.push(false)
+      }
+    })
+    observer.observe(undo, { attributes: true, attributeFilter: ['disabled'], attributeOldValue: true })
+
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 140, clientY: 100, buttons: 1 }))
+    try {
+      for (const clientX of [160, 180, 200, 220, 240]) {
+        fireEvent(svg, mouse('pointermove', { clientX, clientY: 100, buttons: 1 }))
+        // Let the MutationObserver deliver any commit that flipped the button.
+        await act(async () => { await Promise.resolve() })
+        expect(undo.disabled).toBe(false)
+      }
+      expect(disabledSeen).toEqual([])
+    } finally {
+      observer.disconnect()
+      fireEvent(svg, mouse('pointercancel', { clientX: 240, clientY: 100 }))
+    }
+  })
+
   it('abandons a drag on pointercancel without a history entry', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
