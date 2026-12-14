@@ -299,6 +299,8 @@ describe('DrawingEditPanel property rows', () => {
     }
     const { panel, execute, onRepick } = renderPanel(DIMENSION, [row])
     expectSharedRows(panel)
+    // A dimension keeps its Rename mutation for MCP but has no rename button.
+    expect(within(panel).queryByRole('button', { name: 'Rename' })).toBeNull()
     expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('linear h')
     expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))

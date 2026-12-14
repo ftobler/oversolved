@@ -4,7 +4,9 @@
 // failure (R5), a note is informational, an approximation is a warning, and an
 // error is red. Names are labels, never ids.
 
+import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingEngineStatus } from './engine'
+import { dimensionView, dimensionsOf, featureLabel } from './viewModel'
 
 export type DrawingStatusLevel = 'pending' | 'note' | 'warning' | 'error'
 
@@ -124,6 +126,69 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
 
 export function statusOfView(rows: readonly DrawingViewStatus[], view: string): DrawingViewStatus | undefined {
   return rows.find(row => row.view === view)
+}
+
+/** One dimension's identity for the view-row roll-up. */
+export interface DimensionStatusRef {
+  id: string
+  view: string
+  label: string
+}
+
+/** The document's dimensions tagged with the view they annotate and the label
+ *  the roll-up uses to name them. */
+export function dimensionStatusRefs(doc: DrawingDoc): DimensionStatusRef[] {
+  return dimensionsOf(doc).map(dimension => ({
+    id: dimension.id,
+    view: dimensionView(dimension),
+    label: featureLabel(doc, dimension),
+  }))
+}
+
+const LEVEL_RANK: Record<DrawingStatusLevel, number> = {
+  note: 0,
+  pending: 1,
+  warning: 2,
+  error: 3,
+}
+
+// The engine's dimension message already names the dimension ("Dimension 1 in
+// Front lost its reference"); only a message that does not is prefixed.
+function dimensionMessage(label: string, message: string): string {
+  if (message === '') return label
+  return message.startsWith(label) ? message : `${label}: ${message}`
+}
+
+/**
+ * The row a view shows in the tree and edit card: its own status unless a
+ * dimension of that view is worse (error over warning over pending over note).
+ * The view's own row wins a tie so a missing source is not hidden behind the
+ * dimensions that depend on it, and the first dimension in document order wins
+ * a tie between dimensions. Pending and note rows still map to no mark through
+ * `statusMark`, matching the view status rule.
+ */
+export function rollUpViewStatus(
+  rows: readonly DrawingViewStatus[],
+  view: string,
+  dimensions: readonly DimensionStatusRef[],
+): DrawingViewStatus | undefined {
+  const own = statusOfView(rows, view)
+  let best = own
+  let bestRank = own === undefined ? -1 : LEVEL_RANK[own.level]
+  for (const dimension of dimensions) {
+    if (dimension.view !== view) continue
+    const status = statusOfView(rows, dimension.id)
+    if (status === undefined) continue
+    const rank = LEVEL_RANK[status.level]
+    if (rank <= bestRank) continue
+    best = {
+      view,
+      level: status.level,
+      message: dimensionMessage(dimension.label, status.message),
+    }
+    bestRank = rank
+  }
+  return best
 }
 
 /** The shared mark shape for an error/warning row; pending and note have no

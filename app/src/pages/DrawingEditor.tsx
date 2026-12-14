@@ -983,8 +983,11 @@ export default function DrawingEditor({
     const feature = info?.kind === 'note' || info?.kind === 'title' || info?.kind === 'dimension'
       ? info.feature
       : info?.view
-    if (feature) selectFeature(feature)
-  }, [selectFeature])
+    if (!feature) return
+    selectFeature(feature)
+    // A dimension has no tree row, so its sheet pick is the way into its card.
+    if (info?.kind === 'dimension') beginEdit(feature)
+  }, [selectFeature, beginEdit])
 
   const onViewDragStart = useCallback((viewId: string) => {
     if (!session) return

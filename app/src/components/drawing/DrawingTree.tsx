@@ -1,14 +1,12 @@
 import { Fragment, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingViewStatus } from '@/drawing/status'
-import { statusOfView, statusMark } from '@/drawing/status'
+import { dimensionStatusRefs, rollUpViewStatus, statusMark } from '@/drawing/status'
 import { RowIcon } from '@/components/layout/RowIcon'
 import {
   bareRef,
   featureById,
   featureLabel,
-  dimensionView,
-  dimensionsOf,
   noteTarget,
   notesOf,
   sheetFeatures,
@@ -47,7 +45,11 @@ export interface DrawingTreeProps {
   onCancelEdit: () => void
 }
 
-function iconFor(feature: DrawingFeature): string {
+// Dimensions are annotations of a view, like a sketch's constraints: they live
+// on the sheet, never as tree rows, so the tree's feature space excludes them.
+type TreeFeature = Exclude<DrawingFeature, { kind: 'dimension' }>
+
+function iconFor(feature: TreeFeature): string {
   switch (feature.kind) {
     case 'sheet': return drawingSheetIcon
     case 'base_view': return drawingBaseViewIcon
@@ -55,17 +57,16 @@ function iconFor(feature: DrawingFeature): string {
     case 'section_view': return drawingProjectedViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
-    // The dimension icon is the note icon: a dimension is a text annotation
-    // whose own glyph set is a later icon family.
-    case 'dimension': return drawingNoteIcon
   }
 }
 
 /**
  * The drawing's document tree: sheets over the views they hold and the notes
- * attached to each. It mirrors the part and assembly trees' row markup and
- * gesture (drag a sheet row to reorder it), and every mutation goes back
- * through the page where it becomes one engine `execute`.
+ * attached to each. Dimensions are annotations edited on the sheet, never tree
+ * rows; a view row's mark rolls up its dimensions' trouble. The tree mirrors
+ * the part and assembly trees' row markup and gesture (drag a sheet row to
+ * reorder it), and every mutation goes back through the page where it becomes
+ * one engine `execute`.
  */
 export function DrawingTree({
   doc,
@@ -86,7 +87,17 @@ export function DrawingTree({
   const sheets = useMemo(() => sheetFeatures(doc), [doc])
   const views = useMemo(() => viewFeatures(doc), [doc])
   const notes = useMemo(() => notesOf(doc), [doc])
-  const dimensions = useMemo(() => dimensionsOf(doc), [doc])
+  const dimensionRefs = useMemo(() => dimensionStatusRefs(doc), [doc])
+  // A selected dimension marks the view it annotates, so the sheet and the
+  // tree still tell the user where that annotation belongs.
+  const relatedIds = useMemo(() => {
+    const related = new Set<string>()
+    if (selectedId === null) return related
+    for (const dimension of dimensionRefs) {
+      if (dimension.id === selectedId) related.add(dimension.view)
+    }
+    return related
+  }, [dimensionRefs, selectedId])
 
   const reorder = useRowReorderGesture({
     listRef,
@@ -96,8 +107,6 @@ export function DrawingTree({
 
   const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(doc, view.id) === sheetId)
   const notesOfTarget = (target: string) => notes.filter(note => bareRef(noteTarget(note)) === bareRef(target))
-  const dimensionsOfView = (viewId: string) =>
-    dimensions.filter(dimension => dimensionView(dimension) === bareRef(viewId))
   const childViews = (parentId: string) =>
     views.filter(view => {
       const parent = viewParent(view)
@@ -135,22 +144,23 @@ export function DrawingTree({
   }
 
   const row = (
-    feature: DrawingFeature,
+    feature: TreeFeature,
     depth: number,
     opts: { sheetRow?: boolean; index?: number } = {},
   ) => {
     const id = feature.id
     const label = featureLabel(doc, feature)
     const selected = selectedId === id
+    const related = relatedIds.has(id)
     const editing = editingId === id
-    const status = statusOfView(statuses, id)
+    const status = rollUpViewStatus(statuses, id, dimensionRefs)
     const mark = statusMark(status)
     const hidden = feature.kind !== 'sheet' && feature.visible === false
     const isSheet = feature.kind === 'sheet'
     return (
       <li
         key={id}
-        className={`feature-item drawing-row${isSheet ? ' drawing-sheet-row' : ''}${selected ? ' selected' : ''}${editing ? ' editing' : ''}${hidden ? ' invisible' : ''}${reorder.draggedId === id ? ' dragging' : ''}${isSheet && !editing ? ' draggable' : ''}`}
+        className={`feature-item drawing-row${isSheet ? ' drawing-sheet-row' : ''}${selected ? ' selected' : ''}${related ? ' related' : ''}${editing ? ' editing' : ''}${hidden ? ' invisible' : ''}${reorder.draggedId === id ? ' dragging' : ''}${isSheet && !editing ? ' draggable' : ''}`}
         role="option"
         tabIndex={0}
         aria-selected={selected}
@@ -223,15 +233,15 @@ export function DrawingTree({
   }
 
   // A sheet renders its views and notes; a view renders its projected children
-  // and its own notes; a note has no children.
-  const renderFeature = (feature: DrawingFeature, depth: number, index?: number): React.ReactNode => {
-    const children: DrawingFeature[] = []
+  // and its own notes; a note has no children. Dimensions stay off the tree:
+  // they are annotations of a view and are edited on the sheet.
+  const renderFeature = (feature: TreeFeature, depth: number, index?: number): React.ReactNode => {
+    const children: TreeFeature[] = []
     if (feature.kind === 'sheet') {
       children.push(...viewsOfSheet(feature.id).filter(view => view.kind === 'base_view'))
       children.push(...notesOfTarget(feature.id))
-    } else if (feature.kind !== 'note' && feature.kind !== 'dimension') {
+    } else if (feature.kind !== 'note') {
       children.push(...notesOfTarget(feature.id))
-      children.push(...dimensionsOfView(feature.id))
       children.push(...childViews(feature.id))
     }
     return (

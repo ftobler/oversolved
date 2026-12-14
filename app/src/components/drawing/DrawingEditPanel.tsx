@@ -11,7 +11,7 @@ import type {
 } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
-import { statusMark, statusOfView, type DrawingViewStatus } from '@/drawing/status'
+import { dimensionStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import '@/components/layout/Glass.css'
 import { CardHeader } from '@/components/shared/CardHeader'
@@ -263,7 +263,7 @@ export function DrawingEditPanel({
   const name = featureLabel(doc, feature)
   // The same row source the tree reads, so the card and the row mark cannot
   // disagree; pending and note rows carry no mark in the card either.
-  const mark = statusMark(statusOfView(statuses, feature.id))
+  const mark = statusMark(rollUpViewStatus(statuses, feature.id, dimensionStatusRefs(doc)))
   const execute = (mutation: unknown) => { session.execute(mutation) }
   const target = `@${feature.id}`
 
@@ -275,9 +275,13 @@ export function DrawingEditPanel({
           title={name}
           actions={(
             <>
-              <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
-                <Icon src={renameIcon} />
-              </button>
+              {/* A dimension's label has no UI home now that its tree row is
+                  gone; the rename mutation stays for MCP. */}
+              {feature.kind !== 'dimension' && (
+                <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
+                  <Icon src={renameIcon} />
+                </button>
+              )}
               <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
               <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
             </>
