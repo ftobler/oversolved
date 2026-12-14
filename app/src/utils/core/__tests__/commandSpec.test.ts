@@ -192,6 +192,28 @@ describe('CommandRegistry', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
+  it('setContext swaps the live context and announces without touching the specs', () => {
+    const first = fixture()
+    const second = fixture()
+    const registry = new CommandRegistry(() => first)
+    registry.register(fixtureSpec({
+      id: 'undo',
+      enabled: ctx => ctx.log.length === 0 ? 'nothing to undo' : true,
+    }))
+    expect(registry.enabled('undo')).toBe('nothing to undo')
+    const listener = vi.fn()
+    registry.subscribe(listener)
+    const revision = registry.revision()
+
+    second.log.push('ran')
+    registry.setContext(second)
+
+    expect(registry.enabled('undo')).toBe(true)
+    expect(registry.revision()).toBe(revision + 1)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(registry.has('undo')).toBe(true)
+  })
+
   it('counts no change for a stale unregister or a clear of an empty table', () => {
     const registry = new CommandRegistry(fixture)
     const older = registry.register(fixtureSpec({ id: 'undo' }))

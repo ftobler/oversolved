@@ -202,7 +202,7 @@ export interface ErasedCommandSpec<Ctx extends CommandContext = CommandContext> 
 
 export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   private readonly specs = new Map<CommandName, ErasedCommandSpec<Ctx>>()
-  private readonly contextSource: () => Ctx
+  private contextSource: () => Ctx
   private readonly listeners = new Set<() => void>()
   private revisionCount = 0
 
@@ -252,6 +252,15 @@ export class CommandRegistry<Ctx extends CommandContext = CommandContext> {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
+  }
+
+  // The mounted page hands its fresh context to the one registry it keeps for
+  // the mount. Bump the revision and tell subscribers so every verdict read
+  // against the old context is re-read, without replacing the registry or
+  // re-registering its specs.
+  setContext(context: Ctx): void {
+    this.contextSource = () => context
+    this.announce()
   }
 
   private announce(): void {
