@@ -1,8 +1,8 @@
-// The datum-plane leaf. Eight modes build a 3D frame (offset, three_point, plane_point,
-// line_angle, on_face, on_face_edge_angle, edge_point, origin_rotation), an optional
-// in-plane rotation is applied, and the resulting frame is registered under the feature id
-// so downstream sketches resolve their plane through it (mirrors the bare-id register Python
-// did in `_solve_plane`).
+// The datum-plane leaf. Nine modes build a 3D frame (offset, mid_plane, three_point,
+// plane_point, line_angle, on_face, on_face_edge_angle, edge_point, origin_rotation), an
+// optional in-plane rotation is applied, and the resulting frame is registered under the
+// feature id so downstream sketches resolve their plane through it (mirrors the bare-id
+// register Python did in `_solve_plane`).
 // The result carries `plane`; the frontend derives the plane_transform from it
 // (useSolver.applySolveResult).
 
@@ -285,6 +285,64 @@ function planeOffset(def: Dict, repo: Repository): Frame3D {
   return frame(origin, xAxis, yAxis, normal)
 }
 
+// Two unit normals within this dot of 1 are the same direction (or its
+// opposite): the pair is parallel and the midpoint rule applies. The gap this
+// tolerates is f64 drift, not a shallow angle a user could mean.
+const PARALLEL_DOT = 1 - 1e-9
+
+/** The ref a `mid_plane` field must hold, refusing a missing one by its own
+ *  field name: the two refs are interchangeable, so "plane not found" alone
+ *  cannot say which pick the row needs. */
+function midPlaneRef(def: Dict, field: 'plane' | 'plane2'): string {
+  const raw = def[field]
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new Error(`mid_plane needs a ${field === 'plane' ? 'first' : 'second'} plane reference in ${field}`)
+  }
+  return raw
+}
+
+/** The plane halfway between two referenced planes. `plane` is A and always
+ *  supplies the axes, `plane2` is B. A parallel pair (a slab's two facing faces,
+ *  or two offset planes) gives the midpoint along A's normal. An angled pair
+ *  gives the bisector that contains the intersection line, taken on the acute
+ *  side so a pair of sheets always yields the in-between plane a user drawing
+ *  the wedge expects. The frame comes from the two analytic planes only: no
+ *  centroid or world-origin default. */
+function planeMidPlane(def: Dict, repo: Repository): Frame3D {
+  const first = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane'), null, 'plane'))
+  const second = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane2'), null, 'plane2'))
+  const nA = normalize(first.normal)
+  const nB = normalize(second.normal)
+  const alignment = dot(nA, nB)
+
+  if (Math.abs(alignment) >= PARALLEL_DOT) {
+    // B's signed distance from A along A's own normal, so an antiparallel B (the
+    // far face of a slab) still lands halfway instead of reflecting past A.
+    const gap = dot(sub(second.origin, first.origin), nA)
+    return frame(add(first.origin, scale(nA, gap / 2)), first.xAxis, first.yAxis, nA)
+  }
+
+  // An obtuse raw pair reads the same sheet as its flipped normal; agreeing the
+  // two first is what picks the acute bisector rather than the supplement.
+  const nOpposite = alignment < 0 ? scale(nB, -1) : nB
+  const normal = normalize(add(nA, nOpposite))
+
+  // The closest point to A's origin on the intersection line: solve the two
+  // plane equations for a point in the normals' own span (the component along
+  // the line is the one the closest point drops).
+  const cos = dot(nA, nOpposite)
+  const gap = dot(nOpposite, sub(second.origin, first.origin))
+  const along = gap / (1 - cos * cos)
+  const origin = add(first.origin, add(scale(nA, -cos * along), scale(nOpposite, along)))
+
+  let xAxis = normalize(cross(nA, nOpposite))
+  // x runs along the intersection line the way A's own x does; a pair whose A x
+  // is perpendicular to that line keeps the direction the cross gave it.
+  if (dot(xAxis, first.xAxis) < 0) xAxis = scale(xAxis, -1)
+  const yAxis = cross(normal, xAxis)
+  return frame(origin, xAxis, yAxis, normal)
+}
+
 // The three world axes, addressable as one letter on the wire. The letter is the
 // common code-CAD `rotate=(60,0,0)` case, and it is a scalar the field setter can
 // carry; a stored vector covers an axis no letter names. The accepted letters are
@@ -410,6 +468,7 @@ export function solvePlane(
     case 'on_face_edge_angle': f = planeOnFaceEdgeAngle(definition, globalRepo, partStore, oc, scope, table); break
     case 'edge_point': f = planeEdgePoint(definition, globalRepo, partStore); break
     case 'offset': f = planeOffset(definition, globalRepo); break
+    case 'mid_plane': f = planeMidPlane(definition, globalRepo); break
     case 'origin_rotation': f = planeOriginRotation(definition, globalRepo); break
     default: throw new Error(`unknown plane mode: ${JSON.stringify(mode)}`)
   }

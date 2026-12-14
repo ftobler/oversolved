@@ -89,6 +89,7 @@ export function PlaneEditor({
           value={mode}
           options={[
             { value: 'offset', label: 'Offset from plane' },
+            { value: 'mid_plane', label: 'Mid plane' },
             { value: 'plane_point', label: 'Plane through point' },
             { value: 'three_point', label: 'Three-point plane' },
             { value: 'line_angle', label: 'Rotate on line' },
@@ -106,6 +107,20 @@ export function PlaneEditor({
             {pickChip('plane', 'plane', def.plane)}
           </div>
           {numField('offset', 'Offset', 'length', 0)}
+        </>
+      )}
+      {mode === 'mid_plane' && (
+        <>
+          {/* The two refs are interchangeable in meaning, so the rows are the
+              only place that says which chip answers which field. */}
+          <div className="feature-field-row feature-field-row--stacked">
+            <span className="feature-field-label">Plane</span>
+            {pickChip('plane', 'plane', def.plane)}
+          </div>
+          <div className="feature-field-row feature-field-row--stacked">
+            <span className="feature-field-label">Second plane</span>
+            {pickChip('plane2', 'plane', def.plane2)}
+          </div>
         </>
       )}
       {mode === 'plane_point' && (

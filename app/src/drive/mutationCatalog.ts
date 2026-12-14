@@ -532,6 +532,12 @@ const PLANE_REF_NOTE =
 // clause is the Ex015 reading an author brings from CadQuery's local rotate.
 const PLANE_MODE_NOTE =
   'Each mode builds a frame: offset keeps the parent axes and moves the origin along the normal; ' +
+  'mid_plane reads two parent refs, A in `plane` and B in `plane2`, both with the same vocabulary: ' +
+  'with parallel normals it keeps A\'s axes and normal and puts its origin halfway from A to B along ' +
+  'A\'s normal (the two facing faces of a slab give its middle), and with an angled pair it is the ' +
+  'bisector plane that holds the intersection line, on the acute side, its normal A\'s plus B\'s ' +
+  'normalized and its origin the closest point of that line to A\'s origin; coincident planes or the ' +
+  'same ref twice give A; ' +
   'three_point takes p1 as origin and p1->p2 as x; plane_point keeps the parent axes with the origin ' +
   'moved along the normal by the point\'s signed distance from the plane; line_angle takes the line ' +
   'start as origin and the line as x; the face modes take the face centroid and normal ' +
@@ -540,7 +546,8 @@ const PLANE_MODE_NOTE =
   'and swings the parent axes about rotation_axis ("x", "y", "z" or a direction vector) by rotation_angle ' +
   'degrees, world XY when no plane is named. The parent `plane` is @builtin_plane_front, ' +
   '@builtin_plane_top, @builtin_plane_right, a bare builtin name (Front, Top, Right; case-sensitive), ' +
-  '@<planeId>, or a "?" face query from `select`; only offset, plane_point and origin_rotation read it, ' +
+  '@<planeId>, or a "?" face query from `select`; only offset, mid_plane, plane_point and origin_rotation ' +
+  'read it, ' +
   'and a face query parent supplies the face axes and normal. rotation_axis is a WORLD axis in both ' +
   'spellings, not the parent frame\'s own x/y/z. docs/drive.md (MCP Server, add_plane frames) ' +
   'has the exact conventions, and the reply `frames` map reports the frame each plane resolved (a run only ' +

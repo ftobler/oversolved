@@ -193,7 +193,7 @@ type PartConstraintOptional = Expect<Equal<
 >>
 type PlaneDefKeys = Expect<Equal<
   keyof Generated.PlaneDef,
-  | 'mode' | 'plane' | 'offset' | 'p1' | 'p2' | 'p3' | 'point' | 'line' | 'edge'
+  | 'mode' | 'plane' | 'plane2' | 'offset' | 'p1' | 'p2' | 'p3' | 'point' | 'line' | 'edge'
   | 'face' | 'angle' | 'rotation' | 'origin' | 'rotation_axis' | 'rotation_angle'
 >>
 type MateFeatureDefKeys = Expect<Equal<

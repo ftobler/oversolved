@@ -1392,15 +1392,17 @@ banner on stdout, so a client config must use the direct node invocation.
   itself keeps its pickable pieces and its area division.
 - Plane refs are exact. `add_sketch.plane`, `set_feature_plane.plane`,
   `add_split.plane`, `set_split_field` with `field: "plane"`,
-  `add_plane.definition.plane` and `set_plane_definition_field` with
-  `field: "plane"` accept `@builtin_plane_front`, `@builtin_plane_top`,
+  `add_plane.definition.plane`, `add_plane.definition.plane2` and
+  `set_plane_definition_field` with `field: "plane"` or `field: "plane2"`
+  accept `@builtin_plane_front`, `@builtin_plane_top`,
   `@builtin_plane_right`, the bare names `Front`/`Top`/`Right` (case-sensitive),
   `@<planeId>` for a plane feature, or a `?` face query from `select` (the
   stored `?...:flatface` string), so a face pick can place the sketch in one
   step (`add_split` and `set_split_field` take the flat-face form only; a curved
   face is refused). In an `add_plane` definition the ref is the parent plane,
-  and only the modes that consume a parent (`offset`, `plane_point`,
-  `origin_rotation`) read it; a `?` flat-face query parent supplies that face's
+  and only the modes that consume a parent (`offset`, `mid_plane`,
+  `plane_point`, `origin_rotation`) read it; `mid_plane` reads `plane2` the same
+  way. A `?` flat-face query parent supplies that face's
   axes and normal. An unmatched NAME is refused with the valid list; a name never
   falls back to the XY plane. A face query is resolved after the solve, and a
   plane or face query that does not resolve fails the sketch or `add_plane`
@@ -1465,10 +1467,23 @@ banner on stdout, so a client config must use the direct node invocation.
   `plane` is `@builtin_plane_front`, `@builtin_plane_top`,
   `@builtin_plane_right`, a bare builtin name (`Front`, `Top`, `Right`;
   case-sensitive), `@<planeId>`, or a `?` flat-face query from `select`; only
-  the modes that consume a parent (`offset`, `plane_point`, `origin_rotation`)
-  read it, and the other modes ignore it.
+  the modes that consume a parent (`offset`, `mid_plane`, `plane_point`,
+  `origin_rotation`) read it, and the other modes ignore it.
   - `offset`: the parent plane's axes and normal; origin is the parent origin
     plus `offset` times the normal.
+  - `mid_plane`: two parent refs, A in `plane` and B in `plane2`, both taking
+    the parent vocabulary above. A missing one is refused naming that field.
+    With parallel normals (the dot of the two units within 1e-9 of 1 or -1) the
+    result keeps A's axes and normal and its origin moves halfway from A's
+    origin to B along A's normal, so the two facing faces of a slab give the
+    plane through its middle. With an angled pair the result is the bisector
+    plane that contains the intersection line: B's normal is flipped to agree
+    with A's, the normal is A's plus B's normalized, the origin is the point on
+    the intersection line closest to A's origin, x runs along that line and is
+    oriented to agree with A's x (kept as is when A's x is perpendicular to it),
+    and y is the normal cross x. Two coincident planes, or the same ref twice,
+    give A itself. The frame comes from the two analytic planes only, with no
+    centroid or world-origin default.
   - `three_point`: origin p1; x from p1 to p2; y in the p1-p2-p3 plane
     perpendicular to x; normal is x cross y.
   - `plane_point`: the parent plane's axes and normal; origin is the parent

@@ -340,7 +340,7 @@ describe('mutation catalog', () => {
       expect(mutationInfoOf(type).note, type).toContain('`frames`')
     }
     expect(mutationInfoOf('add_sketch').fields.plane.note).toContain('frames')
-    for (const mode of ['offset', 'three_point', 'plane_point', 'line_angle', 'on_face', 'on_face_edge_angle', 'edge_point', 'origin_rotation']) {
+    for (const mode of ['offset', 'mid_plane', 'three_point', 'plane_point', 'line_angle', 'on_face', 'on_face_edge_angle', 'edge_point', 'origin_rotation']) {
       expect(mutationInfoOf('add_plane').note, mode).toContain(mode)
     }
   })
@@ -352,7 +352,7 @@ describe('mutation catalog', () => {
     expect(note).toContain('@builtin_plane_front')
     expect(note).toContain('@<planeId>')
     expect(note).toContain('?" face query')
-    expect(note).toContain('offset, plane_point and origin_rotation')
+    expect(note).toContain('offset, mid_plane, plane_point and origin_rotation')
     expect(note).toContain('WORLD axis')
     expect(note).toContain('face axes and normal')
   })

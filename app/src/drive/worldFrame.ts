@@ -98,6 +98,7 @@ export function faceFrameSentence(): string {
 // added to the schema fails the test until its frame is stated here.
 const ADD_PLANE_FRAME_BY_MODE: Record<string, string> = {
   offset: 'the parent axes, origin moved along the normal by offset',
+  mid_plane: 'two refs, A in plane and B in plane2: parallel refs keep A\'s axes and normal and put the origin halfway from A to B along A\'s normal; an angled pair gives the acute bisector that contains the intersection line, x along that line; coincident refs give A',
   three_point: 'origin p1, x from p1 to p2, y in the p1-p2-p3 plane',
   plane_point: 'the parent axes, origin = parent origin + normal * the point\'s signed distance from the plane',
   line_angle: 'origin at the line start, x along the line, y from world +Z projected off x and swung by angle',

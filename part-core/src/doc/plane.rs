@@ -37,6 +37,11 @@ pub struct PlaneDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub plane: Option<Ref>,
+    /// The second reference of `mid_plane`: the plane the result sits halfway
+    /// to. Every other mode reads only `plane`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub plane2: Option<Ref>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub offset: Option<NumberOrExpr>,
@@ -76,4 +81,53 @@ pub struct PlaneDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub rotation_angle: Option<NumberOrExpr>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_mid_plane_keeps_its_second_ref_through_a_typed_round_trip() {
+        let stored = json!({
+            "mode": "mid_plane",
+            "plane": "@builtin_plane_front",
+            "plane2": "?15,4,9;@cls_yp:flatface",
+        });
+        let def: PlaneDef = serde_json::from_value(stored).expect("a mid plane definition reads");
+        assert_eq!(def.mode, Some(PlaneMode::MidPlane));
+        assert_eq!(
+            def.plane2.as_ref().map(Ref::as_str),
+            Some("?15,4,9;@cls_yp:flatface")
+        );
+
+        let back = serde_json::to_value(&def).expect("the definition writes back");
+        assert_eq!(back["mode"], json!("mid_plane"));
+        assert_eq!(back["plane2"], json!("?15,4,9;@cls_yp:flatface"));
+    }
+
+    #[test]
+    fn a_mid_plane_survives_the_document_round_trip_gate() {
+        let doc = json!({
+            "version": 10,
+            "kind": "part",
+            "features": [{
+                "id": "pl1", "kind": "plane",
+                "definition": {
+                    "mode": "mid_plane",
+                    "plane": "@builtin_plane_front",
+                    "plane2": "@pl2",
+                    "rotation": 30,
+                },
+            }],
+        });
+        let text = crate::round_trip_json(&doc.to_string()).expect("the document reads");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("the output is JSON");
+        let definition = &value["features"][0]["definition"];
+        assert_eq!(definition["mode"], json!("mid_plane"));
+        assert_eq!(definition["plane"], json!("@builtin_plane_front"));
+        assert_eq!(definition["plane2"], json!("@pl2"));
+        assert_eq!(definition["rotation"], json!(30));
+    }
 }

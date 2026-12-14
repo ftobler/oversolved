@@ -1838,7 +1838,7 @@ describe('batch B: an empty value is the clear of a pick, not of any field', () 
 // comes from the shared scalar check while the blank refusal is per field.
 describe('review: the plane definition setter cannot clear a field', () => {
   const PLANE_DEFINITION_FIELDS = [
-    'mode', 'plane', 'offset', 'p1', 'p2', 'p3', 'point', 'line', 'edge', 'face', 'angle', 'rotation',
+    'mode', 'plane', 'plane2', 'offset', 'p1', 'p2', 'p3', 'point', 'line', 'edge', 'face', 'angle', 'rotation',
     'origin', 'rotation_axis', 'rotation_angle',
   ] as const
 
@@ -1858,6 +1858,7 @@ describe('review: the plane definition setter cannot clear a field', () => {
   it('accepts a real value on every field', () => {
     for (const [field, value] of [
       ['mode', 'offset'], ['plane', '@builtin_plane_top'], ['offset', 5],
+      ['plane2', '@builtin_plane_front'],
       ['p1', '@sk1/p1'], ['p2', '@sk1/p2'], ['p3', '@sk1/p3'], ['point', '@sk1/p1'],
       ['line', '@sk1/l1'], ['edge', '?edge'], ['face', '?face'], ['angle', 30],
       ['rotation', 'angle / 2'],
@@ -1931,6 +1932,71 @@ describe('origin_rotation: the new mode crosses the boundary in its scalar spell
     expect(note).toContain('origin_rotation')
     expect(note).toContain('rotation_axis')
     expect(note).toContain('rotation_angle')
+  })
+})
+
+// mid_plane's second ref is a field of its own: a bad pick must be refused under
+// `plane2`, not under the generic `plane` wording, or an author fixes the wrong
+// chip. A stray value in a mode that does not read it keeps solving.
+describe('mid_plane: the second parent ref crosses the boundary by name', () => {
+  const legal = (definition: Record<string, unknown>) =>
+    validateMutation({ type: 'add_plane', featureId: 'pl1', definition })
+
+  it('accepts two parent refs', () => {
+    expect(legal({
+      mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '@builtin_plane_top',
+    })).toMatchObject({ ok: true })
+    expect(legal({
+      mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '?15,4,9;@cls_yp:flatface',
+    })).toMatchObject({ ok: true })
+  })
+
+  it('refuses an unknown second ref under plane2', () => {
+    const error = refusal({
+      type: 'add_plane', featureId: 'pl1',
+      definition: { mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '@nope' },
+    }, { features: [] } as PartDoc)
+    expect(error.message).toContain('plane2 "@nope"')
+  })
+
+  it('refuses an empty second ref instead of defaulting it', () => {
+    const error = refusal({
+      type: 'add_plane', featureId: 'pl1',
+      definition: { mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '' },
+    })
+    expect(error.message).toContain('plane2')
+  })
+
+  it('leaves a stray plane2 in a mode that does not read it solving', () => {
+    expect(legal({
+      mode: 'offset', plane: '@builtin_plane_front', plane2: '@nope',
+    })).toMatchObject({ ok: true })
+  })
+
+  // The setter has no mode of its own, so it reads the stored definition: a
+  // stored mid_plane spends the check on plane2, a stored offset ignores it.
+  function storedPlaneDoc(definition: Record<string, unknown>): PartDoc {
+    const doc = seededDoc()
+    doc.features = [
+      ...(doc.features ?? []),
+      { id: 'plS', kind: 'plane', definition },
+    ] as PartDoc['features']
+    return doc
+  }
+
+  it('refuses a bad plane2 setter value under plane2 when the stored mode is mid_plane', () => {
+    const error = refusal(
+      { type: 'set_plane_definition_field', featureId: 'plS', field: 'plane2', value: '@nope' },
+      storedPlaneDoc({ mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '@builtin_plane_top' }),
+    )
+    expect(error.message).toContain('plane2 "@nope"')
+  })
+
+  it('ignores a stray plane2 setter value on a stored mode that does not read it', () => {
+    expect(validateMutation(
+      { type: 'set_plane_definition_field', featureId: 'plS', field: 'plane2', value: '@nope' },
+      { doc: storedPlaneDoc({ mode: 'offset', plane: '@builtin_plane_front', offset: 5 }) },
+    )).toMatchObject({ ok: true })
   })
 })
 
