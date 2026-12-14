@@ -11,6 +11,7 @@ import {
 } from './sidebarTestHarness'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { PartFeature } from '@/types/cad'
 
 const features: PartFeature[] = [
@@ -98,6 +99,54 @@ describe('feature tree Shift+click range', () => {
 
     expect(selection()).toEqual(new Set(['@sk1', '@ex1', '@ex2', '@ex3']))
     expect(featureRow('ex2')).toHaveClass('rolled-back')
+  })
+
+  it('falls back to the first selected row when the anchor row is gone', () => {
+    // The row clicked last is deleted before the next Shift+click: a stale
+    // anchor cannot span, so the first selected row becomes the anchor.
+    const all: PartFeature[] = [
+      ...features,
+      { id: 'ex3', kind: 'extrude', extrude: { sketch: '$sk1', distance: 30, direction: 'normal' } },
+    ]
+    setupStore(all, null)
+    renderWithSelection()
+    act(() => { useSketchEditorStore.getState().addToNormalSelection('@ex1') })
+    click('sk1')  // the anchor row, about to disappear
+    act(() => {
+      const remaining = all.filter(feature => feature.id !== 'sk1')
+      usePartEditorStore.setState({
+        features: remaining,
+        visibleFeatures: new Set(remaining.map(feature => feature.id)),
+      })
+      useSketchEditorStore.getState().dropFromNormalSelection(['@sk1'])
+    })
+
+    click('ex3', true)
+
+    // A span from @ex1 reaches @ex2; a stale anchor would add the target alone.
+    expect(selection()).toEqual(new Set(['@ex1', '@ex2', '@ex3']))
+  })
+
+  it('acts as a plain click when the anchor row is gone and nothing is selected', () => {
+    const all: PartFeature[] = [
+      ...features,
+      { id: 'ex3', kind: 'extrude', extrude: { sketch: '$sk1', distance: 30, direction: 'normal' } },
+    ]
+    setupStore(all, null)
+    renderWithSelection()
+    click('sk1')
+    act(() => {
+      const remaining = all.filter(feature => feature.id !== 'sk1')
+      usePartEditorStore.setState({
+        features: remaining,
+        visibleFeatures: new Set(remaining.map(feature => feature.id)),
+      })
+      useSketchEditorStore.getState().dropFromNormalSelection(['@sk1'])
+    })
+
+    click('ex2', true)
+
+    expect(selection()).toEqual(new Set(['@ex2']))
   })
 
   it('a plain click after a span ends the chain, so the next span starts there', () => {

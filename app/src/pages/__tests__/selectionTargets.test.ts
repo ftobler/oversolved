@@ -224,6 +224,45 @@ describe('resolveDeleteTargets', () => {
     expect(targets.removable).toBe(2)
     expect(targets.noun).toBe('item')
   })
+
+  it('counts the whole face group as one write, however many faces it names', () => {
+    const faceA = 'face:ex1:?9;@ex1face0:face'
+    const faceB = 'face:ex1:?9;@ex1face1:face'
+    const targets = resolveDeleteTargets({
+      selection: new Set([faceA, faceB]),
+      clickedSelectionId: faceA,
+      features: FEATURES,
+      parts: PARTS,
+    })
+    expect(targets.plan.faceQueries).toEqual(['?9;@ex1face0:face', '?9;@ex1face1:face'])
+    // One add_delete_face heals both, so the label counts one write.
+    expect(targets.removable).toBe(1)
+    expect(targets.noun).toBe('item')
+  })
+
+  it('counts exactly the mutations the shared plan produces for a mixed press', () => {
+    // A feature, the part it made, a face on it, a built-in and a lone part.
+    // The plan the page builds its group from is the plan the count reads.
+    const face = 'face:ex1:?9;@ex1face0:face'
+    const targets = resolveDeleteTargets({
+      selection: new Set(['@ex1', '@body_ex1', face, '@builtin_plane_top', '@body_ex2']),
+      clickedSelectionId: '@ex1',
+      features: FEATURES,
+      parts: PARTS,
+    })
+    expect(targets.plan).toEqual({
+      featureIds: ['ex1'],
+      // body_ex1 vanishes with ex1 and gets no delete_body.
+      partIds: ['body_ex2'],
+      faceQueries: ['?9;@ex1face0:face'],
+    })
+    const mutations = targets.plan.featureIds.length
+      + targets.plan.partIds.length
+      + (targets.plan.faceQueries.length > 0 ? 1 : 0)
+    expect(targets.removable).toBe(mutations)
+    expect(targets.removable).toBe(3)
+    expect(targets.noun).toBe('item')
+  })
 })
 
 describe('countedLabel', () => {

@@ -43,7 +43,7 @@ export function PartsList() {
   // The rows a Shift+click spans, in the order the card draws them. The parts
   // list is its own list: a range here never reaches into the feature tree.
   const partRowIds = useMemo(
-    () => Object.keys(parts || {}).map(bodyId => `@${bodyId}`),
+    () => Object.keys(parts || {}).map(partId => `@${partId}`),
     [parts],
   )
   const rowRange = useRowRangeSelect(partRowIds)

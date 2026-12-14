@@ -1218,6 +1218,54 @@ describe('parts row commands', () => {
     expect(seen).toEqual(['b1'])
   })
 
+  it('keeps the prefilled Delete Part card when the resolved set is the clicked part alone', () => {
+    const seen: string[] = []
+    const callbacks = defaultCallbacks()
+    callbacks.onDeletePart = id => { seen.push(`card:${id}`) }
+    callbacks.onDeleteTargets = ids => { seen.push(`bulk:${ids.join(',')}`) }
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'parts',
+        targetId: 'body:b1',
+        partLabels: { b1: 'Part 1' },
+        deleteTargets: {
+          ids: ['@b1'],
+          plan: { featureIds: [], partIds: ['b1'], faceQueries: [] },
+          removable: 1,
+          noun: 'part',
+        },
+      }),
+      callbacks,
+    )
+    const del = findLabel(result.items, 'Delete')!
+    expect(del.disabled).toBeFalsy()
+    del.onClick()
+    expect(seen).toEqual(['card:b1'])
+  })
+
+  it('deletes a resolved set wider than the clicked part directly, as one command', () => {
+    const seen: string[] = []
+    const callbacks = defaultCallbacks()
+    callbacks.onDeletePart = id => { seen.push(`card:${id}`) }
+    callbacks.onDeleteTargets = ids => { seen.push(`bulk:${ids.join(',')}`) }
+    const result = buildContextMenu(
+      defaultInput({
+        surface: 'parts',
+        targetId: 'body:b1',
+        partLabels: { b1: 'Part 1', b2: 'Part 2' },
+        deleteTargets: {
+          ids: ['@b1', '@b2'],
+          plan: { featureIds: [], partIds: ['b1', 'b2'], faceQueries: [] },
+          removable: 2,
+          noun: 'part',
+        },
+      }),
+      callbacks,
+    )
+    findLabel(result.items, 'Delete 2 parts')!.onClick()
+    expect(seen).toEqual(['bulk:@b1,@b2'])
+  })
+
   it('aims Color, Export and Rename at the part on a parts row', () => {
     const seen: string[] = []
     const callbacks = defaultCallbacks()
@@ -1643,7 +1691,12 @@ describe('the resolved bulk verbs', () => {
         surface: 'tree',
         targetId: 'ex1',
         features: [makeFeature({ id: 'ex1', kind: 'extrude' })],
-        deleteTargets: { ids: ['@ex1', '@ex2'], removable: 2, noun: 'feature' },
+        deleteTargets: {
+          ids: ['@ex1', '@ex2'],
+          plan: { featureIds: ['ex1', 'ex2'], partIds: [], faceQueries: [] },
+          removable: 2,
+          noun: 'feature',
+        },
       }),
       { ...defaultCallbacks(), onDeleteTargets },
     )
@@ -1659,7 +1712,12 @@ describe('the resolved bulk verbs', () => {
         surface: 'tree',
         targetId: 'Origin',
         features: [makeFeature({ id: 'Origin', kind: 'origin' })],
-        deleteTargets: { ids: ['@builtin_origin'], removable: 0, noun: null },
+        deleteTargets: {
+          ids: ['@builtin_origin'],
+          plan: { featureIds: [], partIds: [], faceQueries: [] },
+          removable: 0,
+          noun: null,
+        },
       }),
       defaultCallbacks(),
     )

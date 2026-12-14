@@ -23,12 +23,44 @@ vi.mock('@/kernel/worker/solverClient', () => ({
   cancelSolver: vi.fn(),
 }))
 
-vi.mock('../../components/Viewport', async () =>
-  (await import('@/__tests__/test-utils')).viewportMockModule({ cancelPendingFit: vi.fn() }))
+// The viewport stand-in carries the bare right-click path (the toolbars and the
+// camera handle stay stubbed), so a viewport board can be opened at a known
+// point.
+vi.mock('../../components/Viewport', async () => {
+  const React = await import('react')
+  return {
+    __esModule: true,
+    default: React.forwardRef(function MockViewport(
+      props: { onRightClick?: (pos: [number, number]) => void },
+      ref: React.Ref<unknown>,
+    ) {
+      React.useImperativeHandle(ref, () => ({
+        autoZoomToFit: (_force?: boolean, onSettled?: () => void) => { onSettled?.() },
+        cancelPendingFit: vi.fn(),
+        captureScreenshotForSaving: vi.fn(),
+        alignCameraToFrame: vi.fn(),
+        alignCameraToFace: vi.fn(),
+      }))
+      return (
+        <div data-testid="viewport">
+          <button data-testid="viewport-ctx" onClick={() => props.onRightClick?.([0, 0])} />
+        </div>
+      )
+    }),
+  }
+})
 
 const DOC = `version: 1
 kind: part
 features:
+  - id: Origin
+    kind: origin
+  - id: Top
+    kind: plane
+  - id: Front
+    kind: plane
+  - id: Right
+    kind: plane
   - id: sk1
     kind: sketch
     label: Sketch 1
@@ -101,7 +133,12 @@ function suppressed(featureId: string): boolean {
   return features().find(f => f.id === featureId)?.suppressed === true
 }
 
-function partStyle(): Record<string, { visible?: boolean; color?: string }> {
+// The delete-part features the doc gained, typed for their stored part list.
+function deletePartFeatures(): Array<{ delete_body: { bodies: string[] } }> {
+  return features().filter(f => f.kind === 'delete_body') as unknown as Array<{ delete_body: { bodies: string[] } }>
+}
+
+function partStyle(): Record<string, { visible?: boolean; color?: string; transparency?: number }> {
   return usePartEditorStore.getState().doc?.part_style ?? {}
 }
 
@@ -213,6 +250,91 @@ describe('batched context-menu verbs', () => {
     expect(partStyle().body_ex1?.color).toBe(before.ex1)
   })
 
+  it('carries the edited material with the color to every selected part', async () => {
+    await renderPart()
+    select('@body_ex1', '@body_ex2')
+
+    openPartMenu(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Color 2 parts' }))
+
+    // The slider writes into the live preview for the clicked part; the Apply
+    // must keep it instead of dropping it with the preview rewind.
+    const popover = document.querySelector('.part-color-popover') as HTMLElement
+    const opacity = popover.querySelector('input[type="range"]') as HTMLInputElement
+    fireEvent.change(opacity, { target: { value: '0.4' } })
+    const input = await screen.findByPlaceholderText('#RRGGBB')
+    fireEvent.change(input, { target: { value: '#00FF00' } })
+    fireEvent.click(screen.getByText('Apply'))
+
+    await waitFor(() => expect(partStyle().body_ex2?.transparency).toBe(0.4))
+    expect(partStyle().body_ex2?.color).toBe('#00FF00')
+    expect(partStyle().body_ex1?.transparency).toBe(0.4)
+    expect(partStyle().body_ex1?.color).toBe('#00FF00')
+    expect(undoStack()).toHaveLength(1)
+
+    await act(async () => { executeCommand('undo') })
+    await waitFor(() => expect(partStyle().body_ex2?.transparency).not.toBe(0.4))
+    expect(partStyle().body_ex1?.transparency).not.toBe(0.4)
+  })
+
+  it('deletes a part range directly in one undo step', async () => {
+    await renderPart()
+    select('@body_ex1', '@body_ex2')
+
+    openPartMenu(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete 2 parts' }))
+
+    await waitFor(() => expect(deletePartFeatures()).toHaveLength(2))
+    expect(deletePartFeatures().map(({ delete_body }) => delete_body.bodies)).toEqual([
+      ['@body_ex1'],
+      ['@body_ex2'],
+    ])
+    expect(undoStack()).toHaveLength(1)
+
+    await act(async () => { executeCommand('undo') })
+    await waitFor(() => expect(deletePartFeatures()).toHaveLength(0))
+  })
+
+  it('deletes a mixed press as the count promises, in one undo step', async () => {
+    await renderPart()
+    // A feature, the part it made, a face on it, a built-in and a lone part.
+    // The label reads the one plan the press is built from: the feature, the
+    // lone part and the face group are three writes; the part going with its
+    // generator and the built-in contribute nothing.
+    const face = 'face:ex1:?9;@ex1face0:face'
+    select('@ex1', '@body_ex1', face, '@builtin_origin', '@body_ex2')
+
+    rightClickTreeRow('ex1')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete 3 items' }))
+
+    await waitFor(() => expect(features().some(f => f.id === 'ex1')).toBe(false))
+    const after = features()
+    expect(deletePartFeatures().map(({ delete_body }) => delete_body.bodies)).toEqual([['@body_ex2']])
+    expect(after.filter(f => f.kind === 'delete_face')).toHaveLength(1)
+    expect(undoStack()).toHaveLength(1)
+
+    await act(async () => { executeCommand('undo') })
+    await waitFor(() => expect(features().some(f => f.id === 'ex1')).toBe(true))
+  })
+
+  it('greys Delete and Suppress on a built-in row without dropping them', async () => {
+    await renderPart()
+
+    rightClickTreeRow('Origin')
+
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Suppress' })).toBeDisabled()
+  })
+
+  it('greys Color when the selection names no part', async () => {
+    await renderPart()
+    select('@builtin_plane_top')
+
+    fireEvent.click(screen.getByTestId('viewport-ctx'))
+
+    expect(await screen.findByRole('menuitem', { name: 'Color' })).toBeDisabled()
+  })
+
   it('acts on a clicked row outside the selection, that row alone', async () => {
     await renderPart()
     select('@ex1', '@ex2', '@ex3')
@@ -227,3 +349,4 @@ describe('batched context-menu verbs', () => {
     expect(undoStack()).toHaveLength(1)
   })
 })
+

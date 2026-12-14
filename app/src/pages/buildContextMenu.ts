@@ -462,8 +462,10 @@ function deleteFeatureItem(ctx: BoardContext, callbacks: BuildContextMenuCallbac
 }
 
 // The Delete slot on every board that can remove things. A resolved target set
-// makes it one command over the whole selection; without one the board keeps its
-// own single-row path, which is what a direct caller gets.
+// makes it one command over the whole selection, except on a parts row whose
+// set is exactly the clicked part: that keeps the shipped prefilled Delete Part
+// card. Without a resolved set the board keeps its own single-row path, which is
+// what a direct caller gets.
 function deleteItem(
   ctx: BoardContext,
   input: BuildContextMenuInput,
@@ -472,6 +474,12 @@ function deleteItem(
 ): ContextMenuItem {
   const targets = input.deleteTargets
   if (targets !== null) {
+    const partId = ctx.part?.partId
+    const clickedPartAlone = fallback === 'part' && partId !== undefined
+      && targets.removable === 1
+      && targets.ids.length === 1
+      && targets.ids[0] === `@${partId}`
+    if (clickedPartAlone) return deletePartItem(ctx, callbacks)
     return {
       label: countedLabel('Delete', targets.removable, targets.noun ?? 'item'),
       icon: contextDeleteIcon,
@@ -568,9 +576,9 @@ export function buildTreeRowBoard(
 
 /**
  * A Parts card row: it names a part, so the surface verbs and Suppress do not
- * apply. Delete removes the resolved target set through the page's one Delete
- * handler (or, for a direct caller with no targets, the part's own path), while
- * Color, Export and Rename act on the part as a body target.
+ * apply. Delete keeps the prefilled Delete Part card when the resolved set is
+ * that one part and removes the set directly otherwise, while Color, Export and
+ * Rename act on the part as a body target.
  */
 export function buildPartRowBoard(
   input: BuildContextMenuInput,

@@ -4,7 +4,7 @@ import type { ViewportHandle } from '@/components/Viewport'
 import type { PartDoc, PartFeature, Mutation, Sketch, LengthUnit } from '@/types/cad'
 import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 import { randomId } from '@/utils/yamlMutations'
-import { isWholePartSelectionId, stripSelectionWrapper } from '@/utils/query/selectionId'
+import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { faceSelectionQuery } from '@/utils/query/faceSelection'
 import { parseQuery } from '@/utils/query'
 import { selectionSourceFeatureIds } from '@/utils/query/pickOrder'
@@ -85,7 +85,7 @@ import { buildContextMenu } from './buildContextMenu'
 import type { BuildContextMenuInput, BuildContextMenuCallbacks, ContextMenuSurface, RenameTarget } from './buildContextMenu'
 import { resolveSelectionNormalTarget } from './selectionNormalTarget'
 import { resolveVisibilityTargets } from './visibilityTargets'
-import { resolveColorTargets, resolveDeleteTargets, resolveSuppressionTargets } from './selectionTargets'
+import { resolveColorTargets, resolveDeleteTargets, resolveSuppressionTargets, planDeleteTargets } from './selectionTargets'
 import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
@@ -735,119 +735,88 @@ export default function Part() {
     // passes the set it resolved, which is the clicked row alone unless that row
     // is part of the selection.
     const sel = new Set(targets ?? store.normalSelection)
-    const partIds = new Set(Object.keys(bodies))
-    const partDeletes: Mutation[] = []
-    const featureDeletes: Mutation[] = []
+    // One classifier for the menu's count and this press: the label can never
+    // name a different set from the one removed.
+    const plan = planDeleteTargets([...sel], features, bodies)
     // An edit pins the bar just after the edited feature; moving it here would
     // break that invariant, so a delete during an edit keeps the old append
     // behaviour and leaves the bar alone.
     const insertAtBar = editorState.getState().editingFeatureId === null
     const insertBase = newFeatureInsertIndex(features, editorState.getState().rollbackPosition)
     const insertion = (offset: number) => insertAtBar ? { insertAt: insertBase + offset } : {}
-    // Every selected face pick folds into ONE add_delete_face for the whole
-    // press (delete_face heals all of them in one feature), so a Delete with
-    // faces selected is one undo entry, the same pattern add_delete_body
-    // follows. Edges and vertices are not faces and stay ignored.
-    const facePicks: string[] = []
-    // First pass names the feature ids this Delete actually removes, so the body
-    // pass can tell whether a body's generator is going away with it.
-    const deletingFeatures = new Set<string>()
-    for (const id of [...sel]) {
-      const faceQuery = faceSelectionQuery(id)
-      if (faceQuery !== null) {
-        facePicks.push(faceQuery)
-        continue
-      }
-      if (!id.startsWith('@') || id.startsWith('@builtin_')) continue
-      const ref = id.slice(1)
-      if (features.some(f => f.id === ref)) deletingFeatures.add(ref)
-    }
-    for (const id of [...sel]) {
-      if (faceSelectionQuery(id) !== null) continue
-      if (!id.startsWith('@') || id.startsWith('@builtin_')) continue
-      const ref = id.slice(1)
-      // A whole-body pick (parts list or pick chip) inserts a real delete_body
-      // feature through the same machinery the doomed-wireframe preview rides
-      // on, instead of a `delete_feature` aimed at a body id that names no
-      // feature. Face/edge/vertex picks are body primitives, not the body.
-      if (partIds.has(ref) || isWholePartSelectionId(id)) {
-        // The feature that GENERATES the body is deleted in the same selection:
-        // the body vanishes with it, and a delete_body would then target a body
-        // the final doc no longer contains, failing every later solve.
-        const creator = bodies[ref]?.created_by
-        if (creator && deletingFeatures.has(creator)) continue
-        partDeletes.push({
-          type: 'add_delete_body', featureId: randomId(18), bodies: [id], label: 'Delete Part',
-          ...insertion(partDeletes.length),
-        })
-        continue
-      }
-      if (features.some(f => f.id === ref)) {
-        featureDeletes.push({ type: 'delete_feature', featureId: ref })
-      }
-    }
     // One Delete action on N targets is one undo step, not N: commitMutationGroup
     // applies every handler to one doc clone and solves once at the end. When no
     // edit pins the bar, the add_delete_* features carry increasing insertAt
     // slots so they land as one contiguous block, in the order listed, at it.
-    const threeD = [
-      ...partDeletes,
-      ...(facePicks.length > 0
+    // A whole-part pick becomes a real delete_body (never a delete_feature aimed
+    // at a part id), and every face pick folds into ONE add_delete_face for the
+    // whole press: delete_face heals all of them in one feature, the same
+    // pattern add_delete_body follows; edges and vertices are not faces and are
+    // skipped.
+    const threeD: Mutation[] = [
+      ...plan.partIds.map((partId, index) => ({
+        type: 'add_delete_body' as const,
+        featureId: randomId(18),
+        bodies: [`@${partId}`],
+        label: 'Delete Part',
+        ...insertion(index),
+      })),
+      ...(plan.faceQueries.length > 0
         ? [{
-          type: 'add_delete_face', featureId: randomId(18), faces: facePicks, label: 'Delete Face',
-          ...insertion(partDeletes.length),
-        } as Mutation]
+          type: 'add_delete_face' as const,
+          featureId: randomId(18),
+          faces: plan.faceQueries,
+          label: 'Delete Face',
+          ...insertion(plan.partIds.length),
+        }]
         : []),
-      ...featureDeletes,
+      ...plan.featureIds.map(featureId => ({ type: 'delete_feature' as const, featureId })),
     ]
 
-    if (threeD.length > 0) {
-      // A mixed selection (sketch entity + a 3D target) is ONE press, ONE entry.
-      // Fold the sketch delete the store would make into the same group so a
-      // single undo reverts both halves; the store's own dispatch is bypassed
-      // here because it would push a separate entry first and then wipe the
-      // selection the 3D pass needs, which is what used to strand the 3D half.
-      // A 3D-only selection keeps its group exactly as before (no sketch half).
-      const sketchDelete = sketchOwnedDeleteTargets(sel, store.activeFeatureId)
-      const frozen = sketchDelete.length > 0
-        ? deleteMutationFor(store.activeFeatureId, sketchDelete)
-        : null
-      const mutations: Mutation[] = frozen !== null ? [frozen.mutation, ...threeD] : threeD
-      if (frozen?.frozenNothing !== undefined) {
-        showMessage({
-          title: PROJECTION_NOT_FROZEN_TITLE,
-          message: projectionNotFrozenMessage(frozen.frozenNothing),
-          variant: 'info',
-        })
-      }
-      // A Delete while rolled back inserts its delete features at the bar and
-      // solves them in the same press. Deleting a feature above the bar shifts
-      // the inserted block (and the bar) down with the list.
-      const addCount = partDeletes.length + (facePicks.length > 0 ? 1 : 0)
-      if (insertAtBar && addCount > 0) {
-        const deletedBeforeBar = featureDeletes.filter(m => {
-          const idx = m.type === 'delete_feature' ? features.findIndex(f => f.id === m.featureId) : -1
-          return idx >= 0 && idx < insertBase
-        }).length
-        setRollbackAfterInsertions(insertBase - deletedBeforeBar, addCount)
-      }
-      commitMutationGroup(mutations)
-      // The shared post-delete wipe, not a bare clearNormalSelection: a mixed
-      // Delete must leave the same post-condition the sketch-only branch's
-      // deleteSelected leaves, hovered-constraint residue included.
-      useSketchEditorStore.getState().clearSelectionAfterDelete()
+    if (threeD.length === 0) {
+      // No 3D work: the sketch half keeps the store's own deleteSelected, which
+      // dispatches the delete via onMutation and wipes the selection (a sketch-
+      // only press unchanged). A menu target set has nothing removable in it
+      // then (its item is greyed for that state), and the store's own selection
+      // may be a different set, so it is not a stand-in.
+      if (targets === undefined) store.deleteSelected()
       return
     }
 
-    // No 3D work: the sketch half keeps the store's own deleteSelected, which
-    // dispatches the delete via onMutation and wipes the selection (a sketch-
-    // only press unchanged). A non-deletable selection (a face primitive, a
-    // builtin) filters to nothing, so the store no-ops and the selection stands.
-    // A menu target set that produced no 3D work has nothing removable in it
-    // (the item is greyed for that state), and the store's own selection may be
-    // a different set, so it is not a stand-in.
-    if (targets !== undefined) return
-    store.deleteSelected()
+    // A mixed selection (sketch entity + a 3D target) is ONE press, ONE entry.
+    // Fold the sketch delete the store would make into the same group so a
+    // single undo reverts both halves; the store's own dispatch is bypassed
+    // here because it would push a separate entry first and then wipe the
+    // selection the 3D pass needs, which is what used to strand the 3D half.
+    // A 3D-only selection keeps its group exactly as before (no sketch half).
+    const sketchDelete = sketchOwnedDeleteTargets(sel, store.activeFeatureId)
+    const frozen = sketchDelete.length > 0
+      ? deleteMutationFor(store.activeFeatureId, sketchDelete)
+      : null
+    const mutations: Mutation[] = frozen !== null ? [frozen.mutation, ...threeD] : threeD
+    if (frozen?.frozenNothing !== undefined) {
+      showMessage({
+        title: PROJECTION_NOT_FROZEN_TITLE,
+        message: projectionNotFrozenMessage(frozen.frozenNothing),
+        variant: 'info',
+      })
+    }
+    // A Delete while rolled back inserts its delete features at the bar and
+    // solves them in the same press. Deleting a feature above the bar shifts
+    // the inserted block (and the bar) down with the list.
+    const addCount = plan.partIds.length + (plan.faceQueries.length > 0 ? 1 : 0)
+    if (insertAtBar && addCount > 0) {
+      const deletedBeforeBar = plan.featureIds.filter(featureId => {
+        const idx = features.findIndex(f => f.id === featureId)
+        return idx >= 0 && idx < insertBase
+      }).length
+      setRollbackAfterInsertions(insertBase - deletedBeforeBar, addCount)
+    }
+    commitMutationGroup(mutations)
+    // The shared post-delete wipe, not a bare clearNormalSelection: a mixed
+    // Delete must leave the same post-condition the sketch-only branch's
+    // deleteSelected leaves, hovered-constraint residue included.
+    useSketchEditorStore.getState().clearSelectionAfterDelete()
   }, [commitMutationGroup, bodies, features, showMessage])
 
   // Adding a feature while another feature's editor is open must close that
@@ -1614,21 +1583,39 @@ export default function Part() {
   }, [cancelPreview, setPartColorPopover])
 
   const handleColorApply = useCallback((mutation: Mutation) => {
-    const targets = partColorPopoverRef.current?.partIds ?? []
+    const popover = partColorPopoverRef.current
+    const targets = popover?.partIds ?? []
     // A color Apply over several parts is one write per part in one undo group.
-    // The popover only previewed the clicked part's draft, so the rewind drops
-    // that preview and the group is the whole entry. One part keeps the plain
-    // preview commit every other color edit uses.
-    if (mutation.type === 'set_part_color' && targets.length > 1) {
+    // The sliders wrote into the live preview for the clicked part, so that
+    // style is what the user is applying: read it before the rewind, then write
+    // it, colour included, to every target. Without this the rewind drops the
+    // material edits and the group carries only the colour. One part keeps the
+    // plain preview commit every other color edit uses.
+    if (mutation.type === 'set_part_color' && targets.length > 1 && popover !== null) {
+      const applied = docRef.current?.part_style?.[popover.partId]
       cancelPreview()
-      commitMutationGroup(targets.map(bodyId => ({
-        type: 'set_part_color' as const, bodyId, color: mutation.color,
-      })))
+      const mutations: Mutation[] = []
+      for (const partId of targets) {
+        mutations.push({ type: 'set_part_color', bodyId: partId, color: mutation.color })
+        if (applied?.transparency !== undefined) {
+          mutations.push({ type: 'set_part_transparency', bodyId: partId, transparency: applied.transparency })
+        }
+        if (applied?.metalness !== undefined) {
+          mutations.push({ type: 'set_part_metalness', bodyId: partId, metalness: applied.metalness })
+        }
+        if (applied?.roughness !== undefined) {
+          mutations.push({ type: 'set_part_roughness', bodyId: partId, roughness: applied.roughness })
+        }
+        if (applied?.transmission !== undefined) {
+          mutations.push({ type: 'set_part_transmission', bodyId: partId, transmission: applied.transmission })
+        }
+      }
+      commitMutationGroup(mutations)
     } else {
       commitPreview(mutation)
     }
     setPartColorPopover(null)
-  }, [cancelPreview, commitMutationGroup, commitPreview, setPartColorPopover])
+  }, [cancelPreview, commitMutationGroup, commitPreview, docRef, setPartColorPopover])
 
   // Opening the popover puts the document into preview mode (unless an edit
   // session owns the doc: startPreviewMode refuses then, so there is no preview
@@ -1872,9 +1859,10 @@ export default function Part() {
       onToggleSuppression: toggleSuppression,
       onExitSketch: handleExitSketch,
       onDeleteFeature: handleDeleteFeature,
-      // The parts-row Delete opens the toolbar's add-and-edit flow for a
-      // delete_body seeded with this part, rather than committing on the spot
-      // as the Delete key does.
+      // The parts-row Delete of the clicked part alone opens the toolbar's
+      // add-and-edit flow for a delete_body seeded with that part, rather than
+      // committing on the spot as the Delete key does. A resolved set wider than
+      // that part goes through onDeleteTargets below and is deleted directly.
       onDeletePart: (partId) => {
         handleAddFeature('delete_body', { bodies: [`@${partId}`] })
         setContextMenu(null)

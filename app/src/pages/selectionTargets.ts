@@ -5,11 +5,12 @@
 // selection, otherwise on that item alone. A bare viewport right-click names no
 // item, so it acts on the selection.
 //
-// Every resolver answers with the targets that will actually change, so a menu
-// item counts writes rather than clicks and a verb whose list is empty is
-// greyed rather than dropped. The page resolves these (it owns the stores and
-// the solve) so `buildContextMenu` stays store-free, the same split
-// `visibilityTargets` uses.
+// Every resolver answers with the row set its verb acts on, narrowed by that
+// verb's own skip rule: Hide/Show and Suppress drop targets already in the
+// wanted state, Delete counts the writes it will make, Color resolves the parts
+// it will write. A verb whose set is empty is greyed in its fixed slot rather
+// than dropped. The page resolves these (it owns the stores and the solve) so
+// `buildContextMenu` stays store-free, the same split `visibilityTargets` uses.
 
 import type { PartFeature, PartResult } from '@/types/cad'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
@@ -141,17 +142,17 @@ export function resolveColorTargets(input: ColorTargetsInput): string[] {
   return partIds
 }
 
-export interface DeleteTargets {
-  // What the Delete handler reads, in selection order. It keeps face picks and
-  // sketch entities: the page's one Delete function folds a mixed press into a
-  // single group, so dropping them here would silently lose half the press.
-  ids: string[]
-  // How many things the press removes, for the label and the greyed slot:
-  // authored features, whole parts and face picks. Built-ins and ids that name
-  // nothing (a part-primitive pick, a reference row with no part) skip.
-  removable: number
-  // The count's noun, null when nothing is removable.
-  noun: TargetNoun | null
+export interface DeletePlan {
+  // Authored features to delete, in target order.
+  featureIds: string[]
+  // Whole parts to remove with a delete_body, in target order. A part whose
+  // creating feature is going in the same press is left out: it vanishes with
+  // its generator, so a delete_body for it would name a body the final doc no
+  // longer has.
+  partIds: string[]
+  // The face queries of the press. Every face pick folds into ONE delete-face
+  // feature, so this list is one write however many faces it names.
+  faceQueries: string[]
 }
 
 export interface DeleteTargetsInput {
@@ -161,44 +162,73 @@ export interface DeleteTargetsInput {
   parts: Record<string, PartResult> | null | undefined
 }
 
-// Delete over the resolved target set, counted the way
-// `handleDeleteSelectedFeatures` removes: a part whose creating feature is also
-// going is one removal, not two.
-export function resolveDeleteTargets(input: DeleteTargetsInput): DeleteTargets {
-  const ids = contextTargetIds(input.selection, input.clickedSelectionId)
-  const partIds = new Set(Object.keys(input.parts ?? {}))
-  const deletingFeatures = new Set<string>()
+// The one delete classifier: the menu's count and the page's mutations both
+// read this plan, so the label can never promise a different set from the one
+// the press removes. `handleDeleteSelectedFeatures` builds its parts, faces and
+// feature deletes from these three lists in this order.
+export function planDeleteTargets(
+  ids: readonly string[],
+  features: readonly PartFeature[],
+  parts: Record<string, PartResult> | null | undefined,
+): DeletePlan {
+  const partIds = new Set(Object.keys(parts ?? {}))
+  const knownFeatures = new Set(features.map(feature => feature.id))
+  const deletingFeatures = new Set(
+    ids
+      .filter(id => id.startsWith('@') && !id.startsWith('@builtin_') && knownFeatures.has(id.slice(1)))
+      .map(id => id.slice(1)),
+  )
+  const plan: DeletePlan = { featureIds: [], partIds: [], faceQueries: [] }
   for (const id of ids) {
-    if (id.startsWith('@') && !id.startsWith('@builtin_')
-      && input.features.some(feature => feature.id === id.slice(1))) {
-      deletingFeatures.add(id.slice(1))
-    }
-  }
-  let features = 0
-  let parts = 0
-  let faces = 0
-  for (const id of ids) {
-    if (faceSelectionQuery(id) !== null) {
-      faces++
+    const faceQuery = faceSelectionQuery(id)
+    if (faceQuery !== null) {
+      plan.faceQueries.push(faceQuery)
       continue
     }
     if (!id.startsWith('@') || id.startsWith('@builtin_')) continue
     const ref = id.slice(1)
     if (partIds.has(ref) || isWholePartSelectionId(id)) {
-      const creator = (input.parts ?? {})[ref]?.created_by
+      const creator = (parts ?? {})[ref]?.created_by
       if (creator && deletingFeatures.has(creator)) continue
-      parts++
+      if (!plan.partIds.includes(ref)) plan.partIds.push(ref)
       continue
     }
-    if (deletingFeatures.has(ref)) features++
+    if (knownFeatures.has(ref) && !plan.featureIds.includes(ref)) plan.featureIds.push(ref)
   }
-  const removable = features + parts + faces
+  return plan
+}
+
+export interface DeleteTargets {
+  // What the Delete handler reads, in selection order. It keeps face picks and
+  // sketch entities: the page's one Delete function folds a mixed press into a
+  // single group, so dropping them here would silently lose half the press.
+  ids: string[]
+  // The removals the press will make, shared with the page so the count and the
+  // mutations cannot disagree.
+  plan: DeletePlan
+  // How many writes the press makes, for the label and the greyed slot: one per
+  // feature, one per part and one for the whole face group. Built-ins and ids
+  // that name nothing (a part-primitive pick, a reference row with no part)
+  // skip. This is the mutation count, not the selected-id count.
+  removable: number
+  // The count's noun, null when nothing is removable.
+  noun: TargetNoun | null
+}
+
+// Delete over the resolved target set, counted from the shared plan.
+export function resolveDeleteTargets(input: DeleteTargetsInput): DeleteTargets {
+  const ids = contextTargetIds(input.selection, input.clickedSelectionId)
+  const plan = planDeleteTargets(ids, input.features, input.parts)
+  const removable = plan.featureIds.length + plan.partIds.length
+    + (plan.faceQueries.length > 0 ? 1 : 0)
   const noun: TargetNoun | null = removable === 0
     ? null
-    : features > 0 && parts === 0 && faces === 0
+    : plan.featureIds.length > 0 && plan.partIds.length === 0 && plan.faceQueries.length === 0
       ? 'feature'
-      : parts > 0 && features === 0 && faces === 0 ? 'part' : 'item'
-  return { ids, removable, noun }
+      : plan.partIds.length > 0 && plan.featureIds.length === 0 && plan.faceQueries.length === 0
+        ? 'part'
+        : 'item'
+  return { ids, plan, removable, noun }
 }
 
 // The label a counted bulk verb wears: the bare verb for one target, the count
