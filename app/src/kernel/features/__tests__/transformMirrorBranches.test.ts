@@ -128,20 +128,19 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [10, 0, 0], dir: [1, 0, 0], angle: Math.PI / 2 })
   })
 
-  it('rotates about a cylinder face pick: the centroid-only payload keeps its origin', () => {
-    // The payload the builder registers for a curved face carries the area
-    // centroid as its origin and no analytic frame in a bundle built before the
-    // frame was registered; the resolver then uses that origin.
+  it('refuses a cylinder face payload with no analytic frame instead of its centroid', () => {
+    // A bundle built before the frame was registered carries only the centroid,
+    // which on a partially wrapped wall is off the axis. There is no axis point
+    // to give, so the pick refuses rather than rotating about a line beside it.
     const repo = new Repository()
     repo.register('axis', {
       type: 'cylinderface', body_id: 'body_a', face_index: 0,
       centroid: [9, 9, 4], normal: [1, 0, 0], origin: [9, 9, 4], axis: [0, 0, 1],
     })
-    solveTransform(oc, scope, table, {
+    expect(() => solveTransform(oc, scope, table, {
       id: 't1',
       transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
-    }, repo, { body_a: part() })
-    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [9, 9, 4], dir: [0, 0, 1], angle: Math.PI / 2 })
+    }, repo, { body_a: part() })).toThrow(/is not an axis/)
   })
 
   it('rotates about a cylinder face pick: the registered frame origin wins over the centroid', () => {
@@ -162,14 +161,16 @@ describe('solveTransform composed trsf', () => {
     expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [5, 5, 0], dir: [0, 0, 1], angle: Math.PI / 2 })
   })
 
-  it('rotates about a flat face pick: its normal through the pick origin', () => {
+  it('refuses a flat face pick as a rotation axis', () => {
+    // A flat face gives a direction, not an axis: its centroid is an arbitrary
+    // line, off-centre the same way the gear's rim face was. The refusal names
+    // the picks that do carry an axis.
     const repo = new Repository()
     repo.register('axis', { type: 'flatface', origin: [1, 2, 3], normal: [0, 1, 0] })
-    solveTransform(oc, scope, table, {
+    expect(() => solveTransform(oc, scope, table, {
       id: 't1',
       transform: { bodies: ['body_a'], rotation_angle: 90, rotation_axis: '@axis' },
-    }, repo, { body_a: part() })
-    expect(trsfOps).toContainEqual({ tag: 'rotate', origin: [1, 2, 3], dir: [0, 1, 0], angle: Math.PI / 2 })
+    }, repo, { body_a: part() })).toThrow(/gives a direction, not an axis/)
   })
 
   it('rotates about a plane pick: Front is world Z through the origin', () => {

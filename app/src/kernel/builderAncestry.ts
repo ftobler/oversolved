@@ -65,19 +65,21 @@ function _registerBrepFaceAncestry(globalRepo: Repository, part: PartSolid, mesh
     const { x_axis, y_axis } = normalToFrame(normal)
     const axis = faceInfo.axis ?? undefined
     // The analytic frame the mesh already read from OCC: a curved face's true
-    // axis line and radius. `origin` stays the area centroid because that is the
-    // representative point a pick or a measurement wants; a partially wrapped
-    // cylinder's centroid sits OFF its axis, so an axis consumer must read the
-    // frame, never `origin` (the transform rotation axis does).
+    // axis line and radius. A flat face keeps `origin: centroid`, because any
+    // point on its plane is a valid plane origin (upTo, pickTarget and plane.ts
+    // read it as one). A curved face keeps only `centroid`, a stated fact: on a
+    // partially wrapped cylinder that point sits OFF the axis, so its axis point
+    // is `surface_frame.origin` and nothing may read a centroid as one.
     const surfaceFrame = faceInfo.surface_frame
+    const faceType = faceInfo.surface_type ?? 'face'
     const payload = {
-      type: faceInfo.surface_type ?? 'face',
+      type: faceType,
       body_id: part.id,
       created_by: faceCreatedBy,
       face_index: faceIdx,
       centroid,
       normal,
-      origin: centroid,
+      ...(faceType === 'flatface' ? { origin: centroid } : {}),
       x_axis,
       y_axis,
       classifiers: faceInfo.classifiers ?? [],

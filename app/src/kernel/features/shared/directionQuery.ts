@@ -6,6 +6,7 @@
 
 import type { Repository } from '../../query'
 import type { PartSolid } from '../../types3d'
+import { isFaceRestriction } from '../../occ/primitives'
 import { axisOfPlaneRecord, lookupPlaneRecord, sketchToWorld2d, type PlaneLike } from './planes'
 import { resolveAxisCarrier, type AxisCarrierKind, type AxisSenseContext } from './axisSense'
 
@@ -67,9 +68,10 @@ export interface CircularReference {
  * resolvers and the helix leaf. Handles straight edge ({start, end}), circular/
  * arc/ellipse edge ({center, axis}), sketch line/circle/arc
  * ({external_params, kind}) lifted through the sketch plane, cylindrical
- * face (type + axis), and a plane record as its normal through its origin
- * (`plane_axis`; see planes.ts planeAsAxis). A planar face is NOT handled here:
- * the direction resolvers fall back to its normal themselves.
+ * face (its `surface_frame`), and a plane record as its normal through its
+ * origin (`plane_axis`; see planes.ts planeAsAxis). A planar face is NOT
+ * handled here: the line resolvers fall back to its normal themselves, and an
+ * axis consumer refuses it.
  *
  * Edge payloads from edgeAncestryPayload carry all geometry keys regardless of
  * the actual edge kind, with undefined for inapplicable fields; truthy checks
@@ -147,15 +149,21 @@ export function resolveCircularReference(
     }
   }
 
-  // Cylindrical face: prefer surface_frame (the analytic axis origin) over
-  // the centroid, which for a partial cylinder may not lie on the axis.
-  if (data.axis && data.type === 'cylinderface') {
-    const dir = normalize3(data.axis as number[])
-    if (dir) {
-      const sf = (data.surface_frame as { origin?: number[]; axis?: number[]; radius?: number } | undefined)
-      const origin = sf?.origin ?? (data.origin as number[] | undefined) ?? (data.centroid as number[] | undefined) ?? [0, 0, 0]
+  // Cylindrical face: the analytic surface frame is the only source of the
+  // axis line, because a partially wrapped cylinder's area centroid sits off
+  // its axis (the gear report: the copies rode a ring beside the disc). The
+  // payload's bare `axis` stays for direction consumers; without a frame there
+  // is no axis point to give, and the callers refuse rather than guess.
+  if (data.type === 'cylinderface') {
+    const sf = data.surface_frame as { origin?: number[]; axis?: number[]; radius?: number } | undefined
+    const frameOrigin = Array.isArray(sf?.origin) ? sf.origin as number[] : null
+    const dir = Array.isArray(sf?.axis) ? normalize3(sf.axis as number[]) : null
+    if (frameOrigin !== null && frameOrigin.length >= 3 && dir) {
       const radius = typeof sf?.radius === 'number' ? sf.radius : undefined
-      return { kind: 'cylinderface', axis: dir, origin: [...origin], radius, faceRef: query }
+      return {
+        kind: 'cylinderface', axis: dir, origin: [frameOrigin[0], frameOrigin[1], frameOrigin[2]],
+        radius, faceRef: query,
+      }
     }
   }
 
@@ -163,18 +171,25 @@ export function resolveCircularReference(
 }
 
 /**
- * Resolve a query to a 3D line {start, direction}, shared by the direction/axis
- * resolvers. Circular/linear references (a plane record included, as its normal
+ * One query read as a direction plus, when the record names one, a point on
+ * that line. Circular/linear references (a plane record included, as its normal
  * through its origin) go through resolveCircularReference; a planar face falls
  * back to its normal (the array runs along it).
+ *
+ * `origin` is null for a record with a normal and no point (a coerced body pick
+ * read as a direction): a direction needs no origin, and no caller may invent a
+ * world-origin one. `faceType` names the face record the normal came from; an
+ * axis consumer refuses a flat face (its centroid is an arbitrary line beside
+ * the true axis, off-centre the same way the gear's flat top face was) and
+ * reads nothing from any other face, because a face gives a direction only.
  */
-function resolveQueryToLine(
+function resolveQueryLine(
   query: string,
   globalRepo: Repository,
-  partStore: Record<string, unknown> | null,
-): { start: number[]; dir: number[] } | null {
+  partStore: Dict | null,
+): { dir: number[]; origin: number[] | null; faceType: string | null } | null {
   const circ = resolveCircularReference(query, globalRepo, partStore)
-  if (circ) return { start: [...circ.origin], dir: circ.axis }
+  if (circ) return { dir: circ.axis, origin: [...circ.origin], faceType: null }
 
   if (!query) return null
   const data = globalRepo.query(query, null, partStore) as Dict | null
@@ -184,12 +199,42 @@ function resolveQueryToLine(
   if ('normal' in data) {
     const dir = normalize3(data.normal as number[])
     if (dir) {
-      const origin = (data.origin as number[] | undefined) ?? (data.centroid as number[] | undefined) ?? [0, 0, 0]
-      return { start: [...origin], dir }
+      const origin = (data.origin as number[] | undefined) ?? (data.centroid as number[] | undefined)
+      return {
+        dir,
+        origin: Array.isArray(origin) ? [...origin] : null,
+        faceType: isFaceRestriction(String(data.type ?? '')) ? String(data.type) : null,
+      }
     }
   }
 
   return null
+}
+
+/** The refusal a flat face earns as an axis: it gives a direction, not an
+ *  axis, and the message names the picks that do carry one. */
+function faceAxisRefusal(leaf: string): Error {
+  return new Error(
+    `${leaf}: a flat face gives a direction, not an axis; ` +
+    'pick a cylinder face, a circular edge or a straight edge',
+  )
+}
+
+/** The line an axis consumer may rotate or measure about: the point is
+ *  required, and a flat face is refused by name. Another face (a curved one
+ *  without an analytic frame) has no axis point to give, so it resolves to
+ *  nothing and the caller names the pick in its own sentence. */
+function resolveAxisLine(
+  query: string,
+  globalRepo: Repository,
+  partStore: Dict | null,
+  leaf: string,
+): { start: number[]; dir: number[] } | null {
+  const line = resolveQueryLine(query, globalRepo, partStore)
+  if (!line) return null
+  if (line.faceType === 'flatface') throw faceAxisRefusal(leaf)
+  if (line.faceType !== null || line.origin === null) return null
+  return { start: line.origin, dir: line.dir }
 }
 
 /**
@@ -204,14 +249,15 @@ export function resolveDirectionQuery(
   fallback: number[],
   partStore: Record<string, unknown> | null = null,
 ): number[] {
-  const line = resolveQueryToLine(query, globalRepo, partStore)
+  const line = resolveQueryLine(query, globalRepo, partStore)
   return line ? line.dir : fallback
 }
 
 /**
  * Resolve an axis query to (origin, unit direction) (mirrors `_resolve_axis_query`).
  * Same data shapes as `resolveDirectionQuery`; the axis origin is the line start.
- * Returns the fallbacks when the query is empty or yields no usable axis.
+ * Returns the fallbacks when the query is empty or yields no usable axis, and a
+ * record that carries a direction but no point is no usable axis.
  */
 export function resolveAxisQuery(
   query: string,
@@ -220,8 +266,9 @@ export function resolveAxisQuery(
   fallbackDirection: number[],
   partStore: Record<string, unknown> | null = null,
 ): [number[], number[]] {
-  const line = resolveQueryToLine(query, globalRepo, partStore)
-  return line ? [[...line.start], line.dir] : [fallbackOrigin, fallbackDirection]
+  const line = resolveQueryLine(query, globalRepo, partStore)
+  if (line === null || line.origin === null) return [fallbackOrigin, fallbackDirection]
+  return [[...line.origin], line.dir]
 }
 
 /**
@@ -252,7 +299,7 @@ export function resolveDirectionQueryStrict(
     )
     return sense?.direction ?? carrier.axis
   }
-  const line = resolveQueryToLine(query, globalRepo, partStore)
+  const line = resolveQueryLine(query, globalRepo, partStore)
   return line ? line.dir : null
 }
 
@@ -275,7 +322,15 @@ export function resolveAxisCarrierRef(
     return { kind: circ.kind, axis: circ.axis }
   }
   const data = globalRepo.query(query, null, partStore) as Dict | null
-  if (data?.type !== 'coneface') return null
+  if (data?.type !== 'coneface') {
+    // A cylinder face with a frame resolved above. Without one, its bare `axis`
+    // is still the analytic direction (a DIRECTION needs no origin point), so a
+    // linear direction pick keeps its free-end sense.
+    if (data?.type === 'cylinderface' && Array.isArray(data.axis)) {
+      return { kind: 'cylinderface', axis: normalize3(data.axis as number[]) }
+    }
+    return null
+  }
   const frame = data.surface_frame as { axis?: number[] } | undefined
   const raw = Array.isArray(frame?.axis) ? normalize3(frame.axis as number[]) : null
   return { kind: 'coneface', axis: raw }
@@ -286,12 +341,16 @@ export function resolveAxisCarrierRef(
  * empty or does not resolve to a usable edge/face. The strict counterpart to
  * `resolveAxisQuery`; the circular pattern leaf treats `null` as a solve error so
  * an unpicked axis never rotates about an arbitrary line.
+ *
+ * A flat face is refused outright (a face is a direction, not an axis), and
+ * `leaf` names the calling feature in that sentence.
  */
 export function resolveAxisQueryStrict(
   query: string,
   globalRepo: Repository,
   partStore: Record<string, unknown> | null = null,
+  leaf = 'pattern',
 ): [number[], number[]] | null {
-  const line = resolveQueryToLine(query, globalRepo, partStore)
+  const line = resolveAxisLine(query, globalRepo, partStore, leaf)
   return line ? [[...line.start], line.dir] : null
 }

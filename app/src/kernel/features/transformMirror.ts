@@ -41,11 +41,11 @@ export interface TransformResult {
 }
 
 /** The words the rotation_axis field accepts, shared by the refusal. A cone,
- *  sphere or freeform face resolves only through the planar-normal fallback,
- *  which is not that face's axis, so the list names a cylinder face alone. A
- *  plane is its own axis: the normal through the plane's origin. */
+ *  sphere or freeform face has no axis in the shared resolver, and a flat face
+ *  is a direction only, so the list names a cylinder face alone. A plane is its
+ *  own axis: the normal through the plane's origin. */
 const ROTATION_AXIS_PICKS =
-  'a straight or circular edge, a cylinder face, a sketch line or circle, a flat face (its normal), '
+  'a straight or circular edge, a cylinder face, a sketch line or circle, '
   + 'or a plane (its normal through its origin)'
 
 /** Solve a transform feature (mirrors `_solve_transform`). */
@@ -170,10 +170,11 @@ export function solveTransform(
     // derives nothing beside one is accepted rather than refused.
     let axisResolved = rotationAxisDirection !== null
     // The shared strict resolver reads every axis carrier: straight and circular
-    // edges, a cylinder face's frame, sketch lines and circles, and a flat
-    // face's normal. A pick it cannot read is refused by name below, never
-    // silently rotated about a world axis.
-    const axis = resolveAxisQueryStrict(axisQuery, globalRepo, partStore)
+    // edges, a cylinder face's frame, sketch lines and circles, and a datum
+    // plane's normal. A face is refused outright: a centroid is not an axis
+    // point. A pick it cannot read is refused by name below, never silently
+    // rotated about a world axis.
+    const axis = resolveAxisQueryStrict(axisQuery, globalRepo, partStore, 'transform')
     if (axis !== null) {
       rotationAxisOrigin = [...axis[0]]
       rotationAxisDirection = [...axis[1]]

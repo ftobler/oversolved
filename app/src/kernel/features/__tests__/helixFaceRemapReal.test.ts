@@ -48,6 +48,9 @@ describe.skipIf(!oc)('helix face remap (real OCC)', () => {
       repo.register(`body_ex1/face/${lateral}`, {
         type: 'cylinderface', body_id: 'body_ex1', face_index: lateral,
         axis: [0, 0, 1], centroid: [0, 0, 5], normal: [1, 0, 0],
+        // The analytic frame the builder registers: the axis point is here, not
+        // the centroid (which is also on this full cylinder's axis).
+        surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5 },
       })
 
       // The body carries face identity, but the face at the stored index lost
@@ -91,6 +94,9 @@ describe.skipIf(!oc)('helix face remap (real OCC)', () => {
       repo.register('pick/helix/s1', {
         type: 'cylinderface', body_id: 'body_ex1', face_index: lateral,
         axis: [0, 0, 1], centroid: [0, 0, 5], normal: [1, 0, 0],
+        // The analytic frame the builder registers: the axis point is here, not
+        // the centroid (which is also on this full cylinder's axis).
+        surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5 },
       })
       const canon = canonicalFaces(oc!, scope, shape)
       const at = canonicalIndex(canon).get(faces.top as OccSubShape)
@@ -128,6 +134,9 @@ describe.skipIf(!oc)('helix face remap (real OCC)', () => {
       repo.register(`body_ex1/face/${lateral}`, {
         type: 'cylinderface', body_id: 'body_ex1', face_index: lateral,
         axis: [0, 0, 1], centroid: [0, 0, 5], normal: [1, 0, 0],
+        // The analytic frame the builder registers: the axis point is here, not
+        // the centroid (which is also on this full cylinder's axis).
+        surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5 },
       })
       const result = solveHelix(oc!, scope, table, {
         id: 'hx1', kind: 'helix',

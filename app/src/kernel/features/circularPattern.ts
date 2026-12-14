@@ -56,7 +56,8 @@ export function resolvePatternAxis(
   featuresById: Record<string, Dict> = {},
 ): [number[], number[]] {
   // The pick can be a straight edge, circular edge, sketch line, sketch
-  // circle, cylindrical face, or planar face.
+  // circle, cylindrical face, or a plane. A flat face is refused: it gives a
+  // direction, not an axis.
   if (axisQuery) {
     const axis = resolveAxisQueryStrict(axisQuery, globalRepo, partStore)
     if (!axis) {

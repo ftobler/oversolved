@@ -143,7 +143,7 @@ function dirRepo(edges: Record<string, number[]>, faceNormals: Record<string, nu
   return {
     query: (q: string) => {
       if (q in edges) return { start: [0, 0, 0], end: edges[q] }
-      if (q in faceNormals) return { normal: faceNormals[q], centroid: [0, 0, 0] }
+      if (q in faceNormals) return { type: 'flatface', normal: faceNormals[q], centroid: [0, 0, 0] }
       return null
     },
     elements: new Map(),
@@ -430,10 +430,13 @@ describe('buildCircularCopies', () => {
     expect(rotations(t)[0].direction).toEqual([0, 0, 1])
   })
 
-  it('resolves the axis from a picked planar face normal', () => {
+  it('refuses a picked planar face as an axis, naming the picks that give one', () => {
+    // A flat face gives a direction, not an axis: its centroid is an arbitrary
+    // line. The direction consumer still reads its normal (the linear case
+    // above); the axis consumer refuses.
     const faceRepo = dirRepo({}, { af: [0, 0, 2] })
-    const t = buildCircular(makeFake(), scope, { count: 2, axis: 'af' }, faceRepo)
-    expect(rotations(t)[0].direction).toEqual([0, 0, 1])
+    expect(() => buildCircular(makeFake(), scope, { count: 2, axis: 'af' }, faceRepo))
+      .toThrow(/a flat face gives a direction, not an axis/)
   })
 
   it('inverts the axis direction when invert_axis is set', () => {
@@ -502,10 +505,16 @@ describe('buildCircularCopies', () => {
     expectCloseVec(rotations(t)[0].direction, [0, 1, 0])
   })
 
-  it('resolves the axis from a picked cylindrical face (type + axis)', () => {
+  it('resolves the axis from a picked cylindrical face frame', () => {
     const cylRepo = {
       query: (q: string) => {
-        if (q === 'cf') return { type: 'cylinderface', axis: [1, 0, 0], centroid: [10, 0, 0], normal: [0, 0, 1] }
+        if (q === 'cf') {
+          return {
+            type: 'cylinderface', axis: [0, 1, 0], centroid: [10, 9, 9], normal: [0, 0, 1],
+            // The frame, not the centroid, is the axis point.
+            surface_frame: { origin: [10, 0, 0], axis: [1, 0, 0], radius: 3 },
+          }
+        }
         return null
       },
       elements: new Map(),
@@ -556,7 +565,10 @@ describe('buildCircularCopies', () => {
     expectCloseVec(rotations(t)[0].direction, [0, 0, 1])
   })
 
-  it('falls through to the face normal when a cylinderface has no axis field', () => {
+  it('refuses a cylinderface that carries no analytic frame', () => {
+    // Without its frame there is no axis point: the centroid of a partial
+    // cylinder is off the axis, so the caller refuses the pick instead of
+    // rotating about a line beside it.
     const badCylRepo = {
       query: (q: string) => {
         if (q === 'cf') return { type: 'cylinderface', centroid: [0, 0, 0], normal: [0, 0, 1] }
@@ -564,8 +576,8 @@ describe('buildCircularCopies', () => {
       },
       elements: new Map(),
     } as unknown as Repository
-    const t = buildCircular(makeFake(), scope, { count: 2, axis: 'cf' }, badCylRepo)
-    expectCloseVec(rotations(t)[0].direction, [0, 0, 1])
+    expect(() => buildCircular(makeFake(), scope, { count: 2, axis: 'cf' }, badCylRepo))
+      .toThrow(/is not a usable axis/)
   })
 })
 

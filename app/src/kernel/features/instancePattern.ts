@@ -16,17 +16,19 @@
 //
 // Reference. A `reference` pick wins; else a feature subject whose first
 // source's profile sketch holds exactly one non-construction point uses that
-// point; else the seed's volume centroid. Source normal: the reference's
-// normal, else the first source's sketch plane normal, else the first target
-// that carries one (so that copy is a pure translation and the rest turn
-// relative to it). `reverse_normal` flips the target normals, not the source.
+// point. There is no centroid default: the seed's volume centroid is a
+// placement nobody asked for and one that moves whenever the source's shape
+// changes, so a document with neither rule refuses and names both ways to give
+// a reference. Source normal: the reference's normal, else the first source's
+// sketch plane normal, else the first target that carries one (so that copy is
+// a pure translation and the rest turn relative to it). `reverse_normal` flips
+// the target normals, not the source.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccShape } from '../occ/occTypes'
+import type { OccModule } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
-import { solidCentroid } from '../occ/primitives'
 import { makeRigidTrsf } from '../occ/transforms'
 import { resolveSketchPlane } from './postRegister'
 import { sketchToWorld2d, type PlaneLike } from './shared/planes'
@@ -36,8 +38,6 @@ import { sketchPointSites } from './shared/sketchPointSites'
 import {
   axisSenseContext, faceIndexCache, resolvePickTarget, type PickTarget, type PickTargetContext,
 } from './shared/pickTarget'
-import { firstSourceToolCentroid } from './patternFeature'
-import { resolvePatternSourcePart } from './patternPart'
 import { instanceTotalProblem, toInstances } from './patternInstances'
 import {
   keptInstances, solvePatternInstances, type Dict, type PatternCopy,
@@ -266,18 +266,14 @@ function targetRefs(sub: Dict): string[] {
 
 function resolvedReference(
   sub: Dict,
-  featureId: string,
   ctx: PickTargetContext,
-  targets: readonly PickTarget[],
-  subject: string,
   sketchPoint: SketchPoint | null,
-  solveContext: { variables: Record<string, number>; laterVariables: Record<string, number> },
 ): ReferencePoint {
   const sense = axisSenseContext(ctx)
   const indexFor = faceIndexCache(ctx)
   const ref = typeof sub.reference === 'string' ? sub.reference : ''
   if (ref !== '') {
-    const picked = resolvePickTarget(ctx, ref, sense, indexFor)
+    const picked = resolvePickTarget(ctx, ref, sense, indexFor, 'reference')
     if (picked === null) {
       throw new Error(
         `instance_pattern: ${pickPhrase('reference', ref, { featuresById: ctx.featuresById })} is not a point`,
@@ -293,21 +289,11 @@ function resolvedReference(
       rule: 'the source sketch\'s only point',
     }
   }
-  if (subject === 'body') {
-    const part = resolvePatternSourcePart(sub, ctx.partStore)
-    const shape = ctx.table.get<OccShape>(part.shape!)
-    return { point: solidCentroid(ctx.oc, ctx.scope, shape) as Vec3, normal: null, rule: 'the source part\'s centroid' }
-  }
-  const centroid = firstSourceToolCentroid(
-    ctx.oc, ctx.scope, ctx.table,
-    { id: featureId }, sub, ctx.globalRepo, ctx.partStore, ctx.featuresById, solveContext,
+  // No centroid, no first target: either is a placement the user did not ask
+  // for, and the centroid moves whenever the source's shape changes.
+  throw new Error(
+    'instance_pattern: no reference point; pick a reference, or give the source sketch exactly one point',
   )
-  if (centroid === null) {
-    const first = targets[0]
-    if (first === undefined) throw new Error('instance_pattern: no target and no source geometry to measure from')
-    return { point: first.point, normal: first.normal, rule: 'the first target' }
-  }
-  return { point: centroid as Vec3, normal: null, rule: 'the source tool\'s centroid' }
 }
 
 /** The source normal, first rule that applies. */
@@ -365,7 +351,6 @@ export function buildInstancePatternCopies(
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   featuresById: Record<string, Dict>,
-  solveContext: { variables: Record<string, number>; laterVariables: Record<string, number> },
 ): InstancePatternOutcome {
   const refs = targetRefs(sub)
   // The retired `sketch` key is the leading target for a document that slipped
@@ -389,7 +374,7 @@ export function buildInstancePatternCopies(
   const { kept, warnings } = keptInstances(generated, sub, resolved.targets.length, 'the target list')
 
   const keptTargets = kept.map((instance) => resolved.targets[Number(instance.index) - 1])
-  const reference = resolvedReference(sub, featureId, ctx, resolved.targets, subject, sketchPoint, solveContext)
+  const reference = resolvedReference(sub, ctx, sketchPoint)
   const sourceNormal = sourceNormalOf(reference, subject, source, keptTargets, globalRepo, featuresById)
   const orientation: InstanceOrientation = sub.orientation === 'fixed' ? 'fixed' : 'normal'
   const placed = placeOnTargets({
@@ -436,7 +421,7 @@ export function solveInstancePattern(
     oc, scope, table, feature, sub, globalRepo, partStore, featuresById, solveContext,
     () => {
       const outcome = buildInstancePatternCopies(
-        oc, scope, table, featureId, sub, globalRepo, partStore, featuresById, solveContext,
+        oc, scope, table, featureId, sub, globalRepo, partStore, featuresById,
       )
       built.value = outcome
       return { copies: outcome.copies, warnings: outcome.warnings }

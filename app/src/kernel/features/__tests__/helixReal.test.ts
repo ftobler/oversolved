@@ -46,6 +46,9 @@ describe.skipIf(!oc)('helix leaf (real OCC)', () => {
     repo.register('cf', {
       type: 'cylinderface', body_id: 'body_ex1', face_index: idx,
       axis: [0, 0, 1], centroid: [0, 0, 5], normal: [1, 0, 0],
+      // The analytic frame the builder registers: a curved face's axis point
+      // lives here, never in its centroid.
+      surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5 },
     })
     return { scope, table, repo, bodyStore: partStore, shape, faces }
   }

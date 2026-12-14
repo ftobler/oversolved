@@ -488,8 +488,9 @@ const TRANSFORM_NOTE =
   'One transform applies scale first, then rotation, then translation, equally to every part in `bodies`. ' +
   'For the rotation, name either `rotation_euler` (three numbers in degrees, extrinsic XYZ: rotate about world X first, ' +
   'then world Y, then world Z) or a single axis: `rotation_axis` (a feature-level ref such as @<sketchId>/<entityId>, ' +
-  'or a `select` query naming a body edge or face: a straight or circular edge, a cylinder face, or a flat face ' +
-  'whose normal is the axis) or the stored pair `rotation_axis_origin` (VEC3 point) and `rotation_axis_direction` ' +
+  'or a `select` query naming a body edge or face: a straight or circular edge, a cylinder face on its own ' +
+  'axis, or a datum plane (its normal through its origin); a flat face is refused, because it gives a ' +
+  'direction, not an axis) or the stored pair `rotation_axis_origin` (VEC3 point) and `rotation_axis_direction` ' +
   '(VEC3, non-zero). The Euler triple is numbers-only: unlike `rotation_angle` its components take no expressions. ' +
   'Its pivot is `rotation_axis_origin` when present, otherwise the world origin. ' +
   'A resolved `rotation_axis` derives both from that pick and overrides the pair; `rotation_axis_direction` alone rotates ' +
@@ -630,9 +631,12 @@ const INSTANCE_PATTERN_NOTE =
   'non-construction POINTs, the same site rule a hole drills ' +
   '(construction points are skipped, line endpoints are not targets, projected points count), and its ' +
   'points carry the sketch plane normal. Every other ref is one pick: any face, edge, vertex, sketch point ' +
-  'or plane. A face uses its ' +
-  'centroid (a cylindrical or conical face the axis point at its free end, with the axis pointing out of ' +
-  'the material, so a blind hole\'s mouth and a boss top are right), a circular part edge its centre with ' +
+  'or plane. A face is not a point: a flat face gives a point only from an outline with one obvious centre, ' +
+  'a single full circle (its centre) or a clean rectangle (the crossing of its diagonals), and any other ' +
+  'face refuses with a sentence naming a vertex, a sketch point or a circular edge. A cylindrical or conical ' +
+  'face gives the axis point at its free end, with the axis pointing out of ' +
+  'the material, so a blind hole\'s mouth and a boss top are right; another curved face refuses (a point at ' +
+  'its (u, v) centre is a parameter value, not a feature of the face). A circular part edge its centre with ' +
   'the normal of its planar neighbour (else its curved neighbour\'s free-end sense), a sketch entity its ' +
   'own point (line midpoint, circle/arc/ellipse centre, spline middle station) with the sketch plane normal, ' +
   'and a part vertex or straight edge a point with NO normal. A sketch row and a pick mix freely. A point ' +
@@ -644,8 +648,10 @@ const INSTANCE_PATTERN_NOTE =
   'construction name key is the sketch entity id or a short hash of the pick, so deleting an earlier ' +
   'target never renames a later copy\'s faces. `reference` is the point the copies are measured from: any ' +
   'pick the target table accepts. Absent, it is the source sketch\'s only non-construction point when the ' +
-  'first source feature has one, else the seed\'s volume centroid (the source part, or the first source ' +
-  'feature\'s own tool). `orientation: "normal"` (the default) turns each copy so the source normal maps ' +
+  'first source feature has one; otherwise the feature refuses with ' +
+  '`no reference point; pick a reference, or give the source sketch exactly one point`. There is no ' +
+  'centroid default, on purpose: a copy measured from a volume centroid is a placement nobody asked for ' +
+  'and one that moves whenever the source\'s shape changes. `orientation: "normal"` (the default) turns ' +
   'onto its target normal, with the minimal rotation about `source_normal x target_normal`; a target ' +
   'without a normal is moved only, and when nothing carries a normal every copy is a translation, the same ' +
   'as `fixed`. `fixed` only translates. The source normal is the reference\'s own normal, else the first ' +
@@ -655,9 +661,12 @@ const INSTANCE_PATTERN_NOTE =
   'warning.'
 
 const INSTANCE_TARGET_NOTE =
-  'One target pick per call (`add_instance_pattern_target`). The pick may be a face, edge or vertex query ' +
+  'One target pick per call (`add_instance_pattern_target`). The pick may be an edge or vertex query ' +
   'from `select`, a sketch entity (`entity:<sketchId>:<entityId>`), a plane, or a whole sketch row ' +
-  '(`@<sketchId>`), which stands for every non-construction point of that sketch.'
+  '(`@<sketchId>`), which stands for every non-construction point of that sketch. A face query is accepted ' +
+  'only when the face has one obvious point: a single full circle (its centre) or a clean rectangle (the ' +
+  'crossing of its diagonals), plus a cylindrical or conical face (its free-end axis point). Any other face ' +
+  'is refused, because a face is not a point.'
 
 // The path law an author cannot infer from the field list: where the copies are
 // anchored, how the two spacing modes read, and what each orientation turns
@@ -2222,7 +2231,7 @@ export const MUTATION_CATALOG = {
       target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
       sketch: optStr('Deprecated one release: the retired sketch-only form, e.g. @sk1. Rewritten into the leading `targets` entry; send `targets` instead.'),
       targets: optArr('The points, e.g. ["@sk1", "?@body_ex1@u|...:flatface", "entity:sk2:p1"]. A sketch row stands for all its non-construction points. ' + LIST_PICK_SELECTOR_NOTE),
-      reference: optStr('The point the copies are measured from: any pick the target table accepts. Absent, the source sketch\'s only point or the seed\'s centroid.'),
+      reference: optStr('The point the copies are measured from: any pick the target table accepts. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
       orientation: optStr('normal | fixed; defaults to normal (turn each copy onto its target\'s normal).'),
       reverse_normal: optBool('Flip every target normal, not the source normal.'),
       skip: optAny(
@@ -2342,7 +2351,7 @@ export const MUTATION_CATALOG = {
       ),
       rotation_axis_origin: optPoint(),
       rotation_axis_direction: optPoint(),
-      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or a `select` query naming a body edge or face (a straight or circular edge, a cylinder face, a flat face, or a plane; its normal is the axis); overrides the origin/direction pair. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
+      rotation_axis: optQueryOrSelector('A feature-level ref such as @<sketchId>/<entityId>, or a `select` query naming a body edge or face (a straight or circular edge, a cylinder face on its own axis, or a plane; a flat face is refused because it gives a direction, not an axis); overrides the origin/direction pair. ' + PLANE_AS_AXIS_NOTE + ' ' + SINGLE_PICK_SELECTOR_NOTE),
       scale: optScalar('A uniform scale, number or expression.'),
       scale_center: optPoint(),
       scale_center_from: optQueryOrSelector('A point ref for the scale centre. ' + SINGLE_PICK_SELECTOR_NOTE),
