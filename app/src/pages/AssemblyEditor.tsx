@@ -146,6 +146,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     cancelSession,
     mutate,
     mutateOneShot,
+    mutateOneShotGroup,
     handleUndo,
     handleRedo,
   } = useAssemblyUndoRedo(docRef, setDoc, requestSolve)
@@ -973,6 +974,13 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const builtins = useMemo(() => getAssemblyBuiltins(doc), [doc])
   const flatAvailable = useMemo(() => new Set(Object.keys(sheetParts ?? {})), [sheetParts])
 
+  // One visibility command for the part menu and the empty-viewport board: the
+  // whole target list as one group apply, so one undo reverts every instance.
+  // `set_part_visible` already carries the wanted state, never a flip.
+  const handleSetVisible = useCallback((handles: readonly string[], visible: boolean) => {
+    mutateOneShotGroup(handles.map(handle => ({ type: 'set_part_visible' as const, handle, visible })))
+  }, [mutateOneShotGroup])
+
   // The viewport's right-click menu is the tree's part menu: one subject,
   // resolved through the same builders against the live doc, so the two
   // surfaces cannot drift. A null list means the subject vanished while the
@@ -983,6 +991,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // that event path, which is what the rule cannot see through a value.
     ? assemblyMenuItems(contextMenu.subject, {
         instances, mates, status: solveStatus, flatAvailable, flatInstances,
+        selectedHandles: selectedPartHandle === null ? [] : [selectedPartHandle],
       },
       // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
       {
@@ -991,6 +1000,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onOpenPartNewTab: handleOpenPartNewTab,
         onDuplicateInstance: handle => runCommand('duplicate_part', handle),
         onToggleVisible: (handle, visible) => runCommand('set_part_visible', { handle, visible }),
+        onSetVisible: handleSetVisible,
         onToggleFixed: (handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed }),
         onToggleFlat: handle => useAssemblyStore.getState().toggleInstanceFlat(handle),
         onDeleteInstance: handle => runCommand('delete_part', handle),
@@ -1001,7 +1011,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       })
     : null), [
     contextMenu, instances, mates, solveStatus, flatAvailable, flatInstances,
-    handleRebindInstance, handleEditInstance, handleOpenPartNewTab, requestRenameMate, runCommand,
+    selectedPartHandle, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
+    requestRenameMate, runCommand, handleSetVisible,
   ])
 
   const selectedMate = doc && selectedMateId ? findMate(doc, selectedMateId) : undefined
@@ -1205,6 +1216,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 onDuplicateInstance={(handle) => runCommand('duplicate_part', handle)}
                 onDeleteInstance={(handle) => runCommand('delete_part', handle)}
                 onToggleVisible={(handle, visible) => runCommand('set_part_visible', { handle, visible })}
+                onSetVisible={handleSetVisible}
                 onToggleFixed={(handle, fixed) => runCommand('set_part_fixed_oneshot', { handle, fixed })}
                 onToggleFlat={(handle) => useAssemblyStore.getState().toggleInstanceFlat(handle)}
                 flatAvailable={flatAvailable}

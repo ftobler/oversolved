@@ -78,6 +78,40 @@ describe('useAssemblyUndoRedo', () => {
     expect(view.result.current.redoStack).toHaveLength(0)
   })
 
+  it('a visibility group is one entry and one undo reverts every instance', () => {
+    openAt(docWith(['a', 'b', 'c']))
+    const { view } = mount()
+
+    act(() => {
+      view.result.current.mutateOneShotGroup([
+        { type: 'set_part_visible', handle: 'a', visible: false },
+        { type: 'set_part_visible', handle: 'b', visible: false },
+      ])
+    })
+    expect(view.result.current.undoStack).toHaveLength(1)
+    expect(view.result.current.undoStack[0].label).toBe('Toggle visibility')
+    const hidden = (handle: string) =>
+      findInstance(assemblyHistory.doc()!, handle)?.visible === false
+    expect(hidden('a')).toBe(true)
+    expect(hidden('b')).toBe(true)
+    expect(hidden('c')).toBe(false)
+
+    act(() => { view.result.current.handleUndo() })
+    expect(hidden('a')).toBe(false)
+    expect(hidden('b')).toBe(false)
+    expect(view.result.current.undoStack).toHaveLength(0)
+    expect(view.result.current.redoStack).toHaveLength(1)
+
+    // An empty or all-no-op group earns nothing and marks nothing dirty.
+    useUnsavedChangesStore.getState().setDirty(false)
+    act(() => { view.result.current.mutateOneShotGroup([]) })
+    act(() => { view.result.current.mutateOneShotGroup([
+      { type: 'set_part_visible', handle: 'a', visible: true },
+    ]) })
+    expect(view.result.current.undoStack).toHaveLength(0)
+    expect(useUnsavedChangesStore.getState().dirty).toBe(false)
+  })
+
   it('handleUndo restores the previous doc, mirrors the counterpart and re-solves', () => {
     openAt(docWith(['a']))
     const docA = assemblyHistory.doc()!

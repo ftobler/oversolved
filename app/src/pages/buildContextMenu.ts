@@ -27,6 +27,7 @@ import constraintProjectionIcon from '@/assets/icons/constraint-projection.svg'
 import constraintDimensionIcon from '@/assets/icons/constraint-dimension.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
 import type { FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
+import type { VisibilityTargets } from '@/pages/visibilityTargets'
 
 // The dangling-content cleanup's label is long on purpose: it names both things
 // the one command removes, and the row is the only place either is mentioned.
@@ -154,6 +155,12 @@ export interface BuildContextMenuInput {
   // page resolves it from the picked tile plus the current selection; absent
   // greys the toggle item rather than adding a second board.
   drivenTarget?: { featureId: string; constraintId: string; driven: boolean }
+  // The parts and reference features a Hide/Show acts on, resolved from the
+  // selection by the page (resolveVisibilityTargets) so this module stays
+  // store-free. Null means no selection-aware resolution was supplied: the
+  // clicked item alone is the target, which is what the board fixtures and a
+  // direct caller get.
+  visibilityTargets: VisibilityTargets | null
 }
 
 export interface BuildContextMenuCallbacks {
@@ -173,7 +180,10 @@ export interface BuildContextMenuCallbacks {
   onToggleConstraintTiles: () => void
   onSetPartColorPopover: (opts: { partId: string; position: [number, number] } | null) => void
   onExportPart: (partId: string, name: string) => void
-  onTogglePartVisibility: (partId: string, visible: boolean) => void
+  // One visibility command for the resolved targets. `visible` is the state to
+  // set, never a flip: the page skips targets already in it and commits the
+  // rest as one undo group. The tree's per-row eye keeps its own toggle.
+  onSetVisibility: (targets: VisibilityTargets, visible: boolean) => void
   // The tree's sheet row flips its Convert's view. A body command? No: it names
   // the start feature, whose top-level `sheet_view` is document state.
   onSetSheetView?: (featureId: string, view: 'folded' | 'flat') => void
@@ -254,16 +264,17 @@ interface BoardContext {
   part: PartTarget | null
   featureEye: boolean
   visibilityIsOn: boolean
-  canToggleVisibility: boolean
+  visibility: VisibilityTargets
   canManage: boolean
   rename: RenameTarget | null
 }
 
-// The part board and the tree-row board share one Hide/Show slot: a reference
-// row's eye wins over a part under the pointer; a body-producing row has no eye,
-// and a tree row names no body, so its slot is greyed. A `body:` target has no
-// feature at all, so the feature verbs need a real target as well as the
-// authored-id rule.
+// The part board and the tree-row board share one Hide/Show slot. The page
+// resolves the selection-aware targets; a direct caller without them gets the
+// clicked item alone: a reference row's eye wins over a part under the pointer,
+// and a body-producing row has no eye, so its slot stays greyed. A `body:`
+// target has no feature at all, so the feature verbs need a real target as well
+// as the authored-id rule.
 function resolveBoardContext(input: BuildContextMenuInput): BoardContext {
   const featureId = input.targetId
   const target = featureId ? input.features.find(f => f.id === featureId) : undefined
@@ -275,7 +286,11 @@ function resolveBoardContext(input: BuildContextMenuInput): BoardContext {
   const visibilityIsOn = featureEye
     ? (target.suppressed === true ? target.visible !== false : input.visibleFeatures.has(target.id))
     : !!part?.visible
-  const canToggleVisibility = featureEye || part !== null
+  const visibility = input.visibilityTargets ?? {
+    parts: part ? [part.partId] : [],
+    features: featureEye && target ? [target.id] : [],
+    clickedVisible: visibilityIsOn,
+  }
   const canManage = target !== undefined
     && canManageFeature(featureId, input.builtInIds, input.activeSketchFeatureId)
   const canRename = target !== undefined && canRenameFeature(featureId, input.builtInIds)
@@ -294,19 +309,49 @@ function resolveBoardContext(input: BuildContextMenuInput): BoardContext {
     : null)
 
   return {
-    featureId, target, surfaceTarget, part, featureEye, visibilityIsOn,
-    canToggleVisibility, canManage, rename,
+    featureId, target, surfaceTarget, part, featureEye, visibilityIsOn, visibility,
+    canManage, rename,
   }
 }
 
+// The count names the writes, not the ids: resolveVisibilityTargets has already
+// dropped the targets already in the wanted state, so a mixed selection reads
+// the number of things the command will change.
 function visibilityItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+  const { parts, features, clickedVisible } = ctx.visibility
+  const count = parts.length + features.length
   return {
-    label: ctx.visibilityIsOn ? 'Hide' : 'Show',
-    icon: ctx.visibilityIsOn ? iconEyeOffIcon : iconEyeIcon,
-    disabled: !ctx.canToggleVisibility,
+    label: `${clickedVisible ? 'Hide' : 'Show'}${count > 1 ? ` ${count} items` : ''}`,
+    icon: clickedVisible ? iconEyeOffIcon : iconEyeIcon,
+    disabled: count === 0,
     onClick: () => {
-      if (ctx.featureEye && ctx.target) callbacks.onToggleVisibility(ctx.target.id)
-      else if (ctx.part) callbacks.onTogglePartVisibility(ctx.part.partId, !ctx.part.visible)
+      if (count > 0) callbacks.onSetVisibility(ctx.visibility, !clickedVisible)
+    },
+  }
+}
+
+// Show all is the part's own visibility flag, never a feature eye: planes ship
+// hidden and a consumed sketch is hidden on purpose, so showing every feature
+// would bury the model under datums. `visibleParts` being undefined means the
+// parts list holds nothing hidden.
+function hiddenPartIds(input: BuildContextMenuInput): string[] {
+  if (input.visibleParts === undefined) return []
+  const known = input.orderedPartIds ?? Object.keys(input.partLabels)
+  return known.filter(partId => !input.visibleParts!.has(partId))
+}
+
+// The fixed-slot Show all item: present on every board that names parts, greyed
+// rather than dropped when nothing is hidden, so the menu never changes height.
+function showAllPartsItem(input: BuildContextMenuInput, callbacks: BuildContextMenuCallbacks): ContextMenuItem {
+  const hidden = hiddenPartIds(input)
+  return {
+    label: 'Show all parts',
+    icon: contextShowIcon,
+    disabled: hidden.length === 0,
+    onClick: () => {
+      if (hidden.length > 0) {
+        callbacks.onSetVisibility({ parts: hidden, features: [], clickedVisible: false }, true)
+      }
     },
   }
 }
@@ -397,6 +442,7 @@ export function buildPartBoard(
       normalToItem(ctx.surfaceTarget, callbacks),
       rebuildItem(callbacks),
       visibilityItem(ctx, callbacks),
+      showAllPartsItem(input, callbacks),
       colorItem(ctx, input, callbacks),
       exportItem(ctx, callbacks),
       suppressItem(ctx, callbacks),
@@ -462,6 +508,7 @@ export function buildPartRowBoard(
     items: [
       rebuildItem(callbacks),
       visibilityItem(ctx, callbacks),
+      showAllPartsItem(input, callbacks),
       colorItem(ctx, input, callbacks),
       exportItem(ctx, callbacks),
       renameItem(ctx.rename, callbacks),

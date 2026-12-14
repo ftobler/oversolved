@@ -27,6 +27,7 @@ function defaultInput(overrides?: Partial<BuildContextMenuInput>): BuildContextM
     hasDanglingContent: () => false,
     projectedTargetIds: [],
     visibleParts: undefined,
+    visibilityTargets: null,
     ...overrides,
   }
 }
@@ -47,7 +48,7 @@ function defaultCallbacks(): BuildContextMenuCallbacks {
     onSetPartColorPopover: () => {},
     onToggleConstraintTiles: () => {},
     onExportPart: () => {},
-    onTogglePartVisibility: () => {},
+    onSetVisibility: () => {},
     onNewSketchOnPlane: () => {},
     onFreezeProjection: () => {},
   }
@@ -68,6 +69,7 @@ const VIEWPORT_BOARD = [
   'Normal to',
   'Rebuild',
   'Show',
+  'Show all parts',
   'Color',
   'Export',
   'Suppress',
@@ -88,6 +90,7 @@ const TREE_BOARD = [
 const PARTS_BOARD = [
   'Rebuild',
   'Hide',
+  'Show all parts',
   'Color',
   'Export',
   'Rename',
@@ -203,7 +206,7 @@ describe('buildContextMenu board selection', () => {
       defaultCallbacks(),
     )
     expect(result.items.map(i => i.label)).toEqual(PARTS_BOARD)
-    expect(enabledLabels(result.items)).toEqual(PARTS_BOARD)
+    expect(enabledLabels(result.items)).toEqual(PARTS_BOARD.filter(label => label !== 'Show all parts'))
     expect(findLabel(result.items, 'New Sketch')).toBeUndefined()
     expect(findLabel(result.items, 'Suppress')).toBeUndefined()
     expect(findLabel(result.items, DANGLING)).toBeUndefined()
@@ -328,7 +331,7 @@ describe('part board commands', () => {
       defaultCallbacks(),
     )
     expect(result.items.map(i => i.label)).toEqual([
-      'New Sketch', 'Normal to', 'Rebuild', 'Hide', 'Color', 'Export', 'Suppress', 'Rename', 'Delete',
+      'New Sketch', 'Normal to', 'Rebuild', 'Hide', 'Show all parts', 'Color', 'Export', 'Suppress', 'Rename', 'Delete',
     ])
     expect(enabledLabels(result.items)).toEqual(['Rebuild', 'Hide', 'Color', 'Export', 'Rename'])
     expect(findLabel(result.items, 'New Sketch')!.disabled).toBe(true)
@@ -347,10 +350,10 @@ describe('part board commands', () => {
     expect(labels.filter(label => /\bbod(?:y|ies)\b/i.test(label))).toEqual([])
   })
 
-  it('shows Hide for a visible body and calls onTogglePartVisibility(id, false)', () => {
-    const seen: [string, boolean][] = []
+  it('shows Hide for a visible body and asks for the body to be set hidden', () => {
+    const seen: Array<{ parts: string[]; visible: boolean }> = []
     const callbacks = defaultCallbacks()
-    callbacks.onTogglePartVisibility = (partId, visible) => { seen.push([partId, visible]) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push({ parts: targets.parts, visible }) }
     for (const visibleParts of [undefined, new Set(['abc123'])]) {
       const result = buildContextMenu(
         defaultInput({ targetId: 'body:abc123', partLabels: { abc123: 'MyPart' }, visibleParts }),
@@ -358,15 +361,15 @@ describe('part board commands', () => {
       )
       expect(findLabel(result.items, 'Hide')).toBeTruthy()
       findLabel(result.items, 'Hide')!.onClick()
-      expect(seen).toEqual([['abc123', false]])
+      expect(seen).toEqual([{ parts: ['abc123'], visible: false }])
       seen.length = 0
     }
   })
 
-  it('shows Show for a hidden body and calls onTogglePartVisibility(id, true)', () => {
-    const seen: [string, boolean][] = []
+  it('shows Show for a hidden body and asks for the body to be set visible', () => {
+    const seen: Array<{ parts: string[]; visible: boolean }> = []
     const callbacks = defaultCallbacks()
-    callbacks.onTogglePartVisibility = (partId, visible) => { seen.push([partId, visible]) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push({ parts: targets.parts, visible }) }
     const result = buildContextMenu(
       defaultInput({
         targetId: 'body:abc123',
@@ -377,7 +380,7 @@ describe('part board commands', () => {
     )
     expect(findLabel(result.items, 'Show')).toBeTruthy()
     findLabel(result.items, 'Show')!.onClick()
-    expect(seen).toEqual([['abc123', true]])
+    expect(seen).toEqual([{ parts: ['abc123'], visible: true }])
   })
 
   it('exports a body, falling back to the part number when it has no label', () => {
@@ -453,7 +456,7 @@ describe('part board commands', () => {
     const features = [makeFeature({ id: 'hx1', kind: 'helix', helix: {} })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
-    callbacks.onToggleVisibility = (id) => { seen.push(id) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push(`${targets.features.join(',')}:${visible}`) }
     const result = buildContextMenu(
       defaultInput({ targetId: 'hx1', features, visibleFeatures: new Set(['hx1']) }),
       callbacks,
@@ -461,16 +464,17 @@ describe('part board commands', () => {
     const hide = findLabel(result.items, 'Hide')!
     expect(hide.disabled).toBeFalsy()
     hide.onClick()
-    expect(seen).toEqual(['hx1'])
+    expect(seen).toEqual(['hx1:false'])
   })
 
-  it('greys Hide on a sweep tree row, which names no body and owns no overlay', () => {
-    // The tree and the context menu read one per-kind table: a body-producing
-    // feature has no eye in the tree, so its board slot must grey too.
+  it('greys Hide on a sweep tree row when the caller supplies no resolved targets', () => {
+    // A body-producing feature owns no eye of its own: the page maps it to the
+    // parts it made. Only the direct caller that supplies no targets gets the
+    // greyed slot, which is what keeps this board's fixture honest.
     const features = [makeFeature({ id: 'sw1', kind: 'sweep', sweep: { sketch: '$sk1', path: '$hx1' } })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
-    callbacks.onToggleVisibility = (id) => { seen.push(id) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push(`${targets.parts.join(',')}:${visible}`) }
     const result = buildContextMenu(
       defaultInput({ targetId: 'sw1', features, visibleFeatures: new Set(['sw1']) }),
       callbacks,
@@ -485,7 +489,7 @@ describe('part board commands', () => {
     const features = [makeFeature({ id: 'sk1', kind: 'sketch' })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
-    callbacks.onToggleVisibility = (id) => { seen.push(id) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push(`${targets.features.join(',')}:${visible}`) }
     const result = buildContextMenu(
       defaultInput({ targetId: 'sk1', features, visibleFeatures: new Set(['sk1']) }),
       callbacks,
@@ -493,7 +497,7 @@ describe('part board commands', () => {
     const hide = findLabel(result.items, 'Hide')!
     expect(hide.disabled).toBeFalsy()
     hide.onClick()
-    expect(seen).toEqual(['sk1'])
+    expect(seen).toEqual(['sk1:false'])
   })
 
   it('requests a body rename carrying the current label', () => {
@@ -563,7 +567,7 @@ describe('part board viewport body target', () => {
     const callbacks = defaultCallbacks()
     callbacks.onNewSketchOnPlane = query => { seen.push(`sketch:${query}`) }
     callbacks.onAlignToFace = (normal, center) => { seen.push(`face:${normal.join(',')}:${center.join(',')}`) }
-    callbacks.onTogglePartVisibility = (partId, visible) => { seen.push(`visibility:${partId}:${visible}`) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push(`visibility:${targets.parts.join(',')}:${visible}`) }
     callbacks.onSetPartColorPopover = opts => { seen.push(`color:${opts?.partId}`) }
     callbacks.onExportPart = (partId, name) => { seen.push(`export:${partId}:${name}`) }
     const result = buildContextMenu(
@@ -605,14 +609,15 @@ describe('part board viewport body target', () => {
     expect(findLabel(result.items, 'Rename')!.disabled).toBe(true)
   })
 
-  it('greys Hide on an extrude tree row even when a viewport body is under the click', () => {
-    // A tree row names a feature, so the body fallback does not apply; with no
-    // feature eye the slot has nothing to toggle.
+  it('greys Hide on an extrude tree row when the caller supplies no resolved targets', () => {
+    // A tree row names a feature, so the body fallback does not apply; the page
+    // now always supplies selection-resolved targets, so this is the direct
+    // caller's one-item fallback: no feature eye leaves the slot greyed.
     const features = [makeFeature({ id: 'extrude1', kind: 'extrude' })]
     const seen: string[] = []
     const callbacks = defaultCallbacks()
     callbacks.onToggleVisibility = id => { seen.push(`feature:${id}`) }
-    callbacks.onTogglePartVisibility = (id, visible) => { seen.push(`part:${id}:${visible}`) }
+    callbacks.onSetVisibility = (targets, visible) => { seen.push(`part:${targets.parts.join(',')}:${visible}`) }
     const result = buildContextMenu(
       defaultInput({
         targetId: 'extrude1',
@@ -1465,5 +1470,115 @@ describe('the Convert row view item', () => {
       { ...defaultCallbacks(), onSetSheetView: () => {} },
     )
     expect(findLabel(parts.items, 'Show flat')).toBeUndefined()
+  })
+})
+
+// Hide/Show is one command over resolved targets: the page decides which things
+// the selection names (resolveVisibilityTargets), and this board only words the
+// item, greys it when nothing is writable, and hands the whole set to one
+// callback. A null target map is the direct caller's one-item fallback.
+describe('the resolved visibility item', () => {
+  it('names the count for several targets and stays bare for one', () => {
+    const three = buildContextMenu(
+      defaultInput({
+        targetPartId: 'b1',
+        partLabels: { b1: 'Part 1' },
+        visibilityTargets: { parts: ['b1', 'b2', 'b3'], features: [], clickedVisible: true },
+      }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(three.items, 'Hide 3 items')).toBeTruthy()
+
+    const one = buildContextMenu(
+      defaultInput({
+        targetPartId: 'b1',
+        partLabels: { b1: 'Part 1' },
+        visibilityTargets: { parts: ['b1'], features: [], clickedVisible: true },
+      }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(one.items, 'Hide')).toBeTruthy()
+    expect(findLabel(one.items, 'Hide 1 items')).toBeUndefined()
+  })
+
+  it('counts parts and reference features together', () => {
+    const result = buildContextMenu(
+      defaultInput({
+        targetPartId: 'b1',
+        partLabels: { b1: 'Part 1' },
+        visibilityTargets: { parts: ['b1'], features: ['sk1', 'pl1'], clickedVisible: false },
+      }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(result.items, 'Show 3 items')).toBeTruthy()
+  })
+
+  it('is disabled for an empty target list', () => {
+    const result = buildContextMenu(
+      defaultInput({ visibilityTargets: { parts: [], features: [], clickedVisible: true } }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(result.items, 'Hide')!.disabled).toBe(true)
+  })
+
+  it('hands every target to one onSetVisibility call with the wanted state', () => {
+    const onSetVisibility = vi.fn()
+    const targets = { parts: ['b1', 'b2'], features: ['sk1'], clickedVisible: true }
+    const result = buildContextMenu(
+      defaultInput({ targetPartId: 'b1', partLabels: { b1: 'Part 1' }, visibilityTargets: targets }),
+      { ...defaultCallbacks(), onSetVisibility },
+    )
+    findLabel(result.items, 'Hide 3 items')!.onClick()
+    expect(onSetVisibility).toHaveBeenCalledTimes(1)
+    expect(onSetVisibility).toHaveBeenCalledWith(targets, false)
+  })
+})
+
+describe('the Show all parts item', () => {
+  it('sits right after Hide/Show on the viewport and parts boards', () => {
+    const viewport = buildContextMenu(defaultInput(), defaultCallbacks())
+    expect(viewport.items.map(item => item.label)).toContain('Show all parts')
+    expect(viewport.items.findIndex(item => item.label === 'Show all parts'))
+      .toBe(viewport.items.findIndex(item => item.label === 'Show') + 1)
+
+    const parts = buildContextMenu(
+      defaultInput({ surface: 'parts', targetId: 'body:b1', partLabels: { b1: 'Part 1' } }),
+      defaultCallbacks(),
+    )
+    expect(parts.items.findIndex(item => item.label === 'Show all parts'))
+      .toBe(parts.items.findIndex(item => item.label === 'Hide') + 1)
+  })
+
+  it('is greyed with no hidden part and enabled once one is hidden', () => {
+    const none = buildContextMenu(
+      defaultInput({ orderedPartIds: ['b1', 'b2'], partLabels: { b1: 'Part 1', b2: 'Part 2' } }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(none.items, 'Show all parts')!.disabled).toBe(true)
+
+    const one = buildContextMenu(
+      defaultInput({
+        orderedPartIds: ['b1', 'b2'],
+        partLabels: { b1: 'Part 1', b2: 'Part 2' },
+        visibleParts: new Set(['b1']),
+      }),
+      defaultCallbacks(),
+    )
+    expect(findLabel(one.items, 'Show all parts')!.disabled).toBeFalsy()
+  })
+
+  it('asks for exactly the hidden parts, visible, through the same callback', () => {
+    const onSetVisibility = vi.fn()
+    const result = buildContextMenu(
+      defaultInput({
+        orderedPartIds: ['b1', 'b2', 'b3'],
+        partLabels: { b1: 'Part 1', b2: 'Part 2', b3: 'Part 3' },
+        visibleParts: new Set(['b2']),
+      }),
+      { ...defaultCallbacks(), onSetVisibility },
+    )
+    findLabel(result.items, 'Show all parts')!.onClick()
+    expect(onSetVisibility).toHaveBeenCalledTimes(1)
+    expect(onSetVisibility).toHaveBeenCalledWith({ parts: ['b1', 'b3'], features: [], clickedVisible: false }, true)
   })
 })

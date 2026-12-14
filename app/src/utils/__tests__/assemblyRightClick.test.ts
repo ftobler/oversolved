@@ -40,8 +40,8 @@ describe('rightClickMenuSubject', () => {
     expect(rightClickMenuSubject(stationary, hits, idle)).toBeNull()
   })
 
-  it('opens nothing on a miss', () => {
-    expect(rightClickMenuSubject(stationary, [], idle)).toBeNull()
+  it('opens the viewport board on a miss, which names no instance', () => {
+    expect(rightClickMenuSubject(stationary, [], idle)).toEqual({ kind: 'viewport' })
   })
 
   it('opens nothing on an assembly built-in, which names no instance', () => {

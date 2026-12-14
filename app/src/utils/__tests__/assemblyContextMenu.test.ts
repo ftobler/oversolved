@@ -13,6 +13,8 @@ import {
   childMenuItems,
   mateMenuItems,
   partMenuItems,
+  resolveAssemblyVisibilityTargets,
+  viewportMenuItems,
   type AssemblyMenuCallbacks,
 } from '@/utils/assemblyContextMenu'
 
@@ -39,6 +41,7 @@ function noopCallbacks(): AssemblyMenuCallbacks {
     onOpenPartNewTab: vi.fn(),
     onDuplicateInstance: vi.fn(),
     onToggleVisible: vi.fn(),
+    onSetVisible: vi.fn(),
     onToggleFixed: vi.fn(),
     onDeleteInstance: vi.fn(),
     onRequestRenameMate: vi.fn(),
@@ -71,12 +74,14 @@ function failedPartStatus(handle: string): AssemblySolveStatus {
 describe('partMenuItems', () => {
   it('lists the row menu in its authored order for a normal part', () => {
     const items = partMenuItems(instance('h1'), { visible: true, failed: false }, noopCallbacks())
-    expect(labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+    expect(labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete'])
   })
 
   it('leads with Rebind on a failed part', () => {
     const items = partMenuItems(instance('h1'), { visible: true, failed: true }, noopCallbacks())
-    expect(labels(items)).toEqual(['Rebind part', 'Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+    expect(labels(items)).toEqual([
+      'Rebind part', 'Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete',
+    ])
   })
 
   it('reads Unfix for a fixed instance and Show for a hidden one', () => {
@@ -101,7 +106,7 @@ describe('partMenuItems', () => {
     item(items, 'Duplicate').onClick()
     expect(callbacks.onDuplicateInstance).toHaveBeenCalledWith('h1')
     item(items, 'Show').onClick()
-    expect(callbacks.onToggleVisible).toHaveBeenCalledWith('h1', true)
+    expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h1'], true)
     // The toggle asks for the opposite of what the instance holds, so one menu
     // item covers both directions.
     item(items, 'Unfix').onClick()
@@ -146,7 +151,7 @@ describe('assemblyMenuItems', () => {
 
   it('resolves a part subject against the live instance list', () => {
     const items = assemblyMenuItems({ kind: 'part', handle: 'h1' }, data, noopCallbacks())
-    expect(items && labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Fix', 'Delete'])
+    expect(items && labels(items)).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete'])
   })
 
   it('re-reads the fixed flag, so an open menu cannot show a stale label', () => {
@@ -181,11 +186,129 @@ describe('assemblyMenuItems', () => {
     expect(assemblyMenuItems({ kind: 'mate', id: 'gone' }, data, noopCallbacks())).toBeNull()
   })
 
+  it('resolves the empty-viewport subject to the Show all board', () => {
+    const items = assemblyMenuItems({ kind: 'viewport' }, data, noopCallbacks())
+    expect(items && labels(items)).toEqual(['Show all parts'])
+    expect(items![0].disabled).toBe(true)
+  })
+
   it('resolves a child subject to the child document tab', () => {
     const callbacks = noopCallbacks()
     const items = assemblyMenuItems({ kind: 'child', topHandle: 'sub', docId: 'part-bolt' }, data, callbacks)
     expect(items && labels(items)).toEqual(['Open in new tab'])
     item(items as ContextMenuItem[], 'Open in new tab').onClick()
     expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('sub', 'part-bolt')
+  })
+})
+
+// The visibility command follows the same rule as the part editor: a clicked
+// instance inside the selection acts on the selection, one outside it acts on
+// itself, and already-visible (or already-hidden) targets are dropped so the
+// state is set rather than flipped.
+describe('resolveAssemblyVisibilityTargets', () => {
+  const three = [instance('h1'), instance('h2'), instance('h3')]
+
+  it('acts on every selected instance when the clicked one is in the selection', () => {
+    expect(resolveAssemblyVisibilityTargets(three, ['h1', 'h2', 'h3'], 'h2'))
+      .toEqual({ handles: ['h1', 'h2', 'h3'], clickedVisible: true })
+  })
+
+  it('acts on the clicked instance alone when it is outside the selection', () => {
+    expect(resolveAssemblyVisibilityTargets(three, ['h1', 'h2'], 'h3'))
+      .toEqual({ handles: ['h3'], clickedVisible: true })
+  })
+
+  it('skips instances already in the state the clicked one asks for', () => {
+    const mixed = [instance('h1'), instance('h2', { visible: false }), instance('h3')]
+
+    const fromVisible = resolveAssemblyVisibilityTargets(mixed, ['h1', 'h2'], 'h1')
+    expect(fromVisible.clickedVisible).toBe(true)
+    expect(fromVisible.handles).toEqual(['h1'])
+
+    const fromHidden = resolveAssemblyVisibilityTargets(mixed, ['h1', 'h2'], 'h2')
+    expect(fromHidden.clickedVisible).toBe(false)
+    expect(fromHidden.handles).toEqual(['h2'])
+  })
+
+  it('drops a handle the document no longer has', () => {
+    expect(resolveAssemblyVisibilityTargets(three, ['h1', 'gone'], 'h1'))
+      .toEqual({ handles: ['h1'], clickedVisible: true })
+  })
+})
+
+describe('the instance menu visibility item', () => {
+  it('names the count for several resolved targets', () => {
+    const items = partMenuItems(instance('h1'), {
+      visible: true,
+      failed: false,
+      visibility: { handles: ['h1', 'h2', 'h3'], clickedVisible: true },
+    }, noopCallbacks())
+    expect(labels(items)).toContain('Hide 3 items')
+    expect(labels(items)).not.toContain('Hide')
+  })
+
+  it('is disabled when nothing resolves', () => {
+    const items = partMenuItems(instance('h1'), {
+      visible: true,
+      failed: false,
+      visibility: { handles: [], clickedVisible: true },
+    }, noopCallbacks())
+    expect(item(items, 'Hide').disabled).toBe(true)
+  })
+
+  it('writes the whole resolved list as one call', () => {
+    const callbacks = noopCallbacks()
+    const items = partMenuItems(instance('h1'), {
+      visible: true,
+      failed: false,
+      visibility: { handles: ['h1', 'h2'], clickedVisible: true },
+    }, callbacks)
+    item(items, 'Hide 2 items').onClick()
+    expect(callbacks.onSetVisible).toHaveBeenCalledTimes(1)
+    expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h1', 'h2'], false)
+  })
+})
+
+describe('the Show all parts slot', () => {
+  it('is greyed with no hidden instance and enabled once one is hidden', () => {
+    const none = partMenuItems(instance('h1'), { visible: true, failed: false }, noopCallbacks())
+    expect(item(none, 'Show all parts').disabled).toBe(true)
+
+    const withHidden = partMenuItems(
+      instance('h1'),
+      { visible: true, failed: false, hiddenHandles: ['h2', 'h3'] },
+      noopCallbacks(),
+    )
+    expect(item(withHidden, 'Show all parts').disabled).toBeFalsy()
+  })
+
+  it('shows every hidden instance through the same visibility callback', () => {
+    const callbacks = noopCallbacks()
+    const items = partMenuItems(
+      instance('h1'),
+      { visible: true, failed: false, hiddenHandles: ['h2', 'h3'] },
+      callbacks,
+    )
+    item(items, 'Show all parts').onClick()
+    expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h2', 'h3'], true)
+  })
+
+  it('fills the empty-viewport board from the live instance list', () => {
+    const callbacks = noopCallbacks()
+    const items = viewportMenuItems([instance('h1'), instance('h2', { visible: false })], callbacks)
+    expect(labels(items)).toEqual(['Show all parts'])
+    item(items, 'Show all parts').onClick()
+    expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h2'], true)
+  })
+
+  it('is resolved from the data for an open part subject', () => {
+    const callbacks = noopCallbacks()
+    const items = assemblyMenuItems(
+      { kind: 'part', handle: 'h1' },
+      { instances: [instance('h1'), instance('h2', { visible: false })], mates: [] },
+      callbacks,
+    )
+    item(items!, 'Show all parts').onClick()
+    expect(callbacks.onSetVisible).toHaveBeenCalledWith(['h2'], true)
   })
 })

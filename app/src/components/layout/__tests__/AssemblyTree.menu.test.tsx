@@ -10,7 +10,7 @@ function instance(handle: string, visible = true): PartInstance {
 
 const noop = () => {}
 
-function renderTree(instances: PartInstance[], onToggleVisible = vi.fn()) {
+function renderTree(instances: PartInstance[], onSetVisible = vi.fn()) {
   return render(
     <AssemblyTree
       instances={instances}
@@ -20,7 +20,8 @@ function renderTree(instances: PartInstance[], onToggleVisible = vi.fn()) {
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
       onDeleteInstance={noop}
-      onToggleVisible={onToggleVisible}
+      onToggleVisible={noop}
+      onSetVisible={onSetVisible}
       onToggleFixed={noop}
       onToggleBuiltinVisible={noop}
       onEditInstance={noop}
@@ -35,25 +36,25 @@ function renderTree(instances: PartInstance[], onToggleVisible = vi.fn()) {
 }
 
 describe('AssemblyTree part row tridot menu visibility', () => {
-  it('shows Hide for a visible instance and calls onToggleVisible(handle, false)', () => {
-    const onToggleVisible = vi.fn()
-    const { container } = renderTree([instance('h1', true)], onToggleVisible)
+  it('shows Hide for a visible instance and asks for the instance to be hidden', () => {
+    const onSetVisible = vi.fn()
+    const { container } = renderTree([instance('h1', true)], onSetVisible)
     const btn = container.querySelector('button[aria-label="Part options"]') as HTMLButtonElement
     fireEvent.click(btn)
     const hide = screen.getByText('Hide')
     expect(hide).toBeTruthy()
     fireEvent.click(hide.closest('button') as HTMLButtonElement)
-    expect(onToggleVisible).toHaveBeenCalledWith('h1', false)
+    expect(onSetVisible).toHaveBeenCalledWith(['h1'], false)
   })
 
-  it('shows Show for a hidden instance and calls onToggleVisible(handle, true)', () => {
-    const onToggleVisible = vi.fn()
-    const { container } = renderTree([instance('h1', false)], onToggleVisible)
+  it('shows Show for a hidden instance and asks for the instance to be shown', () => {
+    const onSetVisible = vi.fn()
+    const { container } = renderTree([instance('h1', false)], onSetVisible)
     const btn = container.querySelector('button[aria-label="Part options"]') as HTMLButtonElement
     fireEvent.click(btn)
     const show = screen.getByText('Show')
     expect(show).toBeTruthy()
     fireEvent.click(show.closest('button') as HTMLButtonElement)
-    expect(onToggleVisible).toHaveBeenCalledWith('h1', true)
+    expect(onSetVisible).toHaveBeenCalledWith(['h1'], true)
   })
 })

@@ -74,6 +74,39 @@ describe('AssemblySession', () => {
     expect(session.doc()!.features).toHaveLength(1)
   })
 
+  it('a group is one labelled entry and one undo reverts every member', () => {
+    const session = open()
+    session.oneShot(addPart('a'))
+    session.oneShot(addPart('b'))
+    expect(session.undoLabels()).toEqual(['Add part', 'Add part'])
+
+    const hidden = (handle: string) => {
+      const feature = session.doc()!.features!.find(row => row.instance?.handle === handle)
+      return feature?.instance?.visible === false
+    }
+    expect(session.oneShotGroup([
+      { type: 'set_part_visible', handle: 'a', visible: false },
+      { type: 'set_part_visible', handle: 'b', visible: false },
+    ])).toBe(true)
+    expect(session.undoLabels()).toHaveLength(3)
+    expect(session.undoLabels()[2]).toBe('Toggle visibility')
+    expect(hidden('a')).toBe(true)
+    expect(hidden('b')).toBe(true)
+
+    expect(session.undo()).toBe(true)
+    expect(hidden('a')).toBe(false)
+    expect(hidden('b')).toBe(false)
+    expect(session.undoLabels()).toHaveLength(2)
+  })
+
+  it('an empty or all-no-op group records nothing', () => {
+    const session = open()
+    session.oneShot(addPart('a'))
+    expect(session.oneShotGroup([])).toBe(false)
+    expect(session.oneShotGroup([{ type: 'set_part_visible', handle: 'a', visible: true }])).toBe(false)
+    expect(session.undoLabels()).toEqual(['Add part'])
+  })
+
   it('a bake-only difference records nothing and does not bump the version', () => {
     const session = new AssemblySession()
     const start: AssemblyDoc = {
