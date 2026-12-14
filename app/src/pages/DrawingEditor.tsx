@@ -54,8 +54,9 @@ import {
   type DrawingPartChoice,
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
-import DrawingToolbar from '@/pages/DrawingToolbar'
+import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
+import type { FitObstruction } from '@/components/drawing/viewBox'
 import { DrawingTree } from '@/components/drawing/DrawingTree'
 import { DrawingEditPanel } from '@/components/drawing/DrawingEditPanel'
 import { DrawingStatusCard } from '@/components/drawing/DrawingStatusCard'
@@ -185,6 +186,10 @@ export default function DrawingEditor({
   const [dimensionMode, setDimensionMode] = useState(false)
   const [dimensionPlacing, setDimensionPlacing] = useState(false)
   const [repick, setRepick] = useState<{ dimension: string; view: string; which: 'a' | 'b' } | null>(null)
+  // The phone drawer's open flag, the part and assembly editors' twin: below
+  // the breakpoint Part.css hides the left card until the toolbar toggle
+  // opens it as a drawer. Above it the flag is inert.
+  const [panelsOpen, setPanelsOpen] = useState(false)
   const canvasRef = useRef<DrawingCanvasHandle>(null)
   const docRef = useRef<DrawingDoc | null>(null)
   const savedHashRef = useRef<string | null>(null)
@@ -816,6 +821,25 @@ export default function DrawingEditor({
 
 
 
+  // Measured against the stage at fit time, not cached: querying the stage's
+  // DOM lets the canvas's first layout fit see the cards before React refs
+  // attach, and card changes must never refit a panned sheet.
+  const fitInsets = useCallback((stage: HTMLElement): FitObstruction => {
+    const stageRect = stage.getBoundingClientRect()
+    if (!(stageRect.width > 0) || !(stageRect.height > 0)) return { left: 0, right: 0 }
+    let left = 0
+    let right = 0
+    const leftCard = stage.querySelector<HTMLElement>('.drawing-tree-panel')?.getBoundingClientRect()
+    if (leftCard && leftCard.width > 0 && leftCard.height > 0) {
+      left = Math.max(0, leftCard.right - stageRect.left)
+    }
+    const rightStack = stage.querySelector<HTMLElement>('.right-overlay-stack')?.getBoundingClientRect()
+    if (rightStack && rightStack.width > 0 && rightStack.height > 0) {
+      right = Math.max(0, stageRect.right - rightStack.left)
+    }
+    return { left, right }
+  }, [])
+
   const commandContext = useMemo<DrawingCommandContext>(() => ({
     editor: 'drawing',
     session,
@@ -981,11 +1005,9 @@ export default function DrawingEditor({
 
   if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
   if (!session) {
-    // A failed load has no sheet to draw. The toolbar and trail still mount so
+    // A failed load has no sheet to draw. The header and trail still mount so
     // the user can leave, and the one document-scope FailurePanel dialog holds
-    // the refusal and its raw bytes. The editing gestures are inert: there is
-    // no session to place a view into.
-    const noop = () => {}
+    // the refusal and its raw bytes. No session means no tool row either.
     return (
       <CommandRegistryProvider value={commandRegistry}>
       <div className="document-viewer">
@@ -994,15 +1016,6 @@ export default function DrawingEditor({
           onRename={name => renameDoc(uuid, name)}
           handleSave={handleSave}
           handleClone={() => { void handleClone() }}
-          onBaseView={noop}
-          onProjectedView={noop}
-          onNote={noop}
-          onDimension={noop}
-          onExportSvg={noop}
-          onFit={noop}
-          canProject={false}
-          canNote={false}
-          canDimension={false}
         />
         <FailureDialog
           scope="document"
@@ -1029,102 +1042,114 @@ export default function DrawingEditor({
           onRename={name => renameDoc(uuid, name)}
           handleSave={handleSave}
           handleClone={() => { void handleClone() }}
-          onBaseView={() => pickPart({ kind: 'base' })}
-          onProjectedView={() => { executeCommand('start_projected_view') }}
-          onNote={() => { executeCommand('start_note') }}
-          onDimension={() => { executeCommand('start_dimension') }}
-          onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
-          onFit={() => canvasRef.current?.fit()}
-          canProject={selectedView !== null}
-          canNote={sheetId !== null}
-          canDimension={selectedView !== null}
           undoLabel={session.history().undo.at(-1)}
           redoLabel={session.history().redo.at(-1)}
         />
         {/* Below the shell: a throw in the drawing body keeps the toolbar, the
             breadcrumb and the way out standing. */}
         <EditorErrorBoundary scope="editor" subject="drawing editor">
-        <div className="drawing-workspace">
-          <aside className="drawing-left">
-            {doc && (
-              <DrawingTree
-                doc={doc}
-                statuses={statuses}
-                selectedId={selectedId}
-                editingId={editingId}
-                onSelect={selectFeature}
-                onEdit={beginEdit}
-                onRename={(id, name) => setRenameTarget({ id, name })}
-                onToggleVisible={(id, visible) => {
-                  closeEdit(true)
-                  const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
-                  if (!result.ok) toast.reject(result.message)
+        <div className={`doc-container${panelsOpen ? ' panels-open' : ''}`}>
+          <div className="doc-editor">
+            <DrawingToolRow
+              panelsOpen={panelsOpen}
+              onTogglePanels={() => setPanelsOpen(v => !v)}
+              onBaseView={() => pickPart({ kind: 'base' })}
+              onProjectedView={() => { executeCommand('start_projected_view') }}
+              onNote={() => { executeCommand('start_note') }}
+              onDimension={() => { executeCommand('start_dimension') }}
+              onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
+              onFit={() => canvasRef.current?.fit()}
+              canProject={selectedView !== null}
+              canNote={sheetId !== null}
+              canDimension={selectedView !== null}
+            />
+            <div className="viewport-stage">
+              <DrawingCanvas
+                ref={canvasRef}
+                groups={groups}
+                paper={paper}
+                hovered={hoveredPick}
+                selected={selectedPick}
+                missingViews={missingViewIds}
+                pickInfo={pick => session.handle.pickInfo(pick)}
+                viewAt={id => doc ? viewPlacement(doc, id) : null}
+                onHover={setHoveredPick}
+                onPick={onPick}
+                onBackgroundPick={() => { setSelectedPick(null) }}
+                onViewDragStart={onViewDragStart}
+                onViewDragMove={onViewDragMove}
+                onViewDragEnd={onViewDragEnd}
+                onDimensionDragStart={onDimensionDragStart}
+                onDimensionDragMove={onDimensionDragMove}
+                onDimensionDragEnd={onDimensionDragEnd}
+                dimensionMarks={dimensionMarks}
+                onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
+                placingText={dimensionPlacing}
+                onTextMove={onDimensionTextMove}
+                ghost={ghost}
+                onPlace={onPlace}
+                fitInsets={fitInsets}
+                onEscape={() => {
+                  if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
+                    cancelDimension()
+                    return
+                  }
+                  setPlacement(null)
                 }}
-                onDelete={deleteFeature}
-                onReorderSheet={(id, fromIndex, slot) => {
-                  closeEdit(true)
-                  const target = slot > fromIndex ? slot - 1 : slot
-                  const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
-                  if (!result.ok) toast.reject(result.message)
-                }}
-                onCommitEdit={() => closeEdit(true)}
-                onCancelEdit={() => closeEdit(false)}
               />
-            )}
-          </aside>
-          <main className="drawing-stage">
-            <DrawingCanvas
-              ref={canvasRef}
-              groups={groups}
-              paper={paper}
-              hovered={hoveredPick}
-              selected={selectedPick}
-              missingViews={missingViewIds}
-              pickInfo={pick => session.handle.pickInfo(pick)}
-              viewAt={id => doc ? viewPlacement(doc, id) : null}
-              onHover={setHoveredPick}
-              onPick={onPick}
-              onBackgroundPick={() => { setSelectedPick(null) }}
-              onViewDragStart={onViewDragStart}
-              onViewDragMove={onViewDragMove}
-              onViewDragEnd={onViewDragEnd}
-              onDimensionDragStart={onDimensionDragStart}
-              onDimensionDragMove={onDimensionDragMove}
-              onDimensionDragEnd={onDimensionDragEnd}
-              dimensionMarks={dimensionMarks}
-              onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
-              placingText={dimensionPlacing}
-              onTextMove={onDimensionTextMove}
-              ghost={ghost}
-              onPlace={onPlace}
-              onEscape={() => {
-                if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
-                  cancelDimension()
-                  return
-                }
-                setPlacement(null)
-              }}
-            />
-          </main>
-          <aside className="drawing-right">
-            <DrawingEditPanel
-              doc={doc}
-              editingId={editingId}
-              session={session}
-              parts={parts}
-              nameOf={nameOf}
-              onPickPart={(viewId, currentDocId) => pickPart({ kind: 'rebind', viewId, currentDocId })}
-              onRename={(id, name) => setRenameTarget({ id, name })}
-              onCommit={() => closeEdit(true)}
-              onCancel={() => closeEdit(false)}
-              onRepick={(id, which) => {
-                const feature = doc ? featureById(doc, id) : undefined
-                if (feature === undefined || feature.kind !== 'dimension') return
-                setRepick({ dimension: id, view: dimensionView(feature), which })
-              }}
-            />
-            <DrawingStatusCard rows={statuses} />
-          </aside>
+              {/* Both overlay columns are positioning-only and click-through,
+                  so the gaps between the cards still pan, zoom and pick on the
+                  sheet; each card opts back in through Glass.css. */}
+              <div className="floating-left">
+                {doc && (
+                  <DrawingTree
+                    doc={doc}
+                    statuses={statuses}
+                    selectedId={selectedId}
+                    editingId={editingId}
+                    onSelect={selectFeature}
+                    onEdit={beginEdit}
+                    onRename={(id, name) => setRenameTarget({ id, name })}
+                    onToggleVisible={(id, visible) => {
+                      closeEdit(true)
+                      const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
+                      if (!result.ok) toast.reject(result.message)
+                    }}
+                    onDelete={deleteFeature}
+                    onReorderSheet={(id, fromIndex, slot) => {
+                      closeEdit(true)
+                      const target = slot > fromIndex ? slot - 1 : slot
+                      const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
+                      if (!result.ok) toast.reject(result.message)
+                    }}
+                    onCommitEdit={() => closeEdit(true)}
+                    onCancelEdit={() => closeEdit(false)}
+                  />
+                )}
+              </div>
+              <div className="floating-right">
+                <div className="right-overlay-stack">
+                  <DrawingEditPanel
+                    doc={doc}
+                    editingId={editingId}
+                    session={session}
+                    parts={parts}
+                    nameOf={nameOf}
+                    onPickPart={(viewId, currentDocId) => pickPart({ kind: 'rebind', viewId, currentDocId })}
+                    onRename={(id, name) => setRenameTarget({ id, name })}
+                    onCommit={() => closeEdit(true)}
+                    onCancel={() => closeEdit(false)}
+                    onRepick={(id, which) => {
+                      const feature = doc ? featureById(doc, id) : undefined
+                      if (feature === undefined || feature.kind !== 'dimension') return
+                      setRepick({ dimension: id, view: dimensionView(feature), which })
+                    }}
+                  />
+                  <DrawingStatusCard rows={statuses} />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <ExportDialog

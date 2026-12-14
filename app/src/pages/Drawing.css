@@ -1,39 +1,7 @@
-/* The drawing editor: a fixed tree card, the sheet stage, and the right card
-   column. Borderless glass like the other editors; the sheet is a dark surface
-   with theme-owned ink, while exports stay black on white. */
-.drawing-workspace {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 320px;
-  background: #111;
-}
-
-.drawing-left,
-.drawing-right {
-  min-height: 0;
-  padding: 12px;
-  overflow-y: auto;
-}
-
-.drawing-left {
-  display: flex;
-  flex-direction: column;
-}
-
-.drawing-right {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.drawing-stage {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-
+/* The drawing editor's sheet surface and card contents. The floating card
+   columns and their glass layout live in Part.css (shared with the part and
+   assembly editors); the sheet is a dark surface with theme-owned ink, while
+   exports stay black on white. */
 .drawing-canvas {
   width: 100%;
   height: 100%;
@@ -57,9 +25,12 @@
   color: var(--text);
 }
 
+/* The one tree card takes the same column share the part editor's two-card
+   panel does, with the top card's floor, so it centres in the floating column
+   on a desktop and shrinks to scroll its list on a phone drawer. */
 .drawing-tree-panel {
-  flex: 1;
-  min-height: 0;
+  flex: 0 1 var(--left-cards-height);
+  min-height: min(var(--left-top-floor), 100%);
   display: flex;
   flex-direction: column;
 }
@@ -221,8 +192,11 @@
   pointer-events: none;
 }
 
-@media (max-width: 980px) {
-  .drawing-workspace {
-    grid-template-columns: 220px minmax(0, 1fr) 260px;
+/* The one tree card gets the part editor's panel drawer centring: auto block
+   margins centre it when it fits and start it at the top when the column
+   scrolls. */
+@media (max-width: 768px), (max-height: 480px) {
+  .doc-container.panels-open .drawing-tree-panel {
+    margin-block: auto;
   }
 }

@@ -5,6 +5,7 @@ import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
 import Breadcrumb from '@/components/layout/Breadcrumb'
 import SaveButton from '@/components/layout/SaveButton'
+import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
@@ -16,40 +17,23 @@ export interface DrawingToolbarProps {
   onRename: (name: string) => Promise<boolean>
   handleSave: () => boolean | Promise<boolean>
   handleClone: () => void
-  onBaseView: () => void
-  onProjectedView: () => void
-  onNote: () => void
-  onDimension: () => void
-  onExportSvg: () => void
-  onFit: () => void
-  canProject: boolean
-  canNote: boolean
-  canDimension: boolean
   undoLabel?: string
   redoLabel?: string
   rightContent?: ReactNode
 }
 
 /**
- * The drawing editor's titlebar: the shared shell and file actions, then the
- * three placement gestures (base view, projected view, note) and the two view
- * actions (export, fit). Undo/redo mirror the engine's history, gated on the
- * drawing editor being the active one exactly as the assembly toolbar is.
+ * The drawing editor's titlebar: the shared shell and file actions only. The
+ * placement and view tools live in DrawingToolRow, the second band under the
+ * header, as in the part and assembly editors. Undo/redo mirror the engine's
+ * history, gated on the drawing editor being the active one exactly as the
+ * assembly toolbar is.
  */
 export default function DrawingToolbar({
   docName,
   onRename,
   handleSave,
   handleClone,
-  onBaseView,
-  onProjectedView,
-  onNote,
-  onDimension,
-  onExportSvg,
-  onFit,
-  canProject,
-  canNote,
-  canDimension,
   undoLabel,
   redoLabel,
   rightContent,
@@ -105,12 +89,50 @@ export default function DrawingToolbar({
       <button className="toolbar-btn" aria-label="Clone document" title="Clone document" onClick={handleClone}>
         <span className="material-icons-outlined">file_copy</span>
       </button>
-      <div className="toolbar-group-gap" />
-      <button className="toolbar-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
+    </AppHeader>
+  )
+}
+
+export interface DrawingToolRowProps {
+  panelsOpen: boolean
+  onTogglePanels: () => void
+  onBaseView: () => void
+  onProjectedView: () => void
+  onNote: () => void
+  onDimension: () => void
+  onExportSvg: () => void
+  onFit: () => void
+  canProject: boolean
+  canNote: boolean
+  canDimension: boolean
+}
+
+/**
+ * The second chrome row under the drawing header, matching the part and
+ * assembly tool bands: the phone panels toggle first, then the placement
+ * gestures and the view actions.
+ */
+export function DrawingToolRow({
+  panelsOpen,
+  onTogglePanels,
+  onBaseView,
+  onProjectedView,
+  onNote,
+  onDimension,
+  onExportSvg,
+  onFit,
+  canProject,
+  canNote,
+  canDimension,
+}: DrawingToolRowProps) {
+  return (
+    <div className="editor-toolbar">
+      <PanelsToggle open={panelsOpen} onToggle={onTogglePanels} />
+      <button className="editor-btn" aria-label="Base View" title="Base View" onClick={onBaseView}>
         <Icon src={drawingBaseViewIcon} />
       </button>
       <button
-        className="toolbar-btn"
+        className="editor-btn"
         aria-label="Projected View"
         title="Projected View (P)"
         onClick={onProjectedView}
@@ -119,7 +141,7 @@ export default function DrawingToolbar({
         <Icon src={drawingProjectedViewIcon} />
       </button>
       <button
-        className="toolbar-btn"
+        className="editor-btn"
         aria-label="Note"
         title="Note (N)"
         onClick={onNote}
@@ -128,7 +150,7 @@ export default function DrawingToolbar({
         <Icon src={drawingNoteIcon} />
       </button>
       <button
-        className="toolbar-btn"
+        className="editor-btn"
         aria-label="Dimension"
         title="Dimension (D)"
         onClick={onDimension}
@@ -137,12 +159,12 @@ export default function DrawingToolbar({
         <Icon src={drawingNoteIcon} />
       </button>
       <div className="toolbar-group-gap" />
-      <button className="toolbar-btn" aria-label="Export" title="Export" onClick={onExportSvg}>
+      <button className="editor-btn" aria-label="Export" title="Export" onClick={onExportSvg}>
         <Icon src={exportIcon} />
       </button>
-      <button className="toolbar-btn" aria-label="Fit sheet" title="Fit sheet (F)" onClick={onFit}>
+      <button className="editor-btn" aria-label="Fit sheet" title="Fit sheet (F)" onClick={onFit}>
         <Icon src={fitIcon} />
       </button>
-    </AppHeader>
+    </div>
   )
 }

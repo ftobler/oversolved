@@ -13,7 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Part from '@/pages/Part'
 import AssemblyToolbar from '@/pages/AssemblyToolbar'
-import DrawingToolbar from '@/pages/DrawingToolbar'
+import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { GizmoFrame } from '@/components/misc/GizmoCorner'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { iconMaskSrc } from '@/components/shared/iconMask'
@@ -208,21 +208,27 @@ describe('control names', () => {
 
   it('names every control on the drawing toolbar', () => {
     toolbar(
-      <DrawingToolbar
-        docName="Drawing"
-        onRename={async () => true}
-        handleSave={() => true}
-        handleClone={() => {}}
-        onBaseView={() => {}}
-        onProjectedView={() => {}}
-        onNote={() => {}}
-        onDimension={() => {}}
-        onExportSvg={() => {}}
-        onFit={() => {}}
-        canProject
-        canNote
-        canDimension
-      />,
+      <>
+        <DrawingToolbar
+          docName="Drawing"
+          onRename={async () => true}
+          handleSave={() => true}
+          handleClone={() => {}}
+        />
+        <DrawingToolRow
+          panelsOpen={false}
+          onTogglePanels={() => {}}
+          onBaseView={() => {}}
+          onProjectedView={() => {}}
+          onNote={() => {}}
+          onDimension={() => {}}
+          onExportSvg={() => {}}
+          onFit={() => {}}
+          canProject
+          canNote
+          canDimension
+        />
+      </>,
     )
     expect(screen.getByRole('button', { name: 'Fit sheet' })).toBeInTheDocument()
     expectEveryControlNamed()

@@ -8,7 +8,6 @@
    two lists. */
 .app-header,
 .doc-container,
-.drawing-workspace,
 .tile-menu {
   -webkit-user-select: none;
   user-select: none;

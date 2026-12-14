@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   fitViewBox,
+  MIN_FREE_WIDTH,
   panViewBox,
   pinchViewBox,
   resizeViewBox,
   wheelViewBox,
+  type FitObstruction,
   type ViewBox,
   type ViewSize,
 } from '@/components/drawing/viewBox'
@@ -40,6 +42,45 @@ describe('drawing viewBox transforms', () => {
     expect(withoutSize.y).toBeCloseTo(-margin, 12)
     expect(withoutSize.w).toBeCloseTo(PAPER[0] + margin * 2, 12)
     expect(withoutSize.h).toBeCloseTo(PAPER[1] + margin * 2, 12)
+  })
+
+  it('fits the paper inside the free rect between the floating cards', () => {
+    const size: ViewSize = { width: 1200, height: 800 }
+    const insets: FitObstruction = { left: 292, right: 312 }
+    const box = fitViewBox(PAPER, size, insets)
+    const scale = size.width / box.w
+    expect(scale).toBeCloseTo(size.height / box.h, 12)
+    const margin = Math.max(10, Math.min(PAPER[0], PAPER[1]) * 0.04)
+    const marginPx = margin * scale
+    const leftPx = (0 - box.x) * scale
+    const rightPx = (PAPER[0] - box.x) * scale
+    const topPx = (0 - box.y) * scale
+    const bottomPx = (PAPER[1] - box.y) * scale
+
+    expect(leftPx).toBeGreaterThanOrEqual(insets.left + marginPx - 1e-6)
+    expect(rightPx).toBeLessThanOrEqual(size.width - insets.right - marginPx + 1e-6)
+    expect(topPx).toBeGreaterThanOrEqual(marginPx - 1e-6)
+    expect(bottomPx).toBeLessThanOrEqual(size.height - marginPx + 1e-6)
+    const freeCenter = (insets.left + size.width - insets.right) / 2
+    expect(Math.abs((leftPx + rightPx) / 2 - freeCenter)).toBeLessThanOrEqual(0.5)
+    expect((topPx + bottomPx) / 2).toBeCloseTo(size.height / 2, 9)
+  })
+
+  it('keeps today\'s fit with zero insets', () => {
+    const size: ViewSize = { width: 800, height: 600 }
+    expect(fitViewBox(PAPER, size, { left: 0, right: 0 })).toEqual(fitViewBox(PAPER, size))
+    expect(fitViewBox(PAPER, size, null)).toEqual(fitViewBox(PAPER, size))
+  })
+
+  it('falls back to the whole stage when the free rect is below the floor', () => {
+    const size: ViewSize = { width: 800, height: 600 }
+    const whole = fitViewBox(PAPER, size)
+    const belowFloor: FitObstruction = {
+      left: 400,
+      right: size.width - 400 - (MIN_FREE_WIDTH - 1),
+    }
+    expect(fitViewBox(PAPER, size, belowFloor)).toEqual(whole)
+    expect(fitViewBox(PAPER, size, { left: 500, right: 500 })).toEqual(whole)
   })
 
   it('keeps the point under the cursor fixed through a wheel zoom', () => {
