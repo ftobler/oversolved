@@ -7,6 +7,7 @@ import type { SheetResult } from '@/kernel/sheet/sheetState'
 import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { applyEditFrame, applyGeometryToFeature, shouldBakeSketchGeometry } from '@/utils/yamlMutations/solveResult'
 import type { RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
+import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 
 import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
 import { failLoud } from '@/stores/stateInvariants'
@@ -238,6 +239,16 @@ export function useSolver(
         results[id] = { solved: {}, status: 'suppressed' }
         continue
       }
+      // An unplaced sketch was skipped before the solver: no geometry, no
+      // frame, and its authored seed must not be published as solved geometry.
+      if (feature.status === SKETCH_NEEDS_PLANE_STATUS) {
+        results[id] = {
+          solved: {},
+          status: SKETCH_NEEDS_PLANE_STATUS,
+          ...(feature.solver_warning !== undefined && { solver_warning: feature.solver_warning }),
+        }
+        continue
+      }
       if (feature.geometry) {
         // A failed solve still renders below, but it must not move the
         // document: `initial` holds the last satisfied solve. The projection
@@ -404,7 +415,7 @@ export function useSolver(
         if (!feature.plane_transform) continue
         // The plane this frame belongs to, read from the solved document's own
         // row: a later re-pick to another plane must not draw the sketch on the
-        // old one. A row without a plane is the kernel's Front default.
+        // old one. A row without a plane never carries a frame.
         const row = (cloned.features ?? []).find(candidate => candidate.id === id)
         const plane = row?.kind === 'sketch' && typeof row.plane === 'string' ? row.plane : undefined
         next[id] = {

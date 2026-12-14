@@ -7,7 +7,6 @@ import {
   bareRef,
   featureById,
   featureLabel,
-  isView,
   dimensionView,
   dimensionsOf,
   noteTarget,
@@ -37,9 +36,6 @@ export interface DrawingTreeProps {
   statuses: readonly DrawingViewStatus[]
   selectedId: string | null
   editingId: string | null
-  // Rows whose source part the workspace lost: the tree marks them red even
-  // before a projection ever asked for the view.
-  missingViewIds?: ReadonlySet<string>
   onSelect: (id: string) => void
   onEdit: (id: string) => void
   onRename: (id: string, currentName: string) => void
@@ -75,7 +71,6 @@ export function DrawingTree({
   statuses,
   selectedId,
   editingId,
-  missingViewIds,
   onSelect,
   onEdit,
   onRename,
@@ -157,10 +152,7 @@ export function DrawingTree({
     const selected = selectedId === id
     const editing = editingId === id
     const status = statusOfView(statuses, id)
-    const missing = isView(feature)
-      ? missingViewIds?.has(id) ?? false
-      : false
-    const mark = missing ? { level: 'error' as const, message: 'the source part is missing' } : statusMark(status)
+    const mark = statusMark(status)
     const hidden = feature.kind !== 'sheet' && feature.visible === false
     const isSheet = feature.kind === 'sheet'
     return (

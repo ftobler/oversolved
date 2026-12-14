@@ -1560,8 +1560,15 @@ function planeRefProblem(plane: unknown, ctx: ValueContext, label = 'plane'): st
   return planeTargetProblem(plane, ctx, label)
 }
 
+// An empty or whitespace-only plane is the clear: it leaves the sketch
+// unplaced until a plane is picked again.
+function optionalPlaneProblem(value: unknown, ctx: ValueContext): string | null {
+  if (typeof value === 'string' && value.trim().length === 0) return null
+  return planeRefProblem(value, ctx)
+}
+
 function setFeaturePlane(raw: RawStep, ctx: ValueContext): ValueViolation | null {
-  const problem = planeRefProblem(raw.plane, ctx)
+  const problem = optionalPlaneProblem(raw.plane, ctx)
   return problem === null ? null : invalid(problem)
 }
 
@@ -1639,7 +1646,7 @@ function addPlane(raw: RawStep, ctx: ValueContext): ValueViolation | null {
 
 function addSketch(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   if (raw.plane === undefined) return null
-  const problem = planeRefProblem(raw.plane, ctx)
+  const problem = optionalPlaneProblem(raw.plane, ctx)
   return problem === null ? null : invalid(problem)
 }
 

@@ -5,7 +5,7 @@
 //! reach SVG, PDF and DXF, so the DXF layer list is this table's layer names in
 //! order.
 
-use export_2d::style::{StyleDef, StyleTable};
+use export_2d::style::{Fill, StyleDef, StyleTable};
 
 use crate::doc::features::{LengthUnit, Standard, TangentEdges};
 
@@ -165,12 +165,12 @@ fn iso_table() -> StyleTable {
         StyleDef::new(CENTER, 0.25, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
         // The DIM layer's only closed shapes are its arrowheads, so its fill is
         // the ink the heads are filled with; open lines and text ignore it.
-        StyleDef::new(DIM, 0.25, "DIM").with_fill("#000000"),
+        StyleDef::new(DIM, 0.25, "DIM").with_fill(Fill::Ink),
         StyleDef::new(TEXT, 0.25, "TEXT"),
         StyleDef::new(HATCH, 0.25, "HATCH"),
         StyleDef::new(FRAME, 0.7, "FRAME"),
         StyleDef::new(TITLE, 0.35, "TITLE"),
-        StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, 0.25, "CENTER"),
     ])
 }
@@ -183,12 +183,12 @@ fn ansi_table() -> StyleTable {
         StyleDef::new(HIDDEN, 0.3, "HIDDEN").with_dash([3.0, 1.0]),
         StyleDef::new(THIN, 0.3, "THIN"),
         StyleDef::new(CENTER, 0.3, "CENTER").with_dash([19.0, 3.0, 3.0, 3.0]),
-        StyleDef::new(DIM, 0.3, "DIM").with_fill("#000000"),
+        StyleDef::new(DIM, 0.3, "DIM").with_fill(Fill::Ink),
         StyleDef::new(TEXT, 0.3, "TEXT"),
         StyleDef::new(HATCH, 0.3, "HATCH"),
         StyleDef::new(FRAME, 0.6, "FRAME"),
         StyleDef::new(TITLE, 0.3, "TITLE"),
-        StyleDef::new(HIT, 0.0, "TITLE").with_fill("none"),
+        StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, 0.3, "CENTER"),
     ])
 }
@@ -250,6 +250,15 @@ mod tests {
         assert_eq!(ansi.get(VISIBLE).expect("visible").width_mm, 0.6);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").width_mm, 0.3);
         assert_eq!(ansi.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 1.0]));
+    }
+
+    #[test]
+    fn dim_arrowheads_are_ink_and_hit_cells_are_unfilled() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = table(standard);
+            assert_eq!(table.get(DIM).expect("the DIM style").fill, Fill::Ink);
+            assert_eq!(table.get(HIT).expect("the HIT style").fill, Fill::None);
+        }
     }
 
     #[test]

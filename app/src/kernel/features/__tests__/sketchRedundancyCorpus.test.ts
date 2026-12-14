@@ -20,6 +20,7 @@ import { resolveSketchPlane } from '../postRegister'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { initGlobalRepo } from '../../query'
+import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 import { leakedIds } from '@/testing/warningText'
 
 const solveBytes = loadSolver()
@@ -64,9 +65,10 @@ describe.skipIf(!solveBytes || !topologyBytes)('corpus sketches report zero redu
           // coverage; this is a test-only substitute, not a kernel fallback.
           resolveSketchPlane(plane, repo)
         } catch {
-          replayFeature = { ...feature, plane: undefined }
+          replayFeature = { ...feature, plane: '@builtin_plane_front' }
         }
         const out = solveSketch(replayFeature, repo, {})
+        expect(out.status).not.toBe(SKETCH_NEEDS_PLANE_STATUS)
         // The live warning text of every corpus sketch is the widest
         // warning-producing replay the repo has, so the names-for-people
         // tripwire reads it here rather than a frozen copy.

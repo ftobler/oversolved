@@ -140,7 +140,7 @@ fn write_primitive(
 ) {
     let style = primitive.style();
     let def = styles.resolve(style.id, &style.layer);
-    let fill = def.fill.as_deref().filter(|value| *value != "none");
+    let fill = def.fill.colour();
     // A zero-width unfilled shape is the title block's invisible hit area. The
     // canvas needs it to pick an empty cell; paper never prints it.
     if def.width_mm == 0.0 && fill.is_none() {

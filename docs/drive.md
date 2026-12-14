@@ -142,7 +142,7 @@ A script is an array (or `{ steps: [...] }`) of steps:
   "steps": [
     { "command": "set_tool_rect" },
     { "command": "undo", "continueOnError": true },
-    { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle" } },
+    { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle", "plane": "@builtin_plane_front" } },
     { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true } }
   ]
 }
@@ -485,7 +485,9 @@ npm run drive -- replay repro.json
   problem list and `notes` a run or measure reply does; a failed, partial or
   warned feature
   makes `ok` false and exits 1 while the file is still written, so a file that
-  differs from the document is never reported as a clean export. An
+  differs from the document is never reported as a clean export. An unplaced
+  sketch (`needs_plane`) is a warning row that still blocks export because no
+  geometry was built for it. An
   informational note does not enter that verdict: the file is the geometry the
   note describes. The reply names
   `length_unit` (the document) and `file_unit: "mm"` (the bytes). STEP and STL
@@ -728,7 +730,10 @@ banner on stdout, so a client config must use the direct node invocation.
   name (`line 1, point 2`), the raw ids in the row's `free` list,
   and its `featureDeltas` row carries the same `dof`. Neither makes a run or a
   measure `ok` false, and both are sketch warning rows an export tolerates (see
-  below). A dimension at an arc's extreme is the same warning row: when an axis
+  below). An unplaced sketch is a warning row too: status `needs_plane`,
+  message `Unplaced: the sketch has no plane; pick a plane to place it.`; it is
+  not solved and draws nothing, and unlike the other sketch warnings it blocks
+  export because no geometry was built. A dimension at an arc's extreme is the same warning row: when an axis
   distance's value equals the solved radius of the arc endpoint it names, the
   row only repeats the radius and cannot hold the angle, so the sketch's
   first-order verdict is underconstrained by one rotation. The message names
@@ -767,8 +772,9 @@ banner on stdout, so a client config must use the direct node invocation.
   the answer, so any feature in `features` (failed, partial or warned) makes it
   `ok: false` even though the bytes are still written; the carve-out is a
   sketch warning row (underconstrained, or fully constrained with an ignored
-  constraint), which leaves `ok` true because the file is sound; a note does not
-  change that verdict. An
+  constraint), which leaves `ok` true because the file is sound; an unplaced
+  sketch (`needs_plane`) is not tolerated and blocks export because no geometry
+  was built. A note does not change that verdict. An
   assembly export
   carries `solve`, `mates`, `parts`, `instances` and `summary` like a measure,
   and is `ok: false` when the solve did not run or a mate or bound part reported
@@ -1408,8 +1414,10 @@ banner on stdout, so a client config must use the direct node invocation.
   plane or face query that does not resolve fails the sketch or `add_plane`
   feature with the cause named: a plane feature defined later in the log (a
   sketch's message names both rows and the one-step fix, `reorder_features`
-  before this row) or a face query nothing registers any more. Only an absent or
-  empty query keeps Front.
+  before this row) or a face query nothing registers any more. An absent or
+  empty query (including a whitespace-only string, which `set_feature_plane`
+  accepts as the clear) leaves the sketch unplaced: it reports `needs_plane`,
+  is not solved and draws nothing, and blocks export until a plane is picked.
   `add_sketch.plane` and `set_feature_plane.plane` also take the selector
   itself, `{selector: <a select selector naming exactly one face>}`: the
   headless drive resolves it against the settled solve and stores the query

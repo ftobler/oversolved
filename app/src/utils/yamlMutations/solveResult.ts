@@ -277,6 +277,9 @@ export function applyEditFrame(
   if (frame === undefined) return false
   const feature = (doc.features ?? []).find(candidate => candidate.id === featureId)
   if (feature?.kind !== 'sketch') return false
+  // An unplaced sketch has no plane to remember, and clearing the plane dropped
+  // any earlier frame: a stale solve must not seed one back into the row.
+  if (typeof feature.plane !== 'string' || feature.plane.trim() === '') return false
   if (editingFeatureId !== featureId && feature.edit_frame !== undefined) return false
   if (sameFrame(feature.edit_frame, frame)) return false
   // Fresh arrays: the solver's result is still rendered from, and the stored

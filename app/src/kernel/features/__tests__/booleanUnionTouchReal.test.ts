@@ -61,7 +61,7 @@ function rectAt(
 }
 
 /** One axis-aligned box as the drive builds it: a rectangle sketch and an
- *  extrude. `plane` places the sketch, so the default Front plane starts the
+ *  extrude. `plane` places the sketch, so the Front plane starts the
  *  box at z 0 and an offset plane starts it at that z. */
 function boxAt(
   sketchId: string,

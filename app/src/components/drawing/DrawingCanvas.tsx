@@ -36,8 +36,8 @@ export interface DrawingCanvasProps {
   paper: [number, number]
   hovered: string | null
   selected: string | null
-  // Views whose source part the workspace lost: recolour their Rust geometry
-  // red rather than drawing a second shape.
+  // Views whose source the workspace lost: recolour their Rust geometry red
+  // rather than drawing a second shape.
   missingViews?: ReadonlySet<string>
   pickInfo: (pick: string) => DrawingPickInfo | null
   // The doc-derived placement fallback, so a drag still starts when a headless
@@ -542,11 +542,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (selected !== null) {
       rules.push(`.drawing-visible [data-pick="${cssString(selected)}"] { stroke: #ff8c1a !important; }`)
     }
+    // The overlay colours read against the dark paper; the brighter error red
+    // matches the status card instead of the old dim red that lost contrast.
     for (const view of missingViews ?? []) {
-      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #d9342b !important; }`)
+      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #ff6b61 !important; }`)
     }
     for (const [id, level] of dimensionMarks ?? []) {
-      const colour = level === 'error' ? '#d9342b' : '#9aa0a6'
+      const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
       rules.push(`.drawing-visible [data-pick="d:${cssString(id)}"] { stroke: ${colour} !important; fill: ${colour} !important; }`)
     }
     return rules.join('\n')
@@ -576,7 +578,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onContextMenu={event => event.preventDefault()}
     >
       <style>{style}</style>
-      <rect className="drawing-paper" x={0} y={0} width={paper[0]} height={paper[1]} fill="#ffffff" />
+      {/* The paper fill and ink colour come from Drawing.css so the sheet
+          follows the app theme; the SVG writer's ink is `currentColor` here. */}
+      <rect className="drawing-paper" x={0} y={0} width={paper[0]} height={paper[1]} />
       <g className="drawing-visible">
         {groups.map(group => (
           <g

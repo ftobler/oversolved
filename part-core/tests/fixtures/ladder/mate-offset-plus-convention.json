@@ -115,7 +115,7 @@
         ]
       },
       "output": {
-        "version": 10,
+        "version": 11,
         "kind": "assembly",
         "features": [
           {

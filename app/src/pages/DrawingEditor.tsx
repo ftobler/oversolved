@@ -44,9 +44,7 @@ import {
   isView,
   paperOf,
   sheetFeatures,
-  sourceOfView,
   takenFrom,
-  viewFeatures,
   viewPlacement,
 } from '@/drawing/viewModel'
 import {
@@ -398,17 +396,9 @@ export default function DrawingEditor({
 
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
 
-  const missingViewIds = useMemo(() => {
-    const missing = new Set<string>()
-    if (!doc) return missing
-    for (const view of viewFeatures(doc)) {
-      const source = sourceOfView(doc, view.id)
-      if (source === null) continue
-      const entry = entries.find(row => row.id === source)
-      if (!entry || entry.docKind !== 'part') missing.add(view.id)
-    }
-    return missing
-  }, [doc, entries])
+  // The host owns the missing-source rule; the canvas and the tree both read
+  // its state rather than keeping an editor-local copy.
+  const missingViewIds = useMemo(() => new Set(hostState.missing.keys()), [hostState.missing])
 
   const labelOf = useCallback((id: string) => {
     const feature = doc ? featureById(doc, id) : undefined
@@ -1062,7 +1052,6 @@ export default function DrawingEditor({
                 statuses={statuses}
                 selectedId={selectedId}
                 editingId={editingId}
-                missingViewIds={missingViewIds}
                 onSelect={selectFeature}
                 onEdit={beginEdit}
                 onRename={(id, name) => setRenameTarget({ id, name })}

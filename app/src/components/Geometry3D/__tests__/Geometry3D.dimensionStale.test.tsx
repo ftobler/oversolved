@@ -120,6 +120,7 @@ function renderGeometry(constraints: Constraints) {
       solved={solved}
       constraints={constraints}
       activeFeatureId={featureId}
+      plane="@builtin_plane_front"
       visible
       suppressed={false}
     />,
@@ -176,6 +177,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         solved={postSolve}
         constraints={dimensions(12)}
         activeFeatureId={featureId}
+        plane="@builtin_plane_front"
         visible
         suppressed={false}
       />,
@@ -200,6 +202,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         solved={structuredClone(solved)}
         constraints={withSymbol(dimensions(12))}
         activeFeatureId={featureId}
+        plane="@builtin_plane_front"
         visible
         suppressed={false}
       />,
@@ -246,6 +249,7 @@ describe('dimensions while the sketch geometry is stale', () => {
         solved={structuredClone(solved)}
         constraints={withSymbol(dimensions(10))}
         activeFeatureId={featureId}
+        plane="@builtin_plane_front"
         visible
         suppressed={false}
       />,
