@@ -169,6 +169,14 @@ describe('featureFailure', () => {
     expect(assembly).toBe('Underconstrained: 4 degrees of freedom.')
   })
 
+  it('marks an unplaced sketch as an incomplete warning, not an error', () => {
+    const warning = 'Unplaced: the sketch has no plane; pick a plane to place it.'
+    expect(featureFailure('sk1', { sk1: { status: 'needs_plane', solver_warning: warning } }, {}))
+      .toEqual({ failed: false, level: 'warning', message: warning })
+    expect(featureFailure('sk1', { sk1: { status: 'needs_plane' } }, {}))
+      .toEqual({ failed: false, level: 'warning', message: warning })
+  })
+
   it('treats a suppressed feature as switched off, not failed', () => {
     // It used to render red AND struck through at the same time.
     expect(featureFailure('ex1', { ex1: { status: 'suppressed' } }, {}).failed).toBe(false)

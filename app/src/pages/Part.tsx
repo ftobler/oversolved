@@ -1297,6 +1297,8 @@ export default function Part() {
         solveResults?.[featureId],
         sketchFrames?.[featureId],
         feature?.kind === 'sketch' ? feature.plane : undefined,
+        undefined,
+        true,
       )
       if (!frame) return null
       return findProjectedEdgeFacts(query, frameFromPlaneTransform(frame.plane_transform))
@@ -1664,6 +1666,7 @@ export default function Part() {
       sketchFrames?.[activeSketchFeatureId],
       activeSketch.plane,
       activeSketch.edit_frame,
+      true,
     )
     if (!frame) return
 

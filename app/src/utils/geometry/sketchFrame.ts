@@ -29,10 +29,19 @@ function frameWithDerivedOrigin(plane_transform: PlaneTransform): ResolvedSketch
 
 /**
  * The frame a sketch draws on, in this order: this solve's own frame; then, for
- * a result that ran but carries no frame, the frame stored at the end of its
- * edit before the last one the session saw; then, for no result at all, the
- * session's last frame before the stored one; then the builtin the query names,
- * else nothing.
+ * a result that ran but carries no frame (the plane pick broke) while the
+ * sketch is not being edited, the frame stored at the end of its edit before
+ * the last one the session saw; then, for no result at all, the session's last
+ * frame before the stored one; then the builtin the query names, else nothing.
+ * While the sketch is the open edit neither the stored edit-time preview nor
+ * the session's remembered frame draws it; only this edit's solve frame or the
+ * builtin its query names can, so a cleared or broken plane shows nothing.
+ *
+ * An absent or empty plane query has no frame at all: nothing solves it, and
+ * no remembered or stored frame can stand in, because those belong to an
+ * earlier plane pick. There is deliberately no identity fallback either. A face
+ * or user-plane sketch whose frame cannot be resolved is not drawn at the world
+ * origin: drawing it there is the spring-back bug, not a sensible default.
  *
  * A remembered frame is used only when it was resolved for the plane the sketch
  * names now. The same pick failing later keeps its last correct position, but a
@@ -46,11 +55,6 @@ function frameWithDerivedOrigin(plane_transform: PlaneTransform): ResolvedSketch
  * keeps the session's frame first so the sketch never jumps to an older
  * edit-time position for the solve's duration.
  *
- * There is deliberately no identity fallback. A face or user-plane sketch whose
- * frame cannot be resolved is not drawn at the world origin: drawing it there
- * is the spring-back bug, not a sensible default. An absent query is the
- * documented Front default the kernel also applies, so it resolves to Front.
- *
  * `originLocal` always belongs to the frame it is returned with, so a remembered
  * origin can never be paired with a fresh transform.
  */
@@ -59,14 +63,18 @@ export function sketchFrame(
   remembered: RememberedSketchFrame | undefined,
   planeQuery: string | undefined,
   editFrame?: PlaneTransform,
+  editing = false,
 ): ResolvedSketchFrame | undefined {
+  // A sketch with no plane pick is unplaced: the kernel skips it and nothing
+  // draws, whatever frame an earlier pick left in memory or in the document.
+  if (planeQuery === undefined || planeQuery === null || planeQuery.trim() === '') return undefined
   if (result?.plane_transform) {
     return {
       plane_transform: result.plane_transform,
       originLocal: result.originLocal ?? projectWorldToSketch([0, 0, 0], result.plane_transform),
     }
   }
-  const rememberedFrame = remembered?.plane_transform
+  const rememberedFrame = !editing && remembered?.plane_transform
     && normalizePlaneQuery(remembered.plane) === normalizePlaneQuery(planeQuery)
     ? {
       plane_transform: remembered.plane_transform,
@@ -74,14 +82,14 @@ export function sketchFrame(
         ?? projectWorldToSketch([0, 0, 0], remembered.plane_transform),
     }
     : undefined
-  const storedFrame = editFrame ? frameWithDerivedOrigin(editFrame) : undefined
+  const storedFrame = !editing && editFrame ? frameWithDerivedOrigin(editFrame) : undefined
   if (result !== undefined) {
     return storedFrame ?? rememberedFrame ?? builtinFallback(planeQuery)
   }
   return rememberedFrame ?? storedFrame ?? builtinFallback(planeQuery)
 }
 
-function builtinFallback(planeQuery: string | undefined): ResolvedSketchFrame | undefined {
-  const builtin = builtinPlaneTransform(planeQuery || 'builtin_plane_front')
+function builtinFallback(planeQuery: string): ResolvedSketchFrame | undefined {
+  const builtin = builtinPlaneTransform(planeQuery)
   return builtin ? frameWithDerivedOrigin(builtin) : undefined
 }

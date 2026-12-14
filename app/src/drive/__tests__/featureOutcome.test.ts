@@ -33,6 +33,7 @@ const STATUS_TABLE: Array<[string, boolean]> = [
   ['exception', true],
   ['error', true],
   ['overconstrained', true],
+  ['needs_plane', true],
 ]
 
 describe('isFeatureProblem', () => {
@@ -153,6 +154,7 @@ describe('blocksExport', () => {
   it('still blocks every other problem row', () => {
     const blocked: Array<[string, string]> = [
       ['sketch', 'overconstrained'],
+      ['sketch', 'needs_plane'],
       ['sketch', 'missing'],
       ['fillet', 'partial'],
       ['fillet', 'exception'],

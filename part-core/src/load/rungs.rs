@@ -17,6 +17,7 @@ mod sketch;
 use assembly::{step_mate_limit_degrees, step_mate_offset_plus_convention};
 use sketch::{
     step_drop_dead_axis_constraints, step_line_distance_operand_order, step_projection_constraint,
+    step_sketch_plane_front,
 };
 
 use super::checks::{self, is_record_list, MAX_FEATURES, MAX_FEATURE_LIST};
@@ -25,7 +26,8 @@ use super::tables::feature_def_subkey;
 type Step = fn(&mut Value, &mut Vec<String>) -> usize;
 
 /// The rungs in run order, with the version each brings a document up to.
-const STEPS: [(&str, u32, Step); 12] = [
+const STEPS: [(&str, u32, Step); 13] = [
+    ("sketch-plane-front", 11, step_sketch_plane_front),
     ("pattern-source-features", 8, step_pattern_source_features),
     ("pattern-split", 9, step_pattern_split),
     (

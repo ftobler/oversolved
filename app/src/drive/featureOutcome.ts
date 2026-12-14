@@ -8,6 +8,7 @@
 import type { BuildResponse, PartDoc } from '@/types/cad'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { STATUS_NAME, Status } from '@/wasm-kernel/codec'
+import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 import { refusalHintOf, type RefusalHint } from '@/kernel/errors'
 
 /** One sketch's failing projections, split by whether the held entity still has
@@ -230,6 +231,7 @@ function projectionErrorReport(errors: unknown, unpositioned: unknown): Projecti
 
 function defaultMessage(status: string): string {
   if (status === 'overconstrained') return 'the sketch is overconstrained'
+  if (status === SKETCH_NEEDS_PLANE_STATUS) return 'the sketch is unplaced; pick a plane to place it'
   if (status === 'partial') return 'the feature applied only part of its work'
   if (status === 'exception' || status === 'error') return 'the feature failed to build'
   return `the solver reported status '${status}'`

@@ -30,8 +30,8 @@ function loaded(instance: Record<string, unknown>, version = 9): {
 }
 
 describe('the version-10 instance pattern target list', () => {
-  it('is the ladder current version', () => {
-    expect(CURRENT_DOC_VERSION).toBe(10)
+  it('is behind the ladder current version', () => {
+    expect(CURRENT_DOC_VERSION).toBe(11)
   })
 
   it('folds a stored sketch into the leading target and drops the field', () => {
@@ -73,7 +73,7 @@ describe('the version-10 instance pattern target list', () => {
     // A stamp at the ladder's current version promises the fold already ran. The
     // kernel still reads a lingering sketch key as the leading target, so a
     // hand-built current document needs no heal.
-    const { instance_pattern, migrations } = loaded({ sketch: '@sk1' }, 10)
+    const { instance_pattern, migrations } = loaded({ sketch: '@sk1' }, CURRENT_DOC_VERSION)
     expect(instance_pattern).toEqual({ sketch: '@sk1' })
     expect(migrations).toEqual([])
   })

@@ -10,10 +10,10 @@ import { postRegister, resolveSketchPlane, enrichSketchEntity } from '../postReg
 describe('resolveSketchPlane', () => {
   const front = { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] }
 
-  it('keeps the front plane for a missing query', () => {
-    expect(resolveSketchPlane(null, initGlobalRepo())).toEqual(front)
-    expect(resolveSketchPlane(undefined, initGlobalRepo())).toEqual(front)
-    expect(resolveSketchPlane('', initGlobalRepo())).toEqual(front)
+  it('refuses a missing or empty query instead of defaulting to Front', () => {
+    for (const query of [null, undefined, '', '   ']) {
+      expect(() => resolveSketchPlane(query, initGlobalRepo())).toThrow('a sketch has no plane')
+    }
   })
 
   it('resolves a builtin plane by token and by bare name', () => {

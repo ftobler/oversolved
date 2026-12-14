@@ -14,7 +14,7 @@ use super::tables::is_vertex_point_key;
 
 /// The version the ladder migrates to. A document at or past it skips every
 /// rung; anything older runs the rungs it is behind.
-pub const CURRENT_DOC_VERSION: u32 = 10;
+pub const CURRENT_DOC_VERSION: u32 = 11;
 pub const MAX_FEATURES: usize = 10_000;
 pub const MAX_FEATURE_LIST: usize = 10_000;
 /// A fit spline interpolates through the interior vertex keys plus `start` and

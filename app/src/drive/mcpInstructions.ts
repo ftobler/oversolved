@@ -46,6 +46,8 @@ export const SERVER_INSTRUCTIONS = 'Drive the CAD document headlessly: commands 
   + 'Plane names are case-sensitive: use '
   + '@builtin_plane_front, @builtin_plane_top, @builtin_plane_right, a bare seeded name (Front, Top, '
   + 'Right) or @<planeId>; an unmatched plane is an error naming the valid planes. '
+  + 'An add_sketch without a plane is allowed and stays unplaced (not solved and not drawn) until '
+  + 'set_feature_plane picks one. '
   + 'Sketches should be fully constrained: dimension against projected geometry (add_projected_entity; its source takes a part query or a {selector} naming one edge, vertex or face; a face source is one live projection whose members follow later edits, construction: true (or toggle_construction on any member) keeps that whole wire out of the profile while it stays dimensionable, and deleting the constraint freezes the derived members with the same flag) '
   + 'or @builtin_origin, a projected point is a real point so it is a hole site itself, and read dof on the sketch\'s delta row while it warns. '
   + 'add_constraint targets may name a body edge or vertex directly (a ? query, or a {selector} naming one): the drive projects it and adds the row as one step, reusing a projection the sketch already records; the explicit add_projected_entity followed by the projected ref still works. '

@@ -142,7 +142,7 @@ A script is an array (or `{ steps: [...] }`) of steps:
   "steps": [
     { "command": "set_tool_rect" },
     { "command": "undo", "continueOnError": true },
-    { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle" } },
+    { "mutation": { "type": "add_sketch", "featureId": "sk1", "label": "Rectangle", "plane": "@builtin_plane_front" } },
     { "mutation": { "type": "add_rect", "featureId": "sk1", "p0": [0, 0], "p1": [10, 10], "p0Ref": "@builtin_origin", "dimensions": true } }
   ]
 }
@@ -1408,8 +1408,9 @@ banner on stdout, so a client config must use the direct node invocation.
   plane or face query that does not resolve fails the sketch or `add_plane`
   feature with the cause named: a plane feature defined later in the log (a
   sketch's message names both rows and the one-step fix, `reorder_features`
-  before this row) or a face query nothing registers any more. Only an absent or
-  empty query keeps Front.
+  before this row) or a face query nothing registers any more. An absent or
+  empty query leaves the sketch unplaced: it reports `needs_plane`, is not
+  solved and draws nothing until a plane is picked.
   `add_sketch.plane` and `set_feature_plane.plane` also take the selector
   itself, `{selector: <a select selector naming exactly one face>}`: the
   headless drive resolves it against the settled solve and stores the query

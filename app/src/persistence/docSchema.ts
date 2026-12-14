@@ -24,12 +24,12 @@ import { warn } from '@/utils/yamlMutations/helpers'
 import { MAX_ARRAY_COUNT, MAX_ARRAY_CELLS } from '@/utils/core/arrayLimits'
 import { migratePartDocument, openPartDocument } from './partLoad'
 
-// The version the ladder migrates to. A document carrying `version` 10 or newer
+// The version the ladder migrates to. A document carrying `version` 11 or newer
 // skips every rung; anything older (including an unstamped document, reads as 0)
 // runs the rungs whose target version it is behind. `part-core::load` owns the
 // ladder and the rung ids; this constant is the number the rest of the app
 // stamps.
-export const CURRENT_DOC_VERSION = 10
+export const CURRENT_DOC_VERSION = 11
 
 export const MAX_FEATURES = 10_000
 export const MAX_FEATURE_LIST = 10_000

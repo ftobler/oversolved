@@ -521,7 +521,9 @@ const PLANE_REF_NOTE =
   'An unmatched NAME is refused with the valid names; ' +
   'a name never silently falls back to the XY plane. A face query is resolved after the solve; ' +
   'a plane or face query that does not resolve fails the sketch, naming the cause (a plane defined ' +
-  'later in the log tells you to reorder). The measure reply `frames` map reports the resolved ' +
+  'later in the log tells you to reorder). An absent or empty plane leaves the sketch unplaced: it ' +
+  'is not solved and draws nothing, and the reply lists it with status `needs_plane` until ' +
+  '`set_feature_plane` picks a plane. The measure reply `frames` map reports the resolved ' +
   'frame; a run reports the frames it touched or moved (`frames: "all"` for every resolved frame). ' +
   'docs/drive.md (MCP Server) has the face-frame and add_plane mode tables.'
 
@@ -1810,7 +1812,7 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), plane: queryOrSelector(PLANE_QUERY_NOTE) },
   },
   add_sketch: {
-    summary: 'Add a sketch feature, optionally on a plane.',
+    summary: 'Add a sketch feature, optionally on a plane (an unplaced sketch waits for set_feature_plane).',
     note: PLANE_REF_NOTE,
     fields: {
       featureId: str(),
