@@ -91,16 +91,23 @@ function trackedParts(store: Record<string, PartSolid>): boolean {
  *  caught even when the source body itself did not change. */
 function partRoles(kind: string, params: Dict, store: Record<string, PartSolid>): Map<string, SheetRole> {
   const roles = new Map<string, SheetRole>()
-  const named = (role: SheetRole, refs: unknown): void => {
+  /** Name every part a ref (or ref list) resolves to, and return the last one
+   *  that resolved. A part already named keeps the role that named it first, so
+   *  a target naming the source leaves it the source. */
+  const named = (role: SheetRole, refs: unknown): string | null => {
     const list = Array.isArray(refs) ? refs : refs === undefined || refs === null ? [] : [refs]
+    let last: string | null = null
     for (const ref of list) {
       if (typeof ref !== 'string' || ref === '') continue
       try {
-        roles.set(resolvePart(ref, store).id, role)
+        const id = resolvePart(ref, store).id
+        if (!roles.has(id)) roles.set(id, role)
+        last = id
       } catch {
         // A ref that names no body cannot name a tracked one.
       }
     }
+    return last
   }
   if (kind === 'boolean') {
     named('target', params.target)
@@ -111,8 +118,15 @@ function partRoles(kind: string, params: Dict, store: Record<string, PartSolid>)
     named('target', params.subject === 'feature' ? params.target_body : params.body)
   } else if (kind === 'linear_pattern' || kind === 'circular_pattern'
     || kind === 'curve_pattern' || kind === 'instance_pattern') {
-    named(params.subject === 'feature' ? 'target' : 'source',
-      params.subject === 'feature' ? params.target_body : params.source_body)
+    if (params.subject === 'feature') {
+      named('target', params.target_body)
+    } else {
+      named('source', params.source_body)
+      // A Part-subject add fuses its array into the merge target and consumes
+      // the source into it, so the target is a touched part too: a tracked sheet
+      // in either role must be refused, not reshaped behind the recognizer.
+      if ((params.operation ?? 'add') === 'add') named('target', params.target_body)
+    }
   }
   return roles
 }

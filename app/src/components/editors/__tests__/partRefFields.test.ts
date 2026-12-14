@@ -26,17 +26,22 @@ function partFields(): { kind: string; key: string; transform?: (id: string) => 
 describe('body-naming pick fields', () => {
   it('covers every schema that has one', () => {
     // extrude, revolve, sweep, wrap (merge_target) + shell (source_body) + every
-    // pattern kind (source_body and the feature subject's target_body) + the
-    // mirror's feature subject (target_body).
+    // pattern kind (source_body, the feature subject's target_body and the Part
+    // subject's merge target, which shares the key) + the mirror's feature
+    // subject (target_body).
     expect(partFields().map(f => `${f.kind}.${f.key}`).sort()).toEqual([
       'circular_pattern.source_body',
       'circular_pattern.target_body',
+      'circular_pattern.target_body',
       'curve_pattern.source_body',
+      'curve_pattern.target_body',
       'curve_pattern.target_body',
       'extrude.merge_target',
       'instance_pattern.source_body',
       'instance_pattern.target_body',
+      'instance_pattern.target_body',
       'linear_pattern.source_body',
+      'linear_pattern.target_body',
       'linear_pattern.target_body',
       'mirror.target_body',
       'revolve.merge_target',

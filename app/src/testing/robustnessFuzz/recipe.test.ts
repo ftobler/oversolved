@@ -314,6 +314,27 @@ describe('the geometry-fuzz recipe generator', () => {
     expect(keeps).toEqual(new Set(['above', 'below', 'both']))
   })
 
+  it('appends the split and merge-target pair from its own stream', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const plain = generateRecipe(seed)
+      const tailed = generateRecipe(seed, { patternMergeTargetTail: true })
+      expect(tailed.steps.slice(0, plain.steps.length)).toEqual(plain.steps)
+      expect(tailed.steps).toHaveLength(plain.steps.length + 2)
+      const [split, array] = tailed.steps.slice(-2)
+      expect(split.kind).toBe('split')
+      expect(array.kind).toBe('linear-array')
+      if (split.kind !== 'split' || array.kind !== 'linear-array') continue
+      // The split mints the second part, and the array lands the first half's
+      // copies in it.
+      expect(split.keep).toBe('both')
+      expect(split.fraction).toBeGreaterThanOrEqual(0.3)
+      expect(split.fraction).toBeLessThanOrEqual(0.7)
+      expect(array.target).toBe(PRIMARY_PART)
+      expect(array.mergeTarget).toBe(`${PRIMARY_PART}_1`)
+      expect(array.mergeTarget).not.toBe(array.target)
+    }
+  })
+
   it('draws one start plus at most eight edits, all on the grid', () => {
     for (let seed = 0; seed < SEEDS; seed++) {
       const { steps } = generateRecipe(seed)

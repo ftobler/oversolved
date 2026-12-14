@@ -33,6 +33,21 @@ describe('the pattern mutation catalog', () => {
     expect(mutationInfoOf('add_circular_pattern').note ?? '').toContain('equal_spacing')
   })
 
+  it('describes target_body for both subjects', () => {
+    // A Part-subject Add lands its array in the target and consumes the source;
+    // a Feature subject applies every source to it. One row, both readings.
+    for (const type of [
+      'add_linear_pattern', 'add_circular_pattern', 'add_curve_pattern', 'add_instance_pattern', 'add_pattern',
+    ] as const) {
+      const note = mutationInfoOf(type).fields.target_body.note ?? ''
+      expect(note, type).toContain('`target_body`')
+      expect(note, type).toContain('Part subject')
+      expect(note, type).toContain('consumes the source')
+      expect(note, type).toContain('Feature subject')
+    }
+    expect(mutationInfoOf('add_circular_pattern').note ?? '').toContain('the source is instance 0')
+  })
+
   it('publishes the inline fields and both setters', () => {
     const add = mutationInfoOf('add_linear_pattern')
     for (const field of ['source_features', 'source_feature', 'count', 'pitch', 'direction', 'second_direction', 'count_2', 'pitch_2']) {

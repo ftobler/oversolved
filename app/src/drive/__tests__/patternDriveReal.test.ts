@@ -28,7 +28,7 @@ if (oc && solveBytes) {
 const ready = oc && solveBytes
 const step = (mutation: Record<string, unknown>): ScriptStep => ({ mutation } as ScriptStep)
 
-function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0): PartFeature {
+function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0, plane = '@builtin_plane_front'): PartFeature {
   const points: [number, number][] = [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]
   const entities = points.map((_, i) => ({ id: `l${i}`, kind: 'line' }))
   const initial: Record<string, number[]> = {}
@@ -43,7 +43,7 @@ function rectSketch(id: string, w: number, h: number, x0 = 0, y0 = 0): PartFeatu
     })
     constraints.push({ id: `h${i}`, kind: a[1] === b[1] ? 'horizontal' : 'vertical', target: { entity: `l${i}` } })
   })
-  return { id, kind: 'sketch', plane: '@builtin_plane_front', entities, initial, constraints } as unknown as PartFeature
+  return { id, kind: 'sketch', plane, entities, initial, constraints } as unknown as PartFeature
 }
 
 /** A 40 x 20 x 5 plate with one 4 x 4 slot cut through it at (6, 6). A
@@ -99,6 +99,46 @@ describe.skipIf(!ready)('add_pattern through the drive (real OCC + Rust solver)'
     // 40 x 20 x 5 minus four 4 x 4 x 5 slots.
     expect(measured!.measures.volume).toBeCloseTo(4000 - 320, 4)
     expect(measured!.measures.bodies).toBe(1)
+  }, 240_000)
+
+  it('lands a Part-subject add in another part through the setter', async () => {
+    const doc = seedBuiltins({
+      version: 1,
+      kind: 'part',
+      features: [
+        rectSketch('sk_plate', 20, 20, -10, -10),
+        { id: 'ex_plate', kind: 'extrude', extrude: { sketch: '@sk_plate', distance: 5, direction: 'normal', operation: 'new' } },
+        { id: 'pl_boss', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 4 } },
+        rectSketch('sk_boss', 2, 2, 5, -1, '@pl_boss'),
+        { id: 'ex_boss', kind: 'extrude', extrude: { sketch: '@sk_boss', distance: 2, direction: 'normal', operation: 'new' } },
+      ],
+    } as unknown as PartDoc)
+    const run = await runHeadless({
+      doc,
+      steps: [
+        step({
+          type: 'add_circular_pattern', featureId: 'cp1', label: 'Bosses', subject: 'body',
+          source_body: '@body_ex_boss', operation: 'add', count: 4, angle: 360,
+          axis_origin: [0, 0, 0], axis_direction: [0, 0, 1],
+        }),
+        step({ type: 'set_circular_pattern_field', featureId: 'cp1', field: 'target_body', value: '@body_ex_plate' }),
+      ],
+    })
+    expect(run.ok).toBe(true)
+    const feature = run.doc?.features?.find((entry) => entry.id === 'cp1')
+    expect(feature).toMatchObject({
+      kind: 'circular_pattern',
+      circular_pattern: { subject: 'body', operation: 'add', target_body: '@body_ex_plate' },
+    })
+    expect(run.features.find((problem) => problem.id === 'cp1')).toBeUndefined()
+    // The reply names the target part; the source was consumed into it.
+    expect(run.bodies).toEqual(['body_ex_plate'])
+
+    const measured = await measureHeadless(run.doc!)
+    expect(measured?.ok).toBe(true)
+    expect(measured!.measures.bodies).toBe(1)
+    // The plate plus four bosses, one millimetre of each inside it.
+    expect(measured!.measures.volume).toBeCloseTo(2000 + 4 * 4, 4)
   }, 240_000)
 
   it('rewrites the retired instance pattern sketch key into its target list and says so', async () => {

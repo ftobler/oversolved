@@ -126,6 +126,10 @@ export interface RecipeLinearArray {
   // instance indices to leave out.
   centered?: boolean
   skip?: number[]
+  // The part the array fuses into (`target_body`): the source is consumed into
+  // it, so the step needs a second part beside `target`. Only the
+  // `patternMergeTargetTail` recipe draws one.
+  mergeTarget?: string
 }
 
 export interface RecipeCircularArray {
@@ -345,6 +349,11 @@ export interface RecipeOptions {
   // DERIVED PRNG (`seed ^ SHEET_SALT`). A new seed family: the main stream is
   // untouched, so every existing pinned seed draws the same chain.
   sheetTail?: boolean
+  // Append the merge-target pair (a keep-both split, then a linear array that
+  // fuses one half into the other) from a DERIVED PRNG
+  // (`seed ^ PATTERN_MERGE_TARGET_SALT`). A new seed family: the main stream is
+  // untouched, so every existing pinned seed draws the same chain.
+  patternMergeTargetTail?: boolean
 }
 
 // The number of leading display-sorted edges an edge pick is allowed to land
@@ -554,6 +563,7 @@ export function generateRecipe(seed: number, options: RecipeOptions = {}): Recip
   if (options.featureMirrorTail) steps.push(drawFeatureMirrorTail(seed))
   if (options.moveFaceTail) steps.push(drawMoveFaceTail(seed))
   if (options.sheetTail) steps.push(...drawSheetTail(seed))
+  if (options.patternMergeTargetTail) steps.push(...drawPatternMergeTargetTail(seed))
   return { seed, steps }
 }
 
@@ -701,6 +711,38 @@ function drawSplitTail(seed: number): RecipeSplit {
     fraction: drawInt(rnd, 2, 8) / 10,
     keep: drawOf(rnd, ['above', 'below', 'both'] as const),
   }
+}
+
+/**
+ * The split-then-merge pair a `patternMergeTargetTail` recipe appends: a
+ * keep-both split mints the second part, then a linear array fuses the first
+ * half (the source) into the second through `target_body`. One derived stream,
+ * so the main chain and every pinned seed are untouched.
+ */
+export const PATTERN_MERGE_TARGET_SALT = 0x8e4b1f27
+
+function drawPatternMergeTargetTail(seed: number): RecipeStep[] {
+  const rnd = makePrng((seed ^ PATTERN_MERGE_TARGET_SALT) >>> 0)
+  const split: RecipeSplit = {
+    kind: 'split',
+    id: 'pattern_target_split',
+    target: PRIMARY_PART,
+    axis: drawOf(rnd, ['x', 'y', 'z'] as const),
+    // Kept away from the bbox ends so the plane always crosses real material.
+    fraction: drawInt(rnd, 3, 7) / 10,
+    keep: 'both',
+  }
+  // The first sibling keeps PRIMARY_PART, so the second half is `_1`.
+  const array: RecipeLinearArray = {
+    kind: 'linear-array',
+    id: 'pattern_target_tail',
+    target: PRIMARY_PART,
+    mergeTarget: `${PRIMARY_PART}_1`,
+    count: drawInt(rnd, 2, 3),
+    pitch: grid(drawInt(rnd, 2, 4)),
+    axis: drawOf(rnd, ['x', 'y', 'z'] as const),
+  }
+  return [split, array]
 }
 
 // ─── perturbation ───

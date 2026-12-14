@@ -25,8 +25,8 @@ import type { OccModule, OccPntValue, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
-import { AmbiguousPartRefError, resolvePart } from './shared/partResolution'
 import { applyPartOperation } from './partOps'
+import { resolvePatternTargetPart } from './patternTarget'
 import {
   readSourceFaceRows, rebuildNamesForTransformedCopy, transformCopyWithMapping, type NameMaps,
 } from '../occ/transformLineage'
@@ -219,17 +219,7 @@ function resolvePatternTarget(
   source?: NamingRow,
 ): PartSolid {
   const sourceName = featureDisplayName(source, rows)
-  if (explicitRef) {
-    try {
-      return resolvePart(explicitRef, partStore)
-    } catch (e) {
-      swallowUnlessTrap(e)
-      // A ref naming several bodies is a different diagnosis from a missing
-      // one, and its own message lists the ids to choose between.
-      if (e instanceof AmbiguousPartRefError) throw e
-      throw new Error(`${noun}: target_body '${explicitRef}' does not name one part (${extractErrorMessage(e)})`)
-    }
-  }
+  if (explicitRef) return resolvePatternTargetPart(explicitRef, partStore, noun)
   const candidates = Object.values(partStore).filter(
     (part) => part.created_by === sourceId || part.modified_by.includes(sourceId),
   )

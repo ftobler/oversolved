@@ -754,6 +754,7 @@ same on all four kinds.
     subject: body                # body (default) | feature
     source_body: "@extrude1"     # required
     operation: add               # add | new
+    target_body: "@extrude2"     # add only: the part the whole array lands in
     count: 3                     # total instances, source included, at least 1
     pitch: 20.0                  # spacing along direction, document unit
     direction: [1, 0, 0]         # or direction_query, a straight edge or planar face
@@ -812,6 +813,15 @@ intersect. Disjoint copies stay separate bodies, taking the source id plus
 `_1`, `_2`... siblings (the `run` reply summary names the live ids). Use
 `operation: new` to keep the source as instance 0 and give every copy its own
 body.
+
+`target_body` on the Part subject (Add only) lands the whole array in another
+part instead: the source is instance 0 and is consumed into the target like a
+boolean union tool, so `count: 4` puts four copies in the target and leaves no
+source row. The target keeps its id, name and colour, and a copy that misses it
+becomes a sibling part beside it. An empty `target_body` fuses into the source as
+before, one naming the source itself is the same as empty, and `operation: new`
+ignores a stored target. A target that names no part, or several, is refused by
+name.
 
 Both kinds always count the source, and there is no include-source option: the
 source occupies instance 0, so `count: 3` makes two copies and `count: 2` makes

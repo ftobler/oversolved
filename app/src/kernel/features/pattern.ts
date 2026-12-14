@@ -33,6 +33,7 @@ import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { applyPartPattern, resolvePatternSourcePart, type PartPatternResult } from './patternPart'
 import { solveFeaturePattern, type PatternResult } from './patternFeature'
+import { resolvePatternTargetPart } from './patternTarget'
 import { patternSubject } from '@/utils/core/patternSubject'
 import { canonicalSkip, skipValue, type SkipEntry } from '@/utils/core/patternSkip'
 import {
@@ -147,10 +148,22 @@ export function solvePatternInstances(
   if (subject === 'body') {
     const part = resolvePatternSourcePart(sub, partStore)
     const operation = (sub.operation as string) ?? 'add'
+    // The merge target is an Add field: "new" mints independent parts and
+    // ignores whatever the target row still stores (the mirror's
+    // keep_original/merge precedent for a field one mode ignores). A target
+    // that resolves to the source itself is the fuse-into-the-source path, so
+    // a stale pick stays harmless.
+    const targetRef = (sub.target_body as string) ?? ''
+    const resolvedTarget = operation === 'add' && targetRef !== ''
+      ? resolvePatternTargetPart(targetRef, partStore, 'pattern')
+      : null
+    const distinctTarget = resolvedTarget !== null && resolvedTarget.id !== part.id ? resolvedTarget : null
     const built = build()
     // Count 1, 1x1, or a skip list covering every generated instance, leaves the
-    // source exactly as it was: ok, no warning, and `new` mints nothing.
-    if (built.copies.length === 0) {
+    // source exactly as it was: ok, no warning, and `new` mints nothing. A
+    // distinct target still fuses the source alone into it, because the user
+    // asked for this part into that one.
+    if (built.copies.length === 0 && distinctTarget === null) {
       const noop: PartPatternResult = {
         status: 'ok',
         body_id: part.id,
@@ -159,7 +172,9 @@ export function solvePatternInstances(
       }
       return withWarnings(noop, built.warnings, built.extra)
     }
-    const result = applyPartPattern(oc, scope, table, part, built.copies, operation, featureId, partStore)
+    const result = applyPartPattern(
+      oc, scope, table, part, built.copies, operation, featureId, partStore, distinctTarget,
+    )
     return withWarnings(result, built.warnings, built.extra)
   }
 

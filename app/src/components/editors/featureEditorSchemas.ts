@@ -720,6 +720,13 @@ export const PATTERN_SOURCE_FIELDS: EditorFieldDef[] = [
   { type: 'select', key: 'operation', label: 'Operation', default: 'add',
     showWhen: (d) => d.subject !== 'feature',
     options: [{ value: 'add', label: 'Add' }, { value: 'new', label: 'New' }] },
+  // A Part-subject Add lands its whole array in another part: the source is
+  // instance 0 and is consumed into it, so this is the merge target the extrude
+  // family names the same way (the stored key is shared with the Feature
+  // subject's "Target part"). "New" mints independent parts and ignores it.
+  { type: 'pick', key: 'target_body', label: 'Merge target', transform: resolvePartPickRef, names: 'body',
+    showWhen: (d) => d.subject !== 'feature' && (d.operation ?? 'add') === 'add',
+    removeValue: undefined, emptyText: '(the source part)' },
 ]
 
 /** Show a legacy feature pattern with its inferred subject and the singular

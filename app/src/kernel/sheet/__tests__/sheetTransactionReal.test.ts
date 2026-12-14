@@ -382,6 +382,25 @@ describe.skipIf(!ready)('the sheet transaction around every leaf', () => {
     expect(res(mirrored, 'mi1'), JSON.stringify(res(mirrored, 'mi1'))).toMatchObject({ status: 'ok' })
   }, 240_000)
 
+  it('refuses a part pattern whose merge target is the tracked sheet', () => {
+    const h = new SharedHarness(oc!)
+    const pattern: Dict = {
+      id: 'lp2', kind: 'linear_pattern', label: 'Bosses',
+      linear_pattern: {
+        subject: 'body', source_body: '@body_ex2', operation: 'add', target_body: '@body_ex1',
+        count: 2, pitch: 10, direction: [1, 0, 0],
+      },
+    }
+    const response = h.run(tracked([...CROSS_BOX, pattern])) as unknown as AnyResponse
+    expect(String(res(response, 'lp2').exception)).toContain('Linear pattern body mode is not a sheet operation')
+    // The target is the tracked sheet and the source was consumed into it before
+    // the refusal; the rollback puts both parts and the tracking back.
+    const store = lastStore(response as never)
+    expect(store.body_ex1).toBeDefined()
+    expect(store.body_ex2).toBeDefined()
+    expect(response.sheets?.body_ex1).toBeDefined()
+  }, 240_000)
+
   it('allows a cut that consumes the whole body: tracking ends with it', () => {
     const WIPE_SKETCH: Dict = {
       id: 'skw', kind: 'sketch', label: 'Wipe site', plane: '@plc',

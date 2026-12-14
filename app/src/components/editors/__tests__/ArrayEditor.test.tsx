@@ -35,12 +35,21 @@ function renderEditor(feature: PartFeature, onMutation: () => void) {
   render(<FeatureEditor feature={feature} onMutation={onMutation} features={FEATURES} schema={LINEAR_PATTERN_SCHEMA} />)
 }
 
-/** All pick chips in schema field order. Linear mode: [0] Part, [1] Direction. */
+/** All pick chips in schema field order. Linear mode: Part, Merge target,
+ *  Direction (and Direction 2 when the second direction is on). */
 function chips(): NodeListOf<HTMLElement> {
   return document.querySelectorAll<HTMLElement>('.feature-pick-chip')
 }
-const partChip = () => chips()[0]
-const dirChip = () => chips()[1]
+/** The chip under its own field label, so a new shared-schema row cannot
+ *  renumber the one this suite is aiming at. */
+const chipOf = (label: string): HTMLElement => {
+  const rows = [...document.querySelectorAll('.feature-field-row')]
+  const row = rows.find((entry) => entry.querySelector('.feature-field-label')?.textContent === label)
+  if (row === undefined) throw new Error(`no field labelled '${label}'`)
+  return row.querySelector('.feature-pick-chip') as HTMLElement
+}
+const partChip = () => chipOf('Part')
+const dirChip = () => chipOf('Direction')
 
 /** Simulate the viewport click path: every pick lands in normalSelection. */
 function pick(selectionId: string) {
@@ -198,15 +207,16 @@ describe('body pattern direction pick (via FeatureEditor)', () => {
 
   it('hides the Direction 2 chip without a second direction', () => {
     renderEditor(makeFeature(), vi.fn())
-    // One direction: only Part + Direction chips.
-    expect(chips().length).toBe(2)
+    // One direction: Part, Merge target and Direction chips.
+    expect(chips().length).toBe(3)
+    expect(chips()[2].querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge, face or plane, required)')
   })
 
   it('shows and picks a Direction 2 chip with the second direction on', () => {
     const onMutation = vi.fn()
     renderEditor(makeFeature({ second_direction: true, count_2: 2, pitch_2: 20 }), onMutation)
-    // Field order: [0] Part, [1] Direction, [2] Direction 2.
-    const dir2 = chips()[2]
+    // Field order: Part, Merge target, Direction, Direction 2.
+    const dir2 = chips()[3]
     expect(dir2.querySelector('.feature-pick-chip-empty-text')?.textContent).toBe('(pick edge, face or plane, required)')
     fireEvent.click(dir2)
     pick('edge:ex1:?7;@ex1:edge')

@@ -31,15 +31,19 @@ function renderEditor(feature: PartFeature, onMutation: () => void) {
   render(<FeatureEditor feature={feature} onMutation={onMutation} features={FEATURES} schema={CIRCULAR_PATTERN_SCHEMA} />)
 }
 
-/** Pick chips in field order: [0] Part, [1] Axis. */
-function chips(): NodeListOf<HTMLElement> {
-  return document.querySelectorAll<HTMLElement>('.feature-pick-chip')
+/** The chip under its own field label, so a new shared-schema row cannot
+ *  renumber the one this suite is aiming at. */
+function chipOf(label: string): HTMLElement {
+  const rows = [...document.querySelectorAll('.feature-field-row')]
+  const row = rows.find((entry) => entry.querySelector('.feature-field-label')?.textContent === label)
+  if (row === undefined) throw new Error(`no field labelled '${label}'`)
+  return row.querySelector('.feature-pick-chip') as HTMLElement
 }
 function partChip(): HTMLElement {
-  return chips()[0]
+  return chipOf('Part')
 }
 function axisChip(): HTMLElement {
-  return chips()[1]
+  return chipOf('Axis')
 }
 
 /** Simulate the viewport click path: every pick lands in normalSelection. */

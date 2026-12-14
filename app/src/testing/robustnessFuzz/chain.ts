@@ -975,6 +975,7 @@ function applyStep(
       linear_pattern: {
         subject: 'body', source_body: step.target, count: step.count, pitch: step.pitch,
         operation: 'add', direction_query: query,
+        ...(step.mergeTarget !== undefined ? { target_body: step.mergeTarget } : {}),
         ...(step.centered === true ? { centered: true } : {}),
         ...(step.skip !== undefined ? { skip: step.skip } : {}),
       },
@@ -1226,7 +1227,12 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
           const edited = partStore[id]
           return edited === undefined || edited.shape === null ? 0 : volumeOf(oc, scope, table.get<OccShape>(edited.shape))
         })
-        checkMonotonic(step, step.kind === 'start' ? undefined : before.get(step.target), editedVolumes, i, run.violations)
+        // A merge-target array joins into the target, so the target is the body
+        // whose volume must not shrink; without one the source is.
+        const monotonicBase = step.kind === 'linear-array' && step.mergeTarget !== undefined
+          ? before.get(step.mergeTarget)
+          : step.kind === 'start' ? undefined : before.get(step.target)
+        checkMonotonic(step, monotonicBase, editedVolumes, i, run.violations)
       } catch (e) {
         const message = extractOccErrorMessage(oc, e)
         if (e instanceof StalePickError) {

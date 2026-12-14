@@ -552,15 +552,19 @@ const PLANE_MODE_NOTE =
 // appends only its instance grid.
 const PATTERN_SOURCE_NOTE =
   '`subject` selects what is repeated. `body` (the default) copies the part in `source_body`; `operation: add` unions each ' +
-  'copy into the source part when they intersect, while disjoint copies become separate parts with `_1`, `_2`... ' +
-  'siblings and `operation: new` mints one part per copy. `feature` reapplies one or more earlier features ' +
+  'copy into the source part (or into `target_body`) when they intersect, while disjoint copies become separate parts with ' +
+  '`_1`, `_2`... siblings and `operation: new` mints one part per copy. `feature` reapplies one or more earlier features ' +
   'inside the part each source shaped: an extrude, revolve, sweep or wrap whose operation is add or cut, or a hole ' +
   '(a hole is always a cut). Name them as a list in ' +
   '`source_features`, e.g. ["@ex1", "@ex2"]; the legacy single `source_feature` is still accepted and means a ' +
   'one-element list. Every source is repeated at each instance, in the order the sources sit in the feature log; ' +
-  'the first source\'s first produced part is the instance-0 seed. `target_body` ' +
-  'chooses the part when a source touched more than one; without it each source applies to the part it shaped, ' +
-  'so sources that shaped different parts keep their own. A source that no longer exists or now comes after ' +
+  'the first source\'s first produced part is the instance-0 seed. On a `body` subject with `operation: add`, ' +
+  '`target_body` names the part the whole array lands in: the source is instance 0 and is consumed into it, and ' +
+  'without a target the copies fuse into the source. A target naming the source itself is the same as an empty one, ' +
+  'a target that does not name exactly one part is refused, and `operation: new` ignores a stored target. On a ' +
+  '`feature` subject `target_body` chooses the part when a source touched more than one; without it each source ' +
+  'applies to the part it shaped, so sources that shaped different parts keep their own. A source that no longer ' +
+  'exists or now comes after ' +
   'the pattern is dropped with a named warning; a pattern with no sources left is refused. For either subject ' +
   '`count` is the TOTAL instance count on direction 1 and always includes the source\'s own slot: 2 makes one copy, ' +
   'and count 1 keeps only the original (a quiet no-op). Count 0, a negative count and a non-integer are refused. ' +
@@ -2108,7 +2112,7 @@ export const MUTATION_CATALOG = {
       operation: optStr('Part subject: add | new; defaults to add.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       count: optScalar(),
       centered: optBool('Also generate the reverse side, so count 2 is three instances.'),
       skip: optAny(
@@ -2150,7 +2154,7 @@ export const MUTATION_CATALOG = {
       operation: optStr('Part subject: add | new; defaults to add.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       count: optScalar(),
       centered: optBool('Also generate the reverse side, so count 2 is three instances.'),
       skip: optAny(
@@ -2185,7 +2189,7 @@ export const MUTATION_CATALOG = {
       operation: optStr('Part subject: add | new; defaults to add.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       pathQuery: pathQuery(),
       count: optScalar(),
       spacing: optStr('equal | distance; defaults to equal (the path length split over the count).'),
@@ -2228,7 +2232,7 @@ export const MUTATION_CATALOG = {
       operation: optStr('Part subject: add | new; defaults to add.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       sketch: optStr('Deprecated one release: the retired sketch-only form, e.g. @sk1. Rewritten into the leading `targets` entry; send `targets` instead.'),
       targets: optArr('The points, e.g. ["@sk1", "?@body_ex1@u|...:flatface", "entity:sk2:p1"]. A sketch row stands for all its non-construction points. ' + LIST_PICK_SELECTOR_NOTE),
       reference: optStr('The point the copies are measured from: any pick the target table accepts. Absent, the source sketch\'s only point; with neither the feature refuses (there is no centroid default).'),
@@ -2270,7 +2274,7 @@ export const MUTATION_CATALOG = {
       operation: optStr('Part subject: add | new; defaults to add.'),
       source_features: optArr('Feature subject: the features to repeat, e.g. ["@ex1", "@ex2"]; each is an extrude, revolve, sweep or wrap with operation add or cut, or a hole (a hole is always a cut).'),
       source_feature: optStr('Feature subject: the legacy single-source form of source_features, e.g. @ex1. Still accepted; a list or the singular key, not both.'),
-      target_body: optStr('Feature subject: applies every source to this part (stored as `target_body`) instead of the part each source shaped.'),
+      target_body: optStr('The part the pattern lands in (stored as `target_body`): a Part subject with Add fuses the source and every copy into it and consumes the source (empty fuses into the source), while a Feature subject applies every source to it instead of the part each source shaped.'),
       mode: optStr('linear | rectangular | circular; defaults to linear. Translated to second_direction or the circular kind.'),
       count: optScalar(),
       centered: optBool('Linear and circular: also generate the reverse side, so count 2 is three instances.'),

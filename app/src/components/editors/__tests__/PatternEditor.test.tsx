@@ -2,14 +2,15 @@
 // rows from the document (not a viewport pick), the linear rows show one
 // direction plus the second when it is on, and the circular rows show the axis
 // and the angle law.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent, screen, act } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import {
   CIRCULAR_PATTERN_SCHEMA, EDITOR_SCHEMAS, LINEAR_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS,
 } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import type { PartFeature } from '@/types/cad'
+import { usePartEditorStore } from '@/stores/partEditorStore'
+import type { PartFeature, PartResult } from '@/types/cad'
 import type { NumberFieldDef, PickFieldDef, TextFieldDef } from '@/components/editors/widgets/fieldTypes'
 import { validateNumberFieldValue } from '@/components/editors/widgets/numberFieldValidate'
 
@@ -73,7 +74,7 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
       subject: 'body', operation: 'add', count: 2, pitch: 20, source_features: [],
     })
     expect(LINEAR_PATTERN_SCHEMA.fields.map((f) => f.key)).toEqual([
-      'subject', 'source_body', 'source_features', 'target_body', 'operation',
+      'subject', 'source_body', 'source_features', 'target_body', 'operation', 'target_body',
       'direction_mode', 'direction_query', 'invert', 'count', 'pitch',
       'resolved_pitch', 'direction', 'direction', 'direction',
       'centered', 'second_direction',
@@ -283,6 +284,66 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
   it('accepts count 1, the quiet no-op', () => {
     // The field has no min, so the pattern's own rule is what the widget sees.
     expect(validateNumberFieldValue(field('count') as NumberFieldDef, 1, {})).toBeNull()
+  })
+})
+
+describe('the Part tab merge target', () => {
+  const PICK_PARTS: Record<string, PartResult> = {
+    body_tgt: { id: 'body_tgt', created_by: 'ex1', modified_by: [] },
+  }
+
+  const chipOf = (label: string): Element =>
+    screen.getByText(label).closest('.feature-field-row')!.querySelector('.feature-pick-chip')!
+
+  beforeEach(() => {
+    useSketchEditorStore.setState({
+      normalSelection: new Set(), chipOwnedSelection: new Set(), activePickField: null, modeStack: [],
+    })
+    usePartEditorStore.setState({ pickParts: PICK_PARTS, parts: PICK_PARTS })
+  })
+
+  it('sits after Operation on an Add part pattern', () => {
+    renderEditor(makeFeature({ subject: 'body', operation: 'add' }))
+    const labels = labelsNow()
+    const at = labels.indexOf('Merge target')
+    expect(at).toBeGreaterThan(labels.indexOf('Operation'))
+    expect(at).toBeLessThan(labels.indexOf('Direction type'))
+    expect(labels).not.toContain('Target part')
+  })
+
+  it('shows on the second-direction grid too', () => {
+    renderEditor(makeFeature({ subject: 'body', operation: 'add', second_direction: true }))
+    expect(labelsNow()).toContain('Merge target')
+  })
+
+  it('hides for operation New, which ignores a stored target', () => {
+    renderEditor(makeFeature({ subject: 'body', operation: 'new', target_body: '@body_tgt' }))
+    expect(labelsNow()).not.toContain('Merge target')
+  })
+
+  it('leaves the Feature tab as Target part only', () => {
+    renderEditor(makeFeature({ subject: 'feature' }))
+    const labels = labelsNow()
+    expect(labels).toContain('Target part')
+    expect(labels).not.toContain('Merge target')
+  })
+
+  it('writes a picked part as target_body', () => {
+    const onMutation = renderEditor(makeFeature({ subject: 'body', operation: 'add' }))
+    fireEvent.click(chipOf('Merge target'))
+    act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['@body_tgt'])) })
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_linear_pattern_field', featureId: 'pt1', field: 'target_body', value: '@body_tgt',
+    })
+  })
+
+  it('clears to an empty value, which the setter stores as absence', () => {
+    const onMutation = renderEditor(makeFeature({ subject: 'body', operation: 'add', target_body: '@body_tgt' }))
+    fireEvent.click(chipOf('Merge target').querySelector('.feature-pick-chip-item-remove')!)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_linear_pattern_field', featureId: 'pt1', field: 'target_body', value: '',
+    })
   })
 })
 

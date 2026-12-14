@@ -255,6 +255,31 @@ describe.skipIf(!oc || !solveBytes)('pattern attribution (real OCC + Rust solver
     }
   })
 
+  it('merge target: the copies answer to the pattern, the source keeps its own creator, the target its base', () => {
+    const r = h.run({
+      features: [
+        rectSketch('sk_plate', -10, -10, 20, 20),
+        extrude('ex1', '$sk_plate', 5),
+        { id: 'pl_boss', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 4 } },
+        rectSketch('sk_boss', 5, -1, 2, 2, '@pl_boss'),
+        extrude('ex2', '$sk_boss', 2),
+        pattern('pt1', {
+          subject: 'body', source_body: '@body_ex2', operation: 'add', target_body: '@body_ex1',
+          mode: 'circular', count: 4, angle: 360, axis_origin: [0, 0, 0], axis_direction: [0, 0, 1],
+        }),
+      ],
+    })
+    expect(h.res(r, 'pt1').status, String(h.res(r, 'pt1').exception)).toBe('ok')
+    // One part remains, the target's.
+    expect(Object.keys(r._build_state!.checkpoints.pt1.body_store_snapshot)).toEqual(['body_ex1'])
+    const owners = (facesOf(r, 'body_ex1').face_queries ?? []).map(faceOwnerOf)
+    // The source boss's five exposed faces are its own material, the three
+    // copies' are the pattern's, and the plate keeps its base extrude's.
+    expect(owners.filter((owner) => owner === 'ex2')).toHaveLength(5)
+    expect(owners.filter((owner) => owner === 'pt1')).toHaveLength(15)
+    expect(owners).toContain('ex1')
+  })
+
   it('80-20: a patterned cut face group answers to the pattern', () => {
     const r = h.run({
       features: [

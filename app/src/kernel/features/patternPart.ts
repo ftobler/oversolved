@@ -14,7 +14,8 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
-import { emptyShapeNames, mergeShapeNames, readPartNames } from '../occ/partNames'
+import { emptyShapeNames, canonicalFaces, mergeShapeNames, readPartNames } from '../occ/partNames'
+import { maxPrecision } from '../precision'
 import { markFeatureStart } from '../featureProgress'
 import { SubShapeDedup } from '../occ/primitives'
 
@@ -56,7 +57,11 @@ export function resolvePatternSourcePart(
   return part
 }
 
-/** Shared instance build + fuse/new dispatch for a body pattern. */
+/** Shared instance build + fuse/new dispatch for a body pattern. `mergeTarget`
+ *  is the distinct part an `add` fuses the whole array into: the source becomes
+ *  instance 0 of the tool set and is consumed, and the target keeps its own id
+ *  and faces. Null is the fuse-into-the-source behaviour every earlier document
+ *  has. */
 export function applyPartPattern(
   oc: OccModule,
   scope: DisposeScope,
@@ -66,8 +71,12 @@ export function applyPartPattern(
   operation: string,
   featureId: string,
   partStore: Record<string, PartSolid>,
+  mergeTarget: PartSolid | null = null,
 ): PartPatternResult {
   if (part.shape === null) throw new Error('pattern: source part has no shape')
+  if (mergeTarget !== null && mergeTarget.shape === null) {
+    throw new Error('pattern: merge target part has no shape')
+  }
   const sourceShape = table.get<OccShape>(part.shape)
   // Read once: every copy shares the source's names.
   let sourceNamesRead: NameMaps | null = null
@@ -122,19 +131,31 @@ export function applyPartPattern(
     return { shape, names: rebuildNamesForTransformedCopy(oc, scope, shape, rows, featureId, copy.key, builder) }
   }
 
+  // The part the array fuses into: the merge target when one is set, else the
+  // source itself. Both are whole parts whose shape the HandleTable owns, so
+  // the release rule below is the same whichever seeds `fused`.
+  const receiver = mergeTarget ?? part
+  // The merge widens by the max reported precision over the receiver and the
+  // source, the same rule every other add follows (features/partOps.ts).
+  const precision = mergeTarget === null
+    ? (part.precision ?? null)
+    : maxPrecision(receiver.precision, part.precision)
   // The source instance keeps its original UUIDs; copied instances get
   // instance-specific UUIDs so the fused body has no collisions. The source
   // holds instance 0 and every transform is a copy, so the loop starts at 0.
-  let fused: OccShape = sourceShape
-  let fusedNames: NameMaps = sourceNames()
+  let fused: OccShape = mergeTarget === null ? sourceShape : table.get<OccShape>(receiver.shape!)
+  let fusedNames: NameMaps = mergeTarget === null ? sourceNames() : readPartNames(oc, scope, fused, receiver)
   let lastDiff: BrepDiff | null = null
-  // The source body's own faces, tracked through every union by the boolean's
-  // face origin. Whole-solid IsSame does not survive the clean pass on a
-  // multi-face body (measured: a fused rail loses it on the first disjoint
-  // union), while the face lineage does; a solid is then identified by any of
-  // its own faces. Without this the split ranked siblings by centroid and gave
-  // the source's id to a copy.
-  let sourceFaces: OccShape[] = []
+  // The receiver's own faces, tracked through every union by the boolean's face
+  // origin. Whole-solid IsSame does not survive the clean pass on a multi-face
+  // body (measured: a fused rail loses it on the first disjoint union), while
+  // the face lineage does; a solid is then identified by any of its own faces.
+  // Without this the split ranked siblings by centroid and gave the receiver's
+  // id to a copy. A merge target seeds the set from its own faces, so the
+  // target's material keeps the target id through a disjoint array.
+  let receiverFaces: OccShape[] = mergeTarget === null
+    ? []
+    : canonicalFaces(oc, scope, fused) as OccShape[]
   // Chunk the copies into one boolean each. One fuse per copy grew the target
   // quadratically; one fuse for thousands of copies would hold every instance
   // at once. On the batch path the chunk is built immediately before its
@@ -151,34 +172,52 @@ export function applyPartPattern(
   // coincident-face spin (seed 535) as soon as the fuzz's three-copy arrays
   // switched to the batch.
   const batchCopies = copies.length >= INSTANCE_FUSE_CHUNK
+  // With a merge target the source is instance 0 of the tool set, so a count
+  // that leaves no copy still fuses it into the target ("this part into that
+  // part"); the empty chunk carries it alone.
+  const chunks: { copies: PatternCopy[]; includeSource: boolean }[] = []
   for (let start = 0; start < copies.length; start += INSTANCE_FUSE_CHUNK) {
-    const end = Math.min(start + INSTANCE_FUSE_CHUNK, copies.length)
+    chunks.push({
+      copies: copies.slice(start, start + INSTANCE_FUSE_CHUNK),
+      includeSource: mergeTarget !== null && start === 0,
+    })
+  }
+  if (chunks.length === 0 && mergeTarget !== null) chunks.push({ copies: [], includeSource: true })
+  for (const chunk of chunks) {
     // Covers building this chunk's copies; each fuse below marks again.
     markFeatureStart(featureId)
-    const chunk: { shape: OccShape; names: NameMaps }[] = []
-    for (let i = start; i < end; i++) chunk.push(buildCopy(copies[i]))
-    const groups = batchCopies ? [chunk] : chunk.map((copy) => [copy])
+    const built: { shape: OccShape; names: NameMaps }[] = chunk.copies.map(buildCopy)
+    const groups = built.length === 0 ? [[]] : batchCopies ? [built] : built.map((copy) => [copy])
     for (const [groupIndex, group] of groups.entries()) {
       markFeatureStart(featureId)
+      const firstUnion = chunk === chunks[0] && groupIndex === 0
+      const toolShapes: OccShape[] = group.map((copy) => copy.shape)
       const toolNames = emptyShapeNames()
       for (const copy of group) mergeShapeNames(toolNames, copy.names)
+      if (chunk.includeSource && firstUnion) {
+        // The source is instance 0 of the array. Its own names and UUIDs ride
+        // through untouched, so its faces keep their original creator even
+        // though the part row is consumed into the target.
+        toolShapes.unshift(sourceShape)
+        mergeShapeNames(toolNames, sourceNames())
+      }
       const r = booleanWithDiffMany(
-        oc, scope, fused, group.map((copy) => copy.shape), 'fuse',
-        { unifyFaces: !part.imported, precision: part.precision ?? null },
+        oc, scope, fused, toolShapes, 'fuse',
+        { unifyFaces: !receiver.imported, precision },
       )
       const nextFused = scope.track(r.shape)
       const next: OccShape[] = []
       const seen = new SubShapeDedup()
-      const firstUnion = start === 0 && groupIndex === 0
       for (const origin of r.faceOrigin) {
         if (origin.fromTool) continue
-        const fromSource = firstUnion
-          || sourceFaces.some((sf) => (origin.source as OccSubShape).IsSame(sf as OccSubShape))
-        if (fromSource && seen.add(origin.output)) next.push(origin.output as OccShape)
+        const fromReceiver = firstUnion
+          || receiverFaces.some((face) => (origin.source as OccSubShape).IsSame(face as OccSubShape))
+        if (fromReceiver && seen.add(origin.output)) next.push(origin.output as OccShape)
       }
-      // An empty set means the history could not narrate the source at all; keep
-      // the last usable set rather than turning a naming fallback into a throw.
-      if (next.length > 0) sourceFaces = next
+      // An empty set means the history could not narrate the receiver at all;
+      // keep the last usable set rather than turning a naming fallback into a
+      // throw.
+      if (next.length > 0) receiverFaces = next
       const names = transferBooleanNames(oc, scope, {
         partShape: nextFused,
         faceOrigin: r.faceOrigin,
@@ -192,9 +231,14 @@ export function applyPartPattern(
         toolCapAncestry: toolNames.capAncestry,
         toolFaceOwner: toolNames.faceOwner,
         toolEdgeOwner: toolNames.edgeOwner,
-        toolCreatedBy: featureId,
+        // A fused source keeps its own creator: its faces are another feature's
+        // material, not this pattern's copy. Each copy already records the
+        // pattern as its face owner, so the fallback only ever covers the
+        // source; without a target the tools are the copies alone.
+        toolCreatedBy: mergeTarget === null ? featureId : part.created_by,
         // Each instance was already remapped to its own UUIDs by
-        // `rebuildNamesForTransformedCopy`, so nothing collides.
+        // `rebuildNamesForTransformedCopy`, and a consumed source leaves nothing
+        // else claiming its UUIDs, so nothing collides.
         toolUuidScope: null,
       })
       fusedNames = names
@@ -204,25 +248,36 @@ export function applyPartPattern(
       // them. Freeing an operand before that call is a use-after-free that reads
       // plausibly and fails nowhere.
       //
-      // The seed is the HandleTable-owned `sourceShape`. `DisposeScope.release()`
-      // deletes a foreign object it was never tracking, so releasing it would
-      // free the table's shape out from under every later feature.
-      const prevIsTableOwned = start === 0 && groupIndex === 0
+      // The seed is the HandleTable-owned source (or target) shape.
+      // `DisposeScope.release()` deletes a foreign object it was never tracking,
+      // so releasing it would free the table's shape out from under every later
+      // feature.
+      const prevIsTableOwned = firstUnion
       if (!prevIsTableOwned) scope.release(fused)
       for (const copy of group) scope.release(copy.shape)
       fused = nextFused
     }
   }
-  part.modified_by.push(featureId)
-  part.brep_diff = lastDiff
-  // "add" fuses the instances into the source body, but a pitch wider than the
+  if (mergeTarget !== null) {
+    // The source was instance 0 and its material now lives in the result, so it
+    // is consumed like a union tool: settle the claim its producer holds on the
+    // shape and drop the row before the resplit hands the target its faces'
+    // UUIDs. This is boolean.ts's order, and it is what keeps one UUID from
+    // naming two live faces.
+    if (part.shape !== null) table.releaseFor(part.shape, part.modified_by.at(-1) ?? part.created_by)
+    delete partStore[part.id]
+  }
+  receiver.modified_by.push(featureId)
+  receiver.brep_diff = lastDiff
+  // "add" fuses the instances into the receiver, but a pitch wider than the
   // part leaves that fuse disjoint: the union of N non-touching copies is an
-  // N-solid compound, which is N parts, not one. The source's own solid is
+  // N-solid compound, which is N parts, not one. The receiver's own solid is
   // identified by construction through the tracked face lineage, so the split
-  // keeps body.id on that material instead of re-ranking siblings by centroid.
+  // keeps receiver.id on that material instead of re-ranking siblings by
+  // centroid.
   const partIds = resplitPart(
-    oc, scope, table, partStore, part, fused, featureId, fusedNames,
-    solidHoldingFaces(oc, scope, fused, sourceFaces), part.precision ?? null,
+    oc, scope, table, partStore, receiver, fused, featureId, fusedNames,
+    solidHoldingFaces(oc, scope, fused, receiverFaces), precision,
   )
   if (partIds.length === 0) {
     // A union can only be empty through a failed boolean, so this is defensive:
@@ -230,10 +285,10 @@ export function applyPartPattern(
     // for a body that is gone.
     return {
       status: 'ok',
-      body_id: part.id,
+      body_id: receiver.id,
       body_ids: [],
       operation: 'add',
-      solver_warning: `pattern: the add removed all of part '${part.id}'; the part was deleted`,
+      solver_warning: `pattern: the add removed all of part '${receiver.id}'; the part was deleted`,
     }
   }
   return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add' }
