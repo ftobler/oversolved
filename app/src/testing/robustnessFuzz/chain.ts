@@ -53,6 +53,11 @@ type Dict = Record<string, unknown>
 const PLANE_XY: PlaneLike = { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] }
 const PLANE_XZ: PlaneLike = { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 0, 1], normal: [0, 1, 0] }
 
+/** Where a split step leaves the other half it minted, for a following
+ *  merge-target array: the runner reads the actual sibling id instead of
+ *  assuming `<target>_1`, which an earlier disjoint resplit may already own. */
+const SPLIT_SIBLING_KEY = '_fuzz_split_sibling'
+
 // The table entry a drawn designation names, as the document stores it. A
 // designation the table lost is a generator bug, so it throws rather than
 // silently dropping the thread.
@@ -722,6 +727,10 @@ interface StepOutcome {
   // A split's plane and the target's span along its normal, so the side
   // invariant knows where the cut was and how much tolerance the bbox read has.
   splitPlane?: { axis: AxisName; offset: number; span: number }
+  // The part a merge-target array actually fused into, when the step names it
+  // relative to a preceding split. The monotonic check compares that body's
+  // volume, not the consumed source's.
+  mergeTargetId?: string
   // A shape the harness expected the step to take and the kernel did not. The
   // runner turns it into a violation; applyStep has no report list of its own.
   violation?: string
@@ -970,17 +979,27 @@ function applyStep(
   if (step.kind === 'linear-array') {
     const query = `@fuzz/axis/${step.id}`
     repo.registerQuery(query, () => ({ start: [0, 0, 0], end: axisVec(step.axis) }))
+    // The merge-target tail names the sibling the step's own split minted, not a
+    // guessed `_1` id (an earlier disjoint resplit can own that one).
+    let mergeTarget: string | undefined
+    if (step.mergeTargetFromSplit === true) {
+      const recorded = repo.elements.get(SPLIT_SIBLING_KEY) as { id?: unknown } | undefined
+      if (typeof recorded?.id !== 'string') {
+        throw new Error(`${step.id}: the merge target needs the sibling a preceding split minted`)
+      }
+      mergeTarget = recorded.id
+    }
     const result = solveLinearPattern(oc, scope, table, {
       id: step.id,
       linear_pattern: {
         subject: 'body', source_body: step.target, count: step.count, pitch: step.pitch,
         operation: 'add', direction_query: query,
-        ...(step.mergeTarget !== undefined ? { target_body: step.mergeTarget } : {}),
+        ...(mergeTarget !== undefined ? { target_body: mergeTarget } : {}),
         ...(step.centered === true ? { centered: true } : {}),
         ...(step.skip !== undefined ? { skip: step.skip } : {}),
       },
     } as Dict, repoForLeaves, partStore)
-    return { editedIds: result.body_ids }
+    return { editedIds: result.body_ids, ...(mergeTarget !== undefined ? { mergeTargetId: mergeTarget } : {}) }
   }
   if (step.kind === 'circular-array') {
     const part = requirePart(partStore, step.target)
@@ -1109,6 +1128,10 @@ function applyStep(
       id: step.id,
       split: { bodies: [step.target], plane: planeQuery, keep: step.keep },
     }, repoForLeaves, partStore)
+    // The other half this split minted, for a following merge-target array. The
+    // `_1` id is not assumed: an earlier disjoint resplit can already own it.
+    const sibling = (result.body_ids ?? []).find((id) => id !== step.target)
+    if (sibling !== undefined) repo.register(SPLIT_SIBLING_KEY, { id: sibling })
     return {
       editedIds: result.body_ids,
       splitPlane: { axis: step.axis, offset, span: Math.max(1e-9, bbox.max[index] - bbox.min[index]) },
@@ -1229,8 +1252,8 @@ function executeChain(oc: OccModule, recipe: Recipe, options: ChainRunOptions): 
         })
         // A merge-target array joins into the target, so the target is the body
         // whose volume must not shrink; without one the source is.
-        const monotonicBase = step.kind === 'linear-array' && step.mergeTarget !== undefined
-          ? before.get(step.mergeTarget)
+        const monotonicBase = outcome.mergeTargetId !== undefined
+          ? before.get(outcome.mergeTargetId)
           : step.kind === 'start' ? undefined : before.get(step.target)
         checkMonotonic(step, monotonicBase, editedVolumes, i, run.violations)
       } catch (e) {

@@ -14,7 +14,7 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
-import { emptyShapeNames, canonicalFaces, mergeShapeNames, readPartNames } from '../occ/partNames'
+import { emptyShapeNames, mergeShapeNames, readPartNames } from '../occ/partNames'
 import { maxPrecision } from '../precision'
 import { markFeatureStart } from '../featureProgress'
 import { SubShapeDedup } from '../occ/primitives'
@@ -151,11 +151,9 @@ export function applyPartPattern(
   // body (measured: a fused rail loses it on the first disjoint union), while
   // the face lineage does; a solid is then identified by any of its own faces.
   // Without this the split ranked siblings by centroid and gave the receiver's
-  // id to a copy. A merge target seeds the set from its own faces, so the
-  // target's material keeps the target id through a disjoint array.
-  let receiverFaces: OccShape[] = mergeTarget === null
-    ? []
-    : canonicalFaces(oc, scope, fused) as OccShape[]
+  // id to a copy. The first union already carries every surviving receiver face
+  // (an unchanged one included), which is the same seed either subject gets.
+  let receiverFaces: OccShape[] = []
   // Chunk the copies into one boolean each. One fuse per copy grew the target
   // quadratically; one fuse for thousands of copies would hold every instance
   // at once. On the batch path the chunk is built immediately before its

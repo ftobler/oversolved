@@ -28,7 +28,7 @@ describe.skipIf(!oc)('merge-target tail pinned seeds (real OCC)', () => {
       const array = recipe.steps.at(-1)
       expect(array?.kind).toBe('linear-array')
       if (array?.kind !== 'linear-array') return
-      expect(array.mergeTarget).toBeDefined()
+      expect(array.mergeTargetFromSplit).toBe(true)
 
       const run = runChain(oc!, recipe)
       expect(run.violations).toEqual([])

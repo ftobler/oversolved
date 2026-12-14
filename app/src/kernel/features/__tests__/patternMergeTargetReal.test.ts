@@ -308,12 +308,15 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
   })
 
   it('resplits a disjoint array and keeps the target id on the target faces', () => {
-    // The boss sits outside the plate, and a 5 mm pitch keeps every copy clear
-    // of it: the union is a compound of four solids.
+    // The boss and every copy sit on the plate's negative side, so a copy's
+    // centroid ranks FIRST in the split's geometric order: only the target-face
+    // lineage can keep the target id where it is. The 5 mm pitch keeps the
+    // copies clear of each other and of the plate, so the union is a compound of
+    // four solids.
     const fields = mergeTarget({ count: 3, pitch: 5, direction: [1, 0, 0] })
-    const probe = h.run(docWithoutPattern(20, -1))
+    const probe = h.run(docWithoutPattern(-30, -1))
     const targetFaces = facesOf(probe, 'ex_boss', PLATE)
-    const r = h.run(doc(20, -1, pattern('cp1', 'linear_pattern', fields)))
+    const r = h.run(doc(-30, -1, pattern('cp1', 'linear_pattern', fields)))
     const res = h.res(r, 'cp1')
     expect(res.status, String(res.exception)).toBe('ok')
     const ids = idsOf(r, 'cp1')
@@ -359,6 +362,46 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     const res = h.res(r, 'bo2')
     expect(res.status).toBe('exception')
     expect(String(res.exception)).toContain('have no part besides the target')
+  })
+
+  it('keeps the other array bodies when a boolean names the pattern as its own target', () => {
+    // A disjoint array keeps the target and three copies as separate bodies.
+    // Naming the pattern with the target as the boolean's own target must drop
+    // only that body: the copies stay tools (a disjoint union skips each with a
+    // warning) instead of the target being used as its own tool.
+    const base = doc(-30, -1, pattern('pt1', 'linear_pattern', mergeTarget({
+      count: 3, pitch: 5, direction: [1, 0, 0],
+    })))
+    ;(base.features as Dict[]).push({
+      id: 'bo5', kind: 'boolean',
+      boolean: { operation: 'union', target: `@${PLATE}`, tools: ['@pt1'] },
+    })
+    const r = h.run(base)
+    const res = h.res(r, 'bo5')
+    expect(res.status, String(res.exception)).toBe('ok')
+    expect(volumes(r, 'bo5')[PLATE]).toBeCloseTo(2000, 6)
+    expect(idsOf(r, 'bo5')).toHaveLength(4)
+    expect(String(res.solver_warning ?? '')).toContain('does not intersect the target; skipped')
+  })
+
+  it('expands a suppressed pattern to its source, never its stored target', () => {
+    // The pattern never ran, so the source row still exists and the target was
+    // never touched: naming the pattern means the source alone. A union whose own
+    // target is a THIRD plate tells the two readings apart by volume; with the
+    // stale target as an extra tool that plate would fuse too.
+    const base = doc(5, -1, { ...pattern('pt1', 'circular_pattern', mergeTarget(CIRCULAR)), suppressed: true })
+    ;(base.features as Dict[]).push(
+      rectSketch('sk_c', 0, -10, 20, 20),
+      extrude('ex_c', 'sk_c', 5),
+      { id: 'bo4', kind: 'boolean', boolean: { operation: 'union', target: '@body_ex_c', tools: ['@pt1'] } },
+    )
+    const r = h.run(base)
+    const res = h.res(r, 'bo4')
+    expect(res.status, String(res.exception)).toBe('ok')
+    // Plate C (2000) plus the boss's 4 mm above C's top face.
+    expect(volumes(r, 'bo4').body_ex_c).toBeCloseTo(2000 + 4, 6)
+    // The pattern's own plate is untouched, still its own part.
+    expect(volumes(r, 'bo4')[PLATE]).toBeCloseTo(2000, 6)
   })
 
   it('fuses the source alone when the count leaves no copy', () => {

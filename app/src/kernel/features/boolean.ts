@@ -117,40 +117,48 @@ function isPartPattern(def: Dict): boolean {
  * instance 0 (`operation: new` leaves the source there, while `add` fuses the
  * copies into the source or, under a distinct `target_body`, into that target),
  * every body the pattern minted, and every body the pattern's OWN disjoint split
- * produced, in store order. Resolved against the store at boolean time, so a
- * later count change is followed without editing the boolean.
+ * produced, the target first, then the source, then store order. Resolved
+ * against the store at boolean time, so a later count change is followed without
+ * editing the boolean.
  *
- * The split siblings are the `add` case: `resplitBody` hands them the SOURCE
- * body's `created_by` (the spoke's extrude, not the pattern), so `created_by`
- * alone missed them and the boolean fused only the source instance (car-wheel
- * F4). `split_from` records the feature whose split minted the sibling, and it
- * is not inherited: a body a LATER feature split off (a nested pattern, a union
- * of disjoint material folded into a copy) belongs to that feature, not this
- * pattern. `modified_by` is deliberately NOT consulted either: it would catch
- * both of those over-attributions.
+ * The split siblings are the `add` case: `resplitBody` hands them the receiver's
+ * `created_by` (the source's extrude, or the merge target's), not the pattern's,
+ * so `created_by` alone missed them and the boolean fused only the source
+ * instance (car-wheel F4). `split_from` records the feature whose split minted
+ * the sibling, and it is not inherited: a body a LATER feature split off (a
+ * nested pattern, a union of disjoint material folded into a copy) belongs to
+ * that feature, not this pattern. `modified_by` is deliberately NOT consulted
+ * either: it would catch both of those over-attributions.
  */
-function patternMemberIds(patternId: string, def: Dict, partStore: Record<string, PartSolid>): string[] {
+export function patternMemberIds(patternId: string, def: Dict, partStore: Record<string, PartSolid>): string[] {
   // The builder folds legacy flat params only into the feature being solved, so
   // an upstream pattern's source is read through the same canonicalizer.
   const sub = (nestedFeatureParams(def).feature[def.kind as string] as Dict | undefined) ?? {}
   const ref = (value: unknown): string => (typeof value === 'string' ? value : '')
+  const resolveId = (candidate: string): string | null => {
+    if (candidate === '') return null
+    try {
+      return resolvePart(candidate, partStore).id
+    } catch (e) {
+      swallowUnlessTrap(e)
+      return null
+    }
+  }
   const ids: string[] = []
   // A merge target is an Add field, and under a distinct one the source is
   // consumed into the target: the fused array IS the target, so it holds
-  // instance 0 and is named first. Resolving only `source_body` would expand to
-  // nothing once the row is gone, or miss the array's material entirely.
+  // instance 0 and is named first. That is only true once the pattern really
+  // consumed the source: a suppressed pattern, or one whose solve has not run,
+  // still has the source row, and then the pattern stands for the source alone
+  // (the target was never touched).
   const operation = ref(sub.operation) || 'add'
-  const merged = operation === 'add' ? ref(sub.target_body) : ''
-  for (const candidate of [merged, ref(sub.source_body)]) {
-    if (candidate === '') continue
-    try {
-      const id = resolvePart(candidate, partStore).id
-      if (!ids.includes(id)) ids.push(id)
-    } catch (e) {
-      swallowUnlessTrap(e)
-      // A ref that no longer resolves leaves only the members that do.
-    }
+  const targetRef = operation === 'add' ? ref(sub.target_body) : ''
+  const sourceId = resolveId(ref(sub.source_body))
+  if (targetRef !== '' && def.suppressed !== true && sourceId === null) {
+    const targetId = resolveId(targetRef)
+    if (targetId !== null && !ids.includes(targetId)) ids.push(targetId)
   }
+  if (sourceId !== null && !ids.includes(sourceId)) ids.push(sourceId)
   for (const [bid, body] of Object.entries(partStore)) {
     if (body.created_by === patternId || body.split_from?.feature === patternId) {
       if (!ids.includes(bid)) ids.push(bid)

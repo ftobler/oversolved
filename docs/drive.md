@@ -1330,9 +1330,9 @@ banner on stdout, so a client config must use the direct node invocation.
   ignores a stored target. Both subjects count the source: `count` is the total
   on direction 1, so 2 makes one copy and `count: 1` is a quiet no-op (unless a
   Part-subject `target_body` names a distinct part, where the source alone still
-  fuses into it). `centered` also generates
-  the reverse side. With a second direction the seed cell is the source, so 1xN
-  is a legitimate row and 1x1 is the same quiet no-op as count 1 (with the same
+  fuses into it, or a skip list leaves no copy). `centered` also generates the
+  reverse side. With a second direction the seed cell is the source, so 1xN is a
+  legitimate row and 1x1 is the same quiet no-op as count 1 (with the same
   target caveat).
 - `add_circular_pattern` copies `source_body` about `axis` (or `axis_origin` +
   `axis_direction`) by `angle` degrees, 360 by default. `equal_spacing` (the
@@ -1341,8 +1341,11 @@ banner on stdout, so a client config must use the direct node invocation.
   and a smaller sweep puts the end instances ON the sweep ends. With
   `equal_spacing: false` the angle is the increment between neighbours. An angle
   past a full turn with equal spacing, or an increment that lands a copy on
-  another, is refused; reverse the sense with `invert_axis`.
-- Both pattern kinds with `subject: feature` repeat one or more earlier
+  another, is refused; reverse the sense with `invert_axis`. The Part-subject
+  `target_body` rule is the linear bullet's: the whole array lands in that part
+  and the source is consumed into it.
+- Every pattern kind (`linear`, `circular`, `curve` and `instance`) with
+  `subject: feature` repeats one or more earlier
   FEATUREs' own add or cut inside the body each feature already shaped, so a
   repeated slot or boss needs no separate body and boolean. `source_features`
   names a list of earlier `extrude`, `revolve`, `sweep`, `wrap` or `hole`
@@ -1353,7 +1356,8 @@ banner on stdout, so a client config must use the direct node invocation.
   (not the list order), and the first source's first produced body is the
   instance-0 seed. `count` is the TOTAL instance count, including the sources'
   own application (count 2 adds one copy and count 1 is a quiet no-op).
-  `target_body` names the body when a source touched more than one and sends
+  On the `body` subject `target_body` follows the linear bullet's rule on every
+  kind; here `target_body` names the body when a source touched more than one and sends
   every source there; otherwise each source applies to the body it shaped, so
   sources that shaped different bodies keep their own. A source that no longer
   exists or now comes after the pattern is dropped with a named warning on the

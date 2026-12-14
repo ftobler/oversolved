@@ -568,7 +568,8 @@ const PATTERN_SOURCE_NOTE =
   'the pattern is dropped with a named warning; a pattern with no sources left is refused. For either subject ' +
   '`count` is the TOTAL instance count on direction 1 and always includes the source\'s own slot: 2 makes one copy, ' +
   'and count 1 keeps only the original (a quiet no-op, unless a Part-subject `target_body` names a distinct part, ' +
-  'where the source alone still fuses into it). Count 0, a negative count and a non-integer are refused. ' +
+  'where the source alone still fuses into it, or a skip list leaves no copy). Count 0, a negative count and a ' +
+  'non-integer are refused. ' +
   '`centered` also generates the reverse side, so index i translates by i * pitch (negative indices go the other ' +
   'way) and a centered count n generates 2n - 1 instances. `skip` leaves instances out: instance 0 ' +
   'is the original and cannot be skipped, a negative index is only generated with `centered`, a grid cell is ' +
@@ -631,7 +632,7 @@ const INSTANCE_PATTERN_NOTE =
   'sweep or wrap with operation add or cut, or a hole, which is always a cut), named in `source_features` (the legacy ' +
   'single `source_feature` is still accepted), inside the ' +
   'part each source shaped. `target_body` on a `body` subject with `operation: add` names the part the whole set of ' +
-  'copies lands in: the source is the copy they are measured from and is consumed into it, and without a target the ' +
+  'copies lands in: the source is instance 0 and is consumed into it, and without a target the ' +
   'copies fuse into the source; a target naming the source itself is the same as empty, a target that does not name ' +
   'exactly one part is refused, and `operation: new` ignores a stored target. On a `feature` subject `target_body` ' +
   'chooses the part when a source touched more than one. There is no ' +

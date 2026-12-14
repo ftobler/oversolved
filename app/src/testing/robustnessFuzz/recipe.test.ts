@@ -325,13 +325,12 @@ describe('the geometry-fuzz recipe generator', () => {
       expect(array.kind).toBe('linear-array')
       if (split.kind !== 'split' || array.kind !== 'linear-array') continue
       // The split mints the second part, and the array lands the first half's
-      // copies in it.
+      // copies in whichever sibling that split actually produced.
       expect(split.keep).toBe('both')
       expect(split.fraction).toBeGreaterThanOrEqual(0.3)
       expect(split.fraction).toBeLessThanOrEqual(0.7)
       expect(array.target).toBe(PRIMARY_PART)
-      expect(array.mergeTarget).toBe(`${PRIMARY_PART}_1`)
-      expect(array.mergeTarget).not.toBe(array.target)
+      expect(array.mergeTargetFromSplit).toBe(true)
     }
   })
 

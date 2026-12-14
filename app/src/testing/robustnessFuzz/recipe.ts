@@ -126,10 +126,11 @@ export interface RecipeLinearArray {
   // instance indices to leave out.
   centered?: boolean
   skip?: number[]
-  // The part the array fuses into (`target_body`): the source is consumed into
-  // it, so the step needs a second part beside `target`. Only the
-  // `patternMergeTargetTail` recipe draws one.
-  mergeTarget?: string
+  // The part the array fuses into (`target_body`) is the sibling the step's own
+  // preceding split minted, read from the runner's record of that split. A
+  // literal `_1` id would be wrong whenever an earlier disjoint resplit already
+  // owns it. Only the `patternMergeTargetTail` recipe sets this.
+  mergeTargetFromSplit?: boolean
 }
 
 export interface RecipeCircularArray {
@@ -716,8 +717,10 @@ function drawSplitTail(seed: number): RecipeSplit {
 /**
  * The split-then-merge pair a `patternMergeTargetTail` recipe appends: a
  * keep-both split mints the second part, then a linear array fuses the first
- * half (the source) into the second through `target_body`. One derived stream,
- * so the main chain and every pinned seed are untouched.
+ * half (the source) into the second through `target_body`. The array names that
+ * sibling through `mergeTargetFromSplit`, because an earlier step's disjoint
+ * resplit can already own the `_1` id. One derived stream, so the main chain and
+ * every pinned seed are untouched.
  */
 export const PATTERN_MERGE_TARGET_SALT = 0x8e4b1f27
 
@@ -732,12 +735,11 @@ function drawPatternMergeTargetTail(seed: number): RecipeStep[] {
     fraction: drawInt(rnd, 3, 7) / 10,
     keep: 'both',
   }
-  // The first sibling keeps PRIMARY_PART, so the second half is `_1`.
   const array: RecipeLinearArray = {
     kind: 'linear-array',
     id: 'pattern_target_tail',
     target: PRIMARY_PART,
-    mergeTarget: `${PRIMARY_PART}_1`,
+    mergeTargetFromSplit: true,
     count: drawInt(rnd, 2, 3),
     pitch: grid(drawInt(rnd, 2, 4)),
     axis: drawOf(rnd, ['x', 'y', 'z'] as const),
