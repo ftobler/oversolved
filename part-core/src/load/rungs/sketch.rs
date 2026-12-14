@@ -9,6 +9,40 @@ use super::super::checks;
 use super::super::tables::{is_point_like_entity_kind, resolve_vertex_ref};
 use super::{features_mut, is_migratable_part, row_kind};
 
+/// A sketch stored before the absent-plane Front default was removed gets the
+/// Front plane written explicitly, so a saved document keeps the placement it
+/// was solved on instead of becoming unplaced on reload.
+pub(super) fn step_sketch_plane_front(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
+    if !is_migratable_part(doc) {
+        return 0;
+    }
+    let Some(features) = features_mut(doc) else {
+        return 0;
+    };
+    let mut written = 0;
+    for feature in features.iter_mut() {
+        let Value::Object(row) = feature else {
+            continue;
+        };
+        if row_kind(row) != Some("sketch") {
+            continue;
+        }
+        let needs_plane = match row.get("plane") {
+            None => true,
+            Some(Value::String(text)) => text.trim().is_empty(),
+            Some(_) => false,
+        };
+        if needs_plane {
+            row.insert(
+                "plane".to_string(),
+                Value::String("@builtin_plane_front".to_string()),
+            );
+            written += 1;
+        }
+    }
+    written
+}
+
 /// A point-first `line_distance` rewritten to line-first, the order the solver
 /// reads.
 pub(super) fn step_line_distance_operand_order(doc: &mut Value, _logs: &mut Vec<String>) -> usize {

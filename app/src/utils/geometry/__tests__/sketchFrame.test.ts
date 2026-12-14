@@ -96,9 +96,43 @@ describe('sketchFrame', () => {
     expect(frame?.originLocal).toEqual([0, 0])
   })
 
-  it('treats an absent query as the Front default, as the kernel does', () => {
-    expect(sketchFrame(undefined, undefined, undefined)?.plane_transform)
-      .toEqual(builtinPlaneTransform('@builtin_plane_front'))
+  it('returns no frame for an absent or empty plane, even with remembered and stored frames', () => {
+    const remembered = { plane_transform: FACE, originLocal: [4, 5] as [number, number], plane: undefined }
+    const stored = FACE
+    expect(sketchFrame(undefined, undefined, undefined)).toBeUndefined()
+    expect(sketchFrame(undefined, undefined, '')).toBeUndefined()
+    expect(sketchFrame(undefined, undefined, '   ')).toBeUndefined()
+    expect(sketchFrame(undefined, remembered, undefined, stored)).toBeUndefined()
+    expect(sketchFrame(undefined, remembered, '', stored)).toBeUndefined()
+    expect(sketchFrame(undefined, remembered, '   ', stored)).toBeUndefined()
+    expect(sketchFrame(FAILED, remembered, undefined, stored)).toBeUndefined()
+    // A result that claims a frame cannot place a sketch with no plane.
+    expect(sketchFrame({ plane_transform: OTHER }, remembered, undefined, stored)).toBeUndefined()
+  })
+
+  it('hides the edit_frame preview while the sketch is the open edit', () => {
+    expect(sketchFrame(FAILED, undefined, FACE_QUERY, FACE, true)).toBeUndefined()
+    // The same broken-plane sketch outside the edit keeps its preview.
+    expect(sketchFrame(FAILED, undefined, FACE_QUERY, FACE, false))
+      .toEqual({ plane_transform: FACE, originLocal: [-1, -2] })
+    // A remembered frame is no preview while editing either.
+    expect(sketchFrame(
+      FAILED,
+      { plane_transform: FACE, originLocal: [4, 5], plane: FACE_QUERY },
+      FACE_QUERY,
+      undefined,
+      true,
+    )).toBeUndefined()
+  })
+
+  it('draws an open edit from its own solve frame', () => {
+    expect(sketchFrame(
+      { plane_transform: OTHER, originLocal: [-1, -2] },
+      undefined,
+      FACE_QUERY,
+      FACE,
+      true,
+    )).toEqual({ plane_transform: OTHER, originLocal: [-1, -2] })
   })
 
   it('answers nothing for a face query with no result and no memory', () => {
@@ -142,8 +176,15 @@ describe('sketchFrame', () => {
       .toEqual({ plane_transform: FACE, originLocal: [-1, -2] })
   })
 
-  it('treats an absent query as Front for the frame memory too', () => {
-    const frame = sketchFrame(undefined, { plane_transform: FACE, plane: undefined }, '@builtin_plane_front')
-    expect(frame?.plane_transform).toEqual(FACE)
+  it('does not match an absent remembered plane to Front', () => {
+    // An absent plane is not Front; a frame remembered without one never places
+    // a sketch that has since picked another plane.
+    expect(sketchFrame(
+      undefined,
+      { plane_transform: FACE, plane: undefined },
+      '?1;@sketch0abc:flatface',
+    )).toBeUndefined()
+    expect(sketchFrame(undefined, { plane_transform: FACE, plane: undefined }, '@builtin_plane_front'))
+      .toEqual({ plane_transform: builtinPlaneTransform('@builtin_plane_front'), originLocal: [0, 0] })
   })
 })

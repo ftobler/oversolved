@@ -1,0 +1,110 @@
+{
+  "rung": "sketch-plane-front",
+  "to": 11,
+  "cases": [
+    {
+      "name": "a sketch with no plane gets Front written explicitly",
+      "input": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "entities": [
+              {
+                "id": "l1",
+                "kind": "line"
+              }
+            ]
+          }
+        ]
+      },
+      "output": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_front",
+            "entities": [
+              {
+                "id": "l1",
+                "kind": "line"
+              }
+            ]
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "a cleared plane gets Front written explicitly",
+      "input": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "",
+            "label": "Cleared"
+          }
+        ]
+      },
+      "output": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_front",
+            "label": "Cleared"
+          }
+        ]
+      },
+      "count": 1,
+      "log": []
+    },
+    {
+      "name": "a placed sketch and a non-sketch row are left alone",
+      "input": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_top"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          }
+        ]
+      },
+      "output": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_top"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          }
+        ]
+      },
+      "count": 0,
+      "log": []
+    }
+  ]
+}

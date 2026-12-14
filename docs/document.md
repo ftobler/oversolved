@@ -87,7 +87,7 @@ under the derived id `step_<file id>`.
 ## Document Structure
 
 ```yaml
-version: 10
+version: 11
 kind: part
 
 features:
@@ -96,7 +96,7 @@ features:
 ```
 
 Top-level fields: `version` (int, the migration-ladder stamp; the ladder target
-is `CURRENT_DOC_VERSION = 10` in `persistence/docSchema.ts`, and a missing or
+is `CURRENT_DOC_VERSION = 11` in `persistence/docSchema.ts`, and a missing or
 older stamp runs the rungs in `part-core::load` that bring it up), `kind`
 (string, `"part"`), `rollback` (int, an index into `features`; absent means the
 end of the stack, and a rolled-back document reopens where the user left it),
@@ -144,7 +144,7 @@ passes the loader and the bar is drawn at that index.
 ```yaml
 - id: sk1
   kind: sketch
-  plane: "@builtin_plane_front"   # query; defaults to front plane
+  plane: "@builtin_plane_front"   # query; absent or empty leaves the sketch unplaced
   label: "Sketch 1"
   visible: true                   # absent means visible
   initial:                         # warm-start guesses [flat param arrays]

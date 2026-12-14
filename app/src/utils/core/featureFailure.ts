@@ -10,18 +10,22 @@
  * kind argument: reading the result for every kind is the whole point.
  *
  * `status !== 'ok'` is NOT the rule, and that is what the kind list was papering
- * over. Three statuses are not failures:
+ * over. The sketch's own state words and suppression are not failures:
  *   - a sketch's `status` is its CONSTRAINT state (`fully_constrained` /
  *     `underconstrained` / `overconstrained`, kernel/features/sketch.ts), never
  *     `'ok'` -- the naive test reddens every sketch in the document;
+ *   - `'needs_plane'` is an incomplete edit: the sketch has no plane pick yet,
+ *     so it was skipped before the solver and draws nothing;
  *   - `'suppressed'` (kernel/builder.ts) is the user switching a feature off,
  *     which used to render as red AND struck through at the same time.
- * The two satisfiable sketch words are a state, so they are excluded by name,
- * the words imported from the codec that produces them so the two cannot drift.
- * An underconstrained sketch still gets a mark -- yellow, through the kernel's
- * `solver_warning` -- because free geometry is a build warning; it is not a
- * failure, and it never fails an export. `overconstrained` is a genuinely
- * failed solve (the geometry is a compromise), so it falls to the error branch.
+ * The satisfiable sketch words and the unplaced state are excluded by name,
+ * the words imported from the codec/shared status module so the copies cannot
+ * drift. An underconstrained sketch still gets a mark -- yellow, through the
+ * kernel's `solver_warning` -- because free geometry is a build warning; it is
+ * not a failure, and it never fails an export. `needs_plane` is the same yellow
+ * warning in the tree, though the export boundary still blocks it because no
+ * geometry was built. `overconstrained` is a genuinely failed solve (the
+ * geometry is a compromise), so it falls to the error branch.
  * Anything else unrecognised counts as a failure, so a status word invented
  * later shows up rather than disappearing -- `'error'` (extrude/revolve "no
  * closed profile") is already such a word.
@@ -29,13 +33,18 @@
 import { isFeaturePartsResult } from '@/types/cad'
 import { STATUS_NAME, Status } from '@/wasm-kernel/codec'
 import { degenerateEntityWarning, type DegenerateEntity } from '@/utils/entitySizeProblems'
-import { underconstrainedHead } from './sketchStatus'
+import {
+  SKETCH_NEEDS_PLANE_STATUS,
+  SKETCH_NEEDS_PLANE_WARNING,
+  underconstrainedHead,
+} from './sketchStatus'
 import { NO_MARK, type StatusMark } from './statusMark'
 
 /** Statuses that report a satisfiable state rather than a pass/fail. */
 const NON_FAILURE_STATUSES: ReadonlySet<string> = new Set<string>([
   STATUS_NAME[Status.fully_constrained],
   STATUS_NAME[Status.underconstrained],
+  SKETCH_NEEDS_PLANE_STATUS,
   'suppressed',
 ])
 
@@ -155,13 +164,18 @@ export function featureFailure(
       return { failed: false, level: 'warning', message: text }
     }
     // A good solve is unmarked unless the kernel noted a fallback on it. An
-    // underconstrained sketch is the one warning that has not failed: the
-    // geometry is sound, it just still has freedom.
-    if (!solverWarning) return NO_MARK
+    // underconstrained sketch and an unplaced one are warnings that have not
+    // failed: one still has freedom, the other waits for its plane pick.
+    if (!solverWarning) {
+      if (status === SKETCH_NEEDS_PLANE_STATUS) {
+        return { failed: false, level: 'warning', message: SKETCH_NEEDS_PLANE_WARNING }
+      }
+      return NO_MARK
+    }
     const underconstrained = status === STATUS_NAME[Status.underconstrained]
     const summary = sketchSummary(status, dof, degenerate)
     return {
-      failed: !underconstrained,
+      failed: !underconstrained && status !== SKETCH_NEEDS_PLANE_STATUS,
       level: 'warning',
       message: solverWarning,
       ...(summary !== undefined && { summary }),

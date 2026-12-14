@@ -156,10 +156,7 @@ features:
 `,
 }
 
-// The stamp at the ladder current version: the ladder must leave such a
-// document alone. The literal version is cross-checked against CURRENT_DOC_VERSION in
-// the load suite, so bumping the loader's version without adding a fixture for
-// the new stamp fails loudly instead of silently never exercising the gate.
+// A stamp at the version-9 ladder: the ladder must leave such a document alone.
 export const CURRENT_V9_PART: HistoricalDocument = {
   name: 'current v9 part',
   note: 'stamped at the ladder current version, nothing to migrate',
@@ -183,10 +180,39 @@ features:
 `,
 }
 
+// A version-10 document: the sketch already has its plane, so the version-11
+// rung changes nothing.
 export const CURRENT_V10_PART: HistoricalDocument = {
-  name: 'current v10 part',
-  note: 'stamped at the ladder current version, nothing to migrate',
+  name: 'v10 part',
+  note: 'stamped one behind the ladder, nothing to migrate',
   text: `version: 10
+kind: part
+features:
+  - id: Origin
+    kind: origin
+  - id: sk1
+    kind: sketch
+    plane: "@builtin_plane_front"
+    initial:
+      line1: [0, 0, 20, 0]
+    entities:
+      - id: line1
+        kind: line
+    constraints:
+      - id: c1
+        kind: horizontal
+        a: "$line1"
+`,
+}
+
+// The stamp at the ladder current version: the ladder must leave such a
+// document alone. The literal version is cross-checked against CURRENT_DOC_VERSION in
+// the load suite, so bumping the loader's version without adding a fixture for
+// the new stamp fails loudly instead of silently never exercising the gate.
+export const CURRENT_V11_PART: HistoricalDocument = {
+  name: 'current v11 part',
+  note: 'stamped at the ladder current version, nothing to migrate',
+  text: `version: 11
 kind: part
 features:
   - id: Origin
@@ -367,6 +393,7 @@ export const ALL_HISTORICAL_PART_DOCS: HistoricalDocument[] = [  LEGACY_V0_PART,
   CURRENT_V3_PART,
   CURRENT_V9_PART,
   CURRENT_V10_PART,
+  CURRENT_V11_PART,
   CURRENT_V10_PART_EXPRESSION,
 ]
 

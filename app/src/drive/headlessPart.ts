@@ -631,8 +631,8 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
                 { plane_transform?: { rotation: number[]; origin: number[] } } | undefined
               if (result?.plane_transform !== undefined) return frameFromPlaneTransform(result.plane_transform)
               const feature = docBox.current?.features?.find(candidate => candidate.id === featureId)
-              const builtin = feature?.kind === 'sketch'
-                ? builtinPlaneTransform(feature.plane ?? '@builtin_plane_front')
+              const builtin = feature?.kind === 'sketch' && feature.plane
+                ? builtinPlaneTransform(feature.plane)
                 : null
               return builtin === null ? null : frameFromPlaneTransform(builtin)
             },

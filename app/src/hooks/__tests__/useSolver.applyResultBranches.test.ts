@@ -164,6 +164,30 @@ describe('applySolveResult branches', () => {
     expect(mockUnflattenGeometry).not.toHaveBeenCalled()
   })
 
+  it('maps an unplaced sketch to empty geometry and keeps its warning, never its seed', async () => {
+    const { result } = setupHook()
+    const warning = 'Unplaced: the sketch has no plane; pick a plane to place it.'
+    mockSolveLocally.mockResolvedValue(response({
+      sk1: { status: 'needs_plane', solver_warning: warning },
+    }))
+    const doc = makeDoc({
+      features: [{
+        id: 'sk1', kind: 'sketch',
+        entities: [{ id: 'e1', kind: 'line' }],
+        initial: { e1: [0, 0, 10, 0] },
+      }],
+    })
+
+    await act(async () => { await result.current.reSolve(doc) })
+
+    expect(result.current.solveResults.sk1).toEqual({
+      solved: {},
+      status: 'needs_plane',
+      solver_warning: warning,
+    })
+    expect(mockUnflattenGeometry).not.toHaveBeenCalled()
+  })
+
   it('keeps the seed geometry for an unsuppressed result that carries none', async () => {
     // Pinned so the suppression fix does not widen into the failure branch: an
     // ordinary failed feature still renders its stored seed today.

@@ -296,7 +296,7 @@ exports[`golden documents load and migrate > loads current v10 part with a dimen
 
 exports[`golden documents load and migrate > loads current v10 part with a dimension expression: a string dimension value and a numeric one load unchanged 2`] = `[]`;
 
-exports[`golden documents load and migrate > loads current v10 part: stamped at the ladder current version, nothing to migrate 1`] = `
+exports[`golden documents load and migrate > loads current v11 part: stamped at the ladder current version, nothing to migrate 1`] = `
 {
   "features": [
     {
@@ -331,11 +331,11 @@ exports[`golden documents load and migrate > loads current v10 part: stamped at 
     },
   ],
   "kind": "part",
-  "version": 10,
+  "version": 11,
 }
 `;
 
-exports[`golden documents load and migrate > loads current v10 part: stamped at the ladder current version, nothing to migrate 2`] = `[]`;
+exports[`golden documents load and migrate > loads current v11 part: stamped at the ladder current version, nothing to migrate 2`] = `[]`;
 
 exports[`golden documents load and migrate > loads legacy part: pre-versioning heals: dead axis constraint, singular body picks, stale inline payload 1`] = `
 {
@@ -374,6 +374,7 @@ exports[`golden documents load and migrate > loads legacy part: pre-versioning h
         ],
       },
       "kind": "sketch",
+      "plane": "@builtin_plane_front",
     },
     {
       "id": "t1",
@@ -410,6 +411,7 @@ exports[`golden documents load and migrate > loads legacy part: pre-versioning h
 
 exports[`golden documents load and migrate > loads legacy part: pre-versioning heals: dead axis constraint, singular body picks, stale inline payload 2`] = `
 [
+  "sketch-plane-front",
   "drop-dead-axis-constraints",
   "plural-body-picks",
   "drop-redundant-inline-step-payload",
@@ -550,7 +552,7 @@ exports[`golden documents load and migrate > loads legacy v3 assembly offsets: f
     },
   ],
   "kind": "assembly",
-  "version": 10,
+  "version": 11,
 }
 `;
 
@@ -629,3 +631,44 @@ exports[`golden documents load and migrate > loads untagged assembly with an emp
   "assembly-kind-stamp",
 ]
 `;
+
+exports[`golden documents load and migrate > loads v10 part: stamped one behind the ladder, nothing to migrate 1`] = `
+{
+  "features": [
+    {
+      "id": "Origin",
+      "kind": "origin",
+    },
+    {
+      "constraints": [
+        {
+          "a": "$line1",
+          "id": "c1",
+          "kind": "horizontal",
+        },
+      ],
+      "entities": [
+        {
+          "id": "line1",
+          "kind": "line",
+        },
+      ],
+      "id": "sk1",
+      "initial": {
+        "line1": [
+          0,
+          0,
+          20,
+          0,
+        ],
+      },
+      "kind": "sketch",
+      "plane": "@builtin_plane_front",
+    },
+  ],
+  "kind": "part",
+  "version": 10,
+}
+`;
+
+exports[`golden documents load and migrate > loads v10 part: stamped one behind the ladder, nothing to migrate 2`] = `[]`;

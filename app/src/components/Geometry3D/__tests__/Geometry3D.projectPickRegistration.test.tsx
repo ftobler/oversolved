@@ -81,6 +81,7 @@ function renderInactiveSketchA(extra: { visible?: boolean } = {}) {
       solved={sketchA}
       topology={TOPOLOGY}
       activeFeatureId="B"
+      plane="@builtin_plane_front"
       visible={extra.visible ?? true}
       suppressed={false}
     />,
@@ -94,6 +95,7 @@ function renderEditedSketchA() {
       solved={sketchA}
       topology={TOPOLOGY}
       activeFeatureId="A"
+      plane="@builtin_plane_front"
       visible
       suppressed={false}
     />,

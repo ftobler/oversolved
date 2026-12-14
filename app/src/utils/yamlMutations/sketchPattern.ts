@@ -32,7 +32,8 @@ export type PatternEntitiesRefusal = { reason: string; code: 'invalid' | 'unknow
 /** A sketch's plane ref in one spelling: `Front`, `builtin_plane_front` and
  *  `@builtin_plane_front` are one plane, as are `pl1` and `@pl1`. A face query
  *  (`?`) compares as the exact stored string, since the mutation layer has no
- *  solve to resolve it. An absent plane is the Front default. */
+ *  solve to resolve it. An absent plane stays empty and matches only another
+ *  absent plane, matching the Rust planner. */
 function normalizedPlane(plane: string | undefined): string {
   return normalizePlaneQuery(plane)
 }

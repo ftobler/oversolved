@@ -78,7 +78,7 @@ describe.skipIf(!ready)('sketch plane refusal (real OCC + Rust solver)', () => {
     const ids = reordered.doc!.features!.map(feature => feature.id)
     expect(ids.indexOf('pl1')).toBe(ids.indexOf('sk2') - 1)
     expect(reordered.part.solveOutcomes().sk2.status).toBe('fully_constrained')
-    // It built on pl1 (Top offset 5), not on the Front default.
+    // It built on pl1 (Top offset 5), not on any fallback plane.
     expect(reordered.frames!.sk2.origin).toEqual([0, 5, 0])
   }, 120_000)
 
