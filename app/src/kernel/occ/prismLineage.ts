@@ -71,6 +71,7 @@ import { sweepBuilderFor } from './twistPrism'
 import { entityForEdges, derivePrismEdgeNames } from './prismEdgeNaming'
 import { swallowUnlessTrap } from '../errors'
 import { mergeTolerance, type KernelPrecision, type MergeTolerance } from '../precision'
+import { snapRevolveAxisToProfile } from './revolveAxisSnap'
 
 // Kept as the public entry points for the profile -> face step and its
 // canonicalizing core, which the real-OCC gates import from here.
@@ -1019,7 +1020,10 @@ export function revolveFace(
   angleDeg: number,
 ): OccShape {
   if (angleDeg === 0) throw new Error('revolve angle must be non-zero')
-  const ax = makeAxis(oc, scope, axisOrigin, axisDirection)
+  const [snappedOrigin, snappedDirection] = snapRevolveAxisToProfile(
+    oc, scope, { kind: 'face', face }, axisOrigin, axisDirection,
+  )
+  const ax = makeAxis(oc, scope, snappedOrigin, snappedDirection)
   const builder = scope.track(
     new oc.BRepPrimAPI_MakeRevol_1(face, ax as unknown as OccShape, (angleDeg * Math.PI) / 180, true),
   )
@@ -1048,6 +1052,12 @@ function revolveClusterWithLineage(
   sketchId: string,
   tolerance: MergeTolerance,
 ): LineageResult {
+  const profileLoops = groups.flatMap(([outer, holes]) => [outer, ...holes])
+  const [snappedOrigin, snappedDirection] = snapRevolveAxisToProfile(
+    oc, scope, { kind: 'loops', loops: profileLoops, plane }, axisOrigin, axisDirection,
+  )
+  axisOrigin = snappedOrigin
+  axisDirection = snappedDirection
   if (groups.length === 1) {
     const [outer, holes] = groups[0]
     const face = scope.track(sketchLoopsToFace(oc, scope, [outer, ...holes], plane))
