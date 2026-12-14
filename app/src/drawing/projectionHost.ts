@@ -51,7 +51,7 @@ import {
   type ProjectionCacheEntry,
 } from './projectionCache'
 import { ResolutionTableSet } from './resolutionTable'
-import type { DrawingNote } from './status'
+import { missingSourceMessage, type DrawingNote } from './status'
 
 // A part document and the worker spec are untyped JSON at this boundary; one
 // alias keeps the loose record out of every signature and field.
@@ -372,8 +372,8 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   async function readSource(sourceDocId: string, entries: readonly EntryMeta[]): Promise<SourceBuild> {
     const entry = entries.find(row => row.id === sourceDocId)
     // A source this host never saw has no display name; the doc id is the only
-    // honest label, and an empty one made a direct/CLI reply read as a generic
-    // "the source part is missing".
+    // honest label, and an empty one made a direct/CLI reply read as the generic
+    // missing-source sentence.
     if (!entry) throw new SourceMissing(knownNames.get(sourceDocId) ?? sourceDocId)
     if (entry.kind !== 'document') throw new Error(`the source '${entry.name}' is not a document`)
     if (!entry.contentHash) throw new Error(`the source '${entry.name}' has no content hash`)
@@ -692,12 +692,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   }
 }
 
-/** A source part the workspace no longer holds. Carries the last name seen. */
+/** A source the workspace no longer holds. Carries the last name seen. */
 class SourceMissing extends Error {
   readonly sourceName: string
 
   constructor(name: string) {
-    super(name === '' ? 'the source part is missing' : `the part '${name}' is missing`)
+    super(missingSourceMessage(name))
     this.name = 'SourceMissing'
     this.sourceName = name
   }

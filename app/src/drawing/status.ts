@@ -1,8 +1,8 @@
 // The drawing status vocabulary, mapped from the engine's derive statuses plus
-// the facts only the host knows (a failed job, a missing source part, a
-// projection note). Levels follow the shared vocabulary: pending is grey and is
-// never a failure (R5), a note is informational, an approximation is a warning,
-// and an error is red. Names are labels, never ids.
+// the facts only the host knows (a failed job, a missing source, a projection
+// note). Levels follow the shared vocabulary: pending is grey and is never a
+// failure (R5), a note is informational, an approximation is a warning, and an
+// error is red. Names are labels, never ids.
 
 import type { DrawingEngineStatus } from './engine'
 
@@ -31,9 +31,15 @@ export interface DrawingStatusInput {
   labelOf: (view: string) => string
 }
 
+/** One neutral sentence for a source the workspace no longer holds, shared by
+ *  the status card, the tree tooltip and the headless reply. An empty name is a
+ *  source the drawing never saw a display name for. */
+export function missingSourceMessage(name: string): string {
+  return name === '' ? 'the source is missing' : `the source '${name}' is missing`
+}
+
 function missingMessage(view: string, name: string, labelOf: (view: string) => string): string {
-  const what = name === '' ? 'the source part is missing' : `the part '${name}' is missing`
-  return `${labelOf(view)}: ${what}`
+  return `${labelOf(view)}: ${missingSourceMessage(name)}`
 }
 
 function levelOfNote(code: string): DrawingStatusLevel {

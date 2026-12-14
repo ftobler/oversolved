@@ -16,6 +16,7 @@ import { installDrawingWasm } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
 import { saveDrawingYaml } from '@/drawing/persist'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
+import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
 import type { WorkspaceSession } from '@/workspace/session'
 import { sha256Hex } from '@/kernel/sha256'
@@ -35,6 +36,15 @@ const backend = vi.hoisted(() => ({
   clone: vi.fn(async () => ({ uuid: 'clone' })),
 }))
 
+const anchorSolver = vi.hoisted(() => ({
+  solveAssemblyViaWorker: vi.fn(async () => ({
+    id: 0,
+    kind: 'solveAssembly' as const,
+    ok: true as const,
+    payload: { transforms: {}, bodies: {}, anchors: {} },
+  })),
+}))
+
 vi.mock('@/adapters/backend', () => ({
   backendBundle: {
     documents: {
@@ -45,6 +55,13 @@ vi.mock('@/adapters/backend', () => ({
     },
   },
 }))
+
+// The assembly arm of the host solves through the anchor Worker; a fake empty
+// solve keeps the editor test in-process.
+vi.mock('@/kernel/worker/anchorSolverClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/kernel/worker/anchorSolverClient')>()
+  return { ...actual, solveAssemblyViaWorker: anchorSolver.solveAssemblyViaWorker }
+})
 
 import DrawingEditor from '@/pages/DrawingEditor'
 
@@ -65,16 +82,17 @@ const projector: ProjectionProjector = async (job: ProjectionJob) => ({
 })
 
 const PART_TEXT = 'kind: part\nfeatures: []\n'
+const ASSEMBLY_TEXT = JSON.stringify({ version: 7, kind: 'assembly', features: [] })
 let defaultValue = ''
 
-function drawingYaml(withViews: boolean, source = 'part-1'): string {
+function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' | 'assembly' = 'part'): string {
   if (!withViews) return defaultValue
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
     type: 'add_base_view', id: 'v1', sheet: '@s1',
-    source: { doc_id: source, kind: 'part' },
+    source: { doc_id: source, kind: sourceKind },
     orientation: { named: 'front' }, at: [160, 180],
   })
   session.execute({
@@ -128,19 +146,48 @@ function drawingYamlWithOneAnchorDimension(): string {
   return text
 }
 
-function installSession(partId = 'part-1'): void {
-  const entries = [
+interface SessionExtra {
+  id: string
+  name: string
+  docKind: 'part' | 'assembly'
+  text: string
+}
+
+let sessionEntries: Array<{
+  id: string
+  path: string
+  kind: 'document'
+  name: string
+  docKind: 'part' | 'assembly'
+  rev: number
+  updatedAt: number
+  contentHash: string
+}> = []
+let sessionTexts = new Map<string, string>()
+
+function installSession(partId = 'part-1', extras: SessionExtra[] = []): void {
+  sessionEntries = [
     {
       id: partId, path: 'documents/Bracket.yaml', kind: 'document' as const,
       name: 'Bracket', docKind: 'part', rev: 1, updatedAt: 0,
       contentHash: sha256Hex(PART_TEXT),
     },
+    ...extras.map(extra => ({
+      id: extra.id, path: `documents/${extra.name}.yaml`, kind: 'document' as const,
+      name: extra.name, docKind: extra.docKind, rev: 1, updatedAt: 0,
+      contentHash: sha256Hex(extra.text),
+    })),
   ]
+  sessionTexts = new Map([[partId, PART_TEXT], ...extras.map(extra => [extra.id, extra.text] as const)])
   const session = {
     workspace: 'ws',
-    listEntries: vi.fn(async () => entries),
+    listEntries: vi.fn(async () => sessionEntries.map(entry => ({ ...entry }))),
     savedRevs: vi.fn(async () => new Map()),
-    readEntry: vi.fn(async () => ({ ...entries[0], text: PART_TEXT })),
+    readEntry: vi.fn(async (id: string) => {
+      const entry = sessionEntries.find(row => row.id === id)
+      if (!entry) throw new Error(`no entry ${id}`)
+      return { ...entry, text: sessionTexts.get(id) ?? PART_TEXT }
+    }),
     writeEntry: vi.fn(async () => {}),
     resolveFile: vi.fn(async () => undefined),
     referencesOf: vi.fn(async () => []),
@@ -436,12 +483,39 @@ describe('drawing editor page', () => {
     expect(within(reopened).getByRole('combobox', { name: 'Orientation' })).toHaveTextContent('Landscape')
   })
 
+  it('shows an assembly source without a missing mark', async () => {
+    installSession('part-1', [{ id: 'asm-1', name: 'Machine', docKind: 'assembly', text: ASSEMBLY_TEXT }])
+    backend.content = drawingYaml(true, 'asm-1', 'assembly')
+    const { container } = renderEditor()
+    const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitForEdges(container)
+    await waitFor(() => expect(row.querySelector('.row-badge--error')).toBeNull())
+    expect(container.querySelector('svg style')?.textContent ?? '').not.toContain('#d9342b')
+  })
+
+  it('marks a view when its source entry is deleted and names the last known source', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await act(async () => {
+      sessionEntries = sessionEntries.filter(entry => entry.id !== 'part-1')
+      bumpWorkspaceStoreRevision()
+    })
+    const row = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitFor(() => {
+      expect(row.querySelector('.row-badge--error')).not.toBeNull()
+      expect(row.querySelector('.feature-name')?.getAttribute('title')).toBe("Base view 1: the source 'Bracket' is missing")
+    })
+    expect(container.querySelector('.drawing-status-panel')?.textContent).toContain("the source 'Bracket' is missing")
+    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #d9342b !important; }')
+  })
+
   it('rebinds a missing source from the Part field', async () => {
     backend.content = drawingYaml(true, 'gone')
     installSession('part-2')
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
-    expect((await screen.findAllByText(/the part 'gone' is missing/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/the source 'gone' is missing/)).length).toBeGreaterThan(0)
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {

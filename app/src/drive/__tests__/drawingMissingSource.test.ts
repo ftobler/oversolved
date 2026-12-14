@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // The direct headless path has no workspace name to fall back on, so a missing
-// source is named by its doc id rather than the generic "the source part is
+// source is named by its doc id rather than the generic "the source is
 // missing". The host's known-name path is pinned in projectionHost.test.ts.
 
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -43,11 +43,11 @@ describeWasm('missing drawing source', () => {
     const run = await runDrawing({ doc: docWithView(), sources: new Map(), steps: [] })
     expect(run.ok).toBe(false)
     expect(run.views).toHaveLength(1)
-    expect(run.views[0]!.notes.some(note => note.message.includes('part-1'))).toBe(true)
-    expect(run.features.some(row => row.message?.includes('part-1'))).toBe(true)
+    expect(run.views[0]!.notes.map(note => note.message)).toContain("the source 'part-1' is missing")
+    expect(run.features.some(row => row.message?.includes("the source 'part-1' is missing"))).toBe(true)
 
     const measured = await measureDrawing(docWithView(), { sources: new Map() })
     expect(measured.ok).toBe(false)
-    expect(measured.features.some(row => row.message?.includes('part-1'))).toBe(true)
+    expect(measured.features.some(row => row.message?.includes("the source 'part-1' is missing"))).toBe(true)
   })
 })
