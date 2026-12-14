@@ -165,8 +165,12 @@ export function shapesIntersect(oc: OccModule, target: OccShape, tool: OccShape)
  * V(t + u) = V(t) + V(u) - V(t and u) and V(t - u) = V(t) - V(t and u).
  *
  * A Common that cannot be built throws rather than reading as "they share
- * nothing": the boolean soundness gate refuses a result it cannot judge, and a
- * silent zero here would admit any loss.
+ * nothing"; the soundness gate's caller keeps the loose bounds in that case, so
+ * a failed probe is never read as a zero.
+ *
+ * `accurate` switches to the Gauss-Kronrod read, which is the only affordable
+ * rule that lands on a B-spline surface's material. It is off for the cheap
+ * deficit probe: the surface walk and the GK pass are both paid there.
  */
 export function commonVolume(
   oc: OccModule,
@@ -178,7 +182,7 @@ export function commonVolume(
   const common = buildCommon(oc, scope, target, tool)
   if (common === null) throw new Error('boolean common did not complete')
   return Math.abs(
-    accurate || hasFreeformSurface(oc, scope, common)
+    accurate
       ? volumeForMeasure(oc, scope, common)
       : volumeOf(oc, scope, common),
   )
@@ -793,9 +797,9 @@ export function booleanResultProblem(
     // accurate read (GK) is the only one that can judge such a set, but it can
     // take minutes on some boolean-path faces (a shelled body's offset
     // surfaces are not freeform and never reach it), so it is paid only when
-    // the cheap read shows lost material: a result at or above the exact
-    // volume is on the side the loose bounds already watch (a result cannot
-    // exceed the operand sum).
+    // the cheap read shows lost material. That is the side the report's defect
+    // is on; a result at or above the exact volume is left to the loose bounds
+    // (a fuse cannot exceed the operand sum, and a cut cannot grow the target).
     const freeform = [result, target, ...tools].some(
       (shape) => hasFreeformSurface(oc, scope, shape),
     )
@@ -806,6 +810,9 @@ export function booleanResultProblem(
     let shared = closedOperands && op !== 'common'
       ? sharedMaterialOf(oc, scope, target, tools, false)
       : null
+    if (shared !== null && !Number.isFinite(shared)) {
+      return `the shared volume is not finite (${shared})`
+    }
     const exactOf = (targetVolume: number, toolSum: number): number | null =>
       shared === null ? null : op === 'fuse' ? targetVolume + toolSum - shared : targetVolume - shared
     if (freeform && shared !== null) {
