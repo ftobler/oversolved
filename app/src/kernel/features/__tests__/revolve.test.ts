@@ -4,8 +4,8 @@
 // call, so `oc`/`table` are never touched.
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { Repository, initGlobalRepo } from '../../query'
-import { solveRevolve, resolveRevolveAxis } from '../revolve'
+import { Repository, initGlobalRepo, makeAncestryQuery } from '../../query'
+import { solveRevolve, resolveRevolveAxis, revolveProfileSubject } from '../revolve'
 import { collectExtrudeLoops } from '../faceProfile'
 import { faceLoopsOfFace } from '../../occ/faceLoops'
 import type { HandleTable } from '../../occ/handleTable'
@@ -211,6 +211,27 @@ describe('solveRevolve guard paths', () => {
 // thrown error surfaces the revolve as red so the user re-picks the axis
 // instead of getting a fail-wrong result. Mirrors transformMirror's
 // `rotation_axis not found` guard.
+describe('revolve Pappus refusal subject', () => {
+  it('names a sketch by its label', () => {
+    expect(
+      revolveProfileSubject('', 'sk1', { sk1: { id: 'sk1', kind: 'sketch', label: 'Horn' } }),
+    ).toBe("profile area sketch 'Horn'")
+  })
+
+  it('names a picked face by its label, never its uuid query', () => {
+    const faceQuery = makeAncestryQuery(['@GcZXsf7ReRQXx5IECkfaBQks'], 'flatface')
+    const subject = revolveProfileSubject(faceQuery, '', {
+      GcZXsf7ReRQXx5IECkfaBQks: { id: 'GcZXsf7ReRQXx5IECkfaBQks', kind: 'revolve', label: 'revolve 2' },
+    })
+    expect(subject).toBe('Face of revolve 2')
+    expect(subject).not.toMatch(/u_|@|\?/)
+  })
+
+  it('falls back to the plain noun for an unnameable face pick', () => {
+    expect(revolveProfileSubject('@body_ex1/face/3', '', {})).toBe('the picked face')
+  })
+})
+
 describe('resolveRevolveAxis fail-loud guards', () => {
   it('throws when no axis is picked', () => {
     // The silent [0,0,0]/[0,0,1] fallback revolved about world Z whenever the
