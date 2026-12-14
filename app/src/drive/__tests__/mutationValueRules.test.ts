@@ -1972,6 +1972,32 @@ describe('mid_plane: the second parent ref crosses the boundary by name', () => 
       mode: 'offset', plane: '@builtin_plane_front', plane2: '@nope',
     })).toMatchObject({ ok: true })
   })
+
+  // The setter has no mode of its own, so it reads the stored definition: a
+  // stored mid_plane spends the check on plane2, a stored offset ignores it.
+  function storedPlaneDoc(definition: Record<string, unknown>): PartDoc {
+    const doc = seededDoc()
+    doc.features = [
+      ...(doc.features ?? []),
+      { id: 'plS', kind: 'plane', definition },
+    ] as PartDoc['features']
+    return doc
+  }
+
+  it('refuses a bad plane2 setter value under plane2 when the stored mode is mid_plane', () => {
+    const error = refusal(
+      { type: 'set_plane_definition_field', featureId: 'plS', field: 'plane2', value: '@nope' },
+      storedPlaneDoc({ mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '@builtin_plane_top' }),
+    )
+    expect(error.message).toContain('plane2 "@nope"')
+  })
+
+  it('ignores a stray plane2 setter value on a stored mode that does not read it', () => {
+    expect(validateMutation(
+      { type: 'set_plane_definition_field', featureId: 'plS', field: 'plane2', value: '@nope' },
+      { doc: storedPlaneDoc({ mode: 'offset', plane: '@builtin_plane_front', offset: 5 }) },
+    )).toMatchObject({ ok: true })
+  })
 })
 
 // Review B1: a null-clear note may only sit on a row whose applier really

@@ -269,10 +269,14 @@ describe('PlaneEditor mid_plane', () => {
     renderEditor(onMutation, { mode: 'mid_plane', plane: '@builtin_plane_top' })
     expect(screen.getByText('Plane')).toBeInTheDocument()
     expect(screen.getByText('Second plane')).toBeInTheDocument()
-    expect(document.querySelectorAll('.feature-pick-chip')).toHaveLength(2)
+    const chips = document.querySelectorAll('.feature-pick-chip')
+    expect(chips).toHaveLength(2)
 
-    act(() => {
-      useSketchEditorStore.getState().setActivePickField({ featureId: 'pl1', field: 'plane2' })
+    // The row's own activation, not the store, arms the field: clicking the
+    // second chip is what makes a viewport pick land in plane2.
+    fireEvent.click(chips[1])
+    expect(useSketchEditorStore.getState().activePickField).toMatchObject({
+      featureId: 'pl1', field: 'plane2',
     })
     act(() => {
       useSketchEditorStore.getState().toggleNormalSelection('@builtin_plane_front')

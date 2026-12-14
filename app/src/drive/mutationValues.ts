@@ -2990,8 +2990,10 @@ function storedPlaneDefinition(raw: RawStep, ctx: ValueContext): RawStep | null 
 
 // The plane definition setter carries no mode, so the parent-ref rule reads
 // the feature's stored definition and applies the same mode test as `add_plane`.
-// `plane2` is the mid plane's second parent and takes the same vocabulary, so a
-// bad second pick is refused under the field the caller wrote.
+// A `plane2` write is spent only when that stored mode reads it (`mid_plane`,
+// or no mode yet, which may become one), so a bad second pick is refused under
+// the field the caller wrote; like `plane`, a stray `plane2` in a mode that
+// ignores it keeps solving.
 // With no document (a shape-only caller) or no definition yet, the value is
 // checked anyway: it will be consumed the moment a parent mode is chosen.
 function setPlaneDefinitionField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
