@@ -36,13 +36,14 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
+  bareRef,
   dimensionView,
   effectiveProjection,
   featureById,
   featureLabel,
   groupsForSheet,
-  isFeatureOrDescendant,
   isView,
+  noteTarget,
   paperOf,
   resolveActiveSheet,
   sheetFeatures,
@@ -50,6 +51,19 @@ import {
   takenFrom,
   viewPlacement,
 } from '@/drawing/viewModel'
+import {
+  clear as clearDrawingSelection,
+  deleteRoots,
+  lassoSelect,
+  prune,
+  replace,
+  targetOfPick,
+  toggle,
+  viewMoveRoots,
+  viewsMovedByRoots,
+  type DrawingSelection,
+  type SelectRegion,
+} from '@/drawing/selection'
 import {
   projectedFromForSheetSide,
   sheetSideOfOffset,
@@ -97,6 +111,18 @@ interface ArmedDimension {
   bPoint?: [number, number]
   fixedKind?: DimKind
   origin: [number, number]
+}
+
+/** One view drag's snapshot: the preview transaction, the dragged view's start
+ *  centre, the selection's movable view roots and selected notes that do not
+ *  ride a moving view. Captured at drag start so every preview is one delta
+ *  from the same baseline, never accumulating across pointer moves. */
+interface ViewDragState {
+  viewId: string
+  startAt: [number, number]
+  roots: Array<{ id: string; at: [number, number] }>
+  notes: Array<{ id: string; at: [number, number] }>
+  label: string
 }
 
 /** The kind a text point names: a perpendicular drag reads linear, a diagonal
@@ -176,14 +202,13 @@ export default function DrawingEditor({
   const [groups, setGroups] = useState<DrawingEngineGroup[]>([])
   const [engineStatuses, setEngineStatuses] = useState<DrawingEngineStatus[]>([])
   const [hostState, setHostState] = useState<ProjectionHostState>(EMPTY_HOST_STATE)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<DrawingSelection>([])
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; message: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; message: string } | null>(null)
   const [picker, setPicker] = useState<PickerState | null>(null)
   const [placement, setPlacement] = useState<Placement | null>(null)
-  const [selectedPick, setSelectedPick] = useState<string | null>(null)
   const [hoveredPick, setHoveredPick] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [dimensionMode, setDimensionMode] = useState(false)
@@ -200,8 +225,8 @@ export default function DrawingEditor({
   const hostRef = useRef<ProjectionHost | null>(null)
   const editTxnRef = useRef<string | null>(null)
   const editingIdRef = useRef<string | null>(null)
-  const selectedIdRef = useRef<string | null>(null)
-  const dragViewRef = useRef<string | null>(null)
+  const selectionRef = useRef<DrawingSelection>([])
+  const viewDragRef = useRef<ViewDragState | null>(null)
   const dimensionPicksRef = useRef<AnchorPick[]>([])
   const dimensionArmedRef = useRef<ArmedDimension | null>(null)
   const dimensionTxnRef = useRef<{ txn: string; id: string; view: string; kind: DimKind } | null>(null)
@@ -214,7 +239,7 @@ export default function DrawingEditor({
   } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
-  selectedIdRef.current = selectedId
+  selectionRef.current = selection
 
   // A rewind through the engine (undo, redo or a cancel) closes the open card:
   // its transaction no longer describes the live history, so keeping the card
@@ -444,11 +469,22 @@ export default function DrawingEditor({
     labelOf,
   }), [engineStatuses, hostState, labelOf])
 
+  const selectedFeature = selection.length === 1 ? selection[0] ?? null : null
   const selectedView = useMemo(() => {
-    if (!doc || selectedId === null) return null
-    const feature = featureById(doc, selectedId)
+    if (!doc || selection.length !== 1) return null
+    const feature = featureById(doc, selection[0]!)
     return feature && isView(feature) ? feature.id : null
-  }, [doc, selectedId])
+  }, [doc, selection])
+
+  // A delete or undo can remove a selected feature; never keep an id the live
+  // document no longer has.
+  useEffect(() => {
+    if (!doc) return
+    setSelection(previous => {
+      const next = prune(doc, previous)
+      return next.length === previous.length ? previous : next
+    })
+  }, [doc])
 
   const closeEdit = useCallback((commit: boolean) => {
     const txn = editTxnRef.current
@@ -460,27 +496,52 @@ export default function DrawingEditor({
     else session.cancelEdit(txn)
   }, [session])
 
-  // A plain selection: a row click or a canvas pick. It commits a card open on
-  // ANOTHER feature, so the next command can never fold into a suppressed edit
-  // the user has already left behind. The card for the same feature stays open.
-  const selectFeature = useCallback((id: string | null) => {
+  // One selection write: a card stays open on its feature when it is still the
+  // sole selection (hidden under a multi-selection that includes it, so
+  // dropping the extra row reopens it), and commits when the selection leaves
+  // it for another single feature or empties.
+  const applySelection = useCallback((next: DrawingSelection) => {
+    const editing = editingIdRef.current
+    if (editing !== null) {
+      const stillSole = next.length === 1 && next[0] === editing
+      const hiddenInMulti = next.length > 1 && next.includes(editing)
+      if (!stillSole && !hiddenInMulti) closeEdit(true)
+    }
+    setSelection(next)
+  }, [closeEdit])
+
+  // A plain selection: a row click or a canvas pick. Ctrl/Cmd toggles one row;
+  // plain replaces. The card open on another feature commits, so the next
+  // command can never fold into a suppressed edit the user has left behind.
+  const selectFeature = useCallback((id: string | null, toggleClick = false) => {
     if (id === null) {
-      setSelectedId(null)
-      setSelectedPick(null)
+      applySelection(clearDrawingSelection())
       return
     }
-    if (editingIdRef.current !== null && editingIdRef.current !== id) closeEdit(true)
-    setSelectedId(id)
-  }, [closeEdit])
+    if (toggleClick) {
+      applySelection(toggle(selectionRef.current, id))
+      return
+    }
+    applySelection(replace(id))
+  }, [applySelection])
+
+  const selectRange = useCallback((ids: readonly string[], replaceRange: readonly string[]) => {
+    const next = new Set(selectionRef.current)
+    for (const id of replaceRange) {
+      if (!ids.includes(id)) next.delete(id)
+    }
+    for (const id of ids) next.add(id)
+    applySelection([...next])
+  }, [applySelection])
 
   // A tree row under another sheet makes its sheet active; that is a
   // deliberate jump, so the sheet-switch effect re-fits the canvas.
-  const selectTreeFeature = useCallback((id: string) => {
+  const selectTreeFeature = useCallback((id: string, toggleClick = false) => {
     if (doc) {
       const targetSheet = sheetOfFeature(doc, id)
       if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     }
-    selectFeature(id)
+    selectFeature(id, toggleClick)
   }, [doc, sheetId, selectFeature])
 
   const beginEdit = useCallback((id: string) => {
@@ -491,13 +552,13 @@ export default function DrawingEditor({
     }
     if (editingIdRef.current === id) return
     if (editingIdRef.current !== null) closeEdit(true)
-    setSelectedId(id)
+    applySelection(replace(id))
     const started = session.openEdit()
     if (!started.ok || started.id === undefined) return
     editTxnRef.current = started.id
     editingIdRef.current = id
     setEditingId(id)
-  }, [session, closeEdit, doc, sheetId])
+  }, [session, closeEdit, applySelection, doc, sheetId])
 
   const onSheetAdded = useCallback((id: string) => {
     setActiveSheetId(id)
@@ -612,7 +673,7 @@ export default function DrawingEditor({
       toast.reject(committed.message)
       return
     }
-    setSelectedId(info.id)
+    setSelection(replace(info.id))
   }, [session, ensureDimensionTxn, cancelDimension, toast])
 
   const handleAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
@@ -733,7 +794,7 @@ export default function DrawingEditor({
       origin,
       grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
     }
-    setSelectedId(id)
+    setSelection(replace(id))
   }, [session, doc, closeEdit, toast])
 
   const onDimensionDragMove = useCallback((at: [number, number]) => {
@@ -774,6 +835,10 @@ export default function DrawingEditor({
   }, [engineStatuses, labelOf])
 
   const cancelEditOrPlacement = useCallback(() => {
+    // An active lasso consumes Escape before the shared cancel path clears the
+    // selection behind it. The canvas owns the gesture state; this runs when
+    // the command listener wins the keydown race.
+    if (canvasRef.current?.cancelLasso()) return
     if (
       dimensionMode
       || dimensionArmedRef.current !== null
@@ -790,31 +855,32 @@ export default function DrawingEditor({
     setDimensionMode(false)
     setRepick(null)
     closeEdit(false)
-    setSelectedId(null)
-    setSelectedPick(null)
+    setSelection(clearDrawingSelection())
   }, [closeEdit, cancelDimension, dimensionMode, repick])
 
-  // A deleted feature (or a cascade of its descendants) must not stay selected,
-  // and a pick that pointed into it must not either.
-  const clearSelectionIfRemoved = useCallback((target: string) => {
-    const selected = selectedIdRef.current
-    if (doc && selected !== null && isFeatureOrDescendant(doc, selected, target)) {
-      setSelectedId(null)
-      setSelectedPick(null)
-    }
-  }, [doc])
-
-  const deleteFeature = useCallback((id: string) => {
+  const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
+    const roots = doc ? deleteRoots(doc, ids) : [...ids]
+    if (roots.length === 0) return
     closeEdit(false)
-    const label = doc ? labelOf(id) : id
-    const result = session.execute({ type: 'delete_feature', target: `@${id}`, cascade: false })
+    const mutations = roots.map(id => ({ type: 'delete_feature', target: `@${id}`, cascade: false }))
+    const result = roots.length === 1
+      ? session.execute(mutations[0])
+      : session.executeGroup(mutations)
     if (result.ok) {
-      clearSelectionIfRemoved(id)
+      setSelection(previous => prune(session.doc(), previous))
       return
     }
-    setDeleteTarget({ id, message: `Delete ${label} with its dependents? ${result.message}` })
-  }, [session, closeEdit, doc, labelOf, clearSelectionIfRemoved])
+    const label = doc ? labelOf(roots[0]!) : roots[0]!
+    const message = roots.length === 1
+      ? `Delete ${label} with its dependents? ${result.message}`
+      : `Delete ${roots.length} selected features with their dependents? ${result.message}`
+    setDeleteTarget({ ids: roots, message })
+  }, [session, closeEdit, doc, labelOf])
+
+  const deleteFeature = useCallback((id: string) => {
+    deleteFeatures([id])
+  }, [deleteFeatures])
 
   const openExport = useCallback((sheet?: string) => {
     if (!session) return
@@ -905,19 +971,20 @@ export default function DrawingEditor({
     session,
     doc,
     parts,
-    selectedFeature: selectedId,
+    selection,
+    selectedFeature,
     selectedView,
     sheetId,
     fromTaken: (parent, from: Side) => doc ? takenFrom(doc, parent).has(from) : false,
     onExportSvg: openExport,
     onFit: () => canvasRef.current?.fit(),
     cancelEdit: cancelEditOrPlacement,
-    deleteSelected: () => { if (selectedId !== null) deleteFeature(selectedId) },
+    deleteSelected: () => { if (selection.length > 0) deleteFeatures(selection) },
     startProjectedView,
     startNote: addNote,
     startDimension,
     onSheetAdded,
-  }), [session, doc, parts, selectedId, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeature, startProjectedView, addNote, startDimension, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, addNote, startDimension, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -984,17 +1051,48 @@ export default function DrawingEditor({
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
   }, [doc, beginEdit, closeEdit, placeDimension, toast])
 
-  const onPick = useCallback((pick: string, info: DrawingPickInfo | null) => {
-    setSelectedPick(pick)
-    const feature = info?.kind === 'note' || info?.kind === 'title' || info?.kind === 'dimension'
-      ? info.feature
-      : info?.view
-    if (feature) selectFeature(feature)
+  const onPick = useCallback((_pick: string, info: DrawingPickInfo | null, additive = false) => {
+    const feature = targetOfPick(info)
+    if (feature === null) return
+    selectFeature(feature, additive)
+    // A dimension has no tree row, so its sheet pick is the way into its card;
+    // an additive Ctrl/Cmd pick keeps the multi-selection instead.
+    if (!additive && info?.kind === 'dimension') beginEdit(feature)
+  }, [selectFeature, beginEdit])
+
+  const onBackgroundPick = useCallback(() => {
+    selectFeature(null)
   }, [selectFeature])
 
+  const onLassoSelect = useCallback((region: SelectRegion, additive: boolean) => {
+    const boxes = canvasRef.current?.selectionBoxes() ?? []
+    const ids = lassoSelect(boxes, region)
+    if (additive) applySelection(replace([...selectionRef.current, ...ids]))
+    else applySelection(replace(ids))
+  }, [applySelection])
+
   const onViewDragStart = useCallback((viewId: string) => {
-    if (!session) return
+    if (!session || !doc) return
     if (editingIdRef.current !== null) closeEdit(true)
+    const current = selectionRef.current.includes(viewId)
+      ? selectionRef.current
+      : replace(viewId)
+    const roots: Array<{ id: string; at: [number, number] }> = []
+    for (const id of viewMoveRoots(doc, current)) {
+      const at = viewPlacement(doc, id)
+      if (at !== null) roots.push({ id, at })
+    }
+    const movedViews = viewsMovedByRoots(doc, roots.map(root => root.id))
+    const notes: Array<{ id: string; at: [number, number] }> = []
+    for (const id of current) {
+      const feature = featureById(doc, id)
+      if (feature === undefined || feature.kind !== 'note') continue
+      const attach = bareRef(noteTarget(feature))
+      if (movedViews.has(attach)) continue
+      notes.push({ id: feature.id, at: feature.note.at })
+    }
+    const startAt = canvasRef.current?.viewCenter(viewId) ?? viewPlacement(doc, viewId)
+    if (startAt === null) return
     const started = session.beginPreview()
     if (!started.ok || started.id === undefined) {
       toast.reject(started.ok ? 'The view could not be moved.' : started.message)
@@ -1002,25 +1100,51 @@ export default function DrawingEditor({
     }
     editTxnRef.current = started.id
     editingIdRef.current = null
-    dragViewRef.current = viewId
     setEditingId(null)
-    setSelectedId(viewId)
-  }, [session, closeEdit, toast])
+    if (current !== selectionRef.current) {
+      selectionRef.current = current
+      setSelection(current)
+    }
+    viewDragRef.current = {
+      viewId,
+      startAt,
+      roots,
+      notes,
+      label: roots.length + notes.length > 1 ? 'move views' : 'move view',
+    }
+  }, [session, doc, closeEdit, toast])
 
   const onViewDragMove = useCallback((to: [number, number]) => {
     const txn = editTxnRef.current
-    const viewId = dragViewRef.current
-    if (!session || txn === null || viewId === null) return
-    session.preview({ type: 'move_view', target: `@${viewId}`, to })
+    const drag = viewDragRef.current
+    if (!session || txn === null || drag === null) return
+    const dx = to[0] - drag.startAt[0]
+    const dy = to[1] - drag.startAt[1]
+    for (const root of drag.roots) {
+      session.preview({
+        type: 'move_view',
+        target: `@${root.id}`,
+        to: [root.at[0] + dx, root.at[1] + dy],
+      })
+    }
+    for (const note of drag.notes) {
+      session.preview({
+        type: 'set_note_field',
+        target: `@${note.id}`,
+        field: 'at',
+        value: [note.at[0] + dx, note.at[1] + dy],
+      })
+    }
   }, [session])
 
   const onViewDragEnd = useCallback((moved: boolean) => {
     const txn = editTxnRef.current
+    const drag = viewDragRef.current
     editTxnRef.current = null
-    dragViewRef.current = null
+    viewDragRef.current = null
     if (!session || txn === null) return
     if (moved) {
-      const result = session.commitPreview(txn, 'move view')
+      const result = session.commitPreview(txn, drag?.label ?? 'move view')
       if (!result.ok) toast.reject(result.message)
     } else {
       session.cancelPreview(txn)
@@ -1031,13 +1155,16 @@ export default function DrawingEditor({
     const target = deleteTarget
     setDeleteTarget(null)
     if (!target || !session) return
-    const result = session.execute({ type: 'delete_feature', target: `@${target.id}`, cascade: true })
+    const mutations = target.ids.map(id => ({ type: 'delete_feature', target: `@${id}`, cascade: true }))
+    const result = mutations.length === 1
+      ? session.execute(mutations[0])
+      : session.executeGroup(mutations)
     if (!result.ok) {
       toast.reject(result.message)
       return
     }
-    clearSelectionIfRemoved(target.id)
-  }, [deleteTarget, session, clearSelectionIfRemoved, toast])
+    setSelection(previous => prune(session.doc(), previous))
+  }, [deleteTarget, session, toast])
 
   const handleRenameConfirm = useCallback((name: string) => {
     const target = renameTarget
@@ -1094,6 +1221,12 @@ export default function DrawingEditor({
     : picker.kind === 'base'
       ? { kind: 'insert' }
       : { kind: 'rebind', handle: picker.viewId, currentDocId: picker.currentDocId }
+  // The card and its row highlight show only while the edited feature is the
+  // sole selection; a multi-selection hides the card and dropping back to the
+  // edited row shows it again.
+  const shownEditingId = editingId !== null && selection.length === 1 && selection[0] === editingId
+    ? editingId
+    : null
 
   return (
     <CommandRegistryProvider value={commandRegistry}>
@@ -1131,13 +1264,15 @@ export default function DrawingEditor({
                 groups={visibleGroups}
                 paper={paper}
                 hovered={hoveredPick}
-                selected={selectedPick}
+                selection={selection}
+                editingId={shownEditingId}
                 missingViews={missingViewIds}
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={setHoveredPick}
                 onPick={onPick}
-                onBackgroundPick={() => { setSelectedPick(null) }}
+                onBackgroundPick={onBackgroundPick}
+                onLassoSelect={onLassoSelect}
                 onViewDragStart={onViewDragStart}
                 onViewDragMove={onViewDragMove}
                 onViewDragEnd={onViewDragEnd}
@@ -1173,9 +1308,10 @@ export default function DrawingEditor({
                   <DrawingTree
                     doc={doc}
                     statuses={statuses}
-                    selectedId={selectedId}
-                    editingId={editingId}
-                    onSelect={selectTreeFeature}
+                    selection={selection}
+                    editingId={shownEditingId}
+                    onSelect={(id, toggleClick) => selectTreeFeature(id, toggleClick)}
+                    onSelectRange={selectRange}
                     onEdit={beginEdit}
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onToggleVisible={(id, visible) => {
@@ -1199,7 +1335,7 @@ export default function DrawingEditor({
                 <div className="right-overlay-stack">
                   <DrawingEditPanel
                     doc={doc}
-                    editingId={editingId}
+                    editingId={shownEditingId}
                     session={session}
                     statuses={statuses}
                     parts={parts}

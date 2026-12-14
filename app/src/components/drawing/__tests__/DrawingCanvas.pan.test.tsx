@@ -90,7 +90,7 @@ function renderCanvas(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = 
       groups={[]}
       paper={[420, 297]}
       hovered={null}
-      selected={null}
+      selection={[]}
       pickInfo={() => null}
       viewAt={() => null}
       onHover={() => {}}

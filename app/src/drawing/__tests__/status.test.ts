@@ -3,7 +3,7 @@
 // lines, which is a warning rather than silence.
 
 import { describe, expect, it } from 'vitest'
-import { drawingStatuses, missingSourceMessage, statusMark } from '../status'
+import { drawingStatuses, missingSourceMessage, rollUpViewStatus, statusMark } from '../status'
 
 const labelOf = (view: string): string => view.toUpperCase()
 
@@ -80,5 +80,45 @@ describe('drawingStatuses', () => {
       missing: new Map([['v1', '']]),
     }))
     expect(unnamed).toEqual([{ view: 'v1', level: 'error', message: 'V1: the source is missing' }])
+  })
+})
+
+describe('rollUpViewStatus', () => {
+  const dimension = (id: string, label: string, view = 'v1') => ({ id, view, label })
+
+  it('picks error over warning over none and names the worst dimension', () => {
+    const own = { view: 'v1', level: 'warning' as const, message: 'V1: approximate projection' }
+    const warning = { view: 'd1', level: 'warning' as const, message: 'faint edges' }
+    const error = { view: 'd2', level: 'error' as const, message: 'lost its reference' }
+    expect(rollUpViewStatus([], 'v1', [])).toBeUndefined()
+    expect(rollUpViewStatus([own], 'v1', [])).toEqual(own)
+    expect(rollUpViewStatus([warning], 'v1', [dimension('d1', 'Dimension 1')]))
+      .toEqual({ view: 'v1', level: 'warning', message: 'Dimension 1: faint edges' })
+    expect(rollUpViewStatus([warning, error], 'v1', [
+      dimension('d1', 'Dimension 1'),
+      dimension('d2', 'Dimension 2'),
+    ])).toEqual({ view: 'v1', level: 'error', message: 'Dimension 2: lost its reference' })
+    expect(rollUpViewStatus([own, warning, error], 'v1', [
+      dimension('d1', 'Dimension 1'),
+      dimension('d2', 'Dimension 2'),
+    ])).toEqual({ view: 'v1', level: 'error', message: 'Dimension 2: lost its reference' })
+  })
+
+  it('keeps the view own warning and engine wording that already names the dimension', () => {
+    const own = { view: 'v1', level: 'warning' as const, message: 'V1: approximate projection' }
+    const warning = { view: 'd1', level: 'warning' as const, message: 'faint edges' }
+    expect(rollUpViewStatus([own, warning], 'v1', [dimension('d1', 'Dimension 1')])).toEqual(own)
+    const engine = { view: 'd1', level: 'error' as const, message: 'Dimension 1 in V1 lost its reference' }
+    expect(rollUpViewStatus([engine], 'v1', [dimension('d1', 'Dimension 1')])?.message)
+      .toBe('Dimension 1 in V1 lost its reference')
+  })
+
+  it('keeps pending and note rows unmarked and ignores another view dimension', () => {
+    const pending = { view: 'd1', level: 'pending' as const, message: 'Dimension 1 waits for the projection' }
+    const rolled = rollUpViewStatus([pending], 'v1', [dimension('d1', 'Dimension 1')])
+    expect(rolled?.level).toBe('pending')
+    expect(statusMark(rolled)).toEqual({ level: null, message: '' })
+    const other = { view: 'd1', level: 'error' as const, message: 'lost its reference' }
+    expect(rollUpViewStatus([other], 'v1', [dimension('d1', 'Dimension 1', 'v2')])).toBeUndefined()
   })
 })

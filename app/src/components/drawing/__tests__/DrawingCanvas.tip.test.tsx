@@ -32,6 +32,7 @@ function renderCanvas(dimensionTips: ReadonlyMap<string, string>) {
       paper={[420, 297]}
       hovered={null}
       selected={null}
+      selection={[]}
       pickInfo={() => null}
       viewAt={() => null}
       onHover={() => {}}
@@ -66,6 +67,7 @@ describe('drawing canvas dimension tip', () => {
         paper={[420, 297]}
         hovered={null}
         selected={null}
+        selection={[]}
         pickInfo={() => null}
         viewAt={() => null}
         onHover={() => {}}

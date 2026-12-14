@@ -63,14 +63,19 @@ function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
   return angle === 'third_angle' ? from : SIDE_OPPOSITE[from]
 }
 
-export function isView(feature: DrawingFeature): boolean {
+export type DrawingViewFeature = Extract<
+  DrawingFeature,
+  { kind: 'base_view' | 'projected_view' | 'section_view' | 'detail_view' }
+>
+
+export function isView(feature: DrawingFeature): feature is DrawingViewFeature {
   return feature.kind === 'base_view'
     || feature.kind === 'projected_view'
     || feature.kind === 'section_view'
     || feature.kind === 'detail_view'
 }
 
-export function viewFeatures(doc: DrawingDoc): DrawingFeature[] {
+export function viewFeatures(doc: DrawingDoc): DrawingViewFeature[] {
   return doc.features.filter(isView)
 }
 
