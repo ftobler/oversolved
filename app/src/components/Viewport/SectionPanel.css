@@ -6,9 +6,6 @@
 .section-panel-body {
   display: flex;
   flex-direction: column;
-  /* The card has no OK/Cancel row, so its header carries the only title; keep
-     the body text off the app-wide centre alignment. */
-  text-align: left;
 }
 
 /* A neutral title and icon against the feature card's pink: the controls say

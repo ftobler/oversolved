@@ -14,6 +14,9 @@ export interface PickChipProps {
   isPicking: boolean
   onActivate: () => void
   onRemove: (index: number) => void
+  // A slot that re-picks or opens a picker rather than holding a removable
+  // reference (a drawing's source part, a dimension anchor) hides its X.
+  removable?: boolean
   onReorder?: (fromIndex: number, toIndex: number) => void
   emptyText?: string
   features?: PartFeature[]
@@ -46,6 +49,7 @@ export function PickChip({
   isPicking,
   onActivate,
   onRemove,
+  removable = true,
   onReorder,
   emptyText,
   features,
@@ -201,12 +205,14 @@ export function PickChip({
                 <span className="feature-pick-chip-item-tag" title="Keeps the body's id and name">{baseTag}</span>
               )}
               <span className="feature-pick-chip-item-text">{label}</span>
-              <button
-                className="feature-pick-chip-item-remove"
-                onClick={(e) => { e.stopPropagation(); onRemove(i) }}
-                title="Remove"
-                aria-label={`Remove ${label}`}
-              ><Icon src={removeIcon} /></button>
+              {removable && (
+                <button
+                  className="feature-pick-chip-item-remove"
+                  onClick={(e) => { e.stopPropagation(); onRemove(i) }}
+                  title="Remove"
+                  aria-label={`Remove ${label}`}
+                ><Icon src={removeIcon} /></button>
+              )}
             </div>
           )
         })

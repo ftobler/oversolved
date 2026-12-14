@@ -9,7 +9,6 @@
   min-height: 0;
   max-height: 100%;
   overflow: hidden;
-  text-align: left;
 }
 
 /* The header mount is the only panel on pages without a right-overlay column,

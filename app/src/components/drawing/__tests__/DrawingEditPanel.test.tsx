@@ -1,0 +1,341 @@
+// @vitest-environment jsdom
+// The drawing edit card shares the part editor's property rows: every label
+// sits in a `.feature-field-row`, every text/number field is a
+// `.feature-field-input`, references are PickChip slots and no legacy
+// `.drawing-field*` markup survives. Each control still issues the same
+// drawing-session mutation the card issued before the restyle.
+
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
+import type { DrawingSession } from '@/drawing/session'
+import type { DrawingDimensionRow } from '@/drawing/engine'
+import { DrawingEditPanel } from '../DrawingEditPanel'
+
+const EMPTY_TITLE_BLOCK = {
+  title: '', number: '', revision: '', material: '',
+  drawn_by: '', checked_by: '', date: '', company: '',
+}
+
+const SHEET: DrawingFeature = {
+  kind: 'sheet',
+  id: 's1',
+  sheet: { size: 'A4', orientation: 'landscape', scale: [1, 1], title_block: EMPTY_TITLE_BLOCK },
+}
+
+const BASE_VIEW: DrawingFeature = {
+  kind: 'base_view',
+  id: 'v1',
+  base_view: {
+    sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' },
+    scale: [1, 1],
+    at: [160, 180],
+  },
+}
+
+const CUSTOM_BASE_VIEW: DrawingFeature = {
+  kind: 'base_view',
+  id: 'v1',
+  base_view: {
+    sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { dir: [0, 0, -1], up: [0, 1, 0] },
+    at: [160, 180],
+  },
+}
+
+const PROJECTED_VIEW: DrawingFeature = {
+  kind: 'projected_view',
+  id: 'v2',
+  projected_view: { parent: '@v1', from: 'above', offset: 60 },
+}
+
+const SECTION_VIEW: DrawingFeature = {
+  kind: 'section_view',
+  id: 'v3',
+  section_view: {
+    parent: '@v1',
+    line: { type: 'at', orientation: 'vertical', position: 0 },
+    from: 'left',
+    offset: 80,
+    letter: 'A',
+  },
+}
+
+const DETAIL_VIEW: DrawingFeature = {
+  kind: 'detail_view',
+  id: 'v4',
+  detail_view: {
+    parent: '@v1',
+    center: [0, 0],
+    radius: 20,
+    scale: [2, 1],
+    sheet: '@s1',
+    at: [80, 80],
+    letter: 'B',
+  },
+}
+
+const NOTE: DrawingFeature = {
+  kind: 'note',
+  id: 'n1',
+  note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE' },
+}
+
+const DIMENSION: DrawingFeature = {
+  kind: 'dimension',
+  id: 'd1',
+  dimension: {
+    view: '@v1',
+    kind: 'linear_h',
+    a: { ref: 'e:1', role: 'mid' },
+    b: { ref: 'e:2', role: 'mid' },
+    text_at: [20, -20],
+  },
+}
+
+function docWith(feature: DrawingFeature): DrawingDoc {
+  return { oversolved: 1, kind: 'drawing', standard: 'iso', features: [SHEET, feature] }
+}
+
+function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow[] = []) {
+  const execute = vi.fn()
+  const session = {
+    execute,
+    handle: { dimensions: () => dimensionRows },
+  } as unknown as DrawingSession
+  const onPickPart = vi.fn()
+  const onRepick = vi.fn()
+  const utils = render(
+    <DrawingEditPanel
+      doc={docWith(feature)}
+      editingId={feature.id}
+      session={session}
+      parts={[{ id: 'part-1', name: 'Bracket' }]}
+      nameOf={id => (id === 'part-1' ? 'Bracket' : undefined)}
+      onPickPart={onPickPart}
+      onRename={vi.fn()}
+      onCommit={vi.fn()}
+      onCancel={vi.fn()}
+      onRepick={onRepick}
+    />,
+  )
+  const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
+  return { ...utils, panel, execute, onPickPart, onRepick }
+}
+
+// The shared row invariant the restyle is for.
+function expectSharedRows(panel: HTMLElement): void {
+  const labels = [...panel.querySelectorAll('.feature-field-label')]
+  expect(labels.length).toBeGreaterThan(0)
+  for (const label of labels) {
+    expect(label.closest('.feature-field-row'), label.textContent ?? '').not.toBeNull()
+  }
+  for (const control of panel.querySelectorAll<HTMLElement>('input[type="text"], input[type="number"], textarea')) {
+    expect(control.classList.contains('feature-field-input'), control.outerHTML).toBe(true)
+  }
+  expect(panel.querySelector('[class*="drawing-field"]')).toBeNull()
+}
+
+describe('DrawingEditPanel property rows', () => {
+  it('draws the sheet fields as shared rows and issues each sheet mutation', () => {
+    const { panel, execute } = renderPanel(SHEET)
+    expectSharedRows(panel)
+    expect(within(panel).getByText('Size')).toHaveClass('feature-field-label')
+    expect(within(panel).getByText('Orientation')).toHaveClass('feature-field-label')
+    expect(within(panel).getByText('Title')).toHaveClass('feature-field-label')
+
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Size' }))
+    fireEvent.click(screen.getByRole('option', { name: 'A3' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_sheet_field', target: '@s1', field: 'size', value: 'A3',
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Portrait' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_sheet_field', target: '@s1', field: 'orientation', value: 'portrait',
+    })
+
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '1:2' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_sheet_field', target: '@s1', field: 'scale', value: [1, 2],
+    })
+
+    fireEvent.change(within(panel).getByLabelText('Title'), { target: { value: 'Bracket' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket',
+    })
+  })
+
+  it('draws the base view source as a PickChip and keeps its view controls', () => {
+    const { panel, execute, onPickPart } = renderPanel(BASE_VIEW)
+    expectSharedRows(panel)
+    const chip = panel.querySelector('.feature-pick-chip') as HTMLElement
+    expect(chip).not.toBeNull()
+    expect(chip).toHaveTextContent('Bracket')
+    expect(chip.querySelector('.feature-pick-chip-item-remove')).toBeNull()
+    fireEvent.click(within(chip).getByText('Bracket'))
+    expect(onPickPart).toHaveBeenCalledWith('v1', 'part-1')
+
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '1:5' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v1', field: 'scale', value: [1, 5],
+    })
+
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v1', field: 'hidden_lines', value: false,
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Visible' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v1', field: 'tangent_edges', value: 'visible',
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Polygonal' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v1', field: 'algo', value: 'poly',
+    })
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'None' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v1', field: 'centre_marks', value: 'none',
+    })
+  })
+
+  it('draws a custom orientation as vector rows and commits each axis', () => {
+    const { panel, execute } = renderPanel(CUSTOM_BASE_VIEW)
+    expectSharedRows(panel)
+    const directionX = within(panel).getByLabelText('Direction X') as HTMLInputElement
+    expect(directionX.value).toBe('0')
+    fireEvent.change(directionX, { target: { value: '1' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field',
+      target: '@v1',
+      field: 'orientation',
+      value: { dir: [1, 0, -1], up: [0, 1, 0] },
+    })
+    const upY = within(panel).getByLabelText('Up Y') as HTMLInputElement
+    fireEvent.change(upY, { target: { value: '2' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field',
+      target: '@v1',
+      field: 'orientation',
+      value: { dir: [0, 0, -1], up: [0, 2, 0] },
+    })
+  })
+
+  it('draws the projected view read-only fields, switch and selects as shared rows', () => {
+    const { panel, execute } = renderPanel(PROJECTED_VIEW)
+    expectSharedRows(panel)
+    expect(panel.querySelector('.feature-field-value')).toHaveTextContent('Above')
+    expect(within(panel).getByText('From')).toHaveClass('feature-field-label')
+
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v2', field: 'hidden_lines', value: false,
+    })
+
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Tangent edges' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Hidden' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v2', field: 'tangent_edges', value: 'hidden',
+    })
+
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Centre marks' }))
+    fireEvent.click(screen.getByRole('option', { name: 'None' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v2', field: 'centre_marks', value: 'none',
+    })
+  })
+
+  it('draws the section and detail cards as shared rows', () => {
+    const section = renderPanel(SECTION_VIEW)
+    expectSharedRows(section.panel)
+    expect(section.panel.querySelectorAll('.feature-field-value')[1]).toHaveTextContent('vertical')
+    fireEvent.change(within(section.panel).getByLabelText('Letter'), { target: { value: 'C' } })
+    expect(section.execute).toHaveBeenLastCalledWith({
+      type: 'set_section_field', target: '@v3', field: 'letter', value: { letter: 'C' },
+    })
+    section.unmount()
+
+    const detail = renderPanel(DETAIL_VIEW)
+    expectSharedRows(detail.panel)
+    expect(within(detail.panel).getByText('Position')).toBeInTheDocument()
+    fireEvent.change(within(detail.panel).getByLabelText('Position Y'), { target: { value: '90' } })
+    expect(detail.execute).toHaveBeenLastCalledWith({
+      type: 'set_detail_field', target: '@v4', field: 'at', value: { at: [80, 90] },
+    })
+    detail.unmount()
+  })
+
+  it('draws the note textarea as a multiline well and commits note fields', () => {
+    const { panel, execute } = renderPanel(NOTE)
+    expectSharedRows(panel)
+    const textarea = within(panel).getByLabelText('Text') as HTMLTextAreaElement
+    expect(textarea.tagName).toBe('TEXTAREA')
+    expect(textarea).toHaveClass('feature-field-input', 'feature-field-textarea')
+    fireEvent.change(textarea, { target: { value: 'NEW' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_note_field', target: '@n1', field: 'text', value: 'NEW',
+    })
+
+    fireEvent.change(within(panel).getByLabelText('Height'), { target: { value: '5' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_note_field', target: '@n1', field: 'height', value: 5,
+    })
+    const attached = within(panel).getByText('Attached to').closest('.feature-field-row')!
+    expect(attached.querySelector('.feature-field-value')).toHaveTextContent('Sheet')
+  })
+
+  it('draws the dimension fields and re-pick anchors as PickChip slots', () => {
+    const row: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'linear_h', status: 'error', message: 'lost its reference',
+    }
+    const { panel, execute, onRepick } = renderPanel(DIMENSION, [row])
+    expectSharedRows(panel)
+    expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('linear h')
+    expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('lost its reference')
+
+    fireEvent.change(within(panel).getByLabelText('Text'), { target: { value: '40' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'text', value: '40',
+    })
+    fireEvent.change(within(panel).getByLabelText('Decimals'), { target: { value: '3' } })
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'precision', value: 3,
+    })
+
+    const chips = panel.querySelectorAll('.feature-pick-chip')
+    expect(chips).toHaveLength(2)
+    expect(panel.querySelector('.feature-pick-chip-item-remove')).toBeNull()
+    fireEvent.click(within(chips[0] as HTMLElement).getByText('Re-pick A'))
+    expect(onRepick).toHaveBeenLastCalledWith('d1', 'a')
+    fireEvent.click(within(chips[1] as HTMLElement).getByText('Re-pick B'))
+    expect(onRepick).toHaveBeenLastCalledWith('d1', 'b')
+  })
+
+  it('offers only the A anchor chip on a one-anchor dimension', () => {
+    const oneAnchor: DrawingFeature = {
+      kind: 'dimension',
+      id: 'd1',
+      dimension: {
+        view: '@v1', kind: 'diameter',
+        a: { ref: 'missing-query', role: 'whole' },
+        text_at: [40, 20],
+      },
+    }
+    const row: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'diameter', status: 'error', message: 'lost its reference',
+    }
+    const { panel } = renderPanel(oneAnchor, [row])
+    expect(within(panel).getByText('Re-pick A')).toBeInTheDocument()
+    expect(within(panel).queryByText('Re-pick B')).toBeNull()
+  })
+})

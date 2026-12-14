@@ -14,8 +14,12 @@ import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
-import { SelectMenu } from '@/components/shared/SelectMenu'
+import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 import { Switch } from '@/components/shared/Switch'
+import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
+import { PickChip } from '@/components/sketch/PickChip'
+import { TabsField } from '@/components/editors/widgets/TabsField'
+import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
@@ -41,6 +45,31 @@ export interface DrawingEditPanelProps {
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
 const NAMED_VIEWS: NamedView[] = ['front', 'back', 'top', 'bottom', 'left', 'right', 'iso']
 const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1]]
+const VECTOR_AXES = ['X', 'Y', 'Z'] as const
+const PLANE_AXES = ['X', 'Y'] as const
+
+const ORIENTATION_OPTIONS: SelectMenuOption[] = [
+  { value: 'landscape', label: 'Landscape' },
+  { value: 'portrait', label: 'Portrait' },
+]
+const TANGENT_EDGES_OPTIONS: SelectMenuOption[] = [
+  { value: 'hidden', label: 'Hidden' },
+  { value: 'thin', label: 'Thin' },
+  { value: 'visible', label: 'Visible' },
+]
+const ALGO_OPTIONS: SelectMenuOption[] = [
+  { value: 'exact', label: 'Exact' },
+  { value: 'poly', label: 'Polygonal' },
+]
+const CENTRE_MARKS_OPTIONS: SelectMenuOption[] = [
+  { value: 'marks_and_lines', label: 'Marks and centre lines' },
+  { value: 'marks', label: 'Marks only' },
+  { value: 'none', label: 'None' },
+]
+
+// A source or anchor chip opens a picker or re-arms the canvas instead of
+// holding a removable reference, so its X is hidden and this is never called.
+const noRemove = () => undefined
 
 function iconFor(feature: DrawingFeature): string {
   switch (feature.kind) {
@@ -64,20 +93,85 @@ function parseRatio(text: string): [number, number] | null {
   return [num, den]
 }
 
-function section(title: string, content: ReactNode) {
+function SelectRow({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: readonly SelectMenuOption[]
+  onChange: (value: string) => void
+}) {
   return (
-    <div className="drawing-field-section">
-      <div className="drawing-field-section-title">{title}</div>
-      {content}
+    <div className="feature-field-row">
+      <span className="feature-field-label">{label}</span>
+      <SelectMenu label={label} value={value} options={options} onChange={onChange} />
     </div>
+  )
+}
+
+// The segmented look comes from the part editor's TabsField; it builds a part
+// feature mutation, so the adapter reads back the chosen value and lets the
+// drawing card issue its own drawing-session mutation.
+function SegmentedRow({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: readonly SelectMenuOption[]
+  onChange: (value: string) => void
+}) {
+  const key = label.toLowerCase().replace(/[^a-z0-9]+/g, '_')
+  const field: SelectFieldDef = {
+    type: 'select',
+    key,
+    label,
+    default: value,
+    presentation: 'segmented',
+    options: [...options],
+  }
+  return (
+    <TabsField
+      field={field}
+      value={value}
+      data={{}}
+      fid={key}
+      mutationType="drawing_field"
+      onMutation={(mutation) => {
+        const chosen = mutation as unknown as { value: string }
+        onChange(chosen.value)
+      }}
+    />
+  )
+}
+
+function ReadOnlyRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="feature-field-row">
+      <span className="feature-field-label">{label}</span>
+      <span className="feature-field-value">{value}</span>
+    </div>
+  )
+}
+
+function SwitchRow({ label, checked, onChange }: {
+  label: string
+  checked: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <label className="feature-field-row">
+      <span className="feature-field-label">{label}</span>
+      <Switch label={label} checked={checked} onChange={onChange} />
+    </label>
   )
 }
 
 function TextField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="drawing-field">
-      <span>{label}</span>
-      <input type="text" value={value} onChange={event => onChange(event.target.value)} />
+    <label className="feature-field-row">
+      <span className="feature-field-label">{label}</span>
+      <input
+        type="text"
+        className="feature-field-input"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+      />
     </label>
   )
 }
@@ -86,11 +180,12 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(String(value)) }, [value])
   return (
-    <label className="drawing-field">
-      <span>{label}</span>
+    <label className="feature-field-row">
+      <span className="feature-field-label">{label}</span>
       <input
         type="number"
         step="any"
+        className="feature-field-input"
         value={text}
         onChange={event => {
           setText(event.target.value)
@@ -99,6 +194,44 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
         }}
       />
     </label>
+  )
+}
+
+// The assembly editor's axis rows, with the box text kept local so a partial
+// keystroke such as "-" stays visible until it parses to a number.
+function VectorRows({ label, axes, values, onChange }: {
+  label: string
+  axes: readonly string[]
+  values: readonly number[]
+  onChange: (index: number, value: number) => void
+}) {
+  const external = values.map(String)
+  const key = external.join('|')
+  const [text, setText] = useState(external)
+  const [syncedFor, setSyncedFor] = useState(key)
+  if (syncedFor !== key) {
+    setSyncedFor(key)
+    setText(external)
+  }
+  return (
+    <VectorFieldRows
+      label={label}
+      axes={axes}
+      values={text}
+      quantity="none"
+      ariaPrefix={label}
+      onChange={(index, raw) => {
+        setText(prev => prev.map((entry, i) => (i === index ? raw : entry)))
+        if (raw.trim() === '') return
+        const next = Number(raw)
+        if (!Number.isFinite(next)) return
+        onChange(index, next)
+      }}
+      onStep={(index, next) => {
+        setText(prev => prev.map((entry, i) => (i === index ? String(next) : entry)))
+        onChange(index, next)
+      }}
+    />
   )
 }
 
@@ -149,33 +282,30 @@ export function DrawingEditPanel({
   if (feature.kind === 'sheet') {
     const sheet = feature.sheet
     const customSize = typeof sheet.size === 'string' ? null : sheet.size.custom
-    return header(section('Sheet', (
-      <>
-        <div className="drawing-field">
-          <span>Size</span>
-          <SelectMenu
-            label="Size"
-            value={typeof sheet.size === 'string' ? sheet.size : 'custom'}
-            options={[
-              ...SHEET_SIZES.map(size => ({ value: size, label: size })),
-              { value: 'custom', label: 'Custom' },
-            ]}
-            onChange={(value) => {
-              if (value === 'custom') {
-                execute({
-                  type: 'set_sheet_field',
-                  target,
-                  field: 'size',
-                  value: { custom: customSize ?? { width: 420, height: 297 } },
-                })
-              } else {
-                execute({ type: 'set_sheet_field', target, field: 'size', value: value as SheetSize })
-              }
-            }}
-          />
-        </div>
+    return header(
+      <div className="plane-editor">
+        <SelectRow
+          label="Size"
+          value={typeof sheet.size === 'string' ? sheet.size : 'custom'}
+          options={[
+            ...SHEET_SIZES.map(size => ({ value: size, label: size })),
+            { value: 'custom', label: 'Custom' },
+          ]}
+          onChange={(value) => {
+            if (value === 'custom') {
+              execute({
+                type: 'set_sheet_field',
+                target,
+                field: 'size',
+                value: { custom: customSize ?? { width: 420, height: 297 } },
+              })
+            } else {
+              execute({ type: 'set_sheet_field', target, field: 'size', value: value as SheetSize })
+            }
+          }}
+        />
         {customSize && (
-          <div className="drawing-scale-row">
+          <>
             <NumberField
               label="Width"
               value={customSize.width}
@@ -186,40 +316,30 @@ export function DrawingEditPanel({
               value={customSize.height}
               onChange={height => execute({ type: 'set_sheet_field', target, field: 'size', value: { custom: { ...customSize, height } } })}
             />
-          </div>
+          </>
         )}
-        <div className="drawing-field">
-          <span>Orientation</span>
-          <SelectMenu
-            label="Orientation"
-            value={sheet.orientation}
-            options={[
-              { value: 'landscape', label: 'Landscape' },
-              { value: 'portrait', label: 'Portrait' },
-            ]}
-            onChange={(value) => execute({ type: 'set_sheet_field', target, field: 'orientation', value })}
-          />
-        </div>
+        <SegmentedRow
+          label="Orientation"
+          value={sheet.orientation}
+          options={ORIENTATION_OPTIONS}
+          onChange={value => execute({ type: 'set_sheet_field', target, field: 'orientation', value })}
+        />
         <ScaleFields
           label="Scale"
           value={sheet.scale}
           allowSheet={false}
           onChange={value => execute({ type: 'set_sheet_field', target, field: 'scale', value })}
         />
-        {section('Title block', (
-          <>
-            {(['title', 'number', 'revision', 'material', 'drawn_by', 'checked_by', 'date', 'company'] as const).map(field => (
-              <TextField
-                key={field}
-                label={field.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                value={sheet.title_block[field] ?? ''}
-                onChange={value => execute({ type: 'set_title_block_field', target, field, value })}
-              />
-            ))}
-          </>
+        {(['title', 'number', 'revision', 'material', 'drawn_by', 'checked_by', 'date', 'company'] as const).map(field => (
+          <TextField
+            key={field}
+            label={field.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
+            value={sheet.title_block[field] ?? ''}
+            onChange={value => execute({ type: 'set_title_block_field', target, field, value })}
+          />
         ))}
-      </>
-    )))
+      </div>,
+    )
   }
 
   if (feature.kind === 'base_view') {
@@ -228,55 +348,56 @@ export function DrawingEditPanel({
     const custom = 'dir' in view.orientation
       ? view.orientation
       : { dir: [0, 0, -1] as [number, number, number], up: [0, 1, 0] as [number, number, number] }
-    return header(section('Base view', (
-      <>
-        <div className="drawing-field">
-          <span>Part</span>
-          <button type="button" className="drawing-part-button" onClick={() => onPickPart(feature.id, view.source.doc_id)}>
-            {nameOf(view.source.doc_id) ?? 'Missing part'}
-          </button>
-        </div>
-        <div className="drawing-field">
-          <span>Orientation</span>
-          <SelectMenu
-            label="Orientation"
-            value={named ?? 'custom'}
-            options={[
-              ...NAMED_VIEWS.map(namedView => ({ value: namedView, label: namedView[0].toUpperCase() + namedView.slice(1) })),
-              { value: 'custom', label: 'Custom' },
-            ]}
-            onChange={(value) => {
-              if (value === 'custom') {
-                execute({ type: 'set_view_field', target, field: 'orientation', value: custom })
-              } else {
-                execute({ type: 'set_view_field', target, field: 'orientation', value: { named: value as NamedView } })
-              }
-            }}
+    const changeVector = (axis: 'dir' | 'up', index: number, value: number) => {
+      const next = {
+        dir: [...custom.dir] as [number, number, number],
+        up: [...custom.up] as [number, number, number],
+      }
+      next[axis][index] = value
+      execute({ type: 'set_view_field', target, field: 'orientation', value: next })
+    }
+    return header(
+      <div className="plane-editor">
+        <div className="feature-field-row feature-field-row--stacked">
+          <span className="feature-field-label">Part</span>
+          <PickChip
+            values={[nameOf(view.source.doc_id) ?? 'Missing part']}
+            isPicking={false}
+            removable={false}
+            onActivate={() => onPickPart(feature.id, view.source.doc_id)}
+            onRemove={noRemove}
           />
         </div>
+        <SelectRow
+          label="Orientation"
+          value={named ?? 'custom'}
+          options={[
+            ...NAMED_VIEWS.map(namedView => ({ value: namedView, label: namedView[0].toUpperCase() + namedView.slice(1) })),
+            { value: 'custom', label: 'Custom' },
+          ]}
+          onChange={(value) => {
+            if (value === 'custom') {
+              execute({ type: 'set_view_field', target, field: 'orientation', value: custom })
+            } else {
+              execute({ type: 'set_view_field', target, field: 'orientation', value: { named: value as NamedView } })
+            }
+          }}
+        />
         {named === null && (
-          <div className="drawing-custom-frame">
-            {(['dir', 'up'] as const).map(axis => (
-              <div key={axis} className="drawing-triple">
-                <span>{axis === 'dir' ? 'Direction' : 'Up'}</span>
-                {[0, 1, 2].map(index => (
-                  <NumberField
-                    key={index}
-                    label=""
-                    value={custom[axis][index]}
-                    onChange={value => {
-                      const next = {
-                        dir: [...custom.dir] as [number, number, number],
-                        up: [...custom.up] as [number, number, number],
-                      }
-                      next[axis][index] = value
-                      execute({ type: 'set_view_field', target, field: 'orientation', value: next })
-                    }}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
+          <>
+            <VectorRows
+              label="Direction"
+              axes={VECTOR_AXES}
+              values={custom.dir}
+              onChange={(index, value) => changeVector('dir', index, value)}
+            />
+            <VectorRows
+              label="Up"
+              axes={VECTOR_AXES}
+              values={custom.up}
+              onChange={(index, value) => changeVector('up', index, value)}
+            />
+          </>
         )}
         <ScaleFields
           label="Scale"
@@ -284,134 +405,84 @@ export function DrawingEditPanel({
           allowSheet
           onChange={value => execute({ type: 'set_view_field', target, field: 'scale', value })}
         />
-        <label className="drawing-field drawing-field--switch">
-          <span>Hidden lines</span>
-          <Switch
-            label="Hidden lines"
-            checked={view.hidden_lines !== false}
-            onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
-          />
-        </label>
-        <div className="drawing-field">
-          <span>Tangent edges</span>
-          <SelectMenu
-            label="Tangent edges"
-            value={view.tangent_edges ?? 'thin'}
-            options={[
-              { value: 'hidden', label: 'Hidden' },
-              { value: 'thin', label: 'Thin' },
-              { value: 'visible', label: 'Visible' },
-            ]}
-            onChange={(value) => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
-          />
-        </div>
-        <div className="drawing-field">
-          <span>Algorithm</span>
-          <SelectMenu
-            label="Algorithm"
-            value={view.algo ?? 'exact'}
-            options={[
-              { value: 'exact', label: 'Exact' },
-              { value: 'poly', label: 'Polygonal' },
-            ]}
-            onChange={(value) => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
-          />
-        </div>
-        <div className="drawing-field">
-          <span>Centre marks</span>
-          <SelectMenu
-            label="Centre marks"
-            value={view.centre_marks ?? 'marks_and_lines'}
-            options={[
-              { value: 'marks_and_lines', label: 'Marks and centre lines' },
-              { value: 'marks', label: 'Marks only' },
-              { value: 'none', label: 'None' },
-            ]}
-            onChange={(value) => execute({ type: 'set_view_field', target, field: 'centre_marks', value: value as CentreMarks })}
-          />
-        </div>
-        {parts.length === 0 && <p className="drawing-field-note">No part or assembly is available in this workspace.</p>}
-      </>
-    )))
+        <SwitchRow
+          label="Hidden lines"
+          checked={view.hidden_lines !== false}
+          onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
+        />
+        <SegmentedRow
+          label="Tangent edges"
+          value={view.tangent_edges ?? 'thin'}
+          options={TANGENT_EDGES_OPTIONS}
+          onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
+        />
+        <SegmentedRow
+          label="Algorithm"
+          value={view.algo ?? 'exact'}
+          options={ALGO_OPTIONS}
+          onChange={value => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
+        />
+        <SegmentedRow
+          label="Centre marks"
+          value={view.centre_marks ?? 'marks_and_lines'}
+          options={CENTRE_MARKS_OPTIONS}
+          onChange={value => execute({ type: 'set_view_field', target, field: 'centre_marks', value: value as CentreMarks })}
+        />
+        {parts.length === 0 && <p className="feature-field-hint">No part or assembly is available in this workspace.</p>}
+      </div>,
+    )
   }
 
   if (feature.kind === 'projected_view') {
     const view = feature.projected_view
-    return header(section('Projected view', (
-      <>
-        <div className="drawing-field">
-          <span>From</span>
-          <span className="drawing-readonly">{sheetSideLabel(view.from)}</span>
-        </div>
-        <label className="drawing-field drawing-field--switch">
-          <span>Hidden lines</span>
-          <Switch
-            label="Hidden lines"
-            checked={view.hidden_lines !== false}
-            onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
-          />
-        </label>
-        <div className="drawing-field">
-          <span>Tangent edges</span>
-          <SelectMenu
-            label="Tangent edges"
-            value={view.tangent_edges ?? 'thin'}
-            options={[
-              { value: 'hidden', label: 'Hidden' },
-              { value: 'thin', label: 'Thin' },
-              { value: 'visible', label: 'Visible' },
-            ]}
-            onChange={(value) => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
-          />
-        </div>
-        <div className="drawing-field">
-          <span>Centre marks</span>
-          <SelectMenu
-            label="Centre marks"
-            value={view.centre_marks ?? 'inherit'}
-            options={[
-              { value: 'inherit', label: 'Inherit the base view' },
-              { value: 'marks_and_lines', label: 'Marks and centre lines' },
-              { value: 'marks', label: 'Marks only' },
-              { value: 'none', label: 'None' },
-            ]}
-            onChange={(value) => execute({
-              type: 'set_view_field',
-              target,
-              field: 'centre_marks',
-              value: value === 'inherit' ? null : value as CentreMarks,
-            })}
-          />
-        </div>
-      </>
-    )))
+    return header(
+      <div className="plane-editor">
+        <ReadOnlyRow label="From" value={sheetSideLabel(view.from)} />
+        <SwitchRow
+          label="Hidden lines"
+          checked={view.hidden_lines !== false}
+          onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
+        />
+        <SelectRow
+          label="Tangent edges"
+          value={view.tangent_edges ?? 'thin'}
+          options={TANGENT_EDGES_OPTIONS}
+          onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
+        />
+        <SelectRow
+          label="Centre marks"
+          value={view.centre_marks ?? 'inherit'}
+          options={[
+            { value: 'inherit', label: 'Inherit the base view' },
+            ...CENTRE_MARKS_OPTIONS,
+          ]}
+          onChange={(value) => execute({
+            type: 'set_view_field',
+            target,
+            field: 'centre_marks',
+            value: value === 'inherit' ? null : value as CentreMarks,
+          })}
+        />
+      </div>,
+    )
   }
 
   if (feature.kind === 'section_view') {
     const view = feature.section_view
     const orientation = view.line.orientation
-    return header(section('Section view', (
-      <>
-        <div className="drawing-field">
-          <span>Parent</span>
-          <span className="drawing-readonly">{featureKindNameById(doc, view.parent)}</span>
-        </div>
-        <div className="drawing-field">
-          <span>Line</span>
-          <span className="drawing-readonly">{orientation}</span>
-        </div>
-        <div className="drawing-field">
-          <span>From</span>
-          <SelectMenu
-            label="From"
-            value={view.from}
-            options={(['left', 'right', 'above', 'below'] as const).map(side => ({
-              value: side,
-              label: side[0].toUpperCase() + side.slice(1),
-            }))}
-            onChange={(value) => execute({ type: 'set_section_field', target, field: 'from', value: { from: value as Side } })}
-          />
-        </div>
+    return header(
+      <div className="plane-editor">
+        <ReadOnlyRow label="Parent" value={featureKindNameById(doc, view.parent)} />
+        <ReadOnlyRow label="Line" value={orientation} />
+        <SelectRow
+          label="From"
+          value={view.from}
+          options={(['left', 'right', 'above', 'below'] as const).map(side => ({
+            value: side,
+            label: side[0].toUpperCase() + side.slice(1),
+          }))}
+          onChange={(value) => execute({ type: 'set_section_field', target, field: 'from', value: { from: value as Side } })}
+        />
         <TextField
           label="Letter"
           value={view.letter ?? ''}
@@ -422,26 +493,20 @@ export function DrawingEditPanel({
             value: value === '' ? null : { letter: value },
           })}
         />
-        <label className="drawing-field drawing-field--switch">
-          <span>Hidden lines</span>
-          <Switch
-            label="Hidden lines"
-            checked={view.hidden_lines === true}
-            onChange={next => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: next })}
-          />
-        </label>
-      </>
-    )))
+        <SwitchRow
+          label="Hidden lines"
+          checked={view.hidden_lines === true}
+          onChange={next => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: next })}
+        />
+      </div>,
+    )
   }
 
   if (feature.kind === 'detail_view') {
     const view = feature.detail_view
-    return header(section('Detail view', (
-      <>
-        <div className="drawing-field">
-          <span>Parent</span>
-          <span className="drawing-readonly">{featureKindNameById(doc, view.parent)}</span>
-        </div>
+    return header(
+      <div className="plane-editor">
+        <ReadOnlyRow label="Parent" value={featureKindNameById(doc, view.parent)} />
         <NumberField
           label="Radius"
           value={view.radius}
@@ -453,18 +518,17 @@ export function DrawingEditPanel({
           allowSheet={false}
           onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
         />
-        <div className="drawing-scale-row">
-          <NumberField
-            label="X"
-            value={view.at[0]}
-            onChange={x => execute({ type: 'set_detail_field', target, field: 'at', value: { at: [x, view.at[1]] } })}
-          />
-          <NumberField
-            label="Y"
-            value={view.at[1]}
-            onChange={y => execute({ type: 'set_detail_field', target, field: 'at', value: { at: [view.at[0], y] } })}
-          />
-        </div>
+        <VectorRows
+          label="Position"
+          axes={PLANE_AXES}
+          values={view.at}
+          onChange={(index, value) => execute({
+            type: 'set_detail_field',
+            target,
+            field: 'at',
+            value: { at: [index === 0 ? value : view.at[0], index === 1 ? value : view.at[1]] },
+          })}
+        />
         <TextField
           label="Letter"
           value={view.letter ?? ''}
@@ -475,8 +539,8 @@ export function DrawingEditPanel({
             value: value === '' ? null : { letter: value },
           })}
         />
-      </>
-    )))
+      </div>,
+    )
   }
 
   if (feature.kind === 'dimension') {
@@ -485,16 +549,10 @@ export function DrawingEditPanel({
     const status = row?.status === 'ok'
       ? row.text ?? String(row.value ?? '')
       : row?.message ?? 'Not measured yet'
-    return header(section('Dimension', (
-      <>
-        <div className="drawing-field">
-          <span>Kind</span>
-          <span className="drawing-readonly">{dimension.kind.replace('_', ' ')}</span>
-        </div>
-        <div className="drawing-field">
-          <span>Value</span>
-          <span className="drawing-readonly">{status}</span>
-        </div>
+    return header(
+      <div className="plane-editor">
+        <ReadOnlyRow label="Kind" value={dimension.kind.replace('_', ' ')} />
+        <ReadOnlyRow label="Value" value={status} />
         <TextField
           label="Text"
           value={dimension.text ?? ''}
@@ -516,35 +574,44 @@ export function DrawingEditPanel({
           })}
         />
         {row?.status === 'error' && (
-          <div className="drawing-field">
-            <span>Reference</span>
-            <div className="drawing-scale-row">
-              <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'a')}>
-                Re-pick A
-              </button>
-              {dimension.b !== undefined && (
-                <button type="button" className="drawing-part-button" onClick={() => onRepick(feature.id, 'b')}>
-                  Re-pick B
-                </button>
-              )}
+          <>
+            <div className="feature-field-row feature-field-row--stacked">
+              <span className="feature-field-label">Reference</span>
+              <div className="feature-field-row">
+                <PickChip
+                  values={['Re-pick A']}
+                  isPicking={false}
+                  removable={false}
+                  onActivate={() => onRepick(feature.id, 'a')}
+                  onRemove={noRemove}
+                />
+                {dimension.b !== undefined && (
+                  <PickChip
+                    values={['Re-pick B']}
+                    isPicking={false}
+                    removable={false}
+                    onActivate={() => onRepick(feature.id, 'b')}
+                    onRemove={noRemove}
+                  />
+                )}
+              </div>
             </div>
-          </div>
+            <p className="feature-field-hint">Re-pick A or B, then click the element in the view.</p>
+          </>
         )}
-        {row?.status === 'error' && (
-          <p className="drawing-field-note">Re-pick A or B, then click the element in the view.</p>
-        )}
-      </>
-    )))
+      </div>,
+    )
   }
 
   // Note
   const note = feature.note
-  return header(section('Note', (
-    <>
-      <label className="drawing-field">
-        <span>Text</span>
+  return header(
+    <div className="plane-editor">
+      <label className="feature-field-row feature-field-row--stacked">
+        <span className="feature-field-label">Text</span>
         <textarea
           rows={3}
+          className="feature-field-input feature-field-textarea"
           value={note.text}
           onChange={event => execute({ type: 'set_note_field', target, field: 'text', value: event.target.value })}
         />
@@ -554,14 +621,12 @@ export function DrawingEditPanel({
         value={note.height ?? 3.5}
         onChange={value => execute({ type: 'set_note_field', target, field: 'height', value })}
       />
-      <div className="drawing-field">
-        <span>Attached to</span>
-        <span className="drawing-readonly">
-          {noteTargetIsSheet(feature) ? 'Sheet' : featureKindNameById(doc, noteTarget(feature))}
-        </span>
-      </div>
-    </>
-  )))
+      <ReadOnlyRow
+        label="Attached to"
+        value={noteTargetIsSheet(feature) ? 'Sheet' : featureKindNameById(doc, noteTarget(feature))}
+      />
+    </div>,
+  )
 }
 
 function featureKindNameById(doc: DrawingDoc, id: string): string {
@@ -584,32 +649,34 @@ function ScaleFields({ label, value, allowSheet, onChange }: {
   // truth every other moment, so no effect has to copy it into state.
   const [draft, setDraft] = useState<string | null>(null)
   const custom = draft ?? (text === 'sheet' ? '1:1' : text)
+  const customVisible = !RATIOS.some(([n, d]) => `${n}:${d}` === text) && text !== 'sheet'
   return (
-    <div className="drawing-field">
-      <span>{label}</span>
-      <div className="drawing-scale-row">
-        <SelectMenu
-          label={label}
-          value={RATIOS.some(([n, d]) => `${n}:${d}` === text) ? text : text === 'sheet' ? 'sheet' : 'custom'}
-          options={[
-            ...(allowSheet ? [{ value: 'sheet', label: 'Sheet scale' }] : []),
-            ...RATIOS.map(([n, d]) => ({ value: `${n}:${d}`, label: `${n}:${d}` })),
-            { value: 'custom', label: 'Custom' },
-          ]}
-          onChange={(next) => {
-            if (next === 'sheet') onChange(null)
-            else if (next === 'custom') {
-              const ratio = parseRatio(custom)
-              if (ratio) onChange(ratio)
-            } else {
-              const ratio = parseRatio(next)
-              if (ratio) onChange(ratio)
-            }
-          }}
-        />
-        {!RATIOS.some(([n, d]) => `${n}:${d}` === text) && text !== 'sheet' && (
+    <>
+      <SelectRow
+        label={label}
+        value={RATIOS.some(([n, d]) => `${n}:${d}` === text) ? text : text === 'sheet' ? 'sheet' : 'custom'}
+        options={[
+          ...(allowSheet ? [{ value: 'sheet', label: 'Sheet scale' }] : []),
+          ...RATIOS.map(([n, d]) => ({ value: `${n}:${d}`, label: `${n}:${d}` })),
+          { value: 'custom', label: 'Custom' },
+        ]}
+        onChange={(next) => {
+          if (next === 'sheet') onChange(null)
+          else if (next === 'custom') {
+            const ratio = parseRatio(custom)
+            if (ratio) onChange(ratio)
+          } else {
+            const ratio = parseRatio(next)
+            if (ratio) onChange(ratio)
+          }
+        }}
+      />
+      {customVisible && (
+        <label className="feature-field-row">
+          <span className="feature-field-label">Ratio</span>
           <input
             type="text"
+            className="feature-field-input"
             value={custom}
             onChange={event => setDraft(event.target.value)}
             onBlur={() => {
@@ -618,8 +685,8 @@ function ScaleFields({ label, value, allowSheet, onChange }: {
               if (ratio) onChange(ratio)
             }}
           />
-        )}
-      </div>
-    </div>
+        </label>
+      )}
+    </>
   )
 }

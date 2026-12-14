@@ -43,7 +43,7 @@
 
 .drawing-tree-hint {
   margin: 8px 10px 12px;
-  color: #8c8c8c;
+  color: var(--text-3);
   font-size: 12px;
 }
 
@@ -52,104 +52,7 @@
 }
 
 .feature-name-pending {
-  color: #9aa0a6;
-}
-
-.drawing-field-section {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.drawing-field-section-title {
-  margin: 2px 0 8px;
-  color: #8c8c8c;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.drawing-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
-  font-size: 12px;
-}
-
-.drawing-field > span:first-child {
-  color: #9a9a9a;
-}
-
-.drawing-field input[type='text'],
-.drawing-field input[type='number'],
-.drawing-field textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 4px 6px;
-  border: 1px solid #3a3a3a;
-  border-radius: 3px;
-  background: #191919;
-  color: #ececec;
-  font: inherit;
-}
-
-.drawing-field textarea {
-  resize: vertical;
-}
-
-/* A switch is short enough to sit beside its label instead of under it. */
-.drawing-field--switch {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-}
-
-.drawing-scale-row,
-.drawing-triple {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.drawing-triple .drawing-field {
-  width: 56px;
-  margin: 0;
-}
-
-.drawing-triple > span {
-  width: 58px;
-  color: #9a9a9a;
-}
-
-.drawing-custom-frame {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.drawing-part-button {
-  padding: 5px 7px;
-  border: 1px solid #3a3a3a;
-  border-radius: 3px;
-  background: #191919;
-  color: #ececec;
-  text-align: left;
-  cursor: pointer;
-}
-
-.drawing-part-button:hover {
-  border-color: #5a5a5a;
-}
-
-.drawing-readonly {
-  color: #c4c4c4;
-}
-
-.drawing-field-note {
-  color: #a77b22;
-  font-size: 12px;
+  color: var(--text-3);
 }
 
 .drawing-status-panel {

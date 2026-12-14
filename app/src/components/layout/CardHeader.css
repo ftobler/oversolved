@@ -41,6 +41,4 @@
   white-space: nowrap;
   font: var(--text-body);
   color: var(--mutation-text);
-  /* #root centers text app-wide; a header line reads left-aligned. */
-  text-align: left;
 }

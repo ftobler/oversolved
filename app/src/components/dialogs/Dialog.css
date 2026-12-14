@@ -35,7 +35,6 @@
   box-shadow: var(--shadow-float);
   color: var(--text);
   font: var(--text-body);
-  text-align: left;  /* #root centres text app-wide; dialog copy and labels read ragged-right */
 }
 
 /* The head pulls space-2 up into the padding and sits space-2 over the

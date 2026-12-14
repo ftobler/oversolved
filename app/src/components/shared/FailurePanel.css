@@ -10,7 +10,6 @@
 
 .failure-panel {
   color: var(--text);
-  text-align: left;
 }
 
 .failure-panel-body {
