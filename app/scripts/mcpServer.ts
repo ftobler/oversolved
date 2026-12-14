@@ -117,10 +117,13 @@ function timeoutStepOutcome(
 ): ScriptStepOutcome {
   const index = settled.length
   const step = steps[index]
-  let kind: 'command' | 'mutation' = 'mutation'
+  let kind: 'command' | 'mutation' | 'edit' = 'mutation'
   let id = 'invalid-step'
   if (step !== undefined) {
-    if ('command' in step) {
+    if ('edit' in step) {
+      kind = 'edit'
+      id = step.edit === 'open' ? 'open_edit' : 'close_edit'
+    } else if ('command' in step) {
       kind = 'command'
       if (typeof step.command === 'string') id = step.command
     } else {

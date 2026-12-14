@@ -377,7 +377,16 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
     execute,
     script: (steps) => runScript(
       steps,
-      step => ('command' in step ? execute(step.command, step.params) : executeMutation(step.mutation)),
+      step => {
+        if ('edit' in step) {
+          return {
+            ok: false,
+            code: 'unsupported',
+            message: 'edit steps run only in the headless drive; open edits through the editor UI',
+          }
+        }
+        return 'command' in step ? execute(step.command, step.params) : executeMutation(step.mutation)
+      },
       () => settleAfterSolve(),
     ),
     inspect: () => {

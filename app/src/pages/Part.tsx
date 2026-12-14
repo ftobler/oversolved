@@ -60,13 +60,12 @@ import {
 } from '@/utils/dxfImport'
 import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext, type ShowMessagePayload } from '@/pages/commandEntries'
 import { projectSelection } from '@/tools/projectSelectionCommand'
-import { CommandRegistryProvider } from '@/contexts/CommandRegistryContext'
+import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
 import { installDriveSurface } from '@/drive/driveSurface'
 import { DRIVE_ENABLED } from '@/drive/gate'
 import { getCommandJournal, journalSink } from '@/drive/journal'
 import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/recovery/autosave'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
-import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandResult } from '@/utils/core/commandSpec'
 import { errorResult, okResult, type SessionFailure } from '@/session/result'
 import { sheetTargetFor } from '@/utils/sheetView'
@@ -1428,13 +1427,12 @@ export default function Part() {
     session, handleUndoNoFit, handleRedoNoFit, handleDeleteSelectedFeatures,
     handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleAddFeature, toast, showMessage,
   ])
-  // One registry per live context. The journal no longer wraps the registry:
-  // recording moved to the session mutation seam, which also sees drawing and
-  // gestures (they never pass a command) and keeps the solver write-back out.
-  const commandRegistry = useMemo(
-    () => new CommandRegistry<PartCommandContext>(() => commandContext),
-    [commandContext],
-  )
+  // One registry per mount with its context read live, so a context rebuild on
+  // an edit never swaps the table the registered specs and toolbar read from.
+  // The journal no longer wraps the registry: recording moved to the session
+  // mutation seam, which also sees drawing and gestures (they never pass a
+  // command) and keeps the solver write-back out.
+  const commandRegistry = useCommandRegistryWithContext(commandContext)
   usePartCommands(commandRegistry)
 
   // The Show rows describe the document, so their check state comes from the
