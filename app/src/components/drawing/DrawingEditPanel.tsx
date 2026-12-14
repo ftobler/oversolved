@@ -137,8 +137,7 @@ function SegmentedRow({ label, value, options, onChange }: {
       fid={key}
       mutationType="drawing_field"
       onMutation={(mutation) => {
-        const chosen = mutation as unknown as { value: string }
-        onChange(chosen.value)
+        if ('value' in mutation && typeof mutation.value === 'string') onChange(mutation.value)
       }}
     />
   )
