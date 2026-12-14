@@ -42,7 +42,6 @@ import {
   featureById,
   featureLabel,
   groupsForSheet,
-  isFeatureOrDescendant,
   isView,
   noteTarget,
   paperOf,
@@ -51,15 +50,17 @@ import {
   sheetOfFeature,
   takenFrom,
   viewPlacement,
-  viewParent,
 } from '@/drawing/viewModel'
 import {
   clear as clearDrawingSelection,
+  deleteRoots,
   lassoSelect,
   prune,
   replace,
   targetOfPick,
   toggle,
+  viewMoveRoots,
+  viewsMovedByRoots,
   type DrawingSelection,
   type SelectRegion,
 } from '@/drawing/selection'
@@ -828,6 +829,10 @@ export default function DrawingEditor({
   }, [engineStatuses])
 
   const cancelEditOrPlacement = useCallback(() => {
+    // An active lasso consumes Escape before the shared cancel path clears the
+    // selection behind it. The canvas owns the gesture state; this runs when
+    // the command listener wins the keydown race.
+    if (canvasRef.current?.cancelLasso()) return
     if (
       dimensionMode
       || dimensionArmedRef.current !== null
@@ -847,33 +852,9 @@ export default function DrawingEditor({
     setSelection(clearDrawingSelection())
   }, [closeEdit, cancelDimension, dimensionMode, repick])
 
-  // The selected features whose removal actually removes all the others: a
-  // selected child view, its dimension or a note attached to it is covered by
-  // deleting its selected ancestor, so one cascade group cannot name a target
-  // twice.
-  const deleteRoots = useCallback((ids: readonly string[]): string[] => {
-    if (!doc) return [...ids]
-    return ids.filter(id => {
-      const feature = featureById(doc, id)
-      if (!feature) return false
-      for (const other of ids) {
-        if (other === id) continue
-        if (isFeatureOrDescendant(doc, id, other)) return false
-        if (feature.kind === 'dimension' && isFeatureOrDescendant(doc, dimensionView(feature), other)) {
-          return false
-        }
-        if (feature.kind === 'note') {
-          const target = bareRef(noteTarget(feature))
-          if (target === bareRef(other) || isFeatureOrDescendant(doc, target, other)) return false
-        }
-      }
-      return true
-    })
-  }, [doc])
-
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
-    const roots = deleteRoots(ids)
+    const roots = doc ? deleteRoots(doc, ids) : [...ids]
     if (roots.length === 0) return
     closeEdit(false)
     const mutations = roots.map(id => ({ type: 'delete_feature', target: `@${id}`, cascade: false }))
@@ -889,7 +870,7 @@ export default function DrawingEditor({
       ? `Delete ${label} with its dependents? ${result.message}`
       : `Delete ${roots.length} selected features with their dependents? ${result.message}`
     setDeleteTarget({ ids: roots, message })
-  }, [session, deleteRoots, closeEdit, doc, labelOf])
+  }, [session, closeEdit, doc, labelOf])
 
   const deleteFeature = useCallback((id: string) => {
     deleteFeatures([id])
@@ -1086,27 +1067,18 @@ export default function DrawingEditor({
     const current = selectionRef.current.includes(viewId)
       ? selectionRef.current
       : replace(viewId)
-    const selectedViews = current
-      .map(id => featureById(doc, id))
-      .filter((feature): feature is NonNullable<typeof feature> => feature !== undefined && isView(feature))
-    const movingViewIds = new Set(selectedViews.map(feature => feature.id))
     const roots: Array<{ id: string; at: [number, number] }> = []
-    for (const feature of selectedViews) {
-      const parent = viewParent(feature)
-      if (parent !== null && movingViewIds.has(bareRef(parent))) continue
-      const at = viewPlacement(doc, feature.id)
-      if (at !== null) roots.push({ id: feature.id, at })
+    for (const id of viewMoveRoots(doc, current)) {
+      const at = viewPlacement(doc, id)
+      if (at !== null) roots.push({ id, at })
     }
-    // Any view inside a moving selected view's subtree rides its ancestor.
-    const movesWithSelected = (candidate: string) =>
-      selectedViews.some(feature => isFeatureOrDescendant(doc, candidate, feature.id))
+    const movedViews = viewsMovedByRoots(doc, roots.map(root => root.id))
     const notes: Array<{ id: string; at: [number, number] }> = []
     for (const id of current) {
       const feature = featureById(doc, id)
       if (feature === undefined || feature.kind !== 'note') continue
       const attach = bareRef(noteTarget(feature))
-      const attached = featureById(doc, attach)
-      if (attached !== undefined && isView(attached) && movesWithSelected(attach)) continue
+      if (movedViews.has(attach)) continue
       notes.push({ id: feature.id, at: feature.note.at })
     }
     const startAt = canvasRef.current?.viewCenter(viewId) ?? viewPlacement(doc, viewId)

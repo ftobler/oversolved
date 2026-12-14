@@ -7,12 +7,15 @@ import { describe, expect, it } from 'vitest'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import {
   clear,
+  deleteRoots,
   lassoSelect,
   prune,
   range,
   replace,
   targetOfPick,
   toggle,
+  viewMoveRoots,
+  viewsMovedByRoots,
 } from '@/drawing/selection'
 
 const DOC: DrawingDoc = {
@@ -97,5 +100,41 @@ describe('lassoSelect', () => {
   it('normalises a dragged region whose start is the bottom-right corner', () => {
     expect(lassoSelect(boxes, { minX: 25, minY: 25, maxX: 0, maxY: 0 }))
       .toEqual(['inside', 'touching'])
+  })
+})
+
+describe('deleteRoots', () => {
+  it('drops every selected feature covered by a selected sheet cascade', () => {
+    expect(deleteRoots(DOC, ['s1', 'v1', 'v2', 'n1', 'd1'])).toEqual(['s1'])
+    expect(deleteRoots(DOC, ['n1', 'v1', 'd1'])).toEqual(['n1', 'v1'])
+    expect(deleteRoots(DOC, ['v1', 'd1'])).toEqual(['v1'])
+    expect(deleteRoots(DOC, ['s1', 'gone'])).toEqual(['s1'])
+  })
+})
+
+describe('moving view roots', () => {
+  const VIEW_DOC: DrawingDoc = {
+    oversolved: 1,
+    kind: 'drawing',
+    standard: 'iso',
+    features: [
+      { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+      { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+      { id: 'v2', kind: 'projected_view', projected_view: { parent: '@v1', from: 'above', offset: 50 } },
+      { id: 'v3', kind: 'projected_view', projected_view: { parent: '@v2', from: 'right', offset: 50 } },
+      { id: 'd1', kind: 'detail_view', detail_view: { parent: '@v1', center: [0, 0], radius: 10, scale: [2, 1], sheet: '@s1', at: [300, 100] } },
+      { id: 'p1', kind: 'projected_view', projected_view: { parent: '@d1', from: 'above', offset: 40 } },
+    ],
+  }
+
+  it('omits a selected grandchild carried through an unselected intermediate view', () => {
+    expect(viewMoveRoots(VIEW_DOC, ['v1', 'v3'])).toEqual(['v1'])
+    expect([...viewsMovedByRoots(VIEW_DOC, ['v1'])]).toEqual(['v1', 'v2', 'v3'])
+  })
+
+  it('keeps a detail view a root beside its parent and moves its own projected child', () => {
+    expect(viewMoveRoots(VIEW_DOC, ['v1', 'd1'])).toEqual(['v1', 'd1'])
+    expect([...viewsMovedByRoots(VIEW_DOC, ['v1', 'd1'])]).toEqual(['v1', 'v2', 'v3', 'd1', 'p1'])
+    expect([...viewsMovedByRoots(VIEW_DOC, ['d1'])]).toEqual(['d1', 'p1'])
   })
 })

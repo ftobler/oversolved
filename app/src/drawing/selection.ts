@@ -2,9 +2,19 @@
 // React free so the click, hover, lasso and tree paths share one rule and can
 // be tested without the canvas or the browser DOM.
 
-import type { DrawingDoc } from '@/types/generated/drawing'
+import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingPickInfo } from './engine'
 import { rangeBetween } from '@/utils/core/rowRange'
+import {
+  bareRef,
+  dimensionView,
+  featureById,
+  isFeatureOrDescendant,
+  isView,
+  noteTarget,
+  viewFeatures,
+  viewParent,
+} from './viewModel'
 
 export type DrawingSelection = readonly string[]
 
@@ -61,6 +71,109 @@ export function range(
 
 export function clear(): DrawingSelection {
   return []
+}
+
+/** The ids Rust's `delete_feature` cascade removes for one target: a sheet's
+ *  base views and every view whose parent chain reaches them, a view's
+ *  descendants, then the notes and dimensions attached to that whole set. */
+function removalSetFor(doc: DrawingDoc, id: string): Set<string> | null {
+  const feature = featureById(doc, id)
+  if (!feature) return null
+  const removal = new Set<string>([feature.id])
+  const addDescendants = (rootId: string) => {
+    for (const view of viewFeatures(doc)) {
+      if (view.id !== rootId && isFeatureOrDescendant(doc, view.id, rootId)) {
+        removal.add(view.id)
+      }
+    }
+  }
+  if (feature.kind === 'sheet') {
+    for (const candidate of doc.features) {
+      if (candidate.kind !== 'base_view' || bareRef(candidate.base_view.sheet) !== feature.id) continue
+      removal.add(candidate.id)
+      addDescendants(candidate.id)
+    }
+  } else if (isView(feature)) {
+    addDescendants(feature.id)
+  }
+  for (const candidate of doc.features) {
+    if (candidate.kind === 'note' && removal.has(bareRef(noteTarget(candidate)))) {
+      removal.add(candidate.id)
+    }
+  }
+  for (const candidate of doc.features) {
+    if (candidate.kind === 'dimension' && removal.has(bareRef(dimensionView(candidate)))) {
+      removal.add(candidate.id)
+    }
+  }
+  return removal
+}
+
+/**
+ * The selected ids that must be named as delete targets: a selected feature
+ * already removed by another selected feature's cascade (a view under a
+ * selected sheet, a child view, its note or dimension) is dropped so one
+ * cascade group never names a target twice.
+ */
+export function deleteRoots(doc: DrawingDoc, ids: readonly string[]): string[] {
+  const unique = [...new Set(ids)]
+  const removals = new Map(unique.map(id => [id, removalSetFor(doc, id)]))
+  return unique.filter(id => {
+    const bare = bareRef(id)
+    if (removals.get(id) === null) return false
+    for (const other of unique) {
+      if (other === id) continue
+      if (removals.get(other)?.has(bare)) return false
+    }
+    return true
+  })
+}
+
+/**
+ * True when moving `ancestorId` carries `viewId` without its own move_view.
+ * Projected and section views derive their placement from the parent chain;
+ * a detail view is placed freely, so it and views below a detail break the
+ * riding chain.
+ */
+function viewRidesAncestor(doc: DrawingDoc, viewId: string, ancestorId: string): boolean {
+  const ancestor = bareRef(ancestorId)
+  let current: string | null = bareRef(viewId)
+  if (current === ancestor) return false
+  for (let depth = 0; depth < 64; depth++) {
+    const feature = featureById(doc, current)
+    if (!feature || !isView(feature) || feature.kind === 'detail_view') return false
+    const parent = viewParent(feature)
+    if (parent === null) return false
+    current = bareRef(parent)
+    if (current === ancestor) return true
+  }
+  return false
+}
+
+/** The selected views that need their own move_view; a selected view carried
+ *  by another selected view's move (even across an unselected intermediate
+ *  projected view) is omitted. */
+export function viewMoveRoots(doc: DrawingDoc, ids: readonly string[]): string[] {
+  const selectedViews = ids
+    .map(id => featureById(doc, id))
+    .filter((feature): feature is DrawingFeature => feature !== undefined && isView(feature))
+  return selectedViews
+    .filter(feature => !selectedViews.some(other =>
+      other.id !== feature.id && viewRidesAncestor(doc, feature.id, other.id)))
+    .map(feature => feature.id)
+}
+
+/** Every view whose sheet placement moves when `roots` move: each root and the
+ *  derived descendants that ride it, with freely placed details excluded. */
+export function viewsMovedByRoots(doc: DrawingDoc, roots: readonly string[]): ReadonlySet<string> {
+  const rootIds = roots.map(bareRef)
+  const moved = new Set<string>()
+  for (const view of viewFeatures(doc)) {
+    if (rootIds.some(root => root === view.id || viewRidesAncestor(doc, view.id, root))) {
+      moved.add(view.id)
+    }
+  }
+  return moved
 }
 
 /** Drop ids a delete or undo removed from the document. */

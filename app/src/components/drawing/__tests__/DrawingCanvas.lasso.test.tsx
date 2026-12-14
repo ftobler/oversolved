@@ -5,11 +5,12 @@
 // additive, Escape cancels it, and a press on a view still starts a view drag.
 // A stationary empty press clears the selection through the background path.
 
+import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
 import type { SelectRegion } from '@/drawing/selection'
-import { DrawingCanvas } from '@/components/drawing/DrawingCanvas'
+import { DrawingCanvas, type DrawingCanvasHandle } from '@/components/drawing/DrawingCanvas'
 
 const RECT = {
   left: 0,
@@ -93,8 +94,10 @@ function renderCanvas(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = 
   const onLassoSelect = vi.fn<(region: SelectRegion, additive: boolean) => void>()
   const onBackgroundPick = vi.fn()
   const onPick = vi.fn<(pick: string, info: DrawingPickInfo | null, additive?: boolean) => void>()
+  const ref = createRef<DrawingCanvasHandle>()
   const utils = render(
     <DrawingCanvas
+      ref={ref}
       groups={[]}
       paper={PAPER}
       hovered={null}
@@ -110,7 +113,7 @@ function renderCanvas(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = 
   )
   const svg = utils.container.querySelector<SVGSVGElement>('svg')!
   stubScreenCTM(svg)
-  return { ...utils, svg, onPick, onBackgroundPick, onLassoSelect }
+  return { ...utils, svg, ref, onPick, onBackgroundPick, onLassoSelect }
 }
 
 beforeEach(() => {
@@ -172,6 +175,82 @@ describe('drawing canvas lasso', () => {
     fireEvent(svg, pointer('pointerup', { clientX: 220, clientY: 180 }))
     expect(onLassoSelect).not.toHaveBeenCalled()
     expect(onBackgroundPick).not.toHaveBeenCalled()
+  })
+
+  it('passes Ctrl or Cmd additive on immediate note, title and dimension picks', () => {
+    const infoByPick: Record<string, DrawingPickInfo> = {
+      'n:n1': { kind: 'note', feature: 'n1' },
+      't:s1:title': { kind: 'title', feature: 's1', field: 'title' },
+      'd:d1': { kind: 'dimension', feature: 'd1', view: 'v1' },
+    }
+    const groups = [
+      { key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">NOTE</text></g>' },
+      { key: 'sheet:s1', rev: '1', svg: '<g data-group="sheet:s1"><text data-pick="t:s1:title">T</text></g>' },
+      { key: 'dimensions:v1', rev: '1', svg: '<g data-group="dimensions:v1"><text data-pick="d:d1">40</text></g>' },
+    ]
+    const { container, onPick } = renderCanvas({
+      groups,
+      pickInfo: pick => infoByPick[pick] ?? null,
+    })
+    const click = (pick: string, mods: MouseEventInit) => {
+      const element = container.querySelector<SVGElement>(`[data-pick="${pick}"]`)!
+      fireEvent(element, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1, ...mods }))
+    }
+    click('n:n1', { ctrlKey: true })
+    expect(onPick).toHaveBeenLastCalledWith('n:n1', infoByPick['n:n1'], true)
+    click('t:s1:title', { metaKey: true })
+    expect(onPick).toHaveBeenLastCalledWith('t:s1:title', infoByPick['t:s1:title'], true)
+    click('d:d1', { ctrlKey: true })
+    expect(onPick).toHaveBeenLastCalledWith('d:d1', infoByPick['d:d1'], true)
+  })
+
+  it('maps a collapsed horizontal primitive through its screen rect', () => {
+    const groups = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="n:n1" x1="50" y1="60" x2="150" y2="60" /></g>',
+    }]
+    const { svg, container, ref } = renderCanvas({
+      groups,
+      pickInfo: pick => pick === 'n:n1' ? { kind: 'note', feature: 'n1' } : null,
+    })
+    const line = container.querySelector<SVGLineElement>('[data-pick="n:n1"]')!
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue({
+      left: 100, top: 100, width: 50, height: 0, right: 150, bottom: 100,
+      x: 100, y: 100, toJSON: () => ({}),
+    } as DOMRect)
+    const vb = viewBoxOf(svg)
+    const expectedX = (clientX: number) => vb.x + (clientX * vb.w) / RECT.width
+    const expectedY = PAPER[1] - (vb.y + (100 * vb.h) / RECT.height)
+    const boxes = ref.current!.selectionBoxes()
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.id).toBe('n1')
+    expect(boxes[0]!.minX).toBeCloseTo(expectedX(100), 6)
+    expect(boxes[0]!.maxX).toBeCloseTo(expectedX(150), 6)
+    expect(boxes[0]!.minY).toBeCloseTo(expectedY, 6)
+    expect(boxes[0]!.maxY).toBeCloseTo(expectedY, 6)
+  })
+
+  it('maps a primitive getBBox fallback from sheet-local y-up coordinates', () => {
+    const groups = [{
+      key: 'annotations:v1',
+      rev: '1',
+      svg: '<g data-group="annotations:v1"><line data-pick="n:n1" x1="50" y1="60" x2="150" y2="80" /></g>',
+    }]
+    const { svg, container, ref } = renderCanvas({
+      groups,
+      pickInfo: pick => pick === 'n:n1' ? { kind: 'note', feature: 'n1' } : null,
+    })
+    Object.defineProperty(svg, 'getScreenCTM', { configurable: true, value: undefined })
+    const line = container.querySelector<SVGLineElement>('[data-pick="n:n1"]')!
+    Object.defineProperty(line, 'getBBox', {
+      configurable: true,
+      value: () => ({ x: 50, y: 60, width: 100, height: 20 }),
+    })
+    const boxes = ref.current!.selectionBoxes()
+    expect(boxes).toEqual([{
+      id: 'n1', minX: 50, minY: 60, maxX: 150, maxY: 80,
+    }])
   })
 
   it('starts a view drag instead when the press lands on a view', () => {

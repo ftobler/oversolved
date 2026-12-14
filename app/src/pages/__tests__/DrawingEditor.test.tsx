@@ -207,6 +207,61 @@ function drawingYamlWithTwoViewsAndNote(): string {
   return text
 }
 
+function drawingYamlWithChainAndDetail(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [120, 150],
+  })
+  session.execute({
+    type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 50,
+  })
+  session.execute({
+    type: 'add_projected_view', id: 'v3', parent: '@v2', from: 'right', offset: 50,
+  })
+  session.execute({
+    type: 'add_detail_view', id: 'd1', parent: '@v1',
+    center: [0, 0], radius: 40, scale: [2, 1], sheet: '@s1', at: [300, 150],
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
+function drawingYamlWithSheetFamily(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_sheet', id: 's2', size: 'A4', orientation: 'portrait', scale: [1, 1],
+  })
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [120, 150],
+  })
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { view: '@v1' },
+    at: [10, 10], text: 'VIEW NOTE',
+  })
+  session.execute({
+    type: 'add_note', id: 'n2', attach: { sheet: '@s1' },
+    at: [20, 20], text: 'SHEET NOTE',
+  })
+  session.execute({
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+    a: { ref: fixtureEdge(5), role: 'mid' },
+    b: { ref: fixtureEdge(8), role: 'mid' },
+    text_at: [20, -20],
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithOneAnchorDimension(): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -828,6 +883,29 @@ describe('drawing editor page', () => {
     }
   })
 
+  it('keeps the selection when Escape cancels an in-progress lasso', async () => {
+    backend.content = drawingYamlWithThreeViews()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.click(rowFor('Base view 2'), { ctrlKey: true })
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 50, clientY: 50, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 150, clientY: 120, buttons: 1 }))
+    expect(container.querySelector('.drawing-lasso')).not.toBeNull()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(container.querySelector('.drawing-lasso')).toBeNull()
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
+    fireEvent(svg, mouse('pointerup', { clientX: 150, clientY: 120 }))
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
+  })
+
   it('deletes two selected views in one undo step', async () => {
     backend.content = drawingYamlWithThreeViews()
     const { container } = renderEditor()
@@ -852,6 +930,50 @@ describe('drawing editor page', () => {
     expect(container.querySelector('[data-group-id="view:v1"]')).not.toBeNull()
     expect(container.querySelector('[data-group-id="view:v2"]')).not.toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('deletes a selected sheet with its selected view, notes and dimension in one undo step', async () => {
+    backend.content = drawingYamlWithSheetFamily()
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    expect(container.querySelectorAll('.drawing-row')).toHaveLength(6)
+    fireEvent.click(rowFor('Sheet 1'))
+    for (const label of ['Base view 1', 'Note 1', 'Dimension 1', 'Note 2']) {
+      fireEvent.click(rowFor(label), { ctrlKey: true })
+    }
+    for (const label of ['Sheet 1', 'Base view 1', 'Note 1', 'Dimension 1', 'Note 2']) {
+      expect(rowFor(label).classList.contains('selected')).toBe(true)
+    }
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await screen.findByText('Delete with dependents')
+    const dialog = screen.getByText('Delete with dependents').closest('.dialog-component') as HTMLElement
+    expect(dialog.textContent).toMatch(/Delete Sheet 1 with its dependents/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(container.querySelectorAll('.drawing-row')).toHaveLength(1))
+    expect(rowFor('Sheet 1')).toBeTruthy()
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(container.querySelectorAll('.drawing-row')).toHaveLength(6))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('keeps a dimension error colour over a selected view highlight', async () => {
+    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull()
+      expect(container.querySelector('svg style')?.textContent ?? '').toContain('#ff6b61')
+    })
+    fireEvent.click(rowFor('Base view 1'))
+    const style = container.querySelector('svg style')?.textContent ?? ''
+    const selectionRule = style.indexOf('[data-group="dimensions:v1"] [data-pick]')
+    const markRule = style.indexOf('[data-group] [data-pick="d:d1"]')
+    expect(selectionRule).toBeGreaterThanOrEqual(0)
+    expect(markRule).toBeGreaterThan(selectionRule)
+    expect(style).toContain('#ff6b61')
   })
 
   it('marks a selected view related rows for its dimensions and attached notes', async () => {
@@ -919,6 +1041,69 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
     expect(container.querySelector('[data-group-id="view:v1"]')!.innerHTML).toBe(before.v1)
     expect(container.querySelector('[data-group-id="view:v2"]')!.innerHTML).toBe(before.v2)
+  })
+
+  it('drags a selected grandchild once with its selected ancestor across an unselected parent', async () => {
+    backend.content = drawingYamlWithChainAndDetail()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => {
+      for (const id of ['v1', 'v2', 'v3']) {
+        expect(container.querySelector(`[data-group-id="view:${id}"] [data-pick^="e:"]`)).not.toBeNull()
+      }
+    })
+    fireEvent.click(rowFor('Projected view 2'))
+    fireEvent.click(rowFor('Base view 1'), { ctrlKey: true })
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(rowFor('Projected view 2').classList.contains('selected')).toBe(true)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const vb = viewBoxOf(svg)
+    const dx = 10
+    const dxPx = dx * 800 / vb.w
+    const firstLineX = (id: string) => Number(
+      container.querySelector(`[data-group-id="view:${id}"] line`)!.getAttribute('x1'),
+    )
+    const before = { v1: firstLineX('v1'), v2: firstLineX('v2'), v3: firstLineX('v3') }
+    const edge = container.querySelector<SVGElement>('[data-group-id="view:v1"] [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 100 + dxPx, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 100 + dxPx, clientY: 100 }))
+
+    await waitFor(() => expect(firstLineX('v1')).not.toBe(before.v1))
+    expect(firstLineX('v1') - before.v1).toBeCloseTo(dx, 6)
+    expect(firstLineX('v2') - before.v2).toBeCloseTo(dx, 6)
+    expect(firstLineX('v3') - before.v3).toBeCloseTo(dx, 6)
+  })
+
+  it('moves a selected detail view with its selected base parent by the same delta', async () => {
+    backend.content = drawingYamlWithChainAndDetail()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => {
+      expect(container.querySelector('[data-group-id="view:v1"] [data-pick^="e:"]')).not.toBeNull()
+      expect(container.querySelector('[data-group-id="view:d1"] line')).not.toBeNull()
+    })
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.click(rowFor('Detail view 1'), { ctrlKey: true })
+    expect(rowFor('Detail view 1').classList.contains('selected')).toBe(true)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const vb = viewBoxOf(svg)
+    const dx = 10
+    const dxPx = dx * 800 / vb.w
+    const firstLineX = (id: string) => Number(
+      container.querySelector(`[data-group-id="view:${id}"] line`)!.getAttribute('x1'),
+    )
+    const before = { v1: firstLineX('v1'), d1: firstLineX('d1') }
+    const edge = container.querySelector<SVGElement>('[data-group-id="view:v1"] [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 100 + dxPx, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 100 + dxPx, clientY: 100 }))
+
+    await waitFor(() => expect(firstLineX('v1')).not.toBe(before.v1))
+    expect(firstLineX('v1') - before.v1).toBeCloseTo(dx, 6)
+    expect(firstLineX('d1') - before.d1).toBeCloseTo(dx, 6)
   })
 })
 
