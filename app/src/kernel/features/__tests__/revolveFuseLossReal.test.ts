@@ -1,20 +1,13 @@
 // @vitest-environment node
 //
 // bugreports/20261213_1722_revolve_fails_while_succeeding.md: the report's
-// quarter-cylinder revolve fuses into part 1 (two solids that only touch) and
-// the fuse loses 1.48 mm3 of material, yet the feature builds ok. The boolean
-// soundness gate's old bounds admitted it (a fuse only had to be at least its
-// largest operand). With inclusion and exclusion the loss is a refusal, and
-// the user sees the sentence with the part's name, never the body id.
-//
-// The same document's union-boolean variant goes through the same gate: one
-// path, one result. The profile stays `new` at 21.1019 and part 1 at 41.1907;
-// those are the evidence rows in the plan and must not move.
-//
-// Phase 0 measured the retry variants (the shapesIntersect settle, a fuse
-// without the face merge, and a raw fuse without the clean): every one returns
-// the same 60.8127, and this OCC binding does not expose SetFuzzyValue, so the
-// gate's refusal is the answer, not a recovery.
+// quarter-cylinder revolve fused into part 1 and lost 1.48 mm3. The loss was
+// the revolve's own degenerate analytic torus face (near-tangent fillet arc,
+// see revolveHornTorusReal.test.ts), not the face-on-face touch: with the
+// axis snapped to exact arc tangency both parts build sound and the fuse keeps
+// their exact material sum. The boolean soundness gate still refuses any
+// genuine loss; the revolve's Pappus guard refuses a bad tool before the
+// boolean can blame the touch.
 //
 // Skips when OCC.js or the Rust solver is absent.
 
@@ -38,8 +31,14 @@ type Dict = Record<string, unknown>
 const REVOLVE = 'KHkeUPuFJXmUr2p0MdjBdSs8'
 const BEFORE_REVOLVE = 'GcZXsf7ReRQXx5IECkfaBQks'
 const PART = 'body_ex1'
+const PART2 = 'body_' + REVOLVE
 
-const REFUSAL = 'revolve: part 1: the result is not a valid solid; the build was refused'
+const PART1_VOLUME = 41.1906765
+// Pappus volume of the report profile: a 3 x 3 square with the corner on the
+// axis filleted r 0.5, swept 90 degrees. The fillet arc tangency is exact after
+// the revolve axis snap; the additive part 2 volume moved from the broken
+// 21.10193 to this exact law.
+const HORN_VOLUME = (Math.PI / 2) * (13.5 - 5 / 48 + Math.PI / 32)
 
 function clone(): Dict {
   return JSON.parse(JSON.stringify(fixture)) as Dict
@@ -70,43 +69,43 @@ function volumeOfPart(
   }
 }
 
-describe.skipIf(!oc || !solveBytes)('the report fuse that loses material (real OCC)', () => {
+describe.skipIf(!oc || !solveBytes)('the report fuse that lost material (real OCC)', () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {
     if (solveBytes) { resetSketchSolver(); setSketchSolver(solveBytes) }
   })
 
-  it('refuses the add and leaves part 1 unchanged', { timeout: 120_000 }, () => {
+  it('builds the add and fuses part 2 into part 1 at the exact sum', { timeout: 120_000 }, () => {
     const result = h.run(clone())
-    expect(result.result[REVOLVE]).toMatchObject({ status: 'exception', exception: REFUSAL })
-    expect(volumeOfPart(h, result, REVOLVE, PART)).toBeCloseTo(41.190675, 4)
+    expect(result.result[REVOLVE]).toMatchObject({ status: 'ok' })
+    expect(volumeOfPart(h, result, REVOLVE, PART)).toBeCloseTo(PART1_VOLUME + HORN_VOLUME, 4)
   })
 
   it('keeps the earlier revolve ok at its own volume', { timeout: 120_000 }, () => {
     const result = h.run(clone())
     expect(result.result[BEFORE_REVOLVE]).toMatchObject({ status: 'ok' })
-    expect(volumeOfPart(h, result, BEFORE_REVOLVE, PART)).toBeCloseTo(41.190675, 4)
+    expect(volumeOfPart(h, result, BEFORE_REVOLVE, PART)).toBeCloseTo(PART1_VOLUME, 4)
   })
 
   it('builds the new variant as its own part and leaves part 1 alone', { timeout: 120_000 }, () => {
     const result = h.run(newVariant())
     expect(result.result[REVOLVE]).toMatchObject({ status: 'ok' })
-    expect(volumeOfPart(h, result, REVOLVE, PART)).toBeCloseTo(41.190675, 4)
-    expect(volumeOfPart(h, result, REVOLVE, 'body_' + REVOLVE)).toBeCloseTo(21.10193, 4)
+    expect(volumeOfPart(h, result, REVOLVE, PART)).toBeCloseTo(PART1_VOLUME, 4)
+    expect(volumeOfPart(h, result, REVOLVE, PART2)).toBeCloseTo(HORN_VOLUME, 4)
   })
 
-  it('refuses the union boolean variant the same way', { timeout: 120_000 }, () => {
+  it('unions the new variant into part 1 at the exact sum, as one part', { timeout: 120_000 }, () => {
     const doc = newVariant()
     ;(doc.features as Dict[]).push({
       id: 'bo_u',
       kind: 'boolean',
-      boolean: { operation: 'union', target: '@' + PART, tools: ['@body_' + REVOLVE] },
+      boolean: { operation: 'union', target: '@' + PART, tools: ['@' + PART2] },
     })
     const result = h.run(doc)
-    expect(result.result.bo_u).toMatchObject({
-      status: 'exception',
-      exception: 'boolean: part 1: the result is not a valid solid; the build was refused',
-    })
+    expect(result.result.bo_u).toMatchObject({ status: 'ok' })
+    const store = result._build_state!.checkpoints.bo_u.body_store_snapshot as Record<string, PartSolid>
+    expect(Object.keys(store)).toEqual([PART])
+    expect(volumeOfPart(h, result, 'bo_u', PART)).toBeCloseTo(PART1_VOLUME + HORN_VOLUME, 4)
   })
 })

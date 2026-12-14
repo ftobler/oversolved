@@ -18,15 +18,21 @@ import { surfaceEntityIds } from './shared/partRef'
 import { openJointHint, profileAreaReport } from './shared/profileLoops'
 import { applyPartOperation, type PartOperation } from './partOps'
 import { maxPrecision, sketchPrecision, type KernelPrecision } from '../precision'
-import { revolveFace, revolveProfileWithLineage } from '../occ/prismLineage'
+import { revolveFace, revolveProfileWithLineage, sketchLoopsToFace } from '../occ/prismLineage'
 import { carryFaceNames, emptyShapeNames, mergeShapeNames } from '../occ/partNames'
 import { deriveEdgeNames } from '../occ/constructionLineage'
-import { faceCentroid, type Vec3 } from '../occ/primitives'
-import { loopCentroid, loopPts, pointInLoop } from '../profileLoops'
+import { faceArea, faceCentroid, faceSurfaceType, type Vec3 } from '../occ/primitives'
+import { hasFreeformSurface, volumeForMeasure, volumeOf, volumeOfDefault } from '../occ/volume'
+import { profileTouchesRevolveAxis } from '../occ/revolveAxisSnap'
+import { classifyLoops, fuseCollinearRuns, loopCentroid, loopPts, pointInLoop, type LoopEdge } from '../profileLoops'
 import { faceLoopsOfFace } from '../occ/faceLoops'
+import { OCC_CONFUSION } from '../solverConstants'
 import { sketchDisplayName, featureRows } from '@/utils/core/displayNames'
+import { pickName } from '@/utils/query/pickName'
 import { angularHandle } from './featureHandles'
 import { mixedProfileRefs } from './profileRefFamily'
+
+export { snapRevolveAxisToProfile } from '../occ/revolveAxisSnap'
 
 type Dict = Record<string, unknown>
 
@@ -157,6 +163,136 @@ export function resolveRevolveAxis(
     )
   }
   return axis
+}
+
+/**
+ * The user-facing subject of a revolve profile refusal. A sketch is named by
+ * its feature label; a picked face is named by pickName from its feature label
+ * (never a raw query or uuid), falling back to the plain noun.
+ */
+export function revolveProfileSubject(
+  faceRef: string,
+  sketchId: string,
+  featuresById: Record<string, Dict> = {},
+): string {
+  if (faceRef !== '') return pickName(faceRef, { featuresById }) ?? 'the picked face'
+  return `profile area ${sketchDisplayName(sketchId, featureRows(featuresById))}`
+}
+
+/** One profile region's planar measure for the Pappus volume check. */
+export interface RevolveProfileMeasure {
+  area: number
+  centroid: number[]
+  // The boundary touches the axis along a line or at a tangent arc; a failed
+  // volume check on such a profile names the degenerate-surface cause.
+  touchesAxis: boolean
+}
+
+// Pappus holds for a planar profile whose plane contains the axis and whose
+// material sits on ONE side of it. A profile straddling the axis (the two
+// half-discs of a circle split by its diameter) sweeps each side over the same
+// solid, so the per-region moment sum overcounts; the guard skips those rather
+// than refusing a legal sphere.
+function loopsOneSideOfAxis(
+  loops: LoopEdge[][],
+  plane: PlaneLike,
+  axisOrigin: number[],
+  axisDirection: number[],
+): number | null {
+  const normal = plane.normal as number[]
+  const dirLen = Math.hypot(axisDirection[0], axisDirection[1], axisDirection[2])
+  if (!(dirLen > 0)) return null
+  const dir = [axisDirection[0] / dirLen, axisDirection[1] / dirLen, axisDirection[2] / dirLen]
+  if (Math.abs(dot(dir, normal)) > 1e-9) return null
+  const rel = sub3(axisOrigin, plane.origin as number[])
+  if (Math.abs(dot(rel, normal)) > OCC_CONFUSION) return null
+  const cross = [
+    dir[1] * normal[2] - dir[2] * normal[1],
+    dir[2] * normal[0] - dir[0] * normal[2],
+    dir[0] * normal[1] - dir[1] * normal[0],
+  ]
+  const crossLen = Math.hypot(cross[0], cross[1], cross[2])
+  if (!(crossLen > 0)) return null
+  const radial = [cross[0] / crossLen, cross[1] / crossLen, cross[2] / crossLen]
+  let minSide = Infinity
+  let maxSide = -Infinity
+  for (const loop of loops) {
+    const pts = loopPts(loop, 16) as number[][]
+    if (pts.length < 3) continue
+    for (const p of pts) {
+      const world = sketchToWorld2d(p, plane)
+      const side = dot(sub3(world, axisOrigin), radial)
+      if (side < minSide) minSide = side
+      if (side > maxSide) maxSide = side
+    }
+  }
+  if (!Number.isFinite(minSide)) return null
+  if (minSide >= -OCC_CONFUSION) return 1
+  if (maxSide <= OCC_CONFUSION) return -1
+  return null
+}
+
+/**
+ * The Pappus volume law for a revolve tool: V = angle * A * d, the sweep angle
+ * times the profile area's first moment about the axis. A planar profile's
+ * area and centroid are exact under BRepGProp; any real mismatch means the
+ * revolved solid lost or invented material (the report's invalid analytic
+ * torus lost 0.094 mm3 and had area 0). The budget matches the boolean law.
+ */
+export function revolveResultProblem(
+  oc: OccModule,
+  scope: DisposeScope,
+  toolShape: OccShape,
+  angleDeg: number,
+  axisOrigin: number[],
+  axisDirection: number[],
+  subject: string,
+  profiles: readonly RevolveProfileMeasure[],
+): string | null {
+  const len = Math.hypot(axisDirection[0], axisDirection[1], axisDirection[2])
+  if (!(len > 0)) return null
+  const dir = [axisDirection[0] / len, axisDirection[1] / len, axisDirection[2] / len]
+  let moment = 0
+  for (const profile of profiles) {
+    const w = [
+      profile.centroid[0] - axisOrigin[0],
+      profile.centroid[1] - axisOrigin[1],
+      profile.centroid[2] - axisOrigin[2],
+    ]
+    const t = w[0] * dir[0] + w[1] * dir[1] + w[2] * dir[2]
+    const d = Math.hypot(
+      w[0] - t * dir[0],
+      w[1] - t * dir[1],
+      w[2] - t * dir[2],
+    )
+    moment += profile.area * d
+  }
+  const angleRad = Math.abs((angleDeg * Math.PI) / 180)
+  const expected = angleRad * moment
+  const touchesAxis = profiles.some((profile) => profile.touchesAxis)
+  const problem = (): string => {
+    const reason = touchesAxis
+      ? 'the profile touches the axis along a curve; the revolved surface degenerates there and the build was refused'
+      : 'the result volume does not match the volume of revolution of the profile; the build was refused'
+    return `revolve: ${subject}: ${reason}`
+  }
+  if (!Number.isFinite(expected)) return problem()
+  // Mirror the boolean gate's volume reads: a freeform (B-spline/Bezier)
+  // surface makes the fixed rules' error unbounded, so it is read with the
+  // accurate rule up front; analytic/triangulated faces take the cheap read
+  // and re-read adaptively only near the budget.
+  const freeform = hasFreeformSurface(oc, scope, toolShape)
+  let volume = Math.abs(freeform
+    ? volumeForMeasure(oc, scope, toolShape)
+    : volumeOfDefault(oc, scope, toolShape))
+  if (!Number.isFinite(volume)) return problem()
+  let tol = 1e-4 * Math.max(volume, 1)
+  if (!freeform && Math.abs(volume - expected) <= 10 * tol) {
+    volume = Math.abs(volumeOf(oc, scope, toolShape))
+    if (!Number.isFinite(volume)) return problem()
+    tol = 1e-4 * Math.max(volume, 1)
+  }
+  return Math.abs(volume - expected) > tol ? problem() : null
 }
 
 /**
@@ -298,6 +434,7 @@ export function solveRevolve(
   const cqFaces: OccShape[] = []
   let firstPt: PlaneLike | null = null
   let firstSketchId = ''
+  let firstFaceRef = ''
   // The realised precision of every sketch whose profile this feature revolves
   // from; the body carries the max (kernel/precision.ts).
   let precision: KernelPrecision | null = null
@@ -321,6 +458,7 @@ export function solveRevolve(
     }
     if (resolved.face !== null) {
       cqFaces.push(resolved.face)
+      if (firstFaceRef === '') firstFaceRef = sketchRef
     } else {
       allLoops.push(...resolved.loops)
       if (firstPt === null) {
@@ -471,6 +609,73 @@ export function solveRevolve(
       toolShape = scope.track(lineage.solid)
       mergeShapeNames(names, lineage)
     }
+  }
+
+  // The Pappus volume law catches a degenerate revolve (the report's analytic
+  // horn torus lost material while still reporting ok) before a boolean gate
+  // can refuse on its behalf with a misleading touch sentence.
+  const profileMeasures: RevolveProfileMeasure[] = []
+  let pappusApplicable = true
+  if (cqFaces.length > 0) {
+    let sideSign: number | null = null
+    for (const face of cqFaces) {
+      if (faceSurfaceType(oc, scope, face) !== 'flatface') {
+        pappusApplicable = false
+        break
+      }
+      let faceLoops: { loops: LoopEdge[][]; plane: PlaneLike }
+      try {
+        faceLoops = faceLoopsOfFace(oc, scope, face)
+      } catch (exc) {
+        swallowUnlessTrap(exc)
+        pappusApplicable = false
+        break
+      }
+      const side = loopsOneSideOfAxis(faceLoops.loops as LoopEdge[][], faceLoops.plane, axisOrigin, axisDirection)
+      if (side === null || (sideSign !== null && side !== sideSign)) {
+        pappusApplicable = false
+        break
+      }
+      sideSign = side
+      profileMeasures.push({
+        area: faceArea(oc, scope, face),
+        centroid: faceCentroid(oc, scope, face),
+        touchesAxis: profileTouchesRevolveAxis(
+          oc, scope, { kind: 'face', face }, axisOrigin, axisDirection,
+        ),
+      })
+    }
+  } else if (firstPt !== null) {
+    if (loopsOneSideOfAxis(allLoops as LoopEdge[][], firstPt, axisOrigin, axisDirection) === null) {
+      pappusApplicable = false
+    } else {
+      const groups = classifyLoops(allLoops).map(([outer, holes]) => [
+        fuseCollinearRuns(outer),
+        holes.map(fuseCollinearRuns),
+      ] as [LoopEdge[], LoopEdge[][]])
+      for (const [outer, holes] of groups) {
+        const loops = [outer, ...holes]
+        const face = scope.track(sketchLoopsToFace(oc, scope, loops, firstPt))
+        profileMeasures.push({
+          area: faceArea(oc, scope, face),
+          centroid: faceCentroid(oc, scope, face),
+          touchesAxis: profileTouchesRevolveAxis(
+            oc, scope, { kind: 'loops', loops, plane: firstPt }, axisOrigin, axisDirection,
+          ),
+        })
+      }
+    }
+  }
+  if (pappusApplicable && profileMeasures.length > 0) {
+    const subject = revolveProfileSubject(
+      cqFaces.length > 0 ? firstFaceRef : '',
+      firstSketchId,
+      featuresById,
+    )
+    const problem = revolveResultProblem(
+      oc, scope, toolShape, angle, axisOrigin, axisDirection, subject, profileMeasures,
+    )
+    if (problem !== null) throw new Error(problem)
   }
 
   // Editing handle: draggable angle arrow at the profile reference point swept
