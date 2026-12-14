@@ -35,8 +35,13 @@ describe.skipIf(!solveBytes)('a sketch without a plane is unplaced', () => {
   it.each([
     ['absent', undefined],
     ['empty', ''],
+    ['whitespace-only', '   '],
   ])('is skipped before the solver when the plane is %s', (_label, plane) => {
     const repo = initGlobalRepo()
+    // A full rebuild can carry the previous checkpoint's frame and topology
+    // forward before this feature runs; the unplaced solve must clear both.
+    repo.elements.set('_pt_sk1', { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] })
+    repo.elements.set('_topo_sk1', { surfaces: [{ query: '?1;@sk1/f1:surface:0' }], edges: [] })
     const out = solveSketch(sketch(plane), repo, {} as Record<string, PartSolid>)
     expect(out.status).toBe('needs_plane')
     expect(out.solver_warning).toBe('Unplaced: the sketch has no plane; pick a plane to place it.')

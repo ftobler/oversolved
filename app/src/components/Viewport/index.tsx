@@ -694,9 +694,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       activeFeatureId ? solveResults?.[activeFeatureId] : undefined,
       features?.find(f => f.id === activeFeatureId),
       partItems,
-      activeFeatureId ? sketchFrames?.[activeFeatureId] : undefined,
     ),
-    [activeFeatureId, solveResults, sketchFrames, features, partItems, otherSketches],
+    [activeFeatureId, solveResults, features, partItems, otherSketches],
   )
 
   const planeSizes = useMemo(() => {

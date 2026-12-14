@@ -8,7 +8,6 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import { runHeadless, selectHeadless, emptyDriveDoc } from '../headlessOps'
-import { createHeadlessPart } from '../headlessPart'
 import type { ScriptStep } from '../scriptRunner'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
@@ -73,6 +72,43 @@ describe.skipIf(!ready)('unplaced sketches (real OCC + Rust solver)', () => {
     expect(result.part.featureFrames()?.sk1).toBeUndefined()
   }, 120_000)
 
+  it('clearing a solved extruded sketch plane fails the extrude and builds no body', async () => {
+    const built = await runHeadless({
+      doc: emptyDriveDoc(),
+      docId: 'clear-extrude-built',
+      steps: [
+        step({ type: 'add_sketch', featureId: 'sk1', label: 'Box', plane: '@builtin_plane_top' }),
+        step({
+          type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [10, 10],
+          p0Ref: '@builtin_origin', dimensions: true,
+        }),
+        step({
+          type: 'add_extrude', featureId: 'ex1', label: 'Box',
+          sketchQuery: '$sk1', distance: 5, operation: 'new',
+        }),
+      ],
+    })
+    expect(built.ok).toBe(true)
+    expect(built.bodies).toHaveLength(1)
+
+    const cleared = await runHeadless({
+      doc: built.doc!,
+      docId: 'clear-extrude',
+      steps: [step({ type: 'set_feature_plane', featureId: 'sk1', plane: '' })],
+    })
+    expect(cleared.ok).toBe(true)
+    expect(cleared.outcome.steps[0].ok).toBe(true)
+    expect(cleared.part.solveOutcomes().sk1?.status).toBe('needs_plane')
+    const sketchRow = cleared.features.find(row => row.id === 'sk1')
+    expect(sketchRow).toMatchObject({ status: 'needs_plane' })
+    const extrude = cleared.features.find(row => row.id === 'ex1')
+    expect(extrude).toBeDefined()
+    expect(extrude?.status).not.toBe('ok')
+    expect(extrude?.message).toMatch(/sketch was not found|no closed profile|has no plane/)
+    expect(cleared.bodies).toEqual([])
+    expect(cleared.part.featureFrames()?.sk1).toBeUndefined()
+  }, 180_000)
+
   it('refuses a B-rep constraint operand on an unplaced sketch by name', async () => {
     const built = await runHeadless({
       doc: emptyDriveDoc(),
@@ -109,49 +145,67 @@ describe.skipIf(!ready)('unplaced sketches (real OCC + Rust solver)', () => {
     expect(outcome.error?.message).toContain("sketch 'sk2' has no solved frame")
   }, 180_000)
 
-  it('clearing the plane drops the frame and restoring Top solves the same entities', async () => {
-    const part = createHeadlessPart({ doc: emptyDriveDoc(), docId: 'unplaced-flow' })
-    const built = await part.run([
-      step({ type: 'add_sketch', featureId: 'sk1', label: 'Sketch', plane: '@builtin_plane_top' }),
-      step({
-        type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [10, 10],
-        entityIds: ['b', 'r', 't', 'l'], p0Ref: '@builtin_origin', dimensions: true,
-      }),
-    ])
+  it('clearing the plane through script steps drops the frame and restoring Top solves the same entities', async () => {
+    const built = await runHeadless({
+      doc: emptyDriveDoc(),
+      docId: 'unplaced-flow-built',
+      steps: [
+        step({ type: 'add_sketch', featureId: 'sk1', label: 'Sketch', plane: '@builtin_plane_top' }),
+        step({
+          type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [10, 10],
+          entityIds: ['b', 'r', 't', 'l'], p0Ref: '@builtin_origin', dimensions: true,
+        }),
+      ],
+    })
     expect(built.ok).toBe(true)
-    expect(part.solveOutcomes().sk1?.status).toBe('fully_constrained')
-    const topFrame = part.featureFrames()?.sk1
-    expect(topFrame).toMatchObject({ normal: [0, 1, 0] })
+    expect(built.part.solveOutcomes().sk1?.status).toBe('fully_constrained')
+    expect(built.part.featureFrames()?.sk1).toMatchObject({ normal: [0, 1, 0] })
     const authored = (() => {
-      const feature = sketchOf(part.getDoc(), 'sk1')
+      const feature = sketchOf(built.doc, 'sk1')
       return {
         entities: structuredClone(feature?.entities),
         constraints: structuredClone(feature?.constraints),
       }
     })()
 
-    const cleared = part.session.execute({
-      type: 'set_feature_plane', featureId: 'sk1', plane: '',
+    const cleared = await runHeadless({
+      doc: built.doc!,
+      docId: 'unplaced-flow-cleared',
+      steps: [step({ type: 'set_feature_plane', featureId: 'sk1', plane: '' })],
     })
     expect(cleared.ok).toBe(true)
-    await part.idle()
-    expect(part.solveOutcomes().sk1?.status).toBe('needs_plane')
-    expect(part.featureFrames()?.sk1).toBeUndefined()
-    const unplaced = sketchOf(part.getDoc(), 'sk1')
+    expect(cleared.outcome.steps[0].ok).toBe(true)
+    expect(cleared.part.solveOutcomes().sk1?.status).toBe('needs_plane')
+    expect(cleared.features.find(row => row.id === 'sk1')).toMatchObject({ status: 'needs_plane' })
+    expect(cleared.part.featureFrames()?.sk1).toBeUndefined()
+    const unplaced = sketchOf(cleared.doc, 'sk1')
     expect(unplaced?.plane).toBe('')
     expect(unplaced?.edit_frame).toBeUndefined()
     expect(unplaced?.entities).toEqual(authored.entities)
     expect(unplaced?.constraints).toEqual(authored.constraints)
 
-    const restored = part.session.execute({
-      type: 'set_feature_plane', featureId: 'sk1', plane: '@builtin_plane_top',
+    const restored = await runHeadless({
+      doc: cleared.doc!,
+      docId: 'unplaced-flow-restored',
+      steps: [step({ type: 'set_feature_plane', featureId: 'sk1', plane: '@builtin_plane_top' })],
     })
     expect(restored.ok).toBe(true)
-    await part.idle()
-    expect(part.solveOutcomes().sk1?.status).toBe('fully_constrained')
-    expect(part.featureFrames()?.sk1).toMatchObject({ normal: [0, 1, 0] })
-    const placed = sketchOf(part.getDoc(), 'sk1')
+    expect(restored.outcome.steps[0].ok).toBe(true)
+    expect(restored.part.solveOutcomes().sk1?.status).toBe('fully_constrained')
+    expect(restored.part.featureFrames()?.sk1).toMatchObject({ normal: [0, 1, 0] })
+    const placed = sketchOf(restored.doc, 'sk1')
     expect(placed?.entities).toEqual(authored.entities)
     expect(placed?.constraints).toEqual(authored.constraints)
-  }, 120_000)
+
+    // A whitespace-only plane is the same clear and stores the normalised "".
+    const blanked = await runHeadless({
+      doc: restored.doc!,
+      docId: 'unplaced-flow-blanked',
+      steps: [step({ type: 'set_feature_plane', featureId: 'sk1', plane: '   ' })],
+    })
+    expect(blanked.ok).toBe(true)
+    expect(blanked.outcome.steps[0].ok).toBe(true)
+    expect(blanked.part.solveOutcomes().sk1?.status).toBe('needs_plane')
+    expect(sketchOf(blanked.doc, 'sk1')?.plane).toBe('')
+  }, 180_000)
 })

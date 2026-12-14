@@ -101,8 +101,10 @@ describe('sketchFrame', () => {
     const stored = FACE
     expect(sketchFrame(undefined, undefined, undefined)).toBeUndefined()
     expect(sketchFrame(undefined, undefined, '')).toBeUndefined()
+    expect(sketchFrame(undefined, undefined, '   ')).toBeUndefined()
     expect(sketchFrame(undefined, remembered, undefined, stored)).toBeUndefined()
     expect(sketchFrame(undefined, remembered, '', stored)).toBeUndefined()
+    expect(sketchFrame(undefined, remembered, '   ', stored)).toBeUndefined()
     expect(sketchFrame(FAILED, remembered, undefined, stored)).toBeUndefined()
     // A result that claims a frame cannot place a sketch with no plane.
     expect(sketchFrame({ plane_transform: OTHER }, remembered, undefined, stored)).toBeUndefined()

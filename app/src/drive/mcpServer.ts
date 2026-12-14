@@ -714,6 +714,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'the reply ok false with the file still written: the bytes are not the clean model the document describes. '
       + 'The carve-out is a sketch warning row (underconstrained, or fully constrained with an ignored constraint): '
       + 'it stays in features (or in a bound part\'s features), but the file is sound, so it does not make ok false. '
+      + 'An unplaced sketch (status needs_plane) is not in that carve-out: no geometry was built, so it blocks export. '
       + 'A part export names length_unit (the document) and file_unit: "mm" (the bytes, since STEP and STL are '
       + 'written in millimetres). '
       + 'An unknown part id is a tool error naming the live part ids. '

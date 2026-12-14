@@ -149,16 +149,9 @@ describe('snapSketchesFor', () => {
     expect(result[`${PART_SNAP_FEAT_PREFIX}body_e1`]).toMatchObject({ bv0: { x: 1, y: 2 } })
   })
 
-  it('does not project onto the remembered frame while editing a sketch with no solve result', () => {
-    const face = {
-      rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
-      origin: [0, 0, 5],
-    }
+  it('projects nothing while editing a sketch with no solve result', () => {
     const faceSketch: Feature = { id: 'S1', kind: 'sketch', plane: '?1;@sketch0abc:flatface' }
-    expect(snapSketchesFor(
-      other, 'S1', undefined, faceSketch, [item()],
-      { plane_transform: face, plane: '?1;@sketch0abc:flatface' },
-    )).toBe(other)
+    expect(snapSketchesFor(other, 'S1', undefined, faceSketch, [item()])).toBe(other)
   })
 
   it('skips hidden bodies, so hidden geometry offers no snap target', () => {

@@ -31,6 +31,23 @@ import { migratePartDocument, openPartDocument } from './partLoad'
 // stamps.
 export const CURRENT_DOC_VERSION = 11
 
+/**
+ * Stamp a document the loader accepted with the ladder version. The loader
+ * returns a migrated copy but leaves the stored number alone, so a document
+ * loaded before the next save can still carry an old or missing stamp; every
+ * UI and drive open stamps the live copy so a later save writes the current
+ * version and the next load does not rerun the ladder over newer work.
+ */
+export function stampLoadedDoc<T extends PartDoc>(doc: T): T {
+  doc.version = Math.max(CURRENT_DOC_VERSION, doc.version ?? 0)
+  return doc
+}
+
+export function stampLoadedAssemblyDoc<T extends AssemblyDoc>(doc: T): T {
+  doc.version = Math.max(CURRENT_DOC_VERSION, doc.version ?? 0)
+  return doc
+}
+
 export const MAX_FEATURES = 10_000
 export const MAX_FEATURE_LIST = 10_000
 // A fit spline interpolates through the interior vertex keys plus the `start`

@@ -65,9 +65,10 @@ export function sketchFrame(
   editFrame?: PlaneTransform,
   editing = false,
 ): ResolvedSketchFrame | undefined {
-  // A sketch with no plane pick is unplaced: the kernel skips it and nothing
-  // draws, whatever frame an earlier pick left in memory or in the document.
-  if (planeQuery === undefined || planeQuery === null || planeQuery.trim() === '') return undefined
+  // A sketch with no plane pick (or a whitespace-only one) is unplaced: the
+  // kernel skips it and nothing draws, whatever frame an earlier pick left in
+  // memory or in the document.
+  if (planeQuery === undefined || planeQuery.trim() === '') return undefined
   if (result?.plane_transform) {
     return {
       plane_transform: result.plane_transform,

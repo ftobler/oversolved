@@ -221,6 +221,8 @@ const partQuery = () => query('A part id such as body_ex1, or a stored part quer
 const PLANE_QUERY_NOTE =
   '@<planeId>, a bare plane name (Top, Front, Right), or a face query from `select` '
   + '(the stored ?...:flatface string): a face query places the sketch on that face, origin = face centroid. '
+  + 'An empty or whitespace-only string is the clear: the sketch becomes unplaced (status `needs_plane`, '
+  + 'not solved and not drawn) until a plane is picked. '
   + 'Instead of pasting that query string, `plane` also takes `{selector}` (a select selector naming exactly '
   + 'one face); the headless drive resolves it against the settled solve and stores the '
   + 'query it matched, so the document never carries a selector. '
@@ -521,9 +523,10 @@ const PLANE_REF_NOTE =
   'An unmatched NAME is refused with the valid names; ' +
   'a name never silently falls back to the XY plane. A face query is resolved after the solve; ' +
   'a plane or face query that does not resolve fails the sketch, naming the cause (a plane defined ' +
-  'later in the log tells you to reorder). An absent or empty plane leaves the sketch unplaced: it ' +
-  'is not solved and draws nothing, and the reply lists it with status `needs_plane` until ' +
-  '`set_feature_plane` picks a plane. The measure reply `frames` map reports the resolved ' +
+  'later in the log tells you to reorder). An absent or empty plane (including a whitespace-only ' +
+  'string, which `set_feature_plane` accepts as the clear) leaves the sketch unplaced: it is not ' +
+  'solved and draws nothing, the reply lists it with status `needs_plane`, and it blocks export ' +
+  'until a plane is picked. The measure reply `frames` map reports the resolved ' +
   'frame; a run reports the frames it touched or moved (`frames: "all"` for every resolved frame). ' +
   'docs/drive.md (MCP Server) has the face-frame and add_plane mode tables.'
 
@@ -1807,7 +1810,7 @@ export const MUTATION_CATALOG = {
     },
   },
   set_feature_plane: {
-    summary: 'Move a sketch to another plane.',
+    summary: 'Move a sketch to another plane, or clear it with an empty plane to leave the sketch unplaced.',
     note: PLANE_REF_NOTE,
     fields: { featureId: str(), plane: queryOrSelector(PLANE_QUERY_NOTE) },
   },

@@ -364,6 +364,12 @@ export function clearFeatureGeometryRegistrations(globalRepo: Repository, featur
   for (const eid of eidsToRemove) globalRepo.deleteElement(eid)
   for (const key of keysToRemove) globalRepo.deleteAncestral(key)
   globalRepo.clearBySketchId(featureId)
+  // Direct solved-frame and topology records: a full rebuild can carry the
+  // previous checkpoint's `_topo_` forward before this feature runs, so a
+  // sketch that now produces no frame or topology (unplaced, failed) must drop
+  // both rather than leave a ghost profile for downstream consumers.
+  globalRepo.deleteElement('_pt_' + featureId)
+  globalRepo.deleteElement('_topo_' + featureId)
   // The solve precision is a direct element, like `_pt_`; a re-solve overwrites
   // it, and clearing it here keeps a deleted sketch from leaving one behind.
   globalRepo.deleteElement(precisionKey(featureId))

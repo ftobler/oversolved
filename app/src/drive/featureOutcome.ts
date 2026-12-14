@@ -100,12 +100,15 @@ export interface FeatureNote {
 
 // The statuses that are a pass or a chosen state rather than a failure. The
 // words come from the result types, not from guessing: 'ok' is
-// BodyFeatureResult's success, the two sketch verdicts are the satisfiable
-// entries of STATUS_NAME (wasm-kernel/codec.ts; the third, 'overconstrained',
-// is a failed solve and is deliberately absent), and 'suppressed' is the
-// builder's user-disabled feature. Everything else -- 'exception', 'partial',
-// extrude/revolve's 'error', and any word a later kernel adds -- is a problem,
-// so a new status shows up in the reply instead of disappearing.
+// BodyFeatureResult's success, the two satisfiable sketch verdicts are the
+// clean entries of STATUS_NAME (wasm-kernel/codec.ts; the third,
+// 'overconstrained', is a failed solve and is deliberately absent), and
+// 'suppressed' is the builder's user-disabled feature. The sketch's
+// 'needs_plane' incomplete state is deliberately absent too: it is a problem
+// row the reply must name (and one export still blocks, because no geometry
+// was built). Everything else -- 'exception', 'partial', extrude/revolve's
+// 'error', 'needs_plane', and any word a later kernel adds -- is a problem, so
+// a new status shows up in the reply instead of disappearing.
 const NON_PROBLEM_STATUSES: ReadonlySet<string> = new Set<string>([
   'ok',
   'fully_constrained',
@@ -147,9 +150,12 @@ export function isBuiltOutcome(outcome: FeatureOutcome): boolean {
  * mark a hard export error by the back door. A built shell's corner
  * substitution is the same kind of row: the asked-for sharp join was replaced
  * by a rounded one, but the solid is valid and the geometry is complete, so the
- * warning marks the tree without failing the file. An overconstrained sketch
- * is a failed solve, and every other row the problem list carries -- a partial
- * or failed sibling, a missing verdict -- still fails it.
+ * warning marks the tree without failing the file. An unplaced sketch
+ * (`needs_plane`) is different: the tree calls it an incomplete warning rather
+ * than a failed solve, but the solver built no geometry for it, so the exported
+ * model would be incomplete and the export still blocks. An overconstrained
+ * sketch is a failed solve, and every other row the problem list carries -- a
+ * partial or failed sibling, a missing verdict -- still fails it.
  */
 export function blocksExport(problem: FeatureProblem): boolean {
   const toleratedSketch = problem.kind === 'sketch'

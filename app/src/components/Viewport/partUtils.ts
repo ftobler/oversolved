@@ -3,7 +3,7 @@ import { getPartsToRender } from '@/utils/partRender'
 import type { PartRenderItem } from '@/utils/partRender'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
 import { partSnapSketches } from '@/utils/geometry/partSnapProjection'
-import { sketchFrame, type RememberedSketchFrame } from '@/utils/geometry/sketchFrame'
+import { sketchFrame } from '@/utils/geometry/sketchFrame'
 
 // `BodyRenderItem` and `getBodiesToRender` live in the utils leaf so the
 // assembly render path can use them without importing the UI tree. They are
@@ -122,11 +122,11 @@ export function sketchForRender(
  *
  * Only drawn bodies contribute: `bodyItems` already applies the rollback bar and
  * the visibility row, so a hidden or not-yet-built body cannot offer a snap
- * target the user cannot see. An absent plane has no frame, so an unplaced
- * sketch projects nothing; a face or user-plane query with no solve result, no
- * remembered frame and no builtin match also has no frame. When there is no
- * frame or no body list there is nothing to project, and the plain other-sketch
- * set is returned by identity so the caller's memo sees no change.
+ * target the user cannot see. The active sketch is the open edit, so it uses
+ * only its own solve frame or the builtin its query names; an absent or broken
+ * plane has no frame and projects nothing. When there is no frame or no body
+ * list there is nothing to project, and the plain other-sketch set is returned
+ * by identity so the caller's memo sees no change.
  */
 export function snapSketchesFor(
   otherSketches: Record<string, Sketch>,
@@ -134,14 +134,11 @@ export function snapSketchesFor(
   activeResult: SketchData | undefined,
   activeFeature: Feature | undefined,
   partItems: ReadonlyArray<PartRenderItem>,
-  rememberedFrame?: RememberedSketchFrame,
 ): Record<string, Sketch> {
   if (!activeFeatureId) return otherSketches
-  // The active sketch is the open edit, so it draws only from this edit's own
-  // solve frame: a broken or absent plane projects no body candidates.
   const planeTransform = sketchFrame(
     activeResult,
-    rememberedFrame,
+    undefined,
     activeFeature?.kind === 'sketch' ? activeFeature.plane : undefined,
     activeFeature?.kind === 'sketch' ? activeFeature.edit_frame : undefined,
     true,

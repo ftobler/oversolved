@@ -11,7 +11,13 @@ import type { AssemblyDoc, LengthUnit, PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingSourceDoc } from '@/drive/headlessDrawing'
 import { lengthUnitOf } from '@/utils/lengthUnit'
-import { CURRENT_DOC_VERSION, docLoadErrorMessage, loadAssemblyDoc, loadPartDoc } from '@/persistence/docSchema'
+import {
+  docLoadErrorMessage,
+  loadAssemblyDoc,
+  loadPartDoc,
+  stampLoadedAssemblyDoc,
+  stampLoadedDoc,
+} from '@/persistence/docSchema'
 import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '@/drive/docHandleStore'
 import { docHashOf } from '@/drive/docHash'
 import { assemblyDocStrictProblem, partDocStrictProblem } from '@/drive/strictDoc'
@@ -31,21 +37,7 @@ export type ResolvedDoc =
   | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, DrawingSourceDoc>; docHash: string }
   | { ok: false; error: string }
 
-/**
- * Stamp a document the loader accepted with the ladder version: loadPartDoc
- * migrated it, so it is current, and an older stamp left on it would rerun
- * the ladder on the reply's next reload and rewrite the `$` refs the run's own
- * mutations wrote since, moving the docHash of a mere inspect.
- */
-export function stampLoadedDoc(doc: PartDoc): PartDoc {
-  doc.version = Math.max(CURRENT_DOC_VERSION, doc.version ?? 0)
-  return doc
-}
-
-export function stampLoadedAssemblyDoc(doc: AssemblyDoc): AssemblyDoc {
-  doc.version = Math.max(CURRENT_DOC_VERSION, doc.version ?? 0)
-  return doc
-}
+export { stampLoadedAssemblyDoc, stampLoadedDoc } from '@/persistence/docSchema'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

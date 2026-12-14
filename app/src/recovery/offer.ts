@@ -2,7 +2,12 @@
 // about to open and decide whether it holds edits the stored bytes do not. The
 // editor is held back while the user answers, so the accepted snapshot can be
 // handed to the loader (recovery/restore.ts) before it reads anything.
-import { docLoadErrorMessage, loadPartDoc, loadPartDocText } from '@/persistence/docSchema'
+import {
+  docLoadErrorMessage,
+  loadPartDoc,
+  loadPartDocText,
+  stampLoadedDoc,
+} from '@/persistence/docSchema'
 import { recordCrashReport } from '@/recovery/crashReports'
 import {
   readRecoveryJournal,
@@ -45,7 +50,9 @@ export async function findRecoveryOffer(
   // refuses is declined like unparseable text, never thrown.
   const stored = loadPartDocText(storedText, { name: docId })
   if (!stored.ok) return null
-  if (!recoveryAhead(stored.doc, record)) return null
+  // The editor stamps the loaded copy current, so the stored side of the
+  // comparison is stamped the same way before its hash is taken.
+  const storedDoc = stampLoadedDoc(stored.doc)
   // The snapshot is journal bytes from whatever build wrote them, so it crosses
   // the loader too: an old one is migrated, a refused one is declined and
   // logged. What the offer hands on is the loader's output, never the raw row.
@@ -58,7 +65,9 @@ export async function findRecoveryOffer(
     })
     return null
   }
-  record = { ...record, doc: snapshot.doc, docHash: docHashOf(snapshot.doc) }
+  const snapshotDoc = stampLoadedDoc(snapshot.doc)
+  record = { ...record, doc: snapshotDoc, docHash: docHashOf(snapshotDoc) }
+  if (!recoveryAhead(storedDoc, record)) return null
   let thumbnail: string | null = null
   try {
     thumbnail = (await getPreviewStore().get(workspace, docId)) ?? null
