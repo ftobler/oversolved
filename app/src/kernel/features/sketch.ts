@@ -32,6 +32,7 @@ import {
 import type { DragMember } from '@/types/drag'
 import { entityVertexIndices, entityCoordPairs, fitSplineHandlesFromFlags } from '@/registry'
 import { deriveConstraints, unflattenGeometry } from '@/utils/geometry/geometryMapping'
+import { round } from '@/utils/yamlMutations/helpers'
 import { ellipseAxisDrag, isEllipseAxisKey, type EllipseAxisKey } from '@/utils/geometry/ellipseAxis'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { constraintDisplayName, entityDisplayName, featureDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
@@ -136,6 +137,12 @@ export interface SketchResult {
    *  them by kind and value; this list keeps the ids for machines. */
   extreme_constraints?: string[]
 }
+
+// The solver's realised positional contract `sketch-solver/src/tolerance.rs`
+// publishes: OCC_CONFUSION * CONTRACT_POSITIONAL_REL (1e-7 * 1e-2). A solved
+// coordinate within this of its stored-grid rounding is that value; a larger
+// free-direction offset (a free tilt) stays as solved.
+const POSITIONAL_CONTRACT = 1e-9
 
 let solverBytes: SolveBytes | null = null
 // The Rust area builder (`detect_topology_bytes`). The browser wires it in
@@ -1126,7 +1133,15 @@ export function solveSketch(
   const pointPositions: [number, number][] = []
   for (let i = 0; i < layout.length; i++) {
     const ent = layout[i]
-    const params = out.paramsSolved.slice(ent.offset, ent.offset + ent.size)
+    // A solved coordinate within the solver's positional contract of its
+    // document-grid value is that stored value; snapping it here keeps the
+    // build's downstream booleans and topology on the same geometry the
+    // write-back persists, while a genuine sub-contract offset (a free tilt)
+    // is left untouched.
+    const params = out.paramsSolved.slice(ent.offset, ent.offset + ent.size).map((v) => {
+      const snapped = round(v)
+      return Math.abs(v - snapped) <= POSITIONAL_CONTRACT ? snapped : v
+    })
     if (ent.id === ORIGIN_ID) continue
     // Keep its solved status so the tree does not read it as underconstrained,
     // but give it no geometry: there is nothing to profile. The sketch view still

@@ -1,0 +1,54 @@
+{
+  "origin": {
+    "kind": "bug_report",
+    "ref": "feature/bug-sketch-edit-exit-stale-rebuild.md: bugreports/20261214_1207_rebuild_error.md",
+    "date": "2026-12-14"
+  },
+  "license": "own",
+  "severity": "hard",
+  "what": "the report kiste part: editing sketch 1 from 18 mm to 19 mm and confirming the sketch edit must rebuild the whole stack cleanly",
+  "features": {
+    "default": "ok",
+    "except": {
+      "Origin": "exception",
+      "Top": "exception",
+      "Front": "exception",
+      "Right": "exception",
+      "10EG8FjjLI8pRDRhKB2YVkeM": "fully_constrained",
+      "e2swwghaXztziTHhmvZlI77_": "fully_constrained",
+      "hJ8kMyqZL-9E0IIPiJ6QnNLv": "fully_constrained",
+      "H9kW9iWCfYbE_9UHHdSD0ipW": "fully_constrained",
+      "vGDRVUQgtHqCaIA_D-bw95Bu": "fully_constrained",
+      "1NBi29ojKfP7SN04ghiT-u3C": "fully_constrained",
+      "2OoBPygG4g4_AU-SKaH-6dMl": "fully_constrained",
+      "CR-VzsscY8DvXJqYNaPw4qCA": "fully_constrained",
+      "TvhEYB27Gsnfa8VhcLGpz9z4": "fully_constrained"
+    }
+  },
+  "tolerance": {
+    "rel": 0.000001,
+    "abs": 0.000001
+  },
+  "topology": "strict",
+  "measures": {
+    "bodies": 1,
+    "volume": 68507.0991251543,
+    "area": 50147.39044201835,
+    "centroid": [
+      -7.1935301809517895e-12,
+      34.802813907158026,
+      7.530324243797235e-10
+    ],
+    "bbox": [
+      -36,
+      0,
+      -25,
+      36,
+      80.00000000000001,
+      25
+    ],
+    "faces": 193,
+    "edges": 516
+  },
+  "snapshot": true
+}
