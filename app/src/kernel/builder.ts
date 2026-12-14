@@ -8,6 +8,7 @@
 
 import { extractErrorMessage, isKernelTrap, refusalHintOf, UnsoundResultRefusal } from './errors'
 import { partDisplayName } from '@/utils/core/partDisplayName'
+import { isDevBuild } from './isDevBuild'
 import { clearConsumedPartAncestry, setCurrentFeatureId, type Repository } from './query'
 import { nextMacrotask } from './nextMacrotask'
 import { timePhase } from './occ/phaseTimer'
@@ -82,7 +83,7 @@ function variableValueOf(
  * solve-time reconcile mints (utils/core/partDisplayName.ts). The body id never
  * reaches the user.
  */
-function unsoundRefusalMessage(
+export function unsoundRefusalMessage(
   refusal: UnsoundResultRefusal,
   feature: { kind?: unknown },
   spec: { part_style?: unknown },
@@ -518,6 +519,12 @@ export function* buildSteps(
       const err = e instanceof UnsoundResultRefusal
         ? unsoundRefusalMessage(e, feature, spec, partStore)
         : extractErrorMessage(e)
+      // The row keeps the plain sentence; the measured reason is the kernel
+      // log's, and the tests read it off the refusal itself. Dev only, like the
+      // other hot-path chatter (isDevBuild).
+      if (e instanceof UnsoundResultRefusal && isDevBuild()) {
+        console.warn(`[boolean soundness] ${fid}: ${e.detail}`)
+      }
       // A refusal that names elements leaves its selector-ready queries on the
       // error. Keep the standard exception verdict and carry the hint beside
       // it; a plain error has none and the reply is unchanged.
