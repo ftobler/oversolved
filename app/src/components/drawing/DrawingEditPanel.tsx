@@ -27,6 +27,7 @@ import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
 import renameIcon from '@/assets/icons/rename.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -83,7 +84,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'section_view': return drawingProjectedViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
-    case 'dimension': return drawingNoteIcon
+    case 'dimension': return drawingDimensionIcon
   }
 }
 

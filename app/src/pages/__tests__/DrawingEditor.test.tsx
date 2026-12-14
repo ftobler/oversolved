@@ -28,6 +28,9 @@ import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { fitViewBox } from '@/components/drawing/viewBox'
+import { iconMaskSrc } from '@/components/shared/iconMask'
+import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
+import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 
 vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 
@@ -1137,7 +1140,7 @@ describe('drawing editor page', () => {
 })
 
 describe('drawing dimension tool and card', () => {
-  it('places a dimension in one undo entry', async () => {
+  it('places a dimension in one undo entry with pick and placement prompts', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -1147,17 +1150,65 @@ describe('drawing dimension tool and card', () => {
 
     await waitForEdges(container)
     fireEvent.keyDown(window, { key: 'd' })
+    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
     const edges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
     expect(edges.length).toBeGreaterThan(1)
     clickEdge(edges[0]!, 100, 100)
+    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
     clickEdge(edges[1]!, 200, 100)
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
 
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    expect(screen.queryByText('Place the dimension text')).toBeNull()
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('tells the user to select a view first when D is pressed with no selection', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    fireEvent.keyDown(window, { key: 'd' })
+
+    expect(await screen.findByText('Select a view first')).toBeInTheDocument()
+    expect(screen.queryByText('Pick an edge or point in the view')).toBeNull()
+    expect(screen.queryByText('Dimension 1')).toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('cancels the dimension gesture on Escape without creating a dimension', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+
+    fireEvent.keyDown(window, { key: 'd' })
+    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
+    const edges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
+    clickEdge(edges[0]!, 100, 100)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByText('Pick an edge or point in the view')).toBeNull()
+    expect(screen.queryByText('Dimension 1')).toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+
+    // Escape during text placement also drops the preview transaction.
+    fireEvent.keyDown(window, { key: 'd' })
+    const freshEdges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
+    clickEdge(freshEdges[0]!, 100, 100)
+    clickEdge(freshEdges[1]!, 200, 100)
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByText('Place the dimension text')).toBeNull()
+    expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
@@ -1168,7 +1219,6 @@ describe('drawing dimension tool and card', () => {
     const tree = container.querySelector('.drawing-tree-panel') as HTMLElement
     const rowsBefore = [...tree.querySelectorAll('li')].map(row => row.textContent?.trim())
     expect(rowsBefore).toContain('Note 1')
-
     fireEvent.click(screen.getByText('Base view 1'))
     await waitForEdges(container)
     const svg = screen.getByRole('application')
@@ -1186,6 +1236,25 @@ describe('drawing dimension tool and card', () => {
     expect(treeAfter.textContent).not.toContain('Dimension')
     expect(treeAfter.querySelector('[aria-label="Dimension 1 options"]')).toBeNull()
     expect(treeAfter.querySelector('[aria-label^="Hide Dimension"]')).toBeNull()
+  })
+
+  it('gives a broken dimension placeholder its status sentence on hover and in the edit card', async () => {
+    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
+    const { container } = renderEditor()
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull())
+    expect(container.querySelector('.drawing-visible [data-pick^="d:"]')?.textContent).toBe('?')
+    await waitFor(() => {
+      const placeholder = container.querySelector('.drawing-visible [data-pick^="d:"]')
+      expect(placeholder?.getAttribute('title') ?? '').toContain('lost its reference')
+    })
+
+    clickDimension(container)
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(panel.textContent).toContain('lost its reference')
   })
 
   it('moves a dimension text as one render group and one undo entry', async () => {
@@ -1402,6 +1471,11 @@ describe('drawing editor layout', () => {
     expect(tools).not.toBeNull()
     const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
     expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet'])
+    const dimensionIcon = iconMaskSrc(within(tools).getByLabelText('Dimension').querySelector('.icon'))
+    const noteIcon = iconMaskSrc(within(tools).getByLabelText('Note').querySelector('.icon'))
+    expect(dimensionIcon).toBe(drawingDimensionIcon)
+    expect(dimensionIcon).not.toBe(noteIcon)
+    expect(noteIcon).toBe(drawingNoteIcon)
   })
 
   it('floats the tree, edit and status cards over the stage', async () => {
