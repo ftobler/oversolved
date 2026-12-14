@@ -40,7 +40,7 @@ import {
   type ProjectionProjector,
   type ProjectionWorkspace,
 } from '@/drawing/projectionHost'
-import { drawingStatuses } from '@/drawing/status'
+import { drawingStatuses, missingSourceMessage } from '@/drawing/status'
 import {
   MAX_GENERATIONS_PER_SOURCE,
   MAX_PROJECTION_SOURCES,
@@ -679,7 +679,7 @@ function viewNotes(
   if (error !== undefined) notes.push({ level: 'error', message: error })
   const missing = state.missing.get(view)
   if (missing !== undefined) {
-    notes.push({ level: 'error', message: missing === '' ? 'the source part is missing' : `the part '${missing}' is missing` })
+    notes.push({ level: 'error', message: missingSourceMessage(missing) })
   }
   if (!hasProjection && error === undefined && missing === undefined) {
     notes.push({ level: 'error', message: 'the projection did not arrive' })

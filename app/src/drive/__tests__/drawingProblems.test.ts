@@ -43,9 +43,7 @@ describe('drawing feature rows', () => {
 
   it('names a missing source by doc id', () => {
     const rows = drawingFeatureRows(DOC, [{ id: 'v1', kind: 'base_view', status: 'pending' }], state({ missing: new Map([['v1', 'part-1']]) }))
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.status).toBe('error')
-    expect(rows[0]!.message).toContain('part-1')
+    expect(rows).toEqual([{ id: 'v1', kind: 'base_view', status: 'error', message: "v1: the source 'part-1' is missing" }])
   })
 
   it('keeps a host projection error', () => {
