@@ -379,11 +379,15 @@ function checkMonotonic(step: RecipeStep, targetBefore: number | undefined, edit
 }
 
 // A split may legitimately refuse: the plane can miss the body or leave a side
-// empty once an earlier step moved the material. Any other message is a finding.
-// The text is the one `features/splitByPlane.ts` throws, so a rewording there
-// must land here too.
+// empty once an earlier step moved the material. A half cut whose boolean fails
+// the soundness gate is the same class of authoring refusal: the kernel completed
+// it and the result cannot be shipped, so the step builds no body. Any other
+// message is a finding. The text is the one `features/splitByPlane.ts` throws
+// (and the soundness sentence `occ/booleans.ts` throws through its halves), so a
+// rewording there must land here too. The old 'unsound result' wording survives
+// only on `BooleanSoundnessError.detail`, which a caller can still surface.
 export function isExpectedSplitRefusal(message: string): boolean {
-  return /does not cross|nothing of part|unsound result/.test(message)
+  return /does not cross|nothing of part|unsound result|the result is not a valid solid/.test(message)
 }
 
 /**

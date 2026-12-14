@@ -10,10 +10,13 @@
 // project (the jsdom project resolves its `occt.js` import as a browser module),
 // so the DOM `renderHook` needs is installed by hand below.
 //
-// Regression for bugreports/20261213_1722_revolve_fails_while_succeeding.md:
-// editing the report's last revolve from `add` to `new` splits its material
-// into part 2, and the world after the exit must hold part 1 re-meshed, not the
-// fused pre-edit body that hides the new part.
+// The document is the sound stand-in the kernel suite of the same name authors
+// too: the report's own document (bugreports/20261213_1722_revolve_fails_while_succeeding.md)
+// no longer builds its fuse, so this box plus an overlapping boss keeps the
+// premise the chain is about, a pre-edit body that carries fused material.
+// Editing the boss from `add` to `new` splits its material into part 2, and the
+// world after the exit must hold part 1 re-meshed, not the fused pre-edit body
+// that hides the new part.
 //
 // Skips when OCC.js or the Rust solver is absent.
 
@@ -45,24 +48,76 @@ const { loadOcc } = await import('@/kernel/occ/loadOcc')
 const { solveLocally, setSolveLocalsForTest } = await import('@/kernel/solveLocally')
 const { setSketchSolver, resetSketchSolver } = await import('@/kernel/features/sketch')
 const { loadSolver } = await import('@/wasm-kernel/loadSolver')
-const { default: reported } = await import('@/kernel/__tests__/__fixtures__/revolveSplitEditDoc.json')
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
 
-const EDITED = 'KHkeUPuFJXmUr2p0MdjBdSs8'
-const FULL_INDEX = 14  // the edited feature's index in the document, builtins included
-const PICK_BOUNDARY = 10  // its index among the document's non-builtin features
+const EDITED = 'ex2'
+const NEW_PART = 'body_' + EDITED
+const BASE_Z = 10
+const BOSS_TOP_Z = 16
+// The edited feature's index in the document, and its index among the
+// document's features the way the solver sees them (no builtin rows are
+// authored, so the two agree).
+const FULL_INDEX = 3
+const PICK_BOUNDARY = 3
 
-function makeDoc(): PartDoc {
-  return structuredClone(reported) as unknown as PartDoc
+type Feature = Record<string, unknown>
+
+/** A fully constrained rectangle on the front plane, bottom start pinned to
+ *  (x, y) against `@builtin_origin`. */
+function rectSketch(sketchId: string, x: number, y: number, w: number, h: number): Feature {
+  const x1 = x + w
+  const y1 = y + h
+  return {
+    id: sketchId, kind: 'sketch', label: 'Rectangle', plane: '@builtin_plane_front',
+    entities: [
+      { id: 'bottom', kind: 'line' }, { id: 'right', kind: 'line' },
+      { id: 'top', kind: 'line' }, { id: 'left', kind: 'line' },
+    ],
+    initial: {
+      bottom: [x, y, x1, y], right: [x1, y, x1, y1],
+      top: [x1, y1, x, y1], left: [x, y1, x, y],
+    },
+    constraints: [
+      { id: 'c1', kind: 'coincident', a: { entity: 'bottom', point: 'end' }, b: { entity: 'right', point: 'start' } },
+      { id: 'c2', kind: 'coincident', a: { entity: 'right', point: 'end' }, b: { entity: 'top', point: 'start' } },
+      { id: 'c3', kind: 'coincident', a: { entity: 'top', point: 'end' }, b: { entity: 'left', point: 'start' } },
+      { id: 'c4', kind: 'coincident', a: { entity: 'left', point: 'end' }, b: { entity: 'bottom', point: 'start' } },
+      { id: 'c5', kind: 'horizontal', target: { entity: 'bottom' } },
+      { id: 'c6', kind: 'horizontal', target: { entity: 'top' } },
+      { id: 'c7', kind: 'vertical', target: { entity: 'right' } },
+      { id: 'c8', kind: 'vertical', target: { entity: 'left' } },
+      { id: 'c9', kind: 'length', target: { entity: 'bottom' }, value: w },
+      { id: 'c10', kind: 'length', target: { entity: 'left' }, value: h },
+      { id: 'c11', kind: 'point_distance_x', a: { entity: 'bottom', point: 'start' }, b: '@builtin_origin', value: x, sign: -1 },
+      { id: 'c12', kind: 'point_distance_y', a: { entity: 'bottom', point: 'start' }, b: '@builtin_origin', value: y, sign: -1 },
+    ],
+  }
 }
 
-function withRevolveOperation(doc: PartDoc, operation: string): PartDoc {
+const extrude = (id: string, sketchId: string, distance: number, operation: string): Feature => ({
+  id, kind: 'extrude', label: 'Extrude',
+  extrude: { sketch: '$' + sketchId, distance, direction: 'normal', operation },
+})
+
+function makeDoc(): PartDoc {
+  return {
+    kind: 'part',
+    features: [
+      rectSketch('sk1', 0, 0, 20, 20),
+      rectSketch('sk2', 5, 5, 10, 10),
+      extrude('ex1', 'sk1', BASE_Z, 'new'),
+      extrude(EDITED, 'sk2', BOSS_TOP_Z, 'add'),
+    ],
+  } as unknown as PartDoc
+}
+
+function withExtrudeOperation(doc: PartDoc, operation: string): PartDoc {
   return {
     ...doc,
-    features: (doc.features ?? []).map((f) => (f.id === EDITED && f.kind === 'revolve'
-      ? { ...f, revolve: { ...(f.revolve as object), operation } }
+    features: (doc.features ?? []).map((f) => (f.id === EDITED && f.kind === 'extrude'
+      ? { ...f, extrude: { ...(f.extrude as object), operation } }
       : f)),
   } as PartDoc
 }
@@ -109,10 +164,11 @@ describe.skipIf(!oc || !solveBytes)('useSolver mesh reuse across an edit exit (r
     const docRef = { current: loaded }
     const { result } = renderHook(() => useSolver(undefined, {}, docRef, () => undefined))
 
-    // Load: the saved document, the revolve merged into part 1.
+    // Load: the saved document, the boss merged into part 1.
     await act(async () => { await result.current.reSolve(loaded) })
     expect(result.current.solveError).toBeNull()
-    expect(zMax(result.current.bodies.body_ex1)).toBeCloseTo(5.658, 2)
+    expect(Object.keys(result.current.bodies)).toEqual(['body_ex1'])
+    expect(zMax(result.current.bodies.body_ex1)).toBeCloseTo(BOSS_TOP_Z, 2)
 
     // Enter the editor: the build at the edit pin with the pick boundary.
     act(() => {
@@ -126,20 +182,21 @@ describe.skipIf(!oc || !solveBytes)('useSolver mesh reuse across an edit exit (r
     expect(result.current.pickStateReady).toBe(true)
 
     // Set Operation to New: a solve inside the editor, at the same pin.
-    const split = withRevolveOperation(loaded, 'new')
+    const split = withExtrudeOperation(loaded, 'new')
     await act(async () => { await result.current.reSolve(split) })
     expect(result.current.pickStateReady).toBe(true)
-    expect(zMax(result.current.pickBodies.body_ex1)).toBeCloseTo(3.06, 2)
+    expect(zMax(result.current.pickBodies.body_ex1)).toBeCloseTo(BASE_Z, 2)
 
     // Accept: the exit clears both and solves the full stack.
     act(() => {
       editorState.setState({ editingFeatureId: null, pickBoundary: null, rollbackPosition: null })
     })
     await act(async () => { await result.current.reSolve(split) })
+    expect(result.current.solveError).toBeNull()
     expect(result.current.pickStateReady).toBe(false)
-    // Part 2 exists, and part 1 no longer contains the quarter cylinder.
-    expect(Object.keys(result.current.bodies).sort())
-      .toEqual(['body_KHkeUPuFJXmUr2p0MdjBdSs8', 'body_ex1'])
-    expect(zMax(result.current.bodies.body_ex1)).toBeCloseTo(3.06, 2)
+    // Part 2 exists, and part 1 no longer contains the boss.
+    expect(Object.keys(result.current.bodies).sort()).toEqual(['body_ex1', NEW_PART])
+    expect(zMax(result.current.bodies.body_ex1)).toBeCloseTo(BASE_Z, 2)
+    expect(zMax(result.current.bodies[NEW_PART])).toBeCloseTo(BOSS_TOP_Z, 2)
   }, 180_000)
 })
